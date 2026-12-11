@@ -3662,27 +3662,24 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   change committed mid-read reaches the next read rather than the read's later
   queries; a failed validation is not shared, and a changed generation is
   validated anew. Across reads, a kept catalog is served while its mark
-  holds (`catalog-version.ts`, migration 0125). Statement triggers on
-  `catalog_node`, `catalog_edge` and the three policy tag lineage tables
-  record each writing transaction's id in `catalog_write`, inside that
-  transaction, truncates and statements that match no row included. Each
-  writer inserts only its own id, so no writer waits on another. A miss
-  reads the catalog and `pg_current_snapshot()` in one repeatable-read
-  snapshot; a hit is served only if no committed `catalog_write` row is
-  invisible to that snapshot and the `catalog_horizon` row is the one it
-  saw. About one write in 64 folds the record: it deletes the rows every
-  running transaction sees and moves the horizon, which makes every earlier
-  mark stale, and skips at once when another fold holds the row. A restore
-  writes the horizon row anew, so no mark from before it matches, and does
-  not restore `catalog_write`, whose transaction ids belong to the old
-  cluster. This replaces a content stamp that gave up above 8,192 rows or
-  1 MiB, so a large project read its whole catalog on every query. A kept
-  catalog is bounded by its own count, 8 MiB, four per process; a larger one
-  is read anew each time. Only the migrator, which owns the tables, or a
-  superuser can disable the triggers or set `session_replication_role`;
-  `catalog-version_security_test.ts` proves they are enabled on all five
-  tables and that neither the API nor the jobs role can write or fold the
-  record.
+  holds (`change-marks.ts`, migration 0125, `docs/decisions/change_marks.md`).
+  Statement triggers on `catalog_node`, `catalog_edge` and the three policy
+  tag lineage tables record each writing transaction's id in
+  `change_record`, domain `catalog`, inside that transaction, truncates and
+  statements that match no row included. Each writer inserts only its own
+  id, so no writer waits on another. A miss reads the catalog and its mark
+  in one repeatable-read snapshot; a hit is served only if no committed
+  record of the domain is invisible to that snapshot and the domain's
+  `change_horizon` row is the one it saw. Compaction moves the horizon and a
+  restore writes it anew, so either makes every earlier mark stale, and a
+  missing horizon answers changed. This replaces a content stamp that gave
+  up above 8,192 rows or 1 MiB, so a large project read its whole catalog on
+  every query. A kept catalog is bounded by its own count, 8 MiB, four per
+  process; a larger one is read anew each time. Only the migrator, which
+  owns the tables, or a superuser can disable the triggers or set
+  `session_replication_role`; `change-marks_security_test.ts` proves they
+  are enabled on all five tables and that neither the API nor the jobs role
+  can write, delete or fold the record.
 - **Plan check.** For a caller with a masked tag, `verifyMaskedPlan` in
   `apps/api/src/semantic/masked-plan.ts` reads the compiled plan before any row
   is requested and the streamed plan before its header is used. A masked

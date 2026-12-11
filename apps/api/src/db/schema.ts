@@ -1227,31 +1227,48 @@ export const policyTagLineageColumn = pgTable(
 const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
 
 /*
- * One row per transaction that wrote catalog_node, catalog_edge or a policy
- * tag lineage table, written by statement triggers no writer can skip, in the
- * writer's own transaction. Each writer inserts its own transaction id, so
- * writers never wait on each other here. A reader that read the catalog in a
- * snapshot knows that reading is current while no committed row is missing
- * from that snapshot (apps/api/src/services/catalog-version.ts).
+ * One row per domain and transaction that wrote a table of that domain,
+ * written by statement triggers no writer can skip, in the writer's own
+ * transaction: domain 'catalog' for catalog_node, catalog_edge and the
+ * policy tag lineage tables. Each writer inserts its own transaction id, so
+ * writers never wait on each other here. A reader that resolved a domain's
+ * state in a snapshot knows that state is current while no committed row of
+ * the domain is missing from that snapshot
+ * (apps/api/src/services/change-marks.ts).
  */
-export const catalogWrite = pgTable("catalog_write", {
-  xid: xid8("xid").primaryKey(),
-});
+export const changeRecord = pgTable(
+  "change_record",
+  {
+    domain: text("domain").notNull(),
+    xid: xid8("xid").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "change_record_pkey",
+      columns: [table.domain, table.xid],
+    }),
+  ],
+);
 
 /*
- * Rows of catalog_write below the horizon have been deleted. A reading whose
- * snapshot predates the horizon, or that saw this row with another value or
- * xmin, is stale: compaction and a restore both write the row anew.
+ * A domain's rows of change_record below its horizon have been deleted. A
+ * mark that saw this row with another horizon or xmin is stale: compaction
+ * and a restore both write the row anew.
  */
-export const catalogHorizon = pgTable(
-  "catalog_horizon",
+export const changeHorizon = pgTable(
+  "change_horizon",
   {
-    id: boolean("id").primaryKey().default(true),
+    domain: text("domain").primaryKey(),
     horizon: xid8("horizon")
       .notNull()
       .default(sql`'0'::xid8`),
   },
-  (table) => [check("catalog_horizon_singleton_check", sql`${table.id}`)],
+  (table) => [
+    check(
+      "change_horizon_domain_check",
+      sql`${table.domain} ~ '^[a-z][a-z_]{0,31}$'`,
+    ),
+  ],
 );
 
 /*

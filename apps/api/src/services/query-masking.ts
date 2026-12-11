@@ -1,9 +1,5 @@
 import type { Pool } from "pg";
-import {
-  catalogMark,
-  catalogUnchanged,
-  type CatalogMark,
-} from "./catalog-version.js";
+import { checkChanges, type ChangeMark } from "./change-marks.js";
 import { readSnapshot } from "./read-snapshot.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -437,14 +433,14 @@ export function createPlacementReader(pool: Pool) {
 
 /**
  * Keeps up to four catalogs, each with the mark of the snapshot it was read
- * in. A kept catalog is served while catalogUnchanged holds: every committed
- * write to a table tagCatalog reads records itself in catalog_write in the
- * writer's own transaction. A miss marks the snapshot it reads the catalog
+ * in. A kept catalog is served while its mark holds: every committed write to
+ * a table tagCatalog reads records itself in change_record, domain catalog,
+ * in the writer's own transaction. A miss marks the snapshot it reads the catalog
  * in, so a kept catalog never pairs one catalog state with another's mark.
  */
 function createValidatedPlacementReader(pool: Pool) {
   type Entry =
-    { mark: CatalogMark; catalog: Promise<TagCatalog> } | { skipUntil: number };
+    { mark: ChangeMark; catalog: Promise<TagCatalog> } | { skipUntil: number };
   const cache = new Map<string, Entry>();
   const remember = (key: string, entry: Entry) => {
     const first = cache.keys().next();
@@ -463,11 +459,15 @@ function createValidatedPlacementReader(pool: Pool) {
     const entry = cache.get(key);
     if (entry && "skipUntil" in entry && Date.now() < entry.skipUntil)
       return readSnapshot(pool, (db) => tagCatalog(db, dataset, runs));
-    if (entry && "mark" in entry && (await catalogUnchanged(pool, entry.mark)))
+    if (
+      entry &&
+      "mark" in entry &&
+      (await checkChanges(pool, "catalog", entry.mark)).unchanged
+    )
       return entry.catalog;
     return readSnapshot(pool, async (db) => {
       const filling = {
-        mark: await catalogMark(db),
+        mark: (await checkChanges(db, "catalog")).mark,
         catalog: tagCatalog(db, dataset, runs),
       };
       remember(key, filling);

@@ -881,7 +881,7 @@
       "idx": 125,
       "version": "7",
       "when": 1797003600000,
-      "tag": "0125_catalog_version",
+      "tag": "0125_change_record",
       "breakpoints": true
     }
   ]

@@ -93,7 +93,7 @@ it("observes a truncated or restored column table even when its run stays served
   );
   // This pool owns a session-local copy. TRUNCATE cannot touch another
   // test's lineage. The copy records its writes as the public table's
-  // triggers do (catalog-version_security_test.ts proves those).
+  // triggers do (change-marks_security_test.ts proves those).
   const isolated = new pg.Pool({
     connectionString: roleUrl("migrator"),
     max: 1,
@@ -104,8 +104,8 @@ it("observes a truncated or restored column table even when its run stays served
       [run],
     );
     await isolated.query(
-      `create trigger catalog_write_record after insert or update or delete or truncate
-       on pg_temp.policy_tag_lineage_column for each statement execute function public.catalog_write_record()`,
+      `create trigger change_record_write after insert or update or delete or truncate
+       on pg_temp.policy_tag_lineage_column for each statement execute function public.change_record_write('catalog')`,
     );
     const read = createPlacementReader(isolated);
     const runs = await readRunsInForce(isolated);

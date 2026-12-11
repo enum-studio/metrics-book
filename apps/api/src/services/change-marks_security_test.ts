@@ -1,10 +1,10 @@
 import pg from "pg";
 import { afterAll, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
-import { catalogMark, catalogUnchanged } from "./catalog-version.js";
+import { checkChanges, type ChangeMark } from "./change-marks.js";
 import { readSnapshot } from "./read-snapshot.js";
 
-// The placement cache serves a kept tag catalog while its mark is unchanged
+// The placement cache serves a kept tag catalog while its mark holds
 // (query-masking.ts). A write that changed the catalog without a record would
 // keep serving the old tags: masks lifted, denials missed.
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
@@ -24,7 +24,9 @@ const insertNode = (db: pg.Pool | pg.PoolClient, id: string) =>
     "insert into catalog_node(id,kind,layer,name,attrs) values ($1,'dbt_column','mart','customer','{}')",
     [id],
   );
-const mark = () => readSnapshot(api, catalogMark);
+const mark = async () => (await checkChanges(api, "catalog")).mark;
+const holds = async (earlier: ChangeMark) =>
+  (await checkChanges(api, earlier.domain, earlier)).unchanged;
 
 it("records every statement kind of every table the tag catalog reads", async () => {
   // tgtype: 4 insert, 8 delete, 16 update, 32 truncate; no row (1) or before (2) bit.
@@ -32,16 +34,18 @@ it("records every statement kind of every table the tag catalog reads", async ()
     table: string;
     type: number;
     enabled: string;
+    definition: string;
     definer: boolean;
     config: string[];
   }>(
     `select c.relname as table, t.tgtype::int as type, t.tgenabled as enabled,
+            pg_get_triggerdef(t.oid) as definition,
             p.prosecdef as definer, p.proconfig as config
        from pg_trigger t
        join pg_class c on c.oid = t.tgrelid
        join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
        join pg_proc p on p.oid = t.tgfoid
-      where p.proname = 'catalog_write_record' and not t.tgisinternal
+      where p.proname = 'change_record_write' and not t.tgisinternal
       order by 1`,
   );
   expect(triggers.rows).toEqual(
@@ -49,6 +53,9 @@ it("records every statement kind of every table the tag catalog reads", async ()
       table,
       type: 4 | 8 | 16 | 32,
       enabled: "O",
+      definition: expect.stringMatching(
+        /FOR EACH STATEMENT EXECUTE FUNCTION change_record_write\('catalog'\)$/,
+      ) as unknown,
       definer: true,
       config: ["search_path=pg_catalog, pg_temp"],
     })),
@@ -56,39 +63,40 @@ it("records every statement kind of every table the tag catalog reads", async ()
 });
 
 it("lets the API read the record and no reader or job write or fold it", async () => {
-  expect(await catalogUnchanged(api, await mark())).toBe(true);
+  expect(await holds(await mark())).toBe(true);
   for (const pool of [api, jobs]) {
     for (const statement of [
-      "insert into catalog_write(xid) values (pg_current_xact_id())",
-      "delete from catalog_write",
-      "update catalog_horizon set horizon = '0'",
-      "select catalog_write_compact()",
+      "insert into change_record(domain,xid) values ('catalog',pg_current_xact_id())",
+      "delete from change_record",
+      "update change_horizon set horizon = '0'",
+      "delete from change_horizon",
+      "select change_record_compact('catalog')",
     ])
       await expect(pool.query(statement)).rejects.toMatchObject({
         code: "42501",
       });
   }
   await expect(
-    jobs.query("select horizon from catalog_horizon"),
+    jobs.query("select horizon from change_horizon"),
   ).rejects.toMatchObject({ code: "42501" });
 });
 
 it("goes stale with a committed write of the jobs role and not with a rolled back one", async () => {
-  const id = "dbt_column:catalog_version_probe.customer";
+  const id = "dbt_column:change_marks_probe.customer";
   const writer = await jobs.connect();
   try {
     const before = await mark();
     await writer.query("begin");
     await insertNode(writer, id);
     await writer.query("rollback");
-    expect(await catalogUnchanged(api, before)).toBe(true);
+    expect(await holds(before)).toBe(true);
     await insertNode(writer, id);
-    expect(await catalogUnchanged(api, before)).toBe(false);
+    expect(await holds(before)).toBe(false);
     // A statement that matches no row is recorded too: the record counts
     // writing transactions, never rows.
     const inserted = await mark();
     await writer.query("delete from catalog_node where id=$1 and false", [id]);
-    expect(await catalogUnchanged(api, inserted)).toBe(false);
+    expect(await holds(inserted)).toBe(false);
   } finally {
     await writer.query("rollback");
     await migrator.query("delete from catalog_node where id=$1", [id]);
@@ -97,15 +105,15 @@ it("goes stale with a committed write of the jobs role and not with a rolled bac
 });
 
 it("goes stale when a write running at the mark commits after it", async () => {
-  const id = "dbt_column:catalog_version_running.customer";
+  const id = "dbt_column:change_marks_running.customer";
   const writer = await jobs.connect();
   try {
     await writer.query("begin");
     await insertNode(writer, id);
     const during = await mark();
-    expect(await catalogUnchanged(api, during)).toBe(true);
+    expect(await holds(during)).toBe(true);
     await writer.query("commit");
-    expect(await catalogUnchanged(api, during)).toBe(false);
+    expect(await holds(during)).toBe(false);
   } finally {
     await writer.query("rollback");
     await migrator.query("delete from catalog_node where id=$1", [id]);
@@ -114,10 +122,7 @@ it("goes stale when a write running at the mark commits after it", async () => {
 });
 
 it("never makes one catalog writer wait for another", async () => {
-  const ids = [
-    "dbt_column:catalog_version_a.x",
-    "dbt_column:catalog_version_b.x",
-  ];
+  const ids = ["dbt_column:change_marks_a.x", "dbt_column:change_marks_b.x"];
   const [first, second] = [await jobs.connect(), await jobs.connect()];
   try {
     for (const [index, writer] of [first, second].entries()) {
@@ -125,7 +130,7 @@ it("never makes one catalog writer wait for another", async () => {
       await writer.query("set local lock_timeout = '2s'");
       await insertNode(writer, ids[index] ?? "");
       await writer.query(
-        "insert into policy_tag_lineage_flag(run_id,node_id,tags,detail) select run_id,$1,'[]','{}' from policy_tag_lineage where false",
+        "update catalog_node set attrs = attrs where id = $1",
         [ids[index]],
       );
     }
@@ -148,7 +153,7 @@ it("records a truncate inside the truncating transaction", async () => {
     await writer.query("set local lock_timeout = '2s'");
     await writer.query("truncate policy_tag_lineage_flag");
     const own = await writer.query<{ recorded: boolean }>(
-      "select exists(select from catalog_write where xid = pg_current_xact_id()) as recorded",
+      "select exists(select from change_record where domain='catalog' and xid = pg_current_xact_id()) as recorded",
     );
     expect(own.rows[0]?.recorded).toBe(true);
   } finally {
@@ -157,56 +162,93 @@ it("records a truncate inside the truncating transaction", async () => {
   }
 });
 
-it("folds the record without waiting and makes every earlier mark stale", async () => {
-  const before = await mark();
-  const folding = await migrator.connect();
+it("folds one domain without waiting, making its earlier marks stale and leaving other domains alone", async () => {
+  // A second domain of this test's own, recorded by hand as a trigger would.
+  await migrator.query(
+    "insert into change_horizon(domain) values ('marks_probe') on conflict do nothing",
+  );
+  await migrator.query(
+    "insert into change_record(domain,xid) values ('marks_probe',pg_current_xact_id())",
+  );
   try {
-    await folding.query("begin");
-    const first = await folding.query<{ folded: boolean }>(
-      "select catalog_write_compact() as folded",
+    const before = await mark();
+    const other = (await checkChanges(api, "marks_probe" as "catalog")).mark;
+    const folding = await migrator.connect();
+    try {
+      await folding.query("begin");
+      const first = await folding.query<{ folded: boolean }>(
+        "select change_record_compact('catalog') as folded",
+      );
+      expect(first.rows[0]?.folded).toBe(true);
+      // A second fold while the first holds the horizon returns at once.
+      const second = await migrator.query<{ folded: boolean }>(
+        "select change_record_compact('catalog') as folded",
+      );
+      expect(second.rows[0]?.folded).toBe(false);
+      await folding.query("commit");
+    } finally {
+      await folding.query("rollback");
+      folding.release();
+    }
+    const left = await migrator.query<{ below: boolean; probe: boolean }>(
+      `select exists(select from change_record r join change_horizon h using (domain)
+                      where r.xid < h.horizon) as below,
+              exists(select from change_record where domain='marks_probe') as probe`,
     );
-    expect(first.rows[0]?.folded).toBe(true);
-    // A second fold while the first holds the horizon returns at once.
-    const second = await migrator.query<{ folded: boolean }>(
-      "select catalog_write_compact() as folded",
-    );
-    expect(second.rows[0]?.folded).toBe(false);
-    await folding.query("commit");
+    expect(left.rows[0]).toEqual({ below: false, probe: true });
+    expect(await holds(before)).toBe(false);
+    expect(await holds(other)).toBe(true);
   } finally {
-    await folding.query("rollback");
-    folding.release();
+    await migrator.query(
+      "delete from change_record where domain='marks_probe'",
+    );
+    await migrator.query(
+      "delete from change_horizon where domain='marks_probe'",
+    );
   }
-  const left = await migrator.query<{ below: boolean }>(
-    "select exists(select from catalog_write w, catalog_horizon h where w.xid < h.horizon) as below",
-  );
-  expect(left.rows[0]?.below).toBe(false);
-  const horizon = await migrator.query<{ moved: boolean }>(
-    "select h.xmin::text || ':' || h.horizon::text <> $1 as moved from catalog_horizon h",
-    [before.horizon],
-  );
-  expect(horizon.rows[0]?.moved).toBe(true);
-  expect(await catalogUnchanged(api, before)).toBe(false);
 });
 
-it("never matches a mark taken before a restore wrote the horizon anew", async () => {
+it("never holds a mark taken before a restore wrote the horizon anew, or once the horizon is gone", async () => {
   const before = await mark();
   // A restore loads the row anew: its horizon may equal one a running API
   // already read, but its xmin cannot.
-  await migrator.query("update catalog_horizon set horizon = horizon where id");
-  expect(await catalogUnchanged(api, before)).toBe(false);
+  await migrator.query(
+    "update change_horizon set horizon = horizon where domain='catalog'",
+  );
+  expect(await holds(before)).toBe(false);
+  await migrator.query(
+    "insert into change_horizon(domain) values ('marks_gone') on conflict do nothing",
+  );
+  const gone = (await checkChanges(api, "marks_gone" as "catalog")).mark;
+  expect(await holds(gone)).toBe(true);
+  await migrator.query("delete from change_horizon where domain='marks_gone'");
+  expect(await holds(gone)).toBe(false);
+  const missing = await checkChanges(api, "marks_gone" as "catalog");
+  expect(missing.mark.horizon).toBe("");
+  expect(
+    (await checkChanges(api, "marks_gone" as "catalog", missing.mark))
+      .unchanged,
+  ).toBe(false);
+});
+
+it("refuses to check a mark against another domain", async () => {
+  const other = { ...(await mark()), domain: "auth" } as unknown as ChangeMark;
+  await expect(checkChanges(api, "catalog", other)).rejects.toThrow(
+    "its own domain",
+  );
 });
 
 it("marks the same snapshot as the catalog rows read beside it", async () => {
-  const id = "dbt_column:catalog_version_snapshot.customer";
+  const id = "dbt_column:change_marks_snapshot.customer";
   try {
     const seen = await readSnapshot(api, async (db) => {
-      const taken = await catalogMark(db);
+      const taken = (await checkChanges(db, "catalog")).mark;
       await insertNode(migrator, id);
       const node = await db.query("select from catalog_node where id=$1", [id]);
       return { taken, rows: node.rowCount };
     });
     expect(seen.rows).toBe(0);
-    expect(await catalogUnchanged(api, seen.taken)).toBe(false);
+    expect(await holds(seen.taken)).toBe(false);
   } finally {
     await migrator.query("delete from catalog_node where id=$1", [id]);
   }

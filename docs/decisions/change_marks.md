@@ -1,0 +1,71 @@
+# Knowing a cached reading is still current
+
+A process that keeps something it resolved from Postgres, such as the tag
+catalog a query is masked under, needs to know cheaply whether the rows
+behind it changed. Every transaction that writes a table of a domain records
+its own transaction id in `change_record`, through statement triggers, in
+the writer's own transaction. A reader keeps the snapshot it resolved under,
+and its reading is current while no committed record of the domain is
+missing from that snapshot. Decided on 11 December 2026, after a single
+counter row stalled every catalog writer behind one open transaction.
+
+## The rule
+
+- **Writing.** `change_record_write(domain)` runs after every INSERT, UPDATE,
+  DELETE and TRUNCATE statement on the domain's tables, statements that
+  match no row and foreign key cascades included, and inserts
+  `(domain, pg_current_xact_id())` with `on conflict do nothing`. It is a
+  security definer function; no application role can write the record.
+- **Marking.** A reader calls `checkChanges(db, domain)` before, or in the
+  same repeatable-read snapshot as, the rows it resolves, and keeps the mark:
+  `pg_current_snapshot()` and the domain's `change_horizon` row as that
+  snapshot saw it, value and xmin.
+- **Checking.** `checkChanges(db, domain, mark)` answers, in one statement, a
+  fresh mark and whether the earlier one holds: the horizon row is the one
+  it saw, and no record of the domain with an id at or above the snapshot's
+  xmin is invisible to the snapshot.
+
+## Why it is sound
+
+A change a reading could not see came from a transaction that was running
+when the snapshot was taken, or that started after it. Either way its id is
+not visible in the snapshot. Once it commits, its record row is visible to
+every later check, so the next check fails. A transaction that rolls back
+leaves no row. A transaction that committed before the snapshot is visible
+in it, and its change is in the reading.
+
+A transaction that was running at the mark and writes nothing to the domain
+never records, so it changes nothing. A reader that is running when a writer
+commits takes no lock and waits for nothing.
+
+## Why not a counter
+
+One row updated by every writer would be simpler. But every writer of the
+domain would then queue on that row's lock until the holder commits. A long
+transaction, or an application that holds one transaction while a second
+connection writes, stalls all of them; the second case is a deadlock
+Postgres cannot see. The tests found it: a fixture that keeps a catalog
+transaction open for a whole file stopped every other catalog write.
+
+A sequence is no use either: `nextval` is visible before commit, so a reader
+could resolve the old state and file it under the new number.
+
+## Compaction and restore
+
+About one write statement in 64 calls `change_record_compact(domain)`. It
+takes the domain's horizon row with `for update nowait`, so it skips at once
+if another fold holds it. It deletes the domain's records below the oldest
+running transaction and moves the horizon, which makes every earlier mark
+stale, since a mark holds only while the horizon row is the one it saw.
+
+A restore writes each horizon row anew, which gives it a new xmin, so no
+mark from before the restore holds. `change_record` is not restored: its
+ids belong to the old cluster. A missing horizon row answers changed.
+
+## What it does not cover
+
+The migrator, which owns the tables, or a superuser can disable a trigger
+or set `session_replication_role = replica`; neither is reachable by an
+application role, and `change-marks_security_test.ts` proves the triggers
+are enabled. Revisit this if a domain's tables gain a writer that bypasses
+triggers, such as logical replication into them.

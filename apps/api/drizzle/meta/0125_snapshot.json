@@ -1,5 +1,5 @@
 {
-  "id": "57b6aac9-44e8-42bf-9f1f-70922870a4d4",
+  "id": "935745b9-2f52-42ba-9e6d-721196655a22",
   "prevId": "27984275-e31b-459a-b882-6cc989ca551f",
   "version": "7",
   "dialect": "postgresql",
@@ -1869,38 +1869,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.catalog_horizon": {
-      "name": "catalog_horizon",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "horizon": {
-          "name": "horizon",
-          "type": "xid8",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'::xid8"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "catalog_horizon_singleton_check": {
-          "name": "catalog_horizon_singleton_check",
-          "value": "\"catalog_horizon\".\"id\""
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.catalog_label": {
       "name": "catalog_label",
       "schema": "",
@@ -2785,20 +2753,65 @@
       },
       "isRLSEnabled": false
     },
-    "public.catalog_write": {
-      "name": "catalog_write",
+    "public.change_horizon": {
+      "name": "change_horizon",
       "schema": "",
       "columns": {
-        "xid": {
-          "name": "xid",
-          "type": "xid8",
+        "domain": {
+          "name": "domain",
+          "type": "text",
           "primaryKey": true,
           "notNull": true
+        },
+        "horizon": {
+          "name": "horizon",
+          "type": "xid8",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'::xid8"
         }
       },
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "change_horizon_domain_check": {
+          "name": "change_horizon_domain_check",
+          "value": "\"change_horizon\".\"domain\" ~ '^[a-z][a-z_]{0,31}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.change_record": {
+      "name": "change_record",
+      "schema": "",
+      "columns": {
+        "domain": {
+          "name": "domain",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "xid": {
+          "name": "xid",
+          "type": "xid8",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "change_record_pkey": {
+          "name": "change_record_pkey",
+          "columns": [
+            "domain",
+            "xid"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
