@@ -570,6 +570,7 @@ it("upgrades populated 0025 with flood and compact access while preserving peopl
     "0120_page_export_note_masking",
     "0121_declared_apps",
     "0122_your_space",
+    "0123_catalog_masking_projection",
   ]);
   await upgrade(
     async (db) => {

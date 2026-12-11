@@ -59,6 +59,55 @@ describe("catalog_node", () => {
     ]);
   });
 
+  it("projects only masking inputs and follows direct catalog edits and rollbacks", async () => {
+    await inRolledBackTransaction(async (session) => {
+      const read = async () =>
+        (
+          await session.query<{ id: string; masking: unknown }>(
+            "select id, masking from catalog_node order by id",
+          )
+        ).rows;
+      await session.query(`insert into catalog_node (id,kind,layer,name)
+        values ('model:orders','model','semantic','orders'),
+               ('dbt_column:orders.id','dbt_column','mart','id'),
+               ('raw_column:orders.id','raw_column','raw','id')`);
+      const original = [
+        { id: "dbt_column:orders.id", masking: null },
+        { id: "model:orders", masking: {} },
+        { id: "raw_column:orders.id", masking: null },
+      ];
+      expect(await read()).toEqual(original);
+      await session.query("savepoint before_tags");
+      const attrs = {
+        policy_tags: ["pii"],
+        policy_tags_unfit: ["bad_fit"],
+        measure_policy_tags: { count: [] },
+        measure_policy_tags_unfit: { sum: ["bad_fit"] },
+        measure_policy_tags_own: { total: ["pii"] },
+        policy_tags_own: [],
+        policy_tags_fallback: false,
+        description: "Not a masking input",
+      };
+      await session.query("update catalog_node set attrs = $1::jsonb", [attrs]);
+      const projected = {
+        tags: ["pii"],
+        unfit: ["bad_fit"],
+        measures: { count: [] },
+        measures_unfit: { sum: ["bad_fit"] },
+        measures_own: { total: ["pii"] },
+        own: [],
+        fallback: false,
+      };
+      expect(await read()).toEqual([
+        { id: "dbt_column:orders.id", masking: projected },
+        { id: "model:orders", masking: projected },
+        { id: "raw_column:orders.id", masking: null },
+      ]);
+      await session.query("rollback to before_tags");
+      expect(await read()).toEqual(original);
+    });
+  });
+
   it("finds a node by the words of search_text through the tsvector", async () => {
     const { rows } = await inRolledBackTransaction(async (session) => {
       await session.query(INSERT_NODE, NODE());
@@ -249,7 +298,7 @@ describe("catalog_node", () => {
     );
   });
 
-  it("has the indexes the search and the permission filter read", async () => {
+  it("has the indexes search, permission filters and query masking read", async () => {
     const { rows } = await inRolledBackTransaction((session) =>
       session.query<{ indexname: string; method: string }>(
         `select indexname, (regexp_match(indexdef, 'USING (\\w+)'))[1] as method
@@ -260,6 +309,7 @@ describe("catalog_node", () => {
       { indexname: "catalog_node_dataset_idx", method: "btree" },
       { indexname: "catalog_node_datasets_idx", method: "gin" },
       { indexname: "catalog_node_kind_idx", method: "btree" },
+      { indexname: "catalog_node_masking_idx", method: "btree" },
       { indexname: "catalog_node_metric_name_uidx", method: "btree" },
       { indexname: "catalog_node_search_tsv_idx", method: "gin" },
     ]);
