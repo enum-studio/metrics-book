@@ -509,7 +509,12 @@ the figure the marts design reconciles.
 ## Store one run, then page or download it
 
 Interactive website pages return complete results inline when they fit the page limits.
-Queries that need pagination or a CSV download store the result in Postgres.
+So does every service that reads its answer once and never hands out a
+result id: metric values, goals, the Book, metric explanations, row-scope
+checks, alerts, and the blocks of an MCP page read that print no CSV link.
+A stored answer costs about 10 ms of Postgres writes and a deployment-wide
+lock per query; an inline one costs nothing. Queries that need pagination or
+a CSV download store the result in Postgres, and so does every page export.
 MCP overlaps a small row insert with the next warehouse batch, with at most
 one 64 KiB insert in flight per writer. The first unsorted page comes from
 those same masked rows. A sorted first page uses the writer's transaction to

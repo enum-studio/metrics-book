@@ -453,6 +453,47 @@ it.each([
   }
 });
 
+it.each([
+  ["a table with its CSV link", { rows: "orders.date", columns: [ref] }, true],
+  [
+    "a table without one",
+    { rows: "orders.date", columns: [ref], csv: false },
+    false,
+  ],
+])(
+  "stores only the answer whose CSV link it prints: %s",
+  async (_, inputs, linked) => {
+    const { markdown, dependencies } = reader();
+    const calls: string[] = [];
+    const stored = dependencies.queries.queryDataset;
+    const kind = (input: QueryInput) =>
+      input.aql.includes("dimensions") ? "table" : "kpi";
+    dependencies.queries.queryDataset = (as, input, options) => {
+      calls.push(`stored:${kind(input)}`);
+      return stored(as, input, options);
+    };
+    dependencies.queries.queryPageDataset = async (as, input, options) => {
+      calls.push(`unstored:${kind(input)}`);
+      return { ...(await stored(as, input, options)), result_id: null };
+    };
+    const text = await markdown(
+      principal,
+      {
+        ...page,
+        sections: [
+          { blocks: [{ kpi_tiles: { metrics: [ref] } }, { table: inputs }] },
+        ],
+      },
+      { country: ["DK"] },
+    );
+    expect(calls).toContain("unstored:kpi");
+    expect(calls.filter((call) => call.startsWith("stored:"))).toEqual(
+      linked ? ["stored:table"] : [],
+    );
+    expect(text.includes("CSV: /api/v1/query-results/result.csv")).toBe(linked);
+  },
+);
+
 it("lists a repeated metric only once across blocks", async () => {
   const { markdown } = reader();
   const text = await markdown(principal, {
