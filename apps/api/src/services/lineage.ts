@@ -113,7 +113,7 @@ export const LINEAGE_STATEMENTS = {
       from visible n left join parents p on p.child_id = n.id
      order by n.id`,
   usage: `with visible as materialized (
-      select * from catalog_node
+      select id, kind, name, label, datasets from catalog_node
        where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
        and not (kind = 'report' and id <> all($2::text[]))
          and not (attrs @> '{"hidden": true}'::jsonb)

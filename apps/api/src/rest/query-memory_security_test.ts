@@ -527,8 +527,12 @@ beforeAll(async () => {
       )
     )
       await new Promise((done) => setTimeout(done, 1000));
+    // The floor by default; QUERY_MEMORY_LIMIT and ANFRA_QUERIES_IN_FLIGHT
+    // measure a host-sized api, such as 2048m with 6 slots.
+    const memory = process.env.QUERY_MEMORY_LIMIT ?? "512m";
+    const slots = process.env.ANFRA_QUERIES_IN_FLIGHT ?? "";
     const flags =
-      `--rm --interactive --name ${probeName} -p 127.0.0.1::3000 --memory=512m --memory-swap=512m --cpus=1 --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=node`.split(
+      `--rm --interactive --name ${probeName} -p 127.0.0.1::3000 --memory=${memory} --memory-swap=${memory} --cpus=1 --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=node --env=ANFRA_QUERIES_IN_FLIGHT=${slots}`.split(
         " ",
       );
     const config = {

@@ -74,6 +74,10 @@ const SERIAL = [
   // This probe asserts dependencies in its own isolateDatabase, which a
   // parallel worker skips.
   "src/db/fixture-cleanup.test.ts",
+  // The process keeps one catalog graph, so these commit catalog rows of
+  // their own, which other files' whole-table reads must not see.
+  "src/services/catalog-graph_security_test.ts",
+  "src/services/catalog-scale.test.ts",
 ];
 const INCLUDE = ["src/**/*.test.ts", "src/**/*_security_test.ts"];
 try {

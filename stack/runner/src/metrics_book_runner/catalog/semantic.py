@@ -13,10 +13,10 @@ from metrics_book.semantic_rules.aml import (
     files_under,
     metric_references,
 )
+from metrics_book.semantic_rules.links import METRIC_LINK
 from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
 from metrics_book.semantic_rules.rules import (
     LINE_LABEL,
-    METRIC_LINK,
     metric_link_spelling,
     metric_links,
     metric_sections,

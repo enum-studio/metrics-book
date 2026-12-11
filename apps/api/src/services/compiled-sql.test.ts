@@ -31,10 +31,21 @@ describe("compiledSqlKey", () => {
       { input: { ...input, filters: [{ ...filter, values: ["SE"] }] } },
       { semanticSourceDigest: "b".repeat(64) },
       { semanticSourceDigest: null },
-      { runs: "served:run_2@2026-12-02T09:00:00Z" },
-      { utcDay: "2026-12-03" },
     ] satisfies Partial<CompiledSqlRequest>[])
       expect(compiledSqlKey({ ...request, ...changed })).not.toBe(key);
+  });
+
+  it("stays the same across a publish, which changes the rows and not the SQL", () => {
+    const published: CompiledSqlRequest = {
+      ...request,
+      runs: "served:run_2@2026-12-02T09:00:00Z",
+    };
+    expect(compiledSqlKey(published)).toBe(compiledSqlKey(request));
+  });
+
+  it("stays the same across UTC days, since only SQL no day changes is kept", () => {
+    const tomorrow: CompiledSqlRequest = { ...request, utcDay: "2026-12-03" };
+    expect(compiledSqlKey(tomorrow)).toBe(compiledSqlKey(request));
   });
 
   it("reads the day in UTC", () => {
@@ -77,9 +88,12 @@ it("recognizes the planner's grouped KPI dates only when every measure has fixed
         (_, n) => `m${String(n)}: sales | where(${range})`,
       ).join(", "),
     );
-  expect(fixedPageDates(grouped(4), undefined)).toBe(true);
-  expect(fixedPageDates(grouped(5), undefined)).toBe(false);
+  for (const count of [4, 5, 12])
+    expect(fixedPageDates(grouped(count), undefined)).toBe(true);
+  const wide = grouped(12);
   for (const other of [
+    wide.replace("m11: sales | where(", "m11: sales | where(now(), "),
+    wide.replace("m7: sales", "m7: today"),
     page.replace("m1: returns", "m1: today"),
     page.replace("returns | where(", "returns | where(now(), "),
     page.replace("m0: sales", "m0: sales + now()"),

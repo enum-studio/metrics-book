@@ -19,7 +19,7 @@
 # digest; the services run the layered images from MB_ANFRA_IMAGE and
 # MB_CERBOS_IMAGE.
 x-base-images:
-  anfra: ghcr.io/holistics/anfra:0.25.0@sha256:bec80c79a4f163551b0028ae7e1a7073cccd36248cb0810a858f3ad37c77f4df
+  anfra: ghcr.io/holistics/anfra:0.25.1@sha256:772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d5581
   cerbos: ghcr.io/cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4
 
 # Every service starts from this and states its exceptions where it is defined.
@@ -62,6 +62,9 @@ services:
       SYNC_REPOSITORY:
       SYNC_BRANCH:
       ANFRA_URL: http://anfra:7878
+      # How many anfra queries the api runs at once: what mb sizing found its
+      # memory holds, else two (apps/api/src/semantic/engine.ts).
+      ANFRA_QUERIES_IN_FLIGHT: ${MB_HOST_API_QUERY_SLOTS:-}
       CERBOS_URL: http://cerbos:3592
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Where the api reads service-account declarations and anonymous policy,
@@ -121,7 +124,9 @@ services:
     cpu_shares: 2048
     deploy:
       resources:
-        limits: { memory: 512m, cpus: "${MB_API_CPUS:-${MB_HOST_API_CPUS:-1}}" }
+        limits:
+          memory: "${MB_API_MEMORY:-${MB_HOST_API_MEMORY:-512m}}"
+          cpus: "${MB_API_CPUS:-${MB_HOST_API_CPUS:-1}}"
         reservations: { memory: 256m }
 
   postgres:
@@ -215,7 +220,9 @@ services:
     cpu_shares: 2048
     deploy:
       resources:
-        limits: { memory: 1g, cpus: "1.0" }
+        limits:
+          memory: 1g
+          cpus: "${MB_POSTGRES_CPUS:-${MB_HOST_POSTGRES_CPUS:-1}}"
         reservations: { memory: 512m }
 
   anfra:
@@ -326,7 +333,9 @@ services:
     cpu_shares: 2048
     deploy:
       resources:
-        limits: { memory: 256m, cpus: "0.5" }
+        limits:
+          memory: 256m
+          cpus: "${MB_CERBOS_CPUS:-${MB_HOST_CERBOS_CPUS:-0.5}}"
 
   serve_init:
     ulimits:

@@ -228,8 +228,9 @@ function demoLimits(queries = ANONYMOUS_LIMITS.queries) {
 it("wires the deployed Markdown catalog with report visibility", async () => {
   const main = await readFile(new URL("../main.ts", import.meta.url), "utf8");
   // Markdown reads the catalog directly, outside createApp's route adapters.
+  // The service is wrapped only to time its calls (http/timing.ts).
   expect(main).toMatch(
-    /const catalogService = createCatalogService\(\{\s*\.\.\.services,\s*reports: reportService,/u,
+    /const catalogService = timeService\(\s*createCatalogService\(\{\s*\.\.\.services,\s*reports: reportService,/u,
   );
   expect(main).toMatch(
     /pageMarkdown: createPageMarkdown\(\{\s*queries,\s*catalog: catalogService,/u,
@@ -351,18 +352,26 @@ it("refuses a switched-off format before any data read", async () => {
 });
 it("records the export decision before the first query", async () => {
   const { app, runtime } = application();
-  const query = runtime.queries.queryDataset.bind(runtime.queries);
   const recorded: string[] = [];
-  const observed = vi
-    .spyOn(runtime.queries, "queryDataset")
-    .mockImplementation(async (...args) => {
-      const result = await pool.query<{ action: string }>(
-        "select action from audit_event where principal_id=$1 and action='export' and status='decided' and resource_id=$2",
-        [args[0].id, "page:sales/overview"],
-      );
-      recorded.push(...result.rows.map((row) => row.action));
-      return query(...args);
-    });
+  // Every query the export asks for, stored or not.
+  const reads = runtime.queries as Required<typeof runtime.queries>;
+  const observed = (["queryDataset", "queryPageDataset"] as const).map(
+    (name) => {
+      const query = reads[name].bind(reads) as (
+        ...request: Parameters<typeof reads.queryDataset>
+      ) => Promise<unknown>;
+      return vi.spyOn(reads, name).mockImplementation((async (
+        ...args: Parameters<typeof reads.queryDataset>
+      ) => {
+        const result = await pool.query<{ action: string }>(
+          "select action from audit_event where principal_id=$1 and action='export' and status='decided' and resource_id=$2",
+          [args[0].id, "page:sales/overview"],
+        );
+        recorded.push(...result.rows.map((row) => row.action));
+        return query(...args);
+      }) as never);
+    },
+  );
   try {
     const result = await post(app, "sales/overview");
     expect(result.status).toBe(200);
@@ -370,7 +379,7 @@ it("records the export decision before the first query", async () => {
     expect(await result.text()).toContain("Metrics on this page");
     expect(recorded.length).toBeGreaterThan(0);
   } finally {
-    observed.mockRestore();
+    for (const spy of observed) spy.mockRestore();
   }
 });
 it("omits a block whose dataset may be described but not queried", async () => {

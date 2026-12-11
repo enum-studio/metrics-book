@@ -129,7 +129,7 @@ import {
   fixedPageDates,
   hasCalendarBound,
   hasIntradayBound,
-  type CompiledSqlCache,
+  type CompiledSql,
   utcDayOf,
 } from "./compiled-sql.js";
 import {
@@ -177,7 +177,7 @@ export type QueryDeps = {
   /** Where tag policies come from; the catalog's policy_tag nodes by default. */
   tagPolicies?: TagPolicies;
   /** Governed queries' compiled SQL; one per service by default. */
-  compiledSql?: CompiledSqlCache;
+  compiledSql?: CompiledSql;
   /** Answers as anfra sent them, before masking; one per service by default. */
   queryAnswers?: QueryAnswerCache;
   /** The clock the compiled SQL's UTC day is read from. */
@@ -312,10 +312,17 @@ export interface QueryService {
     item?: { input?: QueryInput; rpcId?: string | number },
   ): object;
   describeDataset(principal: Principal, name: string): Promise<ShowDataset>;
+  /**
+   * The query for a caller that reads the answer it is given and nothing
+   * after it: a complete answer that fits one page comes back with a null
+   * result_id and next_cursor, and nothing is written to the result store.
+   * A larger answer, a sorted one, or a page export's is stored as
+   * queryDataset stores it. Access, masking, evidence and audit are the same.
+   */
   queryPageDataset?(
     principal: Principal,
     input: QueryInput,
-    options: Pick<QueryOptions, "requestId" | "responseSignal" | "prepaid">,
+    options: QueryOptions,
   ): Promise<QueryAnswer<string | null>>;
   queryDataset(
     principal: Principal,
@@ -2419,6 +2426,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               unavailable,
               runsInForce: inForce,
               ...(sourceCheck !== undefined && { sourceCheck }),
+              // A page or goals read's queries share one validated catalog.
+              ...(prepaid !== undefined && { request: prepaid }),
             });
           } catch (error) {
             if (error instanceof AuditUnavailable) throw error;
@@ -2600,14 +2609,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
               )
                 verifyAll = verifyFunctions;
               const columns: StoredColumn[] = [];
+              // Who may take an answer without a stored result is the
+              // caller's to decide (page-read, the services that read their
+              // answer once); a page export's answers are always stored.
               if (
                 inline &&
                 !sort &&
                 !prepareAnswer &&
                 answerMaxBytes === QUERY_REST_MAX_BYTES &&
-                principal.page_export === undefined &&
-                (principal.kind === "anonymous" ||
-                  (principal.kind === "person" && principal.via === "browser"))
+                principal.page_export === undefined
               ) {
                 staged = stageInlinePage(
                   page_size ?? 100,
@@ -2720,7 +2730,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 const kept =
                   freshSql === undefined
                     ? (keptAnswer?.sql ??
-                      (key === null ? undefined : compiledSql.get(key)))
+                      (key === null
+                        ? undefined
+                        : await compiledSql.get(key, rowScope === null)))
                     : undefined;
                 const sql = freshSql ?? kept ?? (await compile());
                 proved = { sql, key, kept: kept !== undefined };
@@ -2847,7 +2859,22 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 proved?.key &&
                 !proved.kept
               )
-                compiledSql.set(proved.key, proved.sql);
+                // Shared with every API process only when no row rule shaped
+                // it: a row-scoped input holds the reader's own values.
+                compiledSql.set(
+                  proved.key,
+                  proved.sql,
+                  rowScope === null && compiledRequest?.semanticSourceDigest
+                    ? {
+                        dataset,
+                        aql,
+                        input,
+                        semanticSourceDigest:
+                          compiledRequest.semanticSourceDigest,
+                        utcDay: compiledRequest.utcDay,
+                      }
+                    : undefined,
+                );
               deadline.throwIfAborted();
               if (rowScope === null)
                 await deps.evidence?.record({
