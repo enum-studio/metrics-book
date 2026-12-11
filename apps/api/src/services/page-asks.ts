@@ -142,9 +142,8 @@ export function scopedInput(
 export async function pageAsks(
   context: PageReadContext,
   lookups: PageLookups,
+  only?: ReadonlySet<string>,
 ): Promise<{ asks: PageAsk[]; refused: RefusedPart[] }> {
-  const asks: PageAsk[] = [];
-  const refused: RefusedPart[] = [];
   const input = scopedInput(context.filters.input, context.parameter);
   const { range, comparison } = context.filters;
   const dates = new Map<string, Promise<string | null>>();
@@ -170,28 +169,49 @@ export async function pageAsks(
   let listed: Promise<ListedMetric[]> | undefined;
   const listedMetrics = () => (listed ??= lookups.metrics());
 
-  let priority = 0;
-  for (const [sectionIndex, section] of context.sections.entries())
-    for (const [blockIndex, entry] of section.blocks.entries()) {
-      const at = {
+  const blocks = context.sections
+    .flatMap((section, sectionIndex) =>
+      section.blocks.map((entry, blockIndex) => ({
+        entry,
         block: `${String(sectionIndex)}.${String(blockIndex)}`,
-        priority: priority++,
-      };
-      for (const [kind, inputs] of Object.entries(entry))
-        // A refusal belongs to its part; the rest of the page still reads.
-        try {
-          await blockAsks(kind, inputs, at);
-        } catch (error) {
-          if (!(error instanceof RefusedAsk)) throw error;
-          refused.push({ ...at, part: error.part, error: error.cause });
+      })),
+    )
+    .map((block, priority) => ({ ...block, priority }))
+    .filter(({ block }) => only === undefined || only.has(block));
+  const result = { asks: [] as PageAsk[], refused: [] as RefusedPart[] };
+  // Bound simultaneous catalog reads. Merge each block's output in page order,
+  // even when a lower block's lookup finishes first.
+  const width = 4;
+  for (let start = 0; start < blocks.length; start += width) {
+    const group = await Promise.allSettled(
+      blocks.slice(start, start + width).map(async ({ entry, ...at }) => {
+        const asks: PageAsk[] = [];
+        const refused: RefusedPart[] = [];
+        for (const [kind, inputs] of Object.entries(entry)) {
+          try {
+            await blockAsks(kind, inputs, at, asks, refused);
+          } catch (error) {
+            if (!(error instanceof RefusedAsk)) throw error;
+            refused.push({ ...at, part: error.part, error: error.cause });
+          }
         }
+        return { asks, refused };
+      }),
+    );
+    for (const block of group) {
+      if (block.status === "rejected") throw block.reason;
+      result.asks.push(...block.value.asks);
+      result.refused.push(...block.value.refused);
     }
-  return { asks, refused };
+  }
+  return result;
 
   async function blockAsks(
     kind: string,
     inputs: Readonly<Record<string, unknown>>,
     at: { block: string; priority: number },
+    asks: PageAsk[],
+    refused: RefusedPart[],
   ) {
     const scalar = (
       part: string,

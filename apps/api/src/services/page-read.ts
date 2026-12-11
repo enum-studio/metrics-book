@@ -278,23 +278,20 @@ export function createPageRead(deps: Deps) {
         recordTypes: page.record_types,
       },
       lookups,
+      input.blocks === undefined ? undefined : new Set(input.blocks),
     );
-    const only = input.blocks === undefined ? undefined : new Set(input.blocks);
-    const kept = (part: { block: string }) =>
-      only === undefined || only.has(part.block);
     const deferKpiComparisons =
       input.defer_kpi_comparison_series === true &&
       principal.kind === "person" &&
       principal.page_export === undefined;
-    const selectedAsks = asks.filter(kept);
-    const plan = planPage(selectedAsks, {
+    const plan = planPage(asks, {
       deferKpiComparisons,
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
     const scope = principal.page_export;
     if (scope === undefined) {
       const deferred: DeferredSeries[] = [];
-      const eager = selectedAsks.filter((ask) => {
+      const eager = asks.filter((ask) => {
         if (!deferKpiComparisons || ask.kind !== "own" || !ask.onKpiInspection)
           return true;
         const { block, part, dataset, aql, input, limit, page_size } = ask;
@@ -310,16 +307,16 @@ export function createPageRead(deps: Deps) {
         asks: eager,
         deferred,
         planned: plan,
-        refused: refused.filter(kept),
+        refused,
       };
     }
     const { planned, outside } = exportScoped(scope, plan);
     return {
       input,
-      asks: selectedAsks,
+      asks,
       deferred: [],
       planned,
-      refused: [...refused.filter(kept), ...outside],
+      refused: [...refused, ...outside],
     };
   }
 
