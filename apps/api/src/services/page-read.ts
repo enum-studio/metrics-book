@@ -520,6 +520,7 @@ export function createPageRead(deps: Deps) {
         try {
           const queryDataset =
             inlineComplete &&
+            !query.requiresStoredResult &&
             principal.page_export === undefined &&
             (anonymous ||
               (principal.kind === "person" && principal.via === "browser"))

@@ -182,6 +182,7 @@ const pages: PageCatalog = {
           "sales/weekly",
           "sales/gross",
           "sales/long",
+          "sales/drawn-pivots",
           "sales/pivot",
           "sales/pivot_customers",
           "sales/pivot_by_customer",
@@ -209,6 +210,30 @@ const pages: PageCatalog = {
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
     NAMING_GUIDE,
+    {
+      ...page("sales/drawn-pivots", "everyone", []),
+      sections: [
+        {
+          blocks: [
+            {
+              pivot: {
+                rows: COUNTRY_FIELD,
+                columns: `${ORDERS}.channel`,
+                metrics: [SALES],
+              },
+            },
+            {
+              pivot: {
+                rows: COUNTRY_FIELD,
+                columns: `${ORDERS}.channel`,
+                metrics: [SALES],
+                draw: "countries",
+              },
+            },
+          ],
+        },
+      ],
+    },
     pivotPage("sales/pivot", `${ORDERS}.shipping_country_code`),
     pivotPage(
       "sales/pivot_customers",
@@ -556,6 +581,35 @@ describe("who may read a page's data", () => {
     });
     expect(writes).toHaveBeenCalledTimes(1);
     expect(await counts(owner)).toEqual({ results: "1", rows: "1" });
+  });
+
+  it("keeps a drawn pivot's CSV addressable beside an inline built-in pivot", async () => {
+    const { app, resultStore } = services();
+    const writes = vi.spyOn(resultStore, "create");
+    const headers = {
+      cookie: await signIn(fixture.built, ["viewer"]),
+      origin: BASE,
+    };
+    const response = await read(app(), "sales/drawn-pivots", headers, {
+      inline_complete: true,
+    });
+    const lines = await ndjson(response);
+    expect(lines).toHaveLength(3);
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          block: "0.0",
+          answer: expect.objectContaining({ result_id: null }) as unknown,
+        }),
+        expect.objectContaining({
+          block: "0.1",
+          answer: expect.objectContaining({
+            result_id: expect.any(String) as unknown,
+          }) as unknown,
+        }),
+      ]),
+    );
+    expect(writes).toHaveBeenCalledTimes(1);
   });
 
   it("answers a person's plan without running it", async () => {
