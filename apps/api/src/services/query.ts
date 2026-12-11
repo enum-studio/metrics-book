@@ -3514,7 +3514,13 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
       { suggestion: "Retry in a few seconds." },
     );
   if (error instanceof SemanticRefusal && error.reason === "limit")
-    return new ServiceError(400, "invalid_limit", error.message);
+    return new ServiceError(
+      400,
+      "invalid_limit",
+      error.message,
+      undefined,
+      error.detail,
+    );
   // anfra's own message, code and diagnostics go to the caller in detail,
   // redacted of infrastructure and withheld values (semantic/engine-errors.ts).
   const detail = error instanceof AnfraError ? error.detail() : undefined;

@@ -3,6 +3,7 @@ import { getHeapStatistics } from "node:v8";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, type Logger } from "../log.js";
 import type { Principal } from "../access/principal.js";
+import { wideAqlConstant } from "./aql-literals.js";
 import { queryTransforms, type QueryTransforms } from "./query-input.js";
 import {
   createQueryAdmission,
@@ -208,6 +209,13 @@ export class SemanticRefusal extends Error {
   constructor(
     readonly reason: "operation" | "language" | "limit",
     message: string,
+    /** What a caller needs to fix the request, when the refusal measured it. */
+    readonly detail?: {
+      field: string;
+      value: number;
+      rule: string;
+      suggestion: string;
+    },
   ) {
     super(message);
     this.name = "SemanticRefusal";
@@ -441,6 +449,17 @@ function admit(
       "operation",
       `${operation} takes no ${unlisted} from the api`,
     );
+  }
+  if (operation === "/core.query" && typeof body.query === "string") {
+    const wide = wideAqlConstant(body.query);
+    if (wide !== undefined)
+      throw new SemanticRefusal("limit", wide.message, {
+        field: "aql",
+        value: wide.value,
+        rule: wide.rule,
+        suggestion:
+          "Filter on a column instead of a long constant, or send a shorter value.",
+      });
   }
   if (keys.includes("lang") && body.lang !== "aql") {
     throw new SemanticRefusal(

@@ -94,7 +94,9 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "rangeFilter"],
     // profit-and-loss.ts: pure statement helpers and AQL text; it imports only page-filters.ts.
     ["@metrics-book/charts/page-filters", "packages/charts/src/profit-and-loss.ts", "rangeFilter"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "scalarAql"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "scalarsAql"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "seriesAql"],
     ["@metrics-book/charts/profit-and-loss", "services/page-markdown.ts", "bottomLine"],
     ["@metrics-book/charts/profit-and-loss", "services/page-markdown.ts", "ratioChange"],
     ["@metrics-book/charts/profit-and-loss", "services/page-markdown.ts", "statementChange"],

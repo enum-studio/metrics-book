@@ -8,7 +8,7 @@ import { anonymousMayReach, anonymousPrincipal } from "../access/anonymous.js";
 import type { Context } from "hono";
 import type { Taken } from "../services/rate-limit.js";
 import { HTTPException } from "hono/http-exception";
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { BlockList, isIP } from "node:net";
 import {
   createLocalJWKSet,
@@ -150,6 +150,22 @@ export type Authenticate = (
   resource: Resource,
   mode?: "revalidate",
 ) => Promise<Principal>;
+
+/**
+ * Whether `value` carries a valid signature under `secret`, as Better Auth
+ * signs a cookie: `<value>.<base64 HMAC-SHA256 of value>` (better-call's
+ * getSignedCookie, which getSession runs). Computed here, with no statement.
+ */
+export function signedCookie(value: string, secret: string): boolean {
+  const at = value.lastIndexOf(".");
+  if (at < 1) return false;
+  const signature = Buffer.from(value.slice(at + 1));
+  if (signature.length !== 44 || !value.endsWith("=")) return false;
+  const expected = Buffer.from(
+    createHmac("sha256", secret).update(value.slice(0, at)).digest("base64"),
+  );
+  return timingSafeEqual(signature, expected);
+}
 
 /**
  * The one definition of signed in through a browser, for /api/v1 and the SPA
@@ -518,11 +534,15 @@ export function createAuthenticate(
     const named = header
       .split(";")
       .filter((part) => part.split("=")[0]?.trim() === name).length;
+    // And only when Better Auth would accept its signature: a forged or
+    // garbage cookie is refused before any database statement, as it was
+    // before the hold.
     const key =
       hold === undefined ||
       cookie === undefined ||
       named !== 1 ||
-      parseCookies(header).get(name) !== cookie
+      parseCookies(header).get(name) !== cookie ||
+      !signedCookie(cookie, (await auth.$context).secret)
         ? undefined
         : credentialKey("session", cookie);
     const checked =

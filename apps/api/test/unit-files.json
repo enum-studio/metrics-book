@@ -12,6 +12,7 @@
   "src/http/timing.test.ts",
   "src/http/window-counter.test.ts",
   "src/ops/event-loop-delay.test.ts",
+  "src/semantic/aql-literals.test.ts",
   "src/semantic/parse.test.ts",
   "src/semantic/query-admission.test.ts",
   "src/services/action-send.test.ts",
