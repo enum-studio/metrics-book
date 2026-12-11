@@ -18,12 +18,12 @@ const person = (): Principal => ({
 /** A change reader whose committed changes a test advances by hand. */
 function changes() {
   let changed = 0;
-  const reads: (string | null)[] = [];
-  const read: AuthChanges = (since) => {
-    reads.push(since);
+  const reads: (string | undefined)[] = [];
+  const read: AuthChanges = (earlier) => {
+    reads.push(earlier?.snapshot);
     return Promise.resolve({
-      mark: String(changed),
-      changed: since === null || since !== String(changed),
+      mark: { domain: "auth", snapshot: String(changed), horizon: "1:0" },
+      unchanged: earlier?.snapshot === String(changed),
     });
   };
   return {
@@ -47,7 +47,7 @@ describe("a held credential", () => {
     now = 2_000;
     expect((await hold.check(key)).principal).toEqual(person());
     // Each check reads once, naming the mark it holds.
-    expect(auth.reads).toEqual([null, "0"]);
+    expect(auth.reads).toEqual([undefined, "0"]);
     // A change since the mark: resolved again.
     auth.change();
     expect((await hold.check(key)).principal).toBeUndefined();

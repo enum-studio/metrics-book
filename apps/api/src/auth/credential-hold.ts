@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Principal } from "../access/principal.js";
+import type { ChangeMark } from "../services/change-marks.js";
 
 /**
  * A signed-in person's verified credential, held between requests while
@@ -26,17 +27,17 @@ const MAX_AGE_MS = 60_000;
 const MAX_ENTRIES = 10_000;
 
 /**
- * One read: a mark of what is committed now, and whether anything in the
- * `auth` domain changed since `since` (true when `since` is null or cannot be
- * judged, such as after a restore).
+ * One read: a mark of the `auth` domain now, and whether `earlier` still
+ * holds (services/change-marks.ts checkChanges): never when there is no
+ * earlier mark or it cannot be judged, such as after a restore.
  */
 export type AuthChanges = (
-  since: string | null,
-) => Promise<{ mark: string; changed: boolean }>;
+  earlier: ChangeMark | undefined,
+) => Promise<{ mark: ChangeMark; unchanged: boolean }>;
 
 type Held = {
   principal: Principal;
-  mark: string;
+  mark: ChangeMark;
   /** The credential's own end, in epoch milliseconds. */
   until: number;
   /** When it was resolved. */
@@ -57,13 +58,13 @@ export function createCredentialHold(
      */
     async check(
       key: string,
-    ): Promise<{ principal?: Principal; mark: string; at: number }> {
+    ): Promise<{ principal?: Principal; mark: ChangeMark; at: number }> {
       const entry = held.get(key);
-      const { mark, changed } = await changes(entry?.mark ?? null);
+      const { mark, unchanged } = await changes(entry?.mark);
       const at = now();
       if (
         entry !== undefined &&
-        !changed &&
+        unchanged &&
         at < entry.until &&
         at - entry.at < MAX_AGE_MS
       )
@@ -77,7 +78,7 @@ export function createCredentialHold(
      */
     keep(
       key: string,
-      mark: string,
+      mark: ChangeMark,
       at: number,
       principal: Principal,
       until: number,

@@ -93,6 +93,8 @@ import {
   resourcesFor,
   sessionPerson,
 } from "./auth/authenticate.js";
+import { createCredentialHold } from "./auth/credential-hold.js";
+import { checkChanges } from "./services/change-marks.js";
 import type { ApiKeyRuntime } from "./auth/api-keys.js";
 import {
   clientAddress,
@@ -329,7 +331,15 @@ export function createApp(
     pool: deps.auth.deadlinePool,
     auth: deps.auth,
   });
-  const authenticate = createAuthenticate(deps.auth, deps.apiKeys ?? null);
+  // A person's verified credential is held while nothing it was checked
+  // against changes (auth/credential-hold.ts).
+  const authenticate = createAuthenticate(
+    deps.auth,
+    deps.apiKeys ?? null,
+    createCredentialHold((earlier) =>
+      checkChanges(deps.auth.deadlinePool, "auth", earlier),
+    ),
+  );
   const catalog =
     deps.reports === undefined
       ? deps.catalog

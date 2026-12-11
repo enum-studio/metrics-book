@@ -212,6 +212,7 @@ const tags = [
   "0123_catalog_masking_projection",
   "0124_mcp_result_publication",
   "0125_change_record",
+  "0126_auth_changes",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);
