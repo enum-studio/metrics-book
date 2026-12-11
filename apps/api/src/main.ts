@@ -895,9 +895,10 @@ await app.authenticate.ready.catch(refuseToStart);
 // changed is compiled again, for at most 15 s, so the first readers after a
 // deploy do not each wait on anfra. It never refuses to start.
 await ops.warmCompiledSql();
-// The catalog graph is read now and within 2 s of each catalog change, such
-// as a catalog sync, so no person's request reads it whole. A failure is
-// logged at most once a minute; requests then read the graph themselves.
+// The catalog graph is read now and about 2 s after each catalog change,
+// such as a catalog sync, so a person's request rarely reads it whole. A
+// failure is logged at most once a minute, the keeper waits longer before
+// each next check, and requests read the graph themselves meanwhile.
 let graphFailureLogged = 0;
 const graphKeeper = keepCatalogGraphWarm(pool, (error) => {
   if (Date.now() - graphFailureLogged < 60_000) return;

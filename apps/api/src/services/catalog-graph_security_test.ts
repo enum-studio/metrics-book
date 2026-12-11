@@ -370,3 +370,37 @@ it("keeps the graph loaded after a commit, so the next reader reads none of it",
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(kept).toBe(after);
 });
+
+it("waits longer after each failed check, and a failing report stops nothing", async () => {
+  const at: number[] = [];
+  const broken = {
+    connect: () => {
+      at.push(performance.now());
+      return Promise.reject(new Error("no database"));
+    },
+  };
+  const keeper = keepCatalogGraphWarm(
+    broken,
+    () => {
+      throw new Error("the report failed too");
+    },
+    20,
+  );
+  await keeper.ready;
+  await vi.waitFor(
+    () => {
+      expect(at.length).toBeGreaterThanOrEqual(4);
+    },
+    { timeout: 10_000 },
+  );
+  await keeper.stop();
+  // Each wait is at least double the last: 40, 80, 160 ms. A busy machine
+  // only makes a wait longer.
+  for (let index = 1; index < at.length; index++)
+    expect((at[index] ?? 0) - (at[index - 1] ?? 0)).toBeGreaterThanOrEqual(
+      20 * 2 ** index - 2,
+    );
+  const stopped = at.length;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(at.length).toBe(stopped);
+});
