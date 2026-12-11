@@ -205,6 +205,21 @@ the kept answer's key keeps it. If anfra did compile a kept request
 differently on another day, the stream check refuses it once with 503, drops
 it and compiles afresh, as for a publish.
 
+## A page's filters
+
+Changed 11 December 2026. "Fixed page dates" used to mean the page's AQL with
+no structured input at all. Every block a filter bar narrowed, and every
+reader with a row rule, therefore failed it: a kept answer recompiled on every
+hit to check its dates, 100 to 370 ms a block on a larger project. An input is
+now fixed too when it adds no period anfra resolves against the clock: only
+`is` filters on plain fields, with no modifier or aggregation, whose values
+are booleans or text with no word that could name a period (`today`,
+`last`, `hour` and the like) and no `@`; sorts on plain fields; and date
+drills to a day, week, month, quarter or year. Any condition, any other
+operator, or any value that could name a period is not fixed, and the hit
+recompiles as before. A name such as "Last Minute Deals" is refused with the
+periods: it costs a compile, never a wrong answer.
+
 ## Shared across processes
 
 Built 11 December 2026 (`apps/api/src/services/compiled-sql-store.ts`). The

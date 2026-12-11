@@ -103,18 +103,45 @@ function fixedKpiMeasures(items: string): boolean {
   });
 }
 
+// A page's own filters and a reader's row rules arrive as `is` filters on
+// plain fields with literal values. anfra compares those values as data, but
+// on a date field it may read a word such as "today" or "last 7 days" as a
+// period, so a value that could name one is not recognized. Absolute dates,
+// names and codes are.
+const FIELD = /^[a-z_]\w*(?:\.[a-z_]\w*)?$/iu;
+const GRAIN = /^(?:day|week|month|quarter|year)$/iu;
+const CLOCK_VALUE =
+  /@|\b(?:now|today|yesterday|tomorrow|last|next|this|past|ago|current|previous|second|minute|hour|day|week|month|quarter|year)s?\b/iu;
+
+const plainField = (field: string) =>
+  FIELD.test(field) && !CLOCK_FIELD.test(field);
+
+/** Whether a query's structured input adds no period anfra resolves against the clock. */
+function fixedInput(input: QueryTransforms): boolean {
+  return (
+    input.conditions.length === 0 &&
+    input.filters.every(
+      (filter) =>
+        filter.operator === "is" &&
+        filter.modifier === undefined &&
+        filter.aggregation === undefined &&
+        plainField(filter.field) &&
+        filter.values.every(
+          (value) => typeof value === "boolean" || !CLOCK_VALUE.test(value),
+        ),
+    ) &&
+    input.sorts.every((sort) => plainField(sort.field)) &&
+    input.dateDrills.every(
+      (drill) => plainField(drill.field) && GRAIN.test(drill.grain),
+    )
+  );
+}
+
 export function fixedPageDates(
   aql: string,
   input: QueryTransforms | undefined,
 ): boolean {
-  if (
-    input &&
-    (input.filters.length ||
-      input.conditions.length ||
-      input.dateDrills.length ||
-      input.sorts.length)
-  )
-    return false;
+  if (input && !fixedInput(input)) return false;
   const body = /^\s*explore\s*\{([^]*)\}\s*$/iu.exec(aql)?.[1];
   if (body === undefined) return false;
   const clauses = /\s*(dimensions|measures|filters|sorts)\s*\{([^{}]*)\}/giuy;

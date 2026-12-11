@@ -75,6 +75,63 @@ it("recognizes absolute page filters and falls back on structured, rolling and c
   ).toBe(false);
 });
 
+it("recognizes a page's own filters and a reader's row rules, and no input that could name a period", () => {
+  const page =
+    "explore { dimensions { bucket: orders.day | week() } measures { value: sales } filters { orders.day >= @2026-01-01, orders.day <= @2026-01-31 } sorts { bucket asc } }";
+  type Input = NonNullable<Parameters<typeof fixedPageDates>[1]>;
+  const input = (over: Partial<Input>): Input => ({
+    filters: [],
+    conditions: [],
+    dateDrills: [],
+    sorts: [],
+    ...over,
+  });
+  const is = (field: string, values: (string | boolean)[]) => ({
+    field,
+    operator: "is",
+    values,
+  });
+  // A dimension filter from the filter bar and a row rule's values.
+  for (const fixed of [
+    input({
+      filters: [
+        is("partners.market", ["DK", "SE"]),
+        is("orders.shipping_country_code", ["NO"]),
+        is("partners.active", [true]),
+        is("orders.day", ["2026-01-15"]),
+      ],
+    }),
+    input({ sorts: [{ field: "partners.name", direction: "desc" }] }),
+    input({ dateDrills: [{ field: "orders.day", grain: "month" }] }),
+  ])
+    expect(fixedPageDates(page, fixed)).toBe(true);
+  for (const other of [
+    input({ filters: [is("orders.day", ["today"])] }),
+    input({ filters: [is("orders.day", ["last 7 days"])] }),
+    input({ filters: [is("orders.day", ["@(last 2 hours)"])] }),
+    input({ filters: [is("partners.name", ["Last Minute Deals"])] }),
+    input({ filters: [is("orders.today", ["x"])] }),
+    input({
+      filters: [{ ...is("orders.day", ["2026-01-15"]), operator: "matches" }],
+    }),
+    input({
+      filters: [{ ...is("orders.day", ["2026-01-15"]), modifier: "start" }],
+    }),
+    input({ filters: [is("now()", ["x"])] }),
+    input({ conditions: [{ expr: "partners.market = 'DK'" }] }),
+    input({ dateDrills: [{ field: "orders.day", grain: "hour" }] }),
+    input({ sorts: [{ field: "now()", direction: "asc" }] }),
+  ])
+    expect(fixedPageDates(page, other)).toBe(false);
+  // A fixed input never makes a rolling AQL fixed.
+  expect(
+    fixedPageDates(
+      page.replace("@2026-01-31", "@(last 2 hours)"),
+      input({ filters: [is("partners.market", ["DK"])] }),
+    ),
+  ).toBe(false);
+});
+
 it("recognizes the planner's grouped KPI dates only when every measure has fixed bounds", () => {
   const range = "orders.day >= @2026-01-01, orders.day <= @2026-12-11";
   const measures = `m0: sales | where(${range}), m1: returns | where(${range})`;
