@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { PageReadKey, PageReadSnapshot } from "./page-read";
 import { markNavigation, watchPageTiming } from "./page-timing";
 
@@ -115,5 +115,20 @@ it("measures nothing as settled when the page fails", async () => {
   } finally {
     stop();
     client.clear();
+  }
+});
+
+it("asks for one frame at a time, however many changes arrive", () => {
+  const client = new QueryClient();
+  markNavigation();
+  const asked = vi.spyOn(window, "requestAnimationFrame");
+  const stop = watchPageTiming(client, key);
+  try {
+    for (let index = 0; index < 100; index++)
+      client.setQueryData(["pages", "detail", index], index);
+    expect(asked).toHaveBeenCalledTimes(1);
+  } finally {
+    stop();
+    asked.mockRestore();
   }
 });

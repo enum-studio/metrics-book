@@ -42,7 +42,9 @@ export function watchPageTiming(
   const measured = new Set<string>();
   // Generations seen streaming during this load: only their timing is its own.
   const streamed = new Set<number>();
-  let generation = 0;
+  let answered = false;
+  let framesSince = 0;
+  let ticking = false;
   let stopped = false;
   const measure = (name: string, detail?: unknown) => {
     if (measured.has(name)) return;
@@ -70,19 +72,28 @@ export function watchPageTiming(
             }
           : { queries: snapshot.queries, kept: true },
       );
-    const answered =
+    answered =
       snapshot !== undefined &&
       [...snapshot.parts.values()].some((part) => part.status === "answer");
-    const current = ++generation;
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (stopped || current !== generation) return;
-        if (answered) measure("mb:first-figure");
-        const settled = pageSettled(client);
-        if (settled === "passed") measure("mb:settled");
-        if (settled !== "pending") stop();
-      }),
-    );
+    framesSince = 0;
+    if (!ticking) {
+      ticking = true;
+      requestAnimationFrame(tick);
+    }
+  };
+  // Decides two frames after the last change, once drawn. One callback a
+  // frame, however many changes arrive: a page's load brings thousands.
+  const tick = () => {
+    if (stopped) return;
+    if (++framesSince < 2) {
+      requestAnimationFrame(tick);
+      return;
+    }
+    ticking = false;
+    if (answered) measure("mb:first-figure");
+    const settled = pageSettled(client);
+    if (settled === "passed") measure("mb:settled");
+    if (settled !== "pending") stop();
   };
   const unsubscribe = client.getQueryCache().subscribe(update);
   const observer = new MutationObserver(update);
