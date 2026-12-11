@@ -500,7 +500,11 @@ it("reaches anfra only once a query's decision row is committed, however slow it
     await vi.waitFor(() => {
       expect(holding).toBeGreaterThan(0);
     });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Long enough for anfra's own round trips on a loaded host: a query that
+    // did not wait for its row would be read well inside it.
+    const until = Date.now() + 2000;
+    while (Date.now() < until && reads.length === before)
+      await new Promise((resolve) => setTimeout(resolve, 20));
     expect(reads).toHaveLength(before);
     release(undefined);
     expect((await answered).tree).toHaveLength(1);
