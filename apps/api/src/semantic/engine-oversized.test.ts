@@ -1,0 +1,295 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { parse } from "yaml";
+import type { Principal } from "../access/principal.js";
+import {
+  startAnfraFixture,
+  type AnfraFixture,
+} from "../../test/anfra-fixture.js";
+import {
+  AnswerTooLarge,
+  SemanticRefusal,
+  type SemanticEngine,
+} from "./engine.js";
+import { AQL_LITERAL_MAX_BYTES } from "./aql-literals.js";
+
+// An answer that is wide inside DuckDB (a literal repeated on every row) is
+// built whole by anfra's canal-query worker before any paging. On 11 December
+// 2026 a burst of such queries took the worker past the container's memory
+// limit: the kernel killed it, anfra never started it again, and every later
+// query answered 503 sidecar_unavailable until the container was restarted.
+// This file starts anfra containers of its own, since a failing run leaves one
+// unable to answer and the worker's shared warm anfra must not be left that way.
+
+const principal: Principal = {
+  kind: "person",
+  id: "user_1",
+  roles: ["viewer"],
+  attributes: {},
+  via: "api",
+  client_id: null,
+};
+
+function docker(...dockerArguments: string[]): string {
+  const done = spawnSync("docker", dockerArguments, { encoding: "utf8" });
+  return `${done.stdout}${done.stderr}`;
+}
+
+function wideQuery(literalBytes: number): string {
+  return `dimension fct_orders_base__order_lines.payload_0 = '${"x".repeat(literalBytes)}'; explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload_0 } }`;
+}
+
+function wide(engine: SemanticEngine, literalBytes: number) {
+  return engine.query(principal, {
+    dataset: "ecommerce_sales",
+    aql: wideQuery(literalBytes),
+    limit: 50_000,
+    answerMaxBytes: 8 * 1024 * 1024,
+  });
+}
+
+async function smallAnswer(engine: SemanticEngine): Promise<number> {
+  const answer = await engine.query(principal, {
+    dataset: "ecommerce_sales",
+    aql: "explore { measures { number_of_orders } }",
+    limit: 10,
+    answerMaxBytes: 64 * 1024,
+    signal: AbortSignal.timeout(20_000),
+  });
+  return Number(answer.result.records[0]?.[0]);
+}
+
+/** The kernel's out-of-memory kills inside this container. */
+function memoryKills(container: string): number {
+  const events = docker(
+    "exec",
+    container,
+    "cat",
+    "/sys/fs/cgroup/memory.events",
+  );
+  return Number(/^oom_kill (\d+)$/mu.exec(events)?.[1]);
+}
+
+function canalRunning(container: string): boolean {
+  // Read the container's own process table: `docker top` does not list it
+  // reliably. The pattern's brackets keep this shell from matching itself.
+  const found = docker(
+    "exec",
+    container,
+    "sh",
+    "-c",
+    'for p in /proc/[0-9]*; do tr "\\0" " " < $p/cmdline 2>/dev/null; echo; done | grep -c "[c]anal" || true',
+  );
+  return Number(found.trim()) > 0;
+}
+
+function running(container: string): string {
+  return docker("inspect", "--format", "{{.State.Running}}", container).trim();
+}
+
+let fixture: AnfraFixture;
+// Every request the engine sends, to prove the refused shape never leaves.
+const sent: Request[] = [];
+const realFetch = globalThis.fetch;
+const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+  if (input instanceof Request) sent.push(input.clone());
+  return realFetch(input, init);
+});
+
+beforeAll(async () => {
+  fixture = await startAnfraFixture("engine");
+}, 300_000);
+
+afterAll(() => {
+  spy.mockRestore();
+  fixture.close();
+});
+
+test("a burst of answers too wide for anfra is refused before anfra builds one", async () => {
+  const orders = await smallAnswer(fixture.engine);
+  const before = sent.length;
+  const outcomes = await Promise.allSettled(
+    Array.from({ length: 28 }, () => wide(fixture.engine, 73_000)),
+  );
+  // Not one of them left the api.
+  expect(sent.length).toBe(before);
+  for (const outcome of outcomes) {
+    expect(outcome.status).toBe("rejected");
+    const refusal = (outcome as PromiseRejectedResult).reason as unknown;
+    expect(refusal).toBeInstanceOf(SemanticRefusal);
+    expect(refusal).toMatchObject({
+      reason: "limit",
+      detail: { field: "aql", value: 73_000 },
+    });
+  }
+  // anfra built none of them: its worker was not killed.
+  expect(memoryKills(fixture.container)).toBe(0);
+  expect(canalRunning(fixture.container)).toBe(true);
+  expect(await smallAnswer(fixture.engine)).toBe(orders);
+}, 120_000);
+
+test("a literal at the limit reaches anfra and the answer cap refuses its answer", async () => {
+  const orders = await smallAnswer(fixture.engine);
+  // 4 KiB on each of the table's 21,000 rows is about 86 MB in the worker: far
+  // over the 8 MiB answer cap, well under the container.
+  const outcomes = await Promise.allSettled(
+    Array.from({ length: 6 }, () =>
+      wide(fixture.engine, AQL_LITERAL_MAX_BYTES),
+    ),
+  );
+  for (const outcome of outcomes) {
+    expect(outcome.status).toBe("rejected");
+    expect((outcome as PromiseRejectedResult).reason).toBeInstanceOf(
+      AnswerTooLarge,
+    );
+  }
+  expect(memoryKills(fixture.container)).toBe(0);
+  expect(canalRunning(fixture.container)).toBe(true);
+  expect(await smallAnswer(fixture.engine)).toBe(orders);
+}, 180_000);
+
+/** The anfra health check of stack/compose.yml, as compose hands it to a shell. */
+function composeHealthCheck(): string {
+  const compose = parse(
+    readFileSync(
+      new URL("../../../../stack/compose.yml", import.meta.url),
+      "utf8",
+    ),
+  ) as { services: { anfra: { healthcheck: { test: string[] } } } };
+  const [shell, script] = compose.services.anfra.healthcheck.test;
+  expect(shell).toBe("CMD-SHELL");
+  // Compose reads $$ as a literal $.
+  return (script as string).replaceAll("$$", "$");
+}
+
+test("the compose health check stops an anfra whose worker died, so it restarts", async () => {
+  const own = await startAnfraFixture("engine");
+  try {
+    const check = composeHealthCheck();
+    const run = () =>
+      spawnSync("docker", ["exec", own.container, "sh", "-c", check]);
+    // Healthy: the check passes and records that anfra answered.
+    expect(run().status).toBe(0);
+    // The kernel's out-of-memory killer took the DuckDB worker, as in the wedge.
+    docker(
+      "exec",
+      own.container,
+      "sh",
+      "-c",
+      'for p in /proc/[0-9]*; do case "$(tr "\\0" " " < $p/cmdline)" in *canal*) [ "${p#/proc/}" = "$$" ] || kill -9 ${p#/proc/};; esac; done',
+    );
+    expect(canalRunning(own.container)).toBe(false);
+    // anfra stays up through three failed checks in a row ...
+    for (let failed = 1; failed <= 3; failed += 1) {
+      expect(run().status).not.toBe(0);
+      // A stop is asynchronous: give an early one time to show.
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      expect(
+        running(own.container),
+        `still up after failure ${String(failed)}`,
+      ).toBe("true");
+    }
+    // ... and the fourth stops it, so the restart policy starts it again.
+    expect(run().status).not.toBe(0);
+    const deadline = Date.now() + 30_000;
+    let state = "true";
+    while (state === "true" && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      state = running(own.container);
+    }
+    // The fixture container is removed when it stops (docker run --rm).
+    expect(state).not.toBe("true");
+  } finally {
+    try {
+      own.close();
+    } catch {
+      // The container stopped by itself and docker is removing it (--rm).
+    }
+  }
+}, 180_000);
+
+/** One anfra answer read to its end and thrown away, straight to anfra. */
+async function drain(
+  origin: URL,
+  aql: string,
+  stop: AbortSignal,
+  received: { answers: number; bytes: number },
+) {
+  try {
+    const response = await fetch(new URL("/api/core.query", origin), {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "text/plain" },
+      body: JSON.stringify({
+        dataset: "ecommerce_sales",
+        lang: "aql",
+        input: { weekStartDay: "monday" },
+        query: aql,
+      }),
+      signal: stop,
+    });
+    const body = await response.arrayBuffer();
+    if (response.status === 200) {
+      received.answers += 1;
+      received.bytes += body.byteLength;
+    }
+  } catch {
+    // Aborted at the end of the test, or refused: the load only has to keep up.
+  }
+}
+
+test("the compose health check passes for a minute while anfra is busy with legitimate queries", async () => {
+  const own = await startAnfraFixture("engine");
+  const stop = new AbortController();
+  try {
+    const check = composeHealthCheck();
+    const run = () => {
+      const started = performance.now();
+      const done = spawnSync("docker", [
+        "exec",
+        own.container,
+        "sh",
+        "-c",
+        check,
+      ]);
+      return {
+        status: done.status,
+        seconds: (performance.now() - started) / 1000,
+      };
+    };
+    expect(run().status).toBe(0);
+    // 24 readers keep anfra busy at once, each asking for a 21,000-row answer
+    // with a 1,000-byte constant on every row (about 21 MB), over and over,
+    // straight to anfra: far more than the api's query slots would let
+    // through, and everything a reader may legitimately ask.
+    const aql = wideQuery(1_000);
+    const received = { answers: 0, bytes: 0 };
+    const load = Array.from({ length: 24 }, async () => {
+      while (!stop.signal.aborted)
+        await drain(own.url, aql, stop.signal, received);
+    });
+    const checks: { status: number | null; seconds: number }[] = [];
+    // Five checks, 15 seconds apart: longer than the four that stop anfra.
+    for (let round = 0; round < 5; round += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 15_000));
+      checks.push(run());
+      expect(running(own.container)).toBe("true");
+    }
+    stop.abort();
+    await Promise.all(load);
+    // The load really ran: dozens of whole answers of about 21 MB each.
+    expect(received.answers).toBeGreaterThanOrEqual(24);
+    expect(received.bytes).toBeGreaterThan(24 * 10 * 1024 * 1024);
+    expect(checks.map((one) => one.status)).toEqual([0, 0, 0, 0, 0]);
+    // compose gives a check ten seconds.
+    for (const one of checks) expect(one.seconds).toBeLessThan(10);
+    expect(memoryKills(own.container)).toBe(0);
+  } finally {
+    stop.abort();
+    try {
+      own.close();
+    } catch {
+      // Already gone.
+    }
+  }
+}, 240_000);
