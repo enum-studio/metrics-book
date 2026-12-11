@@ -699,6 +699,24 @@ describe("a masked semantic field the api could not place (S3a-H4)", () => {
       verifyMaskedPlan(pickedBySum, unplaced("allowed")),
     ).resolves.toBeDefined();
   });
+  // A rank shows the order of the measure, as a sort would.
+  const windowed = [
+    `select "${orders}"."shipping_country_code" as k, rank() over (order by sum(${total}) desc) as r ${from} group by 1`,
+    `select first_value("${orders}"."shipping_country_code") over (order by sum(${total})) as r ${from} group by "${orders}"."shipping_country_code"`,
+    `select "${orders}"."shipping_country_code" as k, count(*) over (partition by sum(${total}) > 100) as r ${from} group by 1`,
+  ];
+  it("refuses a window ordered or partitioned by any measure, as it refuses a sort", async () => {
+    for (const text of windowed) {
+      await expect(verifyMaskedPlan(text, tags), text).rejects.toMatchObject({
+        code: "masked_field_use",
+        value: "salary",
+      });
+      await expect(
+        verifyMaskedPlan(text, unplaced("allowed")),
+        text,
+      ).resolves.toBeDefined();
+    }
+  });
   it("passes the same measures without a filter or a sort", async () => {
     for (const name of ["sum", "ctes", "count"] as const)
       await expect(

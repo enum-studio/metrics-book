@@ -1053,6 +1053,27 @@ describe("a semantic tag decided before anfra runs the plan (R3a-H1)", () => {
       },
     );
   });
+  it("refuses a rank ordered by a masked measure, as it refuses a sort", async () => {
+    await withNodes(
+      [ordersModel({ total_order_value_incl_vat: ["fix3c_pay"] })],
+      [],
+      async () => {
+        const { queries, asked } = services(sha256, [pay]);
+        const aql = `explore { dimensions { k: ${orders}.shipping_country_code } measures { r: rank(order: ${total} | desc()) } }`;
+        expect(
+          await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+        ).toMatchObject({
+          status: 403,
+          code: "masked_field_use",
+          value: "fix3c_pay",
+        });
+        expect(asked.rows).toBe(0);
+        await expect(
+          queries.queryDataset(admin(), { dataset, aql }),
+        ).resolves.toBeDefined();
+      },
+    );
+  });
   it("refuses an ad hoc expression over a masked measure", async () => {
     await withNodes(
       [ordersModel({ total_order_value_incl_vat: ["fix3c_pay"] })],
