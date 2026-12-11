@@ -84,7 +84,8 @@ const KEPT_ANSWERS = 16;
  * by count, and an answer larger than the whole budget is not kept.
  */
 const KEPT_STATEMENTS = 2048;
-const KEPT_STATEMENT_BYTES = 32 * 2 ** 20;
+// JSON bytes; the parsed rows weigh a few times that on the heap.
+const KEPT_STATEMENT_BYTES = 16 * 2 ** 20;
 
 type KeptRows = { rows: readonly pg.QueryResultRow[]; rowCount: number | null };
 
@@ -170,7 +171,13 @@ export class CatalogGraph {
     entry.reading.then(
       (answer) => {
         if (this.statements.get(key) !== entry) return;
-        entry.bytes = JSON.stringify(answer.rows).length;
+        try {
+          entry.bytes = JSON.stringify(answer.rows).length;
+        } catch {
+          // Rows that cannot be measured are not kept.
+          this.statements.delete(key);
+          return;
+        }
         this.statementBytes += entry.bytes;
         this.evict();
       },

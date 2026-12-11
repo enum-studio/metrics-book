@@ -312,6 +312,6 @@ it("keeps statement rows within their byte budget, whatever keys a caller picks"
       }),
     );
   await new Promise((resolve) => setImmediate(resolve));
-  expect(graph.keptStatementBytes).toBeGreaterThan(16 * 2 ** 20);
-  expect(graph.keptStatementBytes).toBeLessThanOrEqual(32 * 2 ** 20);
+  expect(graph.keptStatementBytes).toBeGreaterThan(8 * 2 ** 20);
+  expect(graph.keptStatementBytes).toBeLessThanOrEqual(16 * 2 ** 20);
 });
