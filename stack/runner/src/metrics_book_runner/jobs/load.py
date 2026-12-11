@@ -18,6 +18,7 @@ import contextlib
 import importlib
 import json
 import os
+import resource
 import shutil
 import stat
 import sys
@@ -34,7 +35,7 @@ from typing import TYPE_CHECKING, Any
 
 import dlt
 from dlt.common.metrics import EMPTY_DATA_WRITER_METRICS, StepMetrics
-from dlt.common.pipeline import StepInfo
+from dlt.common.pipeline import ExtractInfo, LoadInfo, NormalizeInfo, StepInfo
 from dlt.common.schema.utils import get_root_table
 from dlt.extract import DltSource
 
@@ -81,7 +82,7 @@ from metrics_book_runner.identity import is_worker
 from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
 from metrics_book_runner.pipeline_privacy import settings_key
 from metrics_book_runner.refusals import StepRefusal, refusal_in
-from metrics_book_runner.warehouses import load_warehouse
+from metrics_book_runner.warehouses import Warehouse, load_warehouse
 
 if TYPE_CHECKING:
     from sqlalchemy import Engine
@@ -586,18 +587,20 @@ def load_in_child(
         destination=warehouse.dlt_destination(),
         dataset_name=f"raw_{package}",
     )
-    if records_input is None:
-        loaded = pipeline.run(data, loader_file_format=warehouse.dlt_loader_file_format)
-    else:
-        # A run-level format overrides the record resource's preferred writer
-        # in the pinned dlt, breaking empty JSONL tables on DuckDB.
-        loaded = pipeline.run(data)
-    loaded.raise_on_failed_jobs()
+    # A run-level format overrides the record resource's preferred writer in
+    # the pinned dlt, breaking empty JSONL tables on DuckDB.
+    steps = run_steps(
+        pipeline,
+        warehouse,
+        data,
+        warehouse.dlt_loader_file_format if records_input is None else None,
+    )
+    steps.loaded.raise_on_failed_jobs()
     reports = [
         replace(report, before_load=maps[report.name].counts.as_detail())
         if report.name in maps
         else report
-        for report in report_resources(pipeline, data)
+        for report in report_resources(pipeline, data, steps)
     ]
     result.write_text(json.dumps({"resources": [asdict(r) for r in reports]}))
 
@@ -641,9 +644,44 @@ def write_record_inputs(
     return count
 
 
-def report_resources(pipeline: dlt.Pipeline, data: DltSource) -> list[ResourceReport]:
-    trace = pipeline.last_trace
-    assert trace is not None  # a run that returned has traced itself
+@dataclass(frozen=True)
+class RunSteps:
+    started: datetime
+    extracted: ExtractInfo
+    normalized: NormalizeInfo | None
+    loaded: LoadInfo
+
+
+def run_steps(
+    pipeline: dlt.Pipeline,
+    warehouse: Warehouse,
+    data: DltSource,
+    loader_file_format: Any,
+) -> RunSteps:
+    """pipeline.run's steps one by one, so the warehouse is opened for the load
+    step knowing the peak memory this process reached in extract and normalize:
+    a Parquet footer pyarrow decoded there can hold gigabytes that a DuckDB in
+    the same process must leave room for. DLT_DATA_DIR starts empty, so there
+    is no pending package for run to finish first."""
+    started = datetime.now(UTC)
+    if pipeline.config.restore_from_destination and not pipeline.dev_mode:
+        pipeline.sync_destination()
+    extracted = pipeline.extract(data, loader_file_format=loader_file_format)
+    normalized = pipeline.normalize()
+    loaded = pipeline.load(warehouse.dlt_destination(peak_memory_bytes()))
+    return RunSteps(started, extracted, normalized, loaded)
+
+
+def peak_memory_bytes() -> int:
+    """The peak resident memory of this process so far, which getrusage gives
+    in KiB on Linux and in bytes on macOS."""
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak if sys.platform == "darwin" else peak * 1024
+
+
+def report_resources(
+    pipeline: dlt.Pipeline, data: DltSource, steps: RunSteps
+) -> list[ResourceReport]:
     schema = pipeline.default_schema
     tables_of: dict[str | None, list[str]] = {}
     root_tables_of: dict[str | None, list[str]] = {}
@@ -652,12 +690,12 @@ def report_resources(pipeline: dlt.Pipeline, data: DltSource) -> list[ResourceRe
         tables_of.setdefault(resource, []).append(table_name)
         if "parent" not in schema.tables[table_name]:
             root_tables_of.setdefault(resource, []).append(table_name)
-    normalized = trace.last_normalize_info
+    normalized = steps.normalized
     # No normalize step ran when nothing was extracted.
     row_counts = normalized.row_counts if normalized else {}
-    extracted = metrics_of(trace.last_extract_info)
+    extracted = metrics_of(steps.extracted)
     normalizing = metrics_of(normalized)
-    loading = metrics_of(trace.last_load_info)
+    loading = metrics_of(steps.loaded)
 
     reports = []
     for name in data.resources.selected:
@@ -684,7 +722,7 @@ def report_resources(pipeline: dlt.Pipeline, data: DltSource) -> list[ResourceRe
         started = (
             datetime.fromtimestamp(min(m.created for m in written), UTC)
             if written
-            else trace.started_at
+            else steps.started
         )
         reports.append(
             ResourceReport(

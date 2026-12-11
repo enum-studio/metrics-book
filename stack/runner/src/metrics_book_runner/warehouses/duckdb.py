@@ -812,7 +812,11 @@ def catalog_run(name: str) -> str:
 
 
 def resolved_credentials(
-    database: str, *, read_only: bool, build_threads: int | None = None
+    database: str,
+    *,
+    read_only: bool,
+    build_threads: int | None = None,
+    held_bytes: int = 0,
 ) -> DuckDbCredentials:
     # dlt fills fields left out from DESTINATION__DUCKDB__CREDENTIALS__* unless the
     # credentials arrive resolved, so a project value could reach the load.
@@ -822,10 +826,12 @@ def resolved_credentials(
     if build_threads is not None:
         # A load gives DuckDB the dbt build's budget: the two never run at once,
         # and without it DuckDB takes 80% of the container beside dlt's own
-        # memory (docs/decisions/runner.md, dlt in production).
+        # memory (docs/decisions/runner.md, dlt in production). Its headroom
+        # grows with what the load's process already holds: a Parquet footer
+        # pyarrow decoded in extract or normalize stays outside DuckDB.
         credentials.global_config = {
             "threads": build_threads,
-            "memory_limit": duckdb_memory_limit(CGROUP_ROOT),
+            "memory_limit": duckdb_memory_limit(CGROUP_ROOT, held_bytes),
         }
     credentials.resolve()
     return credentials
@@ -1121,10 +1127,13 @@ class DuckdbWarehouse(PruningWarehouse):
             )
         )
 
-    def dlt_destination(self) -> Destination[Any, Any]:
+    def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
         return dlt.destinations.duckdb(
             credentials=resolved_credentials(
-                str(self.build_path), read_only=False, build_threads=self.threads
+                str(self.build_path),
+                read_only=False,
+                build_threads=self.threads,
+                held_bytes=held_bytes,
             ),
             max_parallel_load_jobs=1,
         )

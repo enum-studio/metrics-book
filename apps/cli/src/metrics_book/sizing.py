@@ -19,10 +19,14 @@ host and bounds:
 - Pins, such as MB_JOBS_MEMORY, MB_ANFRA_CPUS and MB_API_CPUS: an
   operator's fixed value for one service, which must fit inside the budget.
 
-One limit follows the disk instead, and the jobs container measures it: a
-load's scratch ceiling, LOAD_SCRATCH_CEILING_BYTES, is half the scratch disk's
-free space above the build floor when each pipeline starts. The sizing names
-it and its rule; the Docker host's disks are out of its sight.
+Two limits of a load follow what the jobs container measures instead, so the
+sizing names each and its rule but cannot know its value. A load's scratch
+ceiling, LOAD_SCRATCH_CEILING_BYTES, is half the scratch disk's free space
+above the build floor when each pipeline starts; the Docker host's disks are
+out of the sizing's sight. A duckdb load's DuckDB headroom, the jobs memory it
+leaves outside DuckDB, is at least DUCKDB_HEADROOM_BYTES and grows to the peak
+memory the load's own process reached before it opens DuckDB, plus a margin:
+a Parquet footer pyarrow decodes there can hold gigabytes.
 
 `mb sizing apply` writes the sized values as MB_HOST_* to an env file of its
 own that compose reads after the stack env; compose takes a pin first.
@@ -42,6 +46,12 @@ from pathlib import Path
 import yaml
 
 from metrics_book.assets import ASSETS
+from metrics_book.dbt_profile import (
+    DEFAULT_DUCKDB_HEADROOM_BYTES,
+    DUCKDB_HEADROOM_SETTING,
+    HEADROOM_RULE,
+    MIN_DUCKDB_HEADROOM_BYTES,
+)
 
 MIB = 2**20
 # The smallest supported host is an 8 GiB VM; its kernel reports a little less.
@@ -313,6 +323,17 @@ class Sizing:
                 },
             },
             "fixed_services_memory_mib": self.fixed_mib,
+            "memory": {
+                "load_duckdb_headroom_bytes": {
+                    "value": None,
+                    "source": "measured by each load",
+                    "rule": HEADROOM_RULE,
+                    "default": DEFAULT_DUCKDB_HEADROOM_BYTES,
+                    "min": MIN_DUCKDB_HEADROOM_BYTES,
+                    "max": None,
+                    "setting": DUCKDB_HEADROOM_SETTING,
+                }
+            },
             "disk": {
                 "load_scratch_ceiling_bytes": {
                     "value": None,

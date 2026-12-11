@@ -158,6 +158,10 @@ def summary(result: sizing.Sizing) -> str:
         f"load scratch ceiling: {sizing.SCRATCH_CEILING_RULE} "
         f"(measured by each load; {sizing.SCRATCH_CEILING} sets it)"
     )
+    lines.append(
+        f"load DuckDB headroom: {sizing.HEADROOM_RULE} "
+        f"(measured by each load; {sizing.DUCKDB_HEADROOM_SETTING} sets the floor)"
+    )
     return "\n".join(lines)
 
 

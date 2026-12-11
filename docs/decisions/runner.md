@@ -379,7 +379,8 @@ What the operator sets, on the host (deploy/vm.md):
 - `MB_JOBS_MEMORY` and `MB_JOBS_CPUS`: pins for the jobs container's limits,
   set with `mb sizing set` ("The stack's limits follow the host" below).
 - `DUCKDB_HEADROOM_BYTES`, default 1 GiB: the jobs memory a duckdb build
-  leaves outside DuckDB ("dbt's memory on duckdb" below).
+  leaves outside DuckDB ("dbt's memory on duckdb" below). A load leaves at
+  least that, and more when its own process already holds more (below).
 - `LOAD_SCRATCH_CEILING_BYTES`: the most one package's dlt files may take.
   Past it the worker stops the child (`load.scratch_ceiling`). Unset, it is
   half the scratch disk's free space above `BUILD_DISK_FLOOR_BYTES` when the
@@ -770,6 +771,23 @@ rule was, wasted memory on a large container: at 8 GiB it left DuckDB
 4.8 GiB where the measured need beside it is 1 GiB. `duckdb_budget` in
 `apps/cli/src/metrics_book/dbt_profile.py` returns the budget with its value,
 source and bounds, for the sizing report.
+
+**A load leaves DuckDB's budget room for what its own process already holds.**
+dlt's extract and normalize run in the same child process as the load's
+DuckDB, before the load step opens it. The runner runs dlt's steps one by one
+(`run_steps` in `jobs/load.py`) and opens the load's destination with the
+process's peak resident memory so far. The headroom is the larger of
+`DUCKDB_HEADROOM_BYTES` and that peak plus 512 MiB, and DuckDB keeps at least
+512 MiB. A larger real project's first load showed why: pyarrow decoded a
+Parquet file's 631 MiB footer into about 5 GiB, DuckDB took the 25 GB jobs
+container's limit less 1 GiB, and the kernel killed the load. On a duckdb
+warehouse dlt converts Parquet to JSON lines in normalize, so the load step
+reads none, and a footer's size measured at the load would see nothing; the
+process's peak covers any cause. A small load keeps the default: its peak is
+a few hundred MiB. `mb sizing show` names the rule under
+`memory.load_duckdb_headroom_bytes`. This stops being right if dlt runs
+normalize in another process, or if the load reads Parquet itself: then the
+memory to leave is the load step's own, and measuring before it opens misses it.
 
 DuckDB spills past its budget to its temp directory, beside the build file on the
 `build` volume. `test_the_dbt_build_stays_under_its_memory_bound` holds every
