@@ -136,7 +136,7 @@ it("strips what storage holds again, as storage is not trusted", async () => {
   expect(painted?.textContent).toContain("x");
   expect(
     painted?.querySelector(
-      "script,meta,base,iframe,form,button,video,link,[onclick],[style],[href],[srcset],[formaction],[action],[poster]",
+      "script,meta,base,iframe,form,button,video,link,animate,[onclick],[style],[href],[srcset],[formaction],[action],[poster]",
     ),
   ).toBeNull();
   for (const element of painted?.querySelectorAll("*") ?? [])

@@ -162,7 +162,7 @@ const LAST_VIEW_ENDED = "data-mb-last-view-ended";
 const KEPT_FOR_MS = 60 * 60 * 1000;
 const LAYER_MOST_MS = 10_000;
 const UNSAFE_ELEMENTS =
-  "script,iframe,frame,object,embed,link,meta,base,style,template,noscript,form,dialog,audio,video,portal";
+  "script,iframe,frame,object,embed,link,meta,base,style,template,noscript,form,dialog,audio,video,portal,animate,set,animateMotion,animateTransform";
 const DROPPED_ATTRIBUTES =
   " id name for href xlink:href srcset ping poster background action formaction srcdoc style ";
 const UNSAFE_URL = /^(javascript|data|vbscript):/i;

@@ -43,7 +43,7 @@ export const LAST_VIEW_MOST_CHARS = 1_500_000;
 
 /** Elements never kept or painted: each could load or run something. */
 export const UNSAFE_ELEMENTS =
-  "script,iframe,frame,object,embed,link,meta,base,style,template,noscript,form,dialog,audio,video,portal";
+  "script,iframe,frame,object,embed,link,meta,base,style,template,noscript,form,dialog,audio,video,portal,animate,set,animateMotion,animateTransform";
 
 /**
  * Attributes never kept or painted: each could load, navigate or name an
