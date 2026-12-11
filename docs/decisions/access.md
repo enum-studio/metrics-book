@@ -255,10 +255,11 @@ one gap, a Cerbos replaced with other policies:
 - an answer is kept 10 s from when it was asked (`SHARED_MAX_AGE_MS`), and a
   use never makes it younger, so a deployment that replaces Cerbos on its own
   shows the new policies within 10 s;
-- any failed check empties the store, so a Cerbos that went away to come back
-  with other policies is asked afresh;
+- any failed check, and any answer that does not match what was asked, empties
+  the store, so a Cerbos that went away to come back with other policies is
+  asked afresh; an answer still on its way from before the clearing is not kept;
 - at most 4096 answers are kept, the oldest out first, and a question longer
-  than 16 KiB is not kept;
+  than 4 KiB is not kept;
 - only a settled answer is kept: a pending one is not shared, and a failed
   check keeps nothing.
 

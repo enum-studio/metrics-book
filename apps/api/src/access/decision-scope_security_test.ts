@@ -561,22 +561,31 @@ it("never keeps what the sync lane, decide, or a call outside a request asks", a
 it("keeps at most its size, oldest first, and nothing when its age is zero", () => {
   const store = createSharedDecisions(1_000, 3);
   for (const [index, key] of ["a", "b", "c", "d"].entries())
-    store.keep(key, index % 2 === 0, 100 + index, 100 + index);
+    store.keep(key, index % 2 === 0, 100 + index, 100 + index, 0);
   expect(store.size).toBe(3);
   expect(store.get("a", 110)).toBeUndefined();
   expect(store.get("b", 110)).toEqual({ at: 101, allowed: false });
   expect(store.get("d", 110)).toEqual({ at: 103, allowed: false });
   // Too old to be asked for, or too long a question: not kept.
-  store.keep("old", true, 0, 5_000);
-  store.keep("x".repeat(20_000), true, 5_000, 5_000);
+  store.keep("old", true, 0, 5_000, 0);
+  store.keep("x".repeat(5_000), true, 5_000, 5_000, 0);
+  // Few characters, many bytes: kept by length, refused by bytes.
+  store.keep("é".repeat(3_000), true, 5_000, 5_000, 0);
   expect(store.get("old", 5_000)).toBeUndefined();
   expect(store.size).toBe(3);
   // Gone at its age, and not before.
   expect(store.get("c", 101 + 999)).toBeDefined();
   expect(store.get("c", 102 + 1_000)).toBeUndefined();
   const off = createSharedDecisions(0, 3);
-  off.keep("a", true, 1, 1);
+  off.keep("a", true, 1, 1, 0);
   expect(off.size).toBe(0);
+  // An answer asked before a clear() is not kept after it.
+  const before = store.generation;
+  store.clear();
+  store.keep("late", true, 100, 100, before);
+  expect(store.size).toBe(0);
+  store.keep("fresh", true, 100, 100, store.generation);
+  expect(store.size).toBe(1);
   store.clear();
   expect(store.size).toBe(0);
 });
