@@ -383,8 +383,8 @@ What the operator sets, on the host (deploy/vm.md):
 - `LOAD_SCRATCH_CEILING_BYTES`: the most one package's dlt files may take.
   Past it the worker stops the child (`load.scratch_ceiling`). Unset, it is
   half the scratch disk's free space above `BUILD_DISK_FLOOR_BYTES` when the
-  package starts, at least 8 GiB, so the loaded rows still fit beside the
-  files on the same disk. It was a fixed 8 GiB until a real project's first
+  package starts, at least 8 GiB, so on a duckdb warehouse the loaded rows
+  still fit beside the files on the same disk. It was a fixed 8 GiB until a real project's first
   load of one event source wrote 8.95 GB of files on a host with far more
   disk free; a fixed number cannot follow the host. The load measures it
   because `mb sizing` sees the Docker host's memory and CPUs but not the

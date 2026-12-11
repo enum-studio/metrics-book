@@ -111,8 +111,8 @@ Recreate the container with `dc up -d jobs anfra` after changing it. Under `mb d
 
 dlt keeps its working files on the build volume's disk while a pipeline loads, never in memory, and deletes them when the pipeline is done. Two settings in the same file bound that disk:
 `LOAD_SCRATCH_CEILING_BYTES` is the most one pipeline's files may take, and `BUILD_DISK_FLOOR_BYTES` (default 2 GiB) is the free space every build step leaves: a load, the dbt build and the lake's own steps.
-Unset, the ceiling follows the disk: when each pipeline starts, it is half the disk's free space above the floor, and never under 8 GiB. The other half keeps room for the rows the load writes into the warehouse on the same disk. `mb sizing show` names this rule. Set `LOAD_SCRATCH_CEILING_BYTES` only to hold one pipeline to less.
-A load past the ceiling stops that pipeline with `load.scratch_ceiling`. A step past the floor stops with `build.disk_floor`. Either fails the run before anything is published. For a source whose first load is larger, give the VM more disk or set the ceiling.
+Unset, the ceiling follows the disk: when each pipeline starts, it is half the disk's free space above the floor, and never under 8 GiB. On a duckdb warehouse the other half keeps room for the rows the load writes on the same disk. `mb sizing show` names this rule. Set `LOAD_SCRATCH_CEILING_BYTES` to hold a pipeline to less, or to raise it past the measured value on a disk you know has room.
+A load past the ceiling stops that pipeline with `load.scratch_ceiling`. A step past the floor stops with `build.disk_floor`. Either fails the run before anything is published. For a source whose first load is larger, give the VM more disk.
 Neither reserves anything: between loads the folder is empty.
 `BUILD_DISK_FLOOR_BYTES` was `LOAD_DISK_FLOOR_BYTES` before DuckLake marts; rename it in the host file when you upgrade.
 
