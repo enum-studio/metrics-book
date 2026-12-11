@@ -71,6 +71,20 @@ const DATES =
 const CLOCK_FIELD =
   /(?:^|\.)(?:now|today|yesterday|tomorrow|current_(?:date|time|timestamp)|localtime|localtimestamp)$/iu;
 
+// page-plan emits one qualified absolute range per grouped KPI. The comma
+// inside where belongs to that range; only a closing parenthesis separates
+// it from the next measure. Every character of every measure must match.
+function fixedKpiMeasures(items: string): boolean {
+  return items.split(/(?<=\))\s*,\s*/u).every((item) => {
+    const measure = /^m\d+: ([a-z_]\w*) \| where\(([^()]*)\)$/u.exec(item);
+    const field = measure?.[1];
+    const date = DATES.exec(measure?.[2] ?? "")?.[1];
+    return (
+      !!field && !!date && !CLOCK_FIELD.test(field) && !CLOCK_FIELD.test(date)
+    );
+  });
+}
+
 export function fixedPageDates(
   aql: string,
   input: QueryTransforms | undefined,
@@ -95,6 +109,10 @@ export function fixedPageDates(
     const items = fields.trim();
     if (name.toLowerCase() === "filters") {
       if (!DATES.test(items)) return false;
+      continue;
+    }
+    if (name.toLowerCase() === "measures" && items.includes("| where(")) {
+      if (!fixedKpiMeasures(items)) return false;
       continue;
     }
     const fieldPattern = name.toLowerCase() === "sorts" ? SORT : PROJECTION;
