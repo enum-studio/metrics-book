@@ -2179,6 +2179,16 @@ it.each([
 ] as const)(
   "returns MCP rows before a blocked insert and serves a %s download from another replica",
   async (outcome) => {
+    // Reading an expired session can delete it. Give the withdrawal case
+    // its own credential so later cases can still use the shared viewer.
+    const caller = outcome === "withdrawn" ? "withdrawn-viewer" : "viewer";
+    if (outcome === "withdrawn") {
+      const signedIn = await signIn(["viewer"]);
+      identities.set(
+        caller,
+        await connect(undefined, { signedIn, client: await register() }),
+      );
+    }
     const previousDemo = auth.anonymous;
     const previousLimits = auth.anonymousLimits;
     const previousApp = app;
@@ -2192,7 +2202,7 @@ it.each([
     const session =
       outcome === "withdrawn"
         ? await auth.api.getSession({
-            headers: new Headers({ cookie: identity("viewer").cookie }),
+            headers: new Headers({ cookie: identity(caller).cookie }),
           })
         : null;
     const gate = await migrator.connect();
@@ -2202,7 +2212,7 @@ it.each([
     try {
       await gate.query("begin");
       await gate.query("lock table query_result_row in share mode");
-      const response = await call("viewer", "query", {
+      const response = await call(caller, "query", {
         dataset: "ecommerce_sales",
         aql: SALES,
       });
@@ -2221,12 +2231,12 @@ it.each([
       const cookiePage = session
         ? send(
             `/api/v1/query-results/${first.result_id}`,
-            { headers: { cookie: identity("viewer").cookie } },
+            { headers: { cookie: identity(caller).cookie } },
             undefined,
             replica,
           )
         : undefined;
-      const page = call("viewer", "get_query_page", {
+      const page = call(caller, "get_query_page", {
         result_id: first.result_id,
       });
       await new Promise((resolve) => setTimeout(resolve, 150));
@@ -2239,7 +2249,7 @@ it.each([
         );
         await migrator.query(
           "update oauth_client set disabled=true where client_id=$1",
-          [identity("viewer").client],
+          [identity(caller).client],
         );
         await migrator.query(
           "update query_result_link set expires_at=now() where result_id=$1",
@@ -2315,11 +2325,6 @@ it.each([
       await gate.query("rollback");
       gate.release();
       api.off("error", connectionLost);
-      if (session)
-        await migrator.query("update session set expires_at=$2 where id=$1", [
-          session.session.id,
-          session.session.expiresAt,
-        ]);
       if (limits) {
         limits.close();
         auth.anonymous = previousDemo;
@@ -2329,7 +2334,7 @@ it.each([
       if (outcome === "withdrawn")
         await migrator.query(
           "update oauth_client set disabled=false where client_id=$1",
-          [identity("viewer").client],
+          [identity(caller).client],
         );
     }
   },

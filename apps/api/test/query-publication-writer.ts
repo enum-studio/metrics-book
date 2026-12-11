@@ -4,7 +4,8 @@ import { createQueryResultStore } from "../src/services/query-results-store.js";
 
 const pool = new pg.Pool({
   connectionString: process.env.MB_TEST_PUBLICATION_DB,
-  max: 2,
+  // The writer and receipt each need a slot, plus the reserved reader slot.
+  max: 3,
 });
 const writer = await createQueryResultStore(pool).create(
   {
