@@ -1634,11 +1634,17 @@ it("cuts REST POST and GET at two MiB of store rows before serializing a wide pa
       },
       body: JSON.stringify({
         dataset: "ecommerce_sales",
-        // Each row's cells are 16,009 bytes of JSON text, so a 1000-row page
-        // would be about 16 MB. The cut keeps 130 rows, 15,982 bytes under
-        // 2 MiB, which leaves room for the wire framing and the column
-        // metadata the probe also counts.
-        aql: payloadRows(pieces("x", 15977), firstOrderLines(2000)),
+        // Each row's cells are 16,032 bytes of JSON text: the order line id
+        // (14 with quotes), four payloads of 4,000 x (4,002 each), brackets
+        // and four ", " separators. A 1000-row page would be about 16 MB.
+        // Counting cell text only, 130 rows are 2,084,160 bytes and fit, but
+        // the probe read 2,097,783 bytes for them, 631 over 2 MiB: each row
+        // also sends 48 or 49 bytes of framing, "ecommerce_sales", "1000",
+        // its ordinal and the more flag, and the page also reads its stored
+        // metadata (the 5,000-character label) and protocol messages once,
+        // about 7,200 bytes. Counted as sent, 130 rows need about 600 bytes
+        // more than the cut allows, so it keeps 129 on each page.
+        aql: payloadRows(pieces("x", 16000), firstOrderLines(2000)),
         limit: 1000,
         page_size: 1000,
         sort,
@@ -1651,16 +1657,22 @@ it("cuts REST POST and GET at two MiB of store rows before serializing a wide pa
         result_id: z.string(),
         total_rows: z.number(),
         next_cursor: z.string(),
+        result: z.object({ records: z.array(z.unknown()) }),
       })
       .parse(await post.json());
     expect(answer.total_rows).toBe(1000);
+    expect(answer.result.records).toHaveLength(129);
     const get = await fetch(
       `${origin}/api/v1/query-results/${answer.result_id}?page_size=1000&cursor=${answer.next_cursor}&sort=${encodeURIComponent(sort)}`,
       { headers: { host: "localhost:3000", cookie: identity.cookie } },
     );
     expect(pageReads[1]).toBeLessThanOrEqual(2 * 1024 * 1024);
     expect(get.status).toBe(200);
-    await get.arrayBuffer();
+    expect(
+      z
+        .object({ result: z.object({ records: z.array(z.unknown()) }) })
+        .parse(await get.json()).result.records,
+    ).toHaveLength(129);
     expect(pageReads).toHaveLength(2);
     for (const bytes of pageReads) {
       expect(bytes).toBeGreaterThan(99000);
