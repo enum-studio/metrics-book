@@ -45,7 +45,8 @@ if (root === null) throw new Error("index.html has no #root element");
 
 startTheme();
 // An open page's screen code loads while the tab checks its account, instead
-// of after: the router would ask for it only once the app renders.
+// of after: the router would ask for it only once the app renders. A failed
+// early load is asked again by the route, which reports it.
 const openPage = openPagePath(location.pathname);
 if (openPage !== null) void loadPageScreen().catch(() => undefined);
 // A reload shows the tab's last answers at once: inside the project's fresh
