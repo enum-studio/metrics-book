@@ -155,6 +155,8 @@ DEFAULT_BUILD_PATH = Path("/data/build/build.duckdb")
 CGROUP_ROOT = Path("/sys/fs/cgroup")
 SETTINGS = frozenset({"path", "threads", "benchmark_run_id", "export_max_bytes"})
 BENCHMARK_ENVIRONMENT: frozenset[str] = frozenset()
+# Where a benchmark's own lake sits in its scratch folder, beside its build file.
+BENCHMARK_LAKE = "build/lake"
 # Empty typed views answer before any run has been published.
 UNPUBLISHED = ".unpublished"
 SERVE_FILE = "serve.duckdb"
@@ -938,6 +940,7 @@ class DuckdbWarehouse(PruningWarehouse):
         anfra_config: Path | None = None,
         export_access: bool = True,
         export_max_bytes: int = PUBLISH_MAX_BYTES,
+        lake_folder: Path | None = None,
     ) -> None:
         self.build_path = build_path
         self.marts = marts
@@ -945,7 +948,7 @@ class DuckdbWarehouse(PruningWarehouse):
         self.export_access = export_access
         self.export_max_bytes = export_max_bytes
         self.anfra_config = (anfra_config or marts.parent / "anfra_config").resolve()
-        self.lake = lake.lake_settings(build_path)
+        self.lake = lake.lake_settings(build_path, lake_folder)
 
     def native_configuration(self) -> list[str]:
         return [
@@ -2922,8 +2925,10 @@ class DuckdbWarehouse(PruningWarehouse):
 
     @contextmanager
     def benchmark_environment(self, run_id: str) -> Iterator[Mapping[str, str]]:
+        # The lake step makes the benchmark's lake closed to the worker, so the
+        # step identity removes it.
         with diagnostics.benchmark_directories(
-            run_id, self.type, self.threads
+            run_id, self.type, self.threads, step_folders=(BENCHMARK_LAKE,)
         ) as overrides:
             yield overrides
 
@@ -3287,6 +3292,9 @@ def warehouse(config: WarehouseConfig) -> DuckdbWarehouse:
             marts=root / "marts",
             threads=threads(config),
             export_access=False,
+            # LAKE_URI names the live lake, which a benchmark must never
+            # restore, build into or compact.
+            lake_folder=root / BENCHMARK_LAKE,
         )
     path = config.settings.get("path", str(DEFAULT_BUILD_PATH))
     if not isinstance(path, str):
