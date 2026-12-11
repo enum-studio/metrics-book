@@ -48,6 +48,8 @@ const ALLOWED = new Set([
   "node:timers/promises",
   "node:url",
   "node:util",
+  // Compression only, no sockets; the SPA decodes its own built copies.
+  "node:zlib",
   "yaml",
   "zod",
 ]);
@@ -162,7 +164,12 @@ const FILE_IMPORTS = new Set(
     ["libpg-query", "semantic/masked-plan.ts", "scan"],
     ["libpg-query", "semantic/row-plan.ts", "parse"],
     ["libpg-query", "semantic/row-plan.ts", "scan"],
+    // The one parse and scan every plan checker shares: SQL text in, a syntax tree out.
+    ["libpg-query", "semantic/plan-syntax.ts", "parse"],
+    ["libpg-query", "semantic/plan-syntax.ts", "scan"],
     ["node:v8", "semantic/wasm-tiering.ts", "setFlagsFromString"],
+    // Reads the heap limit once to size the anfra query slots; no flags, no I/O.
+    ["node:v8", "semantic/engine.ts", "getHeapStatistics"],
     ["node:events", "http/query-response.ts", "once"],
     ["node:http", "http/query-response.ts", "ServerResponse"],
     ["node:http", "http/report-preview-response.ts", "ServerResponse"],
@@ -181,6 +188,8 @@ const FILE_IMPORTS = new Set(
     ["pg", "services/bounded-pool.ts", "default"],
     ["pg", "services/ops-jobs.ts", "default"],
     ["pg", "services/query-evidence.ts", "default"],
+    // pg.Pool as a type and pg.DatabaseError for instanceof; it queries only the pool its caller passes.
+    ["pg", "services/compiled-sql-store.ts", "default"],
     ["pg", "sync/runtime.ts", "default"],
   ].map((entry) => entry.join("|")),
 );
