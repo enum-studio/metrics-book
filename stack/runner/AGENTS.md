@@ -118,6 +118,8 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
 - Ops results are one bounded redacted ops/result step. Plans are sensitive;
   generic work reports hold no SQL. Bench uses sample only, one isolated role,
   scale at most 10, 900 seconds and no paid embeddings.
+  A duckdb bench builds its own lake in its scratch folder, never `LAKE_URI`'s,
+  and the step identity removes it.
 - Nightly pg_dump+age backups remain local. The monthly core-only restore
   worker alone holds the decryption identity and uses the capped sandbox.
   No signed manifest or signing key exists. Full recovery is person-only.
