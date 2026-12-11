@@ -788,6 +788,8 @@ a few hundred MiB. `mb sizing show` names the rule under
 `memory.load_duckdb_headroom_bytes`. This stops being right if dlt runs
 normalize in another process, or if the load reads Parquet itself: then the
 memory to leave is the load step's own, and measuring before it opens misses it.
+The headroom guards an honest load against the kernel, not a hostile one: the
+source runs in that process and can change DuckDB's settings itself.
 
 DuckDB spills past its budget to its temp directory, beside the build file on the
 `build` volume. `test_the_dbt_build_stays_under_its_memory_bound` holds every

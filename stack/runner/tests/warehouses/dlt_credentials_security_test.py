@@ -58,17 +58,25 @@ def test_postgres_destination_keeps_warehouse_credentials(
         ("session_timezone", "Pacific/Kiritimati", "UTC"),
     ],
 )
+# The load step opens its destination with the memory its process holds.
+@pytest.mark.parametrize("held", [0, 2 * 2**30])
 def test_duckdb_destination_keeps_warehouse_credentials(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     field: str,
     hostile: str,
     expected: object,
+    held: int,
 ) -> None:
     path = tmp_path / "build.duckdb"
     warehouse = DuckdbWarehouse(build_path=path, marts=tmp_path / "marts")
     monkeypatch.setenv(f"DESTINATION__DUCKDB__CREDENTIALS__{field.upper()}", hostile)
-    destination = warehouse.dlt_destination()
+    if field == "global_config":
+        expected = {
+            "threads": 4,
+            "memory_limit": duckdb_memory_limit(CGROUP_ROOT, held),
+        }
+    destination = warehouse.dlt_destination(held)
     config = destination.spec()
     config.update({"dataset_name": "raw_probe", "local_dir": str(tmp_path)})
     credentials = destination.configuration(config).credentials
