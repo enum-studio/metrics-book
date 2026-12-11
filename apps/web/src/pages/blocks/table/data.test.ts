@@ -1,5 +1,5 @@
 import type * as apiClient from "../../../api/client";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { ANONYMOUS_TABLE_ROWS, tableQuery } from "./data";
 import { pageFilters } from "../../filters";
@@ -118,6 +118,56 @@ it("shares the dataset descriptions for tables in one page read only", async () 
     expect(described).toEqual(datasets);
     described.length = 0;
     descriptions = Promise.withResolvers<undefined>();
+  }
+});
+
+it("aborts the shared description when the last table leaves", async () => {
+  const requested = Promise.withResolvers<AbortSignal>();
+  const response = Promise.withResolvers<Response>();
+  const fetchDataset = vi.fn((request: Request) => {
+    requested.resolve(request.signal);
+    return response.promise;
+  });
+  vi.stubGlobal("fetch", fetchDataset);
+  const client = new QueryClient();
+  const viewer = "person:p-1";
+  const read = {
+    key: pageReadQuery("sales/overview", {}, null, viewer).queryKey,
+    generation: 1,
+  };
+  const filters = pageFilters(
+    [],
+    {},
+    { today: "2026-11-24", weekStarts: "monday" },
+  );
+  const observe = (block: string) =>
+    new QueryObserver(
+      client,
+      tableQuery(
+        { rows: "orders.channel", dataset: "sales" },
+        filters,
+        null,
+        undefined,
+        viewer,
+        undefined,
+        partSource({ read, block }, "table"),
+      ),
+    ).subscribe(() => undefined);
+  const leaveFirst = observe("0.0");
+  const leaveLast = observe("0.1");
+  try {
+    const signal = await requested.promise;
+    expect(fetchDataset).toHaveBeenCalledTimes(1);
+    leaveFirst();
+    expect(signal.aborted).toBe(false);
+    leaveLast();
+    expect(signal.aborted).toBe(true);
+  } finally {
+    leaveFirst();
+    leaveLast();
+    response.resolve(
+      Response.json({ models: [], dimensions: [], metrics: [] }),
+    );
   }
 });
 

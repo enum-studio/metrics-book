@@ -1,4 +1,8 @@
-import { queryOptions } from "@tanstack/react-query";
+import {
+  QueryObserver,
+  queryOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { api, read } from "../../../api/client";
 import { treeQuery } from "../../../api/catalog";
 import {
@@ -55,6 +59,42 @@ async function tableSchema(
   };
 }
 
+async function sharedTableSchema(
+  client: QueryClient,
+  source: PartSource,
+  viewer: PageViewer | undefined,
+  dataset: string,
+  signal: AbortSignal,
+): Promise<TableSchema> {
+  const options = queryOptions({
+    queryKey: [
+      "pages",
+      "table-schema",
+      source.read.key,
+      source.read.generation,
+      viewer,
+      dataset,
+    ],
+    queryFn: ({ signal }) => tableSchema(dataset, signal),
+    staleTime: Infinity,
+    retry: false,
+    meta: { keep: () => false },
+  });
+  // Keep the lookup observed while this table needs it. The last observer
+  // leaving cancels the shared fetch.
+  const observer = new QueryObserver(client, { ...options, enabled: false });
+  const stop = observer.subscribe(() => undefined);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    const schema = await client.query(options);
+    signal.throwIfAborted();
+    return schema;
+  } finally {
+    signal.removeEventListener("abort", stop);
+    stop();
+  }
+}
+
 export const tableQuery = (
   inputs: Readonly<Record<string, unknown>>,
   filters: PageFilters,
@@ -96,29 +136,10 @@ export const tableQuery = (
         let detail = details.get(dataset);
         if (detail === undefined) {
           signal.throwIfAborted();
-          // A table leaving the page doesn't cancel a sibling's lookup.
           detail =
             source === undefined
               ? datasetDetail(dataset, signal)
-              : client
-                  .query({
-                    queryKey: [
-                      "pages",
-                      "table-schema",
-                      source.read.key,
-                      source.read.generation,
-                      viewer,
-                      dataset,
-                    ],
-                    queryFn: ({ signal }) => tableSchema(dataset, signal),
-                    staleTime: Infinity,
-                    retry: false,
-                    meta: { keep: () => false },
-                  })
-                  .then((schema) => {
-                    signal.throwIfAborted();
-                    return schema;
-                  });
+              : sharedTableSchema(client, source, viewer, dataset, signal);
           details.set(dataset, detail);
         }
         return detail;
