@@ -357,6 +357,10 @@ export function measuredAnswer<T extends object>(
 export const TIMED_ROUTES: ReadonlySet<string> = new Set([
   "/api/v1/pages/:path{.+}/read",
   "/api/v1/query",
+  "/api/v1/pages/:path{.+?}",
+  "/api/v1/shell",
+  "/api/v1/alerts",
+  "/api/v1/me",
 ]);
 
 /**
