@@ -3,9 +3,11 @@ import type { Queryable } from "./freshness.js";
 /**
  * A domain whose tables record every writing transaction in change_record
  * (migration 0126): 'catalog' covers catalog_node, catalog_edge and the
- * policy tag lineage tables.
+ * policy tag lineage tables; 'auth' (0128) covers what a person's credential
+ * is checked against: session, access_assignment, oauth_client,
+ * oauth_revocation, oauth_consent and the credential columns of "user".
  */
-export type ChangeDomain = "catalog";
+export type ChangeDomain = "catalog" | "auth";
 
 /**
  * Where a reading of a domain stands: the snapshot it was resolved in and
