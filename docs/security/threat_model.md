@@ -448,7 +448,8 @@ file and grants no read or write operation.
   ask, and takes it only for the page the browser is still at; any other
   ask goes to the API as before. The in-process request carries the
   browser's abort signal, and the HTML waits for it at most two seconds
-  before it is sent without the block. The answer, a refusal included, goes in a `type="application/json"`
+  before it is sent without the block. A definition that arrives later is still
+  decided and recorded; the SPA then asks for its own, a second row. The answer, a refusal included, goes in a `type="application/json"`
   data block after the app's scripts, with every `<` and both line
   separators escaped, so no text in a definition can end the block; nothing
   in it runs and the CSP is unchanged. Anonymous and demo HTML, a HEAD,
