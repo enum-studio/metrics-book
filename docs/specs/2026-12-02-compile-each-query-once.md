@@ -216,8 +216,10 @@ therefore failed it: a kept answer recompiled on every hit to check its dates,
 The check now has two horizons. SQL that holds on every day ("any day") may be
 kept without the day, as compiled SQL is. SQL that holds through one UTC day
 ("one day") may be replayed under a key that holds the day, as a kept answer's
-key does. anfra runs in UTC, and expands a relative period of a day or coarser
-to the same dates until midnight UTC (`compile-once-probe.test.ts`, case b).
+key does. The api sends anfra `timezone: Etc/UTC` with every compile and
+query, which wins over any project default, so anfra expands a relative
+period of a day or coarser to the same dates until midnight UTC
+(`compile-once-probe.test.ts`, case b).
 So a kept answer replays without a compile when its query holds for one day:
 
 - filters that bound a plain field by an absolute date, by `today`,
@@ -236,7 +238,8 @@ So a kept answer replays without a compile when its query holds for one day:
 A window of hours or minutes, `now`, a condition, a filter through a function
 (`| month() == ...`), and anything else this check does not recognize count
 as neither horizon: the hit compiles again and the stream check compares, as
-before. Unknown means recompile. A name such as "Last Minute Deals" is refused
+before. So does a clause with a quote or with unbalanced parentheses, whose
+items cannot be told apart. Unknown means recompile. A name such as "Last Minute Deals" is refused
 with the periods and costs a compile. The answer key's UTC day means a key
 written at 23:59:59 UTC is never read at 00:00.
 

@@ -208,6 +208,19 @@ it("holds a relative period of a day or coarser for one UTC day, and never a win
     expect(fixedPageDates(page(other), undefined, "one_day")).toBe(false);
 });
 
+it("recognizes no clause whose parentheses are unbalanced or may sit in a string", () => {
+  for (const horizon of ["any_day", "one_day"] as const)
+    for (const aql of [
+      // The reviewer's: a string's parenthesis left the clause with no item.
+      `explore { dimensions { fct.order_date } measures { n: count(fct.id) | where (fct.order_date matches @(last 2 hours)) | where (fct.note != ")") } }`,
+      "explore { dimensions { fct.order_date ) } }",
+      "explore { dimensions { fct.order_date } sorts { fct.order_date asc ( } }",
+      "explore { measures { n: count(fct.id) } filters { fct.day >= @2026-01-01, fct.day <= @2026-01-31) } }",
+      `explore { dimensions { fct.order_date } filters { fct.note == "(" } }`,
+    ])
+      expect(fixedPageDates(aql, undefined, horizon), aql).toBe(false);
+});
+
 it("refuses input values that could name a time, the reviewer's included", () => {
   const page =
     "explore { dimensions { partner: partners.partner } measures { total_cost: total_cost } }";

@@ -114,8 +114,13 @@ const plainField = (field: string) =>
 const dateLiteral = (text: string, horizon: DateHorizon) =>
   ABSOLUTE_DATE.test(text) || (horizon === "one_day" && DAY_PERIOD.test(text));
 
-/** Splits a clause's items at commas outside parentheses. */
+/**
+ * Splits a clause's items at commas outside parentheses. Text with a quote,
+ * whose parentheses may sit inside a string, or with unbalanced parentheses
+ * gives nothing, and nothing is never fixed.
+ */
 function items(text: string): string[] {
+  if (/["'`]/u.test(text)) return [];
   const found: string[] = [];
   let depth = 0;
   let from = 0;
@@ -235,7 +240,9 @@ export function fixedPageDates(
       continue;
     }
     const fieldPattern = name.toLowerCase() === "sorts" ? SORT : PROJECTION;
-    for (const item of items(text)) {
+    const all = items(text);
+    if (all.length === 0) return false;
+    for (const item of all) {
       const field = fieldPattern.exec(item)?.[1];
       if (!field || CLOCK_FIELD.test(field)) return false;
     }
