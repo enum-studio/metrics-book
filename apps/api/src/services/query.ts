@@ -311,10 +311,17 @@ export interface QueryService {
     item?: { input?: QueryInput; rpcId?: string | number },
   ): object;
   describeDataset(principal: Principal, name: string): Promise<ShowDataset>;
+  /**
+   * The query for a caller that reads the answer it is given and nothing
+   * after it: a complete answer that fits one page comes back with a null
+   * result_id and next_cursor, and nothing is written to the result store.
+   * A larger answer, a sorted one, or a page export's is stored as
+   * queryDataset stores it. Access, masking, evidence and audit are the same.
+   */
   queryPageDataset?(
     principal: Principal,
     input: QueryInput,
-    options: Pick<QueryOptions, "requestId" | "responseSignal" | "prepaid">,
+    options: QueryOptions,
   ): Promise<QueryAnswer<string | null>>;
   queryDataset(
     principal: Principal,
@@ -2587,14 +2594,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
               )
                 verifyAll = verifyFunctions;
               const columns: StoredColumn[] = [];
+              // Who may take an answer without a stored result is the
+              // caller's to decide (page-read, the services that read their
+              // answer once); a page export's answers are always stored.
               if (
                 inline &&
                 !sort &&
                 !prepareAnswer &&
                 answerMaxBytes === QUERY_REST_MAX_BYTES &&
-                principal.page_export === undefined &&
-                (principal.kind === "anonymous" ||
-                  (principal.kind === "person" && principal.via === "browser"))
+                principal.page_export === undefined
               ) {
                 staged = stageInlinePage(
                   page_size ?? 100,

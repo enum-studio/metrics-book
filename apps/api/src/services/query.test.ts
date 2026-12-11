@@ -430,6 +430,53 @@ describe("queryDataset's answer", () => {
     }
   });
 
+  it.each(["cli", "api", "mcp", "browser"] as const)(
+    "answers a %s caller's one-page read with the stored answer's rows, columns and audit, storing nothing",
+    async (via) => {
+      const principal = { ...admin, id: `${PREFIX}${randomUUID()}`, via };
+      const queries = service(engineAnswering(PLAIN));
+      const request = { dataset: "open_sales", aql: "x" };
+      const stored = await queries.queryDataset(principal, request);
+      const before = await api.query<{ count: number }>(
+        "select count(*)::int as count from query_result where principal_id = $1",
+        [principal.id],
+      );
+      const unstored = await queries.queryPageDataset?.(principal, request, {});
+      if (!unstored) throw new Error("Missing queryPageDataset");
+      const after = await api.query<{ count: number }>(
+        "select count(*)::int as count from query_result where principal_id = $1",
+        [principal.id],
+      );
+      expect(after.rows[0]?.count).toBe(before.rows[0]?.count);
+      expect(unstored.result_id).toBeNull();
+      expect(unstored.next_cursor).toBeNull();
+      const same = ({
+        result,
+        columns,
+        total_rows,
+        masked_fields,
+        has_more,
+        sql_hash,
+        warnings,
+      }: typeof unstored) => ({
+        result,
+        columns,
+        total_rows,
+        masked_fields,
+        has_more,
+        sql_hash,
+        warnings,
+      });
+      expect(same(unstored)).toEqual(same(stored));
+      const audited = await api.query(
+        "select decision, reason, dataset, metrics, aql_hash, sql_hash, rows, bytes from audit_event where principal_id = $1 and action = 'query' and status = 'ok' order by id",
+        [principal.id],
+      );
+      expect(audited.rows).toHaveLength(2);
+      expect(audited.rows[1]).toEqual(audited.rows[0]);
+    },
+  );
+
   it("stores the whole run and returns only its first page", async () => {
     const engine = engineAnswering(PLAIN);
     const unusedQuery = vi.spyOn(engine, "query");

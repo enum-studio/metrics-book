@@ -4,6 +4,7 @@ import type { Principal } from "../access/principal.js";
 import type { ExplainRanges } from "./metric-explain.js";
 import { numeric } from "./metric-values-data.js";
 import type { QueryService } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
 import { ServiceError } from "./service-error.js";
 
 /** A metric's value over the guide period, its comparison and the change between them. */
@@ -45,7 +46,7 @@ export function changeOf(
  * without it. Past MAX_VALUE_DATASETS groups the rest read nothing.
  */
 export async function readBookValues(
-  queries: Pick<QueryService, "queryDataset">,
+  queries: Pick<QueryService, "queryDataset" | "queryPageDataset">,
   principal: Principal,
   refs: readonly { dataset: string; metric: string }[],
   dates: Readonly<Record<string, string | null>>,
@@ -102,7 +103,7 @@ export async function readBookValues(
       .map((metric, index) => `m${String(index)}: ${metric}`)
       .join(", ");
     // The query service adds a page export's pinned periods itself.
-    const answer = await queries.queryDataset(
+    const answer = await unstoredQuery(queries)(
       principal,
       {
         dataset: group.dataset,

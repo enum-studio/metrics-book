@@ -130,7 +130,7 @@ export function createBookService(deps: {
   };
   catalog: Pick<CatalogService, "catalogTree" | "getMetric">;
   /** Every value is one query service read: Cerbos decides it, audit_event records it. */
-  queries: Pick<QueryService, "queryDataset">;
+  queries: Pick<QueryService, "queryDataset" | "queryPageDataset">;
   teamCuration?: Pick<TeamCuration, "read">;
   audit: AuditLog;
   /** Logs the code of a failed value read, never a value. */

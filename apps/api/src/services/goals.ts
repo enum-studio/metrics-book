@@ -31,6 +31,7 @@ import {
   payPrepaidBatch,
   ServiceError,
 } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
 import type { RateLimiter } from "./rate-limit.js";
 import type { QueryResult } from "../semantic/types.js";
 import { anonymousLanes } from "../http/anonymous-limits.js";
@@ -112,7 +113,7 @@ export function createGoalsService(deps: {
   datasets: DatasetCatalog;
   authorizer: Authorizer;
   audit: AuditLog;
-  queries: Pick<QueryService, "queryDataset">;
+  queries: Pick<QueryService, "queryDataset" | "queryPageDataset">;
   limiter: RateLimiter;
   records: Pick<RecordService, "listByAttachment">;
   owners?: Pick<ReturnType<typeof createMetricOwnerReader>, "ownerOf">;
@@ -324,7 +325,7 @@ export function createGoalsService(deps: {
           queriesRun += 1;
           await payPrepaidBatch(prepaid, principal, group.key);
           const { dataset } = group;
-          const result = await deps.queries.queryDataset(
+          const result = await unstoredQuery(deps.queries)(
             principal,
             { dataset, aql, limit: MAX_ROWS, page_size: MAX_ROWS },
             { responseSignal, requestId, prepaid },
