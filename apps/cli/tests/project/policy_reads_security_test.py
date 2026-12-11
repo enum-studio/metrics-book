@@ -16,6 +16,7 @@ import pytest
 from metrics_book.assets import ASSETS
 from metrics_book.project.policy_reads import (
     expression_reads,
+    policy_expressions,
     policy_reads,
     policy_reads_document,
 )
@@ -54,7 +55,48 @@ resourcePolicy:
 )
 def test_the_shipped_policies_read_only_the_question(folder: Path) -> None:
     assert (folder / "access/policies").is_dir()
+    # The walk reads the policies: a walk that found nothing would pass too.
+    assert policy_expressions(folder) > 40
     assert policy_reads(folder) == []
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        '"now // hidden\n() > R.attr.closes"',
+        "R.attr.a == 1 // now()",
+    ],
+)
+def test_a_comment_cannot_hide_a_call(tmp_path: Path, expression: str) -> None:
+    root = project_with(tmp_path, **{"dataset.yaml": rule(expression)})
+    assert [found["file"] for found in policy_reads(root)] == [
+        "access/policies/dataset.yaml"
+    ]
+
+
+def test_a_key_written_twice_is_a_read(tmp_path: Path) -> None:
+    text = rule("P.id == R.id").replace(
+        "expr: P.id == R.id", "expr: P.id == R.id\n          expr: now() > now()"
+    )
+    root = project_with(tmp_path, **{"dataset.yaml": text})
+    assert policy_reads(root) == [
+        {"file": "access/policies/dataset.yaml", "reason": "the file cannot be read"}
+    ]
+
+
+def test_an_uppercase_extension_is_walked(tmp_path: Path) -> None:
+    root = project_with(tmp_path, **{"Dataset.YAML": rule("now() > now()")})
+    assert [found["file"] for found in policy_reads(root)] == [
+        "access/policies/Dataset.YAML"
+    ]
+
+
+def test_the_reason_never_quotes_the_policy(tmp_path: Path) -> None:
+    root = project_with(
+        tmp_path,
+        **{"dataset.yaml": rule("P.id == 'someone@example.com' && now() > now()")},
+    )
+    assert "someone@example.com" not in json.dumps(policy_reads(root))
 
 
 @pytest.mark.parametrize(

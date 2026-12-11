@@ -65,6 +65,24 @@ _CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
 _OUTSIDE = re.compile(r"\b(request|runtime|auxData|aux_data|globals)\b")
 
 
+class _Strict(yaml.SafeLoader):
+    """A loader that refuses a key written twice: which one Cerbos keeps is its
+    parser's choice, so the walk must not guess."""
+
+
+def _no_duplicates(loader: _Strict, node: yaml.MappingNode, deep: bool = False) -> Any:
+    seen: set[Any] = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in seen:
+            raise yaml.YAMLError(f"duplicate key {key!r}")
+        seen.add(key)
+    return loader.construct_mapping(node, deep=deep)
+
+
+_Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_duplicates)
+
+
 def _expressions(value: Any, inside: bool = False) -> list[str]:
     if isinstance(value, str):
         return [value] if inside else []
@@ -81,6 +99,10 @@ def _expressions(value: Any, inside: bool = False) -> list[str]:
 
 def expression_reads(expression: str) -> str | None:
     """Why a condition reads more than the question, or None when it does not."""
+    if "//" in expression:
+        # A CEL line comment can sit between a function's name and its bracket,
+        # so a call would hide from the match below: refuse the comment.
+        return "contains a comment, which can hide a call"
     for root, field in _ROOT.findall(expression):
         if f"{root}.{field}" not in FIELDS:
             return f"reads {root}.{field}, which is not part of the question"
@@ -99,10 +121,23 @@ def _policy_files(folder: Path) -> list[Path]:
         path
         for path in folder.rglob("*")
         if path.is_file()
-        and path.suffix in SUFFIXES
+        and path.suffix.lower() in SUFFIXES
         and "testdata" not in path.relative_to(folder).parts
         and not path.stem.endswith("_test")
     )
+
+
+def policy_expressions(root: Path) -> int:
+    """How many expressions the walk reads in the project's policies, so a test
+    can tell a policy set with nothing to read from a walk that finds nothing."""
+    total = 0
+    folder = root / POLICIES
+    for path in _policy_files(folder) if folder.is_dir() else []:
+        try:
+            total += len(_expressions(yaml.load(path.read_text(), Loader=_Strict)))
+        except (yaml.YAMLError, UnicodeDecodeError, OSError):
+            continue
+    return total
 
 
 def policy_reads(root: Path) -> list[dict[str, str]]:
@@ -116,14 +151,14 @@ def policy_reads(root: Path) -> list[dict[str, str]]:
     for path in _policy_files(folder):
         name = f"{POLICIES}/{path.relative_to(folder).as_posix()}"
         try:
-            document = yaml.safe_load(path.read_text())
+            document = yaml.load(path.read_text(), Loader=_Strict)
         except (yaml.YAMLError, UnicodeDecodeError, OSError):
             found.append({"file": name, "reason": "the file cannot be read"})
             continue
         for expression in _expressions(document):
             reason = expression_reads(expression)
             if reason is not None:
-                found.append({"file": name, "reason": f"{reason}: {expression}"})
+                found.append({"file": name, "reason": reason})
                 break
     return found
 

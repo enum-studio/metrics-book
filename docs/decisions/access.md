@@ -290,7 +290,7 @@ when it names a policy, is missing or does not parse, the authorizer keeps no
 answer and logs once for each file why. Cerbos still decides every question.
 `policy_reads_security_test.py` proves the shipped policies read only the
 question and that each kind of read is found, and `policy-reads_security_test.ts`
-proves the api keeps nothing for each. An `mb check` refusal that shows the
+proves the api keeps nothing for each. A key written twice, a CEL comment and a file the walk cannot parse count as reads. The record and Cerbos's policies come from one `mb build`; images of different commits must be replaced together. An `mb check` refusal that shows the
 author the same before deploying is not built yet.
 
 Not built: a policy bundle digest or Postgres change marks in the key. The
