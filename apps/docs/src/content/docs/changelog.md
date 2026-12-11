@@ -18,10 +18,16 @@ read as them.
 
 Project format 4. Run `mb upgrade 0.5.0`, then read "Before you upgrade": the
 first run after it rebuilds every mart, and starting the data fresh is the
-simplest path. The API applies migrations 0121 and 0122 when it starts.
+simplest path. The API applies migrations 0121 through 0123 when it starts.
+Migration 0123 builds the masking projection and indexes in the catalog.
 
 `mbr run chain --args '{"full_refresh": true}'` rebuilds incremental models
 from nothing, and `mbr run` takes `--json`.
+
+Report tables share dataset metadata during planning. The API plans up to four
+blocks at once and sends table layouts with the data. KPI tiles load the
+previous period's weekly detail when a reader inspects the tile. Repeated
+queries can reuse eligible results on projects without row rules.
 
 The stack takes the host it runs on. `mb sizing apply` gives jobs and anfra
 what the other services leave of the host, less a reserve and any other
@@ -73,6 +79,8 @@ in the custom command (deploy guides). Until you do, both keep their old limits,
 MiB with 2 CPUs each. Anfra's limit is now `MB_ANFRA_MEMORY` and
 `MB_ANFRA_CPUS` when you set them, and `MB_JOBS_CPUS` joins `MB_JOBS_MEMORY`.
 An `MB_JOBS_MEMORY` you set still wins; remove it to let the host size `jobs`.
+The API gets two CPUs when the effective stack budget is eight CPUs or more.
+Smaller budgets get one API CPU. Set `MB_API_CPUS` to pin it explicitly.
 
 `LOAD_DISK_FLOOR_BYTES` is renamed `BUILD_DISK_FLOOR_BYTES`, since the floor
 now guards the lake's build steps as well as a load. A value you set under the

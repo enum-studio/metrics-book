@@ -46,6 +46,18 @@ const LISTED = JSON.stringify({
 });
 
 describe("loadDatasetCatalog", () => {
+  it("uses only the supported calendar replay proof", () => {
+    for (const version of [undefined, 1, 2, "1"]) {
+      const file = JSON.stringify({
+        datasets: [],
+        calendar_replay_version: version,
+      });
+      expect(loadDatasetCatalog(projectWith(file)).fixedCalendarSource).toBe(
+        version === 1,
+      );
+    }
+  });
+
   it("gives a dataset's tags, template and declared domain as the policies read them", async () => {
     const catalog = loadDatasetCatalog(projectWith(LISTED));
     expect(await catalog.attributes("sales")).toEqual({

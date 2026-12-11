@@ -1,4 +1,5 @@
-import { partNames } from "@metrics-book/charts/page-queries";
+import type { QueryInput } from "@metrics-book/charts/page-filters";
+import { partNames, type TableLayout } from "@metrics-book/charts/page-queries";
 import {
   queryOptions,
   useQuery,
@@ -23,10 +24,21 @@ import type { PageViewer } from "./viewer";
 
 /** A part's answer: exactly what the block's own query would answer. */
 export type QueryAnswer =
-  operations["query"]["responses"][200]["content"]["application/json"];
+  operations["query"]["responses"][200]["content"]["application/json"] & {
+    table_layout?: TableLayout;
+  };
+
+type DeferredQuery = {
+  dataset: string;
+  aql: string;
+  input?: QueryInput;
+  limit?: number;
+  page_size?: number;
+};
 
 /** One NDJSON line of a read, parsed. */
 export type PageReadLine =
+  | { kind: "deferred"; queries: ReadonlyMap<string, DeferredQuery> }
   | { kind: "answer"; block: string; part: string; answer: QueryAnswer }
   | { kind: "refused"; block: string; part: string; error: ApiError }
   /** The read stopped: every part still pending fails with this refusal. */
@@ -44,6 +56,11 @@ export type PageReadSnapshot = {
   phase: "reading" | "done" | "stopped";
   /** The parts landed so far, by `partKey`. */
   parts: ReadonlyMap<string, Landed>;
+  /** The exact queries this generation reserved for a later interaction. */
+  deferred?: {
+    generation: number;
+    queries: ReadonlyMap<string, DeferredQuery>;
+  };
   /** Why the read stopped, when it did. */
   stop: ApiError | null;
   /** The queries the read ran, from its done line. */
@@ -79,13 +96,95 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /** The fields every query answer carries that a block reads. */
 function isQueryAnswer(value: unknown): value is QueryAnswer {
   if (!isRecord(value) || !isRecord(value.result)) return false;
-  const { result, columns } = value;
+  const { result, columns, table_layout: layout } = value;
+  if (
+    layout !== undefined &&
+    (!isRecord(layout) ||
+      typeof layout.dataset !== "string" ||
+      typeof layout.key !== "string" ||
+      !Array.isArray(layout.fields) ||
+      !layout.fields.every(
+        (item: unknown) =>
+          isRecord(item) &&
+          typeof item.name === "string" &&
+          typeof item.alias === "string",
+      ))
+  )
+    return false;
   return (
     Array.isArray(result.fields) &&
     Array.isArray(result.records) &&
     Array.isArray(columns) &&
     typeof value.result_id === "string"
   );
+}
+
+/** Validate the query body received over the stream before retaining it for a later read. */
+function isQueryInput(value: unknown): value is QueryInput {
+  if (!isRecord(value)) return false;
+  return (
+    Array.isArray(value.filters) &&
+    value.filters.every(
+      (f: unknown) =>
+        isRecord(f) &&
+        typeof f.field === "string" &&
+        typeof f.operator === "string" &&
+        Array.isArray(f.values) &&
+        f.values.every(
+          (v: unknown) => typeof v === "string" || typeof v === "boolean",
+        ) &&
+        (f.modifier === undefined || typeof f.modifier === "string") &&
+        (f.aggregation === undefined || typeof f.aggregation === "string"),
+    ) &&
+    Array.isArray(value.conditions) &&
+    value.conditions.every(
+      (c: unknown) => isRecord(c) && typeof c.expr === "string",
+    ) &&
+    Array.isArray(value.sorts) &&
+    value.sorts.every(
+      (s: unknown) =>
+        isRecord(s) &&
+        typeof s.field === "string" &&
+        (s.direction === "asc" || s.direction === "desc"),
+    ) &&
+    Array.isArray(value.dateDrills) &&
+    value.dateDrills.every(
+      (d: unknown) =>
+        isRecord(d) &&
+        typeof d.field === "string" &&
+        typeof d.grain === "string",
+    )
+  );
+}
+
+function deferredQueries(items: unknown[]): ReadonlyMap<string, DeferredQuery> {
+  const queries = new Map<string, DeferredQuery>();
+  for (const item of items) {
+    if (
+      !isRecord(item) ||
+      typeof item.block !== "string" ||
+      typeof item.part !== "string" ||
+      !isRecord(item.query)
+    )
+      throw unreadable();
+    const { dataset, aql, input, limit, page_size } = item.query;
+    if (
+      typeof dataset !== "string" ||
+      typeof aql !== "string" ||
+      (input !== undefined && !isQueryInput(input)) ||
+      (limit !== undefined && typeof limit !== "number") ||
+      (page_size !== undefined && typeof page_size !== "number")
+    )
+      throw unreadable();
+    queries.set(partKey(item.block, item.part), {
+      dataset,
+      aql,
+      input,
+      limit,
+      page_size,
+    });
+  }
+  return queries;
 }
 
 /** A line's refusal as the ApiError a block's own query would have thrown. */
@@ -118,6 +217,8 @@ export function parseLine(text: string): PageReadLine {
     });
   }
   if (!isRecord(value)) throw unreadable();
+  if (Array.isArray(value.deferred))
+    return { kind: "deferred", queries: deferredQueries(value.deferred) };
   if (value.done === true && typeof value.queries === "number")
     return { kind: "done", queries: value.queries };
   const error = value.error === undefined ? undefined : refusalOf(value.error);
@@ -136,6 +237,11 @@ export function applyLine(
   line: PageReadLine,
 ): PageReadSnapshot {
   switch (line.kind) {
+    case "deferred":
+      return {
+        ...snapshot,
+        deferred: { generation: snapshot.generation, queries: line.queries },
+      };
     case "answer":
     case "refused": {
       const parts = new Map(snapshot.parts);
@@ -214,14 +320,19 @@ export const pageReadQuery = (
   caller: "interactive" | "renderer" = "interactive",
   /** Only these blocks, by place, as a block in a person's space reads. */
   blocks?: readonly string[],
-) =>
-  queryOptions({
+) => {
+  const deferKpiComparisons =
+    caller === "interactive" && viewer?.startsWith("person:") === true;
+  return queryOptions({
     queryKey: readKey(path, filters, parameter, viewer, blocks),
     retry: false,
     // The snapshot holds Maps; nothing in it is worth comparing deeply.
     structuralSharing: false,
     // Kept across a reload only once the read has everything.
-    meta: { keep: (snapshot: PageReadSnapshot) => snapshot.phase === "done" },
+    meta: {
+      deferKpiComparisons,
+      keep: (snapshot: PageReadSnapshot) => snapshot.phase === "done",
+    },
     queryFn: async ({ client, signal, queryKey }) => {
       let snapshot = startSnapshot();
       client.setQueryData(queryKey, snapshot);
@@ -234,6 +345,7 @@ export const pageReadQuery = (
               template.replace("{path}", rendererPagePath(path)),
           }),
           body: {
+            ...(deferKpiComparisons && { defer_kpi_comparison_series: true }),
             ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),
             ...(parameter !== null && { parameter }),
             ...(blocks !== undefined && { blocks: [...blocks] }),
@@ -260,6 +372,7 @@ export const pageReadQuery = (
     },
     staleTime: (query) => readStaleTime(query.state.data),
   });
+};
 
 const readStaleTime = (snapshot: PageReadSnapshot | undefined) =>
   snapshot?.phase === "reading" ? 0 : freshWindow();
@@ -323,7 +436,12 @@ export async function readLines(
 }
 
 /** Which fetch of which read a block's data comes from. */
-export type ReadRef = { key: PageReadKey; generation: number };
+export type ReadRef = {
+  key: PageReadKey;
+  generation: number;
+  deferKpiComparisons?: boolean;
+  deferred?: ReadonlyMap<string, DeferredQuery>;
+};
 
 /** One block's place in the open page's read. */
 export type BlockRead = { read: ReadRef; block: string };
@@ -346,15 +464,24 @@ export const BlockIdContext = createContext<string | undefined>(undefined);
 export function useBlockRead(): BlockRead | null | undefined {
   const options = useContext(PageReadContext);
   const block = useContext(BlockIdContext);
-  const generation = useQuery({
+  const plan = useQuery({
     ...(options ?? NO_READ),
     // This observer only listens: the page's own observer starts the read.
     enabled: false,
-    select: (snapshot) => snapshot.generation,
+    // This immutable plan lands before its eager answers. Blocks need no update for each row or part.
+    select: (snapshot) => snapshot.deferred ?? snapshot.generation,
   }).data;
   if (options === undefined || block === undefined) return undefined;
-  if (generation === undefined) return null;
-  return { read: { key: options.queryKey, generation }, block };
+  if (plan === undefined) return null;
+  return {
+    read: {
+      key: options.queryKey,
+      generation: typeof plan === "number" ? plan : plan.generation,
+      deferred: typeof plan === "number" ? undefined : plan.queries,
+      deferKpiComparisons: options.meta?.deferKpiComparisons === true,
+    },
+    block,
+  };
 }
 const NO_READ = pageReadQuery("", {}, null, null);
 

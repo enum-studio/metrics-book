@@ -109,6 +109,39 @@ def test_a_project_with_no_semantic_folder_has_no_datasets(tmp_path: Path) -> No
     assert json.loads(catalog_json(tmp_path))["datasets"] == []
 
 
+def test_unscoped_dataset_uses_the_served_source_digest(tmp_path: Path) -> None:
+    from metrics_book.semantic_source import prepare_serving_source
+
+    project = project_with(tmp_path, {"orders.aml": dataset("orders")})
+    previous = None
+    for label in ("Sales", "Sales today"):
+        (project / "semantic/orders.aml").write_text(
+            dataset("orders").replace("label: 'orders'", f"label: '{label}'")
+        )
+        catalog = json.loads(catalog_json(project))
+        serving = tmp_path / label
+        shutil.copytree(project / "semantic", serving)
+        assert catalog["semantic_source_digest"] == prepare_serving_source(serving)
+        assert catalog["semantic_source_digest"] != previous
+        previous = catalog["semantic_source_digest"]
+
+
+def test_only_fully_read_fixed_date_sources_qualify_for_calendar_replay(tmp_path: Path):
+    project = project_with(tmp_path, {"sales.aml": dataset("sales")})
+    model = project / "semantic/hidden.aml"
+    model.write_text(
+        "Model hidden { measure n { definition: @aql count(hidden.id) ;; } }"
+    )
+    assert json.loads(catalog_json(project))["calendar_replay_version"] == 1
+    model.write_text(
+        "Model hidden { measure n { definition: @aql count(hidden.id) "
+        "| where(hidden.date matches @(last 12 hours)) ;; } }"
+    )
+    assert "calendar_replay_version" not in json.loads(catalog_json(project))
+    model.rename(model.with_suffix(".AML"))
+    assert "calendar_replay_version" not in json.loads(catalog_json(project))
+
+
 def test_a_lookalike_tag_reaches_the_file_exactly_as_written(tmp_path: Path) -> None:
     tag = "sensitivity\u200b:restricted"
     project = project_with(tmp_path, {"d.dataset.aml": dataset("d", tag)})

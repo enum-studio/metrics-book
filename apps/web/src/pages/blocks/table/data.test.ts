@@ -1,8 +1,9 @@
 import type * as apiClient from "../../../api/client";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { ANONYMOUS_TABLE_ROWS, tableQuery } from "./data";
 import { pageFilters } from "../../filters";
+import { pageReadQuery, partSource } from "../../page-read";
 import { readableAliases } from "./aql";
 
 vi.mock("../../../api/client", async (original) => {
@@ -18,6 +19,214 @@ vi.mock("../../../api/client", async (original) => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+it("draws a planned table from its authorized column mapping without describing its dataset", async () => {
+  const paths: string[] = [];
+  vi.stubGlobal("fetch", (request: Request) => {
+    const path = new URL(request.url).pathname;
+    paths.push(path);
+    if (!path.endsWith("/read")) throw new Error(`Unexpected request: ${path}`);
+    return new Response(
+      [
+        JSON.stringify({
+          block: "0.0",
+          part: "table",
+          answer: {
+            result_id: "table-result",
+            columns: [{ name: "row", semantic_type: "text" }],
+            result: { fields: ["row"], records: [["web"]] },
+            next_cursor: null,
+            table_layout: {
+              dataset: "sales",
+              key: "orders.channel",
+              fields: [{ name: "orders.channel", alias: "row" }],
+            },
+          },
+        }),
+        JSON.stringify({ done: true, queries: 1 }),
+      ].join("\n"),
+      { headers: { "content-type": "application/x-ndjson" } },
+    );
+  });
+  const client = new QueryClient();
+  const viewer = "person:p-1";
+  const options = pageReadQuery("sales/overview", {}, null, viewer);
+  const { generation } = await client.query(options);
+  const source = partSource(
+    { read: { key: options.queryKey, generation }, block: "0.0" },
+    "table",
+  );
+  const filters = pageFilters(
+    [],
+    {},
+    { today: "2026-11-24", weekStarts: "monday" },
+  );
+  const table = await client.query(
+    tableQuery(
+      { rows: "orders.channel", dataset: "sales" },
+      filters,
+      null,
+      undefined,
+      viewer,
+      undefined,
+      source,
+    ),
+  );
+  expect(table.rows).toEqual([{ "orders.channel": "web" }]);
+  expect(paths).toHaveLength(1);
+});
+
+it("shares the dataset descriptions for tables in one page read only", async () => {
+  const datasets = ["sales", "stock", "orders", "returns"];
+  const tables = Array.from({ length: 13 }, (_, index) => ({
+    rows: "orders.channel",
+    dataset: datasets[index % datasets.length],
+  }));
+  const described: string[] = [];
+  let descriptions = Promise.withResolvers<undefined>();
+  const firstDescription = Promise.withResolvers<AbortSignal>();
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/read")) {
+      const lines = tables.map((_, index) =>
+        JSON.stringify({
+          block: `0.${String(index)}`,
+          part: "table",
+          answer: {
+            result_id: `table-${String(index)}`,
+            columns: [],
+            result: { fields: ["channel"], records: [[String(index)]] },
+            next_cursor: null,
+          },
+        }),
+      );
+      lines.push(JSON.stringify({ done: true, queries: tables.length }));
+      return new Response(lines.join("\n"), {
+        headers: { "content-type": "application/x-ndjson" },
+      });
+    }
+    if (!path.includes("/datasets/"))
+      throw new Error(`Unexpected request path: ${path}`);
+    described.push(path.slice(path.lastIndexOf("/") + 1));
+    firstDescription.resolve(request.signal);
+    await descriptions.promise;
+    request.signal.throwIfAborted();
+    return Response.json({
+      models: [{ name: "orders", fields: [{ name: "channel" }] }],
+      dimensions: [],
+      metrics: [],
+    });
+  });
+  const client = new QueryClient();
+  const viewer = "person:p-1";
+  const options = pageReadQuery("sales/overview", {}, null, viewer);
+  const filters = pageFilters(
+    [],
+    {},
+    { today: "2026-11-24", weekStarts: "monday" },
+  );
+  for (let reload = 0; reload < 2; reload++) {
+    const { generation } = await client.query({ ...options, staleTime: 0 });
+    const tableAt = (table: (typeof tables)[number], block: string) =>
+      tableQuery(
+        table,
+        filters,
+        null,
+        undefined,
+        viewer,
+        undefined,
+        partSource(
+          { read: { key: options.queryKey, generation }, block },
+          "table",
+        ),
+      );
+    if (reload === 0) {
+      const departing = tableAt(
+        { rows: "orders.channel", dataset: "sales" },
+        "0.departing",
+      );
+      const cancelled = expect(client.query(departing)).rejects.toThrow(
+        "CancelledError",
+      );
+      const pending = client.query(
+        tableAt({ rows: "orders.channel", dataset: "sales" }, "0.0"),
+      );
+      const requestSignal = await firstDescription.promise;
+      await client.cancelQueries({ queryKey: departing.queryKey, exact: true });
+      await cancelled;
+      expect(requestSignal.aborted).toBe(false);
+      descriptions.resolve(undefined);
+      await expect(pending).resolves.toMatchObject({
+        rows: [{ "orders.channel": "0" }],
+      });
+    } else descriptions.resolve(undefined);
+    const answers = await Promise.all(
+      tables.map((table, index) =>
+        client.query(tableAt(table, `0.${String(index)}`)),
+      ),
+    );
+    expect(answers.map(({ rows, key }) => ({ rows, key }))).toEqual(
+      tables.map((_, index) => ({
+        rows: [{ "orders.channel": String(index) }],
+        key: "orders.channel",
+      })),
+    );
+    expect(described).toEqual(datasets);
+    described.length = 0;
+    descriptions = Promise.withResolvers<undefined>();
+  }
+});
+
+it("aborts the shared description when the last table leaves", async () => {
+  const requested = Promise.withResolvers<AbortSignal>();
+  const response = Promise.withResolvers<Response>();
+  const fetchDataset = vi.fn((request: Request) => {
+    requested.resolve(request.signal);
+    return response.promise;
+  });
+  vi.stubGlobal("fetch", fetchDataset);
+  const client = new QueryClient();
+  const viewer = "person:p-1";
+  const read = {
+    key: pageReadQuery("sales/overview", {}, null, viewer).queryKey,
+    generation: 1,
+  };
+  const filters = pageFilters(
+    [],
+    {},
+    { today: "2026-11-24", weekStarts: "monday" },
+  );
+  const observe = (block: string) =>
+    new QueryObserver(
+      client,
+      tableQuery(
+        { rows: "orders.channel", dataset: "sales" },
+        filters,
+        null,
+        "orders.id",
+        viewer,
+        undefined,
+        partSource({ read, block }, "table"),
+      ),
+    ).subscribe(() => undefined);
+  const leaveFirst = observe("0.0");
+  const leaveLast = observe("0.1");
+  try {
+    const signal = await requested.promise;
+    expect(fetchDataset).toHaveBeenCalledTimes(1);
+    leaveFirst();
+    expect(signal.aborted).toBe(false);
+    leaveLast();
+    expect(signal.aborted).toBe(true);
+  } finally {
+    leaveFirst();
+    leaveLast();
+    response.resolve(
+      Response.json({ models: [], dimensions: [], metrics: [] }),
+    );
+  }
+});
+
 it.each([undefined, "orders.id"])(
   "queries the row and stable key with the range and entity filters, then reads the same stored result's next page with key %s",
   async (recordKey) => {

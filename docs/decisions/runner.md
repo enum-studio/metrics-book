@@ -454,6 +454,7 @@ The rule, in `metrics_book/sizing.py`:
 | fixed services | none | their compose limits, 3,488 MiB with the gateway overlay | |
 | anfra memory | `MB_ANFRA_MEMORY` pins it | a quarter of what the fixed services leave of the budget | at least 2,048 MiB |
 | jobs memory | `MB_JOBS_MEMORY` pins it | the rest | at least 2,560 MiB |
+| API CPUs | `MB_API_CPUS` pins it | 2 at a stack budget of 8 CPUs or more, otherwise 1 | a pin may use up to the stack budget |
 | CPUs, share mode | `MB_JOBS_CPUS`, `MB_ANFRA_CPUS` | every budget core each; jobs leaves one at 4 cores or fewer | at most the budget |
 | CPUs, cap mode | the same | jobs the budget less 2, anfra a quarter | at least 2, at most the budget |
 
@@ -520,7 +521,7 @@ Why this shape:
   for an operator who wants more or less.
 - **Pins win in compose itself.** The limit is
   `${MB_JOBS_MEMORY:-${MB_HOST_JOBS_MEMORY:-2560m}}`, and the same for
-  `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY` and `MB_ANFRA_CPUS`. Settings live in the
+  `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS` and `MB_API_CPUS`. Settings live in the
   stack env file; `mb sizing set` changes one line there and leaves every other
   line, and its diff shows sizing lines alone. `mb sizing apply` writes only the
   `MB_HOST_*` names, to a file of its own that holds no secret, and refuses a

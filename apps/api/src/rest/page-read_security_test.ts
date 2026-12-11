@@ -179,6 +179,7 @@ const pages: PageCatalog = {
         name: "Sales",
         pages: [
           "sales/overview",
+          "sales/weekly",
           "sales/gross",
           "sales/long",
           "sales/pivot",
@@ -198,6 +199,13 @@ const pages: PageCatalog = {
   },
   pages: [
     page("sales/overview", "everyone", [SALES]),
+    {
+      ...page("sales/weekly", "everyone", [SALES]),
+      filters: [],
+      sections: [
+        { blocks: [{ kpi_tiles: { metrics: [SALES], sparkline: true } }] },
+      ],
+    },
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
     NAMING_GUIDE,
@@ -512,29 +520,73 @@ describe("who may read a page's data", () => {
   it("answers a person's plan without running it", async () => {
     const { app, sql } = services();
     const viewer = await signIn(fixture.built, ["viewer"]);
-    const answer = await read(
-      app(),
-      "sales/overview",
-      { cookie: viewer, origin: BASE },
-      { plan: true },
-    );
-    expect(answer.status).toBe(200);
-    const plan: unknown = await answer.json();
-    expect(plan).toMatchObject({
-      queries: [
-        {
-          dataset: "ecommerce_sales",
-          priority: 0,
-          parts: [
-            { block: "0.0", part: "tile:0:current" },
-            { block: "0.0", part: "tile:0:comparison" },
-          ],
+    const descriptors = vi.spyOn(fixture.catalog, "pageMetricDescriptors");
+    const freshness = vi.spyOn(fixture.catalog, "pageDataFreshness");
+    const lookups = { descriptors: 0, freshness: 0 };
+    const scopedCatalog = fixture.catalog.forPrincipal.bind(fixture.catalog);
+    const forPrincipal = vi
+      .spyOn(fixture.catalog, "forPrincipal")
+      .mockImplementation((principal) => {
+        const scoped = scopedCatalog(principal);
+        return {
+          ...scoped,
+          pageMetricDescriptors(...args) {
+            lookups.descriptors++;
+            return scoped.pageMetricDescriptors(...args);
+          },
+          pageDataFreshness(...args) {
+            lookups.freshness++;
+            return scoped.pageDataFreshness(...args);
+          },
+        };
+      });
+    try {
+      const target = app();
+      const headers = { cookie: viewer, origin: BASE };
+      const definition = await from(target, "/api/v1/pages/sales/overview", {
+        headers,
+      });
+      expect(definition.status).toBe(200);
+      expect(await definition.json()).toMatchObject({
+        metric_descriptors: {
+          items: {
+            [`${SALES.dataset}.${SALES.metric}`]: {
+              values: { date: "dim_ecommerce_high_level__dates.calendar_date" },
+            },
+          },
         },
-      ],
-      refused: [],
-    });
-    expect(JSON.stringify(plan)).toContain("| where(");
-    expect(sql).toEqual([]);
+      });
+      expect(descriptors).toHaveBeenCalledTimes(1);
+      expect(freshness).toHaveBeenCalledTimes(1);
+      forPrincipal.mockClear();
+
+      const answer = await read(target, "sales/overview", headers, {
+        plan: true,
+      });
+      expect(answer.status).toBe(200);
+      const plan: unknown = await answer.json();
+      expect(plan).toMatchObject({
+        queries: [
+          {
+            dataset: "ecommerce_sales",
+            priority: 0,
+            parts: [
+              { block: "0.0", part: "tile:0:current" },
+              { block: "0.0", part: "tile:0:comparison" },
+            ],
+          },
+        ],
+        refused: [],
+      });
+      expect(JSON.stringify(plan)).toContain("| where(");
+      expect(sql).toEqual([]);
+      expect(forPrincipal).toHaveBeenCalledTimes(1);
+      expect(lookups).toEqual({ descriptors: 1, freshness: 0 });
+    } finally {
+      descriptors.mockRestore();
+      freshness.mockRestore();
+      forPrincipal.mockRestore();
+    }
   });
 
   it("answers a viewer's plan of a guide with a naming block, which plans nothing", async () => {
@@ -1274,6 +1326,48 @@ describe("an anonymous visitor's read", () => {
 });
 
 describe("a signed-in read", () => {
+  it("sends the eager comparison's exact query before the first KPI when the page omits shell controls", async () => {
+    const { pageRead } = services();
+    const reader = person(["viewer"]);
+    const path = "sales/weekly";
+    const eager = await pageRead.start(
+      reader,
+      path,
+      { plan: true },
+      randomUUID(),
+    );
+    const prior = eager.asks.find(
+      (ask) => ask.part === "tile:0:previous_spark",
+    );
+    if (prior?.kind !== "own") throw new Error("Missing eager comparison");
+    const { dataset, aql, input, limit, page_size } = prior;
+    const deferred = await pageRead.start(
+      reader,
+      path,
+      { defer_kpi_comparison_series: true },
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await deferred.run((line) => {
+      lines.push(line);
+    });
+    expect(lines[0]).toEqual({
+      deferred: [
+        {
+          block: "0.0",
+          part: prior.part,
+          query: { dataset, aql, input, limit, page_size },
+        },
+      ],
+    });
+    expect(eager.plan.queries.length - deferred.plan.queries.length).toBe(1);
+    expect(parts(lines).map((part) => part.part)).not.toContain(prior.part);
+    expect(lines.at(-1)).toMatchObject({
+      done: true,
+      queries: deferred.plan.queries.length,
+    });
+  });
+
   it("has no anonymous deadline: it reads to its done line", async () => {
     const { pageRead } = services([], {
       anonymousDeadlineMs: 1,

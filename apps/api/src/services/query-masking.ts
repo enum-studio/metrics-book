@@ -183,7 +183,10 @@ async function tagCatalog(
     own: unknown;
     fallback: unknown;
   }>(
-    "select id, kind, attrs->'policy_tags' as tags, attrs->'policy_tags_unfit' as unfit, attrs->'measure_policy_tags' as measures, attrs->'measure_policy_tags_unfit' as measures_unfit, attrs->'measure_policy_tags_own' as measures_own, attrs->'policy_tags_own' as own, attrs->'policy_tags_fallback' as fallback from catalog_node where kind in ('model','dimension','metric') or (kind = 'dbt_column' and attrs ? 'policy_tags') order by id",
+    `select id, kind, masking->'tags' as tags, masking->'unfit' as unfit,
+         masking->'measures' as measures, masking->'measures_unfit' as measures_unfit,
+         masking->'measures_own' as measures_own, masking->'own' as own, masking->'fallback' as fallback
+       from catalog_node where masking is not null order by id`,
   );
   // The flags and declared column tags of the generation anfra serves, from
   // the lineage step that ran before its publish, never the catalog's later
@@ -317,7 +320,14 @@ async function tagCatalog(
   )
     return catalog;
   const edges = await db.query<{ child_id: string; parent_id: string }>(
-    "select child_id, parent_id from catalog_edge where edge_type = 'reads' and ((child_id like 'model:%' and parent_id like 'dbt_model:%') or (child_id = any($1::text[]) and parent_id like 'dbt_column:%')) order by child_id, parent_id",
+    // The parent kinds are disjoint. PostgreSQL can scan the small model
+    // index and look up only the tagged dimensions by their child keys.
+    `select child_id, parent_id from catalog_edge
+       where edge_type = 'reads' and child_id like 'model:%' and parent_id like 'dbt_model:%'
+     union all
+     select child_id, parent_id from catalog_edge
+       where edge_type = 'reads' and child_id = any($1::text[]) and parent_id like 'dbt_column:%'
+     order by child_id, parent_id`,
     [[...dimensions.keys()]],
   );
   for (const edge of edges.rows) {

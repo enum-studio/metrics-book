@@ -119,6 +119,9 @@ import type { RateLimiter } from "./rate-limit.js";
 import {
   compiledSqlCache,
   compiledSqlKey,
+  fixedPageDates,
+  hasCalendarBound,
+  hasIntradayBound,
   type CompiledSqlCache,
   utcDayOf,
 } from "./compiled-sql.js";
@@ -136,6 +139,7 @@ export interface DatasetCatalog {
   /** Every dataset the api serves, in no particular order. */
   names(): string[];
   semanticSourceDigest?: string;
+  fixedCalendarSource?: boolean;
   rowRules?(dataset: string): readonly RowRule[];
   rowJoins?(dataset: string): readonly RowJoin[];
   /** Built documentation only; never used to authorize a request. */
@@ -1787,6 +1791,26 @@ export function createQueryService(deps: QueryDeps): QueryService {
       )
     ).rows[0]?.columns;
     if (columns === undefined) throw notFound("not_found");
+    return formatPage(
+      principal,
+      id,
+      result.totalRows,
+      result.nextCursor,
+      columns,
+      result.columns.map((column) => column.name),
+      result.rows,
+    );
+  }
+
+  function formatPage(
+    principal: Principal,
+    id: string,
+    totalRows: number,
+    nextCursor: string | null,
+    columns: StoredColumn[],
+    fields: string[],
+    records: QueryPage["result"]["records"],
+  ): QueryPage {
     const maskedFields = columns.flatMap(
       (column) => column.masked_fields ?? [],
     );
@@ -1794,8 +1818,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
       validateQueryRows(
         columns.map((column) => column.query_column),
         {
-          fields: result.columns.map((column) => column.name),
-          records: result.rows,
+          fields,
+          records,
         },
         "stored page",
       );
@@ -1804,12 +1828,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
     }
     return {
       result_id: id,
-      total_rows: result.totalRows,
-      next_cursor: result.nextCursor,
+      total_rows: totalRows,
+      next_cursor: nextCursor,
       columns: columns.map((column) => column.query_column),
       result: {
-        fields: result.columns.map((column) => column.name),
-        records: result.rows,
+        fields,
+        records,
       },
       ...(maskedFields.length > 0 && { masked_fields: maskedFields }),
     };
@@ -2429,6 +2453,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   dataset,
                   aqlHash: requestedHash,
                   columns,
+                  ...(!sort && { completePageSize: page_size ?? 100 }),
                   rowScope,
                   // Read when the answer is finished, after every tag it
                   // touches is decided.
@@ -2474,8 +2499,30 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       maxBytes,
                     })
                   : null;
-              const keptAnswer =
+              const compile = async () =>
+                (
+                  await engine
+                    .compile({ dataset, aql, input, signal: deadline })
+                    .catch(withhold)
+                ).sql;
+              let keptAnswer =
                 answerKey === null ? undefined : queryAnswers.get(answerKey);
+              const fixedDates =
+                catalog.semanticSourceDigest !== undefined &&
+                catalog.fixedCalendarSource === true &&
+                fixedPageDates(aql, input);
+              let freshSql: string | undefined;
+              if (
+                keptAnswer !== undefined &&
+                !fixedDates &&
+                hasCalendarBound(keptAnswer.sql)
+              ) {
+                freshSql = await compile();
+                if (freshSql !== keptAnswer.sql) {
+                  if (answerKey !== null) queryAnswers.delete(answerKey);
+                  keptAnswer = undefined;
+                }
+              }
               // A governed query is proved before anfra runs it. Its SQL
               // comes from a kept answer or the cache when the same request
               // ran or compiled within the TTL; anfra then compiles it once,
@@ -2490,20 +2537,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     ? null
                     : compiledSqlKey(compiledRequest);
                 const kept =
-                  keptAnswer?.sql ??
-                  (key === null ? undefined : compiledSql.get(key));
-                const sql =
-                  kept ??
-                  (
-                    await engine
-                      .compile({
-                        dataset,
-                        aql,
-                        input,
-                        signal: deadline,
-                      })
-                      .catch(withhold)
-                  ).sql;
+                  freshSql === undefined
+                    ? (keptAnswer?.sql ??
+                      (key === null ? undefined : compiledSql.get(key)))
+                    : undefined;
+                const sql = freshSql ?? kept ?? (await compile());
                 proved = { sql, key, kept: kept !== undefined };
                 // On a hit as on a fresh compile: this request's own proof.
                 await verifyAll(sql);
@@ -2616,7 +2654,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // anfra compiled the proved SQL again for this run: keep it.
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.
+              const noTimestampBounds = !hasIntradayBound(streamed.sql);
               if (
+                noTimestampBounds &&
+                (fixedDates || !hasCalendarBound(streamed.sql)) &&
                 executionVerified &&
                 stream.matched &&
                 proved?.key &&
@@ -2697,8 +2738,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
               if (
                 recorder !== undefined &&
                 answerKey !== null &&
+                noTimestampBounds &&
                 (verifyAll === undefined ||
-                  (executionVerified && stream.matched))
+                  (executionVerified && stream.matched)) &&
+                (await planFunctionOffList(
+                  streamed.sql,
+                  undefined,
+                  "replay",
+                )) === undefined
               ) {
                 const answer = recorder.kept({
                   sql: streamed.sql,
@@ -2743,7 +2790,18 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   isMeasure: column.isMeasure || metrics.has(column.fieldName),
                 }));
               }
-              let first = await page(principal, stored.id, { page_size, sort });
+              let first =
+                stored.completePage === undefined
+                  ? await page(principal, stored.id, { page_size, sort })
+                  : formatPage(
+                      principal,
+                      stored.id,
+                      stored.totalRows,
+                      null,
+                      columns,
+                      columns.map((column) => column.name),
+                      stored.completePage,
+                    );
               const warnings = repeatedTotals({
                 columns: warningColumns,
                 result: {

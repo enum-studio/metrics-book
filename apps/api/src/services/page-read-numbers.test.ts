@@ -198,7 +198,7 @@ function semanticCatalog(
           ]),
         ),
       }),
-    getDataset: (_principal, { name }) =>
+    tableSchema: (_principal, { name }) =>
       Promise.resolve({
         models: (layer.datasets.get(name)?.models ?? []).map((model) => ({
           name: model,
@@ -302,7 +302,7 @@ it("gives every part of every example page the number its own query gives", asyn
         };
       },
     },
-    catalog: semanticCatalog(layer),
+    catalog: { forPrincipal: () => semanticCatalog(layer) },
     queries,
     datasets: { rowRules: () => [] },
     limiter: createRateLimiter(pool, { limit: 100_000, windowSeconds: 86400 }),
@@ -346,6 +346,9 @@ it("gives every part of every example page the number its own query gives", asyn
         );
       const ask = started.asks.find(
         (each) => each.block === line.block && each.part === line.part,
+      );
+      expect(line.answer.table_layout).toEqual(
+        ask?.kind === "own" ? ask.tableLayout : undefined,
       );
       if (ask?.kind !== "scalar") continue;
       const own = await ownAnswer(ask);

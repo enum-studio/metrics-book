@@ -21826,6 +21826,7 @@ export interface operations {
       content: {
         "application/json": {
           blocks?: string[];
+          defer_kpi_comparison_series?: boolean;
           filters?: {
             [key: string]: string | string[];
           };

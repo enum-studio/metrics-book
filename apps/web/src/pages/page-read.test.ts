@@ -402,8 +402,8 @@ it("aborts the old read and starts a new one when the filters change, and the ol
   await started(reads, 1);
   expect(reads[0]?.signal.aborted).toBe(true);
   expect(reads.map((read) => read.body)).toEqual([
-    { filters: { period: "last_7_days" } },
-    { filters: { period: "last_30_days" } },
+    { filters: { period: "last_7_days" }, defer_kpi_comparison_series: true },
+    { filters: { period: "last_30_days" }, defer_kpi_comparison_series: true },
   ]);
   // The new read is a new generation; the old one's waiting parts never land.
   expect(

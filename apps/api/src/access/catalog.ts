@@ -140,6 +140,7 @@ export function loadDatasetCatalog(
     .object({
       metrics: z.record(z.string(), metricDocumentation).default({}),
       sync_examples: syncExamples.default([]),
+      calendar_replay_version: z.unknown().optional(),
       semantic_source_digest: z
         .string()
         .regex(/^[a-f0-9]{64}$/u)
@@ -149,6 +150,7 @@ export function loadDatasetCatalog(
   return {
     modelDomains,
     semanticSourceDigest: generated.semantic_source_digest,
+    fixedCalendarSource: generated.calendar_replay_version === 1,
     syncExamples: generated.sync_examples,
     metricDocumentation: (dataset, metric) => {
       const found = Object.hasOwn(generated.metrics, metric)

@@ -1,3 +1,4 @@
+import { planPage } from "./page-plan.js";
 import { describe, expect, it } from "vitest";
 import {
   mapQuery,
@@ -126,6 +127,36 @@ describe("a page's blocks as asks", () => {
         aql: seriesAql("net_sales", DATE, comparison, "week"),
       }),
     ]);
+  });
+
+  it("defers only built-in tile comparison series and still counts them towards the page limit", async () => {
+    const { asks } = await pageAsks(
+      context([
+        { kpi_tiles: { metrics: [SALES, ORDERS], sparkline: true } },
+        {
+          kpi_tiles: { metrics: [SALES], sparkline: true, draw: "custom_tile" },
+        },
+        { trend: { metrics: [SALES] } },
+      ]),
+      lookups,
+    );
+    const options = { ruled: () => false };
+    const all = planPage(asks, options);
+    const deferred = { ...options, deferKpiComparisons: true };
+    const initial = planPage(asks, deferred);
+    expect(initial).toEqual(
+      all.filter(
+        ({ parts }) =>
+          !parts.some(
+            ({ block, part }) =>
+              block === "0.0" && part.endsWith(":previous_spark"),
+          ),
+      ),
+    );
+    expect(all.length - initial.length).toBe(2);
+    expect(() =>
+      planPage(asks, { ...deferred, maxQueries: all.length - 1 }),
+    ).toThrow(/more queries/);
   });
 
   it("asks a tile group's members as scalars, each its own part, and skips a metric without a date", async () => {
@@ -296,8 +327,97 @@ describe("a page's blocks as asks", () => {
         input,
         limit: 2001,
         page_size: 1000,
+        tableLayout: {
+          dataset: "sales",
+          key: "orders.channel",
+          fields: [
+            { name: "orders.channel", alias: "channel" },
+            { name: "net_sales", alias: "net_sales" },
+          ],
+        },
       },
     ]);
+  });
+
+  it("reads each table dataset once per page plan and keeps every table's query", async () => {
+    const datasets = ["sales", "stock", "orders", "returns"];
+    const tables = Array.from({ length: 13 }, (_, index) => ({
+      table: {
+        rows: "orders.channel",
+        dataset: datasets[index % datasets.length],
+      },
+    }));
+    const described: string[] = [];
+    const lookup: PageLookups = {
+      ...lookups,
+      schema: (dataset) => {
+        described.push(dataset);
+        return lookups.schema("sales");
+      },
+    };
+
+    for (let plan = 0; plan < 2; plan++) {
+      const { asks, refused } = await pageAsks(context(tables), lookup);
+      expect(refused).toEqual([]);
+      expect(
+        asks.map(({ block, dataset, kind }) => ({ block, dataset, kind })),
+      ).toEqual(
+        tables.map(({ table }, index) => ({
+          block: `0.${String(index)}`,
+          dataset: table.dataset,
+          kind: "own",
+        })),
+      );
+      for (const ask of asks)
+        expect(ask).toMatchObject({
+          aql: "explore { dimensions { channel: orders.channel }   }",
+          input,
+          page_size: 1000,
+          limit: 50_000,
+        });
+    }
+
+    expect(described).toEqual([...datasets, ...datasets]);
+  });
+
+  it("plans only the requested blocks in bounded groups and preserves their page priorities", async () => {
+    const datasets = [
+      "skip",
+      "sales",
+      "stock",
+      "orders",
+      "returns",
+      "shipping",
+      "fees",
+    ];
+    const tables = datasets.map((dataset) => ({
+      table: { rows: "orders.channel", dataset },
+    }));
+    const selected = datasets
+      .slice(1)
+      .map((_, index) => `0.${String(index + 1)}`);
+    const started: string[] = [];
+    let active = 0;
+    let peak = 0;
+    const { asks } = await pageAsks(
+      context(tables),
+      {
+        ...lookups,
+        schema: async (dataset) => {
+          started.push(dataset);
+          peak = Math.max(peak, ++active);
+          const schema = await lookups.schema("sales");
+          active--;
+          return schema;
+        },
+      },
+      new Set(selected),
+    );
+    expect(started).toEqual(datasets.slice(1));
+    expect(peak).toBe(4);
+    expect(asks.map(({ block, priority }) => [block, priority])).toEqual(
+      selected.map((block, index) => [block, index + 1]),
+    );
   });
 
   it("asks nothing for a table whose record key changes its query, which the browser reads itself", async () => {

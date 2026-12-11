@@ -1,5 +1,9 @@
 import { partNames, type PartPeriod } from "@metrics-book/charts/page-queries";
-import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  skipToken,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { api, ApiError, read } from "../../api/client";
 import {
   metricDefinition,
@@ -13,6 +17,7 @@ import {
 } from "../data";
 import {
   pagePart,
+  partKey,
   readKeyed,
   type PartSource,
   type QueryAnswer,
@@ -124,6 +129,7 @@ export const tileQuery = (
   sparkline: boolean,
   descriptor?: PageMetricRead,
   source?: PartSource,
+  deferComparisonSpark = false,
 ) =>
   queryOptions({
     ...readKeyed(
@@ -133,6 +139,7 @@ export const tileQuery = (
         ref,
         scope(filters, parameter).key,
         sparkline,
+        ...(deferComparisonSpark ? ["on-inspection"] : []),
         ...(descriptor === undefined ? [] : [descriptor]),
       ],
       source,
@@ -159,7 +166,7 @@ export const tileQuery = (
           ? null
           : scalar(filters.comparison, "comparison"),
         sparkline ? series(filters.range, "spark") : null,
-        sparkline && filters.comparison !== null
+        sparkline && !deferComparisonSpark && filters.comparison !== null
           ? series(filters.comparison, "previous_spark")
           : null,
       ]);
@@ -176,6 +183,33 @@ export const tileQuery = (
       return { ...summary, data: { current: value, comparison, spark } };
     },
   });
+
+/** Read exactly the governed weekly series that the eager page planner would run. */
+export const comparisonSparkQuery = (source: PartSource) => {
+  const part = partNames.period(source.name, "previous_spark");
+  const planned = source.read.deferred?.get(partKey(source.block, part));
+  return queryOptions({
+    queryKey: [
+      "pages",
+      "tile-comparison-spark",
+      source.read.key,
+      source.read.generation,
+      source.block,
+      part,
+    ],
+    enabled: planned !== undefined,
+    staleTime: Infinity,
+    retry: false,
+    meta: { keep: () => false },
+    queryFn:
+      planned === undefined
+        ? skipToken
+        : async ({ signal }) =>
+            seriesData(
+              await read(api.POST("/api/v1/query", { body: planned, signal })),
+            ).points,
+  });
+};
 
 export type TileSummary = TileDisplay & {
   value: number | null;
