@@ -72,7 +72,16 @@ function memoryKills(container: string): number {
 }
 
 function canalRunning(container: string): boolean {
-  return docker("top", container, "-eo", "args").includes("canal");
+  // Read the container's own process table: `docker top` does not list it
+  // reliably. The pattern's brackets keep this shell from matching itself.
+  const found = docker(
+    "exec",
+    container,
+    "sh",
+    "-c",
+    'for p in /proc/[0-9]*; do tr "\\0" " " < $p/cmdline 2>/dev/null; echo; done | grep -c "[c]anal" || true',
+  );
+  return Number(found.trim()) > 0;
 }
 
 function running(container: string): string {
