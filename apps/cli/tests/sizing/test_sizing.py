@@ -58,7 +58,7 @@ def test_a_dedicated_server_gives_jobs_and_anfra_what_the_rest_leaves(
 
 def test_api_cpu_limit_uses_the_effective_budget_and_honours_a_pin() -> None:
     host = Host(64 * GIB, 16, "test")
-    assert size(host).variables()["MB_HOST_API_CPUS"] == "2"
+    assert size(host).variables()["MB_HOST_API_CPUS"] == "4"
     assert size(host, {"MB_STACK_CPUS": "8"}).variables()["MB_HOST_API_CPUS"] == "2"
     shared = size(host, neighbours=[Neighbour("neighbour", 512, 10, "limit")])
     assert shared.variables()["MB_HOST_API_CPUS"] == "1"
@@ -127,9 +127,9 @@ def test_other_containers_shrink_the_budget_and_cap_cores() -> None:
     assert alone.budget_memory.value - shared.budget_memory.value == 4 * GIB + 300
     assert shared.budget_cpus.value == 6
     assert shared.cpu_mode == "cap"
-    # Cap mode splits the cores: jobs leaves two to serving, anfra a quarter.
+    # Cap mode splits the cores: jobs leaves two to serving, anfra takes half.
     assert shared.services["jobs"]["cpus"].value == 4
-    assert shared.services["anfra"]["cpus"].value == 2
+    assert shared.services["anfra"]["cpus"].value == 3
 
 
 def test_a_dev_stack_takes_half_the_docker_host_and_never_refuses_it() -> None:
@@ -372,3 +372,15 @@ def test_every_shipped_compose_puts_serving_ahead_of_builds() -> None:
     limits = services["jobs"]["deploy"]["resources"]["limits"]
     assert limits["memory"] == sizing.JOBS.memory_expression
     assert limits["cpus"] == sizing.JOBS.cpus_expression
+
+
+def test_a_shared_sixteen_core_host_serves_with_half_the_cores() -> None:
+    # A 64 GB, 16-core VM that also runs an app without CPU limits: cap mode.
+    shared = size(
+        Host(62 * GIB, 16, "t"), neighbours=[Neighbour("app", 6 * GIB, 0.0, "usage")]
+    )
+    found = shared.variables()
+    assert shared.cpu_mode == "cap"
+    assert (found["MB_HOST_ANFRA_CPUS"], found["MB_HOST_JOBS_CPUS"]) == ("8", "14")
+    assert (found["MB_HOST_API_CPUS"], found["MB_HOST_POSTGRES_CPUS"]) == ("4", "4")
+    assert found["MB_HOST_CERBOS_CPUS"] == "2"

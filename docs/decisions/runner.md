@@ -458,9 +458,9 @@ The rule, in `metrics_book/sizing.py`:
 | Cerbos CPUs | `MB_CERBOS_CPUS` pins it | a quarter of the budget's cores | 0.5 to 2 |
 | anfra memory | `MB_ANFRA_MEMORY` pins it | a quarter of what the fixed services and the API leave of the budget | at least 2,048 MiB |
 | jobs memory | `MB_JOBS_MEMORY` pins it | the rest | at least 2,560 MiB |
-| API CPUs | `MB_API_CPUS` pins it | 2 at a stack budget of 8 CPUs or more, otherwise 1 | a pin may use up to the stack budget |
+| API CPUs | `MB_API_CPUS` pins it | a quarter of the budget's cores | 1 to 4; a pin may use up to the stack budget |
 | CPUs, share mode | `MB_JOBS_CPUS`, `MB_ANFRA_CPUS` | every budget core each; jobs leaves one at 4 cores or fewer | at most the budget |
-| CPUs, cap mode | the same | jobs the budget less 2, anfra a quarter | at least 2, at most the budget |
+| CPUs, cap mode | the same | jobs the budget less 2, anfra half | at least 2, at most the budget |
 
 A pin must fit: the pinned memory and every other service's limit or floor
 together stay within the budget (`sizing.pins_exceed_budget`, which names the
@@ -472,8 +472,9 @@ largest pin that fits). A budget above the host less its reserve refuses with
 |---|---|---|---|---|
 | 8 GiB VM, about 7,900 MiB, 2 CPUs | 2,560 MiB, 1 | 2,048 MiB, 2 | 512 MiB, 1 CPU, 2 slots | 1, 0.5 |
 | 32 GB test VM, about 32,100 MiB, 8 CPUs | 18,929 MiB, 8 | 6,309 MiB, 8 | 1,880 MiB, 2 CPUs, 6 slots | 2, 2 |
-| 64 GiB, 16 CPUs | 42,312 MiB, 16 | 14,104 MiB, 16 | 2,048 MiB, 2 CPUs, 6 slots | 4, 2 |
-| 800 GiB, 96 CPUs | 572,232 MiB, 96 | 190,744 MiB, 96 | 2,048 MiB, 2 CPUs, 6 slots | 4, 2 |
+| 64 GiB, 16 CPUs | 42,312 MiB, 16 | 14,104 MiB, 16 | 2,048 MiB, 4 CPUs, 6 slots | 4, 2 |
+| 64 GB, 16 CPUs, beside an app | 14 CPUs | 8 CPUs | 4 CPUs, 6 slots | 4, 2 |
+| 800 GiB, 96 CPUs | 572,232 MiB, 96 | 190,744 MiB, 96 | 2,048 MiB, 4 CPUs, 6 slots | 4, 2 |
 
 Beside the limits, compose gives serving the right of way:
 
@@ -626,10 +627,17 @@ Why each rule:
   old quota; on the live host they waited on their quota under real load,
   which is the case the rule is for. The caps stop where a page of a few
   dozen queries cannot use more.
-- **The API's CPUs stay as they were.** Measured on a warm read of 13 queries,
-  the api spent 280 to 370 ms on its main thread, serial work no extra core
-  shortens. Moving SQL checks and masking off the main thread is its own
-  change.
+- **The API gets a quarter of the cores, up to 4.** Its event loop is one
+  thread (280 to 370 ms of a warm 13-query read is main-thread work no core
+  shortens), but V8's collector, libuv's pool and compression run beside it.
+  On a 16-core host one page read spent 7.3 s throttled at 1 CPU and none at
+  4. Moving SQL checks and masking off the main thread is its own change.
+- **In cap mode anfra takes half the cores.** Cap mode is for a host shared
+  with other containers; it gave anfra a quarter, 3 cores of a 16-core host,
+  while jobs took 14. DuckDB in anfra runs as many threads as anfra's CPU
+  quota allows, one query's time stopped falling at 4 to 8 threads, and a
+  page runs several queries at once, so serving gets half. Builds and reads
+  rarely overlap, and the CPU weights decide when they do.
 
 This rule stops being right when the api runs more than one process or worker
 thread (then cores and memory scale together), when anfra compiles queries in

@@ -58,8 +58,14 @@ ANFRA_SHARE = 4
 SERVING_CPUS = 2
 # At this many cores or fewer, jobs leaves one free even in share mode.
 SMALL_HOST_CPUS = 4
-# Keep a single API core on smaller budgets. A second serves concurrent report reads.
-API_SECOND_CPU_BUDGET = 8
+# The api runs one event loop, but V8's collector, libuv's pool and compression
+# run beside it: a quarter of the budget's cores, from one to four. Measured on a
+# 16-core host, a page read that ran 7.3 s throttled at 1 CPU ran unthrottled at 4.
+API_MAX_CPUS = 4
+# In cap mode anfra takes half the budget's cores: DuckDB's threads follow its
+# quota, and one query's time stops falling at 4 to 8 threads (measured on a
+# 16-core host), with several queries of a page in flight beside it.
+ANFRA_CAP_CPU_SHARE = 2
 # The api's memory: a sixteenth of the budget, from its floor to 2 GiB.
 API_MEMORY_SHARE = 16
 API_MEMORY_MAX_MIB = 2048
@@ -723,8 +729,8 @@ def size(
             )
             continue
         if cpu_service is API:
-            want = 2 if cores >= API_SECOND_CPU_BUDGET else API.floor_cpus
-            rule = f"two CPUs at a budget of {API_SECOND_CPU_BUDGET} or more, else one"
+            want: float = min(API_MAX_CPUS, math.floor(cores / SERVING_SHARE))
+            rule = f"a quarter of the budget's cores, from 1 to {API_MAX_CPUS}"
             floor = API.floor_cpus
         elif cpu_service in (POSTGRES, CERBOS):
             most = POSTGRES_MAX_CPUS if cpu_service is POSTGRES else CERBOS_MAX_CPUS
@@ -754,7 +760,10 @@ def size(
                     f"the budget's cores less {SERVING_CPUS} for Postgres and the api",
                 )
             else:
-                want, rule = cores // ANFRA_SHARE, "a quarter of the budget's cores"
+                want, rule = (
+                    cores // ANFRA_CAP_CPU_SHARE,
+                    "half the budget's cores; CPU weights keep serving ahead",
+                )
             floor = min(cores, cpu_service.floor_cpus)
         value = max(want, floor)
         cpus[cpu_service.name] = Value(
