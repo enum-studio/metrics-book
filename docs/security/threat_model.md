@@ -4798,8 +4798,10 @@ sealed copies of its files. The boundary moved in five places
 - **The lake's location is configuration.** `LAKE_URI` must be a `file` URI that
   is not, holds or sits inside the marts, anfra config, build artifacts, load
   scratch or backups folder (`lake.location_refused`). A compose test proves only
-  `jobs` mounts the volume it lives in. The pinned extension is baked into the
-  jobs image (B8). Rollback to a run published before the lake is refused with
+  `jobs` mounts the volume it lives in. A benchmark's lake is never `LAKE_URI`'s:
+  it is `<scratch>/build/lake`, which passes the same check and which the step
+  identity removes (`benchmark_lake_scratch_security_test.py`). The pinned
+  extension is baked into the jobs image (B8). Rollback to a run published before the lake is refused with
   `rollback_before_upgrade`.
 
   The build's own settings are hardened the same way: the supervisor never
