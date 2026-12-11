@@ -615,7 +615,9 @@ export function createPageMarkdown(deps: Deps) {
     async function query(input: MarkdownQuery, linked = false) {
       reserve();
       const read = await shared?.answer(input);
-      if (read) return read;
+      // A linked block needs a stored answer to link; an unstored one, sent
+      // for another block with the same query, is asked again and stored.
+      if (read && (!linked || read.result_id !== null)) return read;
       const run = linked
         ? deps.queries.queryDataset
         : unstoredQuery(deps.queries);

@@ -638,12 +638,38 @@ describe("who may read a page's data", () => {
         "select action, resource_kind, resource_id, decision, reason, dataset, metrics, aql_hash, sql_hash, rows, status, error from audit_event where request_id::text=$1",
         [requestId],
       );
+      // Each query's own decision and data rows sit under the child request
+      // its link_query row names; compare them without that random id.
+      const children = await migrator.query<Record<string, unknown>>(
+        "select action, resource_kind, resource_id, decision, reason, dataset, metrics, aql_hash, sql_hash, rows, status, error from audit_event where request_id::text in (select resource_id from audit_event where request_id::text=$1 and action='link_query')",
+        [requestId],
+      );
+      const rows = (each: readonly Record<string, unknown>[]) =>
+        each.map((row) => JSON.stringify(row)).sort();
       return {
         plan: started.plan,
+        // What each part shows, without its timings or its stored result's id.
         answers: parts(lines)
-          .map((line) => JSON.stringify(line))
+          .map((line) =>
+            JSON.stringify({
+              block: line.block,
+              part: line.part,
+              ...("answer" in line
+                ? {
+                    result: line.answer.result,
+                    columns: line.answer.columns,
+                    masked_fields: line.answer.masked_fields,
+                  }
+                : { error: line.error }),
+            }),
+          )
           .sort(),
-        audit: audit.rows.map((row) => JSON.stringify(row)).sort(),
+        stored: parts(lines).filter(
+          (line) => "answer" in line && line.answer.result_id !== null,
+        ).length,
+        audit: rows(audit.rows.filter((row) => row.action !== "link_query")),
+        links: audit.rows.filter((row) => row.action === "link_query").length,
+        children: rows(children.rows),
       };
     }
     const screen = await readAs(browser, { inline_complete: true });
@@ -652,6 +678,13 @@ describe("who may read a page's data", () => {
     expect(agent.answers).toEqual(screen.answers);
     expect(agent.audit).toEqual(screen.audit);
     expect(agent.audit.length).toBeGreaterThan(0);
+    expect(agent.stored).toBe(0);
+    expect(agent.links).toBe(agent.plan.queries.length);
+    expect(screen.links).toBe(screen.plan.queries.length);
+    expect(agent.children).toEqual(screen.children);
+    expect(agent.children.length).toBeGreaterThanOrEqual(
+      2 * agent.plan.queries.length,
+    );
     // A kept part stores its query, which is linked to the read.
     const kept = agent.plan.queries[0]?.parts[0];
     if (kept === undefined) throw new Error("The page plans no query");
@@ -663,10 +696,10 @@ describe("who may read a page's data", () => {
       },
     );
     expect(writes).toHaveBeenCalledTimes(1);
-    expect(keeping.answers.length).toBe(agent.answers.length);
-    expect(
-      keeping.audit.filter((row) => row.includes('"action":"link_query"')),
-    ).toHaveLength(1);
+    expect(keeping.answers).toEqual(agent.answers);
+    // Every part of the kept query, merged parts too, carries its result.
+    expect(keeping.stored).toBe(agent.plan.queries[0]?.parts.length);
+    expect(keeping.children).toEqual(agent.children);
   });
 
   it("answers a person's plan without running it", async () => {

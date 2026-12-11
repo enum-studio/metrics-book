@@ -2350,3 +2350,36 @@ it("asks the page read for figures only, storing just what it links as a CSV", a
     false,
   );
 });
+
+it("asks a linked table's query again when the read's answer to it was not stored", async () => {
+  const tablePage: PageAnswer = {
+    ...page,
+    sections: [
+      {
+        title: "Orders",
+        blocks: [{ table: { rows: "orders.date", columns: [ref] } }],
+      },
+    ],
+  };
+  const { reads: ownReads, markdown } = reader();
+  const ownText = await markdown(principal, tablePage);
+  const own = ownReads.map((read) => read.input);
+  expect(own.length).toBeGreaterThan(0);
+  expect(ownText).toContain("CSV: /api/v1/query-results/result.csv");
+  // The read answers the table's query unstored, as it does for a block
+  // that links nothing and sends the same query.
+  const unstored = (await ownAnswers(own)).map(
+    (answer) => ({ ...answer, result_id: null }) as unknown as QueryAnswer,
+  );
+  const shared = sharedPageRead(
+    ownAsks(own).map((ask) => ({ ...ask, block: "0.0" })),
+    (ask) => unstored[Number(ask.part.split(":")[1])] ?? "unanswered",
+  );
+  const { reads, dependencies } = reader();
+  const text = await createPageMarkdown({
+    ...dependencies,
+    pageRead: shared.pageRead,
+  })(principal, tablePage);
+  expect(text).toBe(ownText);
+  expect(reads.map((read) => read.input)).toEqual(own);
+});
