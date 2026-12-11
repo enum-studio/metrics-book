@@ -1,4 +1,4 @@
-import CustomBlock from "./custom";
+import { lazy } from "react";
 import Alerts from "./alerts";
 import Areas from "./areas";
 import Bridge from "./bridge";
@@ -19,6 +19,8 @@ import Table from "./table";
 import Trend from "./trend";
 import Statement from "./statement";
 import type { Block } from "./types";
+
+const CustomBlock = lazy(() => import("./custom"));
 
 /**
  * The one map from a block's name in a page file to the component that draws

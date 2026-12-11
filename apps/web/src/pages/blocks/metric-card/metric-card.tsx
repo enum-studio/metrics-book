@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment, useContext, useState } from "react";
 import { treeQuery, type Tree } from "../../../api/catalog";
 import { arithmetic, Formula } from "../../../catalog/formula/formula";
-import { Markdown } from "../../../catalog/markdown/markdown";
+import { ReportMarkdown } from "../deferred";
 import { ReadItBy } from "../../../catalog/metric/sections";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import {
@@ -60,7 +60,7 @@ export function MetricCardContent({
   const [all, setAll] = useState(false);
   const resolve = operands(tree, dataset);
   const markdown = (text: string) => (
-    <Markdown
+    <ReportMarkdown
       text={text}
       lookup={(key) => linked(resolve(key))}
       label={(key) => resolve(key)?.label}

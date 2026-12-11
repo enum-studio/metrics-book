@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useContext } from "react";
-import { Markdown } from "../../catalog/markdown/markdown";
+import { ReportMarkdown } from "./deferred";
 import { labelOf, lookup } from "../../catalog/terms/data";
 import { treeQuery } from "../../api/catalog";
 import { Loading } from "../../shell/states";
@@ -26,14 +26,14 @@ export default function Prose({ inputs }: BlockProps) {
   if (!linked)
     return (
       <div className="max-w-(--measure)">
-        <Markdown text={text} lookup={() => undefined} look={look} />
+        <ReportMarkdown text={text} lookup={() => undefined} look={look} />
       </div>
     );
   if (tree.error !== null) return <BlockFailure error={tree.error} />;
   if (tree.data === undefined) return <Loading what="the prose links" />;
   return (
     <div className="max-w-(--measure)">
-      <Markdown
+      <ReportMarkdown
         text={text}
         lookup={lookup(tree.data)}
         label={labelOf(tree.data)}

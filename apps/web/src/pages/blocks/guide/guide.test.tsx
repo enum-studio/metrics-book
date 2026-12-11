@@ -559,6 +559,7 @@ it("reads the guide period in the sheet on a guide with no filter bar", async ()
       tile(client, SALES, 1110, 900);
     },
   );
+  await expect.poll(() => block("prose").querySelector("a")).not.toBeNull();
   const link = block("prose").querySelector<HTMLElement>("a");
   await act(async () => {
     link?.dispatchEvent(
