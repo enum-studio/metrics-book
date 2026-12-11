@@ -5,7 +5,24 @@ import { configDefaults, defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   // No asset inlined as a data: URL, so the api's CSP needs nothing but 'self'.
-  build: { assetsInlineLimit: 0 },
+  build: {
+    assetsInlineLimit: 0,
+    rolldownOptions: {
+      output: {
+        // Code reachable through static imports of the entry loads on every
+        // screen. Keep it together while leaving route-only imports lazy.
+        manualChunks(id, graph) {
+          // A Set visits newly added importers once, including in cycles.
+          const importers = new Set([id]);
+          for (const importer of importers) {
+            const info = graph.getModuleInfo(importer);
+            if (info?.isEntry) return "app-start";
+            for (const parent of info?.importers ?? []) importers.add(parent);
+          }
+        },
+      },
+    },
+  },
   test: {
     environment: "jsdom",
     // Vitest empties CSS it does not process, a ?raw import too; the custom
