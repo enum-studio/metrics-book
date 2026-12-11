@@ -10,15 +10,18 @@ The earlier measurements below describe 0.14.2 unless dated otherwise.
 Every query the api sends to anfra passes one admission point in
 `apps/api/src/semantic/query-admission.ts`. It owns two budgets per api
 process:
-- A count of queries in flight, `ANFRA_QUERIES_IN_FLIGHT`, which host sizing
-  sets from what anfra can serve.
+- A count of queries in flight, `ANFRA_QUERIES_IN_FLIGHT`, which `mb sizing`
+  derives from the api's memory.
 - Heap: the V8 limit less the 139 MiB the api holds with no answer being
-  built. Each query is charged 7.5 times its answer cap, the expansion
-  measured when an answer is parsed.
+  built. A streamed query, which hands its rows on batch by batch, is
+  charged the 60 MiB one slot is sized for. A JSON answer, built whole, is
+  charged 7.5 times its answer cap, the expansion measured when an answer is
+  parsed. An answer larger than the whole budget runs alone.
 
 A caller alone may use both budgets whole. When several wait, the order is:
-- A person's page read first, then an agent or script (MCP, REST, CLI),
-  then work nobody waits on (page exports, alert checks).
+- A browser session first (a person reading pages, impersonation included),
+  then an agent or script (MCP, REST, CLI, anonymous demo visitors), then
+  work nobody waits on (page exports, alert checks).
 - A waiter two seconds old moves up a lane, so no lane starves.
 - Readers in a lane take turns one query at a time, and a reader's own
   queries go in page order.

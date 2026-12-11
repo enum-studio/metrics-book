@@ -274,17 +274,24 @@ function retriable(error: AnfraError): boolean {
 async function admitQuery(
   options: EngineOptions,
   signal: AbortSignal,
+  streaming: boolean,
 ): Promise<() => void> {
   const place = options.admission;
+  let release: () => void;
   try {
-    return await admission.admit({
+    release = await admission.admit({
       reader: place?.reader ?? "unknown",
       lane: place?.lane ?? "agent",
       rank: place?.rank ?? 0,
       ...(place?.read !== undefined && { read: place.read }),
-      heapBytes: Math.ceil(
-        anfraResponseCap(options.answerMaxBytes) * ANSWER_HEAP_EXPANSION,
-      ),
+      // A stream hands its rows on batch by batch, and answers it keeps
+      // are charged to their own budget, so it holds what one slot was
+      // sized for; a JSON answer is built whole.
+      heapBytes: streaming
+        ? ANFRA_SLOT_HEAP_BYTES
+        : Math.ceil(
+            anfraResponseCap(options.answerMaxBytes) * ANSWER_HEAP_EXPANSION,
+          ),
       signal,
     });
   } catch (error) {
@@ -292,6 +299,12 @@ async function admitQuery(
       throw new AnfraQueueTimeout(signal);
     throw error;
   }
+  // Granted as its deadline passed: it sends nothing and frees its turn.
+  if (signal.aborted) {
+    release();
+    throw new AnfraQueueTimeout(signal);
+  }
+  return release;
 }
 
 /**
@@ -591,7 +604,7 @@ async function withAnfraResponse<T>(
   const delivery = { delivered: false };
   try {
     if (operation === "/core.query")
-      release = await admitQuery(options, signal);
+      release = await admitQuery(options, signal, streaming);
     for (;;) {
       let kind: "http" | "stream" = "http";
       let error: AnfraError;

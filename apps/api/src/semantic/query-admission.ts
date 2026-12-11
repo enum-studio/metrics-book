@@ -89,8 +89,9 @@ export function createQueryAdmission(
 
   function next(): Waiter | undefined {
     const at = now();
-    const readers = new Set<string>();
-    for (const waiter of waiting) readers.add(waiter.reader);
+    const waitingReaders = new Set<string>();
+    for (const waiter of waiting) waitingReaders.add(waiter.reader);
+    const readers = new Set(waitingReaders);
     for (const reader of heldBy.keys()) readers.add(reader);
     const share = capacity.heapBytes / readers.size;
     // Each reader's turn is fixed by when it was last served, then by its
@@ -121,7 +122,7 @@ export function createQueryAdmission(
       if (
         held > 0 &&
         held + waiter.heapBytes > share &&
-        queue.some((other) => other.reader !== waiter.reader)
+        waitingReaders.size > 1
       )
         continue;
       // The first that may go waits for room rather than being overtaken by

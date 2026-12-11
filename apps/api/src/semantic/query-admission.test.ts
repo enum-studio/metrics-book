@@ -115,6 +115,16 @@ it("holds a reader to its share of the heap while another reader waits", async (
   expect(granted).toEqual(["a0", "a1", "a2", "b0"]);
 });
 
+it("keeps two one-slot streams in flight at the api's 512 MiB floor", async () => {
+  // 259 MiB of heap less the 139 MiB base, and one slot's 60 MiB per stream.
+  const admission = createQueryAdmission({ units: 2, heapBytes: 120 * MIB });
+  const { granted, send } = recorder(admission);
+  void send("a0", ask("person:a", { heapBytes: 60 * MIB, rank: 0 }));
+  void send("b0", ask("person:b", { heapBytes: 60 * MIB, rank: 0 }));
+  await settle();
+  expect(granted).toEqual(["a0", "b0"]);
+});
+
 it("moves a waiter up a lane once it has waited long enough", async () => {
   let clock = 0;
   const admission = createQueryAdmission(
