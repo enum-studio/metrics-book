@@ -1,3 +1,8 @@
+import {
+  catalogGraph,
+  visibilityKey,
+  type CatalogGraph,
+} from "./catalog-graph.js";
 import type { Queryable } from "./freshness.js";
 import type { CatalogVisibility } from "./visibility.js";
 
@@ -76,17 +81,66 @@ export const METRIC_TEXT_STATEMENT = `select ${Object.entries(METRIC_TEXT_PARTS)
   )
   .join(",\n  ")}`;
 
+export type MetricTextParts = {
+  metrics: { id: string; name: string }[];
+  fields: { id: string; name: string }[];
+  models: { id: string }[];
+  all: { id: string; name: string; kind: string }[];
+  edges: { child_id: string; parent_id: string }[];
+};
+
+const ALL_KINDS = new Set([
+  "metric",
+  "dataset",
+  "model",
+  "dbt_model",
+  "raw_table",
+  "source",
+  "resource",
+  "dimension",
+  "dbt_column",
+  "raw_column",
+]);
+
+/**
+ * The five parts of METRIC_TEXT_STATEMENT, read from the kept graph.
+ * catalog-graph_security_test.ts holds each to its statement.
+ */
+export function metricTextParts(
+  graph: CatalogGraph,
+  allowed: CatalogVisibility,
+): MetricTextParts {
+  const visible = graph.visible(allowed);
+  const of = (kinds: readonly string[]) =>
+    visible.filter((node) => kinds.includes(node.kind));
+  return {
+    metrics: of(["metric"]).map(({ id, name }) => ({ id, name })),
+    fields: of(["dimension", "dbt_column", "raw_column"]).map(
+      ({ id, name }) => ({ id, name }),
+    ),
+    models: of(["model", "dbt_model", "raw_table"]).map(({ id }) => ({ id })),
+    all: graph.nodes
+      .filter((node) => ALL_KINDS.has(node.kind))
+      .map(({ id, name, kind }) => ({ id, name, kind })),
+    edges: graph.edges
+      .filter((edge) => edge.type === "uses" || edge.type === "contains")
+      .map((edge) => ({ child_id: edge.child, parent_id: edge.parent })),
+  };
+}
+
+/**
+ * The redaction one visibility reads prose under. It is built once per kept
+ * graph and visibility: two readers share it only when Cerbos gave them the
+ * same datasets and reports.
+ */
 export async function metricText(db: Queryable, allowed: CatalogVisibility) {
-  const { rows } = await db.query<{
-    metrics: { id: string; name: string }[];
-    fields: { id: string; name: string }[];
-    models: { id: string }[];
-    all: { id: string; name: string; kind: string }[];
-    edges: { child_id: string; parent_id: string }[];
-  }>(METRIC_TEXT_STATEMENT, [...allowed]);
-  const [read] = rows;
-  if (read === undefined) throw new Error("metricText read no row");
-  const { metrics, fields, models, all, edges } = read;
+  const graph = await catalogGraph(db);
+  return graph.kept(`metric text\u0000${visibilityKey(allowed)}`, () =>
+    redactionOf(metricTextParts(graph, allowed)),
+  );
+}
+
+function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
   const scopes = new Map<string, Scope>();
   const context = (scope: string) => {
     let value = scopes.get(scope);

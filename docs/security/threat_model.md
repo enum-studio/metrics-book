@@ -3728,6 +3728,31 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   `session_replication_role`; `change-marks_security_test.ts` proves they
   are enabled on all five tables and that neither the API nor the jobs role
   can write, delete or fold the record.
+  The same mark keeps one catalog graph per api process
+  (`catalog-graph.ts`, `docs/decisions/catalog.md`): node ids, kinds, names,
+  datasets, the hidden flag and freshness keys, and every edge, from which
+  the data freshness walk and metric text are answered in memory. Visibility
+  stays per request: Cerbos decides the datasets and reports, and `shows`
+  applies the `VISIBLE` rule to them in TypeScript. Answers derived under a
+  visibility are kept keyed by that exact visibility, so they are shared
+  only between readers Cerbos gave the same datasets and reports. A graph
+  read by a transaction that has written anything is never kept, so
+  uncommitted rows reach no other reader, and a reader whose snapshot does not
+  hold every transaction the kept graph's snapshot holds, or that reads
+  another database, reads its own graph and keeps nothing. The rows of the
+  catalog's own statements (`KEPT_STATEMENTS`, reading only `catalog_node`
+  and `catalog_edge`) are kept with the graph keyed by the statement and its
+  exact parameters, visibility included, and served under the same rule; a
+  reader that shares another's load after a change does so under it too.
+  `catalog_security_test.ts` holds
+  `shows` to the SQL predicate on every fixture node and visibility and each
+  metric text part to its statement; `catalog-data-freshness.test.ts` and
+  `catalog-scale.test.ts` hold the walk to its statement on the hostile seed
+  and at the larger project's scale; `catalog-graph_security_test.ts` proves
+  an uncommitted or rolled-back write, or a graph newer than the reader's
+  snapshot, is never served, that a commit or a fold replaces the graph,
+  that kept statement rows follow the same rule, and that every kept
+  statement reads only the catalog's tables.
 - **Plan check.** For a caller with a masked tag, `verifyMaskedPlan` in
   `apps/api/src/semantic/masked-plan.ts` reads the compiled plan before any row
   is requested and the streamed plan before its header is used. A masked
