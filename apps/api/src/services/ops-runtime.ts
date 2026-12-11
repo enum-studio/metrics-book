@@ -1,4 +1,5 @@
 import type { Ui } from "./ui.js";
+import { timeEngine, timeMethods } from "../http/timing.js";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Authorizer } from "../access/authorize.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -17,7 +18,7 @@ import { createOpsHealth } from "./ops-health.js";
 import { createOpsJobs } from "./ops-jobs.js";
 import { createOpsQueries } from "./ops-queries.js";
 import { createOpsWork } from "./ops-work.js";
-import { prePass } from "../semantic/row-plan.js";
+import { warmPlanParser } from "../semantic/plan-syntax.js";
 import { compiledSqlCache } from "./compiled-sql.js";
 import { sharedCompiledSql } from "./compiled-sql-store.js";
 import { createQueryEvidence } from "./query-evidence.js";
@@ -58,6 +59,10 @@ export function createOpsRuntime(deps: {
     evidencePool,
     compilePool,
   ];
+  // The query service's, the credential check's and the compiled SQL
+  // lookup's statements are the request's db time (http/timing.ts).
+  for (const pool of [credentialPool, evidencePool, compilePool])
+    timeMethods(pool, "db", ["query", "connect"]);
   for (const pool of pools) {
     if (pool !== credentialPool) pool.options.max = 2;
     pool.on("error", () => {
@@ -70,13 +75,16 @@ export function createOpsRuntime(deps: {
     ...common,
     budgets: loadOpsBudgets(deps.projectRoot),
   });
-  const engine = createSemanticEngine({
-    admitWarehouseQuery: deps.admitWarehouseQuery,
-    anfraUrl: deps.anfraUrl,
-    weekStarts: deps.weekStarts,
-    timeoutMs: 30_000,
-    logger: deps.logger,
-  });
+  // Each anfra call is a span of its request (http/timing.ts).
+  const engine = timeEngine(
+    createSemanticEngine({
+      admitWarehouseQuery: deps.admitWarehouseQuery,
+      anfraUrl: deps.anfraUrl,
+      weekStarts: deps.weekStarts,
+      timeoutMs: 30_000,
+      logger: deps.logger,
+    }),
+  );
   const probe =
     deps.healthProbe ??
     createEngineHealthProbe({
@@ -212,7 +220,7 @@ export function createOpsRuntime(deps: {
      * back and compiles today's SQL.
      */
     async warmCompiledSql() {
-      await prePass("select 1", false).catch(() => undefined);
+      await warmPlanParser().catch(() => undefined);
       return compiledSql.warm();
     },
     async close() {

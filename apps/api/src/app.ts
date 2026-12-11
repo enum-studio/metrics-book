@@ -1,4 +1,5 @@
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
+import { withDecisionScope } from "./access/decision-scope.js";
 import { teamAlertRoutes } from "./rest/team-alerts.js";
 import { alertEditorRoutes } from "./rest/alert-editors.js";
 import type { TeamAlerts } from "./services/team-alerts.js";
@@ -149,6 +150,7 @@ import {
 } from "./http/public-paths.js";
 import { asRateLimited } from "./http/rate-limited.js";
 import { requestLog } from "./http/request-log.js";
+import { requestTiming, timed, timeEveryMiddleware } from "./http/timing.js";
 import { securityHeaders } from "./http/security-headers.js";
 import type { Logger } from "./log.js";
 import { mcpEndpoint, refuseForeignOrigin } from "./mcp/endpoint.js";
@@ -329,7 +331,13 @@ export function createApp(
     pool: deps.auth.deadlinePool,
     auth: deps.auth,
   });
-  const authenticate = createAuthenticate(deps.auth, deps.apiKeys ?? null);
+  const credentials = createAuthenticate(deps.auth, deps.apiKeys ?? null);
+  // Resolving a credential is the request's auth time (http/timing.ts).
+  const authenticate = Object.assign(
+    (...input: Parameters<typeof credentials>) =>
+      timed("auth", () => credentials(...input)),
+    { ready: credentials.ready, close: credentials.close },
+  );
   const catalog =
     deps.reports === undefined
       ? deps.catalog
@@ -374,6 +382,11 @@ export function createApp(
   const authHandler = async (request: Request) =>
     asRateLimited(await deps.auth.handler(request));
 
+  // Where each request's time goes, and a signed-in caller's Server-Timing
+  // header (docs/decisions/request_timing.md). Outermost, so the total starts
+  // at the first middleware, and each middleware added after it is timed.
+  app.use(requestTiming());
+  timeEveryMiddleware(app);
   // The browser's headers first, so every answer carries them, a refusal or a
   // 404 too. The log next, so a request turned away is logged. Then the
   // limits, so no route, Better Auth included, reads a longer URL or body, and
@@ -381,6 +394,8 @@ export function createApp(
   // check itself reads at most 16 KiB of a copy of a declared app's token or
   // revocation form, for its client_id (http/origin-check.ts). Static docs
   // precede the gate; public-paths_security_test.ts checks every route.
+  // Each request asks Cerbos each question once (access/decision-scope.ts).
+  app.use((_c, next) => withDecisionScope(next));
   app.use(
     securityHeaders(
       deps.docs?.contentSecurityPolicy,

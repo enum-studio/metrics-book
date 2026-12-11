@@ -28,6 +28,7 @@ import { exportFormat } from "./export-formats";
 import { pageAlertChoices } from "./metric-alert-choices";
 import { ClearFilters, usePageFilters, useSharedFilters } from "./use-filters";
 import { PageReadContext, pageReadQuery, refreshRead } from "./page-read";
+import { watchPageTiming } from "./page-timing";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 
@@ -106,6 +107,12 @@ export default function PageScreen() {
     // Only on opening Present or a new key, which the hash names; a new
     // key's read starts on its own and is left to run.
   }, [presenting, client, readHash]);
+  // Where this read's load went, as performance entries (page-timing.ts).
+  const measuring = reading && format === undefined;
+  useEffect(() => {
+    if (measuring) return watchPageTiming(client, readKey);
+    // A new key is a new load; the hash names it.
+  }, [measuring, client, readHash]);
   useScrollToHash(
     page.data !== undefined && shell.data !== undefined && values !== undefined,
   );

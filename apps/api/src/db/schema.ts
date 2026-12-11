@@ -1224,6 +1224,53 @@ export const policyTagLineageColumn = pgTable(
   ],
 );
 
+const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
+
+/*
+ * One row per domain and transaction that wrote a table of that domain,
+ * written by statement triggers no writer can skip, in the writer's own
+ * transaction: domain 'catalog' for catalog_node, catalog_edge and the
+ * policy tag lineage tables. Each writer inserts its own transaction id, so
+ * writers never wait on each other here. A reader that resolved a domain's
+ * state in a snapshot knows that state is current while no committed row of
+ * the domain is missing from that snapshot
+ * (apps/api/src/services/change-marks.ts).
+ */
+export const changeRecord = pgTable(
+  "change_record",
+  {
+    domain: text("domain").notNull(),
+    xid: xid8("xid").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "change_record_pkey",
+      columns: [table.domain, table.xid],
+    }),
+  ],
+);
+
+/*
+ * A domain's rows of change_record below its horizon have been deleted. A
+ * mark that saw this row with another horizon or xmin is stale: compaction
+ * and a restore both write the row anew.
+ */
+export const changeHorizon = pgTable(
+  "change_horizon",
+  {
+    domain: text("domain").primaryKey(),
+    horizon: xid8("horizon")
+      .notNull()
+      .default(sql`'0'::xid8`),
+  },
+  (table) => [
+    check(
+      "change_horizon_domain_check",
+      sql`${table.domain} ~ '^[a-z][a-z_]{0,31}$'`,
+    ),
+  ],
+);
+
 /*
  * A publish or rollback the runner is about to make: the run whose marts the
  * warehouse will serve, written before the switch. Until a passed publish or
@@ -1519,8 +1566,6 @@ export const reportPreview = pgTable(
     ),
   ],
 );
-
-const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
 
 export const queryResult = pgTable(
   "query_result",

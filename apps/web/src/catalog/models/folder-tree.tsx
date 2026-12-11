@@ -7,7 +7,7 @@ import {
   SidebarFolders,
   SidebarLink,
 } from "../../shell/sidebar-folders";
-import { nodeId } from "../lineage/queries";
+import { nodeId } from "../lineage/node-id";
 import {
   type ChildFolder,
   childrenIn,
