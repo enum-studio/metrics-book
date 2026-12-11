@@ -10,6 +10,12 @@ import { z } from "zod";
 // of native memory a second after a few dozen parses: the api's 512 MiB
 // container was OOM-killed after its first masked queries. The parser must
 // stay on its baseline tier, so the process stays near its resting size.
+// Each probe runs in spawnSync, which blocks the event loop: Vitest's own
+// timeout cannot stop it, only flag it after it returns. The probe's spawn
+// timeout is the hang guard, so each case waits as long as its guard. The
+// probes' parses are the measurement, slower in proportion on a loaded host.
+const PROBE_WAIT = 10_000;
+
 const PLAN = [
   "-- Explore for cells",
   "-- Dimensions:",
@@ -47,26 +53,30 @@ for (let i = 0; i < 30; i++) {
 process.stdout.write(JSON.stringify({ settled, peak }));
 `;
 
-it("parses compiled plans without a background compile outgrowing the api's memory", () => {
-  const probe = spawnSync(
-    process.execPath,
-    ["--import", "tsx", "--input-type=module", "--eval", PROBE],
-    {
-      cwd: resolve(import.meta.dirname, "../.."),
-      encoding: "utf8",
-      timeout: 60_000,
-    },
-  );
-  expect(probe.stderr).toBe("");
-  expect(probe.status).toBe(0);
-  const { settled, peak } = z
-    .object({ settled: z.number(), peak: z.number() })
-    .parse(JSON.parse(probe.stdout));
-  const MiB = 1024 * 1024;
-  // Measured on Node 24.22: the TurboFan compile added 500 to 950 MiB; on
-  // the baseline tier the process grew by under 5 MiB.
-  expect(Math.round((peak - settled) / MiB)).toBeLessThan(64);
-});
+it(
+  "parses compiled plans without a background compile outgrowing the api's memory",
+  { timeout: PROBE_WAIT + 60_000 },
+  () => {
+    const probe = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "--input-type=module", "--eval", PROBE],
+      {
+        cwd: resolve(import.meta.dirname, "../.."),
+        encoding: "utf8",
+        timeout: 60_000,
+      },
+    );
+    expect(probe.stderr).toBe("");
+    expect(probe.status).toBe(0);
+    const { settled, peak } = z
+      .object({ settled: z.number(), peak: z.number() })
+      .parse(JSON.parse(probe.stdout));
+    const MiB = 1024 * 1024;
+    // Measured on Node 24.22: the TurboFan compile added 500 to 950 MiB; on
+    // the baseline tier the process grew by under 5 MiB.
+    expect(Math.round((peak - settled) / MiB)).toBeLessThan(64);
+  },
+);
 
 // The plan wall reads every plan up to PLAN_MAX_BYTES (256 KiB), not only
 // masked ones (security review L3, 6 December 2026). The parser's
@@ -102,42 +112,46 @@ process.stdout.write(
 );
 `;
 
-it("reads a plan of the wall's largest size without growing the api's memory", () => {
-  const probe = spawnSync(
-    process.execPath,
-    [
-      "--expose-gc",
-      "--import",
-      "tsx",
-      "--input-type=module",
-      "--eval",
-      WIDE_PROBE,
-    ],
-    {
-      cwd: resolve(import.meta.dirname, "../.."),
-      encoding: "utf8",
-      timeout: 120_000,
-    },
-  );
-  expect(probe.stderr).toBe("");
-  expect(probe.status).toBe(0);
-  const { bytes, start, warm, settled, peak } = z
-    .object({
-      bytes: z.number(),
-      start: z.number(),
-      warm: z.number(),
-      settled: z.number(),
-      peak: z.number(),
-    })
-    .parse(JSON.parse(probe.stdout));
-  const MiB = 1024 * 1024;
-  expect(bytes).toBeGreaterThan(250 * 1024);
-  // The parser's own memory is bounded well inside the api's 512 MiB.
-  expect(Math.round((warm - start) / MiB)).toBeLessThan(320);
-  // Forty more parses add nothing lasting, and no background compile.
-  expect(Math.round((settled - warm) / MiB)).toBeLessThan(32);
-  expect(Math.round((peak - settled) / MiB)).toBeLessThan(64);
-});
+it(
+  "reads a plan of the wall's largest size without growing the api's memory",
+  { timeout: PROBE_WAIT + 120_000 },
+  () => {
+    const probe = spawnSync(
+      process.execPath,
+      [
+        "--expose-gc",
+        "--import",
+        "tsx",
+        "--input-type=module",
+        "--eval",
+        WIDE_PROBE,
+      ],
+      {
+        cwd: resolve(import.meta.dirname, "../.."),
+        encoding: "utf8",
+        timeout: 120_000,
+      },
+    );
+    expect(probe.stderr).toBe("");
+    expect(probe.status).toBe(0);
+    const { bytes, start, warm, settled, peak } = z
+      .object({
+        bytes: z.number(),
+        start: z.number(),
+        warm: z.number(),
+        settled: z.number(),
+        peak: z.number(),
+      })
+      .parse(JSON.parse(probe.stdout));
+    const MiB = 1024 * 1024;
+    expect(bytes).toBeGreaterThan(250 * 1024);
+    // The parser's own memory is bounded well inside the api's 512 MiB.
+    expect(Math.round((warm - start) / MiB)).toBeLessThan(320);
+    // Forty more parses add nothing lasting, and no background compile.
+    expect(Math.round((settled - warm) / MiB)).toBeLessThan(32);
+    expect(Math.round((peak - settled) / MiB)).toBeLessThan(64);
+  },
+);
 
 // Every checker shares one parse of a plan through plan-syntax.ts, which
 // keeps the trees of recent plans, counted by their nodes. Filled far past
@@ -198,48 +212,52 @@ process.stdout.write(JSON.stringify({
 }));
 `;
 
-it("keeps parsed plans within its budget and a bounded share of the heap", () => {
-  const probe = spawnSync(
-    process.execPath,
-    [
-      "--expose-gc",
-      "--import",
-      "tsx",
-      "--input-type=module",
-      "--eval",
-      KEPT_PROBE,
-    ],
-    {
-      cwd: resolve(import.meta.dirname, "../.."),
-      encoding: "utf8",
-      // A guard against a hung probe, not a speed bound: it takes about 30 s
-      // on a quiet machine and four times that on a loaded test host.
-      timeout: 300_000,
-    },
-  );
-  expect(probe.stderr).toBe("");
-  expect(probe.status).toBe(0);
-  const { plans, bytes, budget, heap, bigBytes, unkept, after } = z
-    .object({
-      plans: z.number(),
-      bytes: z.number(),
-      budget: z.number(),
-      heap: z.number(),
-      bigBytes: z.number(),
-      unkept: z.number(),
-      after: z.number(),
-    })
-    .parse(JSON.parse(probe.stdout));
-  const MiB = 1024 * 1024;
-  expect(plans).toBeGreaterThan(0);
-  expect(plans).toBeLessThan(16);
-  expect(bytes).toBeLessThanOrEqual(budget);
-  // A kept plan is counted at more than its heap: 13 MiB counted held 9 MiB
-  // on Node 24, so the kept plans hold less than their budget.
-  expect(heap).toBeLessThan(budget);
-  // 300 distinct plans of 145 kB, none kept, leave under 8 MiB behind:
-  // keeping their text alone would hold over 40 MiB.
-  expect(bigBytes).toBeGreaterThan(120_000);
-  expect(after).toBe(0);
-  expect(Math.round(unkept / MiB)).toBeLessThan(8);
-});
+it(
+  "keeps parsed plans within its budget and a bounded share of the heap",
+  { timeout: PROBE_WAIT + 300_000 },
+  () => {
+    const probe = spawnSync(
+      process.execPath,
+      [
+        "--expose-gc",
+        "--import",
+        "tsx",
+        "--input-type=module",
+        "--eval",
+        KEPT_PROBE,
+      ],
+      {
+        cwd: resolve(import.meta.dirname, "../.."),
+        encoding: "utf8",
+        // A guard against a hung probe, not a speed bound: it takes about 30 s
+        // on a quiet machine and four times that on a loaded test host.
+        timeout: 300_000,
+      },
+    );
+    expect(probe.stderr).toBe("");
+    expect(probe.status).toBe(0);
+    const { plans, bytes, budget, heap, bigBytes, unkept, after } = z
+      .object({
+        plans: z.number(),
+        bytes: z.number(),
+        budget: z.number(),
+        heap: z.number(),
+        bigBytes: z.number(),
+        unkept: z.number(),
+        after: z.number(),
+      })
+      .parse(JSON.parse(probe.stdout));
+    const MiB = 1024 * 1024;
+    expect(plans).toBeGreaterThan(0);
+    expect(plans).toBeLessThan(16);
+    expect(bytes).toBeLessThanOrEqual(budget);
+    // A kept plan is counted at more than its heap: 13 MiB counted held 9 MiB
+    // on Node 24, so the kept plans hold less than their budget.
+    expect(heap).toBeLessThan(budget);
+    // 300 distinct plans of 145 kB, none kept, leave under 8 MiB behind:
+    // keeping their text alone would hold over 40 MiB.
+    expect(bigBytes).toBeGreaterThan(120_000);
+    expect(after).toBe(0);
+    expect(Math.round(unkept / MiB)).toBeLessThan(8);
+  },
+);
