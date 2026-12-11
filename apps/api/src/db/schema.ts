@@ -2606,7 +2606,7 @@ export const savedItem = pgTable(
       "saved_item_block_check",
       sql`(${table.kind} = 'block') = (${table.pagePath} is not null and ${table.blockPlace} is not null and ${table.blockKey} is not null)
         and (${table.kind} = 'block' or ${table.filters} is null)
-        and (${table.pagePath} is null or (char_length(${table.pagePath}) between 1 and 512 and ${table.pagePath} !~ '[[:cntrl:]\\\\]' and ('/'||${table.pagePath}||'/') !~ '/([.]{1,2})?/'))
+        and (${table.pagePath} is null or (char_length(${table.pagePath}) >= 1 and char_length(${table.pagePath}) <= 512 and ${table.pagePath} !~ '[[:cntrl:]\\\\]' and ('/'||${table.pagePath}||'/') !~ '/([.]{1,2})?/'))
         and (${table.blockPlace} is null or ${table.blockPlace} ~ '^[0-9]{1,4}[.][0-9]{1,4}$')
         and (${table.blockKey} is null or ${table.blockKey} ~ '^[0-9a-f]{64}$')
         and (${table.filters} is null or (jsonb_typeof(${table.filters}) = 'object' and octet_length(${table.filters}::text) <= 8192))`,

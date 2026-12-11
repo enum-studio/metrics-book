@@ -1,5 +1,5 @@
 {
-  "id": "06b5e8a1-cb9b-409b-95d6-7d55343e18b7",
+  "id": "0084a576-bbad-4697-9dd0-833fec282930",
   "prevId": "27984275-e31b-459a-b882-6cc989ca551f",
   "version": "7",
   "dialect": "postgresql",
@@ -2749,107 +2749,6 @@
         "catalog_sync_status_check": {
           "name": "catalog_sync_status_check",
           "value": "\"catalog_sync\".\"status\" in ('running', 'passed', 'failed', 'skipped')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.compiled_sql": {
-      "name": "compiled_sql",
-      "schema": "",
-      "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "compiler": {
-          "name": "compiler",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dataset": {
-          "name": "dataset",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "aql": {
-          "name": "aql",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "input": {
-          "name": "input",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "semantic_source_digest": {
-          "name": "semantic_source_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "utc_day": {
-          "name": "utc_day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sql": {
-          "name": "sql",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "used_at": {
-          "name": "used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        }
-      },
-      "indexes": {
-        "compiled_sql_used_at_idx": {
-          "name": "compiled_sql_used_at_idx",
-          "columns": [
-            {
-              "expression": "used_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "compiled_sql_key_compiler_pk": {
-          "name": "compiled_sql_key_compiler_pk",
-          "columns": [
-            "key",
-            "compiler"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "compiled_sql_shape_check": {
-          "name": "compiled_sql_shape_check",
-          "value": "\"compiled_sql\".\"key\" ~ '^[0-9a-f]{64}$' and \"compiled_sql\".\"semantic_source_digest\" ~ '^[0-9a-f]{64}$' and char_length(\"compiled_sql\".\"compiler\") between 1 and 200 and char_length(\"compiled_sql\".\"dataset\") between 1 and 200"
-        },
-        "compiled_sql_bytes_check": {
-          "name": "compiled_sql_bytes_check",
-          "value": "octet_length(\"compiled_sql\".\"sql\") <= 262144 and octet_length(\"compiled_sql\".\"aql\") <= 65536 and (\"compiled_sql\".\"input\" is null or octet_length(\"compiled_sql\".\"input\"::text) <= 65536)"
         }
       },
       "isRLSEnabled": false
@@ -7510,7 +7409,7 @@
         },
         "saved_item_block_check": {
           "name": "saved_item_block_check",
-          "value": "(\"saved_item\".\"kind\" = 'block') = (\"saved_item\".\"page_path\" is not null and \"saved_item\".\"block_place\" is not null and \"saved_item\".\"block_key\" is not null)\n        and (\"saved_item\".\"kind\" = 'block' or \"saved_item\".\"filters\" is null)\n        and (\"saved_item\".\"page_path\" is null or (char_length(\"saved_item\".\"page_path\") between 1 and 512 and \"saved_item\".\"page_path\" !~ '[[:cntrl:]\\\\]' and ('/'||\"saved_item\".\"page_path\"||'/') !~ '/([.]{1,2})?/'))\n        and (\"saved_item\".\"block_place\" is null or \"saved_item\".\"block_place\" ~ '^[0-9]{1,4}[.][0-9]{1,4}$')\n        and (\"saved_item\".\"block_key\" is null or \"saved_item\".\"block_key\" ~ '^[0-9a-f]{64}$')\n        and (\"saved_item\".\"filters\" is null or (jsonb_typeof(\"saved_item\".\"filters\") = 'object' and octet_length(\"saved_item\".\"filters\"::text) <= 8192))"
+          "value": "(\"saved_item\".\"kind\" = 'block') = (\"saved_item\".\"page_path\" is not null and \"saved_item\".\"block_place\" is not null and \"saved_item\".\"block_key\" is not null)\n        and (\"saved_item\".\"kind\" = 'block' or \"saved_item\".\"filters\" is null)\n        and (\"saved_item\".\"page_path\" is null or (char_length(\"saved_item\".\"page_path\") >= 1 and char_length(\"saved_item\".\"page_path\") <= 512 and \"saved_item\".\"page_path\" !~ '[[:cntrl:]\\\\]' and ('/'||\"saved_item\".\"page_path\"||'/') !~ '/([.]{1,2})?/'))\n        and (\"saved_item\".\"block_place\" is null or \"saved_item\".\"block_place\" ~ '^[0-9]{1,4}[.][0-9]{1,4}$')\n        and (\"saved_item\".\"block_key\" is null or \"saved_item\".\"block_key\" ~ '^[0-9a-f]{64}$')\n        and (\"saved_item\".\"filters\" is null or (jsonb_typeof(\"saved_item\".\"filters\") = 'object' and octet_length(\"saved_item\".\"filters\"::text) <= 8192))"
         }
       },
       "isRLSEnabled": false
