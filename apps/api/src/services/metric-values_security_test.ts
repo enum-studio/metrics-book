@@ -428,6 +428,11 @@ it.each(
 )(
   "answers $site values GETs as $format with an API key, by the key alone",
   async ({ site, format }) => {
+    const cookie = headers.viewer?.cookie;
+    if (cookie === undefined) throw new Error("the viewer has no cookie");
+    const before = await migrator.query<{ last: string }>(
+      "select coalesce(max(id), 0)::text as last from audit_event",
+    );
     const asked: string[] = [];
     const app = restApp(asked);
     const response = await from(
@@ -437,7 +442,7 @@ it.each(
         headers: {
           ...headers.service,
           // The viewer's cookie beside the key is never read.
-          cookie: headers.viewer?.cookie ?? "",
+          cookie,
           "sec-fetch-site": site,
           origin: "https://app.example.com",
         },
@@ -446,6 +451,16 @@ it.each(
     expect(response.status, format).toBe(200);
     await response.arrayBuffer();
     expect(asked.length, format).toBeGreaterThan(0);
+    // The key decided the read: every audit row it wrote names the key's
+    // service account, none the viewer whose cookie rode beside it.
+    const wrote = await migrator.query<{ principal_id: string }>(
+      "select distinct principal_id from audit_event where id > $1::bigint",
+      [before.rows[0]?.last ?? "0"],
+    );
+    expect(
+      wrote.rows.map((row) => row.principal_id),
+      format,
+    ).toEqual([account.name]);
   },
 );
 
