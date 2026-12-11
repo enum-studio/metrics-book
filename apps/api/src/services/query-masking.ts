@@ -1,3 +1,5 @@
+import type { Pool } from "pg";
+import { readSnapshot } from "./read-snapshot.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
@@ -359,6 +361,118 @@ async function tagCatalog(
     [...flagged],
   );
   return catalog;
+}
+
+/**
+ * A stamp of every reader-independent row read by tagCatalog. A row is
+ * length-delimited by Postgres's composite binary format; the set is hashed
+ * in binary order. A restore, direct DML or
+ * rollback is thus visible under the same MVCC snapshot as any other read.
+ */
+async function placementStamp(
+  db: Queryable,
+  runs: RunsInForce,
+): Promise<string | null> {
+  const { rows } = await db.query<{ stamp: string | null }>(
+    `with node as materialized (
+       select id,kind,name,masking,case when kind='policy_tag' then attrs end as policy
+         from catalog_node where masking is not null or kind='policy_tag'
+     ), input as (
+       select record_send(row('node'::text,id,kind,name,masking,policy)) as contents from node
+       union all
+       select record_send(row('edge'::text,child_id,parent_id)) from catalog_edge
+        where edge_type='reads' and child_id like 'model:%' and parent_id like 'dbt_model:%'
+       union all
+       select record_send(row('edge'::text,e.child_id,e.parent_id)) from node n join catalog_edge e on e.child_id=n.id
+        where n.kind='dimension' and (n.masking->'tags' <> '[]'::jsonb or n.masking->'unfit' <> '[]'::jsonb)
+          and e.edge_type='reads' and e.parent_id like 'dbt_column:%'
+       union all
+       select record_send(row('record'::text,run_id,declares_tags)) from policy_tag_lineage where run_id=any($1::uuid[])
+       union all
+       select record_send(row('flag'::text,run_id,node_id,tags,detail)) from policy_tag_lineage_flag where run_id=any($1::uuid[])
+       union all
+       select record_send(row('column'::text,run_id,node_id,tags,unfit,relation)) from policy_tag_lineage_column where run_id=any($1::uuid[])
+       union all
+       select record_send(row('declares'::text, exists(select from policy_tag_lineage where declares_tags)))
+       limit 8193
+     ), sized as (
+       select contents, sum(octet_length(contents)) over (rows unbounded preceding) as bytes
+         from input
+     ) select case when count(*) <= 8192 and max(bytes) <= 1048576
+                   then encode(sha256(string_agg(contents, ''::bytea order by contents) filter (where bytes <= 1048576)), 'hex') end as stamp from sized`,
+    [runs.runs],
+  );
+  return rows[0]?.stamp ?? null;
+}
+
+// A dimension may put all its tags on many physical columns. Bound that
+// expansion as well as the source bytes and row count checked by the stamp.
+function fitsPlacementCache(catalog: TagCatalog): boolean {
+  let assignments = 0;
+  for (const fields of [
+    ...catalog.marts.values(),
+    ...catalog.unfit.values(),
+    catalog.byName,
+    catalog.unfitByName,
+    catalog.fields,
+    catalog.fieldsUnfit,
+    catalog.own,
+  ]) {
+    for (const tags of fields.values()) {
+      assignments += tags.length;
+      if (assignments > 32_768) return false;
+    }
+  }
+  return true;
+}
+
+/** One bounded catalog cache per query service. All reader decisions stay in requestMasking. */
+export function createPlacementReader(pool: Pool) {
+  type Entry =
+    { stamp: string; catalog: Promise<TagCatalog> } | { skipUntil: number };
+  const cache = new Map<string, Entry>();
+  const remember = (key: string, entry: Entry) => {
+    const first = cache.keys().next();
+    if (!cache.has(key) && cache.size >= 4 && !first.done)
+      cache.delete(first.value);
+    cache.set(key, entry);
+  };
+  // Large sources continue to read directly. Recheck their size after a minute.
+  const skip = (key: string) =>
+    remember(key, { skipUntil: Date.now() + 60_000 });
+  return async (dataset: string, runs: RunsInForce): Promise<TagCatalog> => {
+    const key = JSON.stringify([dataset, runs.stamp]);
+    if (key.length > 4096) return tagCatalog(pool, dataset, runs);
+    const entry = cache.get(key);
+    if (entry && "skipUntil" in entry && Date.now() < entry.skipUntil)
+      return tagCatalog(pool, dataset, runs);
+    if (
+      entry &&
+      "stamp" in entry &&
+      entry.stamp === (await placementStamp(pool, runs))
+    )
+      return entry.catalog;
+    return readSnapshot(pool, async (db) => {
+      const stamp = await placementStamp(db, runs);
+      if (stamp === null) {
+        skip(key);
+        return tagCatalog(db, dataset, runs);
+      }
+      const hit = cache.get(key);
+      if (hit && "stamp" in hit && hit.stamp === stamp) return hit.catalog;
+      const filling = { stamp, catalog: tagCatalog(db, dataset, runs) };
+      remember(key, filling);
+      try {
+        const catalog = await filling.catalog;
+        if (!fitsPlacementCache(catalog) && cache.get(key) === filling)
+          skip(key);
+        return catalog;
+      } catch (error) {
+        if (cache.get(key) === filling) cache.delete(key);
+        throw error;
+      }
+    });
+  };
 }
 
 /**
@@ -976,6 +1090,7 @@ export type StoredMasking = MaskingAudit & { catalog: string };
 
 /** What one request's masking needs from the query service. */
 export type MaskingContext = {
+  placements?: ReturnType<typeof createPlacementReader>;
   db: Queryable;
   authorizer: Authorizer;
   policies: TagPolicies;
@@ -1011,7 +1126,10 @@ export async function requestMasking(
   context: MaskingContext,
 ): Promise<QueryMasking | null> {
   const { db, authorizer, policies, principal, dataset, key, record } = context;
-  const catalog = await tagCatalog(db, dataset, context.runsInForce);
+  const catalog =
+    context.placements && context.runsInForce
+      ? await context.placements(dataset, context.runsInForce)
+      : await tagCatalog(db, dataset, context.runsInForce);
   if (catalog.all.size === 0 && catalog.lineage.size === 0) return null;
   const unmasked = new Set<string>();
   const masked = new Map<string, TagPolicy>();

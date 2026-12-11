@@ -1,0 +1,180 @@
+import pg from "pg";
+import { afterAll, expect, it } from "vitest";
+import { roleUrl } from "../../test/database.js";
+import { serveFlaggedRun } from "../../test/lineage-flags.js";
+import { readRunsInForce } from "./lineage-flags.js";
+import { createPlacementReader } from "./query-masking.js";
+
+const db = new pg.Pool({ connectionString: roleUrl("migrator") });
+const api = new pg.Pool({ connectionString: roleUrl("api_rw") });
+afterAll(() => Promise.all([db.end(), api.end()]));
+
+it("reuses neutral metadata until committed lineage content changes", async () => {
+  const { run, drop } = await serveFlaggedRun(
+    db,
+    {},
+    { catalogColumns: false },
+  );
+  const writer = await db.connect();
+  try {
+    await writer.query(
+      `insert into policy_tag_lineage_column(run_id, node_id, tags, unfit, relation)
+      select $1, 'dbt_column:orders.' || n, case when n=1 then '["pii"]'::jsonb else '[]'::jsonb end, '[]', 'booked_orders'
+      from generate_series(1,949) as n`,
+      [run],
+    );
+    const placements = createPlacementReader(api);
+    const runs = await readRunsInForce(db);
+    const read = () => placements("orders", runs);
+    const [first, concurrent] = await Promise.all([read(), read()]);
+    expect(concurrent).toBe(first);
+    expect(first.recorded?.columns.get("orders")?.size).toBe(949);
+    expect(await read()).toBe(first);
+    expect(first.served.get("booked_orders")).toEqual(new Set(["orders"]));
+    expect(first.marts.get("orders")?.get("1")).toEqual(["pii"]);
+    const change = () =>
+      writer.query(
+        `update policy_tag_lineage_column set tags='["new"]', unfit='["new"]', relation='changed' where run_id=$1 and node_id='dbt_column:orders.1'`,
+        [run],
+      );
+    await writer.query("begin");
+    await change();
+    expect(await read()).toBe(first);
+    await writer.query("rollback");
+    expect(await read()).toBe(first);
+    await change();
+    const changed = await read();
+    expect(changed.served.get("changed")).toEqual(new Set(["orders"]));
+    expect(changed.marts.get("orders")?.get("1")).toEqual(["new"]);
+    expect(changed.unfit.get("orders")?.get("1")).toEqual(["new"]);
+    await writer.query(
+      `insert into policy_tag_lineage_column(run_id,node_id,tags,unfit)
+      select $1, 'dbt_column:oversize.' || repeat('x',960) || n, '[]', '[]' from generate_series(1,1100) n`,
+      [run],
+    );
+    const oversize = await read();
+    expect(oversize.recorded?.columns.get("oversize")?.size).toBe(1100);
+    expect(await read()).not.toBe(oversize);
+    await writer.query(
+      "delete from policy_tag_lineage_column where run_id=$1",
+      [run],
+    );
+    expect((await read()).recorded?.columns.size).toBe(0);
+    await writer.query("delete from policy_tag_lineage where run_id=$1", [run]);
+    expect((await read()).recorded).toBeNull();
+  } finally {
+    await writer.query("rollback");
+    writer.release();
+    await drop();
+  }
+});
+
+it("observes a truncated or restored column table even when its run stays served", async () => {
+  const { run, drop } = await serveFlaggedRun(
+    db,
+    {},
+    {
+      catalogColumns: false,
+      columns: {
+        "dbt_column:orders.customer": { tags: ["pii"], relation: "orders" },
+      },
+    },
+  );
+  // This pool owns a session-local copy. TRUNCATE cannot touch another test's lineage.
+  const isolated = new pg.Pool({
+    connectionString: roleUrl("migrator"),
+    max: 1,
+  });
+  try {
+    await isolated.query(
+      "create temporary table policy_tag_lineage_column as select * from public.policy_tag_lineage_column where run_id=$1",
+      [run],
+    );
+    const read = createPlacementReader(isolated);
+    const runs = await readRunsInForce(isolated);
+    const original = await read("orders", runs);
+    expect(original.marts.get("orders")?.get("customer")).toEqual(["pii"]);
+    await isolated.query("truncate pg_temp.policy_tag_lineage_column");
+    expect((await read("orders", runs)).recorded?.columns.size).toBe(0);
+    await isolated.query(
+      `insert into pg_temp.policy_tag_lineage_column (run_id,node_id,tags,unfit,relation)
+       select run_id,node_id,'["restricted"]','[]',relation from public.policy_tag_lineage_column where run_id=$1`,
+      [run],
+    );
+    expect(
+      (await read("orders", runs)).marts.get("orders")?.get("customer"),
+    ).toEqual(["restricted"]);
+  } finally {
+    await isolated.end();
+    await drop();
+  }
+});
+
+it("validates catalog fields, both edge kinds, policy definitions and run flags against current rows", async () => {
+  const name = "placement_probe";
+  const tag = "placement_private";
+  const column = `dbt_column:${name}.customer`;
+  const dimension = `dimension:${name}.customer`;
+  const policy = `policy_tag:${tag}`;
+  const model = `model:${name}`;
+  const mart = `dbt_model:${name}`;
+  const { run, drop } = await serveFlaggedRun(
+    db,
+    {},
+    {
+      catalogColumns: false,
+      columns: { [column]: { tags: [], relation: name } },
+    },
+  );
+  const reader = createPlacementReader(api);
+  try {
+    await db.query(
+      `insert into catalog_node(id,kind,layer,name,attrs) values
+       ($1,'dimension','semantic','customer','{}'),
+       ($2,'dbt_column','mart','customer','{}'),
+       ($3,'policy_tag','semantic',$6,jsonb_build_object('name',$6::text,'description','Customer','applies_when','At source','examples','[]'::jsonb,'mask','null','aggregates','allowed')),
+       ($4,'model','semantic',$7,'{}'), ($5,'dbt_model','mart',$7,'{}')`,
+      [dimension, column, policy, model, mart, tag, name],
+    );
+    const runs = await readRunsInForce(api);
+    const read = () => reader(name, runs);
+    const first = await read();
+    await db.query(
+      "update catalog_node set attrs=jsonb_build_object('policy_tags',jsonb_build_array($2::text)) where id=$1",
+      [dimension, tag],
+    );
+    const tagged = await read();
+    expect(tagged.fields.get(`${name}.customer`)).toEqual([tag]);
+    expect(tagged.digest).not.toBe(first.digest);
+    await db.query(
+      "insert into catalog_edge(child_id,parent_id,level,edge_type) values ($1,$2,'column','reads'), ($3,$4,'table','reads')",
+      [dimension, column, model, mart],
+    );
+    const linked = await read();
+    expect(linked.marts.get(name)?.get("customer")).toEqual([tag]);
+    expect(linked.models.get(name)).toBe(name);
+    await db.query(
+      `update catalog_node set attrs=attrs || '{"mask":"deny","aggregates":"deny"}' where id=$1`,
+      [policy],
+    );
+    expect((await read()).digest).not.toBe(linked.digest);
+    await db.query(
+      `insert into policy_tag_lineage_flag(run_id,node_id,tags,detail)
+      values ($1,$2,jsonb_build_array($3::text),jsonb_build_object($3::text,jsonb_build_object('code','policy_tags.lineage_untagged','origin','orders.customer','suggestion','Declare the tag.')))`,
+      [run, column, tag],
+    );
+    expect((await read()).lineage.get("customer")).toEqual([
+      expect.objectContaining({ tag }),
+    ]);
+    await db.query(
+      "update policy_tag_lineage set declares_tags=false where run_id=$1",
+      [run],
+    );
+    expect((await read()).recorded).toBeNull();
+  } finally {
+    await db.query("delete from catalog_node where id=any($1::text[])", [
+      [dimension, column, policy, model, mart],
+    ]);
+    await drop();
+  }
+});
