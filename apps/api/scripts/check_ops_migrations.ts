@@ -210,6 +210,7 @@ const tags = [
   "0121_declared_apps",
   "0122_your_space",
   "0123_catalog_masking_projection",
+  "0124_mcp_result_publication",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);
