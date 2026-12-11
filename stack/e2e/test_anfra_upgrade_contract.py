@@ -28,7 +28,7 @@ def test_version_probe_reads_the_native_engine_responses() -> None:
     transport = """
 const replies = new Map([
   ['http://historical:7878/api/core.version', {version: '0.14.2'}],
-  ['http://anfra:7878/api/core.version', {version: '0.25.0'}],
+  ['http://anfra:7878/api/core.version', {version: '0.25.1'}],
 ]);
 globalThis.fetch = async (url) => Response.json(replies.get(url));
 """
@@ -38,7 +38,7 @@ globalThis.fetch = async (url) => Response.json(replies.get(url));
         text=True,
         timeout=10,
     )
-    assert json.loads(versions) == {"before": "0.14.2", "after": "0.25.0"}
+    assert json.loads(versions) == {"before": "0.14.2", "after": "0.25.1"}
 
 
 @pytest.mark.parametrize("value", ["-1", "-1.000000000"])
