@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 import {
   AQL_LITERAL_MAX_BYTES,
   AQL_LITERALS_TOTAL_MAX_BYTES,
-  AQL_PAD_MAX_WIDTH,
   aqlConstants,
   longestAqlLiteral,
   wideAqlConstant,
@@ -53,18 +52,31 @@ test("many short literals joined together are measured as a total", () => {
   });
 });
 
-test("a width asked of a padding or repeating call is measured", () => {
-  expect(aqlConstants("x = rpad(name, 73000, 'x')").padWidth).toBe(73000);
-  expect(aqlConstants("x = repeat('a', 5)").padWidth).toBe(5);
+test("a call to a function that builds a value of any width is refused", () => {
+  const shapes = [
+    "x = rpad('a', 73000, 'b')",
+    "x = repeat('a', 7.3e4)",
+    "x = repeat('a', 0x11D28)",
+    "x = lpad('a', 73_000, 'b')",
+    "x = repeat('a', 4000 * 20)",
+    "x = repeat('a', abs(1) * 70000)",
+    "x = repeat('a', orders.order_id)",
+    "x = repeat(repeat('a', 4096), 4096)",
+    "x = SPACE (70000)",
+    "x = space\n(1)",
+  ];
+  for (const aql of shapes)
+    expect(wideAqlConstant(aql), aql).toMatchObject({ value: 1 });
+  expect(aqlConstants("x = rpad('a', 5, 'b')").widening).toBe("rpad");
+});
+
+test("a function name inside a quoted value or inside another name is not a call", () => {
+  expect(aqlConstants("filters { a == 'repeat(3)' }").widening).toBeUndefined();
+  expect(aqlConstants('filters { a == "space (1)" }').widening).toBeUndefined();
   expect(
-    aqlConstants("x = lpad(name, 20, ' ') y = len(name) + 99999").padWidth,
-  ).toBe(20);
-  expect(wideAqlConstant("x = rpad(name, 73000, 'x')")).toMatchObject({
-    value: 73000,
-  });
-  expect(
-    wideAqlConstant(`x = space(${String(AQL_PAD_MAX_WIDTH)})`),
+    aqlConstants("x = is_repeat(a) + workspace(b)").widening,
   ).toBeUndefined();
+  expect(aqlConstants("x = repeat_orders").widening).toBeUndefined();
 });
 
 test("an ordinary query passes", () => {

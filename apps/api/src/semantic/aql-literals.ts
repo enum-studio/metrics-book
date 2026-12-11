@@ -17,20 +17,22 @@
 export const AQL_LITERAL_MAX_BYTES = 4096;
 /** The bytes of every quoted run in one query, which `concat` can join. */
 export const AQL_LITERALS_TOTAL_MAX_BYTES = 16 * 1024;
-/** The width a `lpad`, `rpad`, `repeat` or `space` call may ask for. */
-export const AQL_PAD_MAX_WIDTH = AQL_LITERAL_MAX_BYTES;
 
 const QUOTES = new Set(["'", '"', "`"]);
-const PADDING_CALL = /\b(?:lpad|rpad|repeat|space)\b[^)]*/giu;
-const WHOLE_NUMBER = /(?<![\w.])\d+(?![\w.])/gu;
+/**
+ * Functions whose output is as wide as an argument asks, with no bound the api
+ * can read from the text (`repeat('a', 7.3e4)`, `rpad(x, 2 * 40000, 'b')`,
+ * nested calls). No template or example uses one, so a caller's AQL may not.
+ */
+const WIDENING_CALL = /\b(?:lpad|rpad|repeat|space)\s*\(/iu;
 
 export type AqlConstants = {
   /** Bytes of the longest quoted run. */
   longest: number;
   /** Bytes of all quoted runs together. */
   total: number;
-  /** The largest whole number written in a padding or repeating call. */
-  padWidth: number;
+  /** The first `lpad`, `rpad`, `repeat` or `space` call outside a quoted run. */
+  widening: string | undefined;
 };
 
 /**
@@ -44,9 +46,12 @@ export type AqlConstants = {
 export function aqlConstants(aql: string): AqlConstants {
   let longest = 0;
   let total = 0;
+  let outside = "";
+  let copied = 0;
   for (let index = 0; index < aql.length; index += 1) {
     const quote = aql[index] as string;
     if (!QUOTES.has(quote)) continue;
+    outside += aql.slice(copied, index) + " ";
     const start = index + 1;
     let end = start;
     while (end < aql.length && aql[end] !== quote) {
@@ -57,12 +62,11 @@ export function aqlConstants(aql: string): AqlConstants {
     longest = Math.max(longest, bytes);
     total += bytes;
     index = end;
+    copied = Math.min(end + 1, aql.length);
   }
-  let padWidth = 0;
-  for (const call of aql.matchAll(PADDING_CALL))
-    for (const number of call[0].matchAll(WHOLE_NUMBER))
-      padWidth = Math.max(padWidth, Number(number[0]));
-  return { longest, total, padWidth };
+  outside += aql.slice(copied);
+  const widening = WIDENING_CALL.exec(outside)?.[0].replace(/\s*\($/u, "");
+  return { longest, total, widening };
 }
 
 /** The byte width of the longest quoted run in `aql`. */
@@ -74,29 +78,25 @@ export function longestAqlLiteral(aql: string): number {
 export function wideAqlConstant(
   aql: string,
 ): { message: string; value: number; rule: string } | undefined {
-  const { longest, total, padWidth } = aqlConstants(aql);
+  const { longest, total, widening } = aqlConstants(aql);
   const refusal = (what: string, value: number, limit: number) => ({
-    message: `${what} is ${String(value)}; a query may carry at most ${String(limit)}`,
+    message: `${what} is ${String(value)} bytes; a query may carry at most ${String(limit)}`,
     value,
-    rule: `AQL ${what.replace(/^an? /u, "")} is at most ${String(limit)}, since the engine builds a whole answer before it pages it.`,
+    rule: `AQL string constants are at most ${String(limit)} bytes each and ${String(AQL_LITERALS_TOTAL_MAX_BYTES)} together, since the engine builds a whole answer before it pages it.`,
   });
   if (longest > AQL_LITERAL_MAX_BYTES)
-    return refusal(
-      "an AQL string literal in bytes",
-      longest,
-      AQL_LITERAL_MAX_BYTES,
-    );
+    return refusal("an AQL string literal", longest, AQL_LITERAL_MAX_BYTES);
   if (total > AQL_LITERALS_TOTAL_MAX_BYTES)
     return refusal(
-      "the AQL string literals together, in bytes,",
+      "the AQL string literals together",
       total,
       AQL_LITERALS_TOTAL_MAX_BYTES,
     );
-  if (padWidth > AQL_PAD_MAX_WIDTH)
-    return refusal(
-      "a width given to lpad, rpad, repeat or space",
-      padWidth,
-      AQL_PAD_MAX_WIDTH,
-    );
+  if (widening !== undefined)
+    return {
+      message: `the AQL function ${widening} builds a value of any width; a query may not call it`,
+      value: 1,
+      rule: "AQL may not call lpad, rpad, repeat or space, since their width is not bounded by the query text and the engine builds a whole answer before it pages it.",
+    };
   return undefined;
 }

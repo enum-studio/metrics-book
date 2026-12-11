@@ -1242,8 +1242,12 @@ What the core does:
    text, not a bound on every answer: 4 KiB over a 21,000-row table is about
    86 MB in the worker, over the answer cap and well under the container.
    The same check refuses all quoted runs of one query together over 16 KiB
-   (`concat` joins them) and a width over 4096 given to `lpad`, `rpad`,
-   `repeat` or `space`. A comment is not skipped, so an apostrophe in a `//`
+   (`concat` joins them) and any call to `lpad`, `rpad`, `repeat` or `space`,
+   whose width the text does not bound (`7.3e4`, `0x11D28`, `2 * 40000` and
+   nested calls all spell one). No template or example calls them. Not
+   covered: `concat` of a caller's own dimension with itself, level on level,
+   which widens a 4 KiB constant fourfold a level; the answer caps, the query
+   slots and the restart bound that. A comment is not skipped, so an apostrophe in a `//`
    comment of a very long AQL text can be refused by mistake; no template
    writes one. The answer caps and the query slots stay the bound on what the
    api reads and holds.
