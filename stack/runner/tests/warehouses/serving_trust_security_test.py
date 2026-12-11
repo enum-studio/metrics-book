@@ -967,6 +967,10 @@ HOSTILE_PATHS = (
     "{config}/serve-not-a-run.duckdb?access_mode=read_only",
     "{config}/serve-{run}.duckdb",
     "{config}/serve-{run}.duckdb?access_mode=read_write",
+    # anfra 0.25.1 turns community extensions off; a manifest that turns them
+    # back on would let served SQL install shellfs (upgrade_0_25_1.md).
+    "{config}/serve-{run}.duckdb?access_mode=read_only&allow_community_extensions=true",
+    "{config}/serve-{run}.duckdb?allow_community_extensions=true&access_mode=read_only",
 )
 
 

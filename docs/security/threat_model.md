@@ -2765,6 +2765,17 @@ The entrypoint unsets that variable before starting anfra and its sidecars.
 Compose builds extract anfra's pinned sidecars from an empty project offline and
 copy root-owned executables into the read-only image. Repository state and logs
 use a private non-executable tmpfs under the anfra home.
+From anfra 0.25.1, anfra's DuckDB opens every `duckdb` data source with
+`allow_community_extensions=false`, and DuckDB refuses SQL that sets it back
+while the database is open (the probe's `community_extensions_off`). A
+community extension such as shellfs would let SQL run commands as anfra's
+user. The served views need only `parquet`, `icu`, `core_functions` and
+`json`, which are linked into anfra's DuckDB, so no data source the runner
+writes names `allow_community_extensions`, and none may
+(`docs/decisions/anfra/upgrade_0_25_1.md`). Before 0.25.1 the setting was on;
+what kept a community extension out was anfra's internal networks, with no
+route to `community-extensions.duckdb.org`, and the fact that only compiled AQL
+from reviewed AML reaches anfra (rule 4).
 Under the env provider, and with host-injected Infisical values, the credential
 remains in the container configuration.
 Docker gives that original environment to each health process every 15 seconds,
