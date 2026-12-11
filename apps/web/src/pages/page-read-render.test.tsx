@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { freshWindow } from "../api/answer-cache";
 import { act } from "react";
+import { publishHover } from "../charts/hover-sync";
 import { treeQuery, type Tree } from "../api/catalog";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "./data";
@@ -97,7 +98,7 @@ async function openPage({
 }: {
   at?: string;
   blocks?: Page["sections"][number]["blocks"];
-  query?: (body: unknown) => unknown;
+  query?: (body: unknown, signal: AbortSignal) => unknown;
   page?: Partial<Page>;
   /** Seeds what the blocks read besides the page read, such as the catalog tree. */
   seed?: (client: QueryClient) => void;
@@ -117,8 +118,10 @@ async function openPage({
       return new Response(null, { status: 204 });
     const sent: unknown = await request.json();
     requests.push({ path, body: sent });
-    if (path === "/api/v1/query" && query !== undefined)
-      return Response.json(query(sent));
+    if (path === "/api/v1/query" && query !== undefined) {
+      const answer = await Promise.resolve(query(sent, request.signal));
+      return answer instanceof Response ? answer : Response.json(answer);
+    }
     if (path !== READ) throw new Error(`The page asked for ${path}`);
     return new Response(body, {
       headers: { "content-type": "application/x-ndjson" },
@@ -157,6 +160,160 @@ async function openPage({
 const tile = () => document.querySelector("[data-kpi-value]")?.textContent;
 const notice = () => document.querySelector("[data-block=notice]");
 
+const priorWeeklyQuery = {
+  dataset: "shop",
+  aql: "explore { dimensions { bucket: calendar.reviewed_day | week() } measures { value: net_sales } filters { calendar.reviewed_day >= @2026-11-01, calendar.reviewed_day <= @2026-11-11 } sorts { bucket asc } }",
+  input: {
+    filters: [{ field: "shops.market", operator: "is", values: ["DK"] }],
+    conditions: [],
+    sorts: [],
+    dateDrills: [],
+  },
+  limit: 1000,
+  page_size: 1000,
+};
+
+const tileLines = [
+  line({
+    deferred: [
+      { block: "0.0", part: "tile:0:previous_spark", query: priorWeeklyQuery },
+    ],
+  }),
+  line({ block: "0.0", part: "tile:0:current", answer: answer(100) }),
+  line({ block: "0.0", part: "tile:0:comparison", answer: answer(80) }),
+  line({
+    block: "0.0",
+    part: "tile:0:spark",
+    answer: series([["2026-11-02", 50]]),
+  }),
+  line({ done: true, queries: 2 }),
+].join("");
+
+it("replays the server-planned weekly series across midnight when the page omits period and comparison controls", async () => {
+  const page = await openPage({
+    blocks: [{ kpi_tiles: { metrics: [SALES], sparkline: true } }],
+    page: { filters: [] },
+    query: () => series([["2025-10-01", 40]]),
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  expect(page.requests[0]?.body).toMatchObject({
+    defer_kpi_comparison_series: true,
+  });
+  await page.write(tileLines);
+  await vi.waitFor(() => {
+    expect(tile()).toBe("100");
+  });
+  expect(page.requests).toHaveLength(1);
+  const link = document.querySelector<HTMLElement>("[data-kpi-link]");
+  if (!link) throw new Error("Missing KPI link");
+  vi.setSystemTime(new Date("2026-11-25T12:00:00Z"));
+  act(() => {
+    link.focus();
+  });
+  await vi.waitFor(() => {
+    expect(document.querySelector("[data-kpi-hint]")?.textContent).toContain(
+      "biggest gap",
+    );
+  });
+  expect(page.requests[1]).toEqual({
+    path: "/api/v1/query",
+    body: priorWeeklyQuery,
+  });
+  act(() => {
+    link.blur();
+    link.focus();
+  });
+  expect(page.requests).toHaveLength(2);
+});
+
+it("keeps early pointer intent, retries failed weekly detail on re-entry and keeps the KPI", async () => {
+  let attempts = 0;
+  const page = await openPage({
+    blocks: [{ kpi_tiles: { metrics: [SALES], sparkline: true } }],
+    query: () =>
+      ++attempts === 1
+        ? Response.json({ code: "busy", message: "Busy" }, { status: 503 })
+        : series([["2025-10-01", 40]]),
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  const card = document.querySelector<HTMLElement>("[data-kpi-tile]");
+  if (!card) throw new Error("Missing KPI");
+  const pointer = (kind: string) => {
+    act(() => {
+      card.dispatchEvent(new MouseEvent(kind, { bubbles: true }));
+    });
+  };
+  pointer("pointerover");
+  await page.write(tileLines);
+  await vi.waitFor(() => {
+    expect(card.querySelector("[data-block-unavailable]")).not.toBeNull();
+  });
+  expect(tile()).toBe("100");
+  pointer("pointerout");
+  pointer("pointerover");
+  await vi.waitFor(() => {
+    expect(card.querySelector("[data-kpi-hint]")?.textContent).toContain(
+      "biggest gap",
+    );
+  });
+  expect(attempts).toBe(2);
+});
+
+it("reads a matching linked week's comparison and cancels it when the page is left", async () => {
+  let active: AbortSignal | undefined;
+  const page = await openPage({
+    blocks: [{ kpi_tiles: { metrics: [SALES], sparkline: true } }],
+    query: (_body, signal) => {
+      active = signal;
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            reject(new DOMException("Page left", "AbortError"));
+          },
+          { once: true },
+        );
+      });
+    },
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  await page.write(tileLines);
+  await vi.waitFor(() => {
+    expect(tile()).toBe("100");
+  });
+  const point = {
+    date: "2026-11-02",
+    range: { start: "2026-11-01", end: "2026-11-24" },
+  };
+  try {
+    act(() => {
+      publishHover({ ...point, grain: "month" });
+    });
+    expect(active).toBeUndefined();
+    act(() => {
+      publishHover({ ...point, grain: "week" });
+    });
+    await vi.waitFor(() => {
+      expect(active?.aborted).toBe(false);
+    });
+    expect(tile()).toBe("50");
+    close();
+    await vi.waitFor(() => {
+      expect(active?.aborted).toBe(true);
+    });
+  } finally {
+    act(() => {
+      publishHover(null);
+    });
+  }
+});
+
 it("draws a block as soon as its parts land, while a block lower down still waits for its own", async () => {
   const page = await openPage();
   await vi.waitFor(() => {
@@ -188,7 +345,9 @@ it("draws a block as soon as its parts land, while a block lower down still wait
     expect(notice()?.textContent).toBe("Orders so far: 42.");
   });
   // One read for the whole page, and no block asked for its own query.
-  expect(page.requests).toEqual([{ path: READ, body: {} }]);
+  expect(page.requests).toEqual([
+    { path: READ, body: { defer_kpi_comparison_series: true } },
+  ]);
 });
 
 it("fails the blocks still waiting with the read's stop, and keeps the blocks that landed", async () => {
@@ -387,7 +546,9 @@ it("draws Present's step from the page's one read, each block by its place in th
     expect(notice()?.textContent).toBe("Orders so far: 42.");
   });
   expect(tile()).toBeUndefined();
-  expect(page.requests).toEqual([{ path: READ, body: {} }]);
+  expect(page.requests).toEqual([
+    { path: READ, body: { defer_kpi_comparison_series: true } },
+  ]);
   vi.unstubAllGlobals();
 });
 

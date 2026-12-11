@@ -244,6 +244,13 @@ export type TableSchema = {
   truncated?: boolean;
 };
 
+/** How to display the fields of a single table's authorized query result. */
+export type TableLayout = {
+  dataset: string;
+  key: string;
+  fields: { name: string; alias: string }[];
+};
+
 /**
  * The dataset a table names: its own `dataset`, else the dataset the build
  * resolved for its first metric column; undefined when it names none.

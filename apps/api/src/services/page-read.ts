@@ -12,7 +12,10 @@ import {
 import { ANFRA_QUERIES_IN_FLIGHT } from "../semantic/engine.js";
 import { engineDetailShape } from "../semantic/engine-errors.js";
 import type { QueryTimings } from "../semantic/types.js";
-import type { TableSchema } from "@metrics-book/charts/page-queries";
+import type {
+  TableSchema,
+  TableLayout,
+} from "@metrics-book/charts/page-queries";
 import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
@@ -23,7 +26,12 @@ import {
   type PageLookups,
   type RefusedPart,
 } from "./page-asks.js";
-import { partAnswer, planPage, type PlannedQuery } from "./page-plan.js";
+import {
+  partAnswer,
+  planPage,
+  type OwnAsk,
+  type PlannedQuery,
+} from "./page-plan.js";
 import { exportedSections, exportScoped } from "./page-read-export.js";
 import type { PageAnswer } from "./pages.js";
 import {
@@ -53,6 +61,8 @@ export const pageReadInput = z.strictObject({
     .optional(),
   /** The entity an entity page is for; its address's value without it. */
   parameter: z.string().min(1).max(1024).optional(),
+  /** A signed-in interactive page reads a built-in KPI's prior weekly points on inspection. */
+  defer_kpi_comparison_series: z.boolean().optional(),
   /** Answer the plan, run nothing. */
   plan: z.boolean().default(false),
   /**
@@ -100,9 +110,21 @@ export const pagePlanAnswer = z.object({
 });
 export type PagePlanAnswer = z.infer<typeof pagePlanAnswer>;
 
+/** One interactive detail read, frozen before the page starts executing. */
+type DeferredSeries = {
+  block: string;
+  part: string;
+  query: Pick<OwnAsk, "dataset" | "aql" | "input" | "limit" | "page_size">;
+};
+
 /** One NDJSON line of a read. */
 export type PageReadLine =
-  | { block: string; part: string; answer: QueryAnswer }
+  | { deferred: DeferredSeries[] }
+  | {
+      block: string;
+      part: string;
+      answer: QueryAnswer & { table_layout?: TableLayout };
+    }
   | { block: string; part: string; error: z.infer<typeof refusal> }
   /**
    * The read stopped here: an anonymous read's next line would pass its
@@ -184,7 +206,7 @@ export type PageReadCatalog = {
       }[];
     }
   >;
-  getDataset(
+  tableSchema(
     principal: Principal,
     input: { name: string },
   ): Promise<TableSchema>;
@@ -205,7 +227,7 @@ type Deps = {
         Partial<Pick<PageAnswer, "record_types" | "exports">>
     >;
   };
-  catalog: PageReadCatalog;
+  catalog: { forPrincipal(principal: Principal): PageReadCatalog };
   queries: Pick<QueryService, "queryDataset" | "weekStarts">;
   datasets: Pick<DatasetCatalog, "rowRules">;
   limiter: RateLimiter;
@@ -260,21 +282,42 @@ export function createPageRead(deps: Deps) {
     const only = input.blocks === undefined ? undefined : new Set(input.blocks);
     const kept = (part: { block: string }) =>
       only === undefined || only.has(part.block);
-    const plan = planPage(asks.filter(kept), {
+    const deferKpiComparisons =
+      input.defer_kpi_comparison_series === true &&
+      principal.kind === "person" &&
+      principal.page_export === undefined;
+    const selectedAsks = asks.filter(kept);
+    const plan = planPage(selectedAsks, {
+      deferKpiComparisons,
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
     const scope = principal.page_export;
-    if (scope === undefined)
+    if (scope === undefined) {
+      const deferred: DeferredSeries[] = [];
+      const eager = selectedAsks.filter((ask) => {
+        if (!deferKpiComparisons || ask.kind !== "own" || !ask.onKpiInspection)
+          return true;
+        const { block, part, dataset, aql, input, limit, page_size } = ask;
+        deferred.push({
+          block,
+          part,
+          query: { dataset, aql, input, limit, page_size },
+        });
+        return false;
+      });
       return {
         input,
-        asks: asks.filter(kept),
+        asks: eager,
+        deferred,
         planned: plan,
         refused: refused.filter(kept),
       };
+    }
     const { planned, outside } = exportScoped(scope, plan);
     return {
       input,
-      asks: asks.filter(kept),
+      asks: selectedAsks,
+      deferred: [],
       planned,
       refused: [...refused.filter(kept), ...outside],
     };
@@ -285,6 +328,8 @@ export function createPageRead(deps: Deps) {
     principal: Principal,
     sections: Parameters<typeof descriptorMetricNames>[0],
   ): PageLookups {
+    const catalog = deps.catalog.forPrincipal(principal);
+    let descriptorNames: string[] | undefined;
     let descriptors:
       ReturnType<PageReadCatalog["pageMetricDescriptors"]> | undefined;
     const metrics = new Map<string, ReturnType<PageReadCatalog["getMetric"]>>();
@@ -292,22 +337,22 @@ export function createPageRead(deps: Deps) {
       const name = `${ref.dataset}.${ref.metric}`;
       let answer = metrics.get(name);
       if (answer === undefined) {
-        answer = deps.catalog.getMetric(principal, { name });
+        answer = catalog.getMetric(principal, { name });
         metrics.set(name, answer);
       }
       return answer;
     };
     let tree: ReturnType<PageReadCatalog["catalogTree"]> | undefined;
     const catalogTree = () =>
-      (tree ??= deps.catalog.catalogTree(principal, { value_dates: true }));
+      (tree ??= catalog.catalogTree(principal, { value_dates: true }));
     return {
       async date(ref) {
         const name = `${ref.dataset}.${ref.metric}`;
         // The page's own metrics in one catalog read, as the page's
         // descriptors are built; any other metric reads its definition.
-        const names = descriptorMetricNames(sections);
+        const names = (descriptorNames ??= descriptorMetricNames(sections));
         if (names.includes(name)) {
-          descriptors ??= deps.catalog.pageMetricDescriptors(principal, names);
+          descriptors ??= catalog.pageMetricDescriptors(principal, names);
           const descriptor = (await descriptors)[name];
           if (descriptor !== undefined) return descriptor.values?.date ?? null;
         }
@@ -328,7 +373,7 @@ export function createPageRead(deps: Deps) {
       async datasets() {
         return (await catalogTree()).datasets.map((dataset) => dataset.name);
       },
-      schema: (name) => deps.catalog.getDataset(principal, { name }),
+      schema: (name) => catalog.tableSchema(principal, { name }),
       async metrics() {
         const answer = await catalogTree();
         return answer.domains.flatMap(({ name, metrics: listed }) =>
@@ -357,7 +402,7 @@ export function createPageRead(deps: Deps) {
       raw: PageReadInput,
       requestId: string,
     ) {
-      const { input, asks, planned, refused } = await prepare(
+      const { input, asks, planned, refused, deferred } = await prepare(
         principal,
         path,
         raw,
@@ -399,6 +444,7 @@ export function createPageRead(deps: Deps) {
           return run(
             principal,
             planned,
+            deferred,
             refused,
             requestId,
             prepaid,
@@ -413,6 +459,7 @@ export function createPageRead(deps: Deps) {
   async function run(
     principal: Principal,
     planned: readonly PlannedQuery[],
+    deferred: DeferredSeries[],
     refused: readonly RefusedPart[],
     requestId: string,
     prepaid: PrepaidRead,
@@ -490,12 +537,16 @@ export function createPageRead(deps: Deps) {
             priority: query.priority,
             timings: answer.timings,
           });
-          for (const part of query.parts)
+          for (const part of query.parts) {
+            const own = partAnswer(answer, part);
             await send({
               block: part.block,
               part: part.part,
-              answer: partAnswer(answer, part),
+              answer: part.tableLayout
+                ? { ...own, table_layout: part.tableLayout }
+                : own,
             });
+          }
         } finally {
           child.abort();
         }
@@ -512,6 +563,7 @@ export function createPageRead(deps: Deps) {
       }
     };
     try {
+      if (deferred.length) await send({ deferred });
       for (const { block, part, error } of refused)
         await send({ block, part, error: refusalOf(error) });
       const work = planned.map(run);

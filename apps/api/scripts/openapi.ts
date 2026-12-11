@@ -65,6 +65,7 @@ function catalogStub(call: () => Promise<never>): CatalogService {
     pageDataFreshness: call,
     metricsBehind: call,
     getDataset: call,
+    tableSchema: call,
     getTerm: call,
     listLabels: call,
     getLabel: call,
