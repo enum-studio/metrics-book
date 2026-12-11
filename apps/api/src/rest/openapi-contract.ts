@@ -346,8 +346,11 @@ export function finishOperations(
       const responses = operation["responses"] as Json | undefined;
       if (also !== undefined && responses !== undefined) {
         const keep = errorsOf(method, operation, also);
-        for (const status of PRUNABLE)
-          if (!keep.has(status)) Reflect.deleteProperty(responses, status);
+        operation["responses"] = Object.fromEntries(
+          Object.entries(responses).filter(
+            ([status]) => !PRUNABLE.includes(status) || keep.has(status),
+          ),
+        );
       }
     }
   }
