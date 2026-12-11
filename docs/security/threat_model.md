@@ -4601,6 +4601,13 @@ DuckDB external access is not a sandbox against a malicious catalog.
   root; its build and marts children remain shared, with dlt state under
   marts. Artifacts stay 0700. Clearing inherited SGID lets new serving state
   retain its required worker-owned mode 0750.
+- On `duckdb` a benchmark builds its own lake at `build/lake` in the scratch
+  root. `LAKE_URI` names the live lake and never reaches the benchmark
+  warehouse, so a benchmark cannot restore, build into or compact the live
+  lake. The lake step creates that folder closed to the worker (0750 by its
+  umask), so the uid 1000 identity removes it, with the same capability-free
+  `remove_as_child` that clears load scratch, before the worker removes the
+  rest of the root.
 - On `postgres`, benchmark isolation is enforced by the server. Provisioning
   gives `benchmark_owner` ownership of only `warehouse_benchmark`. The job
   checks that it has no elevated attribute or role membership and refuses
