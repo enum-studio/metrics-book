@@ -28,7 +28,10 @@ from nothing, and `mbr run` takes `--json`.
 Report tables share dataset metadata during planning. The API plans up to four
 blocks at once and sends table layouts with the data. KPI tiles load the
 previous period's weekly detail when a reader inspects the tile. Repeated
-queries can reuse eligible results on projects without row rules.
+queries can reuse eligible results on projects without row rules. A group of
+up to four KPIs over fixed dates reuses an eligible compiled query. The queries
+of one report reuse where the catalog places each policy tag, while every
+reader still gets their own authorization, masks and audit records.
 
 Interactive reports send small complete answers directly to the browser. A
 table's Download CSV button prepares the selected table on demand and checks
@@ -41,7 +44,8 @@ An interrupted writer gives the reader a rerun response.
 
 The web app downloads its startup JavaScript in one file. Opening a report
 fetches the account, brand, navigation and page definition while the screen
-loads. Returning to a fresh report in the same signed-in tab can display its
+loads. Tables and figures draw before the chart engine, the Markdown parser or
+the custom drawing host arrives: each loads when a block on the page needs it. Returning to a fresh report in the same signed-in tab can display its
 cached data without a second report request.
 
 The stack takes the host it runs on. `mb sizing apply` gives jobs and anfra
@@ -255,9 +259,24 @@ another path, for example `pages/team/guides.yml`. Pages under
   agent Jinja. Checks that read copies of their own, outside the graded
   project, are tracked in
   [#312](https://github.com/enum-studio/metrics-book/issues/312).
+- A masked field no longer reads as untagged while a catalog sync lands. Two
+  reads decided policy tags in several catalog queries: the recheck of a
+  stored answer (a stored page, its CSV, a download link, a page export's
+  release) and the masking of a note's or budget's narrow. A sync that
+  committed between those queries could move a tag where neither query saw
+  it, and the field was sent in the clear although both catalogs mask it.
+  Both reads now take the tag catalog from one repeatable-read snapshot, and
+  the connection is released before Cerbos decides
+  ([#346](https://github.com/enum-studio/metrics-book/pull/346)).
 
 ### For contributors
 
+- The outbound-calls security test passes again. It failed since the profit
+  and loss statement and the custom frontend work added seven imports it did
+  not know, none of which calls the network. Each is now allowed by file and
+  symbol, and the OpenAPI contract builder rebuilds a responses map instead of
+  deleting from it
+  ([#329](https://github.com/enum-studio/metrics-book/pull/329)).
 - The generated `/api/v1` types moved to `packages/client/src/schema.d.ts`.
   `pnpm --filter @metrics-book/client gen:api` writes them, and the web app's
   `gen:api` runs the same command. The warehouse provider is now a literal
