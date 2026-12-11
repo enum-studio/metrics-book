@@ -17,6 +17,14 @@
 export const AQL_LITERAL_MAX_BYTES = 4096;
 /** The whole AQL text, far above the REST route's 100,000 characters. */
 export const AQL_TEXT_MAX_BYTES = 256 * 1024;
+/**
+ * Character steps one scan may take: readings times text length. A step costs
+ * 25 to 65 ns, so this keeps the scan near 6 ms of the event loop that every
+ * other reader shares. A text with no comment or escape feature has one
+ * reading, so it may use 100,000 characters, the REST route's own limit; one
+ * with every feature may use about 1,000.
+ */
+export const AQL_SCAN_BUDGET = 100_000;
 /** The bytes of every quoted run in one query, which `concat` can join. */
 export const AQL_LITERALS_TOTAL_MAX_BYTES = 16 * 1024;
 
@@ -33,9 +41,9 @@ const QUOTES = new Set(["'", '"', "`"]);
  */
 const WIDENING_NAME = /\b(lpad|rpad|repeat|space)\b/giu;
 /** More name matches than any query has: refused without looking further. */
-const WIDENING_NAME_MAX = 200;
+const WIDENING_NAME_MAX = 8;
 /** How far past a name the walk looks for its parenthesis. */
-const WIDENING_WALK_MAX = 2000;
+const WIDENING_WALK_MAX = 1000;
 
 /**
  * Whether a `(` follows `from` after only blanks, quote marks and comments, in
@@ -225,10 +233,13 @@ function readRuns(aql: string, reading: Reading) {
  * only make a run longer, so it can refuse a long AQL text that holds an
  * apostrophe in a comment by mistake.
  */
-export function aqlConstants(aql: string): AqlConstants {
+export function aqlConstants(
+  aql: string,
+  readings: Reading[] = readingsFor(aql),
+): AqlConstants {
   let longest = 0;
   let total = 0;
-  for (const reading of readingsFor(aql)) {
+  for (const reading of readings) {
     const found = readRuns(aql, reading);
     longest = Math.max(longest, found.longest);
     total = Math.max(total, found.total);
@@ -258,10 +269,18 @@ export function wideAqlConstant(
     };
   // A text that fits in one constant's budget cannot hold a wider constant,
   // so the many readings are only for the texts that could.
+  const readings = size <= AQL_LITERAL_MAX_BYTES ? [] : readingsFor(aql);
+  const steps = readings.length * aql.length;
+  if (steps > AQL_SCAN_BUDGET)
+    return {
+      message: `the AQL text of ${String(aql.length)} characters would take ${String(steps)} steps to check; a query may take at most ${String(AQL_SCAN_BUDGET)}`,
+      value: steps,
+      rule: `Checking AQL for wide constants is bounded to ${String(AQL_SCAN_BUDGET)} steps (about 10 ms), counted as text length times the ways its comments and quotes could be read; remove comments or escapes, or send less text.`,
+    };
   const { longest, total, widening } =
     size <= AQL_LITERAL_MAX_BYTES
       ? { longest: 0, total: 0, widening: wideningCall(aql) }
-      : aqlConstants(aql);
+      : aqlConstants(aql, readings);
   const refusal = (what: string, value: number, limit: number) => ({
     message: `${what} is ${String(value)} bytes; a query may carry at most ${String(limit)}`,
     value,

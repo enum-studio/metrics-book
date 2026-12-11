@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   AQL_LITERAL_MAX_BYTES,
+  AQL_SCAN_BUDGET,
   AQL_LITERALS_TOTAL_MAX_BYTES,
   aqlConstants,
   longestAqlLiteral,
@@ -145,7 +146,7 @@ test("a text over 256 KiB is refused without being read", () => {
   expect(wideAqlConstant("x ".repeat(131_073))).toMatchObject({
     value: 262_146,
   });
-  expect(wideAqlConstant("x ".repeat(131_072))).toBeUndefined();
+  expect(wideAqlConstant("x ".repeat(131_072))?.message).toContain("steps");
 });
 
 test("a backslash that is not an escape cannot hide a literal", () => {
@@ -153,4 +154,21 @@ test("a backslash that is not an escape cannot hide a literal", () => {
   expect(
     longestAqlLiteral(`x = '\\' || '${long}' || '\\'`),
   ).toBeGreaterThanOrEqual(long.length);
+});
+
+test("a scan is bounded in steps: readings times text length", () => {
+  // No comment or escape feature, one reading: the REST route's whole 100,000.
+  expect(wideAqlConstant("select ".repeat(14_285))).toBeUndefined();
+  // Every feature at once is 72 readings or more; a text that long is refused
+  // unread, with the steps it would have cost.
+  const dense = "/*-#'' \\\r".repeat(2_000);
+  const refusal = wideAqlConstant(dense);
+  expect(refusal?.value).toBeGreaterThan(AQL_SCAN_BUDGET);
+  expect(refusal?.message).toContain("steps");
+  // A few features in a short text are read in full and still refuse a
+  // long literal.
+  const long = "a".repeat(AQL_LITERAL_MAX_BYTES + 1);
+  const short = wideAqlConstant(`/* ' */ y = '' x = '${long}'`);
+  expect(short?.value).toBeGreaterThanOrEqual(long.length);
+  expect(short?.message).not.toContain("steps");
 });
