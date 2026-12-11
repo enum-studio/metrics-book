@@ -12,6 +12,11 @@ import { DEFAULT_FRESH_MS, watchVersion } from "./api/answer-cache";
 import { keepAnswers, restoreKept } from "./api/kept-answers";
 import { queryRetry, queryRetryDelay } from "./api/query-retry";
 import { onSessionEnd } from "./api/session-ended";
+import {
+  loadPageScreen,
+  openPagePath,
+  preloadKeptRenderers,
+} from "./pages/open-page";
 import { startTheme } from "./shell/theme";
 import "./styles.css";
 import "./shell/material.css";
@@ -39,6 +44,10 @@ const root = document.getElementById("root");
 if (root === null) throw new Error("index.html has no #root element");
 
 startTheme();
+// An open page's screen code loads while the tab checks its account, instead
+// of after: the router would ask for it only once the app renders.
+const openPage = openPagePath(location.pathname);
+if (openPage !== null) void loadPageScreen().catch(() => undefined);
 // A reload shows the tab's last answers at once: inside the project's fresh
 // window and under the same version without asking, otherwise asking again
 // behind them.
@@ -46,6 +55,7 @@ void restoreKept(queryClient)
   // Whatever goes wrong putting answers back, the page still renders.
   .catch(() => null)
   .then((version) => {
+    if (openPage !== null) preloadKeptRenderers(queryClient, openPage);
     watchVersion(queryClient, version);
     keepAnswers(queryClient);
     createRoot(root).render(

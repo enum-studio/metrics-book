@@ -12,6 +12,12 @@ it.each([
   ["prose", page({ prose: { text: "x" } }), ["markdown"]],
   ["a metric card", page({ metric_card: { metric: "m" } }), ["markdown"]],
   ["a table", page({ table: { dataset: "d" } }), []],
+  ["a project's own block", page({ custom: { block: "b" } }), ["custom"]],
+  [
+    "a trend the project draws",
+    page({ trend: { metrics: ["m"], draw: "step_chart" } }),
+    ["custom"],
+  ],
   [
     "both, once each",
     page({ trend: {} }, { trend: {} }, { prose: {} }, { metric_card: {} }),
@@ -20,13 +26,16 @@ it.each([
 ])("starts loading what %s draws with", (_, definition, wanted) => {
   const line = vi.fn(() => Promise.resolve({}));
   const markdown = vi.fn(() => Promise.resolve({}));
-  preloadRenderers(definition, { line, markdown });
+  const custom = vi.fn(() => Promise.resolve({}));
+  preloadRenderers(definition, { line, markdown, custom });
   expect([
     ...(line.mock.calls.length ? ["line"] : []),
     ...(markdown.mock.calls.length ? ["markdown"] : []),
+    ...(custom.mock.calls.length ? ["custom"] : []),
   ]).toEqual(wanted);
   expect(line.mock.calls.length).toBeLessThanOrEqual(1);
   expect(markdown.mock.calls.length).toBeLessThanOrEqual(1);
+  expect(custom.mock.calls.length).toBeLessThanOrEqual(1);
 });
 
 it("leaves a failed preload to the block that draws", async () => {
@@ -34,6 +43,7 @@ it("leaves a failed preload to the block that draws", async () => {
   preloadRenderers(page({ trend: {} }), {
     line: () => failed,
     markdown: () => Promise.resolve({}),
+    custom: () => Promise.resolve({}),
   });
   await expect(failed).rejects.toThrow("offline");
 });

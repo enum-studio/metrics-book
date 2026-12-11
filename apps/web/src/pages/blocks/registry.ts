@@ -19,8 +19,9 @@ import Table from "./table";
 import Trend from "./trend";
 import Statement from "./statement";
 import type { Block } from "./types";
+import { loadCustom } from "./renderers";
 
-const CustomBlock = lazy(() => import("./custom"));
+const CustomBlock = lazy(loadCustom);
 
 /**
  * The one map from a block's name in a page file to the component that draws
