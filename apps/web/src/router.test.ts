@@ -1,4 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { shellQueryKey } from "./pages/shell-key";
 import { afterEach, expect, it, vi } from "vitest";
 import { clearMorph } from "./charts/morph";
 import { createAppRouter } from "./router";
@@ -92,4 +94,25 @@ it("changes the page without a transition for people who ask for less motion", a
   expect(update).toHaveBeenCalledOnce();
   expect(start).not.toHaveBeenCalled();
   expect(title.style.getPropertyValue("view-transition-name")).toBe("");
+});
+
+it("skips the report requests on navigation when the shell has disabled Pages", async () => {
+  const client = new QueryClient();
+  client.setQueryData(shellQueryKey, {
+    ui: { enabled: true, sections: { off: ["pages"] }, links: {} },
+  });
+  const query = vi
+    .spyOn(client, "query")
+    .mockRejectedValue(new Error("Unexpected request"));
+  const router = createAppRouter(client);
+  router.update({
+    history: createMemoryHistory({ initialEntries: ["/pages/sales/overview"] }),
+  });
+  await router.load();
+  expect(
+    router.state.matches.some(
+      (match) => match.routeId === "/shell/wide/pages/$",
+    ),
+  ).toBe(true);
+  expect(query).not.toHaveBeenCalled();
 });
