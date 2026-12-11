@@ -7,10 +7,46 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Project format 4: marts are tables in DuckLake.
+Nothing yet.
+
+## 0.5.0 (2026-12-11)
+
+Marts are now tables in DuckLake, the stack sizes itself from the host it runs
+on, and pages gain a profit and loss statement. People get Guides, a space of
+their own sections, and a project's own frontend can sign each of them in and
+read as them.
+
+Project format 4. Run `mb upgrade 0.5.0`, then read "Before you upgrade": the
+first run after it rebuilds every mart, and starting the data fresh is the
+simplest path. The API applies migrations 0121 through 0124 when it starts.
+Migration 0123 builds the masking projection and indexes in the catalog.
+Migration 0124 records whether an MCP download is ready.
 
 `mbr run chain --args '{"full_refresh": true}'` rebuilds incremental models
 from nothing, and `mbr run` takes `--json`.
+
+Report tables share dataset metadata during planning. The API plans up to four
+blocks at once and sends table layouts with the data. KPI tiles load the
+previous period's weekly detail when a reader inspects the tile. Repeated
+queries can reuse eligible results on projects without row rules. A group of
+up to four KPIs over fixed dates reuses an eligible compiled query. The queries
+of one report reuse where the catalog places each policy tag, while every
+reader still gets their own authorization, masks and audit records.
+
+Interactive reports send small complete answers directly to the browser. A
+table's Download CSV button prepares the selected table on demand and checks
+that its figures still match. Paginated results and CSV URLs used by custom
+drawing scripts still have stored results. MCP writes batches of rows while the
+warehouse produces the next batch. An eligible signed-in MCP query can return
+its first page and a pending CSV link before the last transaction commits.
+A reader that follows the link or asks for the next page waits for publication.
+An interrupted writer gives the reader a rerun response.
+
+The web app downloads its startup JavaScript in one file. Opening a report
+fetches the account, brand, navigation and page definition while the screen
+loads. Tables and figures draw before the chart engine, the Markdown parser or
+the custom drawing host arrives: each loads when a block on the page needs it. Returning to a fresh report in the same signed-in tab can display its
+cached data without a second report request.
 
 The stack takes the host it runs on. `mb sizing apply` gives jobs and anfra
 what the other services leave of the host, less a reserve and any other
@@ -27,6 +63,7 @@ which runs shell commands. The served marts need only core extensions, which
 anfra links in, so a project changes nothing.
 
 ### Before you upgrade
+
 
 This core refuses a format 3 project until `mb upgrade` moves it to format 4.
 The migration rewrites each `materialized:` that was `"{{ 'external' if
@@ -66,6 +103,8 @@ in the custom command (deploy guides). Until you do, both keep their old limits,
 MiB with 2 CPUs each. Anfra's limit is now `MB_ANFRA_MEMORY` and
 `MB_ANFRA_CPUS` when you set them, and `MB_JOBS_CPUS` joins `MB_JOBS_MEMORY`.
 An `MB_JOBS_MEMORY` you set still wins; remove it to let the host size `jobs`.
+The API gets two CPUs when the effective stack budget is eight CPUs or more.
+Smaller budgets get one API CPU. Set `MB_API_CPUS` to pin it explicitly.
 
 `LOAD_DISK_FLOOR_BYTES` is renamed `BUILD_DISK_FLOOR_BYTES`, since the floor
 now guards the lake's build steps as well as a load. A value you set under the
@@ -98,6 +137,11 @@ another path, for example `pages/team/guides.yml`. Pages under
   The default 2,560 MiB still gives 1,536 MiB. A headroom below 512 MiB, or
   one that leaves DuckDB less than 512 MiB, stops the build with
   `build.duckdb_headroom`.
+- The duckdb benchmark (`mb ops bench`) builds in a DuckLake folder of its own
+  inside its scratch space, even when `LAKE_URI` names the live lake, and
+  removes it when it ends. Before, it failed after its work with a permission
+  error on the lake folder
+  ([#361](https://github.com/enum-studio/metrics-book/pull/361)).
 
 ### Pages
 
@@ -113,6 +157,33 @@ another path, for example `pages/team/guides.yml`. Pages under
   rate such as gross margin with its change in points, and `section` lines
   open each part of the statement with a bold heading.
   [Pages](/docs/guides/pages/) shows how to write one.
+- A page that holds a `statement` block prints as a document when exported as
+  PDF: a masthead with the logo, title, period and issue date, every table row
+  in its declared order with the header repeated on each page, empty sections
+  and columns left out, and a footer from the new brand key
+  `statement_footer` with "Page X of N".
+- On a phone the profit and loss statement reads as a list: each line's label
+  on the left and its amount on the right, the change under it, and section
+  headings that stay in view while their lines scroll.
+- A Home key number shows in its compact form (€1.2m) on one line at every
+  width, with the exact value as its title.
+
+### For people
+
+- **Guides.** `/guides` holds 13 guides for the people who use a setup, in
+  five sections: Get started, Metrics Book, Read the numbers, Plan ahead and
+  Keep track. The Metrics Book is now one section of Guides. A page at
+  `pages/guides.yml` must move (Before you upgrade).
+- **Your space replaces All teams** for a person signed in as themselves:
+  sections of their own saved items, in their order, with Move, Rename and
+  Remove on desktop and phone. Any block of a live dashboard can be added to
+  it with its filters kept, and it draws live there. Resources gains Pages,
+  every page the reader may open. `mb saved space` prints the space. Saved
+  items keep the order people saw.
+- Something a person saved or pinned that they may no longer open shows one
+  grey "No longer available" card under the name they saved it with, and a
+  Remove button. It looks the same whether their access changed or the item
+  was deleted, so it says nothing about which.
 
 ### Sign-in
 
@@ -122,6 +193,15 @@ another path, for example `pages/team/guides.yml`. Pages under
 
 ### For custom frontends
 
+- **A project's own frontend can sign each person in.** `access/apps.yml`
+  declares it: name, exact redirect URIs, browser origins and scopes among
+  `metrics:read`, `profile` and `offline_access`. It signs in with the
+  authorization code flow and PKCE, the person approves on the consent page,
+  and its token reads `/api/v1` as that person, with their roles, row rules
+  and masking, audited as theirs. It is refused at MCP, the admin reads and
+  the ops routes. `mb check` refuses an unsafe declaration with an `apps.*`
+  code. [Build your own frontend](/docs/guides/build-your-own-frontend/)
+  shows the full sign-in.
 - Each release publishes two npm packages at its own version, with
   provenance: `@metrics-book/client`, the typed `/api/v1` client the web app
   uses, and `@enum-studio/tokens`, the look. The client calls with a session
@@ -189,9 +269,48 @@ another path, for example `pages/team/guides.yml`. Pages under
   agent Jinja. Checks that read copies of their own, outside the graded
   project, are tracked in
   [#312](https://github.com/enum-studio/metrics-book/issues/312).
+- A masked field no longer reads as untagged while a catalog sync lands. Two
+  reads decided policy tags in several catalog queries: the recheck of a
+  stored answer (a stored page, its CSV, a download link, a page export's
+  release) and the masking of a note's or budget's narrow. A sync that
+  committed between those queries could move a tag where neither query saw
+  it, and the field was sent in the clear although both catalogs mask it.
+  Both reads now take the tag catalog from one repeatable-read snapshot, and
+  the connection is released before Cerbos decides
+  ([#346](https://github.com/enum-studio/metrics-book/pull/346)).
+- anfra moves to 0.25.1, whose DuckDB opens data sources with community
+  extensions turned off, so SQL that runs through anfra can no longer install
+  one, such as an extension that runs shell commands. The served marts need
+  only the `parquet`, `icu` and `core_functions` extensions, which are built
+  into anfra's DuckDB, so projects change nothing and no number moves. The
+  serving trust check also refuses a data source path that would turn
+  community extensions back on
+  ([#356](https://github.com/enum-studio/metrics-book/pull/356)).
 
 ### For contributors
 
+- The outbound-calls security test passes again. It failed since the profit
+  and loss statement and the custom frontend work added seven imports it did
+  not know, none of which calls the network. Each is now allowed by file and
+  symbol, and the OpenAPI contract builder rebuilds a responses map instead of
+  deleting from it
+  ([#329](https://github.com/enum-studio/metrics-book/pull/329)).
+- The metric values security test expects what the custom frontend work
+  decided: the cross-site rule guards the session cookie, not a bearer token,
+  so an API key's values GET from another site is answered as that key's
+  service account. A cookie sent beside a Basic, bare Bearer or invalid key
+  `Authorization` header is refused with 401 before any query
+  ([#347](https://github.com/enum-studio/metrics-book/pull/347)).
+- The agent eval environment test states the DuckLake extension folder: without
+  `MB_DUCKDB_EXTENSION_DIR` the eval process gets exactly the allowed names, and
+  with it only that one more. It failed on every run since the CLI tests began
+  setting the folder
+  ([#350](https://github.com/enum-studio/metrics-book/pull/350)).
+- Migration `0125_saved_item_block_check_form` writes the saved item block
+  check as `>= 1 and <= 512`, which prints the same after a dump and restore,
+  so the restore drill's schema comparison passes again. The rule is
+  unchanged
+  ([#366](https://github.com/enum-studio/metrics-book/pull/366)).
 - The generated `/api/v1` types moved to `packages/client/src/schema.d.ts`.
   `pnpm --filter @metrics-book/client gen:api` writes them, and the web app's
   `gen:api` runs the same command. The warehouse provider is now a literal
