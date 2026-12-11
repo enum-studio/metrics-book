@@ -365,44 +365,66 @@ async function tagCatalog(
 
 /**
  * A stamp of every reader-independent row read by tagCatalog. A row is
- * length-delimited by Postgres's composite binary format; the set is hashed
- * in binary order. A restore, direct DML or
- * rollback is thus visible under the same MVCC snapshot as any other read.
+ * length-delimited by Postgres's composite binary format. Its fixed-length
+ * digest is sorted with the other row digests. Check source lengths before
+ * serializing anything. A compressed JSONB datum gives its compressed size,
+ * so leave those catalogs on ordinary snapshot reads.
  */
 async function placementStamp(
   db: Queryable,
   runs: RunsInForce,
-): Promise<string | null> {
-  const { rows } = await db.query<{ stamp: string | null }>(
-    `with node as materialized (
-       select id,kind,name,masking,case when kind='policy_tag' then attrs end as policy
-         from catalog_node where masking is not null or kind='policy_tag'
-     ), input as (
-       select record_send(row('node'::text,id,kind,name,masking,policy)) as contents from node
+): Promise<string | null | undefined> {
+  const result = await db
+    .query<{ stamp: string | null }>(
+      `with input(source, first_key, second_key, qualifier, metadata, detail) as (
+       select 'node', id, kind::text, case when kind='policy_tag' then name end,
+              masking, case when kind='policy_tag' then attrs end from catalog_node
+        where masking is not null or kind='policy_tag'
        union all
-       select record_send(row('edge'::text,child_id,parent_id)) from catalog_edge
-        where edge_type='reads' and child_id like 'model:%' and parent_id like 'dbt_model:%'
+       select 'edge',child_id,parent_id,null,null,null from catalog_edge where edge_type='reads' and
+          ((child_id like 'model:%' and parent_id like 'dbt_model:%') or
+           (child_id like 'dimension:%' and parent_id like 'dbt_column:%'))
        union all
-       select record_send(row('edge'::text,e.child_id,e.parent_id)) from node n join catalog_edge e on e.child_id=n.id
-        where n.kind='dimension' and (n.masking->'tags' <> '[]'::jsonb or n.masking->'unfit' <> '[]'::jsonb)
-          and e.edge_type='reads' and e.parent_id like 'dbt_column:%'
+       select 'record',run_id::text,declares_tags::text,null,null,null from policy_tag_lineage where run_id=any($1::uuid[])
        union all
-       select record_send(row('record'::text,run_id,declares_tags)) from policy_tag_lineage where run_id=any($1::uuid[])
+       select 'flag',run_id::text,node_id,null,tags,detail from policy_tag_lineage_flag where run_id=any($1::uuid[])
        union all
-       select record_send(row('flag'::text,run_id,node_id,tags,detail)) from policy_tag_lineage_flag where run_id=any($1::uuid[])
+       select 'column',run_id::text,node_id,relation,tags,unfit from policy_tag_lineage_column where run_id=any($1::uuid[])
        union all
-       select record_send(row('column'::text,run_id,node_id,tags,unfit,relation)) from policy_tag_lineage_column where run_id=any($1::uuid[])
-       union all
-       select record_send(row('declares'::text, exists(select from policy_tag_lineage where declares_tags)))
+       select 'declares',exists(select from policy_tag_lineage where declares_tags)::text,null,null,null,null
        limit 8193
      ), sized as (
-       select contents, sum(octet_length(contents)) over (rows unbounded preceding) as bytes
+       select *, count(*) over () as n,
+              sum(64::bigint + coalesce(octet_length(first_key),0) + coalesce(octet_length(second_key),0) + coalesce(octet_length(qualifier),0)
+                   + case when pg_column_compression(metadata) is null then coalesce(pg_column_size(metadata),0) else 1048577 end
+                   + case when pg_column_compression(detail) is null then coalesce(pg_column_size(detail),0) else 1048577 end) over () as bytes
          from input
-     ) select case when count(*) <= 8192 and max(bytes) <= 1048576
-                   then encode(sha256(string_agg(contents, ''::bytea order by contents) filter (where bytes <= 1048576)), 'hex') end as stamp from sized`,
-    [runs.runs],
-  );
-  return rows[0]?.stamp ?? null;
+     ), parts as materialized (
+       select case when n<=8192 and bytes<=1048576 then
+         -- JSONB sends numbers as decimal text. Bound that expansion before record_send.
+         case when not exists (
+           select from (
+             select jsonb_path_query(metadata,'strict $.** ? (@.type() == "number")') as value where metadata not in ('[]','{}')
+             union all
+             select jsonb_path_query(detail,'strict $.** ? (@.type() == "number")') as value where detail not in ('[]','{}')
+           ) numbers where scale(value::numeric)>38 or abs(value::numeric)>=1e38
+         ) then sha256(record_send(row(source,first_key,second_key,qualifier,metadata,detail))) end end as part
+       from sized
+     ) select case when bool_and(part is not null)
+                   then encode(sha256(string_agg(part,''::bytea order by part)),'hex') end as stamp from parts`,
+      [runs.runs],
+    )
+    .catch((error: unknown) => {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "57014" &&
+        !error.message.includes("statement timeout")
+      )
+        throw error;
+      return undefined;
+    });
+  return result?.rows[0]?.stamp;
 }
 
 // A dimension may put all its tags on many physical columns. Bound that
@@ -438,22 +460,30 @@ export function createPlacementReader(pool: Pool) {
     cache.set(key, entry);
   };
   // Large sources continue to read directly. Recheck their size after a minute.
-  const skip = (key: string) =>
+  const skip = (key: string) => {
     remember(key, { skipUntil: Date.now() + 60_000 });
+  };
   return async (dataset: string, runs: RunsInForce): Promise<TagCatalog> => {
     const key = JSON.stringify([dataset, runs.stamp]);
-    if (key.length > 4096) return tagCatalog(pool, dataset, runs);
+    const live = () =>
+      readSnapshot(pool, (db) => tagCatalog(db, dataset, runs));
+    if (key.length > 4096) return live();
     const entry = cache.get(key);
     if (entry && "skipUntil" in entry && Date.now() < entry.skipUntil)
-      return tagCatalog(pool, dataset, runs);
-    if (
-      entry &&
-      "stamp" in entry &&
-      entry.stamp === (await placementStamp(pool, runs))
-    )
-      return entry.catalog;
-    return readSnapshot(pool, async (db) => {
+      return live();
+    if (entry && "stamp" in entry) {
+      const current = await placementStamp(pool, runs);
+      if (current == null) {
+        skip(key);
+        return live();
+      }
+      if (entry.stamp === current) return entry.catalog;
+    }
+    const result = await readSnapshot(pool, async (db) => {
+      // A statement timeout aborts this transaction. Roll it back before
+      // using an ordinary snapshot, and never reuse an unvalidated entry.
       const stamp = await placementStamp(db, runs);
+      if (stamp === undefined) return null;
       if (stamp === null) {
         skip(key);
         return tagCatalog(db, dataset, runs);
@@ -472,6 +502,9 @@ export function createPlacementReader(pool: Pool) {
         throw error;
       }
     });
+    if (result !== null) return result;
+    skip(key);
+    return live();
   };
 }
 

@@ -1,5 +1,5 @@
 import pg from "pg";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import { serveFlaggedRun } from "../../test/lineage-flags.js";
 import { readRunsInForce } from "./lineage-flags.js";
@@ -107,6 +107,169 @@ it("observes a truncated or restored column table even when its run stays served
   } finally {
     await isolated.end();
     await drop();
+  }
+});
+
+it.each(["source", "key"])(
+  "keeps a tag moved between sources during an oversized %s read",
+  async (limit) => {
+    const column = "dbt_column:placement_move.customer";
+    const { run, drop } = await serveFlaggedRun(
+      db,
+      {},
+      {
+        catalogColumns: false,
+        columns: { [column]: { tags: ["pii"] } },
+      },
+    );
+    const writer = await db.connect();
+    const reader = new pg.Pool({
+      connectionString: roleUrl("api_rw"),
+      max: 1,
+      application_name: "placement-move",
+    });
+    try {
+      await writer.query(
+        "insert into catalog_node(id,kind,layer,name,attrs) values ($1,'dbt_column','mart','customer','{}')",
+        [column],
+      );
+      if (limit === "source")
+        await writer.query(
+          `insert into policy_tag_lineage_column(run_id,node_id,tags,unfit)
+           select $1,'dbt_column:wide.' || repeat('x',960) || n,'[]','[]' from generate_series(1,1100) n`,
+          [run],
+        );
+      const placements = createPlacementReader(reader);
+      const runs = await readRunsInForce(reader);
+      const read = () =>
+        placements(limit === "key" ? "x".repeat(4096) : "orders", runs);
+      const tags = (catalog: Awaited<ReturnType<typeof read>>) =>
+        catalog.marts.get("placement_move")?.get("customer");
+      expect(tags(await read())).toEqual(["pii"]);
+
+      // Stop after catalog_node has been read, before the served column is read.
+      await writer.query("begin");
+      await writer.query(
+        "lock table policy_tag_lineage_flag in access exclusive mode",
+      );
+      const pending = read();
+      try {
+        await vi.waitFor(async () => {
+          const blocked = await writer.query<{ waiting: boolean }>(
+            `select exists(select from pg_stat_activity where application_name='placement-move'
+             and pg_backend_pid()=any(pg_blocking_pids(pid))) as waiting`,
+          );
+          expect(blocked.rows[0]?.waiting).toBe(true);
+        });
+        await writer.query(
+          'update catalog_node set attrs=\'{"policy_tags":["pii"]}\' where id=$1',
+          [column],
+        );
+        await writer.query(
+          "update policy_tag_lineage_column set tags='[]' where run_id=$1 and node_id=$2",
+          [run, column],
+        );
+        await writer.query("commit");
+      } finally {
+        await writer.query("rollback");
+        await Promise.allSettled([pending]);
+      }
+      expect(tags(await pending)).toEqual(["pii"]);
+      expect(tags(await read())).toEqual(["pii"]);
+    } finally {
+      await writer.query("rollback");
+      await writer.query("delete from catalog_node where id=$1", [column]);
+      writer.release();
+      await reader.end();
+      await drop();
+    }
+  },
+);
+
+it("reads directly within the statement budget when unused tag definitions contain large toasted values", async () => {
+  const reader = new pg.Pool({
+    connectionString: roleUrl("api_rw"),
+    options: "-c statement_timeout=150ms",
+  });
+  const { drop } = await serveFlaggedRun(
+    db,
+    {},
+    {
+      catalogColumns: false,
+      columns: { "dbt_column:placement_move.customer": { tags: ["pii"] } },
+    },
+  );
+  try {
+    await db.query(
+      `insert into catalog_node(id,kind,layer,name,attrs)
+       select 'policy_tag:' || name,'policy_tag','semantic',name,
+              jsonb_build_object('name',name,'description','Wide','applies_when','Test',
+                'examples','[]'::jsonb,'mask','null','aggregates','allowed','unused',repeat('x',2097152))
+         from (select 'placement_wide_' || n as name from generate_series(1,32) n) t`,
+    );
+    const sizes = await db.query<{ compressed: boolean }>(
+      "select bool_and(pg_column_compression(attrs) is not null) as compressed from catalog_node where starts_with(id,'policy_tag:placement_wide_')",
+    );
+    expect(sizes.rows[0]?.compressed).toBe(true);
+    const placements = createPlacementReader(reader);
+    const runs = await readRunsInForce(reader);
+    let checkouts = 0;
+    reader.on("acquire", () => {
+      checkouts++;
+    });
+    const result = await placements("orders", runs);
+    // A timed-out stamp would abort this snapshot and need another checkout.
+    expect(checkouts).toBe(1);
+    expect(result.marts.get("placement_move")?.get("customer")).toEqual([
+      "pii",
+    ]);
+    expect(await placements("orders", runs)).not.toBe(result);
+  } finally {
+    await db.query(
+      "delete from catalog_node where starts_with(id,'policy_tag:placement_wide_')",
+    );
+    await reader.end();
+    await drop();
+  }
+});
+
+it("reads current tags in a new snapshot when a validation statement times out", async () => {
+  const reader = new pg.Pool({
+    connectionString: roleUrl("api_rw"),
+    options: "-c lock_timeout=100ms",
+  });
+  const writer = await db.connect();
+  const column = "dbt_column:placement_timeout.customer";
+  try {
+    await db.query(
+      "insert into catalog_node(id,kind,layer,name,attrs) values ($1,'dbt_column','mart','customer','{}')",
+      [column],
+    );
+    const placements = createPlacementReader(reader);
+    const runs = { runs: [], stamp: "no served run" };
+    const first = await placements("warm", runs);
+    expect(first.marts.has("placement_timeout")).toBe(false);
+    // The validator needs to open the lineage table. The live reader has no
+    // run in force and can answer from the newly committed catalog alone.
+    await writer.query("begin");
+    await writer.query(
+      "lock table policy_tag_lineage_column in access exclusive mode",
+    );
+    await db.query(
+      `update catalog_node set attrs='{"policy_tags":["pii"]}' where id=$1`,
+      [column],
+    );
+    for (const dataset of ["warm", "cold"]) {
+      const current = await placements(dataset, runs);
+      expect(current.marts.get("placement_timeout")?.get("customer")).toEqual([
+        "pii",
+      ]);
+    }
+  } finally {
+    await writer.query("rollback");
+    writer.release();
+    await db.query("delete from catalog_node where id=$1", [column]);
+    await reader.end();
   }
 });
 
