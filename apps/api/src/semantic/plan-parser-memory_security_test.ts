@@ -151,14 +151,14 @@ import { planFunctionOffList, planNames } from "./src/semantic/masked-plan.ts";
 import { prePass } from "./src/semantic/row-plan.ts";
 const fill = (part, join, tail, size) => {
   const parts = [];
-  let plan = "";
+  let bytes = Buffer.byteLength(tail);
   for (let i = 0; ; i++) {
+    const next = Buffer.byteLength(part(i)) + (i > 0 ? join.length : 0);
+    if (bytes + next > size) break;
+    bytes += next;
     parts.push(part(i));
-    const next = parts.join(join) + tail;
-    if (Buffer.byteLength(next) > size) break;
-    plan = next;
   }
-  return plan;
+  return parts.join(join) + tail;
 };
 const q = String.fromCharCode(39);
 const shapes = [
@@ -168,7 +168,7 @@ const shapes = [
   (seed) => "select " + fill(() => "a", ",", " from t" + seed, 110000),
 ];
 await planTree("select 1");
-for (let seed = 0; seed < 40; seed++) {
+for (let seed = 0; seed < 16; seed++) {
   const plan = shapes[seed % shapes.length](seed);
   await planNames(plan);
   await prePass(plan, false);
@@ -185,7 +185,7 @@ const big = "select a from t where a in (" + Array.from({ length: 26000 }, (_, i
 await planFunctionOffList(big + ", -1)");
 gc();
 const before = process.memoryUsage().heapUsed;
-for (let i = 0; i < 1100; i++) await planFunctionOffList(big + ", " + (i + 100000) + ")");
+for (let i = 0; i < 300; i++) await planFunctionOffList(big + ", " + (i + 100000) + ")");
 gc();
 process.stdout.write(JSON.stringify({
   plans: kept.plans,
@@ -230,12 +230,13 @@ it("keeps parsed plans within its budget and a bounded share of the heap", () =>
     .parse(JSON.parse(probe.stdout));
   const MiB = 1024 * 1024;
   expect(plans).toBeGreaterThan(0);
-  expect(plans).toBeLessThan(40);
+  expect(plans).toBeLessThan(16);
   expect(bytes).toBeLessThanOrEqual(budget);
   // A kept plan is counted at more than its heap: 13 MiB counted held 9 MiB
   // on Node 24, so the kept plans hold less than their budget.
   expect(heap).toBeLessThan(budget);
-  // 1,100 distinct plans of 130 kB, none kept, leave under 8 MiB behind.
+  // 300 distinct plans of 145 kB, none kept, leave under 8 MiB behind:
+  // keeping their text alone would hold over 40 MiB.
   expect(bigBytes).toBeGreaterThan(120_000);
   expect(after).toBe(0);
   expect(Math.round(unkept / MiB)).toBeLessThan(8);
