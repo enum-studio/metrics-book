@@ -158,11 +158,15 @@ const FILE_IMPORTS = new Set(
     ["drizzle-orm/node-postgres", "auth/page-export-render.ts", "drizzle"],
     ["drizzle-orm/node-postgres", "services/page-exports.ts", "drizzle"],
     ["node:perf_hooks", "ops/event-loop-delay.ts", "monitorEventLoopDelay"],
-    ["libpg-query", "semantic/masked-plan.ts", "parse"],
-    ["libpg-query", "semantic/masked-plan.ts", "scan"],
-    ["libpg-query", "semantic/row-plan.ts", "parse"],
-    ["libpg-query", "semantic/row-plan.ts", "scan"],
+    // libpg-query parses and scans SQL text in WebAssembly; it has no transport.
+    ["libpg-query", "semantic/plan-syntax.ts", "parse"],
+    ["libpg-query", "semantic/plan-syntax.ts", "scan"],
+    // node:v8 here sets tiering flags and reads the heap limit; no transport.
+    ["node:v8", "semantic/engine.ts", "getHeapStatistics"],
     ["node:v8", "semantic/wasm-tiering.ts", "setFlagsFromString"],
+    // Decompresses the SPA's built copies in memory to check their bytes.
+    ["node:zlib", "spa/spa.ts", "brotliDecompressSync"],
+    ["node:zlib", "spa/spa.ts", "gunzipSync"],
     ["node:events", "http/query-response.ts", "once"],
     ["node:http", "http/query-response.ts", "ServerResponse"],
     ["node:http", "http/report-preview-response.ts", "ServerResponse"],
