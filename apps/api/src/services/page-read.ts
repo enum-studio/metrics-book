@@ -10,6 +10,7 @@ import {
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
 import { engineDetailShape } from "../semantic/engine-errors.js";
+import { PROTO_PAGE_LANES } from "../semantic/engine.js"; // PROTOTYPE
 import type { QueryTimings } from "../semantic/types.js";
 import type {
   TableSchema,
@@ -629,7 +630,7 @@ export type PageRead = ReturnType<typeof createPageRead>;
  * slots: those grow with the host to serve several readers, and one page sent
  * 15 queries to anfra at once ran slower than 3 (measured cold, paired).
  */
-export const PAGE_READ_LANES = 3;
+export const PAGE_READ_LANES = PROTO_PAGE_LANES; // PROTOTYPE
 
 /**
  * Runs work in its order on `size` lanes: each lane takes the next item as

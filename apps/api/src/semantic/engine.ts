@@ -145,9 +145,29 @@ export function anfraQuerySlots(
 }
 
 /** anfra queries in flight across the process; the page read sizes its lanes from it. */
-export const ANFRA_QUERIES_IN_FLIGHT = anfraQuerySlots(
-  process.env,
-  getHeapStatistics().heap_size_limit,
+// PROTOTYPE, never merged: every anfra instance compose runs answers to the
+// name anfra. With one, the api runs as on main. With several, it spreads
+// queries over all of them, four per instance, and a page read uses them all.
+const PROTO_ANFRA: URL[] = await (async () => {
+  try {
+    const { lookup } = await import("node:dns/promises");
+    const found = await lookup("anfra", { all: true, family: 4 });
+    return found.length > 1
+      ? found.map((a) => new URL(`http://${a.address}:7878`))
+      : [];
+  } catch {
+    return [];
+  }
+})();
+let protoNext = 0;
+export const ANFRA_QUERIES_IN_FLIGHT =
+  PROTO_ANFRA.length > 1
+    ? 4 * PROTO_ANFRA.length
+    : anfraQuerySlots(process.env, getHeapStatistics().heap_size_limit);
+export const PROTO_PAGE_LANES =
+  PROTO_ANFRA.length > 1 ? ANFRA_QUERIES_IN_FLIGHT : 3;
+console.log(
+  `proto: ${String(Math.max(1, PROTO_ANFRA.length))} anfra instances, ${String(ANFRA_QUERIES_IN_FLIGHT)} queries in flight, ${String(PROTO_PAGE_LANES)} page lanes`,
 );
 // Answers in flight share the heap the api has beyond what it holds with no
 // answer being built; parsing expands an answer's wire bytes about 7.5 times.
@@ -155,7 +175,8 @@ const ANSWER_HEAP_EXPANSION = 7.5;
 const admission = createQueryAdmission({
   units: ANFRA_QUERIES_IN_FLIGHT,
   heapBytes: Math.max(
-    ANFRA_SLOT_HEAP_BYTES,
+    ANFRA_SLOT_HEAP_BYTES *
+      (PROTO_ANFRA.length > 0 ? ANFRA_QUERIES_IN_FLIGHT : 1),
     getHeapStatistics().heap_size_limit - ANFRA_BASE_HEAP_BYTES,
   ),
 });
@@ -538,7 +559,11 @@ function anfraRequest(
   signal: AbortSignal,
   streaming: boolean,
 ): Request {
-  return new Request(new URL(`/api${operation}`, options.anfraUrl), {
+  const base =
+    PROTO_ANFRA.length > 0
+      ? (PROTO_ANFRA[protoNext++ % PROTO_ANFRA.length] ?? options.anfraUrl)
+      : options.anfraUrl;
+  return new Request(new URL(`/api${operation}`, base), {
     method: "POST",
     headers: {
       "content-type": "application/json",
