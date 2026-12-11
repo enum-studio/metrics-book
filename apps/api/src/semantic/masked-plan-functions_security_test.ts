@@ -30,6 +30,8 @@ it("keeps aggregate results but runs clock, sampling and governed volatile plans
     "select 'now'::timestamptz",
     "select cast('n' || 'ow' as timestamp)",
     "select date(value) from marts.orders",
+    "select lower('[now,infinity)'::tstzrange)",
+    "select value::custom.date from marts.orders",
     "select count(*) from marts.orders tablesample system (10)",
   ]) {
     expect(await planFunctionOffList(sql, governed)).toBeUndefined();

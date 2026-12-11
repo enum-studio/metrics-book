@@ -1559,6 +1559,25 @@ const TEMPORAL_TYPES = new Set([
   "timestamp",
   "timestamptz",
 ]);
+const REPLAY_CAST_TYPES = new Set([
+  "bool",
+  "boolean",
+  "int2",
+  "int4",
+  "int8",
+  "integer",
+  "bigint",
+  "smallint",
+  "float4",
+  "float8",
+  "real",
+  "double",
+  "numeric",
+  "decimal",
+  "text",
+  "varchar",
+  "bpchar",
+]);
 const absoluteDate = (node: unknown) =>
   node !== undefined &&
   node !== null &&
@@ -1740,18 +1759,24 @@ export async function planFunctionOffList(
         }
       }
       if (kind === "TypeCast") {
-        const type = nameOf(
-          ((inner as Obj | null)?.typeName as Obj | undefined)?.names,
-        ).at(-1);
+        const cast = inner as Obj;
+        const typeName = cast.typeName as Obj;
+        const names = nameOf(typeName.names);
+        const type = names.at(-1);
         // A leading underscore is the array type: _regclass, _xml.
         const base = type?.startsWith("_") ? type.slice(1) : type;
         if (
           use === "replay" &&
-          base !== undefined &&
-          TEMPORAL_TYPES.has(base) &&
-          !absoluteDate((inner as Obj).arg)
+          (type === undefined ||
+            (names.length !== 1 &&
+              !(names.length === 2 && names[0] === "pg_catalog")) ||
+            typeName.arrayBounds !== undefined ||
+            !(
+              REPLAY_CAST_TYPES.has(type) ||
+              (TEMPORAL_TYPES.has(type) && absoluteDate(cast.arg))
+            ))
         ) {
-          offending = "a temporal cast";
+          offending = "a cast without a stable input conversion";
           return;
         }
         if (type === undefined || base?.startsWith("reg") || base === "xml") {
