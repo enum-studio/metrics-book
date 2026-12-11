@@ -1028,7 +1028,12 @@ it("publishes small answers beside each other and one inside the caps' margin al
     await small.append([
       ["1", "2026-01-01", "a", "2026-01-01T00:00:00Z", "true"],
     ]);
-    const published = await small.finish("sql");
+    const published = await Promise.race([
+      small.finish("sql"),
+      delay(5000).then(() => {
+        throw new Error("A small answer waited for the exclusive lock");
+      }),
+    ]);
     expect(
       (
         await admin.query("select id from query_result where id = $1", [
@@ -1077,6 +1082,99 @@ it("publishes small answers beside each other and one inside the caps' margin al
         ])
       ).rowCount,
     ).toBe(1);
+  } finally {
+    await gate.query("select pg_advisory_unlock_all()");
+    gate.release();
+    await admin.query("delete from query_result");
+  }
+});
+
+const capsWaiters = async (client: pg.PoolClient) =>
+  (
+    await client.query<{ count: number }>(
+      `select count(*)::int from pg_locks where locktype = 'advisory' and objid::bigint = (hashtext('metrics_book.query_result_caps')::bigint & 4294967295) and database=(select oid from pg_database where datname=current_database()) and not granted`,
+    )
+  ).rows[0]?.count ?? 0;
+const untilCapsWaiter = async (client: pg.PoolClient) => {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if ((await capsWaiters(client)) >= 1) return 1;
+    await delay(10);
+  }
+  return 0;
+};
+
+it("publishes an anonymous answer only under the exclusive caps lock", async () => {
+  const visitor: Principal = {
+    kind: "anonymous",
+    id: "anonymous",
+    roles: [],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+  };
+  const gate = await admin.connect();
+  try {
+    await gate.query(
+      "select pg_advisory_lock_shared(hashtext('metrics_book.query_result_caps'))",
+    );
+    const writer = await store.create(visitor, {
+      dataset: "sales",
+      aqlHash: "aql",
+      columns,
+    });
+    await writer.append([
+      ["1", "2026-01-01", "a", "2026-01-01T00:00:00Z", "true"],
+    ]);
+    const finishing = writer.finish("sql");
+    expect(await untilCapsWaiter(gate)).toBe(1);
+    await gate.query(
+      "select pg_advisory_unlock_shared(hashtext('metrics_book.query_result_caps'))",
+    );
+    expect((await finishing).totalRows).toBe(1);
+  } finally {
+    await gate.query("select pg_advisory_unlock_all()");
+    gate.release();
+    await admin.query("delete from query_result");
+  }
+});
+
+it("hands off an MCP answer inside the caps' margin and publishes it under the exclusive lock", async () => {
+  const who = { ...owner, via: "mcp" as const };
+  const gate = await admin.connect();
+  try {
+    const margin =
+      Number(
+        (await gate.query<{ max_connections: string }>("show max_connections"))
+          .rows[0]?.max_connections,
+      ) *
+      256 *
+      1024;
+    await admin.query(
+      `insert into query_result (id, principal_kind, principal_id, dataset, aql_hash, sql_hash, columns, total_rows, bytes, created_at, expires_at) values ($1, 'person', $2, 'sales', 'aql', 'sql', '[]', 0, $3, now() - interval '100 seconds', now() - interval '100 seconds' + interval '1 day')`,
+      [randomUUID(), owner.id, 256 * 1024 * 1024 - margin],
+    );
+    await gate.query(
+      "select pg_advisory_lock_shared(hashtext('metrics_book.query_result_caps'))",
+    );
+    const writer = await store.create(who, {
+      dataset: "handoff",
+      columns: columns.slice(0, 1),
+      aqlHash: "a",
+      firstPageSize: 2,
+      allowHandoff: true,
+    });
+    await writer.append([["1"], ["2"], ["3"]]);
+    const handed = await writer.finish("sql", { pool, pageSize: 2 });
+    expect(handed.firstPage).toEqual([["1"], ["2"]]);
+    // Its shared attempt was undone, so it waits for the exclusive lock
+    // with its receipt still pending.
+    expect(await untilCapsWaiter(gate)).toBe(1);
+    await gate.query(
+      "select pg_advisory_unlock_shared(hashtext('metrics_book.query_result_caps'))",
+    );
+    await waitForPublication(pool, handed.id, who);
+    const csv = await store.csv(handed.id, who);
+    expect(csv).toBeDefined();
   } finally {
     await gate.query("select pg_advisory_unlock_all()");
     gate.release();

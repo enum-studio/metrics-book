@@ -78,10 +78,15 @@ const OWNER_BYTES = 256 * 1024 * 1024;
 // The shared app database must retain room for the rest of the stack.
 const DEPLOYMENT_BYTES = 2 * 1024 * 1024 * 1024;
 // An answer this small publishes under the caps lock's shared mode, beside
-// others, while both caps keep a margin of this much per Postgres connection.
-// Every publisher holds a connection, so the answers that publish at once
-// fit that margin and no cap is ever exceeded; an answer that would come
-// closer publishes alone under the exclusive lock, as every answer once did.
+// others, while both caps keep a margin of this much per Postgres connection;
+// an answer that would come closer publishes alone under the exclusive lock.
+// Why no cap is exceeded: of the shared answers live at any moment, the one
+// whose check ran last saw every one committed before it, and the rest held
+// a connection and the lock at that check, so they fit the margin; no
+// exclusive writer commits while they hold the lock. That holds only while
+// a transaction publishes one answer, holds the lock to its commit, checks
+// after taking it, no prepared transaction publishes, and nothing else adds
+// to the caps without the lock.
 const SHARED_PUBLISH_MAX_BYTES = 256 * 1024;
 const CAPS_LOCK = "hashtext('metrics_book.query_result_caps')";
 // Bound inserts and cursor fetches independently of the upstream batch size.

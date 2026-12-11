@@ -552,8 +552,12 @@ Both byte caps are checked when a result publishes, under one advisory lock.
 A result of at most 256 KiB, the size of nearly every page block, takes the
 lock's shared mode and publishes beside the others. It does so while both
 caps keep a margin of 256 KiB for every Postgres connection.
-Every publisher holds a connection, so the results publishing at once fit
-that margin and neither cap is exceeded. A larger result, an anonymous one
+Neither cap is exceeded: of the shared results live at any moment, the one
+whose check ran last saw every one committed before it, and the others held
+a connection and the lock at that check, so they fit the margin. That needs
+one result per transaction, the lock held to commit, the check after the
+lock, no prepared transactions, and no other write to the caps without the
+lock. A larger result, an anonymous one
 or one inside the margin takes the exclusive mode, checks the caps exactly
 and evicts as the table says. Under the exclusive lock alone, 13 small
 results from one owner took three times as long as with no lock, and four
