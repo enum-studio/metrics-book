@@ -1,3 +1,4 @@
+import { pageCsv } from "../../page-csv";
 import {
   QueryObserver,
   queryOptions,
@@ -103,6 +104,7 @@ async function collectTable(
   answer: QueryAnswer,
   layout: TableLayout,
   formats: Record<string, string | null>,
+  source?: PartSource,
 ) {
   const rows: TableRow[] = [];
   const rawRows: (typeof answer.result.records)[number][] = [];
@@ -121,7 +123,7 @@ async function collectTable(
   };
   add(answer.result);
   let cursor = answer.next_cursor;
-  while (cursor !== null) {
+  while (answer.result_id !== null && cursor !== null) {
     const next = await read(
       api.GET("/api/v1/query-results/{id}", {
         signal,
@@ -153,7 +155,7 @@ async function collectTable(
     key: layout.key,
     formats,
     types,
-    csv: `/api/v1/query-results/${encodeURIComponent(answer.result_id)}.csv`,
+    csv: pageCsv(answer, source, partNames.table),
   };
 }
 
@@ -210,7 +212,7 @@ export const tableQuery = (
         first: QueryAnswer,
         layout: TableLayout,
         formats: Record<string, string | null>,
-      ) => collectTable(signal, anonymous, first, layout, formats);
+      ) => collectTable(signal, anonymous, first, layout, formats, source);
       // A record-key override can select a different query; its schema still decides locally.
       if (source !== undefined && recordKey === undefined) {
         const first = await pagePart(client, source, partNames.table, signal);

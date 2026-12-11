@@ -23,10 +23,13 @@ import type { PageViewer } from "./viewer";
 // its parts instead of its own `/api/v1/query` calls.
 
 /** A part's answer: exactly what the block's own query would answer. */
-export type QueryAnswer =
-  operations["query"]["responses"][200]["content"]["application/json"] & {
-    table_layout?: TableLayout;
-  };
+type StoredQueryAnswer =
+  operations["query"]["responses"][200]["content"]["application/json"];
+export type QueryAnswer = Omit<StoredQueryAnswer, "result_id" | "next_cursor"> &
+  (
+    | { result_id: string; next_cursor: string | null }
+    | { result_id: null; next_cursor: null }
+  ) & { table_layout?: TableLayout };
 
 type DeferredQuery = {
   dataset: string;
@@ -115,7 +118,11 @@ function isQueryAnswer(value: unknown): value is QueryAnswer {
     Array.isArray(result.fields) &&
     Array.isArray(result.records) &&
     Array.isArray(columns) &&
-    typeof value.result_id === "string"
+    (typeof value.result_id === "string" ||
+      (value.result_id === null &&
+        value.next_cursor === null &&
+        value.total_rows === result.records.length &&
+        typeof value.request_id === "string"))
   );
 }
 
@@ -345,6 +352,10 @@ export const pageReadQuery = (
               template.replace("{path}", rendererPagePath(path)),
           }),
           body: {
+            ...(caller === "interactive" &&
+              (viewer === "anonymous" || viewer?.startsWith("person:")) && {
+                inline_complete: true,
+              }),
             ...(deferKpiComparisons && { defer_kpi_comparison_series: true }),
             ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),
             ...(parameter !== null && { parameter }),
@@ -408,12 +419,12 @@ export async function readLines(
       let line: PageReadLine;
       try {
         line = parseLine(text);
+        onLine(line);
       } catch (error) {
         // Nothing after a line this page cannot read is read: the body stops.
         await reader.cancel();
         throw error;
       }
-      onLine(line);
     }
   };
   for (;;) {

@@ -1,3 +1,4 @@
+import { materializePageCsv, pageCsv } from "./page-csv";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
@@ -217,6 +218,79 @@ const settled = <T>(promise: Promise<T>) =>
     (error: unknown) => ({ error }),
   );
 
+it("downloads a complete inline table through a fresh governed read of just that block", async () => {
+  const reads = serveReads();
+  const client = new QueryClient();
+  const options = pageReadQuery(
+    "sales/overview",
+    { period: "last_7_days" },
+    null,
+    VIEWER,
+  );
+  const observer = new QueryObserver(client, options);
+  const stop = observer.subscribe(() => undefined);
+  const stream = await started(reads, 0);
+  const reply = (v: number, stored: boolean) => ({
+    block: "0.1",
+    part: "table",
+    answer: {
+      ...answer(v),
+      result_id: stored ? "durable" : null,
+      request_id: "query-1",
+    },
+  });
+  const done = line({ done: true, queries: 1 });
+  stream.write(line(reply(7, false)) + done);
+  stream.close();
+  await vi.waitFor(() => {
+    expect(client.getQueryData(options.queryKey)?.phase).toBe("done");
+  });
+  const source = {
+    read: { key: options.queryKey, generation: 1 },
+    block: "0.1",
+    name: "table",
+  };
+  const entry = client.getQueryData(options.queryKey)?.parts.get("0.1 table");
+  if (entry?.status !== "answer") throw new Error("Missing inline answer");
+  const csv = pageCsv(entry.answer, source, "table");
+  if (typeof csv === "string") throw new Error("Unexpected stored link");
+  expect(reads).toHaveLength(1);
+  for (const [i, value] of [7, 8].entries()) {
+    const download = settled(
+      materializePageCsv(client, csv, new AbortController().signal),
+    );
+    const exportStream = await started(reads, i + 1);
+    expect(reads[i + 1]?.body).toEqual({
+      filters: { period: "last_7_days" },
+      blocks: ["0.1"],
+    });
+    exportStream.write(line(reply(value, true)) + done);
+    exportStream.close();
+    if (value === 7)
+      expect(await download).toEqual({
+        value: "/api/v1/query-results/durable.csv",
+      });
+    else {
+      const result = await download;
+      expect(
+        "error" in result &&
+          result.error instanceof Error &&
+          result.error.message,
+      ).toContain("figures have changed");
+    }
+  }
+  expect(() =>
+    parseLine(
+      line({
+        ...reply(7, false),
+        answer: { ...reply(7, false).answer, next_cursor: "more" },
+      }),
+    ),
+  ).toThrow();
+  stop();
+  client.clear();
+});
+
 it("keeps each part as it lands: an answer resolves its block, a refusal fails it, the rest wait", async () => {
   const reads = serveReads();
   const client = new QueryClient();
@@ -402,8 +476,16 @@ it("aborts the old read and starts a new one when the filters change, and the ol
   await started(reads, 1);
   expect(reads[0]?.signal.aborted).toBe(true);
   expect(reads.map((read) => read.body)).toEqual([
-    { filters: { period: "last_7_days" }, defer_kpi_comparison_series: true },
-    { filters: { period: "last_30_days" }, defer_kpi_comparison_series: true },
+    {
+      filters: { period: "last_7_days" },
+      inline_complete: true,
+      defer_kpi_comparison_series: true,
+    },
+    {
+      filters: { period: "last_30_days" },
+      inline_complete: true,
+      defer_kpi_comparison_series: true,
+    },
   ]);
   // The new read is a new generation; the old one's waiting parts never land.
   expect(
