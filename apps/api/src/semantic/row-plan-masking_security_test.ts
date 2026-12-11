@@ -286,7 +286,7 @@ describe("a name over 63 bytes", () => {
         text,
       ).rejects.toMatchObject({
         code: "masked_field_use",
-        details: { suggestion: "Use names of at most 63 bytes." },
+        suggestion: "Use names of at most 63 bytes.",
       });
     }
   });
