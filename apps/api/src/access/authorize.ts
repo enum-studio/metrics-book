@@ -291,7 +291,13 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
           (results) => {
             batch.forEach(({ actions }, position) => {
               for (const [action, answer] of actions) {
-                const decision = results[position]?.isAllowed(action);
+                let decision: boolean | undefined;
+                try {
+                  decision = results[position]?.isAllowed(action);
+                } catch {
+                  decision = undefined;
+                }
+                // An answer that does not name the action decides nothing.
                 if (decision === undefined)
                   answer.reject(new AuthorizerUnavailable());
                 else answer.resolve(decision);

@@ -82,6 +82,7 @@ import {
   type AuditEvent,
   type AuditLog,
   AuditUnavailable,
+  type QueryLog,
   withLeading,
 } from "../audit/audit-log.js";
 import type { EngineDetail } from "../semantic/engine-errors.js";
@@ -1574,11 +1575,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
     name: string,
     auditAction: DatasetAction = action,
     counted = false,
+    /** Where the decision row goes; queryDataset's carries its link row. */
+    log: AuditLog = audit,
     /**
-     * Where the decision row goes. queryDataset's carries its link row and
-     * only begins the allow row's write: it waits for it before anfra.
+     * Given, the allow row's write is only begun on it, and the caller waits
+     * on its written() before anfra is called (queryDataset).
      */
-    log: AuditLog & { begin?: (event: AuditEvent) => void } = audit,
+    begun?: QueryLog,
   ): Promise<void> {
     const deny = (reason: string, answer: ServiceError) =>
       refuse(principal, requestId, auditAction, name, reason, answer, log);
@@ -1613,7 +1616,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           decision: "allow",
           status: "decided",
         };
-        if (log.begin) log.begin(decided);
+        if (begun) begun.begin(decided);
         else await log.record(decided);
         return;
       }
@@ -2353,6 +2356,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             "query",
             prepaid !== undefined &&
               prepaidReads.get(prepaid)?.principal === principal,
+            log,
             log,
           );
           const rules = resolvedRowRules(catalog, principal, dataset);
@@ -3128,9 +3132,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
           if (!responseSignal || responseSignal.aborted) close();
           onMasking?.(masking?.stored() ?? null);
           return answer;
-        } catch (error) {
+        } catch (caught) {
           close();
           release?.();
+          // A decision row whose write failed answers the request, whatever
+          // else stopped it before anfra: an audit failure is never hidden.
+          const unwritten = await log.written().then(
+            () => undefined,
+            (failure: unknown) => failure,
+          );
+          const error =
+            unwritten instanceof AuditUnavailable ? unwritten : caught;
           await writer?.abort();
           if (storedId)
             await pool.query(
