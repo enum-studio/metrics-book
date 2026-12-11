@@ -212,7 +212,9 @@ it("keeps parsed plans within its budget and a bounded share of the heap", () =>
     {
       cwd: resolve(import.meta.dirname, "../.."),
       encoding: "utf8",
-      timeout: 120_000,
+      // A guard against a hung probe, not a speed bound: it takes about 30 s
+      // on a quiet machine and four times that on a loaded test host.
+      timeout: 300_000,
     },
   );
   expect(probe.stderr).toBe("");
