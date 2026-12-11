@@ -3,10 +3,10 @@ import pg from "pg";
 import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import {
+  CatalogGraph,
   catalogGraph,
   forgetCatalogGraph,
   snapshotReader,
-  type CatalogGraph,
 } from "./catalog-graph.js";
 import { KEPT_STATEMENTS } from "./catalog.js";
 import type { Queryable } from "./freshness.js";
@@ -283,4 +283,35 @@ it("keeps only statements that read the catalog's own tables", () => {
   );
   expect(read.length).toBeGreaterThan(20);
   expect(read.filter((table) => !own.has(table))).toEqual([]);
+  // Nor anything else a row could depend on: the clock, the session, the
+  // role, a setting, chance, or a table joined by a comma.
+  const outside =
+    /\b(now|clock_timestamp|statement_timestamp|transaction_timestamp|localtime|localtimestamp|current_date|current_time|current_timestamp|current_user|session_user|current_role|current_setting|current_schema|random|gen_random_uuid|txid_\w+|pg_\w+|inet_\w+)\b|\bfrom\s+[a-z_][a-z0-9_.]*(\s+[a-z_]+)?\s*,/giu;
+  expect(
+    [...KEPT_STATEMENTS].flatMap((text) =>
+      [...text.matchAll(outside)].map((match) => match[0]),
+    ),
+  ).toEqual([]);
+});
+
+it("keeps statement rows within their byte budget, whatever keys a caller picks", async () => {
+  const graph = new CatalogGraph([], []);
+  // A caller walking offsets: 200 distinct pages of about 1 MiB each.
+  const page = Array.from({ length: 512 }, (_, row) => ({
+    id: `model:${String(row)}`,
+    description: "x".repeat(2_000),
+  }));
+  for (let offset = 0; offset < 200; offset++)
+    await graph.rows("pages", [offset], () =>
+      Promise.resolve({
+        command: "SELECT",
+        oid: 0,
+        fields: [],
+        rowCount: page.length,
+        rows: page.map((row) => ({ ...row })),
+      }),
+    );
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(graph.keptStatementBytes).toBeGreaterThan(16 * 2 ** 20);
+  expect(graph.keptStatementBytes).toBeLessThanOrEqual(32 * 2 ** 20);
 });

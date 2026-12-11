@@ -79,9 +79,12 @@ const KEPT_ANSWERS = 16;
 
 /**
  * Statement answers kept per graph, keyed by statement and parameters, so by
- * visibility too; the oldest goes first. Each is a page of catalog rows.
+ * visibility too; the oldest goes first. A caller chooses some parameters, an
+ * offset or a name, so the rows are bounded by their size as JSON as well as
+ * by count, and an answer larger than the whole budget is not kept.
  */
 const KEPT_STATEMENTS = 2048;
+const KEPT_STATEMENT_BYTES = 32 * 2 ** 20;
 
 type KeptRows = { rows: readonly pg.QueryResultRow[]; rowCount: number | null };
 
@@ -101,7 +104,11 @@ export class CatalogGraph {
   readonly up: ReadonlyMap<string, readonly GraphEdge[]>;
   readonly down: ReadonlyMap<string, readonly GraphEdge[]>;
   private readonly answers = new Map<string, unknown>();
-  private readonly statements = new Map<string, Promise<KeptRows>>();
+  private readonly statements = new Map<
+    string,
+    { reading: Promise<KeptRows>; bytes: number }
+  >();
+  private statementBytes = 0;
 
   constructor(nodes: GraphNode[], edges: GraphEdge[]) {
     this.nodes = nodes;
@@ -150,20 +157,46 @@ export class CatalogGraph {
   ): Promise<KeptRows> {
     const key = JSON.stringify([text, values]);
     const found = this.statements.get(key);
-    if (found !== undefined) return found;
-    const reading = read().then((result) => ({
-      rows: deepFreeze(result.rows),
-      rowCount: result.rowCount,
-    }));
-    if (this.statements.size >= KEPT_STATEMENTS) {
-      const oldest = this.statements.keys().next();
-      if (!oldest.done) this.statements.delete(oldest.value);
+    if (found !== undefined) return found.reading;
+    const entry = {
+      reading: read().then((result) => ({
+        rows: deepFreeze(result.rows),
+        rowCount: result.rowCount,
+      })),
+      bytes: 0,
+    };
+    this.statements.set(key, entry);
+    this.evict();
+    entry.reading.then(
+      (answer) => {
+        if (this.statements.get(key) !== entry) return;
+        entry.bytes = JSON.stringify(answer.rows).length;
+        this.statementBytes += entry.bytes;
+        this.evict();
+      },
+      () => {
+        if (this.statements.get(key) === entry) this.statements.delete(key);
+      },
+    );
+    return entry.reading;
+  }
+
+  /** Drop the oldest kept rows until both bounds hold. */
+  private evict(): void {
+    for (const [key, entry] of this.statements) {
+      if (
+        this.statements.size <= KEPT_STATEMENTS &&
+        this.statementBytes <= KEPT_STATEMENT_BYTES
+      )
+        return;
+      this.statements.delete(key);
+      this.statementBytes -= entry.bytes;
     }
-    this.statements.set(key, reading);
-    reading.catch(() => {
-      if (this.statements.get(key) === reading) this.statements.delete(key);
-    });
-    return reading;
+  }
+
+  /** What the kept statement rows weigh, as JSON. */
+  get keptStatementBytes(): number {
+    return this.statementBytes;
   }
 
   /** The nodes a visibility shows, by the catalog's one visibility rule. */
