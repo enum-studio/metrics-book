@@ -180,18 +180,25 @@ def summarize(reads: list[dict[str, Any]]) -> dict[str, Any]:
         if not chosen:
             continue
         series: dict[str, list[float]] = {}
+        seen_stages = sorted(
+            {stage for read in chosen for stage in read["server"]["stages"]}
+        )
         for read in chosen:
             server = read["server"]
             for name in ("client_ms", "first_part_ms", "client_overhead_ms"):
                 add(series, name, read[name])
             for name in ("total_ms", "warehouse_ms", "overhead_ms"):
                 add(series, f"server.{name}", server[name])
+            # A stage a read did not use counts as 0 for that read, so a
+            # median is over every read of the case.
             stages = server["stages"]
-            for stage, each in stages.items():
+            path = server["critical_path"]
+            for stage in seen_stages:
+                each = stages.get(stage, {"wall_ms": 0, "count": 0})
                 add(series, f"wall.{stage}", each["wall_ms"])
                 add(series, f"count.{stage}", each["count"])
-            for stage, spent in server["critical_path"].items():
-                add(series, f"path.{stage}", spent)
+            for stage in [*seen_stages, "other"]:
+                add(series, f"path.{stage}", path.get(stage, 0))
         cases[case] = {
             "reads": len(chosen),
             "stats": {
