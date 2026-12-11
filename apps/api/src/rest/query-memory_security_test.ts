@@ -469,6 +469,9 @@ type ProbeState = {
   held: number;
   budget: number;
   grown: number;
+  /** The most the answer budget held since /baseline, sampled every 2 ms. */
+  most: number;
+  grownAtMost: number;
   peak: number;
   oomKill: number;
 };
@@ -882,13 +885,13 @@ async function measureShippedApi(): Promise<void> {
       ).then((answers) => answers.map(({ status }) => status));
     }
     const measured = await probe<ProbeState>("/state");
-    const { held, peak, oomKill } = measured;
-    const factor = held ? measured.grown / (held / 2) : null;
+    const { held, most, peak, oomKill } = measured;
+    const factor = most ? measured.grownAtMost / (most / 2) : null;
     if (workload === "pages") expect(held).toBe(0);
     else
       expect(
-        held > 0 || workload === "batch",
-        `no slow answers held; statuses ${JSON.stringify(statuses)}`,
+        most > 0 || workload === "batch",
+        `no answers held; statuses ${JSON.stringify(statuses)}`,
       ).toBe(true);
     console.log(
       JSON.stringify({
@@ -899,6 +902,7 @@ async function measureShippedApi(): Promise<void> {
         peak,
         oomKill,
         held,
+        most,
         factor,
       }),
     );

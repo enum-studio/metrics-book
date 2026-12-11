@@ -20,10 +20,24 @@ QUERY_RATE_LIMIT.limit = 10_000;
 const cgroup = (name) => readFileSync(`/sys/fs/cgroup/${name}`, "utf8");
 let baseline = 0;
 let filled;
+// The shipped api buffers a whole answer under its budget, then stores it and
+// sends one page, so by the time a reader has its headers the answer is gone.
+// What the budget held is sampled while the workload runs instead.
+let most = 0;
+let grownAtMost = 0;
+setInterval(() => {
+  const held = queryAnswerBytesInFlight();
+  if (held > most) {
+    most = held;
+    grownAtMost = process.memoryUsage().arrayBuffers - baseline;
+  }
+}, 2).unref();
 const routes = {
   "/baseline": () => {
     global.gc();
     baseline = process.memoryUsage().arrayBuffers;
+    most = 0;
+    grownAtMost = 0;
     return {};
   },
   "/state": () => {
@@ -32,6 +46,8 @@ const routes = {
       held: queryAnswerBytesInFlight(),
       budget: QUERY_ANSWER_BYTES_HELD,
       grown: process.memoryUsage().arrayBuffers - baseline,
+      most,
+      grownAtMost,
       peak: Number(cgroup("memory.peak")),
       oomKill: Number(/^oom_kill (\d+)$/m.exec(cgroup("memory.events"))[1]),
     };
