@@ -529,12 +529,22 @@ beforeAll(async () => {
     // The daemon runs in this process's network namespace (Linux only, see
     // docs/build/test-cuts.md), so the probe joins it, serves on 127.0.0.1:3000
     // and reaches the test's Postgres, Cerbos, anfra and client on 127.0.0.1.
-    const taken = createTcpServer();
-    taken.listen(3000, "127.0.0.1");
-    await once(taken, "listening").catch(() => {
-      throw new Error("port 3000 is taken here; the probe serves on it");
-    });
-    await new Promise((done) => taken.close(done));
+    // The probe calls itself at localhost, which may resolve to ::1 first, so
+    // neither loopback address may already hold the port.
+    for (const loopback of ["127.0.0.1", "::1"]) {
+      const taken = createTcpServer();
+      taken.listen(3000, loopback);
+      try {
+        await once(taken, "listening");
+      } catch (error) {
+        // A host without IPv6 has no ::1 to take.
+        if ((error as NodeJS.ErrnoException).code === "EADDRNOTAVAIL") continue;
+        throw new Error(
+          `port 3000 is taken on ${loopback}; the probe serves on it`,
+        );
+      }
+      await new Promise((done) => taken.close(done));
+    }
     const flags =
       `--rm --interactive --name ${probeName} --network=host --memory=${memory} --memory-swap=${memory} --cpus=1 --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=node --env=ANFRA_QUERIES_IN_FLIGHT=${slots}`.split(
         " ",
