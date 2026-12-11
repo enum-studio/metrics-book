@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { treeQuery } from "../../api/catalog";
 import { changeArrow, verdict } from "../../charts/change";
 import { Formula, arithmetic } from "../../catalog/formula/formula";
-import { Markdown } from "../../catalog/markdown/markdown";
+import { ReportMarkdown } from "./deferred";
 import {
   metricParams,
   qualifiedMetricName,
@@ -281,7 +281,7 @@ function MetricSheet({
   const metric = detail.data;
   const label = metric?.label ?? sentence(reference.metric);
   const markdown = (text: string) => (
-    <Markdown
+    <ReportMarkdown
       text={text}
       lookup={(entry) => (resolve ? linked(resolve(entry)) : undefined)}
       label={(entry) => resolve?.(entry)?.label}

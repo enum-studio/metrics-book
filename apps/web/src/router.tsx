@@ -274,7 +274,11 @@ const pageRoute = createRoute({
   path: "pages/$",
   validateSearch: pagesSearch,
   loader: ({ context: { queryClient }, params, cause, location }) => {
-    if (cause !== "enter") return;
+    if (
+      cause !== "enter" ||
+      queryClient.getDefaultOptions().queries?.enabled === false
+    )
+      return;
     const shell = queryClient.getQueryData(shellQuery.queryKey);
     if (shell !== undefined && !pathOn(uiOf(shell), location.pathname)) return;
     // Start the reads this screen uses while its component is downloading.

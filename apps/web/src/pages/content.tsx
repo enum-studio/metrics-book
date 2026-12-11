@@ -24,6 +24,7 @@ import { useSectionInView } from "../guides/scroll-spy";
 import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
+import { ReportRenderer } from "./blocks/deferred";
 import { DashboardTiles } from "./blocks/kpi-tiles";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
@@ -195,7 +196,9 @@ function PageBlock({
         </p>
       ) : (
         <BlockIdContext.Provider value={id}>
-          <Block {...shared} inputs={blockInputs} width={width} />
+          <ReportRenderer what={readable(name)}>
+            <Block {...shared} inputs={blockInputs} width={width} />
+          </ReportRenderer>
         </BlockIdContext.Provider>
       )}
     </div>

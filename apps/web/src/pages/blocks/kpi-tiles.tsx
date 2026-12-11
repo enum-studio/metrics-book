@@ -27,7 +27,7 @@ import {
   type SeriesScope,
 } from "../../charts/hover-sync";
 import { changeArrow, verdict } from "../../charts/change";
-import { LineView } from "../../charts/line";
+import { ReportLine } from "./deferred";
 import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
@@ -500,7 +500,7 @@ function Sparkline({
     [label, spark],
   );
   return (
-    <LineView
+    <ReportLine
       sparkline
       categories={categories}
       lines={lines}
