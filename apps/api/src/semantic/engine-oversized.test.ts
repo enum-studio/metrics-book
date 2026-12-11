@@ -129,6 +129,68 @@ test("a burst of answers too wide for anfra is refused before anfra builds one",
   expect(await smallAnswer(fixture.engine)).toBe(orders);
 }, 120_000);
 
+test("a wide constant in the structured input is refused before anfra sees it", async () => {
+  const orders = await smallAnswer(fixture.engine);
+  const before = sent.length;
+  const constant = "x".repeat(73_000);
+  const empty = { filters: [], conditions: [], sorts: [], dateDrills: [] };
+  // One request per raw AQL field of the input, each carrying a 73,000-byte
+  // constant or a call that builds a value of any width.
+  const inputs = [
+    [
+      "input.conditions[0].expr",
+      { ...empty, conditions: [{ expr: `order_line_id != '${constant}'` }] },
+    ],
+    [
+      "input.conditions[0].expr",
+      { ...empty, conditions: [{ expr: "repeat('a', 73000) != ''" }] },
+    ],
+    [
+      "input.filters[0].field",
+      {
+        ...empty,
+        filters: [
+          { field: "repeat('a', 73000)", operator: "=", values: ["a"] },
+        ],
+      },
+    ],
+    [
+      "input.sorts[0].field",
+      { ...empty, sorts: [{ field: "space(73000)", direction: "asc" }] },
+    ],
+    [
+      "input.dateDrills[0].grain",
+      { ...empty, dateDrills: [{ field: "d", grain: "rpad('a', 73000)" }] },
+    ],
+  ] as const;
+  const outcomes = await Promise.allSettled(
+    inputs.flatMap(([, input]) =>
+      Array.from({ length: 6 }, () =>
+        fixture.engine.query(principal, {
+          dataset: "ecommerce_sales",
+          aql: "explore { measures { number_of_orders } }",
+          input: input as never,
+          limit: 50_000,
+          answerMaxBytes: 8 * 1024 * 1024,
+        }),
+      ),
+    ),
+  );
+  expect(sent.length).toBe(before);
+  for (const [index, outcome] of outcomes.entries()) {
+    expect(outcome.status).toBe("rejected");
+    const refusal = (outcome as PromiseRejectedResult).reason as unknown;
+    expect(refusal).toBeInstanceOf(SemanticRefusal);
+    expect(refusal).toMatchObject({
+      reason: "limit",
+      detail: { field: inputs[Math.floor(index / 6)]?.[0] },
+    });
+  }
+  expect(memoryKills(fixture.container)).toBe(0);
+  expect(canalRunning(fixture.container)).toBe(true);
+  expect(await smallAnswer(fixture.engine)).toBe(orders);
+}, 120_000);
+
 test("a literal at the limit reaches anfra and the answer cap refuses its answer", async () => {
   const orders = await smallAnswer(fixture.engine);
   // 4 KiB on each of the table's 21,000 rows is about 86 MB in the worker: far

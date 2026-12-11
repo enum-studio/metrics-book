@@ -572,6 +572,7 @@ export function createPageRead(deps: Deps) {
               requestId,
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
+              place: { rank: index, read: requestId },
             },
           );
           timings.push({

@@ -375,7 +375,13 @@ test.each([
   "%s retries only one sidecar blip (%s %s, then %s, %s calls)",
   async (operation, status, code, secondStatus, count, message?: string) => {
     const clock = vi.spyOn(Date, "now").mockReturnValue((retryClock += 10000));
-    const timeout = vi.spyOn(AbortSignal, "timeout");
+    // The test owns the deadline: a loaded machine can never make a real
+    // answer late, and the held second answer times out when released.
+    const deadline = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(deadline.signal);
+    const held = Promise.withResolvers<undefined>();
     const logs: string[] = [];
     const received: { url: string | undefined; body: string }[] = [];
     const server = createServer((request, response) => {
@@ -387,7 +393,10 @@ test.each([
       request.on("end", () => {
         received.push({ url: request.url, body });
         const attempt = received.length;
-        if (attempt === 2 && secondStatus === 0) return;
+        if (attempt === 2 && secondStatus === 0) {
+          held.resolve(undefined);
+          return;
+        }
         response.writeHead(attempt === 1 ? status : secondStatus);
         response.end(
           JSON.stringify(
@@ -423,6 +432,8 @@ test.each([
         ...(operation === "/core.query" ? { page_size: 1 } : {}),
       });
       if (secondStatus === 0) {
+        await held.promise;
+        deadline.abort(new DOMException("timed out", "TimeoutError"));
         await expect(answer).rejects.toThrow("within 500 ms");
         expect(timeout).toHaveBeenCalledExactlyOnceWith(500);
       } else if (count === 2 && secondStatus === 200) {
