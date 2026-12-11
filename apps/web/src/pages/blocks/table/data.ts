@@ -28,7 +28,9 @@ import { scopedInput, type Parameter } from "../types";
 import type { PageViewer } from "../../viewer";
 import {
   pagePart,
+  partKey,
   readKeyed,
+  type PageReadSnapshot,
   type PartSource,
   type QueryAnswer,
 } from "../../page-read";
@@ -94,6 +96,31 @@ async function sharedTableSchema(
   } finally {
     signal.removeEventListener("abort", stop);
     stop();
+  }
+}
+
+/**
+ * The read's answer to a table it planned, or undefined when the read ended
+ * without one. A table keyed by its record type is planned unless the key
+ * changes its query, and only the read, which holds the dataset's schema,
+ * knows which.
+ */
+async function plannedTable(
+  client: QueryClient,
+  source: PartSource,
+  signal: AbortSignal,
+) {
+  try {
+    return await pagePart(client, source, partNames.table, signal);
+  } catch (error) {
+    const snapshot = client.getQueryData<PageReadSnapshot>(source.read.key);
+    if (
+      snapshot?.phase === "done" &&
+      snapshot.generation === source.read.generation &&
+      !snapshot.parts.has(partKey(source.block, partNames.table))
+    )
+      return undefined;
+    throw error;
   }
 }
 
@@ -213,10 +240,14 @@ export const tableQuery = (
         layout: TableLayout,
         formats: Record<string, string | null>,
       ) => collectTable(signal, anonymous, first, layout, formats, source);
-      // A record-key override can select a different query; its schema still decides locally.
-      if (source !== undefined && recordKey === undefined) {
-        const first = await pagePart(client, source, partNames.table, signal);
-        if (first.table_layout !== undefined) {
+      // A planned table's layout comes with its answer, so its dataset's
+      // schema is read only for a table the read left to read its own.
+      if (source !== undefined) {
+        const first =
+          recordKey === undefined
+            ? await pagePart(client, source, partNames.table, signal)
+            : await plannedTable(client, source, signal);
+        if (first?.table_layout !== undefined) {
           const layout = first.table_layout;
           const formats = formatsOf(await definitionsFor(layout.dataset));
           return first.next_cursor === null
