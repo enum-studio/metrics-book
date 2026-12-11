@@ -39,6 +39,21 @@ it("keeps aggregate results but runs clock, sampling and governed volatile plans
   }
 });
 
+it("runs implicit calendar conversions in range and array inputs for each reader", async () => {
+  for (const sql of [
+    "select lower(coalesce(validity, '[now,infinity)'))::text from marts.x",
+    "select (coalesce(nullif(array[timestamp '2020-01-01'], array[timestamp '2020-01-01']), '{now}'))[1]",
+    `select coalesce(validity, '["YESTERDAY","tomorrow")') from marts.x`,
+    String.raw`select coalesce(dates, '{"to\day"}') from marts.x`,
+  ]) {
+    expect(await planFunctionOffList(sql)).toBeUndefined();
+    expect(await planFunctionOffList(sql, undefined, "replay")).toBeDefined();
+  }
+  expect(
+    await planFunctionOffList("select 'snow' as name", undefined, "replay"),
+  ).toBeUndefined();
+});
+
 // The second wall on its own (security review, 6 December 2026): every
 // off-list case of the caller tests is stopped first by passthroughOffList,
 // so a broken planFunctionOffList would stay green there. Each branch is

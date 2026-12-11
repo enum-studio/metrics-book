@@ -1686,7 +1686,10 @@ export async function planFunctionOffList(
         const literal = constant({ A_Const: inner });
         if (
           literal !== undefined &&
-          /^(?:now|today|tomorrow|yesterday)$/u.test(literal.trim())
+          // A range or array input can implicitly convert any element to a
+          // date. Its own parser also interprets backslash escapes.
+          (literal.includes("\\") ||
+            /\b(?:now|today|tomorrow|yesterday)\b/u.test(literal))
         ) {
           offending = "a relative date or time";
           return;
