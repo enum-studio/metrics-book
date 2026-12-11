@@ -31,3 +31,35 @@ export const queryTransforms = z.strictObject({
     .max(100),
 });
 export type QueryTransforms = z.infer<typeof queryTransforms>;
+
+/**
+ * Every string of a query's structured input that anfra may read as AQL: the
+ * conditions' expressions and the field, operator, modifier, aggregation and
+ * grain names. A filter's `values` are data anfra compares with, not AQL, so
+ * they are left out: they may hold any text, quotes and words like "space"
+ * included.
+ */
+export function inputAqlTexts(
+  input: QueryTransforms,
+): { field: string; text: string }[] {
+  const texts: { field: string; text: string }[] = [];
+  const add = (field: string, text: string | undefined) => {
+    if (text !== undefined) texts.push({ field: `input.${field}`, text });
+  };
+  for (const [index, filter] of input.filters.entries()) {
+    const at = `filters[${String(index)}]`;
+    add(`${at}.field`, filter.field);
+    add(`${at}.operator`, filter.operator);
+    add(`${at}.modifier`, filter.modifier);
+    add(`${at}.aggregation`, filter.aggregation);
+  }
+  for (const [index, condition] of input.conditions.entries())
+    add(`conditions[${String(index)}].expr`, condition.expr);
+  for (const [index, sort] of input.sorts.entries())
+    add(`sorts[${String(index)}].field`, sort.field);
+  for (const [index, drill] of input.dateDrills.entries()) {
+    add(`dateDrills[${String(index)}].field`, drill.field);
+    add(`dateDrills[${String(index)}].grain`, drill.grain);
+  }
+  return texts;
+}

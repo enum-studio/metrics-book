@@ -1287,9 +1287,25 @@ What the core does:
    be refused by mistake; no template writes one. The pad functions are looked
    for in the raw text, quoted or not, with a quote mark or a comment between
    the name and its parenthesis, so a value that holds `repeat (` is refused
-   too. The walk past a name is bounded (2000 characters, 200 names), and a
-   used-up window counts as a hit. An AQL text over 256 KiB is refused
-   unread, so the cost of reading stays about a fifth of a second at worst.
+   too. The walk past a name is bounded (1,000 characters, 8 names), and a
+   used-up window counts as a hit, and more than 8 names are refused
+   outright. The scan runs on the event loop every reader shares, so it has a
+   step budget: readings times characters, at most 100,000 (25 to 65 ns a
+   step, so about 6 ms). A text with no comment or escape feature has one
+   reading and may use the REST route's 100,000 characters; every feature at
+   once makes up to 96 readings and about 1,000 characters. A text over the
+   budget is refused unread, with the steps it would have cost. The step count is the test, not a clock.
+
+   The query text is not the only raw AQL in a request. The structured
+   `input` carries conditions whose `expr` is AQL, and filter, sort and
+   drill names anfra may read as expressions. `admit()` scans each of them
+   with the same rules, after the input's shape is checked and before anfra
+   is called, all fields of one request under one step budget, and the
+   refusal names the field (`input.conditions[0].expr`). A filter's `values`
+   are data anfra compares with, so they are not read as AQL: a value may
+   hold quotes or the word "space". `/core.query.compile` is not scanned: it
+   builds SQL and never runs it. A field added to the input schema is read
+   too, because the test lists every string field.
 
    Not covered, bounded only by the answer caps, the query slots and the
    restart: `concat` of a caller's own dimension with itself, level on level
