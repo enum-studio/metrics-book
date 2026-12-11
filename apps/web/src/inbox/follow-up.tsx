@@ -9,7 +9,7 @@ import { useState } from "react";
 import { Refused } from "../admin/ui";
 import { api, read } from "../api/client";
 import { BlockFailure } from "../pages/blocks/state";
-import { readable } from "../shell/text";
+import { readable, valueText } from "../shell/text";
 import { Loading } from "../shell/states";
 import { meQuery } from "../shell/theme";
 
@@ -83,7 +83,7 @@ export function FollowUp({
             <p>
               Status:{" "}
               {readable(
-                write.isSuccess ? "done" : String(latest.fields.status),
+                write.isSuccess ? "done" : valueText(latest.fields.status),
               )}
             </p>
           )}
