@@ -1019,16 +1019,15 @@ export async function dimensionTags(
   const catalog = await tagCatalog(db, "");
   if (catalog.all.size === 0 && catalog.lineage.size === 0) return null;
   const ids = fields.map((field) => `dimension:${field}`);
-  const [types, reads] = await Promise.all([
-    db.query<{ id: string; type: string | null }>(
-      "select id, attrs->>'type' as type from catalog_node where kind = 'dimension' and id = any($1::text[])",
-      [ids],
-    ),
-    db.query<{ child_id: string; parent_id: string }>(
-      "select child_id, parent_id from catalog_edge where edge_type = 'reads' and child_id = any($1::text[]) and parent_id like 'dbt_column:%' order by child_id, parent_id",
-      [ids],
-    ),
-  ]);
+  // One after the other: a snapshot is one client, which runs one query at a time.
+  const types = await db.query<{ id: string; type: string | null }>(
+    "select id, attrs->>'type' as type from catalog_node where kind = 'dimension' and id = any($1::text[])",
+    [ids],
+  );
+  const reads = await db.query<{ child_id: string; parent_id: string }>(
+    "select child_id, parent_id from catalog_edge where edge_type = 'reads' and child_id = any($1::text[]) and parent_id like 'dbt_column:%' order by child_id, parent_id",
+    [ids],
+  );
   const result = new Map<string, DimensionTags>();
   for (const field of fields) {
     const key = fold(field);

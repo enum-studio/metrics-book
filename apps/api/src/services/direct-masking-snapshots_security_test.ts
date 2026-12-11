@@ -122,12 +122,15 @@ it.each(["stored", "narrow"])(
       );
       const pending = read();
       try {
-        await vi.waitFor(async () => {
-          const waiting = await writer.query<{ blocked: boolean }>(
-            "select exists(select from pg_stat_activity where application_name='direct-mask-reader' and pg_backend_pid()=any(pg_blocking_pids(pid))) as blocked",
-          );
-          expect(waiting.rows[0]?.blocked).toBe(true);
-        });
+        await vi.waitFor(
+          async () => {
+            const waiting = await writer.query<{ blocked: boolean }>(
+              "select exists(select from pg_stat_activity where application_name='direct-mask-reader' and pg_backend_pid()=any(pg_blocking_pids(pid))) as blocked",
+            );
+            expect(waiting.rows[0]?.blocked).toBe(true);
+          },
+          { timeout: 15_000, interval: 50 },
+        );
         await writer.query(
           `update catalog_node set attrs='{"policy_tags":["pii"]}' where id=$1`,
           [column],
