@@ -775,7 +775,7 @@ it.each(["viewer", "sales_viewer", "admin", "none", "service"])(
                 .object({ csv_url: z.string(), csv_expires_at: z.string() })
                 .parse(await stored.json());
               expect(page.csv_url === csv_url).toBe(
-                credential?.cookie !== undefined,
+                credential.cookie !== undefined,
               );
             } else await stored.text();
           }

@@ -280,7 +280,9 @@ it("aborts pending MCP writes and withholds a result if its writer disconnects",
     );
     const interrupted = await isolated.create(who, meta);
     await interrupted.append([["2"]]);
-    await pool.query("select pg_terminate_backend($1)", [session.rows[0]!.pid]);
+    const writerSession = session.rows[0];
+    if (!writerSession) throw new Error("Missing writer database session");
+    await pool.query("select pg_terminate_backend($1)", [writerSession.pid]);
     await expect(interrupted.finish("s")).rejects.toThrow();
     expect(
       (
