@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api, ApiError, read } from "../../../api/client";
 import type { operations } from "../../../api/schema";
+import { valueText } from "../../../shell/text";
 
 export type BudgetRecord = NonNullable<
   operations["list_records"]["responses"][200]["content"]["application/json"]
@@ -131,12 +132,12 @@ export const actualsQuery = (request: ActualsRequest) =>
       const members = new Map<string, Map<string, number>>();
       const planMembers = new Map<string, Map<string, number>>();
       for (const row of records) {
-        const start = String(row[period]).slice(0, 10);
+        const start = valueText(row[period]).slice(0, 10);
         const value = cellNumber(row[actual]);
         if (value !== null) {
           if (member === null) total.set(start, value);
           else {
-            const name = String(row[who]);
+            const name = valueText(row[who]);
             const series = members.get(name) ?? new Map<string, number>();
             series.set(start, value);
             members.set(name, series);
@@ -147,7 +148,7 @@ export const actualsQuery = (request: ActualsRequest) =>
         if (target !== null) {
           planSeries.set(start, (planSeries.get(start) ?? 0) + target);
           if (member !== null) {
-            const name = String(row[who]);
+            const name = valueText(row[who]);
             const series = planMembers.get(name) ?? new Map<string, number>();
             series.set(start, target);
             planMembers.set(name, series);

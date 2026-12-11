@@ -25,3 +25,9 @@ const FIELD_TYPES: Readonly<Record<string, string>> = {
 
 /** A field's type as the warehouse and AML spell it, in everyday words. */
 export const fieldType = (type: string) => FIELD_TYPES[type] ?? sentence(type);
+
+/** A cell or field value as text: a plain value as String() writes it, an object as JSON. */
+export const valueText = (value: unknown): string =>
+  value !== null && typeof value === "object"
+    ? JSON.stringify(value)
+    : String(value);
