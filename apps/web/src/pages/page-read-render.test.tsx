@@ -199,6 +199,7 @@ it("replays the server-planned weekly series across midnight when the page omits
     expect(page.requests).toHaveLength(1);
   });
   expect(page.requests[0]?.body).toMatchObject({
+    inline_complete: true,
     defer_kpi_comparison_series: true,
   });
   await page.write(tileLines);
@@ -346,7 +347,10 @@ it("draws a block as soon as its parts land, while a block lower down still wait
   });
   // One read for the whole page, and no block asked for its own query.
   expect(page.requests).toEqual([
-    { path: READ, body: { defer_kpi_comparison_series: true } },
+    {
+      path: READ,
+      body: { inline_complete: true, defer_kpi_comparison_series: true },
+    },
   ]);
 });
 
@@ -547,7 +551,10 @@ it("draws Present's step from the page's one read, each block by its place in th
   });
   expect(tile()).toBeUndefined();
   expect(page.requests).toEqual([
-    { path: READ, body: { defer_kpi_comparison_series: true } },
+    {
+      path: READ,
+      body: { inline_complete: true, defer_kpi_comparison_series: true },
+    },
   ]);
   vi.unstubAllGlobals();
 });

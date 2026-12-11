@@ -1,3 +1,4 @@
+import { DownloadCsv } from "../download-csv";
 import { formatValue } from "@metrics-book/charts";
 import {
   mapMetricPlanned,
@@ -369,9 +370,7 @@ export default function MapBlock(props: BlockProps) {
           </div>
         )}
         {csv && answer.csv !== null && answer.points.length > 0 && (
-          <a className="mb-button" href={answer.csv} download>
-            Download CSV
-          </a>
+          <DownloadCsv csv={answer.csv} />
         )}
       </div>
       {answer.points.length === 0 ? (

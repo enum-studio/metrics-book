@@ -301,6 +301,50 @@ describe("a page's blocks as asks", () => {
     ]);
   });
 
+  it("requires stored results for every CSV part of script-drawn blocks", async () => {
+    const table = { dataset: "sales", rows: "orders.channel" };
+    const map = {
+      points: "stores.id",
+      latitude: "stores.lat",
+      longitude: "stores.lon",
+      metrics: [SALES],
+      compare: true,
+    };
+    const pivot = {
+      rows: "orders.country",
+      columns: "orders.channel",
+      metrics: [SALES],
+      totals: true,
+    };
+    const { asks, refused } = await pageAsks(
+      context([
+        { table: { ...table, draw: "table" } },
+        { map: { ...map, draw: "map" } },
+        { pivot: { ...pivot, draw: "pivot" } },
+        { table },
+        { map },
+        { pivot },
+      ]),
+      lookups,
+    );
+    expect(refused).toEqual([]);
+    const plan = planPage(asks, { ruled: () => false });
+    expect(
+      plan
+        .filter((query) => query.requiresStoredResult)
+        .flatMap((query) => query.parts.map((part) => [part.block, part.part])),
+    ).toEqual([
+      ["0.0", "table"],
+      ["0.1", "map:0:current"],
+      ["0.1", "map:0:comparison"],
+      ["0.2", "pivot:0:cells"],
+      ["0.2", "pivot:0:rows"],
+      ["0.2", "pivot:0:columns"],
+      ["0.2", "pivot:0:grand"],
+    ]);
+    expect(plan).toHaveLength(14);
+  });
+
   it("asks a table's own query on the dataset that holds its rows", async () => {
     const { asks } = await pageAsks(
       context(

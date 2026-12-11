@@ -1,3 +1,4 @@
+import { DownloadCsv } from "../download-csv";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -87,11 +88,7 @@ export default function PivotBlock(props: BlockProps) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <MetricPicker pivot={pivot} index={index} choose={setChosen} />
-        {csv && cells.cells.length > 0 && (
-          <a className="mb-button" href={cells.csv} download>
-            Download CSV
-          </a>
-        )}
+        {csv && cells.cells.length > 0 && <DownloadCsv csv={cells.csv} />}
       </div>
       {cells.cells.length === 0 ? (
         <BlockEmpty filtered>No values in this period.</BlockEmpty>

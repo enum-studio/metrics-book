@@ -182,6 +182,7 @@ const pages: PageCatalog = {
           "sales/weekly",
           "sales/gross",
           "sales/long",
+          "sales/drawn-pivots",
           "sales/pivot",
           "sales/pivot_customers",
           "sales/pivot_by_customer",
@@ -209,6 +210,30 @@ const pages: PageCatalog = {
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
     NAMING_GUIDE,
+    {
+      ...page("sales/drawn-pivots", "everyone", []),
+      sections: [
+        {
+          blocks: [
+            {
+              pivot: {
+                rows: COUNTRY_FIELD,
+                columns: `${ORDERS}.channel`,
+                metrics: [SALES],
+              },
+            },
+            {
+              pivot: {
+                rows: COUNTRY_FIELD,
+                columns: `${ORDERS}.channel`,
+                metrics: [SALES],
+                draw: "countries",
+              },
+            },
+          ],
+        },
+      ],
+    },
     pivotPage("sales/pivot", `${ORDERS}.shipping_country_code`),
     pivotPage(
       "sales/pivot_customers",
@@ -359,10 +384,11 @@ function services(
   };
   const sql: string[] = [];
   let calls = 0;
+  const resultStore = createQueryResultStore(pool);
   const queries = createQueryService({
     ui: DEFAULT_UI,
     pool,
-    results: createQueryResultStore(pool),
+    results: resultStore,
     catalog: datasets,
     authorizer,
     audit: fixture.audit,
@@ -441,7 +467,7 @@ function services(
       pageService,
       pageRead: routed,
     });
-  return { pageRead, app, sql };
+  return { pageRead, app, sql, resultStore };
 }
 
 /** Reads a page through the service, as the route runs it: its plan and every line. */
@@ -515,6 +541,75 @@ describe("who may read a page's data", () => {
       (await read(target, "finance/costs", { cookie: finance, origin: BASE }))
         .status,
     ).toBe(200);
+  });
+
+  it("returns complete interactive figures without creating any stored result", async () => {
+    const { app, resultStore } = services();
+    const writes = vi.spyOn(resultStore, "create");
+    const rereads = vi.spyOn(resultStore, "page");
+    const target = app();
+    const cookie = await signIn(fixture.built, ["viewer"]);
+    const headers = { cookie, origin: BASE };
+    const counts = async (id: string) =>
+      (
+        await pool.query<{ results: string; rows: string }>(
+          "select (select count(*) from query_result where principal_kind='person' and principal_id=$1) as results, (select count(*) from query_result_row where principal_kind='person' and principal_id=$1) as rows",
+          [id],
+        )
+      ).rows[0];
+    const response = await read(target, "sales/overview", headers, {
+      inline_complete: true,
+    });
+    expect(response.status).toBe(200);
+    const lines = await ndjson(response);
+    expect(lines[0]).toMatchObject({
+      answer: { result_id: null, next_cursor: null, total_rows: 1 },
+    });
+    expect(writes).not.toHaveBeenCalled();
+    expect(rereads).not.toHaveBeenCalled();
+    const owner = (
+      await pool.query<{ principal_id: string }>(
+        "select principal_id from audit_event where request_id=$1 and action='view' and decision='allow' limit 1",
+        [response.headers.get("x-request-id")],
+      )
+    ).rows[0]?.principal_id;
+    if (!owner) throw new Error("Missing page read audit");
+    expect(await counts(owner)).toEqual({ results: "0", rows: "0" });
+    const legacy = await ndjson(await read(target, "sales/overview", headers));
+    expect(legacy[0]).toMatchObject({
+      answer: { result_id: expect.any(String) as unknown, next_cursor: null },
+    });
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(await counts(owner)).toEqual({ results: "1", rows: "1" });
+  });
+
+  it("keeps a drawn pivot's CSV addressable beside an inline built-in pivot", async () => {
+    const { app, resultStore } = services();
+    const writes = vi.spyOn(resultStore, "create");
+    const headers = {
+      cookie: await signIn(fixture.built, ["viewer"]),
+      origin: BASE,
+    };
+    const response = await read(app(), "sales/drawn-pivots", headers, {
+      inline_complete: true,
+    });
+    const lines = await ndjson(response);
+    expect(lines).toHaveLength(3);
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          block: "0.0",
+          answer: expect.objectContaining({ result_id: null }) as unknown,
+        }),
+        expect.objectContaining({
+          block: "0.1",
+          answer: expect.objectContaining({
+            result_id: expect.any(String) as unknown,
+          }) as unknown,
+        }),
+      ]),
+    );
+    expect(writes).toHaveBeenCalledTimes(1);
   });
 
   it("answers a person's plan without running it", async () => {
@@ -616,9 +711,15 @@ describe("who may read a page's data", () => {
     const { app } = services();
     const target = app(keys.built.auth);
     const authorization = { authorization: `Bearer ${key}` };
-    const allowed = await read(target, "sales/overview", authorization);
+    const allowed = await read(target, "sales/overview", authorization, {
+      inline_complete: true,
+    });
     expect(allowed.status).toBe(200);
-    expect(await ndjson(allowed)).toContainEqual(
+    const serviceLines = await ndjson(allowed);
+    expect(serviceLines[0]).toMatchObject({
+      answer: { result_id: expect.any(String) as unknown },
+    });
+    expect(serviceLines).toContainEqual(
       expect.objectContaining({ done: true, queries: 1 }),
     );
     expect([403, 404]).toContain(
@@ -640,7 +741,20 @@ describe("who may read a page's data", () => {
       { version: 1, roles: ["viewer"] },
       "api",
     );
-    const { lines } = await readLines(visitor, "sales/overview");
+    const { pageRead } = services();
+    const run = await pageRead.start(
+      visitor,
+      "sales/overview",
+      { inline_complete: true },
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await run.run((line) => {
+      lines.push(line);
+    });
+    expect(lines[0]).toMatchObject({
+      answer: { result_id: null, next_cursor: null },
+    });
     expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
     await expect(readLines(visitor, "finance/costs")).rejects.toMatchObject({
       status: 404,

@@ -1,3 +1,9 @@
+import {
+  applyLine,
+  pageReadQuery,
+  parseLine,
+  startSnapshot,
+} from "../../page-read";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { QueryClient } from "@tanstack/react-query";
 import { tileQuery, trendQuery, noticeQuery } from "../data";
@@ -154,6 +160,89 @@ it("draws the declared table result with raw metadata and live record columns", 
     },
   });
   client.clear();
+});
+
+it("gives a drawn table script its CSV URL and keeps inline download state out of its data", async () => {
+  const client = new QueryClient();
+  const viewer = "person:viewer";
+  const key = pageReadQuery("partners/overview", {}, null, viewer).queryKey;
+  const blockProps = {
+    ...props,
+    parameter: null,
+    inputs: { block: "table", rows: "partners.name", draw: "partners" },
+  };
+  const scriptData = (id: string | null) => {
+    const snapshot = applyLine(
+      startSnapshot(),
+      parseLine(
+        JSON.stringify({
+          block: "0.0",
+          part: "table",
+          answer: {
+            result_id: id,
+            next_cursor: null,
+            total_rows: 1,
+            request_id: "reader-request",
+            result: { fields: ["row"], records: [["Acme"]] },
+            columns: [{ name: "row", semantic_type: "text" }],
+            table_layout: {
+              dataset: "partners",
+              key: "partners.name",
+              fields: [{ name: "partners.name", alias: "row" }],
+            },
+          },
+        }),
+      ),
+    );
+    client.setQueryData(key, snapshot);
+    return client.query(
+      customDataQuery(blockProps, undefined, viewer, undefined, {
+        block: "0.0",
+        read: { key, generation: snapshot.generation },
+      }),
+    );
+  };
+  await expect(scriptData(null)).rejects.toThrow("CSV");
+  const { data } = await scriptData("table-result");
+  const mount = mountReport(
+    document.body,
+    blockDefinition(
+      "document.body.textContent = JSON.stringify([Anfra.block.data.csv, Anfra.block.data.rows]);",
+    ),
+    {},
+    "light",
+    "Drawing",
+    false,
+    DEFAULT_NUMBER_BRAND,
+    { plugins: [blockPlugin(blockProps, data, [])] },
+  );
+  const frame = mount.frame.contentDocument;
+  if (!frame) throw new Error("Missing drawing frame");
+  try {
+    // jsdom does not load srcdoc. Run its scripts in their frame and in order.
+    const source = new DOMParser().parseFromString(
+      mount.frame.srcdoc,
+      "text/html",
+    );
+    for (const entry of source.scripts) {
+      const script = frame.createElement("script");
+      for (const { name, value } of entry.attributes)
+        script.setAttribute(name, value);
+      script.textContent = entry.textContent;
+      (entry.parentElement === source.head ? frame.head : frame.body).append(
+        script,
+      );
+    }
+    expect(frame.body.textContent).toBe(
+      JSON.stringify([
+        "/api/v1/query-results/table-result.csv",
+        [{ "partners.name": "Acme" }],
+      ]),
+    );
+  } finally {
+    mount.unmount();
+    client.clear();
+  }
 });
 
 it("passes the block's data, filters, parameter, width and report theme tokens into the frame", () => {

@@ -228,6 +228,9 @@ export async function pageAsks(
       range: over,
       input,
     });
+    const scriptReadsCsv =
+      (kind === "table" || kind === "map" || kind === "pivot") &&
+      drawnByScript(inputs);
     const own = (
       part: string,
       ask: Omit<OwnAsk, keyof typeof at | "kind" | "part" | "input">,
@@ -237,6 +240,7 @@ export async function pageAsks(
       part,
       input,
       ...ask,
+      ...(scriptReadsCsv && { requiresStoredResult: true }),
     });
     const series = (
       part: string,

@@ -32,12 +32,12 @@ export function createQueryResultLinks({
           url: `/api/v1/query-results/${resultId}.csv`,
           expiresAt: principal.impersonation.expires_at,
         };
-      if (principal.kind === "anonymous") {
+      if (principal.kind === "anonymous" || principal.via === "browser") {
         const {
           rows: [result],
         } = await pool.query<{ expires_at: Date }>(
-          "select expires_at from query_result where id=$1 and principal_kind='anonymous' and principal_id=$2 and expires_at > now()",
-          [resultId, principal.id],
+          "select expires_at from query_result where id=$1 and principal_kind=$2 and principal_id=$3 and expires_at > now()",
+          [resultId, principal.kind, principal.id],
         );
         if (!result) throw unavailable();
         return {

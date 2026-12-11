@@ -43,6 +43,8 @@ export type OwnAsk = AskOrigin & {
   kind: "own";
   /** The prior weekly points of a built-in KPI, used on focus or hover. */
   onKpiInspection?: boolean;
+  /** A drawing script receives the stored result's CSV URL in Anfra.block.data. */
+  requiresStoredResult?: true;
   tableLayout?: TableLayout;
   dataset: string;
   aql: string;
@@ -61,6 +63,7 @@ export type PlannedPart = AskOrigin & {
 };
 
 export type PlannedQuery = {
+  requiresStoredResult?: true;
   dataset: string;
   aql: string;
   input: QueryTransforms | undefined;
@@ -104,6 +107,7 @@ export function planPage(
         input: ask.input,
         ...(ask.limit !== undefined && { limit: ask.limit }),
         ...(ask.page_size !== undefined && { page_size: ask.page_size }),
+        ...(ask.requiresStoredResult && { requiresStoredResult: true }),
         priority: ask.priority,
         parts: [
           {
