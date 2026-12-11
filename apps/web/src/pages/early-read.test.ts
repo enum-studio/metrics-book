@@ -15,7 +15,10 @@ import {
 import { pageReadQuery } from "./page-read";
 import { SHARED_FILTERS_KEY } from "./shared-filters";
 
-const posted = vi.hoisted(() => ({ bodies: [] as string[] }));
+const posted = vi.hoisted(() => ({
+  bodies: [] as string[],
+  answer: undefined as Promise<Response> | undefined,
+}));
 vi.mock("../api/client", async (importOriginal) => {
   type ClientModule = typeof import("../api/client");
   const original = await importOriginal<ClientModule>();
@@ -25,7 +28,7 @@ vi.mock("../api/client", async (importOriginal) => {
       baseUrl: "http://localhost:3000",
       fetch: async (request) => {
         posted.bodies.push(await request.text());
-        return stream();
+        return posted.answer ?? stream();
       },
     }),
   };
@@ -93,6 +96,7 @@ async function boot() {
 beforeEach(() => {
   window.history.replaceState(null, "", `/pages/${PATH}?period=last_30_days`);
   posted.bodies.length = 0;
+  posted.answer = undefined;
 });
 afterEach(() => {
   rememberEarlyReads();
@@ -292,4 +296,21 @@ it("gives the early read out once", () => {
   expect(takeEarlyRead(URL_OF_READ, READ_BODY)).toBeDefined();
   expect(takeEarlyRead(URL_OF_READ, READ_BODY)).toBeUndefined();
   expect(controller.signal.aborted).toBe(false);
+});
+
+it("records the read as it is sent, before a slow answer arrives", async () => {
+  posted.answer = new Promise<Response>(() => undefined);
+  const client = new QueryClient();
+  void client.query(
+    pageReadQuery(PATH, { period: "last_30_days" }, null, VIEWER),
+  );
+  await vi.waitFor(() => {
+    expect(posted.bodies).toHaveLength(1);
+  });
+  expect(
+    Object.keys(
+      JSON.parse(localStorage.getItem(EARLY_READS_KEY) ?? "{}") as object,
+    ),
+  ).toEqual([`/pages/${PATH}?period=last_30_days`]);
+  await client.cancelQueries();
 });

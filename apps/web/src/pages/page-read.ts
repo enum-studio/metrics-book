@@ -384,6 +384,9 @@ export const pageReadQuery = (
           { once: true },
         );
       }
+      // Recorded as it is sent: a person who leaves before a slow answer
+      // arrives still opens the page early next time.
+      if (opened) recordEarlyRead({ path, body: json, filters, shared });
       const body = await read(
         early !== undefined
           ? adoptEarly(early.response)
@@ -400,7 +403,6 @@ export const pageReadQuery = (
               signal,
             }),
       );
-      if (opened) recordEarlyRead({ path, body: json, filters, shared });
       if (body === null) throw unreadable();
       await readLines(body, signal, (line) => {
         // A cancelled read writes nothing more: a newer fetch of the same
