@@ -3779,7 +3779,7 @@ mb pages plan [OPTIONS] PATH
 
 - `--filter VALUE`: Apply name=value; repeat for several values.
 - `--parameter VALUE`: The entity an entity page is for.
-- `--measure`: Run the read too and add each query's compile and run time. Default: `false`.
+- `--measure`: Run the read too: each query's compile, run and warehouse time, and where the whole read's time went. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 

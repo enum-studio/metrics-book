@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Principal } from "../access/principal.js";
+import type { SemanticEngine } from "../semantic/engine.js";
 import {
   RequestTiming,
   STAGES,
@@ -8,7 +9,9 @@ import {
   recordEngineQuery,
   requestTiming,
   serverTiming,
+  timeEngine,
   timeMethods,
+  timeService,
   timed,
   timedSync,
   withTiming,
@@ -204,5 +207,107 @@ describe("a measured MCP answer", () => {
         timing: { stages: { warehouse: { count: 1 } } },
       });
     });
+  });
+});
+
+// The wrappers sit in front of fail-closed calls: Cerbos, the audit and the
+// plan proofs. A refusal must reach the caller as it was thrown.
+describe("wrapped calls fail as they did", () => {
+  class Unavailable extends Error {}
+
+  it("passes a wrapped method's rejection and a callback call through", async () => {
+    const authorizer = {
+      authorize: () => Promise.reject(new Unavailable("cerbos")),
+      // pg's callback form answers undefined.
+      connect: (callback: (error: Error) => void): unknown => {
+        callback(new Unavailable("pool"));
+        return undefined;
+      },
+    };
+    timeMethods(authorizer, "cerbos", ["authorize", "connect"]);
+    const timing = new RequestTiming();
+    await withTiming(timing, async () => {
+      await expect(authorizer.authorize()).rejects.toBeInstanceOf(Unavailable);
+      let seen: unknown;
+      const answer: unknown = authorizer.connect((error) => {
+        seen = error;
+      });
+      expect(answer).toBeUndefined();
+      expect(seen).toBeInstanceOf(Unavailable);
+    });
+    // The callback call records no span of its own.
+    expect(timing.summary().stages.cerbos?.count).toBe(1);
+  });
+
+  it("fails a query whose plan proof or header check fails", async () => {
+    const engine = {
+      queryRows: async (
+        _principal: unknown,
+        input: {
+          verifyPlan?: (sql: string) => Promise<void>;
+          onHeader?: (columns: never[], fields: string[]) => Promise<void>;
+        },
+      ) => {
+        await input.verifyPlan?.("select 1");
+        await input.onHeader?.([], ["a"]);
+        return { timings: { steps: [], end_ms: 1 } };
+      },
+      query: () => Promise.resolve({ timings: { steps: [], end_ms: 1 } }),
+    } as unknown as SemanticEngine;
+    timeEngine(engine);
+    const run = (input: object) =>
+      engine.queryRows(
+        {} as Principal,
+        input as Parameters<SemanticEngine["queryRows"]>[1],
+        () => Promise.resolve(),
+      );
+    const timing = new RequestTiming();
+    await withTiming(timing, async () => {
+      await expect(
+        run({ verifyPlan: () => Promise.reject(new Unavailable("plan")) }),
+      ).rejects.toBeInstanceOf(Unavailable);
+      await expect(
+        run({ onHeader: () => Promise.reject(new Unavailable("header")) }),
+      ).rejects.toBeInstanceOf(Unavailable);
+      const checked: string[] = [];
+      await run({
+        verifyPlan: (sql: string) => {
+          checked.push(sql);
+          return Promise.resolve();
+        },
+        onHeader: (_columns: never[], fields: string[]) => {
+          checked.push(...fields);
+          return Promise.resolve();
+        },
+      });
+      expect(checked).toEqual(["select 1", "a"]);
+    });
+    const summary = timing.summary();
+    expect(summary.stages.anfra?.count).toBe(3);
+    expect(summary.stages.mask?.count).toBe(4);
+  });
+
+  it("times a service's per-principal views", async () => {
+    const view = { read: () => Promise.resolve(1) };
+    const service = {
+      forPrincipal: () => view,
+      read: () => Promise.reject(new Unavailable("catalog")),
+    };
+    timeService(service, "catalog");
+    const timing = new RequestTiming();
+    await withTiming(timing, async () => {
+      await expect(service.forPrincipal().read()).resolves.toBe(1);
+      await expect(service.read()).rejects.toBeInstanceOf(Unavailable);
+    });
+    expect(timing.summary().stages.catalog?.count).toBe(2);
+  });
+
+  it("shows a download link holder nothing", () => {
+    const link = {
+      kind: "person",
+      id: "p1",
+      via: "download_link",
+    } as Principal;
+    expect(measuredAnswer({}, true, link)).toEqual({});
   });
 });

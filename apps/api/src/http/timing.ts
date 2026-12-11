@@ -238,7 +238,7 @@ export function timeMethods<T extends object>(
     methods[name] = function (this: unknown, ...callArguments: unknown[]) {
       const timing = storage.getStore();
       if (timing === undefined)
-        return (original as Method).apply(this, callArguments) as unknown;
+        return (original as Method).apply(this, callArguments);
       const start = performance.now();
       const done = () => {
         timing.record(stage, start, performance.now());
@@ -251,7 +251,9 @@ export function timeMethods<T extends object>(
         throw error;
       }
       if (answer instanceof Promise) answer.then(done, done);
-      else done();
+      // A callback call (pg's own pool.query calls connect so) ends later
+      // and is inside the span of whatever awaits it.
+      else if (typeof callArguments.at(-1) !== "function") done();
       return answer;
     };
   }
@@ -313,9 +315,16 @@ export function serverTiming(summary: TimingSummary): string {
   return entries.join(", ");
 }
 
-/** Whether `principal` sees its own request's timing (decision: signed in only). */
+/**
+ * Whether `principal` sees its own request's timing: signed in, and not
+ * through a download link, which its owner hands to others.
+ */
 export function seesTiming(principal: Principal | undefined): boolean {
-  return principal !== undefined && principal.kind !== "anonymous";
+  return (
+    principal !== undefined &&
+    principal.kind !== "anonymous" &&
+    principal.via !== "download_link"
+  );
 }
 
 /**

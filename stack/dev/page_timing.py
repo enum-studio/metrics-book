@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
         for round_number in range(options.rounds):
             cold = options.project is not None
             if cold:
-                restart_api(options.project, client)
+                restart_api(options.project, options.url, client)
             for at in range(1 + options.warm):
                 read = read_page(client, options.page, body)
                 read["case"] = "cold" if cold and at == 0 else "warm"
@@ -96,8 +96,8 @@ def sign_in(client: httpx.Client) -> None:
         sys.exit(f"dev sign-in refused: {signed.status_code}; is this a dev stack?")
 
 
-def restart_api(project: str, client: httpx.Client) -> None:
-    """Restarts the api container and waits until it answers again."""
+def restart_api(project: str, url: str, client: httpx.Client) -> None:
+    """Restarts the api container that serves `url`, and waits for it."""
     found = subprocess.run(
         [
             "docker",
@@ -114,6 +114,13 @@ def restart_api(project: str, client: httpx.Client) -> None:
     ).stdout.split()
     if len(found) != 1:
         sys.exit(f"expected one api container in {project}, found {len(found)}")
+    # Refuse a project that is not the stack under test.
+    port = str(httpx.URL(url).port)
+    published = subprocess.run(
+        ["docker", "port", found[0]], check=True, capture_output=True, text=True
+    ).stdout
+    if not any(line.rsplit(":", 1)[-1] == port for line in published.splitlines()):
+        sys.exit(f"the api of {project} does not publish port {port} of --url")
     subprocess.run(["docker", "restart", found[0]], check=True, capture_output=True)
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:

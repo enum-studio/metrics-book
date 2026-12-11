@@ -14,7 +14,8 @@ AsyncLocalStorage, so no service gains an argument. The dependencies
 `main.ts` and the ops runtime build record a span per call: the authorizer
 (`cerbos`), the audit log (`audit`), the rate limiter (`rate_limit`), the
 catalog service and its per-principal views (`catalog`), the result store and
-its writers (`store`), and anfra (`anfra`, with `compile` and `warehouse`
+its writers (`store`), the app database pools' own statements and
+connection waits (`db`), and anfra (`anfra`, with `compile` and `warehouse`
 placed from anfra's own `compiling_query` and `executing_query` steps). The
 masking context of a query records `mask`; the page route records
 `page_plan`, `serialize` and `stream`; credential resolution records `auth`.
@@ -39,7 +40,8 @@ sees that wait as its enclosing stage or as `other`.
 A signed-in caller sees the timing of its own request: a `Server-Timing`
 header on every answer, the `timing` object on a page read's last line, and
 `timing` on an MCP `query` call made with `measure: true`. An anonymous
-caller sees none of it.
+caller and the holder of a download link see none of it: a link is handed
+to people who are not signed in as its owner.
 
 What the numbers could reveal, and why that is acceptable for a signed-in
 caller:
@@ -51,8 +53,8 @@ caller:
   included. The total response time already shows that to anyone who can
   time a request; the breakdown makes it a little more precise, for data the
   caller's own query reached. The caller learns no value.
-- Whether anfra compiled or a catalog read hit the cache shows whether
-  someone ran a similar query recently. Readers of one project are one
+- Whether anfra compiled, or a catalog read or `db` statement count fell
+  because a cache hit, shows whether someone ran a similar query recently. Readers of one project are one
   organisation's colleagues, and the total time already shows a warm cache.
   An anonymous visitor of a public demo is a stranger, so the demo shows
   nothing.
