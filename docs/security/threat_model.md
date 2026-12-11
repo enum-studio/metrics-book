@@ -10633,6 +10633,9 @@ The worker stops a package's child once its folder passes
 `LOAD_SCRATCH_CEILING_BYTES` or the disk's free space falls below
 `BUILD_DISK_FLOOR_BYTES`, and records `load.scratch_ceiling` or
 `build.disk_floor`. Both are host settings with defaults, as restore's are.
+Unset, the ceiling is half the scratch disk's free space above the floor when
+the package starts, at least 8 GiB. The floor, not the ceiling, is what keeps
+a hostile package from filling the disk.
 The same floor guards the dbt build, `lake_prepare` and `lake_maintain`, on
 the build volume and on `LAKE_URI`'s disk.
 

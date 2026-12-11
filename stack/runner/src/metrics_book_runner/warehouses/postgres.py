@@ -290,7 +290,7 @@ class PostgresWarehouse(PruningWarehouse):
             ):
                 raise WarehouseError("export_reader_role")
 
-    def dlt_destination(self) -> Destination[Any, Any]:
+    def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
         url, _ = self._owner()
         return dlt.destinations.postgres(
             credentials=resolved_credentials(
