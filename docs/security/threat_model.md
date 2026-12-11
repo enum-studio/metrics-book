@@ -437,7 +437,27 @@ file and grants no read or write operation.
   so a view as another person started in another tab meanwhile is decided as
   the identity the session had then, the same race the SPA's own read has,
   held a little longer. Sign-out, a session's end and the start or end of a
-  view remove the records. The SPA keeps the answers it read in
+  view remove the records. A person's page HTML also carries the page's
+  definition (`apps/api/src/spa/page-inline.ts`). For a GET of
+  `/pages/<path>` with a live session and no `Authorization` header, the
+  screen route asks `GET /api/v1/pages/<path>` in process, through the whole
+  app, with the browser's own headers and connection and only `Accept` set to
+  JSON. So the definition is authenticated, rate limited, decided by Cerbos
+  and audited exactly as the SPA's own request, which the SPA then does not
+  send. The answer, a refusal included, goes in a `type="application/json"`
+  data block after the app's scripts, with every `<` and both line
+  separators escaped, so no text in a definition can end the block; nothing
+  in it runs and the CSP is unchanged. Anonymous and demo HTML, a HEAD,
+  every other screen and a dead session carry nothing and ask for nothing,
+  and the HTML stays `no-store`. Beside a definition the API allowed, at an
+  address without a query, the block holds the read body the SPA builds for
+  that address (`pageReadRequest` in `@metrics-book/charts/page-queries`,
+  shared by both). The boot script sends it as the early read only when the
+  tab has no record for the address, keeps no answer for the page and holds
+  no stored shared value of one of the page's filters. It is the browser's
+  own read, decided and audited like any read, and the SPA takes it only on
+  the same URL and body. Tests: `apps/api/src/spa/page-inline_security_test.ts`,
+  `apps/web/src/pages/early-read.test.ts`. The SPA keeps the answers it read in
   the tab's `sessionStorage` so a reload shows them at once
   (`apps/web/src/api/kept-answers.ts`), each keyed as its screen asked it,
   filter values and reader included. They are the answers the api already
