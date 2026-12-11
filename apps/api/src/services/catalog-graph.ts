@@ -1,3 +1,4 @@
+import type pg from "pg";
 import { checkChanges, type ChangeMark } from "./change-marks.js";
 import type { Queryable } from "./freshness.js";
 import type { CatalogVisibility } from "./visibility.js";
@@ -76,6 +77,22 @@ type Row = [
  */
 const KEPT_ANSWERS = 16;
 
+/**
+ * Statement answers kept per graph, keyed by statement and parameters, so by
+ * visibility too; the oldest goes first. Each is a page of catalog rows.
+ */
+const KEPT_STATEMENTS = 2048;
+
+type KeptRows = { rows: readonly pg.QueryResultRow[]; rowCount: number | null };
+
+function deepFreeze<T>(value: T): T {
+  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const each of Object.values(value)) deepFreeze(each);
+  }
+  return value;
+}
+
 export class CatalogGraph {
   readonly nodes: readonly GraphNode[];
   readonly byId: ReadonlyMap<string, GraphNode>;
@@ -84,6 +101,7 @@ export class CatalogGraph {
   readonly up: ReadonlyMap<string, readonly GraphEdge[]>;
   readonly down: ReadonlyMap<string, readonly GraphEdge[]>;
   private readonly answers = new Map<string, unknown>();
+  private readonly statements = new Map<string, Promise<KeptRows>>();
 
   constructor(nodes: GraphNode[], edges: GraphEdge[]) {
     this.nodes = nodes;
@@ -118,6 +136,34 @@ export class CatalogGraph {
     }
     this.answers.set(key, answer);
     return answer;
+  }
+
+  /**
+   * The rows `read` gives for a statement of the catalog's own tables under
+   * these exact parameters, read once for this graph. The rows are frozen:
+   * every reader shares them. A read that fails is not kept.
+   */
+  rows(
+    text: string,
+    values: readonly unknown[],
+    read: () => Promise<pg.QueryResult>,
+  ): Promise<KeptRows> {
+    const key = JSON.stringify([text, values]);
+    const found = this.statements.get(key);
+    if (found !== undefined) return found;
+    const reading = read().then((result) => ({
+      rows: deepFreeze(result.rows),
+      rowCount: result.rowCount,
+    }));
+    if (this.statements.size >= KEPT_STATEMENTS) {
+      const oldest = this.statements.keys().next();
+      if (!oldest.done) this.statements.delete(oldest.value);
+    }
+    this.statements.set(key, reading);
+    reading.catch(() => {
+      if (this.statements.get(key) === reading) this.statements.delete(key);
+    });
+    return reading;
   }
 
   /** The nodes a visibility shows, by the catalog's one visibility rule. */
@@ -238,28 +284,106 @@ let held: (Omit<Loaded, "kept"> & { mark: ChangeMark }) | undefined;
  * reader is served a catalog newer than the rows its other statements see.
  */
 export async function catalogGraph(db: Queryable): Promise<CatalogGraph> {
+  const own = snapshotGraphs.get(db);
+  if (own !== undefined) return own();
+  return graphFor(db);
+}
+
+/** The graph of each snapshot reader, decided once per snapshot. */
+const snapshotGraphs = new WeakMap<Queryable, () => Promise<CatalogGraph>>();
+
+/**
+ * A reader over `db`, a transaction that holds one snapshot for all its
+ * statements. It decides the catalog graph once, on first use, and answers
+ * each statement of `kept`, which read only the catalog's tables, from the
+ * rows the graph keeps for that statement and its parameters: the same rows
+ * the statement gives in any snapshot the graph is served to, since the
+ * graph is served only to a reader whose catalog is the graph's
+ * (catalogGraph). Other statements go to `db`.
+ */
+export function snapshotReader(
+  db: Queryable,
+  kept: ReadonlySet<string>,
+): Queryable {
+  let graph: Promise<CatalogGraph> | undefined;
+  const decided = () => (graph ??= graphFor(db));
+  const reader: Queryable = {
+    query: async <R extends pg.QueryResultRow>(
+      text: string,
+      values?: unknown[],
+    ): Promise<pg.QueryResult<R>> => {
+      if (!kept.has(text)) return db.query<R>(text, values);
+      const answer = await (
+        await decided()
+      ).rows(text, values ?? [], () => db.query(text, values));
+      return {
+        command: "SELECT",
+        oid: 0,
+        fields: [],
+        rows: answer.rows as R[],
+        rowCount: answer.rowCount,
+      };
+    },
+  };
+  snapshotGraphs.set(reader, decided);
+  return reader;
+}
+
+/**
+ * Whether `db`'s snapshot holds every transaction `graph`'s snapshot holds,
+ * in the same database: it ends no earlier, and nothing the graph saw
+ * committed was still running for the reader. Transactions commit out of id
+ * order, so comparing one id would not do.
+ */
+async function sees(
+  db: Queryable,
+  graph: { snapshot: string; database: string },
+): Promise<boolean> {
+  const { rows } = await db.query<{ sees: boolean }>(
+    `select current_database() = $1
+        and pg_snapshot_xmax(pg_current_snapshot()) >= pg_snapshot_xmax($2::pg_snapshot)
+        and not exists (
+          select from pg_snapshot_xip(pg_current_snapshot()) running(xid)
+           where running.xid < pg_snapshot_xmax($2::pg_snapshot)
+             and pg_visible_in_snapshot(running.xid, $2::pg_snapshot)) as sees`,
+    [graph.database, graph.snapshot],
+  );
+  return rows[0]?.sees === true;
+}
+
+/** The load in flight after a change, which readers that arrive meanwhile share. */
+let pending: { mark: ChangeMark; loading: Promise<Loaded> } | undefined;
+
+async function graphFor(db: Queryable): Promise<CatalogGraph> {
   const current = held;
   const { mark, unchanged } = await checkChanges(db, "catalog", current?.mark);
   if (current !== undefined && unchanged) {
-    // The reader's snapshot holds every transaction the graph's snapshot
-    // holds: it ends no earlier, and nothing the graph saw committed was
-    // still running for the reader. Transactions commit out of id order, so
-    // comparing one id would not do.
-    const { rows } = await db.query<{ sees: boolean }>(
-      `select current_database() = $1
-          and pg_snapshot_xmax(pg_current_snapshot()) >= pg_snapshot_xmax($2::pg_snapshot)
-          and not exists (
-            select from pg_snapshot_xip(pg_current_snapshot()) running(xid)
-             where running.xid < pg_snapshot_xmax($2::pg_snapshot)
-               and pg_visible_in_snapshot(running.xid, $2::pg_snapshot)) as sees`,
-      [current.database, current.snapshot],
-    );
-    if (rows[0]?.sees === true) return current.graph;
+    if (await sees(db, current)) return current.graph;
+    // An older snapshot reads its own graph, and neither keeps nor shares it.
     return (await loadGraph(db)).graph;
+  }
+  // Another reader is loading the graph after the change: share its load
+  // under the same rule a kept graph is served by.
+  const sharing = pending;
+  if (sharing !== undefined) {
+    const { unchanged: same } = await checkChanges(db, "catalog", sharing.mark);
+    if (same) {
+      const loaded = await sharing.loading.catch(() => undefined);
+      if (loaded?.kept === true && (await sees(db, loaded)))
+        return loaded.graph;
+    }
   }
   // The mark is taken before the graph is read, in the same transaction:
   // whatever the graph shows, a change it missed makes the mark fail.
-  const loaded = await loadGraph(db);
+  const loading = loadGraph(db);
+  const mine = { mark, loading };
+  pending = mine;
+  let loaded: Loaded;
+  try {
+    loaded = await loading;
+  } finally {
+    if (pending === mine) pending = undefined;
+  }
   if (loaded.kept && held === current)
     held = {
       mark,
@@ -273,4 +397,5 @@ export async function catalogGraph(db: Queryable): Promise<CatalogGraph> {
 /** Forget the kept graph; for tests that compare a cold read. */
 export function forgetCatalogGraph(): void {
   held = undefined;
+  pending = undefined;
 }

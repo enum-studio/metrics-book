@@ -754,6 +754,9 @@ async function placementDigest(
     .digest("hex");
 }
 
+export const TAG_POLICIES_STATEMENT =
+  "select name, description, attrs from catalog_node where kind = 'policy_tag' and name = any($1::text[])";
+
 /** The published policies of the named tags, from their `policy_tag` nodes. */
 export function catalogTagPolicies(db: Queryable): TagPolicies {
   return async (tags) => {
@@ -761,10 +764,7 @@ export function catalogTagPolicies(db: Queryable): TagPolicies {
       name: string;
       description: string | null;
       attrs: unknown;
-    }>(
-      "select name, description, attrs from catalog_node where kind = 'policy_tag' and name = any($1::text[])",
-      [[...tags]],
-    );
+    }>(TAG_POLICIES_STATEMENT, [[...tags]]);
     const policies = new Map<string, TagPolicy>();
     for (const row of found.rows)
       policies.set(row.name, tagPolicy(row.name, row.description, row.attrs));

@@ -25,7 +25,11 @@ import {
   forgetCatalogGraph,
   GRAPH_STATEMENT,
 } from "./catalog-graph.js";
-import { createCatalogService, type ReadPool } from "./catalog.js";
+import {
+  createCatalogService,
+  KEPT_STATEMENTS,
+  type ReadPool,
+} from "./catalog.js";
 import {
   METRIC_TEXT_PARTS,
   metricText,
@@ -296,7 +300,16 @@ it("reads the graph once, and walks it in memory after", async () => {
       console.log(
         `  ${label} ${entry.ms.toFixed(1)} ms x${String(entry.count)}: ${key}`,
       );
-    if (label === "warm") expect(loads).toBe(0);
+    const keptReads = statements.filter((text) =>
+      KEPT_STATEMENTS.has(text),
+    ).length;
+    console.log(
+      `  ${label}: ${String(keptReads)} kept catalog statements reached Postgres`,
+    );
+    if (label === "warm") {
+      expect(loads).toBe(0);
+      expect(keptReads).toBe(0);
+    }
   }
 }, 300_000);
 

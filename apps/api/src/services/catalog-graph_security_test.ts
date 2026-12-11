@@ -5,8 +5,11 @@ import { roleUrl } from "../../test/database.js";
 import {
   catalogGraph,
   forgetCatalogGraph,
+  snapshotReader,
   type CatalogGraph,
 } from "./catalog-graph.js";
+import { KEPT_STATEMENTS } from "./catalog.js";
+import type { Queryable } from "./freshness.js";
 
 // The kept graph is shared by every reader of the process, so these cases
 // commit catalog rows of their own and remove them after. They run in the
@@ -173,4 +176,111 @@ it("never serves a reader a change that committed out of id order after its snap
     await reader.query("rollback");
     for (const client of [reader, second, first]) client.release();
   }
+});
+
+const NAMED = "select name from catalog_node where id = $1";
+const kept = new Set([NAMED]);
+
+/** A snapshot reader as the catalog opens one, and how often it reached Postgres for NAMED. */
+async function named(
+  client: pg.PoolClient,
+  id: string,
+): Promise<{ name: string | undefined; reads: number; frozen: boolean }> {
+  let reads = 0;
+  const counted: Queryable = {
+    query: (text, values) => {
+      if (text === NAMED) reads++;
+      return client.query(text, values);
+    },
+  };
+  const { rows } = await snapshotReader(counted, kept).query<{ name: string }>(
+    NAMED,
+    [id],
+  );
+  return {
+    name: rows[0]?.name,
+    reads,
+    frozen: rows.length > 0 && Object.isFrozen(rows[0]),
+  };
+}
+async function snapshotNamed(id: string) {
+  const client = await api.connect();
+  try {
+    await client.query("begin isolation level repeatable read read only");
+    return await named(client, id);
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
+}
+
+it("answers a kept statement once per graph and parameters, and anew after a commit", async () => {
+  await add("one");
+  await add("two");
+  expect(await snapshotNamed(node("one"))).toEqual({
+    name: "one",
+    reads: 1,
+    frozen: true,
+  });
+  // Another reader is answered from the kept rows, for these parameters only.
+  expect(await snapshotNamed(node("one"))).toEqual({
+    name: "one",
+    reads: 0,
+    frozen: true,
+  });
+  expect((await snapshotNamed(node("two"))).reads).toBe(1);
+  await commit("update catalog_node set name = 'renamed' where id = $1", [
+    node("one"),
+  ]);
+  expect(await snapshotNamed(node("one"))).toEqual({
+    name: "renamed",
+    reads: 1,
+    frozen: true,
+  });
+});
+
+it("never answers a reader from kept rows newer than its snapshot", async () => {
+  await add("old");
+  await snapshotNamed(node("old"));
+  const reader = await api.connect();
+  try {
+    await reader.query("begin isolation level repeatable read read only");
+    await reader.query("select 1");
+    await commit("update catalog_node set name = 'new' where id = $1", [
+      node("old"),
+    ]);
+    // A later reader keeps the new rows.
+    expect((await snapshotNamed(node("old"))).name).toBe("new");
+    // The earlier snapshot reads its own.
+    expect(await named(reader, node("old"))).toEqual({
+      name: "old",
+      reads: 1,
+      frozen: true,
+    });
+  } finally {
+    await reader.query("rollback");
+    reader.release();
+  }
+  expect((await snapshotNamed(node("old"))).name).toBe("new");
+});
+
+it("keeps only statements that read the catalog's own tables", () => {
+  // Every table a kept statement reads is catalog_node or catalog_edge, whose
+  // writes the catalog change record follows; the rest are its own names.
+  const own = new Set([
+    "catalog_node",
+    "catalog_edge",
+    "diagrams",
+    "listed",
+    "unnest",
+    "jsonb_array_elements_text",
+    "lateral",
+  ]);
+  const read = [...KEPT_STATEMENTS].flatMap((text) =>
+    [...text.matchAll(/\b(?:from|join)\s+([a-z_][a-z0-9_.]*)/giu)].map(
+      (match) => match[1]?.toLowerCase() ?? "",
+    ),
+  );
+  expect(read.length).toBeGreaterThan(20);
+  expect(read.filter((table) => !own.has(table))).toEqual([]);
 });
