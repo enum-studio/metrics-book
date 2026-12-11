@@ -1,0 +1,348 @@
+import pg from "pg";
+import type { Logger } from "../log.js";
+import { passthroughOffList } from "../semantic/passthrough.js";
+import {
+  queryTransforms,
+  type QueryTransforms,
+} from "../semantic/query-input.js";
+import { SOURCE_CHECK_PREFIX } from "./query-masking.js";
+import type { SemanticEngine } from "../semantic/engine.js";
+import {
+  compiledSqlKey,
+  fixedPageDates,
+  hasCalendarBound,
+  hasIntradayBound,
+  utcDayOf,
+  type CompiledSql,
+  type CompiledSqlCache,
+  type SharedCompile,
+} from "./compiled-sql.js";
+
+// Compiled SQL kept in Postgres, so every api process, and the next one after
+// a restart or a deploy, reads what one of them compiled instead of asking
+// anfra again (docs/specs/2026-12-02-compile-each-query-once.md, "Shared
+// across processes"). A row holds SQL and what it was compiled from; never a
+// decision, a mask or a row of data. Every request still proves the SQL
+// before anfra runs it, and requires the SQL anfra streams to equal it.
+
+/** At most this many rows; the least recently used go first. */
+export const STORED_COMPILES = 5000;
+/** A row nobody read for this long is deleted. */
+export const STORED_COMPILE_DAYS = 7;
+/** What a boot reads back into memory, the most recently used first. */
+export const PRELOADED_COMPILES = 1000;
+/**
+ * And at most this many bytes of SQL, half the memory cache's charge at two
+ * bytes a character, so a boot never holds more than the cache would.
+ */
+export const PRELOADED_SQL_BYTES = 8 * 1024 * 1024;
+/** What a boot compiles again for a new definition or compiler, at most. */
+export const RECOMPILED_AT_BOOT = 200;
+/** How long a boot waits for those compiles before it serves anyway. */
+export const BOOT_COMPILE_MS = 15_000;
+/** A SQL row larger than the evidence table's bound is not stored. */
+export const STORED_SQL_BYTES = 262_144;
+/** used_at is written at most this often for one row. */
+const TOUCH_MS = 60 * 60_000;
+/** A key this process dropped is not read back from Postgres for a while. */
+const DROPPED_MS = 60_000;
+/** How often the compiler stamp is read again. */
+const COMPILER_READ_MS = 10 * 60_000;
+
+type Row = { sql: string; touch: boolean };
+
+/**
+ * The compiler a row was compiled by: anfra's version and the week start the
+ * api sends. A row from another compiler is never served, only compiled again.
+ */
+export async function compilerStamp(
+  engine: Pick<SemanticEngine, "status" | "weekStarts">,
+): Promise<string> {
+  const { version } = await engine.status();
+  return `anfra ${version}; week ${engine.weekStarts}`;
+}
+
+export function sharedCompiledSql(options: {
+  memory: CompiledSqlCache;
+  pool: pg.Pool;
+  engine: Pick<SemanticEngine, "status" | "weekStarts" | "compile">;
+  catalog: {
+    semanticSourceDigest?: string;
+    fixedCalendarSource?: boolean;
+  };
+  logger: Logger;
+  now?: () => number;
+}): CompiledSql & { warm(): Promise<WarmReport> } {
+  const { memory, pool, engine, catalog, logger } = options;
+  const now = options.now ?? Date.now;
+  const dropped = new Map<string, number>();
+  let stamp: Promise<string | null> | undefined;
+  let stampAt = 0;
+  let inserts = 0;
+  // The compiler is read again every ten minutes, so an anfra replaced
+  // under a running api stops reading rows the old one compiled, and a
+  // minute after a failed read.
+  let stampOk = false;
+  const compiler = (): Promise<string | null> => {
+    if (
+      stamp === undefined ||
+      now() - stampAt > (stampOk ? COMPILER_READ_MS : 60_000)
+    ) {
+      stampAt = now();
+      stamp = compilerStamp(engine).then(
+        (read) => {
+          stampOk = true;
+          return read;
+        },
+        () => {
+          stampOk = false;
+          return null;
+        },
+      );
+    }
+    return stamp;
+  };
+  const failed = (operation: string) => (error: unknown) => {
+    // A Postgres error can quote the failing row, SQL included: log the
+    // operation and the error's code only.
+    logger.warn("compiled SQL store unavailable", {
+      operation,
+      code: error instanceof pg.DatabaseError ? (error.code ?? null) : null,
+    });
+  };
+  const store = async (key: string, sql: string, shared: SharedCompile) => {
+    const stamp = await compiler();
+    if (stamp === null || Buffer.byteLength(sql) > STORED_SQL_BYTES) return;
+    await pool.query(
+      `insert into compiled_sql
+         (key, compiler, dataset, aql, input, semantic_source_digest, utc_day, sql)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)
+       on conflict (key, compiler) do update
+         set sql = excluded.sql, used_at = clock_timestamp()`,
+      [
+        key,
+        stamp,
+        shared.dataset,
+        shared.aql,
+        shared.input === undefined ? null : JSON.stringify(shared.input),
+        shared.semanticSourceDigest,
+        shared.utcDay,
+        sql,
+      ],
+    );
+    inserts += 1;
+    if (inserts % 100 === 0) await prune();
+  };
+  const prune = () =>
+    pool.query(
+      `delete from compiled_sql
+        where used_at < clock_timestamp() - make_interval(days => $1)
+           or (key, compiler) in (
+                select key, compiler from compiled_sql
+                 order by used_at desc offset $2)`,
+      [STORED_COMPILE_DAYS, STORED_COMPILES],
+    );
+  const shared: CompiledSql = {
+    async get(key, stored = true) {
+      const kept = memory.get(key);
+      if (kept !== undefined || !stored) return kept;
+      const until = dropped.get(key);
+      if (until !== undefined) {
+        if (until > now()) return undefined;
+        dropped.delete(key);
+      }
+      const stamp = await compiler();
+      if (stamp === null) return undefined;
+      try {
+        const { rows } = await pool.query<Row>(
+          `select sql, used_at < clock_timestamp() - make_interval(secs => $3) as touch
+             from compiled_sql where key = $1 and compiler = $2`,
+          [key, stamp, TOUCH_MS / 1000],
+        );
+        const row = rows[0];
+        if (row === undefined) return undefined;
+        memory.set(key, row.sql);
+        if (row.touch)
+          void pool
+            .query(
+              "update compiled_sql set used_at = clock_timestamp() where key = $1 and compiler = $2",
+              [key, stamp],
+            )
+            .catch(failed("touch"));
+        return row.sql;
+      } catch (error) {
+        failed("read")(error);
+        return undefined;
+      }
+    },
+    set(key, sql, kept) {
+      memory.set(key, sql);
+      dropped.delete(key);
+      if (kept !== undefined) void store(key, sql, kept).catch(failed("write"));
+    },
+    delete(key) {
+      memory.delete(key);
+      dropped.set(key, now() + DROPPED_MS);
+      void pool
+        .query("delete from compiled_sql where key = $1", [key])
+        .catch(failed("delete"));
+    },
+  };
+  return {
+    ...shared,
+    warm: () =>
+      warmCompiledSql(
+        { memory, pool, engine, catalog, logger, now },
+        {
+          compiler,
+          store,
+          prune,
+        },
+      ),
+  };
+}
+
+export type WarmReport = {
+  preloaded: number;
+  recompiled: number;
+  left: number;
+  ms: number;
+};
+
+/**
+ * At boot: read back the SQL this definition and compiler compiled, the most
+ * recently used first, then compile again, one at a time, what readers asked
+ * for in the last day under another definition or compiler (a deploy or an
+ * anfra upgrade). Waits at most BOOT_COMPILE_MS for those compiles; the rest
+ * go on after the api serves.
+ */
+async function warmCompiledSql(
+  context: {
+    memory: CompiledSqlCache;
+    pool: pg.Pool;
+    engine: Pick<SemanticEngine, "compile">;
+    catalog: { semanticSourceDigest?: string; fixedCalendarSource?: boolean };
+    logger: Logger;
+    now: () => number;
+  },
+  own: {
+    compiler: () => Promise<string | null>;
+    store: (key: string, sql: string, shared: SharedCompile) => Promise<void>;
+    prune: () => Promise<unknown>;
+  },
+): Promise<WarmReport> {
+  const { memory, pool, engine, catalog, logger, now } = context;
+  const started = now();
+  const report: WarmReport = { preloaded: 0, recompiled: 0, left: 0, ms: 0 };
+  const digest = catalog.semanticSourceDigest;
+  const stamp = await own.compiler();
+  if (digest === undefined || stamp === null) return report;
+  const utcDay = utcDayOf(now());
+  try {
+    await own.prune();
+    // Bounded in bytes as well as rows: Postgres holds up to 256 KiB a row.
+    const kept = await pool.query<{ key: string; sql: string }>(
+      `select key, sql from (
+         select key, sql, used_at,
+                sum(octet_length(sql)) over (order by used_at desc, key) as bytes
+           from compiled_sql
+          where compiler = $1 and semantic_source_digest = $2
+            and octet_length(sql) <= $3 / 8
+          order by used_at desc, key
+          limit $4) kept
+        where bytes <= $3
+        order by used_at desc, key`,
+      [stamp, digest, PRELOADED_SQL_BYTES, PRELOADED_COMPILES],
+    );
+    for (const row of kept.rows.toReversed()) memory.set(row.key, row.sql);
+    report.preloaded = kept.rows.length;
+    const asked = await pool.query<{
+      dataset: string;
+      aql: string;
+      input: QueryTransforms | null;
+    }>(
+      `select dataset, aql, input from (
+         select distinct on (dataset, aql, input) dataset, aql, input, used_at
+           from compiled_sql
+          where used_at > clock_timestamp() - interval '1 day'
+            and (compiler <> $1 or semantic_source_digest <> $2)
+          order by dataset, aql, input, used_at desc) asked
+        order by used_at desc limit $3`,
+      [stamp, digest, RECOMPILED_AT_BOOT],
+    );
+    const pending = asked.rows
+      .flatMap((row) => {
+        // A stored request is a caller's text. Before anfra sees it again,
+        // it passes every check a request passes before it names a reader:
+        // well-formed text, a valid input, no reserved name and no
+        // passthrough off the list. Masking and row rules are per reader, and
+        // a warm-up compiles only: it reads no row.
+        const parsed =
+          row.input === null ? undefined : queryTransforms.safeParse(row.input);
+        if (parsed?.success === false) return [];
+        const input = parsed?.data;
+        if (
+          !row.aql.isWellFormed() ||
+          `${row.aql} ${JSON.stringify(input ?? null)}`
+            .toLowerCase()
+            .includes(SOURCE_CHECK_PREFIX) ||
+          passthroughOffList(row.aql, input) !== undefined
+        )
+          return [];
+        const key = compiledSqlKey({
+          dataset: row.dataset,
+          aql: row.aql,
+          input,
+          semanticSourceDigest: digest,
+        });
+        return [{ key, dataset: row.dataset, aql: row.aql, input }];
+      })
+      .filter((request) => memory.get(request.key) === undefined);
+    report.left = pending.length;
+    const compileAll = async () => {
+      for (const request of pending) {
+        try {
+          const { sql } = await engine.compile({
+            dataset: request.dataset,
+            aql: request.aql,
+            input: request.input,
+          });
+          // Kept as a run keeps it (query.ts): no timestamp bounds, and
+          // either fixed page dates or no date literal at all.
+          if (
+            !hasIntradayBound(sql) &&
+            ((catalog.fixedCalendarSource === true &&
+              fixedPageDates(request.aql, request.input)) ||
+              !hasCalendarBound(sql))
+          ) {
+            memory.set(request.key, sql);
+            await own.store(request.key, sql, {
+              dataset: request.dataset,
+              aql: request.aql,
+              input: request.input,
+              semanticSourceDigest: digest,
+              utcDay,
+            });
+          }
+          report.recompiled += 1;
+        } catch {
+          // A request the new definition refuses is compiled by its next
+          // reader, who gets the refusal; nothing is kept for it.
+        }
+        report.left -= 1;
+      }
+    };
+    const all = compileAll();
+    await Promise.race([
+      all,
+      new Promise((resolve) => setTimeout(resolve, BOOT_COMPILE_MS).unref()),
+    ]);
+  } catch (error) {
+    logger.warn("compiled SQL warm-up stopped", {
+      code: error instanceof pg.DatabaseError ? (error.code ?? null) : null,
+    });
+  }
+  report.ms = now() - started;
+  logger.info("compiled SQL warmed", report);
+  return report;
+}

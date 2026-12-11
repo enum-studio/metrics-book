@@ -17,6 +17,9 @@ import { createOpsHealth } from "./ops-health.js";
 import { createOpsJobs } from "./ops-jobs.js";
 import { createOpsQueries } from "./ops-queries.js";
 import { createOpsWork } from "./ops-work.js";
+import { prePass } from "../semantic/row-plan.js";
+import { compiledSqlCache } from "./compiled-sql.js";
+import { sharedCompiledSql } from "./compiled-sql-store.js";
 import { createQueryEvidence } from "./query-evidence.js";
 import { createQueryService, type DatasetCatalog } from "./query.js";
 import type { QueryResultStore } from "./query-results-store.js";
@@ -45,7 +48,16 @@ export function createOpsRuntime(deps: {
   const jobPool = deadlinedPool(deps.databaseUrl);
   const jobReadPool = deadlinedPool(deps.databaseUrl);
   const evidencePool = deadlinedPool(deps.databaseUrl);
-  const pools = [credentialPool, readPool, jobPool, jobReadPool, evidencePool];
+  // Its own pool: a request's compiled SQL lookup never waits behind evidence.
+  const compilePool = deadlinedPool(deps.databaseUrl);
+  const pools = [
+    credentialPool,
+    readPool,
+    jobPool,
+    jobReadPool,
+    evidencePool,
+    compilePool,
+  ];
   for (const pool of pools) {
     if (pool !== credentialPool) pool.options.max = 2;
     pool.on("error", () => {
@@ -74,6 +86,13 @@ export function createOpsRuntime(deps: {
       logger: deps.logger,
     });
   const now = deps.now ?? Date.now;
+  const compiledSql = sharedCompiledSql({
+    memory: compiledSqlCache(),
+    pool: compilePool,
+    engine,
+    catalog: deps.catalog,
+    logger: deps.logger,
+  });
   let result: { databaseOk: boolean; at: number } | undefined;
   let lastHealthy: number | undefined;
   let engineUnhealthy = false;
@@ -185,8 +204,17 @@ export function createOpsRuntime(deps: {
         limiter: deps.limiter,
         catalog: deps.catalog,
         engine,
+        compiledSql,
         evidence: createQueryEvidence(evidencePool, deps.gitSha),
       }),
+    /**
+     * Before the api serves: loads the SQL parser every proof uses, then reads
+     * back and compiles today's SQL.
+     */
+    async warmCompiledSql() {
+      await prePass("select 1", false).catch(() => undefined);
+      return compiledSql.warm();
+    },
     async close() {
       if (closed) return;
       closed = true;

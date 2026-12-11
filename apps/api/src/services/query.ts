@@ -127,7 +127,7 @@ import {
   fixedPageDates,
   hasCalendarBound,
   hasIntradayBound,
-  type CompiledSqlCache,
+  type CompiledSql,
   utcDayOf,
 } from "./compiled-sql.js";
 import {
@@ -175,7 +175,7 @@ export type QueryDeps = {
   /** Where tag policies come from; the catalog's policy_tag nodes by default. */
   tagPolicies?: TagPolicies;
   /** Governed queries' compiled SQL; one per service by default. */
-  compiledSql?: CompiledSqlCache;
+  compiledSql?: CompiledSql;
   /** Answers as anfra sent them, before masking; one per service by default. */
   queryAnswers?: QueryAnswerCache;
   /** The clock the compiled SQL's UTC day is read from. */
@@ -2688,7 +2688,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 const kept =
                   freshSql === undefined
                     ? (keptAnswer?.sql ??
-                      (key === null ? undefined : compiledSql.get(key)))
+                      (key === null
+                        ? undefined
+                        : await compiledSql.get(key, rowScope === null)))
                     : undefined;
                 const sql = freshSql ?? kept ?? (await compile());
                 proved = { sql, key, kept: kept !== undefined };
@@ -2815,7 +2817,22 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 proved?.key &&
                 !proved.kept
               )
-                compiledSql.set(proved.key, proved.sql);
+                // Shared with every API process only when no row rule shaped
+                // it: a row-scoped input holds the reader's own values.
+                compiledSql.set(
+                  proved.key,
+                  proved.sql,
+                  rowScope === null && compiledRequest?.semanticSourceDigest
+                    ? {
+                        dataset,
+                        aql,
+                        input,
+                        semanticSourceDigest:
+                          compiledRequest.semanticSourceDigest,
+                        utcDay: compiledRequest.utcDay,
+                      }
+                    : undefined,
+                );
               deadline.throwIfAborted();
               if (rowScope === null)
                 await deps.evidence?.record({
