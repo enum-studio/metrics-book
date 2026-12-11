@@ -2698,7 +2698,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 recorder !== undefined &&
                 answerKey !== null &&
                 (verifyAll === undefined ||
-                  (executionVerified && stream.matched))
+                  (executionVerified && stream.matched)) &&
+                (await planFunctionOffList(
+                  streamed.sql,
+                  undefined,
+                  "replay",
+                )) === undefined
               ) {
                 const answer = recorder.kept({
                   sql: streamed.sql,

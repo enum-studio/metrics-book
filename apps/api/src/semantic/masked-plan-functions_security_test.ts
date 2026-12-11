@@ -15,6 +15,28 @@ import {
 import { governedPassthroughNatives } from "./passthrough.js";
 import type { SemanticEngine } from "./engine.js";
 
+it("keeps aggregate results but runs clock, sampling and governed volatile plans each time", async () => {
+  const governed = new Set(["now", "random"]);
+  const ordinary =
+    "select sum(amount) from marts.orders where day >= date '2026-01-01'";
+  expect(
+    await planFunctionOffList(ordinary, governed, "replay"),
+  ).toBeUndefined();
+  for (const sql of [
+    "select current_timestamp",
+    "select localtimestamp(2)",
+    "select now()",
+    "select random()",
+    "select 'now'::timestamptz",
+    "select cast('n' || 'ow' as timestamp)",
+    "select date(value) from marts.orders",
+    "select count(*) from marts.orders tablesample system (10)",
+  ]) {
+    expect(await planFunctionOffList(sql, governed)).toBeUndefined();
+    expect(await planFunctionOffList(sql, governed, "replay")).toBeDefined();
+  }
+});
+
 // The second wall on its own (security review, 6 December 2026): every
 // off-list case of the caller tests is stopped first by passthroughOffList,
 // so a broken planFunctionOffList would stay green there. Each branch is
