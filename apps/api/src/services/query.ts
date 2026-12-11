@@ -103,7 +103,12 @@ import type {
   ShowDataset,
 } from "../semantic/types.js";
 import type { ServiceCode } from "./codes.js";
-import { ServiceError, notFound, unavailable } from "./service-error.js";
+import {
+  ServiceError,
+  auditedAs,
+  notFound,
+  unavailable,
+} from "./service-error.js";
 export {
   ServiceError,
   notFound,
@@ -1544,7 +1549,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       status: answer.code,
       ...(answer.cause !== undefined && { error: auditError(answer.cause) }),
     });
-    throw answer;
+    throw auditedAs(answer, requestId);
   }
 
   async function takeRate(
@@ -1686,7 +1691,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         answer.code === "engine_unavailable"
       )
         throw error;
-      throw answer;
+      throw auditedAs(answer, requestId);
     }
     const summary = describeResult(result.value);
     const discard = () => {
@@ -1732,7 +1737,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           reason,
           status: error.code,
         });
-        throw error;
+        throw auditedAs(error, requestId);
       });
     const metadata =
       resourceId === id
@@ -1789,7 +1794,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         bytes: 0,
         status: error instanceof ServiceError ? error.code : "unavailable",
       });
-      throw error;
+      throw error instanceof ServiceError ? auditedAs(error, requestId) : error;
     }
     // The stored answer's tags, decided again for this reader. A tag it shows
     // in the clear that is masked for the reader now refuses the read; the
@@ -1823,7 +1828,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           masking: error.audit,
         }),
       });
-      throw refused;
+      throw auditedAs(refused, requestId);
     }
     return { ...metadata, masking };
   }
@@ -2107,7 +2112,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             rows: 0,
             bytes: 0,
           });
-          throw engineFailure(error);
+          throw auditedAs(engineFailure(error), requestId);
         }
         let rows = 0,
           bytes = 0,
@@ -3456,7 +3461,8 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
   if (error instanceof ServiceError) return error;
   if (error instanceof QueryEvidenceUnavailable) {
     if (error.code === "query_evidence_too_large") return sqlTooLarge();
-    return unavailable();
+    // The cause is logged by its name, code and frames, never its message.
+    return unavailable(error);
   }
   if (error instanceof AnswerBudgetFull)
     return new ServiceError(

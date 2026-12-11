@@ -309,6 +309,8 @@ export type AppEnv = {
     auditPrincipal: Principal;
     previewAudited: boolean;
     impersonationPrincipal?: Principal;
+    /** A refusal of 500 or more this request answered, which the request log explains. */
+    refusal?: ServiceError;
   };
 };
 

@@ -10690,3 +10690,36 @@ HKDF with its own label, so they never equal a sync's masks.
   source's own temporary files sit on the build volume under the same ceiling
   and removal, not in the in-memory `/tmp`. DuckDB reads no `TMPDIR`; the
   standard tells a source's own DuckDB to put its `temp_directory` there.
+
+## The api's own failures in its log, 12 December 2026
+
+A refusal of 500 or more is the api's failure, not the caller's, and a person
+reading the log must be able to tell which step made it. The api's REST
+answer (`answer` in `apps/api/src/admin/routes.ts`) and MCP tool results now
+write one `refused` line for each: its status, code and field, where it was
+thrown, and each cause by its class name, code and constraint with where it
+was thrown. The line carries the request's own id, which the caller sees as
+`X-Request-Id`, and the request id of the audit row the query service wrote,
+so the two sides join: for a refusal before anfra, one inside it, and a
+stored result's or download's.
+
+- What a refusal's message, value, rule or suggestion says is never logged,
+  nor any cause's message: each can quote the caller's AQL, a filter literal,
+  a row, a masked value, a connection string or a database user. Postgres's
+  own message is left out too, unlike `describeError`, because a connection
+  failure's names the database user.
+- A stack's frames are read only after the error's message ends, the
+  header's first line is always dropped, and a line counts only in a frame's
+  exact form, a code name and a `file://`, `node:` or absolute location with
+  its line and column. A message that runs over lines shaped like frames, or
+  one changed after the stack was formatted, adds none.
+- A code or constraint is logged only in a shape no value takes: a SQLSTATE,
+  a Node or undici code, or a lowercase snake_case name. A hyphen, dot or at
+  sign never passes, so no host, address or value such as `DK-7731` does.
+- A field is logged only if it is shaped like a name.
+- Refusals under 500 are the caller's, are answered in full, and are not
+  logged.
+
+`apps/api/src/http/refusal-log_security_test.ts` feeds a refusal whose
+message, value, rule and causes quote a filter literal and a connection
+string, and proves neither reaches any log line, over REST and MCP.

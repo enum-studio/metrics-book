@@ -24,6 +24,7 @@ import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
 import { createQueryService } from "./query.js";
+import { auditRequestOf, ServiceError } from "./service-error.js";
 import { readRunsInForce, RUNS_IN_FORCE } from "./lineage-flags.js";
 import { requestMasking } from "./query-masking.js";
 import { narrowMasking } from "./narrow-masking.js";
@@ -662,6 +663,35 @@ describe("a function that reads a column the plan does not name (P-C1)", () => {
         suggestion: expect.stringContaining("use AQL functions") as unknown,
       });
       expect(asked).toEqual({ rows: 0, compiles: 0 });
+    }
+  });
+  // The api's log joins a refusal to its audit row by this id
+  // (http/refusal-log.ts): a refusal before anfra and one inside it.
+  it("marks each refusal with the request id of its own audit row", async () => {
+    const { queries } = services();
+    for (const [aql, status] of [
+      [
+        `explore { measures { n: count(${orders}.order_id) } } \ud800`,
+        "invalid_query",
+      ],
+      [probes[0] ?? "", "masked_field_passthrough"],
+    ] as const) {
+      const caught: unknown = await queries
+        .queryDataset(viewer(), { dataset, aql })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      expect(caught).toBeInstanceOf(ServiceError);
+      const id = auditRequestOf(caught as ServiceError);
+      expect(id).toMatch(/^[0-9a-f-]{36}$/u);
+      const rows = (
+        await pool.query<{ status: string }>(
+          "select status from audit_event where request_id = $1 and status is not null",
+          [id],
+        )
+      ).rows.map((row) => row.status);
+      expect(rows).toContain(status);
     }
   });
   // The first wall reads caller AQL only. A reviewed definition in git may
