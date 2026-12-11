@@ -84,6 +84,7 @@ import errno, json, os, sys, time
 from pathlib import Path
 
 def main(configuration):
+    print('{"ready":true}', flush=True)
     for line in sys.stdin:
         operation = json.loads(line)[0]
         if operation == 'identity':

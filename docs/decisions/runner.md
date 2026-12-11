@@ -1009,7 +1009,12 @@ Prune sessions use `PRUNE_TIMEOUT_SECONDS`, set to 600 seconds for metadata
 refresh, dependency checks and commit in one transaction. A real transaction
 held open beyond 30 seconds completes under this limit. Other native sessions
 have 30 seconds. Both limits include pipe I/O and native waits. Benchmark
-remaining time can shorten them. The existing descendant cleanup has a separate
+remaining time can shorten them. Both start when the child says it is ready,
+after Python and DuckDB load and before it reads anything a step controls: on a
+host at load 67 the start alone took the whole 30 seconds, and the catalog job
+failed. The start is bounded by the job's own deadline, 900 seconds or the
+benchmark's remaining time. This stops being right if the child reads a
+step-written file before it is ready; then that read needs its own deadline. The existing descendant cleanup has a separate
 two-second limit; failed containment stops the worker.
 Requests and replies are bounded to 4 MiB. Replies have strict shapes and reject
 duplicate keys. Child crashes, kills, oversized or malformed replies and deadlines
