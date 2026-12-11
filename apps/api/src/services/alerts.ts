@@ -18,9 +18,7 @@ import {
 } from "./alerts-arithmetic.js";
 import {
   notFound,
-  payPrepaidBatch,
   ServiceError,
-  type PrepaidRead,
   type QueryService,
   type DatasetCatalog,
 } from "./query.js";
@@ -30,13 +28,13 @@ import type { Mask } from "./masking.js";
 export type AlertWindow = { rule: string; metric: string; period: string };
 
 /**
- * A page read an alerts block is answered in: its value queries carry the
- * read's request, pay the read's dataset batches and take the block's place,
- * as the read's own queries do.
+ * A page read an alerts block is answered in: its decisions and value
+ * queries are filed under the read's request, and its queries take the
+ * block's place among the read's. Each value query still pays its own
+ * rate-limit token, as it does through GET /api/v1/alerts.
  */
 export type AlertRead = {
   requestId: string;
-  prepaid: PrepaidRead;
   place: { rank: number; read: string };
 };
 
@@ -98,8 +96,6 @@ export function createAlertService({
       ReturnType<NonNullable<QueryService["queryPageDataset"]>>
     >;
     try {
-      if (read !== undefined)
-        await payPrepaidBatch(read.prepaid, principal, rule.metric.dataset);
       answer = await unstoredQuery(queries)(
         principal,
         {
@@ -111,7 +107,6 @@ export function createAlertService({
           responseSignal,
           ...(read !== undefined && {
             requestId: read.requestId,
-            prepaid: read.prepaid,
             place: read.place,
           }),
           // Only this exact source check carries no tag.

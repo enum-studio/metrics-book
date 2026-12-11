@@ -184,12 +184,14 @@ describe("an alerts block in the page read", () => {
       ["sales_down", "orders_down"],
       ["late_orders"],
     ]);
-    // Each takes the read's request and token, and the rank of the query
-    // after it, so anfra runs it where the page draws it.
+    // Each takes the read's request and the rank of the query after it, so
+    // anfra runs it where the page draws it. No read token: each value query
+    // pays its own, as through GET /api/v1/alerts.
     for (const { read: carried } of page.calls) {
-      expect(carried.requestId).toBe("request-1");
-      expect(carried.place.read).toBe("request-1");
-      expect(carried.prepaid).toEqual({ kind: "prepaid_read" });
+      expect(carried).toEqual({
+        requestId: "request-1",
+        place: { rank: carried.place.rank, read: "request-1" },
+      });
     }
     // The first follows the tiles' query; the last follows every query.
     const ranks = page.calls.map(({ read: carried }) => carried.place.rank);

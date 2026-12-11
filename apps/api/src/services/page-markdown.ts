@@ -503,7 +503,7 @@ export function createPageMarkdown(deps: Deps) {
     /**
      * The page read of this page, started beside the Markdown: the planned
      * queries the screen sends, merged, top of the page first, on the read's
-     * own lanes and prepaid tokens. Each answer is filed under the query its
+     * own lanes and rate-limit batches. Each answer is filed under the query its
      * part stands for, the one its block sends on its own, so a block takes
      * an answer only when it would send that very query. A part the read
      * refuses, or does not plan, is the block's own query as before.
