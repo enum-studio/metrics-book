@@ -4555,8 +4555,11 @@ DuckDB external access is not a sandbox against a malicious catalog.
   sweep and reaping, including detached double forks. They cannot read uid 1000
   or 1001 process environments, memory or file descriptors, or write the shared
   build, marts and backup stores. The unattended renderer boundary is below.
-- Outside benchmarks, `run_step` inherits only `PATH`, `HOME`, `LANG` and `TZ` as its base,
-  excluding names declared as secrets. No step inherits arbitrary `MB_*` names.
+- Outside benchmarks, `run_step` inherits only `PATH`, `HOME`, `LANG`, `TZ` and
+  `DUCKDB_JE_MALLOC_CONF` as its base, excluding names declared as secrets. The
+  last is the jobs image's DuckDB allocator policy, no secret and reserved from
+  projects; sync, action and notification children receive it as a public name
+  (`identity.SYNC_PUBLIC_NAMES`), never through the credential pipe. No step inherits arbitrary `MB_*` names.
   `context.py`'s `STEP_ENVIRONMENT_NAMES` is deny-by-default per step kind:
   an unknown kind or an unlisted supplied name is refused. The embed step runs
   in the protected runner, so embedding keys are not inherited by dlt or dbt

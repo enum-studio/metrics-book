@@ -237,7 +237,16 @@ def sync_command(
     )
 
 
-SYNC_PUBLIC_NAMES = {"PATH", "LANG", "TZ", "DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY"}
+SYNC_PUBLIC_NAMES = {
+    "PATH",
+    "LANG",
+    "TZ",
+    "DLT_DATA_DIR",
+    "RUNTIME__DLTHUB_TELEMETRY",
+    # The jobs image's DuckDB allocator policy, no secret: the sync child reads
+    # DuckDB marts too, and a step name outside this set counts as a credential.
+    "DUCKDB_JE_MALLOC_CONF",
+}
 
 
 class CredentialPayloadTooLargeError(ValueError):
