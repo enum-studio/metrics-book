@@ -7,6 +7,7 @@ import {
   type CompiledSqlRequest,
   utcDayOf,
 } from "./compiled-sql.js";
+import { queryAnswerKey } from "./query-answers.js";
 
 const filter = { field: "orders.country", operator: "is", values: ["DK"] };
 const input = { filters: [filter], conditions: [], sorts: [], dateDrills: [] };
@@ -154,7 +155,7 @@ it("recognizes the planner's grouped KPI dates only when every measure has fixed
     page.replace("m1: returns", "m1: today"),
     page.replace("returns | where(", "returns | where(now(), "),
     page.replace("m0: sales", "m0: sales + now()"),
-    page.replace("orders.day <=", "orders.other_day <="),
+    page.replace("<= @2026-12-11", "<= orders.other_day"),
     page.replace("<= @2026-12-11", "<= @(last 2 hours)"),
     page.replace("), m1", ") | last_hour(), m1"),
     page
@@ -163,6 +164,105 @@ it("recognizes the planner's grouped KPI dates only when every measure has fixed
     page.replace("filters {", "sorts { bucket asc } unexpected {"),
   ])
     expect(fixedPageDates(other, undefined)).toBe(false);
+});
+
+it("holds a relative period of a day or coarser for one UTC day, and never a window of hours", () => {
+  const page = (filters: string) =>
+    `explore { dimensions { partner: partners.partner } measures { total_cost: total_cost } filters { ${filters} } sorts { total_cost desc nulls last } }`;
+  const range = "partners.day >= @2026-11-01, partners.day <= @2026-11-30";
+  // Absolute dates hold on every day.
+  expect(fixedPageDates(page(range), undefined)).toBe(true);
+  expect(
+    fixedPageDates(page(`${range}, partners.region is not null`), undefined),
+  ).toBe(true);
+  for (const period of [
+    "@(last month)",
+    "@(last 30 days)",
+    "@(this year)",
+    "@(month to date)",
+    "@yesterday",
+    "@(2 weeks ago)",
+  ]) {
+    const relative = page(`partners.day matches ${period}`);
+    // Through one UTC day only: the key that replays it holds the day.
+    expect(fixedPageDates(relative, undefined, "one_day")).toBe(true);
+    expect(fixedPageDates(relative, undefined)).toBe(false);
+  }
+  expect(
+    fixedPageDates(
+      page("partners.day >= @(last 30 days)"),
+      undefined,
+      "one_day",
+    ),
+  ).toBe(true);
+  for (const other of [
+    "partners.day matches @(last 2 hours)",
+    "partners.day matches @(last 90 minutes)",
+    "partners.day matches @now",
+    "partners.day matches @(last 2 fortnights)",
+    "partners.day matches @(the day before payday)",
+    "partners.day >= now()",
+    "partners.day matches @2026-11-01",
+    "partners.region == 'DK'",
+  ])
+    expect(fixedPageDates(page(other), undefined, "one_day")).toBe(false);
+});
+
+it("refuses input values that could name a time, the reviewer's included", () => {
+  const page =
+    "explore { dimensions { partner: partners.partner } measures { total_cost: total_cost } }";
+  const valued = (value: string) => ({
+    filters: [{ field: "partners.day", operator: "is", values: [value] }],
+    conditions: [],
+    sorts: [],
+    dateDrills: [],
+  });
+  for (const value of ["DK", "Acme Partners", "2026-01-15", "2026-01"])
+    expect(fixedPageDates(page, valued(value))).toBe(true);
+  for (const value of [
+    "2hours",
+    "last2hours",
+    "in 2 hrs",
+    "2 hrs",
+    "30 mins",
+    "in 30m",
+    "-2h",
+    "PT2H",
+    "noon",
+    "midnight",
+    "tonight",
+    "tmr",
+    "now",
+  ]) {
+    expect(fixedPageDates(page, valued(value))).toBe(false);
+    expect(fixedPageDates(page, valued(value), "one_day")).toBe(false);
+  }
+  // A calendar word holds through one UTC day, never across days.
+  for (const value of ["ytd", "Q1", "Monday", "last month", "Jan"]) {
+    expect(fixedPageDates(page, valued(value))).toBe(false);
+    expect(fixedPageDates(page, valued(value), "one_day")).toBe(
+      !/\d/u.test(value),
+    );
+  }
+});
+
+it("never serves a key from 23:59 UTC at 00:00", () => {
+  const request = {
+    dataset: "partner_costs",
+    aql: "explore { measures { total_cost } filters { partners.day matches @(last month) } }",
+    input: undefined,
+    semanticSourceDigest: "a".repeat(64),
+    runs: "served:run_1@t1",
+    limit: 100,
+    maxBytes: 1024,
+  };
+  const before = utcDayOf(Date.UTC(2026, 11, 11, 23, 59, 59, 999));
+  const after = utcDayOf(Date.UTC(2026, 11, 12, 0, 0, 0, 0));
+  expect(before).toBe("2026-12-11");
+  expect(after).toBe("2026-12-12");
+  expect(queryAnswerKey({ ...request, utcDay: before })).not.toBe(
+    queryAnswerKey({ ...request, utcDay: after }),
+  );
 });
 
 describe("compiledSqlCache", () => {

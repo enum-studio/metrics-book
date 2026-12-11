@@ -109,6 +109,8 @@ function services(
   fixedCalendarSource = false,
   // Compiled SQL, kept in this "process" only unless a case shares it.
   compiledSql?: CompiledSql,
+  // The clock the kept answers' UTC day is read from.
+  now?: () => number,
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
@@ -141,6 +143,7 @@ function services(
     maskingKey: key,
     queryAnswers,
     ...(compiledSql && { compiledSql }),
+    ...(now && { now }),
     ...(!catalog && {
       tagPolicies: () =>
         Promise.resolve(
@@ -2977,6 +2980,66 @@ describe("a query answer kept in memory", () => {
       // The lower bound can change across these two reads. In either case
       // the second read must compile today's effective date range again.
       expect(asked.compiles).toBe(3);
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("replays a period of a day or coarser within its UTC day without compiling, and compiles a window of hours", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      let at = Date.UTC(2026, 11, 11, 12);
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        queryAnswerCache(),
+        undefined,
+        true,
+        undefined,
+        () => at,
+      );
+      const reader = viewer();
+      const date = `${orders}.order_created_date`;
+      const read = (filter: string) =>
+        queries.queryDataset(reader, {
+          dataset,
+          aql: `explore { measures { value: total_net_sales_excl_vat } filters { ${filter} } }`,
+        });
+      // anfra runs in UTC, and expands these to the same dates all day
+      // (compile-once-probe.test.ts): the second read is the kept answer.
+      for (const period of ["@(last month)", "@(last 30 days)"]) {
+        const before = { ...asked };
+        await read(`${date} matches ${period}`);
+        await read(`${date} matches ${period}`);
+        expect(asked, period).toEqual({
+          rows: before.rows + 1,
+          compiles: before.compiles + 1,
+        });
+      }
+      // A window of hours, and a period this check does not classify,
+      // compile again on every read.
+      for (const filter of [
+        `${date} matches @(last 2 hours)`,
+        `${date} | month() == @2026-08-01`,
+      ]) {
+        const before = asked.compiles;
+        await read(filter);
+        await read(filter);
+        expect(asked.compiles, filter).toBe(before + 2);
+      }
+      // A key from 23:59:59.999 UTC never serves at 00:00.
+      at = Date.UTC(2026, 11, 11, 23, 59, 59, 999);
+      const lastMonth = `${date} matches @(last month)`;
+      await read(lastMonth);
+      const late = { ...asked };
+      await read(lastMonth);
+      expect(asked).toEqual(late);
+      at = Date.UTC(2026, 11, 12, 0, 0, 0, 0);
+      await read(lastMonth);
+      expect(asked.rows).toBe(late.rows + 1);
     } finally {
       await served.drop();
     }
