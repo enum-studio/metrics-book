@@ -215,7 +215,8 @@ MARTS_URI/<run_id>/            2750, the supervisor's
 
 Rollback and `_require_sealed_generation` check the owner and mode of every
 folder, not only the top one. Steps no longer write the marts volume, so its
-root loses group write (today 3770 in `store_permissions.py`) and keeps group
+root loses group write (3770 before this change, 2750 in `store_permissions.py`
+since) and keeps group
 read and traverse. The root's ACL group entry and mask lose write too, and
 bootstrap converges existing volumes to that ACL: no process of group 1000 can make a link there, whatever
 `fs.protected_hardlinks` says.

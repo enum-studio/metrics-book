@@ -1,4 +1,4 @@
-"""A deployed format 3 project moves to DuckLake marts with 0.5.0.
+"""A deployed format 3 project moves to format 4, DuckLake marts.
 
 The group's copy of the example starts at format 3: each mart external, as
 format 3 wrote it, and the format 3 schema macro. prepare runs `mb upgrade`,
@@ -41,6 +41,7 @@ EXTERNAL_LAYER = (
     "    options: { compression: zstd }\n"
 )
 STATE = CORE_ROOT / ".metrics_book/state/format-4-upgrade"
+WORKER = "1001:1000"
 # The stack.yml header is the project's own text: the migration moves the
 # format key and leaves the comment above it.
 HEADER = ("Project format 4;", "Project format 3;")
@@ -92,11 +93,13 @@ def to_format_3(root: Path) -> list[str]:
 
 
 def files(root: Path) -> dict[str, bytes]:
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in root.rglob("*")
-        if path.is_file() and ".git" not in path.relative_to(root).parts
-    }
+    """The files git would track: mb check leaves dbt packages and its own
+    progress behind, both ignored."""
+    listed = run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=root,
+    )
+    return {name: (root / name).read_bytes() for name in listed.split("\0") if name}
 
 
 def prepare(root: Path) -> None:
@@ -175,7 +178,8 @@ def test_rollback_to_a_generation_from_before_the_lake_is_refused(
 ) -> None:
     before = upgraded["run"]
     # The generation published before the upgrade, as rollback sees one.
-    assert stack.jobs_python(UNSEAL, before, CATALOG_COPY) is False
+    # The worker owns each generation's folder.
+    assert stack.jobs_python(UNSEAL, before, CATALOG_COPY, user=WORKER) is False
     assert stack.served_run() == before
     assert golden_numbers(stack, "before") == upgraded["numbers"]
 
@@ -184,8 +188,7 @@ def test_rollback_to_a_generation_from_before_the_lake_is_refused(
 
     refused = stack.run_job("rollback")
     assert refused.status == "failed", refused
-    assert "rollback_before_upgrade" in (refused.error or ""), refused
-    assert before in (refused.error or ""), refused
+    assert refused.error == "RollbackError: rollback_before_upgrade", refused
     assert stack.served_run() == first_lake.id
 
     second_lake = chain(stack)
