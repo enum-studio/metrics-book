@@ -4,6 +4,7 @@ import {
   ANFRA_QUERIES_IN_FLIGHT,
   ANFRA_SLOT_HEAP_BYTES,
   anfraQuerySlots,
+  answerCacheBytes,
 } from "./engine.js";
 
 const MIB = 1024 * 1024;
@@ -54,4 +55,20 @@ test("a heap limit that is not a number stops start-up", () => {
   expect(() =>
     anfraQuerySlots({ ANFRA_QUERIES_IN_FLIGHT: "4" }, Number.NaN),
   ).toThrow(/heap limit is not a number/u);
+});
+
+test("kept answers take a third of what the slots leave, never less than 32 MiB", () => {
+  // The 512 MiB api keeps the 32 MiB it always kept beside its two slots.
+  expect(answerCacheBytes(FLOOR_HEAP, 2)).toBe(32 * MIB);
+  // A 2 GiB api with six slots: a third of the heap past the base and slots.
+  const sized = answerCacheBytes(SIZED_HEAP, 6);
+  expect(sized).toBe(
+    Math.floor(
+      (SIZED_HEAP - ANFRA_BASE_HEAP_BYTES - 6 * ANFRA_SLOT_HEAP_BYTES) / 3,
+    ),
+  );
+  // What is left still holds every slot's answer being built.
+  expect(
+    SIZED_HEAP - ANFRA_BASE_HEAP_BYTES - (sized - 32 * MIB),
+  ).toBeGreaterThanOrEqual(6 * ANFRA_SLOT_HEAP_BYTES);
 });

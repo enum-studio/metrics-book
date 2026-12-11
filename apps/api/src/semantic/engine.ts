@@ -149,14 +149,35 @@ export const ANFRA_QUERIES_IN_FLIGHT = anfraQuerySlots(
   process.env,
   getHeapStatistics().heap_size_limit,
 );
+const ANSWER_CACHE_FLOOR_BYTES = 32 * MIB;
+/**
+ * The kept answers' budget (services/query-answers.ts): a third of the heap
+ * left after the base and every anfra slot, never less than the 32 MiB kept
+ * since 2 December, which the 512 MiB api's slots already leave room for.
+ */
+export function answerCacheBytes(
+  heapLimitBytes: number,
+  slots: number,
+): number {
+  const spare =
+    heapLimitBytes - ANFRA_BASE_HEAP_BYTES - slots * ANFRA_SLOT_HEAP_BYTES;
+  return Math.max(ANSWER_CACHE_FLOOR_BYTES, Math.floor(spare / 3));
+}
+export const ANSWER_CACHE_BYTES = answerCacheBytes(
+  getHeapStatistics().heap_size_limit,
+  ANFRA_QUERIES_IN_FLIGHT,
+);
 // Answers in flight share the heap the api has beyond what it holds with no
-// answer being built; parsing expands an answer's wire bytes about 7.5 times.
+// answer being built and what the kept answers grew past their floor; parsing
+// expands an answer's wire bytes about 7.5 times.
 const ANSWER_HEAP_EXPANSION = 7.5;
 const admission = createQueryAdmission({
   units: ANFRA_QUERIES_IN_FLIGHT,
   heapBytes: Math.max(
     ANFRA_SLOT_HEAP_BYTES,
-    getHeapStatistics().heap_size_limit - ANFRA_BASE_HEAP_BYTES,
+    getHeapStatistics().heap_size_limit -
+      ANFRA_BASE_HEAP_BYTES -
+      (ANSWER_CACHE_BYTES - ANSWER_CACHE_FLOOR_BYTES),
   ),
 });
 // Two 4 MiB pages charged twice need 16 MiB; the 50,000-row REST/MCP probe peaked at 253.2 MiB without OOM kills.

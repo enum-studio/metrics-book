@@ -3069,15 +3069,25 @@ describe("a query answer kept in memory", () => {
       expect(masked.masked_fields).toEqual([
         expect.objectContaining({ field: "c", tag: "pii", mask: "sha256" }),
       ]);
-      // And the other way round: a clear reader after a masked one reads
-      // its own run, in the clear.
+      // Each mask set keeps its own rows: a clear reader after a masked one
+      // gets the clear reader's rows, in the clear, and a masked reader
+      // after it gets masked rows, with no run for either.
       const again = await queries.queryDataset(reader(), {
         dataset,
         aql: byCustomer,
         limit: 20,
       });
-      expect(asked.rows).toBe(3);
       expect(clearValues(again.result.records)).toBe(true);
+      expect(again.result.records).toEqual(clear.result.records);
+      const maskedAgain = await queries.queryDataset(viewer(), {
+        dataset,
+        aql: byCustomer,
+        limit: 20,
+      });
+      expect(asked.rows).toBe(2);
+      expect(hashed(maskedAgain.result.records)).toBe(true);
+      expect(clearValues(maskedAgain.result.records)).toBe(false);
+      expect(maskedAgain.result.records).toEqual(masked.result.records);
     } finally {
       await served.drop();
     }
@@ -3135,6 +3145,71 @@ describe("a query answer kept in memory", () => {
       });
       expect(asked).toEqual({ rows: 1, compiles: 1 });
     } finally {
+      await served.drop();
+    }
+  });
+
+  it("never gives a reader rows another reader's row rule selected", async () => {
+    const served = await serveFlaggedRun(migrator);
+    const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+    // Two real countries, read before the dataset is row scoped.
+    const every = await services().queries.queryDataset(reader(), {
+      dataset,
+      aql: byCountry,
+      limit: 100,
+    });
+    const [one, two] = every.result.records
+      .map(([country]) => country)
+      .filter((country): country is string => typeof country === "string");
+    if (one === undefined || two === undefined)
+      throw new Error("Expected two countries");
+    await migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', true, 'semantic_source_digest', $2::text) where id = $1",
+      [`dataset:${dataset}`, fixtureSemanticDigest()],
+    );
+    try {
+      const rule: RowRule = {
+        field: `${orders}.shipping_country_code`,
+        attribute: "countries",
+        table: `marts.${orders}`,
+        column: "shipping_country_code",
+      };
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        queryAnswerCache(),
+        (name) => (name === dataset ? [rule] : []),
+      );
+      const scoped = (country: string): Principal => ({
+        ...viewer(),
+        attributes: { countries: [country] },
+      });
+      const ask = (country: string) =>
+        queries.queryDataset(scoped(country), {
+          dataset,
+          aql: byCountry,
+          limit: 100,
+        });
+      const countries = (records: readonly unknown[][]) =>
+        [...new Set(records.map(([country]) => country))].sort();
+      const first = await ask(one);
+      expect(countries(first.result.records)).toEqual([one]);
+      // The same AQL for another reader's rows: its own run, its own rows.
+      const second = await ask(two);
+      expect(countries(second.result.records)).toEqual([two]);
+      expect(asked.rows).toBe(2);
+      // Each reader's repeat is a hit on its own rows only.
+      expect((await ask(one)).result.records).toEqual(first.result.records);
+      expect((await ask(two)).result.records).toEqual(second.result.records);
+      expect(asked.rows).toBe(2);
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",
+        [`dataset:${dataset}`],
+      );
       await served.drop();
     }
   });
