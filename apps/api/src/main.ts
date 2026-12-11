@@ -20,6 +20,7 @@ import { createDeliveryReconciliation } from "./services/delivery-reconciliation
 import { createMyMetrics } from "./services/my-metrics.js";
 import { createGoalsService } from "./services/goals.js";
 import { createPageRead } from "./services/page-read.js";
+import { timeMethods, timeResults, timeService } from "./http/timing.js";
 import { createMetricValuesService } from "./services/metric-values.js";
 import {
   createNotificationSettings,
@@ -153,6 +154,8 @@ const pool = databasePool({
 pool.on("error", (error) => {
   logger.error("database connection failed", { error: String(error) });
 });
+// Statements no wrapped service covers are the request's db time.
+timeMethods(pool, "db", ["query", "connect"]);
 
 // Four connections bound stored writers and exports without occupying the auth pool.
 const QUERY_RESULT_CONNECTIONS = 4;
@@ -166,9 +169,8 @@ const queryResultPool = databasePool({
 queryResultPool.on("error", (error) => {
   logger.error("query result connection failed", { error: String(error) });
 });
-export const queryResults = createQueryResultStore(
-  queryResultPool,
-  ANFRA_TIMEOUT_MS,
+export const queryResults = timeResults(
+  createQueryResultStore(queryResultPool, ANFRA_TIMEOUT_MS),
 );
 
 // The audit log has a pool and a role of its own: audit_writer may insert into
@@ -190,6 +192,7 @@ if (config.anonymous !== null)
 limiterPool.on("error", (error) => {
   logger.error("rate-limit connection failed", { error: String(error) });
 });
+timeMethods(limiterPool, "db", ["query", "connect"]);
 
 const previewPool = createReportPreviewPool(config.databaseUrl);
 previewPool.on("error", (error) => {
@@ -251,7 +254,11 @@ try {
 } catch (error) {
   refuseToStart(error);
 }
-const authorizer = createAuthorizer(readCerbosUrl(process.env));
+const authorizer = timeMethods(
+  createAuthorizer(readCerbosUrl(process.env)),
+  "cerbos",
+  ["authorize", "hasAdminPermission", "decide"],
+);
 // Cerbos serves its own image's policies. One older than this api would open a
 // restricted domain to viewer, so the start asks it first and stops unless a
 // restricted dataset is denied to viewer and to the anonymous roles.
@@ -259,8 +266,10 @@ await assertRestrictedClosed(
   authorizer,
   config.anonymous === null ? null : config.anonymous.roles,
 ).catch(refuseToStart);
-const audit = createAuditLog(auditPool, limiterPool);
-const limiter = createRateLimiter(limiterPool);
+const audit = timeMethods(createAuditLog(auditPool, limiterPool), "audit", [
+  "record",
+]);
+const limiter = timeService(createRateLimiter(limiterPool), "rate_limit");
 const monitoring = createMonitoringClient(config.victoriaMetricsUrl);
 const warehouse = resourceWarehouse(config.projectRoot);
 const ops = createOpsRuntime({
@@ -328,22 +337,25 @@ const modelTests = createModelTestsService({
     compiled: publishCompiledModelSql === true,
   },
 });
-const catalogService = createCatalogService({
-  ...services,
-  reports: reportService,
-  modelTests,
-  pages,
-  commit: config.gitSha,
-  ...(sourceRepository && {
-    projectSource: { repository: sourceRepository, gitSha: config.gitSha },
+const catalogService = timeService(
+  createCatalogService({
+    ...services,
+    reports: reportService,
+    modelTests,
+    pages,
+    commit: config.gitSha,
+    ...(sourceRepository && {
+      projectSource: { repository: sourceRepository, gitSha: config.gitSha },
+    }),
+    allowAnonymousModelPaths: config.anonymous !== null,
+    reverseEtl: loadReverseEtlCatalog(
+      config.projectRoot,
+      process.env.MB_SYNC_ENABLED === "1",
+      config.anonymous === null ? [] : catalog.syncExamples,
+    ),
   }),
-  allowAnonymousModelPaths: config.anonymous !== null,
-  reverseEtl: loadReverseEtlCatalog(
-    config.projectRoot,
-    process.env.MB_SYNC_ENABLED === "1",
-    config.anonymous === null ? [] : catalog.syncExamples,
-  ),
-});
+  "catalog",
+);
 const search = createSearchService({
   ...services,
   limiter,
