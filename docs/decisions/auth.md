@@ -387,6 +387,46 @@ rules; these are the choices behind them.
   revoke. Stops being right: a `SECURITY DEFINER` function for the revoke
   would let the grant go, if a second deleter of consents ever appears.
 
+## A held credential
+
+A signed-in person's request used to read four to six rows before any route
+ran: the session by its token, the session again, the person's row, their
+role assignments, and for a connector the client, its revocations and its
+consent. `apps/api/src/auth/credential-hold.ts` now holds the principal a
+person's credential resolved to, in process, under a digest of the exact
+cookie or bearer token, and a request makes one read instead.
+
+- **Validity is a change record, never a timer.** Every statement that
+  writes `session`, `access_assignment`, `oauth_client`, `oauth_revocation`,
+  `oauth_consent`, or the columns of `user` a credential reads, records itself
+  in the `auth` domain of the shared change record in its own transaction (the
+  same mechanism as the catalog version). The read returns a mark of what is
+  committed now, taken before the credential is resolved, and whether anything
+  changed since the mark the held principal was resolved under. Sign-out, an
+  admin ending a session, a role or rule change, a ban, a disabled client, a
+  revoked connection and a removed consent are each such a write, so each
+  takes effect on the very next request.
+- **The order is what makes it exact.** A change that commits between the
+  mark and the resolve is seen by the resolve. One that commits after it is a
+  change since the mark, so the next request resolves again. A missing or
+  compacted record answers changed, never unchanged.
+- **Two more bounds.** A held principal is used only before the credential's
+  own end (the session's `expires_at`, the token's `exp` plus the 5 s
+  tolerance) and for at most 60 s after it was resolved.
+- **What is held.** A person's session or token that resolved to a principal.
+  Never a refusal, an API key (its rate limit and last-use stamp run per
+  request), a key pair, an export render token, an impersonation or an
+  anonymous caller. Every request gets its own copy, so a request that
+  narrows its principal changes no other request's.
+- **Every change empties every holder.** The record is per domain, not per
+  person, so one person's sign-in makes every held credential resolve again.
+  Sign-ins are rare next to reads, so that costs little. Stops being right:
+  if sign-ins become frequent enough that most reads miss, record the person
+  with the change and compare per person.
+- **Nothing new is stored.** The key is a SHA-256 digest of the credential,
+  the principal holds no secret, and the hold lives in one process's memory
+  (rule 7 is unchanged).
+
 ## Service account credentials
 
 Key pairs and API keys (threat model B1) share these choices.
