@@ -1,0 +1,71 @@
+# Request timing
+
+Every API request records where its time goes, so a page read's overhead is
+a measured number rather than total minus a guess. Overhead is the request's
+wall time minus the wall time with at least one query running in the
+warehouse. Everything else counts as overhead: Cerbos, the audit, masking,
+plan proofs, anfra compiles, catalog reads, result storage, serialization and
+streaming.
+
+## How it records
+
+`apps/api/src/http/timing.ts` gives each request one recorder, carried by
+AsyncLocalStorage, so no service gains an argument. The dependencies
+`main.ts` and the ops runtime build record a span per call: the authorizer
+(`cerbos`), the audit log (`audit`), the rate limiter (`rate_limit`), the
+catalog service and its per-principal views (`catalog`), the result store and
+its writers (`store`), and anfra (`anfra`, with `compile` and `warehouse`
+placed from anfra's own `compiling_query` and `executing_query` steps). The
+masking context of a query records `mask`; the page route records
+`page_plan`, `serialize` and `stream`; credential resolution records `auth`.
+A replayed answer carries anfra steps from an earlier run, so warehouse time
+comes from the engine call, never from the answer.
+
+A span is three entries in typed arrays, so recording allocates nothing per
+call; a request keeps at most 8,192 spans and counts what it drops. The
+summary is computed once, when it is shown: a sweep over the sorted span
+edges gives each stage's wall time (overlaps counted once) and the critical
+path. The critical path gives each instant of the request to the most
+specific stage running then, in the order of `STAGES`, so it adds up to the
+total and `other` is time no stage covers. Warehouse comes first, so the
+critical path's non-warehouse entries add up to `overhead_ms`.
+
+Work shared between requests, such as a catalog snapshot one request starts
+and another waits on, is recorded in the request that started it; the other
+sees that wait as its enclosing stage or as `other`.
+
+## Who sees it
+
+A signed-in caller sees the timing of its own request: a `Server-Timing`
+header on every answer, the `timing` object on a page read's last line, and
+`timing` on an MCP `query` call made with `measure: true`. An anonymous
+caller sees none of it.
+
+What the numbers could reveal, and why that is acceptable for a signed-in
+caller:
+
+- The stage names are a fixed vocabulary; no dataset, metric, field, SQL or
+  value goes in a header or summary. A summary carries counts and
+  milliseconds only.
+- Warehouse time grows with the rows a query scans, rows a row rule hides
+  included. The total response time already shows that to anyone who can
+  time a request; the breakdown makes it a little more precise, for data the
+  caller's own query reached. The caller learns no value.
+- Whether anfra compiled or a catalog read hit the cache shows whether
+  someone ran a similar query recently. Readers of one project are one
+  organisation's colleagues, and the total time already shows a warm cache.
+  An anonymous visitor of a public demo is a stranger, so the demo shows
+  nothing.
+- Cerbos and audit counts show how many decisions a read took, which follows
+  from the page definition the caller can already read.
+
+The timing is never stored or logged; it lives as long as its request.
+
+## When this stops being right
+
+- If projects start serving several organisations from one stack, warm-cache
+  signals cross a tenant boundary: show timing to admins only.
+- If a stage's span count reaches the 8,192 cap on real pages, raise it or
+  aggregate per stage in place.
+- If the instrumentation's own cost shows on a profile, record only when the
+  caller asks (`measure`), as MCP already does.
