@@ -269,7 +269,7 @@ class SnowflakeWarehouse(PruningWarehouse):
 
         return monitor_snowflake_child(self, kind)
 
-    def dlt_destination(self) -> Destination[Any, Any]:
+    def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
         os.environ[PLATFORM_DETECTION] = "true"
         self._guards()
         credentials = SnowflakeCredentials()

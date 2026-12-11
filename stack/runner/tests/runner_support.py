@@ -241,7 +241,7 @@ class StubWarehouse:
     def bind_run(self, connection: Connection, run_id: str) -> None:
         self.connection, self.run_id = connection, run_id
 
-    def dlt_destination(self) -> Destination[Any, Any]:
+    def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
         return dlt.destinations.duckdb(":memory:")
 
     def refuse_unsafe_build_file(self) -> None:

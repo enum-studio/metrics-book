@@ -78,8 +78,27 @@ the upgrade rebuilds every mart, and no rollback reaches a run published
 before it.
 
 The simplest upgrade is to start the data fresh: run `mb upgrade`, remove the
-build and marts volumes, and run the load and the build again. Nothing carries
-the old Parquet runs into the lake.
+build, marts and anfra config volumes together, and run the load and the build
+again. Nothing carries the old Parquet runs into the lake. Keep the old anfra
+config volume and it still names the last old run as served. That run is not on
+the fresh marts volume, so the first chain refuses with `publish.lake_refused`
+on `served_generation`, which it rightly does rather than start from an empty
+lake. From the release after 0.5.0 the chain checks this before it loads any
+source, so the refusal costs seconds, not the loads.
+
+A large project's first full load on 0.5.0 can stop on two fixed limits that
+the release after it sizes from the host instead:
+
+- `load.scratch_ceiling`: one pipeline wrote more than 8 GiB of dlt files.
+  Set `LOAD_SCRATCH_CEILING_BYTES` above that source's size, with the disk to
+  hold it.
+- The kernel stops the jobs container at its memory limit while a load opens
+  DuckDB: the load's own process already held memory DuckDB did not count,
+  such as a large Parquet file's footer. Set `DUCKDB_HEADROOM_BYTES` to leave
+  room for it, for example 8 GiB on a 25 GiB `jobs` limit.
+
+Remove both settings once you run the release after 0.5.0: `mb sizing show`
+names what it measures for each.
 
 On `duckdb`, a dbt build now locks DuckDB's configuration. A model, hook or
 macro that changes a setting with `SET`, `RESET` or `PRAGMA`, such as
