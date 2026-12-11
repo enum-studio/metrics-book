@@ -452,8 +452,42 @@ function fitsPlacementCache(catalog: TagCatalog): boolean {
   return true;
 }
 
-/** One bounded catalog cache per query service. All reader decisions stay in requestMasking. */
+/**
+ * One bounded catalog cache per query service. All reader decisions stay in
+ * requestMasking. Given a request, every query of that request shares the
+ * catalog the first of them validated for the same dataset and runs in
+ * force: a page or goals read's queries are masked under one catalog,
+ * validated after the read began, instead of each validating its own.
+ */
 export function createPlacementReader(pool: Pool) {
+  const validate = createValidatedPlacementReader(pool);
+  const perRequest = new WeakMap<object, Map<string, Promise<TagCatalog>>>();
+  return (
+    dataset: string,
+    runs: RunsInForce,
+    request?: object,
+  ): Promise<TagCatalog> => {
+    if (request === undefined) return validate(dataset, runs);
+    const key = JSON.stringify([dataset, runs.stamp]);
+    let shared = perRequest.get(request);
+    if (!shared) {
+      shared = new Map();
+      perRequest.set(request, shared);
+    }
+    const kept = shared.get(key);
+    if (kept) return kept;
+    const read = validate(dataset, runs);
+    shared.set(key, read);
+    // A failed read is not shared: the request's next query reads again.
+    const own = shared;
+    read.catch(() => {
+      if (own.get(key) === read) own.delete(key);
+    });
+    return read;
+  };
+}
+
+function createValidatedPlacementReader(pool: Pool) {
   type Entry =
     { stamp: string; catalog: Promise<TagCatalog> } | { skipUntil: number };
   const cache = new Map<string, Entry>();
@@ -1150,6 +1184,11 @@ export type MaskingContext = {
    * these runs instead of reading them a second time; absent, it reads them.
    */
   runsInForce?: RunsInForce;
+  /**
+   * The read this query belongs to, such as a page read's receipt: its
+   * queries share one validated tag catalog (createPlacementReader).
+   */
+  request?: object;
 };
 
 /**
@@ -1165,7 +1204,7 @@ export async function requestMasking(
   const { db, authorizer, policies, principal, dataset, key, record } = context;
   const catalog =
     context.placements && context.runsInForce
-      ? await context.placements(dataset, context.runsInForce)
+      ? await context.placements(dataset, context.runsInForce, context.request)
       : await tagCatalog(db, dataset, context.runsInForce);
   if (catalog.all.size === 0 && catalog.lineage.size === 0) return null;
   const unmasked = new Set<string>();

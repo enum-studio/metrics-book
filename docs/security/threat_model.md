@@ -3660,6 +3660,23 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   answer's fields, each once, through Cerbos `unmask` in batches of 50. A tag
   first touched by the streamed plan or the header is decided then, before any
   row is kept. A Cerbos or catalog failure refuses the query; it never unmasks.
+- **One parse per plan, one catalog per read, 11 December 2026.** Every
+  checker reads a plan's tree and tokens through `plan-syntax.ts`, which keeps
+  them by the plan's exact text in a bounded process-wide cache: each plan is
+  counted as its text plus 64 bytes a tree node and 2 KiB a plan, more than
+  its heap, within 16 MiB, and plans over 120,000 bytes are never kept, nor is anything of them
+  (security review H1). A tree is a pure function
+  of the text, so it needs no invalidation: a generation, tag or policy change
+  that changes the plan changes its text. Trees are deep-frozen, so a checker
+  that wrote to one would throw rather than change what the next reader
+  proves; planNames' sets refuse writes too, and a failed parse is never kept. Nothing about a reader is kept
+  there: tags, policies, row rules, the binder against the recorded columns
+  and Cerbos are decided on every call. A page or goals read's queries share
+  the tag catalog the first of them validated (`createPlacementReader`, keyed
+  by dataset and runs in force), validated after the read began, so a tag
+  change committed mid-read reaches the next read rather than the read's later
+  queries; a failed validation is not shared, and a changed generation is
+  validated anew.
 - **Plan check.** For a caller with a masked tag, `verifyMaskedPlan` in
   `apps/api/src/semantic/masked-plan.ts` reads the compiled plan before any row
   is requested and the streamed plan before its header is used. A masked
