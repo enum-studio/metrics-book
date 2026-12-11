@@ -359,10 +359,11 @@ function services(
   };
   const sql: string[] = [];
   let calls = 0;
+  const resultStore = createQueryResultStore(pool);
   const queries = createQueryService({
     ui: DEFAULT_UI,
     pool,
-    results: createQueryResultStore(pool),
+    results: resultStore,
     catalog: datasets,
     authorizer,
     audit: fixture.audit,
@@ -441,7 +442,7 @@ function services(
       pageService,
       pageRead: routed,
     });
-  return { pageRead, app, sql };
+  return { pageRead, app, sql, resultStore };
 }
 
 /** Reads a page through the service, as the route runs it: its plan and every line. */
@@ -515,6 +516,39 @@ describe("who may read a page's data", () => {
       (await read(target, "finance/costs", { cookie: finance, origin: BASE }))
         .status,
     ).toBe(200);
+  });
+
+  it("returns complete interactive figures without creating any stored result", async () => {
+    const { app, resultStore } = services();
+    const writes = vi.spyOn(resultStore, "create");
+    const rereads = vi.spyOn(resultStore, "page");
+    const target = app();
+    const cookie = await signIn(fixture.built, ["viewer"]);
+    const headers = { cookie, origin: BASE };
+    const counts = async () =>
+      (
+        await pool.query<{ results: string; rows: string }>(
+          "select (select count(*) from query_result) as results, (select count(*) from query_result_row) as rows",
+        )
+      ).rows[0];
+    const before = await counts();
+    const response = await read(target, "sales/overview", headers, {
+      inline_complete: true,
+    });
+    expect(response.status).toBe(200);
+    const lines = await ndjson(response);
+    expect(lines[0]).toMatchObject({
+      answer: { result_id: null, next_cursor: null, total_rows: 1 },
+    });
+    expect(writes).not.toHaveBeenCalled();
+    expect(rereads).not.toHaveBeenCalled();
+    expect(await counts()).toEqual(before);
+    const legacy = await ndjson(await read(target, "sales/overview", headers));
+    expect(legacy[0]).toMatchObject({
+      answer: { result_id: expect.any(String) as unknown, next_cursor: null },
+    });
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(await counts()).not.toEqual(before);
   });
 
   it("answers a person's plan without running it", async () => {
@@ -616,9 +650,15 @@ describe("who may read a page's data", () => {
     const { app } = services();
     const target = app(keys.built.auth);
     const authorization = { authorization: `Bearer ${key}` };
-    const allowed = await read(target, "sales/overview", authorization);
+    const allowed = await read(target, "sales/overview", authorization, {
+      inline_complete: true,
+    });
     expect(allowed.status).toBe(200);
-    expect(await ndjson(allowed)).toContainEqual(
+    const serviceLines = await ndjson(allowed);
+    expect(serviceLines[0]).toMatchObject({
+      answer: { result_id: expect.any(String) as unknown },
+    });
+    expect(serviceLines).toContainEqual(
       expect.objectContaining({ done: true, queries: 1 }),
     );
     expect([403, 404]).toContain(
@@ -640,7 +680,20 @@ describe("who may read a page's data", () => {
       { version: 1, roles: ["viewer"] },
       "api",
     );
-    const { lines } = await readLines(visitor, "sales/overview");
+    const { pageRead } = services();
+    const run = await pageRead.start(
+      visitor,
+      "sales/overview",
+      { inline_complete: true },
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await run.run((line) => {
+      lines.push(line);
+    });
+    expect(lines[0]).toMatchObject({
+      answer: { result_id: null, next_cursor: null },
+    });
     expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
     await expect(readLines(visitor, "finance/costs")).rejects.toMatchObject({
       status: 404,

@@ -399,6 +399,37 @@ describe("queryDataset's answer", () => {
     SQL,
   );
 
+  it("spools an interactive answer for pagination, a sort or a truncated engine run", async () => {
+    const principal = { ...admin, via: "browser" as const };
+    for (const [options, truncated] of [
+      [{ page_size: 1 }, false],
+      [{ sort: "day:desc" }, false],
+      [{}, true],
+    ] as const) {
+      const queries = service(
+        engineAnswering({ ...PLAIN, has_more: truncated }),
+      );
+      const answer = await queries.queryPageDataset?.(
+        principal,
+        { dataset: "open_sales", aql: "x", ...options },
+        {},
+      );
+      if (!answer?.result_id) throw new Error("Missing stored result");
+      const persisted = await queries.readQueryPage(
+        principal,
+        answer.result_id,
+        {},
+      );
+      expect(persisted.result.records).toEqual(PLAIN.result.records);
+      expect(answer.result.records[0]).toEqual(
+        PLAIN.result.records["sort" in options ? 1 : 0],
+      );
+      expect(answer.has_more).toBe(truncated);
+      if ("page_size" in options)
+        expect(answer.next_cursor).toEqual(expect.any(String));
+    }
+  });
+
   it("stores the whole run and returns only its first page", async () => {
     const engine = engineAnswering(PLAIN);
     const unusedQuery = vi.spyOn(engine, "query");

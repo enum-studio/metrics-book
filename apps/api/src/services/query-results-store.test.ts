@@ -9,6 +9,7 @@ import { roleUrl } from "../../test/database.js";
 import type { Principal } from "../access/principal.js";
 import {
   createQueryResultStore,
+  stageInlinePage,
   type ResultColumn,
 } from "./query-results-store.js";
 
@@ -183,6 +184,27 @@ it.each(["fresh", "mixed", "retained", "vacuumed"])(
     }
   },
 );
+
+it("stages complete batches only, within the row, UTF-8 byte and process limits", () => {
+  const held = Array.from({ length: 8 }, () => stageInlinePage(2, 12));
+  try {
+    expect(held.every(Boolean)).toBe(true);
+    expect(stageInlinePage(2, 12)).toBeUndefined();
+    const [page, invalid] = held;
+    expect(page?.append([["æ"]])).toBe(true);
+    expect(page?.append([["ææ"]])).toBe(false);
+    expect(page?.append([["a"], ["b"]])).toBe(false);
+    expect(invalid?.append([["\0"]])).toBe(false);
+  } finally {
+    const released = held.map((page) => page?.take());
+    expect(released[0]).toMatchObject({
+      totalRows: 1,
+      bytes: 6,
+      completePage: [["æ"]],
+    });
+  }
+  expect(stageInlinePage(1, 8)?.take().totalRows).toBe(0);
+});
 
 it("returns the committed first page only when all rows fit its count and byte limits", async () => {
   for (const [pageSize, batches, fits] of [

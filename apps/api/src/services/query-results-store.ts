@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { Pool, QueryResultRow } from "pg";
-import { ServiceError } from "./query.js";
+import { ServiceError } from "./service-error.js";
 import type { ServiceCode } from "./codes.js";
 import { z } from "zod";
 import type { Principal } from "../access/principal.js";
@@ -75,6 +75,61 @@ const BATCH_ROWS = 500;
 // Bound a page independently of the full stored answer.
 const MAX_PAGE = 1000;
 export const PAGE_MAX_BYTES = 2 * 1024 * 1024;
+// A page can stage up to eight first pages across this API process. Once
+// all slots are occupied, another query uses its normal Postgres writer.
+let stagedPages = 0;
+const MAX_STAGED_PAGES = 8;
+
+export function stageInlinePage(pageSize: number, maxBytes: number) {
+  if (
+    !Number.isInteger(pageSize) ||
+    pageSize < 1 ||
+    pageSize > MAX_PAGE ||
+    stagedPages >= MAX_STAGED_PAGES
+  )
+    return undefined;
+  stagedPages++;
+  let held: Cell[][] | undefined = [];
+  let bytes = 0;
+  let pageBytes = 0;
+  return {
+    append(rows: readonly (readonly Cell[])[]) {
+      if (!held || held.length + rows.length > pageSize) return false;
+      let added = 0,
+        pageAdded = 0;
+      for (const row of rows) {
+        // JSONB rejects NUL and malformed UTF-16. Keep that validation for
+        // these exceptional rows by sending the batch through the writer.
+        if (
+          row.some(
+            (cell) =>
+              typeof cell === "string" &&
+              (cell.includes("\0") || !cell.isWellFormed()),
+          )
+        )
+          return false;
+        const size = Buffer.byteLength(JSON.stringify(row));
+        added += size;
+        // The stored JSONB page counts the space after each cell separator.
+        pageAdded += size + Math.max(0, row.length - 1);
+        if (bytes + added > maxBytes || pageBytes + pageAdded > PAGE_MAX_BYTES)
+          return false;
+      }
+      for (const row of rows) held.push([...row]);
+      bytes += added;
+      pageBytes += pageAdded;
+      return true;
+    },
+    take() {
+      if (!held) throw new Error("The inline page was already released");
+      const completePage = held;
+      held = undefined;
+      stagedPages--;
+      return { id: null, totalRows: completePage.length, bytes, completePage };
+    },
+  };
+}
+
 const CSV_CHUNK_BYTES = 4 * 1024 * 1024;
 // Finished answers remain available for the database-enforced retention period.
 const TTL = 24 * 60 * 60;

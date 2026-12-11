@@ -21830,6 +21830,7 @@ export interface operations {
           filters?: {
             [key: string]: string | string[];
           };
+          inline_complete?: boolean;
           parameter?: string;
           /** @default false */
           plan?: boolean;
@@ -21837,7 +21838,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description One read of the page's data: with "plan": true the planned queries, run nothing; otherwise NDJSON, one {block, part, answer} or {block, part, error} line per part as its query lands, then {done: true, queries, timings}. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes. */
+      /** @description With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. A planned table answer can include table_layout with its dataset, key and field aliases. The final line is {done: true, queries, timings}. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes. */
       200: {
         headers: {
           [name: string]: unknown;
