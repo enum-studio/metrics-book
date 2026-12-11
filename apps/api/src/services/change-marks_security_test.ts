@@ -208,6 +208,56 @@ it("folds one domain without waiting, making its earlier marks stale and leaving
   }
 });
 
+it("makes earlier marks stale with every fold, even one that leaves the horizon value as it was", async () => {
+  // After a restore into a new cluster the restored horizon is ahead of this
+  // cluster's transaction ids, so a fold deletes records without raising it.
+  // It must still write the row anew, or a mark would hold past a deleted
+  // record of a change it never saw.
+  const ahead = await migrator.query<{ horizon: string }>(
+    `update change_horizon
+        set horizon = ((pg_current_xact_id()::text::bigint + 1000000000)::text)::xid8
+      where domain = 'catalog' returning horizon::text`,
+  );
+  try {
+    const before = await mark();
+    const folded = await migrator.query<{ folded: boolean }>(
+      "select change_record_compact('catalog') as folded",
+    );
+    expect(folded.rows[0]?.folded).toBe(true);
+    const after = await migrator.query<{ horizon: string }>(
+      "select horizon::text from change_horizon where domain = 'catalog'",
+    );
+    expect(after.rows[0]?.horizon).toBe(ahead.rows[0]?.horizon);
+    expect(await holds(before)).toBe(false);
+  } finally {
+    await migrator.query(
+      "update change_horizon set horizon = pg_snapshot_xmin(pg_current_snapshot()) where domain = 'catalog'",
+    );
+  }
+});
+
+it("lets a repeatable read writer keep its write when another fold committed after its snapshot", async () => {
+  const id = "dbt_column:change_marks_rr.customer";
+  const writer = await migrator.connect();
+  try {
+    await writer.query("begin isolation level repeatable read");
+    await writer.query("select 1");
+    await migrator.query("select change_record_compact('catalog')");
+    // The horizon row changed after this snapshot: a fold here cannot take
+    // it, and must give up rather than fail the write.
+    const folded = await writer.query<{ folded: boolean }>(
+      "select change_record_compact('catalog') as folded",
+    );
+    expect(folded.rows[0]?.folded).toBe(false);
+    await insertNode(writer, id);
+    await writer.query("commit");
+  } finally {
+    await writer.query("rollback");
+    await migrator.query("delete from catalog_node where id=$1", [id]);
+    writer.release();
+  }
+});
+
 it("never holds a mark taken before a restore wrote the horizon anew, or once the horizon is gone", async () => {
   const before = await mark();
   // A restore loads the row anew: its horizon may equal one a running API

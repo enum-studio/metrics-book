@@ -18,22 +18,23 @@ CREATE TABLE "change_record" (
 -- state changed when a committed row of its domain is missing from it.
 INSERT INTO public.change_horizon (domain, horizon) VALUES ('catalog', '0');
 --> statement-breakpoint
--- Deletes the domain's rows every running transaction already sees and moves
--- its horizon, which makes every earlier mark stale. A call that finds
--- another folding returns at once rather than wait for it.
+-- Deletes the domain's rows every running transaction already sees and
+-- writes its horizon row anew, which makes every earlier mark stale: a fold
+-- that deletes anything always rewrites the row, even when the horizon
+-- value stays, as it does when a restored horizon is ahead of this cluster.
+-- A call that finds another folding, or a writer whose isolation level
+-- cannot fold now, returns at once rather than wait or fail the write.
 CREATE FUNCTION public.change_record_compact(fold text) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 declare
   next xid8 := pg_snapshot_xmin(pg_current_snapshot());
 begin
-  begin
-    perform from public.change_horizon where domain = fold for update nowait;
-  exception when lock_not_available then
-    return false;
-  end;
+  perform from public.change_horizon where domain = fold for update nowait;
   delete from public.change_record where domain = fold and xid < next;
-  update public.change_horizon set horizon = next where domain = fold and horizon < next;
+  update public.change_horizon set horizon = greatest(horizon, next) where domain = fold;
   return true;
+exception when lock_not_available or serialization_failure then
+  return false;
 end $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.change_record_compact(text) FROM PUBLIC;

@@ -54,13 +54,24 @@ could resolve the old state and file it under the new number.
 
 About one write statement in 64 calls `change_record_compact(domain)`. It
 takes the domain's horizon row with `for update nowait`, so it skips at once
-if another fold holds it. It deletes the domain's records below the oldest
-running transaction and moves the horizon, which makes every earlier mark
-stale, since a mark holds only while the horizon row is the one it saw.
+if another fold holds it, and a repeatable read or serializable writer whose
+snapshot is older than the last fold skips too rather than fail its write.
+It deletes the domain's records below the oldest running transaction and
+writes the horizon row anew, raising its value when it can. A mark holds
+only while the horizon row is the one it saw, so every fold makes every
+earlier mark stale. The row is written anew even when the value stays: after
+a restore into another cluster the restored horizon is ahead of the new
+cluster's ids, and a fold that deleted records without writing the row
+would let a mark hold past a change it never saw.
 
 A restore writes each horizon row anew, which gives it a new xmin, so no
 mark from before the restore holds. `change_record` is not restored: its
 ids belong to the old cluster. A missing horizon row answers changed.
+
+A mark compares the horizon row's xmin, a 32-bit id. A restore into another
+cluster with an API process left running could in principle give the new row
+the same xmin and value as the one a mark saw; the runbook replaces the
+server and so the process, which makes that out of reach.
 
 ## What it does not cover
 

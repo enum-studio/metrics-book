@@ -1073,8 +1073,9 @@ def selected_toc(data: bytes) -> bytes:
                 # A set-password link's digest and a password's hash.
                 "password_link",
                 "password_credential",
-                # Transaction ids of another cluster mean nothing here; the
-                # restored horizon rows make every earlier mark stale.
+                # Transaction ids of another cluster mean nothing here. The
+                # restored horizon rows make every earlier mark stale, and
+                # every later fold writes them anew.
                 "change_record",
             }
         ):

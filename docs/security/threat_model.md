@@ -3648,8 +3648,8 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
 - **One parse per plan, one catalog per read, 11 December 2026.** Every
   checker reads a plan's tree and tokens through `plan-syntax.ts`, which keeps
   them by the plan's exact text in a bounded process-wide cache: each plan is
-  counted as its text plus 64 bytes a tree node, more than its heap, within
-  16 MiB, and plans over 120,000 bytes are never kept, nor is anything of them
+  counted as its text plus 64 bytes a tree node and 2 KiB a plan, more than
+  its heap, within 16 MiB, and plans over 120,000 bytes are never kept, nor is anything of them
   (security review H1). A tree is a pure function
   of the text, so it needs no invalidation: a generation, tag or policy change
   that changes the plan changes its text. Trees are deep-frozen, so a checker
@@ -3670,8 +3670,8 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   id, so no writer waits on another. A miss reads the catalog and its mark
   in one repeatable-read snapshot; a hit is served only if no committed
   record of the domain is invisible to that snapshot and the domain's
-  `change_horizon` row is the one it saw. Compaction moves the horizon and a
-  restore writes it anew, so either makes every earlier mark stale, and a
+  `change_horizon` row is the one it saw. Every compaction and every restore
+  writes that row anew, so either makes every earlier mark stale, and a
   missing horizon answers changed. This replaces a content stamp that gave
   up above 8,192 rows or 1 MiB, so a large project read its whole catalog on
   every query. A kept catalog is bounded by its own count, 8 MiB, four per
