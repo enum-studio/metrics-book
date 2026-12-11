@@ -2512,11 +2512,9 @@ it("uses the configured absolute CSV origin despite forwarded headers and refuse
     app,
   );
   expect(rest.status).toBe(200);
-  expect(
-    storedPage
-      .parse(await rest.json())
-      .csv_url.startsWith("/api/v1/downloads/mb_dl_"),
-  ).toBe(true);
+  expect(storedPage.parse(await rest.json()).csv_url).toBe(
+    `/api/v1/query-results/${first.result_id}.csv`,
+  );
   for (const name of ["query", "get_query_page"]) {
     const args =
       name === "query"

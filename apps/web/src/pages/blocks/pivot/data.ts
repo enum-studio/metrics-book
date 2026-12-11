@@ -1,3 +1,4 @@
+import { pageCsv } from "../../page-csv";
 import { queryOptions } from "@tanstack/react-query";
 import { isDecimal } from "@metrics-book/charts";
 import {
@@ -119,7 +120,7 @@ export const pivotPartQuery = (
         };
         let partial = !add(answer.result);
         let cursor = partial ? null : answer.next_cursor;
-        while (cursor !== null) {
+        while (answer.result_id !== null && cursor !== null) {
           const next = await read(
             api.GET("/api/v1/query-results/{id}", {
               signal,
@@ -194,7 +195,7 @@ export const pivotPartQuery = (
         // The anonymous limit counts one detection cell more than it shows.
         limit: anonymous ? ANONYMOUS_PIVOT_CELLS : built.limit,
         format: definition.format ?? null,
-        csv: `/api/v1/query-results/${encodeURIComponent(answer.result_id)}.csv`,
+        csv: pageCsv(answer, source, partNames.pivot(index, part)),
       };
     },
   });

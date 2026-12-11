@@ -29,6 +29,17 @@ blocks at once and sends table layouts with the data. KPI tiles load the
 previous period's weekly detail when a reader inspects the tile. Repeated
 queries can reuse eligible results on projects without row rules.
 
+Interactive reports send small complete answers directly to the browser. A
+table's Download CSV button prepares the selected table on demand and checks
+that its figures still match. Paginated results and CSV URLs used by custom
+drawing scripts still have stored results. MCP writes batches of rows while the
+warehouse produces the next batch.
+
+The web app downloads its startup JavaScript in one file. Opening a report
+fetches the account, brand, navigation and page definition while the screen
+loads. Returning to a fresh report in the same signed-in tab can display its
+cached data without a second report request.
+
 The stack takes the host it runs on. `mb sizing apply` gives jobs and anfra
 what the other services leave of the host, less a reserve and any other
 containers, past floors that fit an 8 GiB VM; `mb dev up` sizes its own stack

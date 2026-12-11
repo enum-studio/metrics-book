@@ -57,10 +57,12 @@ import {
   type QueryEvidence,
   QueryEvidenceUnavailable,
 } from "./query-evidence.js";
-import type {
-  QueryResultStore,
-  ResultColumn,
-  ResultWriter,
+import {
+  stageInlinePage,
+  resultCursor,
+  type QueryResultStore,
+  type ResultColumn,
+  type ResultWriter,
 } from "./query-results-store.js";
 import {
   type AccessResource,
@@ -194,8 +196,8 @@ export const queryHash = (aql: string, input?: QueryTransforms) =>
         .update(JSON.stringify([aql, input]))
         .digest("hex");
 export type PageInput = { cursor?: string; page_size?: number; sort?: string };
-export type QueryPage = {
-  result_id: string;
+export type QueryPage<Id extends string | null = string> = {
+  result_id: Id;
   total_rows: number;
   next_cursor: string | null;
   columns: QueryColumn[];
@@ -244,8 +246,11 @@ export type QueryWarning =
  * What the api answers to a query. The SQL that ran stays in the service, in
  * the audit log as sql_hash; the answer carries only the hash.
  */
-export type QueryAnswer = Omit<QueryResult, "sql"> &
-  QueryPage & {
+export type QueryAnswer<Id extends string | null = string> = Omit<
+  QueryResult,
+  "sql"
+> &
+  QueryPage<Id> & {
     /** The id `explain query:<id>` accepts: the audit id of this query. */
     request_id: string;
     sql_hash: string;
@@ -255,6 +260,14 @@ export type QueryAnswer = Omit<QueryResult, "sql"> &
     link_target: LinkTarget;
     warnings: QueryWarning[];
   };
+
+type QueryOptions = NonNullable<Parameters<QueryService["queryDataset"]>[2]>;
+function requireStoredAnswer(
+  answer: QueryAnswer<string | null>,
+): asserts answer is QueryAnswer {
+  if (answer.result_id === null)
+    throw new Error("A stored query requires a result ID");
+}
 
 export interface QueryService {
   readonly weekStarts: string;
@@ -288,6 +301,11 @@ export interface QueryService {
     item?: { input?: QueryInput; rpcId?: string | number },
   ): object;
   describeDataset(principal: Principal, name: string): Promise<ShowDataset>;
+  queryPageDataset?(
+    principal: Principal,
+    input: QueryInput,
+    options: Pick<QueryOptions, "requestId" | "responseSignal" | "prepaid">,
+  ): Promise<QueryAnswer<string | null>>;
   queryDataset(
     principal: Principal,
     input: QueryInput,
@@ -1802,15 +1820,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
     );
   }
 
-  function formatPage(
+  function formatPage<Id extends string | null>(
     principal: Principal,
-    id: string,
+    id: Id,
     totalRows: number,
     nextCursor: string | null,
     columns: StoredColumn[],
     fields: string[],
     records: QueryPage["result"]["records"],
-  ): QueryPage {
+  ): QueryPage<Id> {
     const maskedFields = columns.flatMap(
       (column) => column.masked_fields ?? [],
     );
@@ -1839,7 +1857,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
     };
   }
 
-  return {
+  const implementation: Omit<
+    QueryService,
+    "queryDataset" | "queryPageDataset"
+  > & {
+    queryDataset(
+      principal: Principal,
+      input: QueryInput,
+      options?: QueryOptions,
+      inline?: boolean,
+    ): Promise<QueryAnswer<string | null>>;
+  } = {
     weekStarts: engine.weekStarts,
     rowRuled: (dataset) => (catalog.rowRules?.(dataset) ?? []).length > 0,
     readQueryPage: (
@@ -2157,6 +2185,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         boundByExport,
         rowScopeCheck,
       } = {},
+      inline = false,
     ) =>
       guardAudit(async () => {
         // A page export reads only its own datasets, and in them only the
@@ -2194,11 +2223,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
         const leave = enterAnonymousQuery();
         let release: (() => void) | undefined;
         let writer: ResultWriter | undefined;
+        let staged: ReturnType<typeof stageInlinePage>;
         let storedId: string | undefined;
         let storedRows = 0,
           storedBytes = 0;
         const lease = new AbortController();
         const close = () => {
+          staged?.take();
+          staged = undefined;
           responseSignal?.removeEventListener("abort", close);
           lease.abort();
         };
@@ -2448,17 +2480,40 @@ export function createQueryService(deps: QueryDeps): QueryService {
               )
                 verifyAll = verifyFunctions;
               const columns: StoredColumn[] = [];
-              const openWriter = async () =>
-                (writer ??= await results.create(principal, {
+              if (
+                inline &&
+                !sort &&
+                !prepareAnswer &&
+                answerMaxBytes === QUERY_REST_MAX_BYTES &&
+                principal.page_export === undefined &&
+                (principal.kind === "anonymous" ||
+                  (principal.kind === "person" && principal.via === "browser"))
+              ) {
+                staged = stageInlinePage(
+                  page_size ?? 100,
+                  principal.kind === "anonymous"
+                    ? ANONYMOUS_LIMITS.answerBytes
+                    : RESULT_MAX_BYTES,
+                );
+              }
+              const openWriter = async () => {
+                const active = (writer ??= await results.create(principal, {
                   dataset,
                   aqlHash: requestedHash,
                   columns,
-                  ...(!sort && { completePageSize: page_size ?? 100 }),
+                  ...(!sort && { firstPageSize: page_size ?? 100 }),
                   rowScope,
                   // Read when the answer is finished, after every tag it
                   // touches is decided.
                   masking: () => masking?.stored() ?? null,
                 }));
+                if (staged) {
+                  const kept = staged.take();
+                  staged = undefined;
+                  if (kept.totalRows) await active.append(kept.completePage);
+                }
+                return active;
+              };
               // One row and change flags cover all batches without retaining the answer.
               let firstRow:
                 QueryResult["result"]["records"][number] | undefined;
@@ -2564,13 +2619,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 // Masked here, before the batch is kept, stored or paged.
                 const rows = masking ? masking.mask(received) : received;
                 signal.throwIfAborted();
-                const active = await openWriter();
-                if (signal.aborted || lease.signal.aborted) {
-                  await active.abort();
-                  signal.throwIfAborted();
-                  lease.signal.throwIfAborted();
+                lease.signal.throwIfAborted();
+                if (!staged?.append(rows)) {
+                  const active = await openWriter();
+                  if (signal.aborted || lease.signal.aborted) {
+                    await active.abort();
+                    signal.throwIfAborted();
+                    lease.signal.throwIfAborted();
+                  }
+                  await active.append(rows);
                 }
-                await active.append(rows);
                 signal.throwIfAborted();
                 for (const row of rows) {
                   firstRow ??= row;
@@ -2758,10 +2816,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 });
                 if (answer !== undefined) queryAnswers.set(answerKey, answer);
               }
-              const active = await openWriter();
               deadline.throwIfAborted();
-              const stored = await active.finish(sha256(streamed.sql));
-              storedId = stored.id;
+              const stored =
+                staged && !streamed.has_more
+                  ? staged.take()
+                  : await (await openWriter()).finish(sha256(streamed.sql));
+              staged = undefined;
+              storedId = stored.id ?? undefined;
               storedRows = stored.totalRows;
               storedBytes = stored.bytes;
               let warningColumns = streamed.queryColumns;
@@ -2790,18 +2851,28 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   isMeasure: column.isMeasure || metrics.has(column.fieldName),
                 }));
               }
-              let first =
-                stored.completePage === undefined
-                  ? await page(principal, stored.id, { page_size, sort })
-                  : formatPage(
-                      principal,
-                      stored.id,
-                      stored.totalRows,
-                      null,
-                      columns,
-                      columns.map((column) => column.name),
-                      stored.completePage,
-                    );
+              const firstPage = (size = page_size ?? 100) => {
+                const held =
+                  stored.id === null ? stored.completePage : stored.firstPage;
+                if (held === undefined) {
+                  if (stored.id === null)
+                    throw new Error("Missing inline rows");
+                  return page(principal, stored.id, { page_size: size, sort });
+                }
+                const rows = held.length <= size ? held : held.slice(0, size);
+                return formatPage(
+                  principal,
+                  stored.id,
+                  stored.totalRows,
+                  stored.id !== null && rows.length < stored.totalRows
+                    ? resultCursor(stored.id, "", rows.length - 1)
+                    : null,
+                  columns,
+                  columns.map((column) => column.name),
+                  rows,
+                );
+              };
+              let first = await firstPage();
               const warnings = repeatedTotals({
                 columns: warningColumns,
                 result: {
@@ -2861,17 +2932,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 );
               };
               while (
+                stored.id !== null &&
                 answerMaxBytes === QUERY_MCP_MAX_BYTES &&
                 pageBytes() > answerMaxBytes &&
                 first.result.records.length > 1
               ) {
-                first = await page(principal, stored.id, {
-                  page_size: Math.max(
-                    1,
-                    Math.floor(first.result.records.length / 2),
-                  ),
-                  sort,
-                });
+                first = await firstPage(
+                  Math.max(1, Math.floor(first.result.records.length / 2)),
+                );
                 answer = build();
               }
               if (
@@ -2899,13 +2967,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     status: code,
                   }),
               });
-              release = prepareAnswer
-                ? await prepareAnswer(answer, lease.signal)
-                : bufferQueryAnswer(
-                    answer,
-                    Buffer.byteLength(JSON.stringify(answer)),
-                    lease.signal,
-                  );
+              if (prepareAnswer) {
+                requireStoredAnswer(answer);
+                release = await prepareAnswer(answer, lease.signal);
+              } else {
+                release = bufferQueryAnswer(
+                  answer,
+                  Buffer.byteLength(JSON.stringify(answer)),
+                  lease.signal,
+                );
+              }
               return answer;
             },
             (result) => ({
@@ -2932,9 +3003,24 @@ export function createQueryService(deps: QueryDeps): QueryService {
             throw error.cause;
           throw error;
         } finally {
+          staged?.take();
           leave();
         }
       }),
+  };
+  return {
+    ...implementation,
+    async queryDataset(principal, input, options) {
+      const answer = await implementation.queryDataset(
+        principal,
+        input,
+        options,
+      );
+      requireStoredAnswer(answer);
+      return answer;
+    },
+    queryPageDataset: (principal, input, options) =>
+      implementation.queryDataset(principal, input, options, true),
   };
 }
 

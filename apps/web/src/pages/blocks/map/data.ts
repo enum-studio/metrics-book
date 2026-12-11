@@ -1,3 +1,4 @@
+import { pageCsv, type PageCsv } from "../../page-csv";
 import {
   mapDataset,
   mapPointLimit,
@@ -37,7 +38,7 @@ export type MapAnswer = {
   format: string | null;
   /** The metric has a values date, so the map can read a period and its comparison. */
   dated: boolean;
-  csv: string | null;
+  csv: PageCsv | null;
   data: { columns: QueryAnswer["columns"]; rows: unknown[][] };
 };
 
@@ -176,7 +177,11 @@ export const mapQuery = (
       const collect = async (answer: QueryAnswer) => {
         rows.push(...answer.result.records);
         let cursor = answer.next_cursor;
-        while (cursor !== null && rows.length <= cap) {
+        while (
+          answer.result_id !== null &&
+          cursor !== null &&
+          rows.length <= cap
+        ) {
           const next = await read(
             api.GET("/api/v1/query-results/{id}", {
               signal,
@@ -231,7 +236,11 @@ export const mapQuery = (
         points,
         missing,
         capped,
-        csv: `/api/v1/query-results/${encodeURIComponent(answer.result_id)}.csv`,
+        csv: pageCsv(
+          answer,
+          source,
+          source ? partNames.period(source.name, period) : "",
+        ),
         data: { columns: answer.columns, rows },
       };
     },

@@ -761,7 +761,7 @@ it.each(["viewer", "sales_viewer", "admin", "none", "service"])(
             })
             .parse(result);
           expect(Number.isFinite(Date.parse(csv_expires_at))).toBe(true);
-          const download = await from(app, csv_url);
+          const download = await from(app, csv_url, { headers: credential });
           expect(download.status).toBe(200);
           await download.text();
           for (const suffix of ["", ".csv"]) {
@@ -774,7 +774,9 @@ it.each(["viewer", "sales_viewer", "admin", "none", "service"])(
               const page = z
                 .object({ csv_url: z.string(), csv_expires_at: z.string() })
                 .parse(await stored.json());
-              expect(page.csv_url === csv_url).toBe(false);
+              expect(page.csv_url === csv_url).toBe(
+                credential.cookie !== undefined,
+              );
             } else await stored.text();
           }
         }
@@ -1126,7 +1128,7 @@ it("fails POST atomically when a CSV link cannot be stored", async () => {
     "revoke insert (connection) on query_result_link from api_rw",
   );
   try {
-    const response = await request("/query", headers.viewer, "POST");
+    const response = await request("/query", headers.service, "POST");
     expect(response.status).toBe(503);
     const body: unknown = await response.json();
     expect(body).toMatchObject({ error: "unavailable" });
@@ -1235,6 +1237,12 @@ it("documents the team alert authorization surface", async () => {
     expect(operation?.operationId).toBe(operationId);
     expect(operation?.responses).toHaveProperty("401");
     expect(operation?.responses).toHaveProperty("403");
-    expect(operation?.responses).toHaveProperty("404");
+    if (operationId === "list_alert_editors") {
+      // The collection lists visible teams, including an empty list.
+      expect(operation?.responses).toHaveProperty("200");
+      expect(operation?.responses).not.toHaveProperty("404");
+    } else {
+      expect(operation?.responses).toHaveProperty("404");
+    }
   }
 });

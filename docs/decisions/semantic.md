@@ -508,8 +508,13 @@ the figure the marts design reconciles.
 
 ## Store one run, then page or download it
 
-Every query streams once into Postgres. REST, MCP and the CLI read pages or
-stream CSV from that stored run, with ownership, Cerbos and audit on each read.
+Interactive website pages return complete results inline when they fit the page limits.
+Queries that need pagination or a CSV download store the result in Postgres.
+MCP overlaps a small row insert with the next warehouse batch, with at most
+one 64 KiB insert in flight per writer. The first unsorted page comes from
+those same masked rows. The API waits for the full result to commit before
+returning its id or download link. Later pages and CSV downloads recheck
+ownership and access and record the read in the audit log.
 Paging never reruns anfra, whose rows have no stable order across executions.
 The query row limit remains 1,000 by default and at most 50,000.
 Stops being right when answers must outlive a warehouse publish as governed
@@ -526,9 +531,10 @@ snapshots; those need a separate lifecycle and explicit versioned definitions.
 | 15 minutes per CSV link | A hosted MCP client can download without an API credential and retry a failed stream. | Client download times or the tolerated bearer exposure changes. |
 
 `csv_url` is a relative deployment path on REST and an absolute URL on MCP,
-built from the configured resource origin. Each query and page answer mints
-a fresh link bound to its result, principal and minting credential; only its
-SHA-256 digest is stored. Anyone receiving it can download every row until
+built from the configured resource origin. Browser sessions download stored
+results through the authenticated result route until the result expires.
+MCP and API-token query and page answers mint a fresh bearer link bound to
+the result, principal and minting credential. Postgres stores its SHA-256 digest. Anyone receiving it can download every row until
 expiry while the owner's access and credential hold. Keep links out of logs
 and transcripts. MCP answers carry `Cache-Control: no-store`; audit strings
 containing `mb_dl_` are digested by the shared audit writer. Revisit absolute

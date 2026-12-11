@@ -1,3 +1,4 @@
+import { DownloadCsv } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -469,11 +470,7 @@ export default function Table(props: BlockProps) {
             }}
           />
         )}
-        {csv && (
-          <a className="mb-button" href={answer.data.csv} download>
-            Download CSV
-          </a>
-        )}
+        {csv && <DownloadCsv csv={answer.data.csv} />}
       </div>
       {answer.data.capped && (
         <p className="text-meta text-ink-secondary" data-table-capped>

@@ -275,7 +275,7 @@ export function pageRoutes(
         responses: {
           200: {
             description:
-              'With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}. A planned table answer can include table_layout with its dataset, key and field aliases. The final line is {done: true, queries, timings}. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes.',
+              'With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. A planned table answer can include table_layout with its dataset, key and field aliases. The final line is {done: true, queries, timings}. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes.',
             content: {
               "application/json": { schema: resolver(pagePlanAnswer) },
               "application/x-ndjson": { schema: resolver(z.string()) },

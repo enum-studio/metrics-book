@@ -12,6 +12,7 @@ import { alertsData } from "../alerts";
 import { tileData } from "../kpi-tiles";
 import { noticeData } from "../notice";
 import { trendData, trendNotesQuery } from "../trend";
+import type { PageCsv } from "../../page-csv";
 import type { PageViewer } from "../../viewer";
 import type { MetricRef, PageMetricDescriptors } from "../../data";
 import { columnsOf, tableQuery } from "../table/data";
@@ -38,6 +39,14 @@ import {
   type BlockRead,
 } from "../../page-read";
 import { metricRef, metricRefs, type BlockProps } from "../types";
+
+// A script can receive a CSV URL or a map with no CSV. Inline download
+// state belongs to the host, including when an older answer is still cached.
+function scriptResult<T extends { csv: PageCsv | null }>(result: T): T {
+  if (result.csv !== null && typeof result.csv !== "string")
+    throw new Error("Refresh the page to load this drawing’s CSV result.");
+  return result;
+}
 
 function requireViewer(viewer: PageViewer | null) {
   if (viewer === null) throw new Error("Custom metric data needs a viewer");
@@ -249,7 +258,7 @@ export const customDataQuery = (
             ),
             read,
             signal,
-          );
+          ).then(scriptResult);
           const columns = columnsOf(inputs).filter(
             (column) => privateViewer !== null || column.kind !== "record",
           );
@@ -402,7 +411,7 @@ export const customDataQuery = (
                   ),
                   read,
                   signal,
-                ),
+                ).then(scriptResult),
               ),
             ),
           };
@@ -473,7 +482,7 @@ export const customDataQuery = (
                           ),
                           read,
                           signal,
-                        ),
+                        ).then(scriptResult),
                       ] as const,
                   ),
                 ),

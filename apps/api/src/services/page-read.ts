@@ -63,6 +63,8 @@ export const pageReadInput = z.strictObject({
   parameter: z.string().min(1).max(1024).optional(),
   /** A signed-in interactive page reads a built-in KPI's prior weekly points on inspection. */
   defer_kpi_comparison_series: z.boolean().optional(),
+  /** Interactive renders can consume a complete result without a stored query ID. */
+  inline_complete: z.boolean().optional(),
   /** Answer the plan, run nothing. */
   plan: z.boolean().default(false),
   /**
@@ -123,7 +125,7 @@ export type PageReadLine =
   | {
       block: string;
       part: string;
-      answer: QueryAnswer & { table_layout?: TableLayout };
+      answer: QueryAnswer<string | null> & { table_layout?: TableLayout };
     }
   | { block: string; part: string; error: z.infer<typeof refusal> }
   /**
@@ -228,7 +230,10 @@ type Deps = {
     >;
   };
   catalog: { forPrincipal(principal: Principal): PageReadCatalog };
-  queries: Pick<QueryService, "queryDataset" | "weekStarts">;
+  queries: Pick<
+    QueryService,
+    "queryDataset" | "queryPageDataset" | "weekStarts"
+  >;
   datasets: Pick<DatasetCatalog, "rowRules">;
   limiter: RateLimiter;
   now?: () => Date;
@@ -445,6 +450,7 @@ export function createPageRead(deps: Deps) {
             refused,
             requestId,
             prepaid,
+            input.inline_complete === true,
             emit,
             responseSignal,
           );
@@ -460,6 +466,7 @@ export function createPageRead(deps: Deps) {
     refused: readonly RefusedPart[],
     requestId: string,
     prepaid: PrepaidRead,
+    inlineComplete: boolean,
     emit: (line: PageReadLine) => Promise<void> | void,
     responseSignal?: AbortSignal,
   ) {
@@ -511,7 +518,15 @@ export function createPageRead(deps: Deps) {
         // Each answer's lease ends once its parts are sent.
         const child = new AbortController();
         try {
-          const answer = await deps.queries.queryDataset(
+          const queryDataset =
+            inlineComplete &&
+            !query.requiresStoredResult &&
+            principal.page_export === undefined &&
+            (anonymous ||
+              (principal.kind === "person" && principal.via === "browser"))
+              ? (deps.queries.queryPageDataset ?? deps.queries.queryDataset)
+              : deps.queries.queryDataset;
+          const answer = await queryDataset(
             principal,
             {
               dataset: query.dataset,
