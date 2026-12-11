@@ -319,31 +319,35 @@ export function createAlertService({
             effectiveDate,
           );
           const masked = new Map<string, AlertMaskedField>();
-          const current = await values(
-            principal,
-            rule,
-            date,
-            period,
-            digest,
-            masked,
-            shown,
-            responseSignal,
-            read,
-          );
-          const previous =
+          // The period and its comparison read side by side; one that fails
+          // stops the other, and fails the rule as it did one after another.
+          const sibling = new AbortController();
+          const periodSignal = responseSignal
+            ? AbortSignal.any([responseSignal, sibling.signal])
+            : sibling.signal;
+          const periodValues = (over: AlertPeriod) =>
+            values(
+              principal,
+              rule,
+              date,
+              over,
+              digest,
+              masked,
+              shown,
+              periodSignal,
+              read,
+            ).catch((error: unknown) => {
+              sibling.abort();
+              throw error;
+            });
+          const [current, previous] = await Promise.all([
+            periodValues(period),
             "change" in rule.when
-              ? await values(
-                  principal,
-                  rule,
-                  date,
+              ? periodValues(
                   comparisonPeriod(period, rule.grain, rule.when.against),
-                  digest,
-                  masked,
-                  shown,
-                  responseSignal,
-                  read,
                 )
-              : [];
+              : Promise.resolve([]),
+          ]);
           answers.push({
             generation,
             receipt,
