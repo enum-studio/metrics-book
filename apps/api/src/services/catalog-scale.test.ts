@@ -2,194 +2,240 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { allowing, person } from "../../test/catalog-fixture.js";
 import { roleUrl } from "../../test/database.js";
 import {
   buildLargeCatalog,
   seedLargeCatalog,
+  type LargeCatalog,
 } from "../../test/large-catalog.js";
 import { writeProjectCatalog } from "../../test/project-catalog.js";
 import { loadDatasetCatalog } from "../access/catalog.js";
 import { createAuditLog } from "../audit/audit-log.js";
-import { DATA_FRESHNESS_STATEMENT } from "./catalog-data-freshness.js";
+import {
+  DATA_FRESHNESS_STATEMENT,
+  freshnessRows,
+} from "./catalog-data-freshness.js";
+import {
+  catalogGraph,
+  forgetCatalogGraph,
+  GRAPH_STATEMENT,
+} from "./catalog-graph.js";
 import { createCatalogService, type ReadPool } from "./catalog.js";
-import { METRIC_TEXT_STATEMENT } from "./metric-text.js";
+import { METRIC_TEXT_PARTS, metricTextParts } from "./metric-text.js";
 
+// A catalog of the larger project's shape (test/large-catalog.ts), committed
+// so the kept graph is what a request is served, and removed after.
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
-const accessPool = new pg.Pool({ connectionString: roleUrl("api_rw") });
-afterAll(() =>
-  Promise.all([migrator.end(), auditPool.end(), accessPool.end()]),
-);
+const api = new pg.Pool({ connectionString: roleUrl("api_rw") });
+const prefix = `s${String(Date.now() % 1e9)}`;
+const sha = "5".repeat(40);
+let built: LargeCatalog;
+let project: string;
 
-// A profile, not a proof: it prints where a page plan's catalog time goes on
-// a catalog of the larger project's shape.
-it("profiles the catalog reads a page plan makes at scale", async () => {
-  const prefix = `s${String(Date.now() % 1e9)}`;
-  const built = buildLargeCatalog(prefix);
+beforeAll(async () => {
+  built = buildLargeCatalog(prefix);
+  project = mkdtempSync(join(tmpdir(), "mb-scale-"));
   const db = await migrator.connect();
-  const project = mkdtempSync(join(tmpdir(), "mb-scale-"));
   try {
     await db.query("begin");
-    const seeded = performance.now();
     await seedLargeCatalog(db, built, {
       embeddings: process.env.MB_SCALE_EMBEDDINGS === "1",
     });
     await db.query(
       "insert into catalog_sync (git_sha, status, finished_at) values ($1, 'passed', now())",
-      ["5".repeat(40)],
+      [sha],
     );
+    await db.query("commit");
     await db.query("analyze catalog_node; analyze catalog_edge");
-    console.log(`seeded in ${(performance.now() - seeded).toFixed(0)} ms`);
-    const size = await db.query<{ heap: string; total: string }>(
-      "select pg_size_pretty(pg_relation_size('catalog_node')) as heap, pg_size_pretty(pg_total_relation_size('catalog_node')) as total",
-    );
-    console.log("catalog_node", JSON.stringify(size.rows[0]));
-
-    const allowed = built.datasets;
-    const metrics = built.nodes
-      .filter((node) => node.kind === "metric")
-      .slice(0, 13)
-      .map((node) => node.id);
-    const time = async (label: string, text: string, values: unknown[]) => {
-      const runs: number[] = [];
-      let rows = 0;
-      for (let run = 0; run < 4; run++) {
-        const started = performance.now();
-        rows = (await db.query(text, values)).rowCount ?? 0;
-        runs.push(performance.now() - started);
-      }
-      const plan = await db.query<{ "QUERY PLAN": string }>(
-        `explain (analyze, buffers, timing off, summary on) ${text}`,
-        values,
-      );
-      console.log(
-        `${label}: ${runs.map((ms) => ms.toFixed(1)).join(" / ")} ms, ${String(rows)} rows`,
-      );
-      console.log(
-        plan.rows
-          .map((row) => row["QUERY PLAN"])
-          .filter((line) =>
-            /CTE|Recursive|Execution|Planning|Hash Join|Seq Scan|Sort|Aggregate/.test(
-              line,
-            ),
-          )
-          .slice(0, 40)
-          .join("\n"),
-      );
-    };
-    await time("data freshness, 13 metrics", DATA_FRESHNESS_STATEMENT, [
-      allowed,
-      [],
-      metrics,
-      allowed,
-      3_001,
-      built.publication,
-    ]);
-    await time("data freshness, one dataset", DATA_FRESHNESS_STATEMENT, [
-      allowed,
-      [],
-      [`dataset:${allowed[0] ?? ""}`],
-      allowed,
-      3_001,
-      built.publication,
-    ]);
-    await time("metric text", METRIC_TEXT_STATEMENT, [allowed, []]);
-
-    // The service calls a plan makes, each statement timed.
-    writeProjectCatalog(project, {
-      datasets: allowed.map((name, index) => ({
-        name,
-        tags: [`domain:area${String(index % 5)}`],
-        template: null,
-      })),
-    });
-    const statements: { text: string; ms: number }[] = [];
-    const pool: ReadPool = {
-      connect: () =>
-        Promise.resolve({
-          query: async <R extends pg.QueryResultRow>(
-            text: string,
-            values?: unknown[],
-          ) => {
-            const started = performance.now();
-            try {
-              return text.startsWith("begin")
-                ? await db.query<R>("savepoint read")
-                : text === "rollback"
-                  ? await db.query<R>("rollback to savepoint read")
-                  : await db.query<R>(text, values);
-            } finally {
-              statements.push({
-                text: text.replace(/\s+/g, " ").slice(0, 70),
-                ms: performance.now() - started,
-              });
-            }
-          },
-          release: () => undefined,
-        }),
-    };
-    const service = createCatalogService({
-      commit: "0".repeat(40),
-      pool,
-      authorizer: allowing(...allowed),
-      catalog: loadDatasetCatalog(project),
-      audit: createAuditLog(auditPool, accessPool),
-    });
-    const principal = person(["viewer"], "catalog-scale-");
-    const scoped = service.forPrincipal(principal);
-    const names = metrics.map((id) => id.slice("metric:".length));
-    const calls: [string, () => Promise<unknown>][] = [
-      [
-        "catalogTree value_dates",
-        () => scoped.catalogTree(principal, { value_dates: true }),
-      ],
-      [
-        "pageMetricDescriptors 13",
-        () => scoped.pageMetricDescriptors(principal, names),
-      ],
-      [
-        "getMetric",
-        () => scoped.getMetric(principal, { name: names[0] ?? "" }),
-      ],
-      [
-        "tableSchema",
-        () => scoped.tableSchema(principal, { name: allowed[0] ?? "" }),
-      ],
-      [
-        "getDataset",
-        () => scoped.getDataset(principal, { name: allowed[0] ?? "" }),
-      ],
-    ];
-    for (const [label, call] of calls)
-      for (let run = 0; run < 3; run++) {
-        statements.length = 0;
-        const started = performance.now();
-        let failed = "";
-        try {
-          await call();
-        } catch (error) {
-          failed = ` FAILED ${String(error).slice(0, 120)}`;
-        }
-        const total = performance.now() - started;
-        const sql = statements.reduce((sum, each) => sum + each.ms, 0);
-        console.log(
-          `${label} run ${String(run)}: ${total.toFixed(1)} ms, ${String(statements.length)} statements ${sql.toFixed(1)} ms${failed}`,
-        );
-        if (run === 2)
-          for (const each of [...statements]
-            .sort((a, b) => b.ms - a.ms)
-            .slice(0, 6))
-            console.log(`  ${each.ms.toFixed(1)} ms  ${each.text}`);
-      }
-    expect(built.nodes.length).toBe(7_430);
   } finally {
-    await db.query("rollback");
     db.release();
-    rmSync(project, { recursive: true, force: true });
-    await migrator.query(
-      "delete from audit_event where principal_id like 'catalog-scale-%'",
-    );
   }
 }, 600_000);
+afterAll(async () => {
+  await migrator.query("delete from catalog_node where strpos(id, $1) > 0", [
+    prefix,
+  ]);
+  await migrator.query("delete from catalog_sync where git_sha = $1", [sha]);
+  await migrator.query(
+    "delete from audit_event where principal_id like 'catalog-scale-%'",
+  );
+  rmSync(project, { recursive: true, force: true });
+  await Promise.all([migrator.end(), auditPool.end(), api.end()]);
+});
+
+/** One read-only request snapshot, as the catalog reads. */
+async function snapshot<T>(work: (db: pg.PoolClient) => Promise<T>) {
+  const client = await api.connect();
+  try {
+    await client.query("begin isolation level repeatable read read only");
+    return await work(client);
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
+}
+const ms = (started: number) => (performance.now() - started).toFixed(1);
+const mine = (rows: readonly object[]) =>
+  rows.filter((row) =>
+    Object.values(row).some(
+      (value) => typeof value === "string" && value.includes(prefix),
+    ),
+  );
+const sorted = (rows: readonly object[]) =>
+  rows.map((row) => JSON.stringify(Object.entries(row).sort())).sort();
+
+it("answers as the statements do at the larger project's scale", async () => {
+  const all = built.datasets;
+  const visibilities: [string[], string[]][] = [
+    [all, []],
+    [all.slice(0, 5), []],
+    [[all[3] ?? ""], []],
+  ];
+  const roots = built.nodes
+    .filter((node) => node.kind === "metric")
+    .slice(0, 13)
+    .map((node) => node.id);
+  await snapshot(async (db) => {
+    const graph = await catalogGraph(db);
+    for (const allowed of visibilities) {
+      for (const unrestricted of [allowed[0], allowed[0].slice(1)]) {
+        const { rows } = await db.query<{ parents: string[] }>(
+          DATA_FRESHNESS_STATEMENT,
+          [...allowed, roots, unrestricted, 3_001, built.publication],
+        );
+        const walked = freshnessRows(
+          graph,
+          allowed,
+          roots,
+          unrestricted,
+          3_001,
+          built.publication,
+        );
+        const asSets = (each: { parents: string[] }[]) =>
+          each.map((row) => ({ ...row, parents: [...row.parents].sort() }));
+        expect(sorted(asSets(walked))).toEqual(sorted(asSets(rows)));
+        expect(rows.length).toBeGreaterThan(0);
+      }
+      const parts = metricTextParts(graph, allowed);
+      for (const [name, statement] of Object.entries(METRIC_TEXT_PARTS)) {
+        const { rows } = await db.query<Record<string, unknown>>(
+          statement,
+          name === "all" || name === "edges" ? [] : allowed,
+        );
+        expect(sorted(mine(parts[name as keyof typeof parts])), name).toEqual(
+          sorted(mine(rows)),
+        );
+      }
+    }
+  });
+}, 300_000);
+
+it("reads the graph once, and walks it in memory after", async () => {
+  const allowed: [string[], string[]] = [built.datasets, []];
+  const roots = built.nodes
+    .filter((node) => node.kind === "metric")
+    .slice(0, 13)
+    .map((node) => node.id);
+  const statement: number[] = [];
+  const cold: number[] = [];
+  const warm: number[] = [];
+  for (let run = 0; run < 5; run++) {
+    await snapshot(async (db) => {
+      let started = performance.now();
+      await db.query(DATA_FRESHNESS_STATEMENT, [
+        ...allowed,
+        roots,
+        built.datasets,
+        3_001,
+        built.publication,
+      ]);
+      statement.push(performance.now() - started);
+      forgetCatalogGraph();
+      started = performance.now();
+      freshnessRows(
+        await catalogGraph(db),
+        allowed,
+        roots,
+        built.datasets,
+        3_001,
+        built.publication,
+      );
+      cold.push(performance.now() - started);
+    });
+    await snapshot(async (db) => {
+      const started = performance.now();
+      freshnessRows(
+        await catalogGraph(db),
+        allowed,
+        roots,
+        built.datasets,
+        3_001,
+        built.publication,
+      );
+      warm.push(performance.now() - started);
+    });
+  }
+  const median = (list: number[]) =>
+    [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? 0;
+  console.log(
+    `data freshness for 13 metrics: statement ${median(statement).toFixed(1)} ms, graph cold ${median(cold).toFixed(1)} ms, graph warm ${median(warm).toFixed(1)} ms`,
+  );
+
+  // A plan's catalog calls, through the service, cold and warm.
+  writeProjectCatalog(project, {
+    datasets: built.datasets.map((name, index) => ({
+      name,
+      tags: [`domain:area${String(index % 5)}`],
+      template: null,
+    })),
+  });
+  const statements: string[] = [];
+  const pool: ReadPool = {
+    connect: async () => {
+      const client = await api.connect();
+      return {
+        query: <R extends pg.QueryResultRow>(
+          text: string,
+          values?: unknown[],
+        ) => {
+          statements.push(text);
+          return client.query<R>(text, values);
+        },
+        release: (error?: Error) => {
+          client.release(error);
+        },
+      };
+    },
+  };
+  const service = createCatalogService({
+    commit: "0".repeat(40),
+    pool,
+    authorizer: allowing(...built.datasets),
+    catalog: loadDatasetCatalog(project),
+    audit: createAuditLog(auditPool, api),
+  });
+  const principal = person(["viewer"], "catalog-scale-");
+  const scoped = service.forPrincipal(principal);
+  const names = roots.map((id) => id.slice("metric:".length));
+  const plan = () =>
+    Promise.all([
+      scoped.catalogTree(principal, { value_dates: true }),
+      scoped.pageMetricDescriptors(principal, names),
+      scoped.tableSchema(principal, { name: built.datasets[0] ?? "" }),
+      scoped.getDataset(principal, { name: built.datasets[1] ?? "" }),
+    ]);
+  forgetCatalogGraph();
+  for (const label of ["cold", "warm", "warm"]) {
+    statements.length = 0;
+    const started = performance.now();
+    await plan();
+    const loads = statements.filter((text) => text === GRAPH_STATEMENT).length;
+    console.log(
+      `plan's catalog calls ${label}: ${ms(started)} ms, ${String(statements.length)} statements, ${String(loads)} graph reads`,
+    );
+    if (label === "warm") expect(loads).toBe(0);
+  }
+}, 300_000);

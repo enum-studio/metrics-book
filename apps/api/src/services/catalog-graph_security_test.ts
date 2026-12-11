@@ -1,0 +1,117 @@
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
+import { roleUrl } from "../../test/database.js";
+import {
+  catalogGraph,
+  forgetCatalogGraph,
+  type CatalogGraph,
+} from "./catalog-graph.js";
+
+// The kept graph is shared by every reader of the process, so these cases
+// commit catalog rows of their own and remove them after. They run in the
+// serial project: other files read whole catalog tables.
+const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
+const api = new pg.Pool({ connectionString: roleUrl("api_rw") });
+const prefix = `kg${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+const node = (name: string) => `dbt_model:${prefix}_${name}`;
+
+async function commit(text: string, values: unknown[] = []) {
+  await migrator.query(text, values);
+}
+const add = (name: string) =>
+  commit(
+    "insert into catalog_node (id, kind, layer, name, datasets) values ($1, 'dbt_model', 'mart', $2, '{}')",
+    [node(name), name],
+  );
+
+/** The graph a read-only request snapshot is served, as the catalog reads. */
+async function read(): Promise<CatalogGraph> {
+  const client = await api.connect();
+  try {
+    await client.query("begin isolation level repeatable read read only");
+    return await catalogGraph(client);
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
+}
+const has = (graph: CatalogGraph, name: string) => graph.byId.has(node(name));
+
+beforeEach(() => {
+  forgetCatalogGraph();
+});
+afterEach(() =>
+  commit("delete from catalog_node where id like $1", [
+    `dbt_model:${prefix}_%`,
+  ]),
+);
+afterAll(() => Promise.all([migrator.end(), api.end()]));
+
+it("serves one kept graph while nothing changes, and a new one after a commit", async () => {
+  await add("first");
+  const first = await read();
+  expect(has(first, "first")).toBe(true);
+  expect(await read()).toBe(first);
+  await add("second");
+  const second = await read();
+  expect(second).not.toBe(first);
+  expect(has(second, "second")).toBe(true);
+  await commit("delete from catalog_node where id = $1", [node("first")]);
+  expect(has(await read(), "first")).toBe(false);
+});
+
+it("never serves another reader rows a transaction has not committed", async () => {
+  await add("base");
+  const kept = await read();
+  const writer = await migrator.connect();
+  try {
+    await writer.query("begin");
+    await writer.query(
+      "insert into catalog_node (id, kind, layer, name, datasets) values ($1, 'dbt_model', 'mart', 'pending', '{}')",
+      [node("pending")],
+    );
+    // The writer sees its own change, so its mark fails and it reads its own graph.
+    const own = await catalogGraph(writer);
+    expect(has(own, "pending")).toBe(true);
+    // Nobody else is served it, before or after the writer read it.
+    const other = await read();
+    expect(other).toBe(kept);
+    expect(has(other, "pending")).toBe(false);
+    await writer.query("rollback");
+  } finally {
+    writer.release();
+  }
+  // A rolled-back change leaves no record, and the kept graph holds.
+  const after = await read();
+  expect(after).toBe(kept);
+  expect(has(after, "pending")).toBe(false);
+});
+
+it("keeps no graph read by a transaction that has written anything", async () => {
+  await add("base");
+  const writer = await api.connect();
+  try {
+    await writer.query("begin");
+    // A transaction id is assigned by its first write; this asks for one directly.
+    await writer.query("select pg_current_xact_id()");
+    const own = await catalogGraph(writer);
+    expect(has(own, "base")).toBe(true);
+    const other = await read();
+    expect(other).not.toBe(own);
+    expect(await read()).toBe(other);
+  } finally {
+    await writer.query("rollback");
+    writer.release();
+  }
+});
+
+it("reads the graph again after a fold rewrites the horizon", async () => {
+  await add("base");
+  const kept = await read();
+  // A fold, as one write in 64 runs it, makes every earlier mark stale.
+  await commit("select public.change_record_compact('catalog')");
+  const after = await read();
+  expect(after).not.toBe(kept);
+  expect(has(after, "base")).toBe(true);
+});

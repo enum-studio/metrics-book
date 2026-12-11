@@ -49,8 +49,10 @@ import { SOURCES_STATEMENT } from "./pipeline-catalog.js";
 import { deadlinedPool } from "./deadlined-pool.js";
 import { LINEAGE_STATEMENTS, VISIBLE } from "./lineage.js";
 import { ServiceError } from "./query.js";
+import { catalogGraph } from "./catalog-graph.js";
 import {
   metricText,
+  metricTextParts,
   VISIBLE_METRICS,
   VISIBLE_FIELDS,
   VISIBLE_MODELS,
@@ -1748,6 +1750,96 @@ describe("the visibility predicate", () => {
         "",
       );
     expect(rest.replace(/[\s,]/g, "")).toBe("select");
+  });
+});
+
+describe("the kept catalog graph", () => {
+  // The fixture's own nodes, and shapes the rule must judge by every clause:
+  // a term in no dataset, a term in a hidden dataset, a template metric
+  // owned by a dataset the reader may not see, and a report no list names.
+  async function addEdgeShapes() {
+    const { db, prefix, finance, sales } = fixture;
+    await db.query(
+      `insert into catalog_node (id, kind, layer, name, dataset, datasets)
+       values ('term:' || $1 || '_loose', 'term', 'semantic', 'loose', null, '{}'),
+              ('term:' || $1 || '_owned', 'term', 'semantic', 'owned', null, array[$2]),
+              ('template:' || $1 || '_x@1/metric:' || $2 || '.tpl', 'metric', 'semantic', 'tpl', $2, array[$2]),
+              ('template:' || $1 || '_x@1/dbt_model:' || $1 || '_free', 'dbt_model', 'mart', 'free', null, '{}'),
+              ('report:' || $1 || '/unnamed.html', 'report', 'report', 'unnamed.html', null, array[$3])`,
+      [prefix, finance, sales],
+    );
+  }
+  const visibilities = (): [string[], string[]][] => {
+    const { sales, eu, finance, id, prefix } = fixture;
+    const datasets = [
+      [],
+      [sales],
+      [eu],
+      [finance],
+      [sales, eu],
+      [sales, finance],
+      [sales, eu, finance],
+      [`${prefix}_absent`],
+    ];
+    const reports = [
+      [],
+      [id.salesReport],
+      [id.salesReport, id.financeReport, `report:${prefix}/unnamed.html`],
+    ];
+    return datasets.flatMap((each) =>
+      reports.map((list): [string[], string[]] => [each, list]),
+    );
+  };
+  const mine = <T extends { id: string }>(rows: T[]) =>
+    rows.filter((row) => row.id.includes(fixture.prefix));
+  const byId = <T extends { id: string }>(rows: T[]) =>
+    [...rows].sort((left, right) =>
+      left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+    );
+
+  it("shows exactly the nodes the SQL visibility rule shows, for every visibility", async () => {
+    await addEdgeShapes();
+    const graph = await catalogGraph(fixture.db);
+    let shown = 0;
+    for (const allowed of visibilities()) {
+      const { rows } = await fixture.db.query<{ id: string }>(
+        `select id from catalog_node where ${VISIBLE} and not (kind = 'report' and id <> all($2::text[]))`,
+        allowed,
+      );
+      const expected = byId(mine(rows)).map((row) => row.id);
+      expect(
+        byId(mine([...graph.visible(allowed)])).map((node) => node.id),
+        JSON.stringify(allowed),
+      ).toEqual(expected);
+      shown += expected.length;
+    }
+    // The comparison covers visible nodes, not only empty answers.
+    expect(shown).toBeGreaterThan(200);
+  });
+
+  it("gives metric text each part its statement reads, for every visibility", async () => {
+    await addEdgeShapes();
+    const graph = await catalogGraph(fixture.db);
+    for (const allowed of visibilities()) {
+      const parts = metricTextParts(graph, allowed);
+      for (const [name, statement] of Object.entries(METRIC_TEXT_PARTS)) {
+        const { rows } = await fixture.db.query<Record<string, string>>(
+          statement,
+          name === "all" || name === "edges" ? [] : allowed,
+        );
+        const own = (row: Record<string, string>) =>
+          Object.values(row).some((value) => value.includes(fixture.prefix));
+        const key = (row: Record<string, string>) =>
+          JSON.stringify(Object.entries(row).sort());
+        expect(
+          (parts[name as keyof typeof parts] as Record<string, string>[])
+            .filter(own)
+            .map(key)
+            .sort(),
+          `${name}: ${JSON.stringify(allowed)}`,
+        ).toEqual(rows.filter(own).map(key).sort());
+      }
+    }
   });
 });
 

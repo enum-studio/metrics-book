@@ -2,6 +2,12 @@ import { z } from "zod";
 import type { DataFreshness } from "./catalog-shapes.js";
 import type { Queryable } from "./freshness.js";
 import type { CatalogVisibility } from "./visibility.js";
+import {
+  catalogGraph,
+  visibilityKey,
+  type CatalogGraph,
+  type GraphNode,
+} from "./catalog-graph.js";
 
 const NODE_LIMIT = 3_000;
 const INPUT_LIMIT = 24;
@@ -121,6 +127,138 @@ function oldestFirst(left: string | null, right: string | null): number {
   );
 }
 
+const FRESHNESS_KINDS = new Set([
+  "metric",
+  "dataset",
+  "model",
+  "dimension",
+  "dbt_model",
+  "dbt_column",
+  "source",
+  "resource",
+  "raw_table",
+  "raw_column",
+]);
+
+/** What `eligible` and `dependencies` of DATA_FRESHNESS_STATEMENT hold, for one visibility. */
+type FreshnessGraph = {
+  eligible: ReadonlyMap<string, GraphNode>;
+  inputs: ReadonlyMap<string, readonly string[]>;
+};
+
+function freshnessGraph(
+  graph: CatalogGraph,
+  allowed: CatalogVisibility,
+  unrestricted: readonly string[],
+  publication: string,
+): FreshnessGraph {
+  const visible = new Map(
+    graph
+      .visible(allowed)
+      .filter((node) => FRESHNESS_KINDS.has(node.kind) && !node.hidden)
+      .map((node) => [node.id, node]),
+  );
+  const eligible = new Map<string, GraphNode>();
+  const published = [...visible.values()].some(
+    (node) => node.run === publication,
+  );
+  if (published) {
+    const open = new Set(unrestricted);
+    for (const node of visible.values()) {
+      // A node with no dataset has no membership row, so no group clears it.
+      if (node.datasets.length === 0) continue;
+      const cleared = node.datasets.every((name) => {
+        const policy = visible.get(`dataset:${name}`);
+        return (
+          open.has(name) &&
+          policy?.kind === "dataset" &&
+          policy.name === name &&
+          policy.rowScoped === false
+        );
+      });
+      if (cleared) eligible.set(node.id, node);
+    }
+  }
+  const inputs = new Map<string, Set<string>>();
+  const depend = (node: string, input: string) => {
+    const set = inputs.get(node) ?? new Set<string>();
+    set.add(input);
+    inputs.set(node, set);
+  };
+  for (const node of eligible.values()) {
+    for (const edge of graph.up.get(node.id) ?? []) {
+      const kind = node.kind;
+      if (
+        (kind === "dbt_model" &&
+          edge.type === "depends_on" &&
+          edge.level === "table") ||
+        (kind === "model" && edge.type === "reads" && edge.level === "table") ||
+        (kind === "dataset" &&
+          edge.type === "contains" &&
+          edge.level === "table") ||
+        (["dimension", "dbt_column", "raw_column"].includes(kind) &&
+          edge.type === "contains" &&
+          edge.level === "column") ||
+        (kind === "metric" && ["uses", "built_from"].includes(edge.type))
+      )
+        depend(node.id, edge.parent);
+    }
+    for (const edge of graph.down.get(node.id) ?? [])
+      if (
+        edge.level === "table" &&
+        ((node.kind === "source" && edge.type === "contains") ||
+          (node.kind === "resource" && edge.type === "loads"))
+      )
+        depend(node.id, edge.child);
+  }
+  return {
+    eligible,
+    inputs: new Map([...inputs].map(([node, set]) => [node, [...set].sort()])),
+  };
+}
+
+/**
+ * The rows DATA_FRESHNESS_STATEMENT answers, walked on the kept graph.
+ * catalog-graph_security_test.ts holds the two to the same rows.
+ */
+export function freshnessRows(
+  graph: CatalogGraph,
+  allowed: CatalogVisibility,
+  roots: readonly string[],
+  unrestricted: readonly string[],
+  limit: number,
+  publication: string,
+): Observation[] {
+  const { eligible, inputs } = graph.kept(
+    `freshness\u0000${visibilityKey(allowed)}\u0000${JSON.stringify([...unrestricted].sort())}\u0000${publication}`,
+    () => freshnessGraph(graph, allowed, unrestricted, publication),
+  );
+  const reached = new Set<string>();
+  const pending = roots.filter((id) => eligible.has(id));
+  for (const id of pending) reached.add(id);
+  while (pending.length && reached.size < limit) {
+    const id = pending.pop() as string;
+    for (const input of inputs.get(id) ?? [])
+      if (eligible.has(input) && !reached.has(input)) {
+        reached.add(input);
+        pending.push(input);
+        if (reached.size >= limit) break;
+      }
+  }
+  return [...reached].map((id) => {
+    const node = eligible.get(id) as GraphNode;
+    const own = inputs.get(id) ?? [];
+    return {
+      id,
+      kind: node.kind,
+      label: node.label ?? node.name,
+      evidence: node.evidence,
+      parents: own.filter((input) => reached.has(input)),
+      withheld: own.some((input) => !reached.has(input)),
+    };
+  });
+}
+
 export async function readDataFreshness(
   db: Queryable,
   allowed: CatalogVisibility,
@@ -130,13 +268,14 @@ export async function readDataFreshness(
 ): Promise<Map<string, DataFreshness>> {
   const result = new Map<string, DataFreshness>();
   if (!roots.length || !unrestricted.length) return result;
-  const { rows } = await db.query<Observation>(DATA_FRESHNESS_STATEMENT, [
-    ...allowed,
+  const rows = freshnessRows(
+    await catalogGraph(db),
+    allowed,
     roots,
     unrestricted,
     NODE_LIMIT + 1,
     publication,
-  ]);
+  );
   if (rows.length > NODE_LIMIT) return result;
   const nodes = new Map(
     rows.map((row) => {

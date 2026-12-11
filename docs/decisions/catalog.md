@@ -143,6 +143,40 @@ number about hidden nodes in an answer; a group's members, `first` and
 Stops being right: when an admin needs to browse unused sources in the
 catalog; then a Cerbos `catalog` resource should decide them.
 
+## The kept catalog graph
+
+A page plan and a dataset definition read the catalog's freshness walk and
+metric text several times each. On a catalog of 7,430 nodes and 14,100 edges
+each of those statements re-read the whole graph, about 600 ms of Postgres
+per plan. Instead, the api keeps one graph per process
+(`apps/api/src/services/catalog-graph.ts`): every node's id, kind, names,
+`dataset`, `datasets`, whether it is hidden, and its freshness keys, and
+every edge. Each read asks one question, whether the catalog changed
+(`checkChanges`, `docs/decisions/change_marks.md`), and walks the graph in
+memory. A changed catalog is read again in the reader's own snapshot, after
+its mark.
+
+Who sees what is still decided per request. Cerbos gives the request its
+datasets and reports, and the graph applies `VISIBLE` in TypeScript
+(`shows`). Answers built under a visibility, the visible nodes, the metric
+text redaction and the freshness walk's eligible graph, are kept beside the
+graph keyed by that exact visibility, at most 64 per graph. Two readers
+share one only when Cerbos gave them the same datasets and reports. Tests
+hold the TypeScript rule to the SQL one on every fixture node and
+visibility, and the walk and metric text to their statements, on the
+hostile fixtures and on a catalog of the larger project's shape
+(`apps/api/test/large-catalog.ts`).
+
+A graph read by a transaction that has written anything is never kept, so
+no reader is served rows that are not committed. A transaction that wrote
+to the catalog sees its own change record, so its mark fails and it reads
+its own graph.
+
+Stops being right: when the graph outgrows the api's memory (it is a few
+megabytes at this size), or when a catalog changes so often that the graph
+is read again on most requests; then Postgres should keep the narrow
+projection itself.
+
 ## A sync replaces the whole graph, or leaves the old one
 
 The catalog job swaps every node and edge in one transaction, so a reader
