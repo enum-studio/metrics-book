@@ -106,6 +106,7 @@ it("skips the report requests on navigation when the shell has disabled Pages", 
     .mockRejectedValue(new Error("Unexpected request"));
   const router = createAppRouter(client);
   router.update({
+    ...router.options,
     history: createMemoryHistory({ initialEntries: ["/pages/sales/overview"] }),
   });
   await router.load();
