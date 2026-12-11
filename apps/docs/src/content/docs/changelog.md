@@ -7,7 +7,18 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Project format 4: marts are tables in DuckLake.
+Nothing yet.
+
+## 0.5.0 (2026-12-11)
+
+Marts are now tables in DuckLake, the stack sizes itself from the host it runs
+on, and pages gain a profit and loss statement. People get Guides, a space of
+their own sections, and a project's own frontend can sign each of them in and
+read as them.
+
+Project format 4. Run `mb upgrade 0.5.0`, then read "Before you upgrade": the
+first run after it rebuilds every mart, and starting the data fresh is the
+simplest path. The API applies migrations 0121 and 0122 when it starts.
 
 `mbr run chain --args '{"full_refresh": true}'` rebuilds incremental models
 from nothing, and `mbr run` takes `--json`.
@@ -22,6 +33,7 @@ is what it is, and `mb sizing set` changes a setting with a diff. Serving gets
 OOM killer picks.
 
 ### Before you upgrade
+
 
 This core refuses a format 3 project until `mb upgrade` moves it to format 4.
 The migration rewrites each `materialized:` that was `"{{ 'external' if
@@ -108,6 +120,33 @@ another path, for example `pages/team/guides.yml`. Pages under
   rate such as gross margin with its change in points, and `section` lines
   open each part of the statement with a bold heading.
   [Pages](/docs/guides/pages/) shows how to write one.
+- A page that holds a `statement` block prints as a document when exported as
+  PDF: a masthead with the logo, title, period and issue date, every table row
+  in its declared order with the header repeated on each page, empty sections
+  and columns left out, and a footer from the new brand key
+  `statement_footer` with "Page X of N".
+- On a phone the profit and loss statement reads as a list: each line's label
+  on the left and its amount on the right, the change under it, and section
+  headings that stay in view while their lines scroll.
+- A Home key number shows in its compact form (€1.2m) on one line at every
+  width, with the exact value as its title.
+
+### For people
+
+- **Guides.** `/guides` holds 13 guides for the people who use a setup, in
+  five sections: Get started, Metrics Book, Read the numbers, Plan ahead and
+  Keep track. The Metrics Book is now one section of Guides. A page at
+  `pages/guides.yml` must move (Before you upgrade).
+- **Your space replaces All teams** for a person signed in as themselves:
+  sections of their own saved items, in their order, with Move, Rename and
+  Remove on desktop and phone. Any block of a live dashboard can be added to
+  it with its filters kept, and it draws live there. Resources gains Pages,
+  every page the reader may open. `mb saved space` prints the space. Saved
+  items keep the order people saw.
+- Something a person saved or pinned that they may no longer open shows one
+  grey "No longer available" card under the name they saved it with, and a
+  Remove button. It looks the same whether their access changed or the item
+  was deleted, so it says nothing about which.
 
 ### Sign-in
 
@@ -117,6 +156,15 @@ another path, for example `pages/team/guides.yml`. Pages under
 
 ### For custom frontends
 
+- **A project's own frontend can sign each person in.** `access/apps.yml`
+  declares it: name, exact redirect URIs, browser origins and scopes among
+  `metrics:read`, `profile` and `offline_access`. It signs in with the
+  authorization code flow and PKCE, the person approves on the consent page,
+  and its token reads `/api/v1` as that person, with their roles, row rules
+  and masking, audited as theirs. It is refused at MCP, the admin reads and
+  the ops routes. `mb check` refuses an unsafe declaration with an `apps.*`
+  code. [Build your own frontend](/docs/guides/build-your-own-frontend/)
+  shows the full sign-in.
 - Each release publishes two npm packages at its own version, with
   provenance: `@metrics-book/client`, the typed `/api/v1` client the web app
   uses, and `@enum-studio/tokens`, the look. The client calls with a session
