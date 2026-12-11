@@ -470,10 +470,19 @@ function createValidatedPlacementReader(pool: Pool) {
     )
       return entry.catalog;
     return readSnapshot(pool, async (db) => {
-      const filling = {
-        mark: (await checkChanges(db, "catalog")).mark,
-        catalog: tagCatalog(db, dataset, runs),
-      };
+      const { mark } = await checkChanges(db, "catalog");
+      // A concurrent read may have kept this catalog while the mark was
+      // taken. Its catalog is current for this snapshot too when its mark
+      // holds here, so concurrent reads share one catalog.
+      const kept = cache.get(key);
+      if (
+        kept &&
+        kept !== entry &&
+        "mark" in kept &&
+        (await checkChanges(db, "catalog", kept.mark)).unchanged
+      )
+        return kept.catalog;
+      const filling = { mark, catalog: tagCatalog(db, dataset, runs) };
       remember(key, filling);
       try {
         const catalog = await filling.catalog;
