@@ -3561,10 +3561,12 @@ compile instead of two.
   once per planted row, make the warehouse run the request's real compile
   before its stream proof; it can never change what a query reads.
 - **At boot.** Before it serves, the api reads its rows back into memory,
-  at most 1,000 and 8 MiB of SQL, compiles one fixed probe per served dataset
-  (`explore { measures { probe: 1 } }`, no field named), and compiles again,
-  without a principal, up to 200 stored requests a new definition or anfra changed, for at most 15
-  seconds. A stored request is a caller's text, anonymous callers' included,
+  at most 1,000 and 8 MiB of SQL. Then, without a principal and one at a
+  time, it compiles one fixed probe per served dataset
+  (`explore { measures { probe: 1 } }`, no field named; its SQL is discarded,
+  never kept or stored) and up to 200 stored requests a new definition or
+  anfra changed. It waits at most 15 seconds; the rest continue after it
+  serves. A stored request is a caller's text, anonymous callers' included,
   so it is sent only if it passes the checks that precede a reader: a valid
   input, well-formed AQL, no `mb_source_` name and no passthrough off the
   list. It compiles only; no row is read and nothing is decided or audited.
