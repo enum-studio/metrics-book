@@ -19,6 +19,11 @@ host and bounds:
 - Pins, such as MB_JOBS_MEMORY, MB_ANFRA_CPUS and MB_API_CPUS: an
   operator's fixed value for one service, which must fit inside the budget.
 
+One limit follows the disk instead, and the jobs container measures it: a
+load's scratch ceiling, LOAD_SCRATCH_CEILING_BYTES, is half the scratch disk's
+free space above the build floor when each pipeline starts. The sizing names
+it and its rule; the Docker host's disks are out of its sight.
+
 `mb sizing apply` writes the sized values as MB_HOST_* to an env file of its
 own that compose reads after the stack env; compose takes a pin first.
 Why it is sized this way: docs/decisions/runner.md, "The stack's limits follow
@@ -52,6 +57,14 @@ MIN_BUDGET_MIB = MIN_HOST_MEMORY_MIB - DEFAULT_RESERVE_MIB
 MIN_BUDGET_CPUS = 2
 # mb dev up's budget: half the Docker host, leaving the rest to the laptop.
 DEV_PERCENT = 50
+# A load's scratch ceiling: measured by the load, named here
+# (stack/runner/src/metrics_book_runner/jobs/load.py, scratch_ceiling).
+SCRATCH_CEILING = "LOAD_SCRATCH_CEILING_BYTES"
+MIN_SCRATCH_CEILING_BYTES = 8 * 1024**3
+SCRATCH_CEILING_RULE = (
+    "half the scratch disk's free space above BUILD_DISK_FLOOR_BYTES when the "
+    "pipeline starts, at least 8 GiB"
+)
 # anfra's share of what the fixed services leave; jobs takes the rest.
 ANFRA_SHARE = 4
 # Cores jobs leaves to serving in cap mode, shared by Postgres and the api.
@@ -300,6 +313,16 @@ class Sizing:
                 },
             },
             "fixed_services_memory_mib": self.fixed_mib,
+            "disk": {
+                "load_scratch_ceiling_bytes": {
+                    "value": None,
+                    "source": "measured by each load",
+                    "rule": SCRATCH_CEILING_RULE,
+                    "min": MIN_SCRATCH_CEILING_BYTES,
+                    "max": None,
+                    "setting": SCRATCH_CEILING,
+                }
+            },
             "services": {
                 name: {key: value.document() for key, value in values.items()}
                 for name, values in self.services.items()

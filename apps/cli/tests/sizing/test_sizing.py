@@ -295,6 +295,11 @@ def test_show_reports_every_value_with_its_source_rule_and_bounds() -> None:
     assert {"min", "max", "setting"} <= jobs.keys()
     assert jobs["setting"] == "MB_JOBS_MEMORY"
     assert set(document["variables"]) == set(sizing.SIZED_VARIABLES)
+    # The load measures its scratch ceiling; show names the rule and override.
+    scratch = document["disk"]["load_scratch_ceiling_bytes"]
+    assert scratch["setting"] == "LOAD_SCRATCH_CEILING_BYTES"
+    assert scratch["min"] == 8 * 1024**3
+    assert "free space" in scratch["rule"]
 
 
 def test_apply_writes_its_own_file_shows_a_diff_and_changes_nothing_twice(

@@ -154,6 +154,10 @@ def summary(result: sizing.Sizing) -> str:
             amounts.append(f"{int(memory.value)} MiB ({memory.source})")
         amounts.append(f"{sizing.cpus_text(cpus.value)} CPUs ({cpus.source})")
         lines.append(f"{name}: {', '.join(amounts)}")
+    lines.append(
+        f"load scratch ceiling: {sizing.SCRATCH_CEILING_RULE} "
+        f"(measured by each load; {sizing.SCRATCH_CEILING} sets it)"
+    )
     return "\n".join(lines)
 
 

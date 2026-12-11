@@ -380,8 +380,17 @@ What the operator sets, on the host (deploy/vm.md):
   set with `mb sizing set` ("The stack's limits follow the host" below).
 - `DUCKDB_HEADROOM_BYTES`, default 1 GiB: the jobs memory a duckdb build
   leaves outside DuckDB ("dbt's memory on duckdb" below).
-- `LOAD_SCRATCH_CEILING_BYTES`, default 8 GiB: the most one package's dlt
-  files may take. Past it the worker stops the child (`load.scratch_ceiling`).
+- `LOAD_SCRATCH_CEILING_BYTES`: the most one package's dlt files may take.
+  Past it the worker stops the child (`load.scratch_ceiling`). Unset, it is
+  half the scratch disk's free space above `BUILD_DISK_FLOOR_BYTES` when the
+  package starts, at least 8 GiB, so the loaded rows still fit beside the
+  files on the same disk. It was a fixed 8 GiB until a real project's first
+  load of one event source wrote 8.95 GB of files on a host with far more
+  disk free; a fixed number cannot follow the host. The load measures it
+  because `mb sizing` sees the Docker host's memory and CPUs but not the
+  volume's disk; `mb sizing show` names the rule and the setting. Stops being
+  right if the scratch moves to a disk of its own, where the whole of it
+  above the floor could go to the files.
 - `BUILD_DISK_FLOOR_BYTES`, default 2 GiB, named `LOAD_DISK_FLOOR_BYTES`
   before DuckLake marts: the free space a load, the dbt build, `lake_prepare`
   and `lake_maintain` keep on the build volume's disk and on `LAKE_URI`'s,

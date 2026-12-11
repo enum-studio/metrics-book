@@ -50,6 +50,11 @@ from metrics_book.record_publish import (
     published_types,
     record_source,
 )
+from metrics_book.sizing import (
+    MIN_SCRATCH_CEILING_BYTES,
+    SCRATCH_CEILING,
+    SCRATCH_CEILING_RULE,
+)
 from metrics_book_runner.artifacts import (
     DIRECTORY_FLAGS,
     ArtifactError,
@@ -68,6 +73,7 @@ from metrics_book_runner.disk_floor import (
     DEFAULT_BUILD_DISK_FLOOR_BYTES,
     WATCH_INTERVAL_SECONDS,
     ByteSettingError,
+    free_bytes,
     refuse_if_below,
 )
 from metrics_book_runner.disk_floor import byte_setting as read_byte_setting
@@ -87,8 +93,11 @@ PIPELINES_FOLDER = "pipelines"
 # it is the system's temporary folder. docs/decisions/runner.md, dlt in
 # production, says why each limit is what it is.
 SCRATCH_URI = "LOAD_SCRATCH_URI"
-SCRATCH_CEILING = "LOAD_SCRATCH_CEILING_BYTES"
-DEFAULT_SCRATCH_CEILING_BYTES = 8 * 1024**3
+# Unset, a package's ceiling follows the scratch folder's disk
+# (SCRATCH_CEILING_RULE): half of what is free above the build floor when it
+# starts, so the rows it loads into the warehouse, on the same disk, still fit
+# beside its files. Never below the fixed 8 GiB it was; a smaller disk stops at
+# the floor first. mb sizing show names the rule and the setting.
 SCRATCH_PREFIX = "mb_load_"
 # The worker's folders in the scratch tree, all group 1000, setgid. A child
 # enters the root and adds nothing; in a load's folder, sticky, it adds entries
@@ -139,7 +148,9 @@ def run(context: JobContext) -> None:
     root = context.project.root
     scratch = scratch_root()
     floor = byte_setting(BUILD_DISK_FLOOR, DEFAULT_BUILD_DISK_FLOOR_BYTES)
-    ceiling = byte_setting(SCRATCH_CEILING, DEFAULT_SCRATCH_CEILING_BYTES)
+    # A set ceiling is read, and refused if malformed, before anything loads.
+    setting = byte_setting(SCRATCH_CEILING, -1)
+    pinned = setting if setting >= 0 else None
     if scratch is not None:
         # The load holds the build lock, so no other load is using these.
         remove_stale_scratch(scratch)
@@ -161,6 +172,7 @@ def run(context: JobContext) -> None:
             source_path = f"pipelines/{package}/__init__.py"
             context.warehouse.refuse_unsafe_build_file()
             refuse_if_below(work_fd, floor)
+            ceiling = scratch_ceiling(work_fd, floor, pinned)
             # An earlier package's child could have moved the folder; every
             # path below is used only while it still names the one held open.
             refuse_moved(work, work_fd)
@@ -364,6 +376,15 @@ def refuse_moved(path: Path, descriptor: int) -> None:
     )
 
 
+def scratch_ceiling(work: int, floor: int, pinned: int | None) -> int:
+    """The most one package's files may take: the operator's setting, or half
+    the free disk above the floor under the load's folder (SCRATCH_CEILING_RULE).
+    """
+    if pinned is not None:
+        return pinned
+    return max(MIN_SCRATCH_CEILING_BYTES, (free_bytes(work) - floor) // 2)
+
+
 def byte_setting(name: str, default: int) -> int:
     try:
         return read_byte_setting(name, default)
@@ -435,10 +456,12 @@ class ScratchWatch:
                 codes.LOAD_SCRATCH_CEILING,
                 field=SCRATCH_CEILING,
                 value=used,
-                rule=f"A pipeline's working files take at most {self.ceiling} bytes",
+                rule=f"A pipeline's working files take at most {self.ceiling} "
+                f"bytes: {SCRATCH_CEILING} when set, else {SCRATCH_CEILING_RULE}",
                 suggestion="Load less at once: an incremental cursor, a smaller "
-                "first window or fewer columns (pipeline.yml drop). An operator "
-                f"can raise {SCRATCH_CEILING} (deploy/vm.md).",
+                "first window or fewer columns (pipeline.yml drop). Or free disk "
+                f"on the host; an operator can set {SCRATCH_CEILING} "
+                "(deploy/vm.md).",
             )
         refuse_if_below(self.work, self.floor)
 

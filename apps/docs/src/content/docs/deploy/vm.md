@@ -110,8 +110,9 @@ A dbt build on DuckDB gives DuckDB the jobs limit, whatever set it, less `DUCKDB
 Recreate the container with `dc up -d jobs anfra` after changing it. Under `mb dev up`, which sizes its own stack on every start, set an override in the shell or `.env.local`.
 
 dlt keeps its working files on the build volume's disk while a pipeline loads, never in memory, and deletes them when the pipeline is done. Two settings in the same file bound that disk:
-`LOAD_SCRATCH_CEILING_BYTES` (default 8 GiB) is the most one pipeline's files may take, and `BUILD_DISK_FLOOR_BYTES` (default 2 GiB) is the free space every build step leaves: a load, the dbt build and the lake's own steps.
-A load past the ceiling stops that pipeline with `load.scratch_ceiling`. A step past the floor stops with `build.disk_floor`. Either fails the run before anything is published. Raise the ceiling for a source whose first load is large, or give the VM more disk.
+`LOAD_SCRATCH_CEILING_BYTES` is the most one pipeline's files may take, and `BUILD_DISK_FLOOR_BYTES` (default 2 GiB) is the free space every build step leaves: a load, the dbt build and the lake's own steps.
+Unset, the ceiling follows the disk: when each pipeline starts, it is half the disk's free space above the floor, and never under 8 GiB. The other half keeps room for the rows the load writes into the warehouse on the same disk. `mb sizing show` names this rule. Set `LOAD_SCRATCH_CEILING_BYTES` only to hold one pipeline to less.
+A load past the ceiling stops that pipeline with `load.scratch_ceiling`. A step past the floor stops with `build.disk_floor`. Either fails the run before anything is published. For a source whose first load is larger, give the VM more disk or set the ceiling.
 Neither reserves anything: between loads the folder is empty.
 `BUILD_DISK_FLOOR_BYTES` was `LOAD_DISK_FLOOR_BYTES` before DuckLake marts; rename it in the host file when you upgrade.
 
