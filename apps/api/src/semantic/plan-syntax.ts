@@ -1,0 +1,231 @@
+// First: V8 must read its tiering flags before libpg-query compiles.
+import "./wasm-tiering.js";
+import { parse, scan } from "libpg-query";
+
+/**
+ * What libpg-query reads from one compiled plan, kept by the plan's exact
+ * text. Every checker of a query reads the same plan: planNames, the masking
+ * and row checkers' prePass and the function wall. Before, each parsed and
+ * scanned it again, three to five times a query, and a scan costs more than
+ * the parse. Both are pure functions of the text, so an entry is never stale
+ * and needs no invalidation: a new generation, tag or policy that changes the
+ * plan changes its text, and every decision about the reader (tags, row rules,
+ * the binder, Cerbos) still reads the shared tree afresh on each call.
+ *
+ * Trees are deep-frozen: a checker that wrote to one would throw instead of
+ * changing what the next reader proves. A failed parse or scan is never kept,
+ * so every caller sees its own error, as before.
+ */
+export type PlanTree = Awaited<ReturnType<typeof parse>>;
+
+/**
+ * The token facts the checkers read, from one scan in token order. Each
+ * holds the refusal of the first token that fails, as each checker's own
+ * loop over the tokens returned it.
+ */
+export type PlanLexemes = {
+  /** planNames: a name the parse tree changes, which bindPlan cannot read. */
+  readonly unbindable: string | undefined;
+  /** prePass(sql, false): the suggestion of its refusal, if any. */
+  readonly loose: string | undefined;
+  /** prePass(sql, true): the suggestion of its refusal, if any. */
+  readonly strict: string | undefined;
+};
+
+/** A plan above this size is read but not kept: every checker refuses one past 120,000 bytes. */
+export const PLAN_SYNTAX_MAX_KEPT_BYTES = 120_000;
+/**
+ * The kept plans' text, in total. A parse tree takes about ten times its
+ * text on the heap for the plans anfra compiles for reports, and up to about
+ * 32 times for a plan of many wide expressions, so this holds 10 to 32 MiB:
+ * the plans of a few dozen report pages.
+ */
+export const PLAN_SYNTAX_BUDGET_BYTES = 1024 * 1024;
+
+type Entry = {
+  bytes: number;
+  tree?: Promise<PlanTree>;
+  lexemes?: Promise<PlanLexemes>;
+  derived: Map<symbol, Promise<unknown>>;
+};
+const entries = new Map<string, Entry>();
+let keptBytes = 0;
+// How often each plan text was parsed and scanned, for tests.
+const reads = new Map<string, { parses: number; scans: number }>();
+const counted = (sql: string) => {
+  let count = reads.get(sql);
+  if (!count) {
+    count = { parses: 0, scans: 0 };
+    if (reads.size < 1024) reads.set(sql, count);
+  }
+  return count;
+};
+const parsePlan = (sql: string) => {
+  counted(sql).parses += 1;
+  return parse(sql);
+};
+
+const entryOf = (sql: string): Entry | undefined => {
+  const kept = entries.get(sql);
+  if (kept) {
+    // Most recently read last: the oldest is dropped first.
+    entries.delete(sql);
+    entries.set(sql, kept);
+    return kept;
+  }
+  const bytes = Buffer.byteLength(sql);
+  if (bytes > PLAN_SYNTAX_MAX_KEPT_BYTES) return undefined;
+  const entry: Entry = { bytes, derived: new Map() };
+  entries.set(sql, entry);
+  keptBytes += bytes;
+  for (const [oldest, old] of entries) {
+    if (keptBytes <= PLAN_SYNTAX_BUDGET_BYTES) break;
+    if (old === entry) break;
+    entries.delete(oldest);
+    keptBytes -= old.bytes;
+  }
+  return entry;
+};
+
+const forget = (sql: string, entry: Entry) => {
+  if (entries.get(sql) !== entry) return;
+  entries.delete(sql);
+  keptBytes -= entry.bytes;
+};
+
+/** Keeps a settled value, or drops the entry when it failed, so no error is kept. */
+function keep<T>(
+  sql: string,
+  entry: Entry,
+  read: () => Promise<T>,
+): Promise<T> {
+  const pending = read();
+  pending.catch(() => {
+    forget(sql, entry);
+  });
+  return pending;
+}
+
+function deepFreeze<T>(value: T): T {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const next = stack.pop();
+    if (next === null || typeof next !== "object" || Object.isFrozen(next))
+      continue;
+    Object.freeze(next);
+    for (const inner of Object.values(next)) stack.push(inner);
+  }
+  return value;
+}
+
+/** A name token as the parser reads it: without its quotes. */
+export const dequote = (text: string) =>
+  text.startsWith('"') ? text.slice(1, -1).replaceAll('""', '"') : text;
+
+async function readLexemes(sql: string): Promise<PlanLexemes> {
+  let unbindable: string | undefined;
+  let loose: string | undefined;
+  let strict: string | undefined;
+  counted(sql).scans += 1;
+  for (const token of (await scan(sql)).tokens) {
+    // planNames (binder round 4 L1).
+    if (/^u&"/i.test(token.text)) unbindable ??= "a Unicode escape name";
+    if (
+      token.tokenName === "IDENT" &&
+      Buffer.byteLength(dequote(token.text)) > 63
+    )
+      unbindable ??= "a name over 63 bytes";
+    // prePass, in its own order: a token's first failing rule is its refusal.
+    let common: string | undefined;
+    if (["UIDENT", "USCONST", "C_COMMENT"].includes(token.tokenName))
+      common = "Use plain field names, without comments.";
+    else if (
+      token.tokenName === "IDENT" &&
+      Buffer.byteLength(dequote(token.text)) > 63
+    )
+      common = "Use names of at most 63 bytes.";
+    loose ??= common;
+    if (strict === undefined) {
+      if (common !== undefined) strict = common;
+      else if (
+        token.tokenName === "IDENT" &&
+        !/^(?:[A-Za-z_][A-Za-z_0-9]{0,62}|"[A-Za-z0-9_.:> -]{1,63}")$/u.test(
+          token.text,
+        )
+      )
+        strict = "Use plain field names.";
+      else if (
+        token.tokenName === "SCONST" &&
+        !/^'(?:[^'\\]|'')*'$/su.test(token.text)
+      )
+        strict = "Use plain values.";
+    }
+  }
+  return Object.freeze({ unbindable, loose, strict });
+}
+
+/** libpg-query's parse tree of a plan, deep-frozen, read once per plan text. */
+export function planTree(sql: string): Promise<PlanTree> {
+  const entry = entryOf(sql);
+  if (!entry) return parsePlan(sql);
+  entry.tree ??= keep(sql, entry, async () => deepFreeze(await parsePlan(sql)));
+  return entry.tree;
+}
+
+/** The token facts of a plan, read once per plan text. */
+export function planLexemes(sql: string): Promise<PlanLexemes> {
+  const entry = entryOf(sql);
+  if (!entry) return readLexemes(sql);
+  entry.lexemes ??= keep(sql, entry, () => readLexemes(sql));
+  return entry.lexemes;
+}
+
+/**
+ * A value derived from the plan's text alone, read once per plan text. The
+ * key names the derivation; the value must depend on nothing but `sql` and
+ * be treated as read only by every caller.
+ */
+export function planDerived<T>(
+  key: symbol,
+  sql: string,
+  read: () => Promise<T>,
+): Promise<T> {
+  const entry = entryOf(sql);
+  if (!entry) return read();
+  let kept = entry.derived.get(key) as Promise<T> | undefined;
+  if (!kept) {
+    kept = keep(sql, entry, read);
+    entry.derived.set(key, kept);
+  }
+  return kept;
+}
+
+/** What is kept now, for tests. */
+export function planSyntaxKept(): { plans: number; bytes: number } {
+  return { plans: entries.size, bytes: keptBytes };
+}
+
+/** How often a plan text was parsed and scanned since forgetPlanSyntax, for tests. */
+export function planSyntaxReads(sql: string): {
+  parses: number;
+  scans: number;
+} {
+  return { ...(reads.get(sql) ?? { parses: 0, scans: 0 }) };
+}
+
+/** Drops every kept plan and count, for tests. */
+export function forgetPlanSyntax(): void {
+  entries.clear();
+  reads.clear();
+  keptBytes = 0;
+}
+
+/**
+ * Loads the parser's WebAssembly before the first query needs it: the first
+ * parse of a process compiles the module, about 12 ms on Node 24, which the
+ * first masked query of a fresh api otherwise waits for.
+ */
+export async function warmPlanParser(): Promise<void> {
+  await parse("select 1");
+  await scan("select 1");
+}

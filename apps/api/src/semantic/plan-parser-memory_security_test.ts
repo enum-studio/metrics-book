@@ -138,3 +138,75 @@ it("reads a plan of the wall's largest size without growing the api's memory", (
   expect(Math.round((settled - warm) / MiB)).toBeLessThan(32);
   expect(Math.round((peak - settled) / MiB)).toBeLessThan(64);
 });
+
+// Every checker shares one parse of a plan through plan-syntax.ts, which
+// keeps the trees of recent plans. Filled far past its budget with the
+// widest plans it keeps, it must hold its budget, and its trees a bounded
+// part of the api's 512 MiB heap.
+const KEPT_PROBE = `
+import { planTree, planSyntaxKept, PLAN_SYNTAX_BUDGET_BYTES } from "./src/semantic/plan-syntax.ts";
+import { planNames } from "./src/semantic/masked-plan.ts";
+import { prePass } from "./src/semantic/row-plan.ts";
+const wide = (seed) => {
+  const columns = [];
+  let plan = "";
+  for (let i = 0; ; i++) {
+    columns.push('sum(coalesce(lower("t"."c_' + i + '"), \\'x\\') = \\'v' + seed + '\\')::int as "s_' + i + '"');
+    const next = "select " + columns.join(", ") + ' from marts.t "t"';
+    if (Buffer.byteLength(next) > 110000) break;
+    plan = next;
+  }
+  return plan;
+};
+await planTree("select 1");
+gc();
+const start = process.memoryUsage().heapUsed;
+for (let seed = 0; seed < 40; seed++) {
+  const plan = wide(seed);
+  await planNames(plan);
+  await prePass(plan, false);
+}
+gc();
+const kept = planSyntaxKept();
+process.stdout.write(JSON.stringify({
+  plans: kept.plans,
+  bytes: kept.bytes,
+  budget: PLAN_SYNTAX_BUDGET_BYTES,
+  heap: process.memoryUsage().heapUsed - start,
+}));
+`;
+
+it("keeps parsed plans within its budget and a bounded share of the heap", () => {
+  const probe = spawnSync(
+    process.execPath,
+    [
+      "--expose-gc",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "--eval",
+      KEPT_PROBE,
+    ],
+    {
+      cwd: resolve(import.meta.dirname, "../.."),
+      encoding: "utf8",
+      timeout: 120_000,
+    },
+  );
+  expect(probe.stderr).toBe("");
+  expect(probe.status).toBe(0);
+  const { plans, bytes, budget, heap } = z
+    .object({
+      plans: z.number(),
+      bytes: z.number(),
+      budget: z.number(),
+      heap: z.number(),
+    })
+    .parse(JSON.parse(probe.stdout));
+  const MiB = 1024 * 1024;
+  expect(plans).toBeGreaterThan(0);
+  expect(plans).toBeLessThan(40);
+  expect(bytes).toBeLessThanOrEqual(budget);
+  // Measured on Node 24: about 33 MiB for 1 MiB of the widest plans.
+  expect(Math.round(heap / MiB)).toBeLessThan(48);
+});

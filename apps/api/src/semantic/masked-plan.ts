@@ -1,6 +1,4 @@
-// First: V8 must read its tiering flags before libpg-query compiles.
-import "./wasm-tiering.js";
-import { parse, scan } from "libpg-query";
+import { planDerived, planLexemes, planTree } from "./plan-syntax.js";
 import {
   ALLOWED_AGGREGATES,
   GROUPABLE_MASKS,
@@ -9,7 +7,6 @@ import {
 } from "../services/masking.js";
 import { ServiceError } from "../services/service-error.js";
 import {
-  dequote,
   fold,
   list,
   object,
@@ -1236,25 +1233,25 @@ export async function verifyMaskedPlan(
 }
 
 /** What a compiled plan names, read from its parse tree, names folded. */
-export type PlanNames = {
+export type PlanNames = Readonly<{
   /** Every part of every column reference. */
-  columns: Set<string>;
+  columns: ReadonlySet<string>;
   /** Every relation a FROM names, CTEs included. */
-  relations: PlanRelation[];
+  relations: readonly PlanRelation[];
   /** CTE names, which a relation of that name without a schema reads. */
-  ctes: Set<string>;
+  ctes: ReadonlySet<string>;
   /**
    * The plan selects a star, or could not be read: it may touch any
    * column, so every tag counts as touched.
    */
   everything: boolean;
   /** Every column reference whose parts are all names, each part folded. */
-  references: string[][];
+  references: readonly (readonly string[])[];
   /**
    * Every name the plan gives an output or a derived column: select item
    * aliases and the column lists of CTEs and subqueries.
    */
-  outputs: Set<string>;
+  outputs: ReadonlySet<string>;
   /** The plan selects a star. */
   star: boolean;
   /**
@@ -1263,6 +1260,19 @@ export type PlanNames = {
    */
   tree?: unknown;
   /** A name the parse tree changes, which bindPlan therefore cannot read. */
+  unbindable?: string;
+}>;
+
+/** planNames' own record while it reads a plan. */
+type PlanNamesFound = {
+  columns: Set<string>;
+  relations: PlanRelation[];
+  ctes: Set<string>;
+  everything: boolean;
+  references: string[][];
+  outputs: Set<string>;
+  star: boolean;
+  tree?: unknown;
   unbindable?: string;
 };
 
@@ -1639,7 +1649,7 @@ export async function planFunctionOffList(
   let tree: unknown;
   try {
     if (Buffer.byteLength(sql) > PLAN_MAX_BYTES) return "the plan";
-    tree = await parse(sql);
+    tree = await planTree(sql);
   } catch {
     return "the plan";
   }
@@ -2651,8 +2661,13 @@ export function bindPlan(tree: unknown, recorded: RecordedColumns): Binding {
  * its tokens: an unquoted `name` or `year` is a keyword token but still a
  * column reference.
  */
-export async function planNames(sql: string): Promise<PlanNames> {
-  const found: PlanNames = {
+export function planNames(sql: string): Promise<PlanNames> {
+  return planDerived(PLAN_NAMES, sql, () => readPlanNames(sql));
+}
+const PLAN_NAMES = Symbol("planNames");
+
+async function readPlanNames(sql: string): Promise<PlanNames> {
+  const found: PlanNamesFound = {
     columns: new Set(),
     relations: [],
     ctes: new Set(),
@@ -2664,21 +2679,14 @@ export async function planNames(sql: string): Promise<PlanNames> {
   let tree: unknown;
   try {
     if (Buffer.byteLength(sql) > 120_000) throw new Error("too large");
-    tree = await parse(sql);
+    tree = await planTree(sql);
     // libpg-query truncates a name over 63 bytes, as Postgres does, and
     // DuckDB reads it whole; a Unicode escape spells a name its token does
     // not show. Neither is left to bindPlan (binder round 4 L1).
-    for (const token of (await scan(sql)).tokens) {
-      if (/^u&"/i.test(token.text))
-        found.unbindable ??= "a Unicode escape name";
-      if (
-        token.tokenName === "IDENT" &&
-        Buffer.byteLength(dequote(token.text)) > 63
-      )
-        found.unbindable ??= "a name over 63 bytes";
-    }
+    const { unbindable } = await planLexemes(sql);
+    if (unbindable !== undefined) found.unbindable = unbindable;
   } catch {
-    return { ...found, everything: true };
+    return shared({ ...found, everything: true });
   }
   const text = (value: unknown) =>
     typeof value === "string" ? fold(value) : undefined;
@@ -2794,5 +2802,14 @@ export async function planNames(sql: string): Promise<PlanNames> {
       relationNames.has(rest.at(-1) ?? "")
     )
       found.everything = true;
-  return found;
+  return shared(found);
 }
+
+/** Kept for every later read of the same plan text: no caller may change it. */
+const shared = (found: PlanNamesFound): PlanNames => {
+  for (const relation of found.relations) Object.freeze(relation);
+  Object.freeze(found.relations);
+  for (const parts of found.references) Object.freeze(parts);
+  Object.freeze(found.references);
+  return Object.freeze(found);
+};
