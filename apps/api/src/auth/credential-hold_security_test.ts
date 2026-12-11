@@ -118,9 +118,10 @@ describe("a held session ends on the very next request", () => {
 
   it("when the person is banned", async () => {
     const { session, connection } = await heldSession();
-    await migrator.query(`update "user" set banned = true where id = $1`, [
-      connection.claims.sub,
-    ]);
+    await migrator.query(
+      `update "user" set banned = true, ban_reason = 'held credential test' where id = $1`,
+      [connection.claims.sub],
+    );
     expect((await session(connection.cookie)).status).toBe(403);
   });
 
@@ -227,19 +228,18 @@ describe("the auth change record", () => {
     const client = await migrator.connect();
     try {
       await client.query("begin");
-      // Only the cascade from the person's row can record this transaction.
+      // Only the cascade from the person's row can record this transaction:
+      // the person's own trigger and their assignments' are off for it.
       await client.query(
         `alter table "user" disable trigger change_record_write`,
+      );
+      await client.query(
+        `alter table access_assignment disable trigger change_record_write`,
       );
       await client.query(
         "delete from access_assignment where accepted_user_id = $1",
         [connection.claims.sub],
       );
-      await client.query(
-        `alter table access_assignment disable trigger change_record_write`,
-      );
-      await client.query(`delete from public.change_record where domain = 'auth'
-        and xid = pg_current_xact_id()`);
       await client.query(`delete from "user" where id = $1`, [
         connection.claims.sub,
       ]);
