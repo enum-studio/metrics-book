@@ -439,13 +439,25 @@ it("records every dataset query decision before anfra and refuses on audit failu
     [requestId],
   );
   expect(linked.rows).toHaveLength(reads.length);
+  // A query's decision row is written alone (record) or with its link row in
+  // one statement (recordAll): fail it on both paths.
   const original = fixture.audit.record.bind(fixture.audit);
+  const originalAll = fixture.audit.recordAll?.bind(fixture.audit);
+  if (originalAll === undefined)
+    throw new Error("the audit log writes rows together");
+  const unavailable = () =>
+    new AuditUnavailable({ cause: new Error("audit unavailable") });
   const failing = vi
     .spyOn(fixture.audit, "record")
     .mockImplementation(async (event) => {
-      if (event.action === "query")
-        throw new AuditUnavailable({ cause: new Error("audit unavailable") });
+      if (event.action === "query") throw unavailable();
       return original(event);
+    });
+  const failingAll = vi
+    .spyOn(fixture.audit, "recordAll")
+    .mockImplementation(async (events) => {
+      if (events.some((event) => event.action === "query")) throw unavailable();
+      return originalAll(events);
     });
   const before = reads.length;
   try {
@@ -453,8 +465,13 @@ it("records every dataset query decision before anfra and refuses on audit failu
       status: 503,
     });
     expect(reads).toHaveLength(before);
+    // The refusal came from the decision's write, not from somewhere else.
+    expect(
+      failing.mock.calls.length + failingAll.mock.calls.length,
+    ).toBeGreaterThan(0);
   } finally {
     failing.mockRestore();
+    failingAll.mockRestore();
   }
 });
 it("refuses service accounts as the personal metrics service does", async () => {
