@@ -1,13 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { createServer, request } from "node:http";
 import { parse } from "yaml";
-import { afterEach, expect, it, onTestFinished, vi } from "vitest";
-import { cerbosUrl } from "../../test/database.js";
-import {
-  type AccessResource,
-  AuthorizerUnavailable,
-  createAuthorizer,
-} from "./authorize.js";
+import { afterEach, expect, it, vi } from "vitest";
+import { countingCerbos } from "../../test/cerbos-counting-proxy.js";
+import { type AccessResource, AuthorizerUnavailable } from "./authorize.js";
 import {
   createSharedDecisions,
   MAX_AGE_MS,
@@ -27,60 +22,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Asked = { resources: { resource: { id: string }; actions: string[] }[] };
-
 /**
  * `shared` is how long a decision may come from an earlier request. Off for
  * the request-scope tests below, which count every check; the tests of the
  * store itself ask for it.
  */
-async function counted(shared = 0) {
-  const checks: Asked[] = [];
-  const state = { failing: false };
-  const proxy = createServer((incoming, outgoing) => {
-    const body: Buffer[] = [];
-    incoming.on("data", (chunk: Buffer) => body.push(chunk));
-    incoming.on("end", () => {
-      const sent = Buffer.concat(body);
-      if (incoming.url?.includes("/check/resources"))
-        checks.push(JSON.parse(sent.toString()) as Asked);
-      if (state.failing) {
-        outgoing.writeHead(500).end();
-        return;
-      }
-      const relay = request(
-        new URL(incoming.url ?? "/", cerbosUrl()),
-        { method: incoming.method, headers: incoming.headers },
-        (response) => {
-          outgoing.writeHead(response.statusCode ?? 502, response.headers);
-          response.pipe(outgoing);
-        },
-      );
-      relay.on("error", (error) => outgoing.destroy(error));
-      relay.end(sent);
-    });
-  });
-  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
-  const address = proxy.address();
-  if (address === null || typeof address === "string")
-    throw new Error("no port");
-  onTestFinished(async () => {
-    proxy.closeAllConnections();
-    await new Promise<void>((resolve) =>
-      proxy.close(() => {
-        resolve();
-      }),
-    );
-  });
-  return {
-    authorizer: createAuthorizer(
-      new URL(`http://127.0.0.1:${String(address.port)}`),
-      { sharedMaxAgeMs: shared },
-    ),
-    checks,
-    state,
-  };
-}
+const counted = countingCerbos;
 
 const person = (roles: string[], attributes = {}): Principal => ({
   kind: "person",
@@ -558,6 +505,72 @@ it("never keeps what the sync lane, decide, or a call outside a request asks", a
   expect(checks).toHaveLength(6);
 });
 
+it("never lets the admin check read the store: each call asks Cerbos and answers as it does", async () => {
+  const { authorizer, checks, plans } = await counted(SHARED_MAX_AGE_MS);
+  const audit = { kind: "admin", id: "audit", attr: {} } as const;
+  const actions = ["read_audit", "read_access"];
+  // Warm the store with the same people's questions about the admin kind.
+  for (const roles of [["admin"], ["viewer"]])
+    await withDecisionScope(() =>
+      authorizer.authorize(person(roles), "read_audit", [audit]),
+    );
+  const warm = checks.length;
+  for (const [roles, allowed] of [
+    [["admin"], true],
+    [["viewer"], false],
+  ] as const)
+    for (let round = 1; round <= 2; round++) {
+      const before = plans.length;
+      const answer = await withDecisionScope(() =>
+        authorizer.hasAdminPermission(person([...roles]), actions),
+      );
+      expect(answer).toBe(allowed);
+      // One plan for each action, each time: nothing came from the store.
+      expect(plans.length - before).toBe(actions.length);
+    }
+  // And it wrote nothing into the store: the same questions still hit it.
+  await withDecisionScope(() =>
+    authorizer.authorize(person(["admin"]), "read_audit", [audit]),
+  );
+  expect(checks).toHaveLength(warm);
+});
+
+it("keys an impersonated read apart from the impersonator's and answers it as the person it acts for", async () => {
+  const { authorizer, checks } = await counted(SHARED_MAX_AGE_MS);
+  const profit = dataset("ecommerce_profit");
+  const impersonator = { ...person(["admin"]), id: "the-admin" };
+  const target = { ...person(["viewer"]), id: "the-viewer" };
+  // The browser read made while impersonating: the target's identity, roles
+  // and attributes, and the marker that it is not the target who is reading.
+  const impersonated: Principal = {
+    ...target,
+    impersonation: {
+      id: "11111111-1111-4111-8111-111111111111",
+      actor_person_id: impersonator.id,
+      actor_session_id: "the-admins-session",
+      expires_at: "2099-01-01T00:00:00.000Z",
+    },
+  };
+  const ask = (who: Principal) =>
+    withDecisionScope(() => authorizer.authorize(who, "query", [profit]));
+  // What Cerbos says for each, asked every time.
+  const own = {
+    impersonator: await authorizer.authorize(impersonator, "query", [profit]),
+    target: await authorizer.authorize(target, "query", [profit]),
+  };
+  expect(own).toEqual({ impersonator: [true], target: [false] });
+  const before = checks.length;
+  // The impersonator's answer is in the store; the impersonated read must not take it.
+  expect(await ask(impersonator)).toEqual([true]);
+  expect(checks.length - before).toBe(1);
+  expect(await ask(impersonated)).toEqual([false]);
+  expect(checks.length - before).toBe(2);
+  // And the other way round: the impersonated answer is not the impersonator's.
+  expect(await ask(impersonator)).toEqual([true]);
+  expect(await ask(impersonated)).toEqual([false]);
+  expect(checks.length - before).toBe(2);
+});
+
 it("keeps at most its size, oldest first, and nothing when its age is zero", () => {
   const store = createSharedDecisions(1_000, 3);
   for (const [index, key] of ["a", "b", "c", "d"].entries())
@@ -640,4 +653,86 @@ it("rests on policies that read nothing but the question: no clock", () => {
     }
   }
   expect(policies).toBeGreaterThanOrEqual(28);
+});
+
+it("rests on policies whose conditions read only the question's principal and resource, through pure functions", () => {
+  // The stricter half of the clock test: a condition may name the question's
+  // own principal (P.id, P.roles, P.attr) and resource (R.id, R.kind, R.attr)
+  // and call functions that depend on their arguments alone. Anything else
+  // (the request, runtime values, auxiliary data, a function this list does
+  // not name) makes a kept answer a guess, so adding one means reading
+  // docs/decisions/access.md first and changing this list on purpose.
+  const pure = new Set([
+    "type",
+    "has",
+    "size",
+    "hasIntersection",
+    "exists",
+    "all",
+    "filter",
+    "map",
+    "substring",
+    "startsWith",
+    "endsWith",
+    "contains",
+    "matches",
+  ]);
+  const fields = new Set([
+    "P.id",
+    "P.roles",
+    "P.attr",
+    "R.id",
+    "R.kind",
+    "R.attr",
+  ]);
+  // Where a policy holds CEL: the strings under these keys, however deep.
+  const holders = new Set([
+    "condition",
+    "output",
+    "variables",
+    "constants",
+    "expr",
+    "ruleActivated",
+    "conditionNotMet",
+  ]);
+  const expressions = (value: unknown, inside = false): string[] => {
+    if (typeof value === "string") return inside ? [value] : [];
+    if (Array.isArray(value))
+      return value.flatMap((each) => expressions(each, inside));
+    if (value === null || typeof value !== "object") return [];
+    return Object.entries(value).flatMap(([key, each]) =>
+      expressions(each, inside || holders.has(key)),
+    );
+  };
+  let seen = 0;
+  for (const folder of [
+    "../../../../examples/ecommerce/access/policies",
+    "../../../cli/src/metrics_book/assets/project/access/policies",
+  ]) {
+    const directory = new URL(`${folder}/`, import.meta.url);
+    for (const name of readdirSync(directory)) {
+      if (!name.endsWith(".yaml")) continue;
+      const where = `${folder}/${name}`;
+      for (const each of expressions(
+        parse(readFileSync(new URL(name, directory), "utf8")),
+      )) {
+        seen++;
+        for (const [, root, field] of each.matchAll(
+          /(?<![\w.])(P|R|request|runtime|globals|G|auxData|aux_data)\.(\w+)/g,
+        ))
+          expect(
+            fields.has(`${root ?? ""}.${field ?? ""}`),
+            `${where}: ${each}`,
+          ).toBe(true);
+        for (const [, call] of each.matchAll(/\b([A-Za-z_]\w*)\s*\(/g))
+          expect(
+            pure.has(call ?? ""),
+            `${where}: ${call ?? ""}( in ${each}`,
+          ).toBe(true);
+        expect(each, where).not.toMatch(/\b(auxData|aux_data|runtime)\b/);
+      }
+    }
+  }
+  // The shipped policies hold conditions: a walk that found none proved nothing.
+  expect(seen).toBeGreaterThan(40);
 });
