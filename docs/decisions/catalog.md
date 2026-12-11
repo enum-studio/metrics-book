@@ -160,7 +160,7 @@ Who sees what is still decided per request. Cerbos gives the request its
 datasets and reports, and the graph applies `VISIBLE` in TypeScript
 (`shows`). Answers built under a visibility, the visible nodes, the metric
 text redaction and the freshness walk's eligible graph, are kept beside the
-graph keyed by that exact visibility, at most 64 per graph. Two readers
+graph keyed by that exact visibility, at most 16 per graph. Two readers
 share one only when Cerbos gave them the same datasets and reports. Tests
 hold the TypeScript rule to the SQL one on every fixture node and
 visibility, and the walk and metric text to their statements, on the
@@ -171,12 +171,12 @@ A graph read by a transaction that has written anything is never kept, so
 no reader is served rows that are not committed. A transaction that wrote
 to the catalog sees its own change record, so its mark fails and it reads
 its own graph. A reader whose snapshot does not hold every transaction the
-kept graph's snapshot holds reads its own graph and keeps nothing: a mark only says nothing changed since the graph, so without this
-a request could pair a newer graph with older rows and leave a name it
+kept graph's snapshot holds reads its own graph and keeps nothing: a
+mark only says nothing changed since the graph, so without this a request could pair a newer graph with older rows and leave a name it
 should redact. The kept graph also names its database.
 
-Stops being right: when the graph outgrows the api's memory (it is a few
-megabytes at this size), or when a catalog changes so often that the graph
+Stops being right: when the graph and its answers outgrow the api's memory
+(`catalog-scale.test.ts` prints both at the larger project's size), or when a catalog changes so often that the graph
 is read again on most requests; then Postgres should keep the narrow
 projection itself.
 

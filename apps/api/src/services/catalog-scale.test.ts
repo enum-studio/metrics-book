@@ -1,6 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { allowing, person } from "../../test/catalog-fixture.js";
@@ -194,8 +196,11 @@ it("reads the graph once, and walks it in memory after", async () => {
 
   // What the kept answers weigh: each visibility's metric text and freshness
   // graph, for ten different visibilities on one kept graph.
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  forgetCatalogGraph();
   await snapshot(async (db) => {
-    global.gc?.();
+    gc();
     const before = process.memoryUsage().heapUsed;
     const graph = await catalogGraph(db);
     const loaded = process.memoryUsage().heapUsed;
@@ -214,10 +219,10 @@ it("reads the graph once, and walks it in memory after", async () => {
         built.publication,
       );
     }
-    global.gc?.();
+    gc();
     const after = process.memoryUsage().heapUsed;
     console.log(
-      `heap: graph ${((loaded - before) / 2 ** 20).toFixed(1)} MiB (with garbage), ten visibilities' answers ${((after - loaded) / 2 ** 20).toFixed(1)} MiB`,
+      `heap: graph ${((loaded - before) / 2 ** 20).toFixed(1)} MiB (with its load's garbage), ten visibilities' answers ${((after - loaded) / 2 ** 20).toFixed(1)} MiB`,
     );
   });
 

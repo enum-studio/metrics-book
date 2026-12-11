@@ -376,7 +376,8 @@ export function buildLargeCatalog(
     if (other !== shared.owner)
       edge(`dataset:${other}`, shared.model.id, "contains", "table");
   }
-  const dimensions: { dimension: LargeNode; owner: string }[] = [];
+  const dimensions: { dimension: LargeNode; owner: string; model: string }[] =
+    [];
   for (let index = 0; index < shape.dimensions; index++) {
     const {
       model,
@@ -395,7 +396,11 @@ export function buildLargeCatalog(
       const readable = columnsOf.get(read.id) ?? martColumns;
       edge(dimension.id, pick(readable).id, "reads");
     }
-    dimensions.push({ dimension, owner });
+    dimensions.push({
+      dimension,
+      owner,
+      model: model.id.slice("model:".length),
+    });
   }
   const metricNodes: LargeNode[] = [];
   for (let index = 0; index < shape.metrics; index++) {
@@ -427,9 +432,10 @@ export function buildLargeCatalog(
   for (let index = 0; index < shape.relationships; index++) {
     const owner = datasets[index % datasets.length] as string;
     const own = dimensions.filter((each) => each.owner === owner);
-    const from = own[index % Math.max(1, own.length)]?.dimension;
-    const to = own[(index + 1) % Math.max(1, own.length)]?.dimension;
-    if (!from || !to) continue;
+    const one = own[index % Math.max(1, own.length)];
+    const other = own[(index + 1) % Math.max(1, own.length)];
+    if (!one || !other) continue;
+    const [from, to] = [one.dimension, other.dimension];
     const relationship = node(
       "relationship",
       "semantic",
@@ -437,6 +443,15 @@ export function buildLargeCatalog(
       undefined,
       { dataset: owner, datasets: [owner] },
     );
+    // The two ends as the catalog job writes them (relationshipAnswer).
+    relationship.attrs = {
+      ...relationship.attrs,
+      from: { model: one.model, field: from.name },
+      to: { model: other.model, field: to.name },
+      cardinality: "many_to_one",
+      active: true,
+      direction: "one_way",
+    };
     edge(relationship.id, from.id, "joins");
     edge(relationship.id, to.id, "joins");
   }

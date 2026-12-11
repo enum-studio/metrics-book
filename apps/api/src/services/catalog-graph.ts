@@ -69,8 +69,12 @@ type Row = [
   unknown,
 ];
 
-/** Answers kept per graph, one per visibility; the oldest goes first. */
-const KEPT_ANSWERS = 64;
+/**
+ * Answers kept per graph, one per visibility; the oldest goes first. At the
+ * larger project's shape one visibility's answers weigh a few MiB, so this
+ * bounds them to tens of MiB; projects have a handful of role sets.
+ */
+const KEPT_ANSWERS = 16;
 
 export class CatalogGraph {
   readonly nodes: readonly GraphNode[];
