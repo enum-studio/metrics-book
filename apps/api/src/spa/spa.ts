@@ -147,10 +147,10 @@ type SpaFile = {
 /** The compressed copies the build writes beside a file (apps/web/vite.config.ts), by suffix. */
 const ENCODINGS = { ".br": "br", ".gz": "gzip" } as const;
 type Encoding = (typeof ENCODINGS)[keyof typeof ENCODINGS];
-const DECODE: Readonly<Record<Encoding, (copy: Uint8Array) => Uint8Array>> = {
-  br: brotliDecompressSync,
-  gzip: gunzipSync,
-};
+/** A compressed copy's bytes, decoded; zlib only decompresses in memory. */
+function decode(encoding: Encoding, copy: Uint8Array): Uint8Array {
+  return encoding === "br" ? brotliDecompressSync(copy) : gunzipSync(copy);
+}
 
 /**
  * The bytes to send for the request's Accept-Encoding and the coding they are
@@ -245,7 +245,7 @@ export function loadSpa(folder: string): Spa {
     // content to the browsers that accept its coding.
     const decodes = (() => {
       try {
-        return Buffer.from(DECODE[encoding](copy)).equals(file.body);
+        return Buffer.from(decode(encoding, copy)).equals(file.body);
       } catch {
         return false;
       }
