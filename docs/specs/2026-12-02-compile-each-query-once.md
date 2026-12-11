@@ -58,11 +58,12 @@ same request before.
 
 - **Key.** The SHA-256 of the dataset, the AQL and the full input, with the
   row rules' filters already joined (the input `query.ts` sends). Add the
-  served semantic source digest, so a deploy changes every key, and the runs
-  in force, so a publish or a rollback does.
-  - Add the UTC calendar day. anfra compiles a relative date such as
-    `last 7 days` to that day's literal dates, in UTC since the API sends no
-    time zone, so the same request compiles differently on the next day.
+  served semantic source digest, so a deploy changes every key. The runs in
+  force are not in it: a publish or a rollback changes which generation the
+  marts views read, never the SQL (A publish, below).
+  - The UTC calendar day is not in it (A new day, below). anfra compiles a
+    relative date such as `last 7 days` to that day's literal dates, but such
+    SQL is never kept.
   - The key does not hold the principal. Two readers with the same rule values
     send the same input and get the same SQL.
   - Verification is per request, as now, so a cache hit never skips a proof.
@@ -176,11 +177,79 @@ the compile, so a hit still compiles; it saves only the run.
   rows' JSON, an hour each. The hour bounds memory, not freshness: the key
   already changes with a publish, a deploy and the UTC day.
 
+## A publish
+
+Changed 11 December 2026. A publish switches the marts views to a new
+generation: on DuckDB the served file in anfra's data source, on Postgres and
+BigQuery the views in the `marts` schema. anfra compiles AQL over the views'
+names, so a publish leaves every compiled SQL as it was. Keying compiled SQL
+on the runs in force made every page after a publish compile all its queries
+again for nothing.
+
+- The compiled SQL key drops the runs in force. The kept answer's key keeps
+  them: a publish changes the rows.
+- Each request still proves the kept SQL by the runs now in force, so a new
+  run's lineage flags refuse it before anfra runs it, as on a fresh compile
+  (`query-masking_security_test.ts`, "keeps a plan across a publish").
+- A grouped KPI's SQL is kept however many KPIs the group has. Each measure
+  must be one fixed absolute range; their count never made the SQL change.
+
+## A new day
+
+Changed 11 December 2026. The key held the UTC day, so the first reader of
+each query each day paid both compiles again. But only SQL that no day
+changes is kept: SQL with fixed page dates from a source with a fixed
+calendar, or with no date literal at all. A relative date compiles to
+literal dates, so its SQL is never kept. The compiled SQL key drops the day;
+the kept answer's key keeps it. If anfra did compile a kept request
+differently on another day, the stream check refuses it once with 503, drops
+it and compiles afresh, as for a publish.
+
+## Shared across processes
+
+Built 11 December 2026 (`apps/api/src/services/compiled-sql-store.ts`). The
+in-memory cache is per process, so a deploy, a restart or a second api
+process paid one anfra compile per query again: 13 compiles and about 340 ms
+for a fresh Profit page.
+
+- **Where.** Postgres table `compiled_sql`, keyed by the compiled SQL key and
+  the compiler: anfra's version and the week start the api sends. A row from
+  another anfra is never served.
+- **What.** The SQL and what it was compiled from: dataset, AQL, input,
+  semantic source digest, and the UTC day it was compiled on. Never a decision, a mask, a principal or
+  a row. A compile a row rule shaped is kept in its process only, because its
+  input holds that reader's rule values.
+- **Read.** Memory first, then one primary-key read. A hit goes into memory.
+- **Trust.** Postgres is not trusted with what runs. A stored SQL is proved by
+  each request like a fresh compile, and anfra must stream the same SQL. A
+  changed row answers 503 `compiled_plan_changed` once; the row is deleted and
+  the next request compiles afresh. So a writer of this table can refuse
+  queries, never change one.
+- **Bounds.** 5,000 rows and 256 KiB of SQL a row, the evidence table's bound.
+  A row nobody read for 7 days is deleted. used_at is written at most hourly.
+  Out of backups, like query evidence.
+- **Boot.** Before it serves, the api reads its digest's and compiler's
+  rows into memory, the most recently used first, at most 1,000 and 8 MiB of
+  SQL. Then, one at a time, it compiles a fixed probe for every dataset it
+  serves, the most recently used first: anfra's first compile of a dataset in
+  a fresh process loads the dataset, 0.1 to 4 seconds on a larger real
+  project and about 0.1 seconds after that, and `/core.query` pays it even
+  when the api holds the SQL. Then it compiles again up to 200 requests asked in the
+  last day under another digest or compiler: a deploy or an anfra upgrade. A stored request is sent only if
+  it passes the checks that precede a reader (valid input, well-formed AQL,
+  no reserved name, no passthrough off the list). It waits at most 15 seconds
+  and never refuses to start; the rest are compiled by their readers.
+- **Row-scoped requests** read and write this process's memory only.
+
 ## When this stops being right
 
 When anfra compiles AQL once per query itself, or its `compiled` event waits for
 the caller before it runs. Then the API can prove the streamed SQL alone, before
 execution.
+
+The shared store stops being right when anfra keeps compiles itself across
+restarts (anfra#199 plans a worker pool and a faster compiler), or when the
+marts views stop hiding a generation behind fixed names.
 
 Kept answers stop being right when a served generation's rows can change
 without a publish, such as a warehouse that a source writes to between runs.

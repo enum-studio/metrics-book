@@ -228,8 +228,9 @@ function demoLimits(queries = ANONYMOUS_LIMITS.queries) {
 it("wires the deployed Markdown catalog with report visibility", async () => {
   const main = await readFile(new URL("../main.ts", import.meta.url), "utf8");
   // Markdown reads the catalog directly, outside createApp's route adapters.
+  // The service is wrapped only to time its calls (http/timing.ts).
   expect(main).toMatch(
-    /const catalogService = createCatalogService\(\{\s*\.\.\.services,\s*reports: reportService,/u,
+    /const catalogService = timeService\(\s*createCatalogService\(\{\s*\.\.\.services,\s*reports: reportService,/u,
   );
   expect(main).toMatch(
     /pageMarkdown: createPageMarkdown\(\{\s*queries,\s*catalog: catalogService,/u,

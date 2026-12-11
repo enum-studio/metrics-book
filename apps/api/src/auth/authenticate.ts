@@ -39,6 +39,8 @@ import { clientAddress } from "./client-address.js";
 import { CLOCK_TOLERANCE_SECONDS, connectionEnded } from "./revocation.js";
 import { APP_SCOPE_CEILING, appOfClient } from "./client-ids.js";
 import { AUTH_BASE_PATH } from "./routes.js";
+import { type CredentialHold, credentialKey } from "./credential-hold.js";
+import { parseCookies } from "better-auth/cookies";
 import {
   accountOfClient,
   clientIdOf,
@@ -187,6 +189,8 @@ export function createAuthenticate(
   auth: Auth,
   /** Where API keys are looked up and counted (main.ts gives it the pool with a deadline); null takes no API key. */
   apiKeys: ApiKeyRuntime | null,
+  /** Where a person's verified credential is held between requests (credential-hold.ts); without it, none is. */
+  hold?: CredentialHold,
 ) {
   const exportRender = createPageExportRender(auth);
   const issuer = `${auth.baseUrl.origin}${AUTH_BASE_PATH}`;
@@ -415,6 +419,18 @@ export function createAuthenticate(
     )
       throw invalid();
 
+    // A person's token is held under its own digest, checked before it is
+    // resolved (credential-hold.ts); a service account's never is.
+    const key =
+      hold !== undefined && account === null
+        ? credentialKey("token", resource.url, token)
+        : undefined;
+    const checked =
+      key === undefined
+        ? undefined
+        : await hold?.check(key).catch((cause: unknown) => {
+            throw unreachable(cause);
+          });
     const connection: Connection =
       account === null
         ? {
@@ -430,19 +446,36 @@ export function createAuthenticate(
               typeof payload[KEY_CLAIM] === "string" ? payload[KEY_CLAIM] : "",
             expiresAt: exp * 1000,
           };
-    const principal = await credentialPrincipal(
-      auth,
-      {
-        kind: account === null ? "person" : "service_account",
-        id: account ?? sub,
-        via: resource.via,
-      },
-      connection,
-      clientAddress(c, (await auth.$context).options),
-      new Date(),
-      CLOCK_TOLERANCE_SECONDS * 1000,
-    );
+    // A token that lasts only as long as its session is held no longer than
+    // that session: its natural end writes nothing the change record sees.
+    const ends: { sessionAt?: number } = {};
+    const principal =
+      checked?.principal ??
+      (await credentialPrincipal(
+        auth,
+        {
+          kind: account === null ? "person" : "service_account",
+          id: account ?? sub,
+          via: resource.via,
+        },
+        connection,
+        clientAddress(c, (await auth.$context).options),
+        new Date(),
+        CLOCK_TOLERANCE_SECONDS * 1000,
+        ends,
+      ));
     if (principal === null) throw invalid();
+    if (key !== undefined && checked !== undefined && !checked.principal)
+      hold?.keep(
+        key,
+        checked.mark,
+        checked.at,
+        principal,
+        Math.min(
+          (exp + CLOCK_TOLERANCE_SECONDS) * 1000,
+          ends.sessionAt ?? Number.POSITIVE_INFINITY,
+        ),
+      );
     const role = payload[ROLE_CLAIM];
     if (account !== null && role !== undefined) {
       if (typeof role !== "string" || !principal.roles.includes(role))
@@ -475,6 +508,30 @@ export function createAuthenticate(
     const variables: Partial<AppEnv["Variables"]> = c.var;
     const effective = variables.impersonationPrincipal;
     if (effective) return effective;
+    // A session is held under the digest of the exact cookie that names it,
+    // checked before it is resolved (credential-hold.ts).
+    // Only when the header names that cookie once and both parsers read the
+    // same value from it: the key must name the cookie Better Auth resolves.
+    const name = sessionCookieName(auth);
+    const header = c.req.header("cookie") ?? "";
+    const cookie = getCookie(c, name);
+    const named = header
+      .split(";")
+      .filter((part) => part.split("=")[0]?.trim() === name).length;
+    const key =
+      hold === undefined ||
+      cookie === undefined ||
+      named !== 1 ||
+      parseCookies(header).get(name) !== cookie
+        ? undefined
+        : credentialKey("session", cookie);
+    const checked =
+      key === undefined
+        ? undefined
+        : await hold?.check(key).catch((cause: unknown) => {
+            throw unreachable(cause);
+          });
+    if (checked?.principal) return checked.principal;
     const session = await auth.api
       .getSession({ headers: c.req.raw.headers })
       .catch(failedRead);
@@ -498,6 +555,14 @@ export function createAuthenticate(
       });
       throw refuse(403, resource);
     }
+    if (key !== undefined && checked !== undefined)
+      hold?.keep(
+        key,
+        checked.mark,
+        checked.at,
+        principal,
+        new Date(session.session.expiresAt).getTime(),
+      );
     return principal;
   }
 
@@ -589,6 +654,8 @@ export async function credentialPrincipal(
   at = new Date(),
   // Verified JWTs retain their clock leeway; links expire at the recorded instant.
   tokenToleranceMs = 0,
+  /** Set to the end of the live session the principal lasts only as long as, when there is one. */
+  ends?: { sessionAt?: number },
 ): Promise<Principal | null> {
   const pool = auth.deadlinePool;
   const principal: Principal = {
@@ -620,11 +687,13 @@ export async function credentialPrincipal(
           if (named.rowCount !== 1) return null;
         }
       } else {
-        const session = await pool.query(
-          "select 1 from session where id=$1 and user_id=$2 and expires_at > $3 and impersonated_by is null",
+        const session = await pool.query<{ expires_at: Date }>(
+          "select expires_at from session where id=$1 and user_id=$2 and expires_at > $3 and impersonated_by is null",
           [sessionId, owner.id, at],
         );
-        if (session.rowCount !== 1) return null;
+        const sessionEnd = session.rows[0]?.expires_at;
+        if (session.rowCount !== 1 || sessionEnd === undefined) return null;
+        if (ends !== undefined) ends.sessionAt = new Date(sessionEnd).getTime();
       }
       if (connection.kind === "oauth") {
         const client = await pool.query(

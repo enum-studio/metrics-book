@@ -1,4 +1,4 @@
-import { nodeId } from "../catalog/lineage/queries";
+import { nodeId } from "../catalog/lineage/node-id";
 
 /**
  * The menu's sections, in the menu's order. The top bar names the one a page

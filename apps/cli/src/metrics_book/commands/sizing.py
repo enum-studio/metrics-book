@@ -212,7 +212,8 @@ def apply(
 ) -> None:
     """Write the sized service limits where compose reads them.
 
-    Writes the jobs and anfra limits and MB_HOST_API_CPUS to --to. It refuses
+    Writes the jobs, anfra, api, Postgres and Cerbos limits and the api's anfra
+    query slots to --to. It refuses
     a file it did not write. Run it at every deploy and upgrade and after
     resizing the host, then recreate the sized services. mb dev up sizes its
     own stack on every start.
@@ -376,11 +377,12 @@ def set_(
     """Set one sizing setting in the stack's env file.
 
     MB_STACK_MEMORY and MB_STACK_CPUS set the stack budget (24g, 6 or a share
-    such as 50%). MB_STACK_CPU_MODE selects share or cap. MB_API_CPUS,
-    MB_JOBS_MEMORY, MB_JOBS_CPUS, MB_ANFRA_MEMORY and MB_ANFRA_CPUS pin a
-    service limit. The command sizes the host before saving the setting and
-    refuses values outside the budget. The diff shows only sizing settings.
-    Run mb sizing apply to generate the sized file.
+    such as 50%). MB_STACK_CPU_MODE selects share or cap. MB_API_MEMORY,
+    MB_API_CPUS, MB_POSTGRES_CPUS, MB_CERBOS_CPUS, MB_JOBS_MEMORY, MB_JOBS_CPUS,
+    MB_ANFRA_MEMORY and MB_ANFRA_CPUS pin a service limit. The command sizes
+    the host before saving the setting and refuses values outside the budget.
+    The diff shows only sizing settings. Run mb sizing apply to generate the
+    sized file.
 
     Example: mb sizing set MB_STACK_MEMORY 50% --env-file acme.env --dry-run --json
     Example: mb sizing set MB_JOBS_MEMORY 24g --env-file acme.env --json

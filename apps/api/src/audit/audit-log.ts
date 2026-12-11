@@ -39,15 +39,86 @@ export type AuditEvent = {
 
 export interface AuditLog {
   record(event: AuditEvent): Promise<void>;
+  /**
+   * Writes several rows of one request in one statement: all of them or none,
+   * in the order given. A log without it writes them one by one.
+   */
+  recordAll?(events: readonly AuditEvent[]): Promise<void>;
+}
+
+/** Writes events with one statement where the log can, else one at a time. */
+export async function recordEach(
+  audit: AuditLog,
+  events: readonly AuditEvent[],
+): Promise<void> {
+  if (audit.recordAll) return audit.recordAll(events);
+  for (const event of events) await audit.record(event);
+}
+
+/**
+ * One query's audit log. Its first row is written together with `leading`,
+ * in one statement, so a query that records two rows before anfra makes one
+ * round trip. `begin` starts a row's write without waiting for it, so the
+ * reads that come next run while it is written; every later row, and
+ * `written`, wait for it, so rows keep their order and a caller that needs
+ * the row committed (before anfra) waits on `written`. A write that fails
+ * fails every later row and `written`. `flush` writes `leading` alone when
+ * the query ends before any other row.
+ */
+export type QueryLog = AuditLog & {
+  begin(event: AuditEvent): void;
+  written(): Promise<void>;
+  flush(): Promise<void>;
+};
+export function withLeading(
+  audit: AuditLog,
+  leading: AuditEvent | undefined,
+): QueryLog {
+  let pending = leading;
+  let begun = Promise.resolve();
+  const write = (event: AuditEvent) => {
+    if (pending === undefined) return audit.record(event);
+    const first = pending;
+    pending = undefined;
+    return recordEach(audit, [first, event]);
+  };
+  return {
+    async record(event) {
+      await begun;
+      await write(event);
+    },
+    begin(event) {
+      begun = begun.then(() => write(event));
+      // Seen by whoever waits on it; never an unhandled rejection.
+      begun.catch(() => undefined);
+    },
+    written: () => begun,
+    async flush() {
+      await begun;
+      if (pending === undefined) return;
+      const first = pending;
+      pending = undefined;
+      await audit.record(first);
+    },
+  };
 }
 
 // No RETURNING: audit_writer may insert and nothing else, so it cannot read
 // back the row it wrote.
-const INSERT = `insert into audit_event (principal_kind, principal_id, via, client_id,
+const COLUMNS = `insert into audit_event (principal_kind, principal_id, via, client_id,
   session_id, request_id, action, resource_kind, resource_id, decision, reason,
   dataset, metrics, aql_hash, sql_hash, rows, bytes, duration_ms, status, error, roles, preview_actor_id, after)
-  values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-  $17, $18, $19, $20, $21, $22, $23)`;
+  values `;
+const WIDTH = 23;
+/** One insert of `count` rows, each row's 23 values in column order. */
+const insertOf = (count: number) =>
+  COLUMNS +
+  Array.from(
+    { length: count },
+    (_, row) =>
+      `(${Array.from({ length: WIDTH }, (_, column) => `$${String(row * WIDTH + column + 1)}`).join(", ")})`,
+  ).join(", ");
+const INSERT = insertOf(1);
 
 // Any adapter can receive a repeated download credential, including inside a resource name.
 function auditValue(value: unknown): unknown {
@@ -61,7 +132,20 @@ function auditValue(value: unknown): unknown {
  * insert and do nothing else. No other pool in the api inserts here.
  */
 export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
-  return {
+  const log: AuditLog = {
+    async recordAll(events) {
+      if (events.length === 0) return;
+      // The access path records an impersonated read one row at a time.
+      if (events.some(({ principal }) => principal.impersonation)) {
+        for (const event of events) await log.record(event);
+        return;
+      }
+      await auditPool
+        .query(insertOf(events.length), events.flatMap(valuesOf))
+        .catch((cause: unknown) => {
+          throw new AuditUnavailable({ cause });
+        });
+    },
     async record(event) {
       const { principal } = event;
       if (principal.impersonation) {
@@ -102,43 +186,45 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
           });
         return;
       }
-      await auditPool
-        .query(
-          INSERT,
-          [
-            principal.kind,
-            principal.id,
-            principal.via,
-            principal.client_id,
-            principal.sid ?? null,
-            principal.alert_test?.request_id ?? event.requestId,
-            event.action,
-            event.resource.kind,
-            event.resource.id,
-            event.decision,
-            event.reason ?? null,
-            event.dataset ?? null,
-            event.metrics ?? null,
-            event.aqlHash ?? null,
-            event.sqlHash ?? null,
-            event.rows ?? null,
-            event.bytes ?? null,
-            event.durationMs ?? null,
-            event.status ?? null,
-            event.error ?? null,
-            principal.roles,
-            principal.alert_test?.actor.id ?? null,
-            event.masking
-              ? JSON.stringify({
-                  unmasked: event.masking.unmasked,
-                  masked: event.masking.masked,
-                })
-              : null,
-          ].map(auditValue),
-        )
-        .catch((cause: unknown) => {
-          throw new AuditUnavailable({ cause });
-        });
+      await auditPool.query(INSERT, valuesOf(event)).catch((cause: unknown) => {
+        throw new AuditUnavailable({ cause });
+      });
     },
   };
+  return log;
+}
+
+/** One row's values, in the insert's column order. */
+function valuesOf(event: AuditEvent): unknown[] {
+  const { principal } = event;
+  return [
+    principal.kind,
+    principal.id,
+    principal.via,
+    principal.client_id,
+    principal.sid ?? null,
+    principal.alert_test?.request_id ?? event.requestId,
+    event.action,
+    event.resource.kind,
+    event.resource.id,
+    event.decision,
+    event.reason ?? null,
+    event.dataset ?? null,
+    event.metrics ?? null,
+    event.aqlHash ?? null,
+    event.sqlHash ?? null,
+    event.rows ?? null,
+    event.bytes ?? null,
+    event.durationMs ?? null,
+    event.status ?? null,
+    event.error ?? null,
+    principal.roles,
+    principal.alert_test?.actor.id ?? null,
+    event.masking
+      ? JSON.stringify({
+          unmasked: event.masking.unmasked,
+          masked: event.masking.masked,
+        })
+      : null,
+  ].map(auditValue);
 }

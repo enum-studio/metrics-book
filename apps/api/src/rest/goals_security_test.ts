@@ -458,13 +458,25 @@ it("records every dataset query decision before anfra and refuses on audit failu
     [requestId],
   );
   expect(linked.rows).toHaveLength(reads.length);
+  // A query's decision row is written alone (record) or with its link row in
+  // one statement (recordAll): fail it on both paths.
   const original = fixture.audit.record.bind(fixture.audit);
+  const originalAll = fixture.audit.recordAll?.bind(fixture.audit);
+  if (originalAll === undefined)
+    throw new Error("the audit log writes rows together");
+  const unavailable = () =>
+    new AuditUnavailable({ cause: new Error("audit unavailable") });
   const failing = vi
     .spyOn(fixture.audit, "record")
     .mockImplementation(async (event) => {
-      if (event.action === "query")
-        throw new AuditUnavailable({ cause: new Error("audit unavailable") });
+      if (event.action === "query") throw unavailable();
       return original(event);
+    });
+  const failingAll = vi
+    .spyOn(fixture.audit, "recordAll")
+    .mockImplementation(async (events) => {
+      if (events.some((event) => event.action === "query")) throw unavailable();
+      return originalAll(events);
     });
   const before = reads.length;
   try {
@@ -472,8 +484,53 @@ it("records every dataset query decision before anfra and refuses on audit failu
       status: 503,
     });
     expect(reads).toHaveLength(before);
+    // The refusal came from the decision's write, not from somewhere else.
+    expect(
+      failing.mock.calls.length + failingAll.mock.calls.length,
+    ).toBeGreaterThan(0);
   } finally {
     failing.mockRestore();
+    failingAll.mockRestore();
+  }
+});
+it("reaches anfra only once a query's decision row is committed, however slow its write", async () => {
+  const { goals, reads } = application();
+  const caller = person(["viewer"]);
+  const originalAll = fixture.audit.recordAll?.bind(fixture.audit);
+  if (originalAll === undefined)
+    throw new Error("the audit log writes rows together");
+  // Every write holding a query's decision row waits until released, so
+  // the masking and run reads after it finish first.
+  const { promise: held, resolve: release } =
+    Promise.withResolvers<undefined>();
+  let holding = 0;
+  const slow = vi
+    .spyOn(fixture.audit, "recordAll")
+    .mockImplementation(async (events) => {
+      if (events.some((event) => event.status === "decided")) {
+        holding++;
+        await held;
+      }
+      return originalAll(events);
+    });
+  const before = reads.length;
+  try {
+    const answered = goals(caller, { year: 2026 }, randomUUID());
+    await vi.waitFor(() => {
+      expect(holding).toBeGreaterThan(0);
+    });
+    // Long enough for anfra's own round trips on a loaded host: a query that
+    // did not wait for its row would be read well inside it.
+    const until = Date.now() + 2000;
+    while (Date.now() < until && reads.length === before)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reads).toHaveLength(before);
+    release(undefined);
+    expect((await answered).tree).toHaveLength(1);
+    expect(reads.length).toBeGreaterThan(before);
+  } finally {
+    release(undefined);
+    slow.mockRestore();
   }
 });
 it("refuses service accounts as the personal metrics service does", async () => {

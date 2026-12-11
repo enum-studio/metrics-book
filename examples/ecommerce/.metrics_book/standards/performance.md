@@ -389,7 +389,7 @@ Only after the four layers above are done:
    source of truth. `modeling.md` (An aggregate mart, only when measured) holds
    the rules. It pays when a measured query's run is the cost, a coarser grain
    answers the question, and the fact is large enough that the scan shows in the
-   timing. Today no aggregate is added: the pinned anfra, 0.25.0, does not
+   timing. Today no aggregate is added: the pinned anfra, 0.25.1, does not
    route to a `PreAggregate`, so the aggregate would have no reader.
 2. **A cache of answers between page loads.** The API keeps answers in memory,
    keyed by the served run, the compiled query and the reader's mask set
@@ -397,5 +397,5 @@ Only after the four layers above are done:
    publish or rollback changes the run, so it empties the cache. Every read
    still asks Cerbos and writes its audit row.
 3. **anfra's own query cache stays off**: on 0.24.0 a hit downloaded DuckDB
-   extensions, which the stack's network refuses, and 0.25.0 changes no cache
-   code.
+   extensions, which the stack's network refuses. Every pin since keeps it off
+   with `ANFRA_QUERY_CACHE_ENABLED=0`, and the probe proves it on each.

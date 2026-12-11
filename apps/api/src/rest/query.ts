@@ -1,6 +1,10 @@
 import { linkTarget } from "../services/links.js";
 import type { Principal } from "../access/principal.js";
-import type { QueryResultLinks } from "../services/query-result-links.js";
+import {
+  resultPath,
+  servesResultPath,
+  type QueryResultLinks,
+} from "../services/query-result-links.js";
 import { Hono } from "hono";
 import {
   withQueryResponse,
@@ -238,12 +242,17 @@ export function queryRoutes(
   return routes;
 }
 
-// A fixed-size credential envelope is charged before its database insert can wait.
-const CSV_LINK_ENVELOPE = {
+// A link of the same size as the one minted is charged before its database
+// insert can wait: a bearer link, or the result's own path for a session.
+const EXPIRES_AT = "1970-01-01T00:00:00.000Z";
+const BEARER_LINK = {
   csv_url: "/api/v1/downloads/mb_dl_" + "x".repeat(43) + ".csv",
-  csv_expires_at: "1970-01-01T00:00:00.000Z",
+  csv_expires_at: EXPIRES_AT,
 };
-const CSV_LINK_BYTES = Buffer.byteLength(JSON.stringify(CSV_LINK_ENVELOPE)) - 1;
+const linkEnvelope = (resultId: string, principal: Principal) =>
+  servesResultPath(principal)
+    ? { csv_url: resultPath(resultId), csv_expires_at: EXPIRES_AT }
+    : BEARER_LINK;
 
 export async function prepareQueryAnswer(
   answer: { result_id: string },
@@ -254,11 +263,15 @@ export async function prepareQueryAnswer(
 ) {
   if (principal.kind !== "anonymous" && !principal.connection)
     throw unavailable();
+  const envelope = linkEnvelope(answer.result_id, principal);
   const release = reserve
-    ? reserve({ ...answer, ...CSV_LINK_ENVELOPE })
+    ? reserve({ ...answer, ...envelope })
     : bufferQueryAnswer(
         answer,
-        Buffer.byteLength(JSON.stringify(answer)) + CSV_LINK_BYTES,
+        // The answer's closing brace becomes the comma before the link.
+        Buffer.byteLength(JSON.stringify(answer)) +
+          Buffer.byteLength(JSON.stringify(envelope)) -
+          1,
         signal,
       );
   try {
