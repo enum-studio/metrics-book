@@ -26,6 +26,7 @@ import {
   passthroughCall,
 } from "../semantic/passthrough.js";
 import type { QueryColumn } from "../semantic/types.js";
+import type { ReadPool } from "./catalog.js";
 import type { Queryable } from "./freshness.js";
 import {
   columnUnrecorded,
@@ -1008,7 +1009,8 @@ const SEMANTIC_TYPES: ReadonlySet<string> = new Set([
  * closed. A dimension reading a
  * column the served run's lineage step flags is denied for everyone, as a
  * plan reading that column is refused. Null when the catalog carries no tag
- * and flags nothing.
+ * and flags nothing. It reads in several statements, so a caller gives it
+ * one snapshot (readSnapshot), as narrowMasking does.
  */
 export async function dimensionTags(
   db: Queryable,
@@ -1017,16 +1019,15 @@ export async function dimensionTags(
   const catalog = await tagCatalog(db, "");
   if (catalog.all.size === 0 && catalog.lineage.size === 0) return null;
   const ids = fields.map((field) => `dimension:${field}`);
-  const [types, reads] = await Promise.all([
-    db.query<{ id: string; type: string | null }>(
-      "select id, attrs->>'type' as type from catalog_node where kind = 'dimension' and id = any($1::text[])",
-      [ids],
-    ),
-    db.query<{ child_id: string; parent_id: string }>(
-      "select child_id, parent_id from catalog_edge where edge_type = 'reads' and child_id = any($1::text[]) and parent_id like 'dbt_column:%' order by child_id, parent_id",
-      [ids],
-    ),
-  ]);
+  // One after the other: a snapshot is one client, which runs one query at a time.
+  const types = await db.query<{ id: string; type: string | null }>(
+    "select id, attrs->>'type' as type from catalog_node where kind = 'dimension' and id = any($1::text[])",
+    [ids],
+  );
+  const reads = await db.query<{ child_id: string; parent_id: string }>(
+    "select child_id, parent_id from catalog_edge where edge_type = 'reads' and child_id = any($1::text[]) and parent_id like 'dbt_column:%' order by child_id, parent_id",
+    [ids],
+  );
   const result = new Map<string, DimensionTags>();
   for (const field of fields) {
     const key = fold(field);
@@ -1406,7 +1407,11 @@ export async function requestMasking(
 
 /** What a read of a stored answer or a rendered export needs to decide its tags again. */
 export type StoredReadContext = {
-  db: Queryable;
+  /**
+   * The tag catalog is read in one repeatable-read snapshot from this pool,
+   * and the connection is given back before Cerbos decides.
+   */
+  db: ReadPool;
   authorizer: Authorizer;
   principal: Principal;
   /** The decision kept with the answer; null when its catalog carried no tag. */
@@ -1460,7 +1465,11 @@ export async function recheckStoredMasking(
   context: StoredReadContext,
 ): Promise<MaskingAudit | null> {
   const { db, authorizer, principal, stored, columns, refusal } = context;
-  const catalog = await tagCatalog(db, "");
+  // One snapshot: separate statements could take the catalog's nodes before
+  // a sync and the served run's tags after it, and see neither tag.
+  const catalog = await readSnapshot(db, (snapshot) =>
+    tagCatalog(snapshot, ""),
+  );
   // A column flagged since the answer was stored may be in it: the answer was
   // checked against another catalog, so the read is refused for everyone.
   const [flag] = [...catalog.lineage.values()].flat();

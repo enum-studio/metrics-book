@@ -206,13 +206,14 @@ export function createActionService({
     const masking = await narrowMasking(
       { db: pool, authorizer, policies: tagPolicies, key: undefined },
       principal,
-      await narrowFields(
-        pool,
-        keys,
-        declared?.attach?.date === "period"
-          ? { metric: target.attach_metric }
-          : null,
-      ),
+      (db) =>
+        narrowFields(
+          db,
+          keys,
+          declared?.attach?.date === "period"
+            ? { metric: target.attach_metric }
+            : null,
+        ),
     );
     masking?.refuseFilters(keys, "write");
   }
