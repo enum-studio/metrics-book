@@ -1550,6 +1550,41 @@ const VALUE_FUNCTIONS = new Set([
   "SVFOP_LOCALTIMESTAMP_N",
 ]);
 
+// Text converted to a date or time may be relative to when SQL executes.
+// Only an absolute literal proves that a temporal cast can be replayed.
+const TEMPORAL_TYPES = new Set([
+  "date",
+  "time",
+  "timetz",
+  "timestamp",
+  "timestamptz",
+]);
+const REPLAY_CAST_TYPES = new Set([
+  "bool",
+  "boolean",
+  "int2",
+  "int4",
+  "int8",
+  "integer",
+  "bigint",
+  "smallint",
+  "float4",
+  "float8",
+  "real",
+  "double",
+  "numeric",
+  "decimal",
+  "text",
+  "varchar",
+  "bpchar",
+]);
+const absoluteDate = (node: unknown) =>
+  node !== undefined &&
+  node !== null &&
+  /^\d{4}-\d{2}-\d{2}(?:[t ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:z|[+-]\d{2}(?::?\d{2})?)?)?$/iu.test(
+    constant(node) ?? "",
+  );
+
 // Parse tree nodes that read something other than their arguments:
 // XMLTABLE, the XML constructors and JSON_TABLE.
 const READING_NODES = new Set([
@@ -1599,6 +1634,7 @@ export const PLAN_MAX_BYTES = 256 * 1024;
 export async function planFunctionOffList(
   sql: string,
   governed: ReadonlySet<string> = new Set(),
+  use: "execute" | "replay" = "execute",
 ): Promise<string | undefined> {
   let tree: unknown;
   try {
@@ -1637,6 +1673,28 @@ export async function planFunctionOffList(
     }
     if (value === null || typeof value !== "object") return;
     for (const [kind, inner] of Object.entries(value as Obj)) {
+      // A valid query may depend on the clock or sample different rows on
+      // each execution. Such a query still runs, but cannot supply later reads.
+      if (
+        use === "replay" &&
+        (kind === "RangeTableSample" || kind === "SQLValueFunction")
+      ) {
+        offending = kind;
+        return;
+      }
+      if (use === "replay" && kind === "A_Const") {
+        const literal = constant({ A_Const: inner });
+        if (
+          literal !== undefined &&
+          // A range or array input can implicitly convert any element to a
+          // date. Its own parser also interprets backslash escapes.
+          (literal.includes("\\") ||
+            /\b(?:now|today|tomorrow|yesterday)\b/u.test(literal))
+        ) {
+          offending = "a relative date or time";
+          return;
+        }
+      }
       if (READING_NODES.has(kind)) {
         offending = kind;
         return;
@@ -1679,9 +1737,18 @@ export async function planFunctionOffList(
         const builtin =
           names.length === 1 ||
           (names.length === 2 && names[0] === "pg_catalog");
+        if (
+          use === "replay" &&
+          fn === "date" &&
+          !absoluteDate(((inner as Obj).args as unknown[] | undefined)?.[0])
+        ) {
+          offending = "a date conversion";
+          return;
+        }
         // The governed allowance never adds a function that reads beyond
         // its arguments (READS_BEYOND_ARGUMENTS).
-        const governedHere = governed.has(fn) && !readsBeyondArguments(fn);
+        const governedHere =
+          use === "execute" && governed.has(fn) && !readsBeyondArguments(fn);
         if (!builtin || (!BOUND_PLAN_FUNCTIONS.has(fn) && !governedHere)) {
           offending = names.join(".") || "a function";
           return;
@@ -1695,11 +1762,26 @@ export async function planFunctionOffList(
         }
       }
       if (kind === "TypeCast") {
-        const type = nameOf(
-          ((inner as Obj | null)?.typeName as Obj | undefined)?.names,
-        ).at(-1);
+        const cast = inner as Obj;
+        const typeName = cast.typeName as Obj;
+        const names = nameOf(typeName.names);
+        const type = names.at(-1);
         // A leading underscore is the array type: _regclass, _xml.
         const base = type?.startsWith("_") ? type.slice(1) : type;
+        if (
+          use === "replay" &&
+          (type === undefined ||
+            (names.length !== 1 &&
+              !(names.length === 2 && names[0] === "pg_catalog")) ||
+            typeName.arrayBounds !== undefined ||
+            !(
+              REPLAY_CAST_TYPES.has(type) ||
+              (TEMPORAL_TYPES.has(type) && absoluteDate(cast.arg))
+            ))
+        ) {
+          offending = "a cast without a stable input conversion";
+          return;
+        }
         if (type === undefined || base?.startsWith("reg") || base === "xml") {
           offending = `a cast to ${type ?? "an unnamed type"}`;
           return;

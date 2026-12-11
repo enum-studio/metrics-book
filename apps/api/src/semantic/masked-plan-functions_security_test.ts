@@ -15,6 +15,45 @@ import {
 import { governedPassthroughNatives } from "./passthrough.js";
 import type { SemanticEngine } from "./engine.js";
 
+it("keeps aggregate results but runs clock, sampling and governed volatile plans each time", async () => {
+  const governed = new Set(["now", "random"]);
+  const ordinary =
+    "select sum(amount) from marts.orders where day >= date '2026-01-01'";
+  expect(
+    await planFunctionOffList(ordinary, governed, "replay"),
+  ).toBeUndefined();
+  for (const sql of [
+    "select current_timestamp",
+    "select localtimestamp(2)",
+    "select now()",
+    "select random()",
+    "select 'now'::timestamptz",
+    "select cast('n' || 'ow' as timestamp)",
+    "select date(value) from marts.orders",
+    "select lower('[now,infinity)'::tstzrange)",
+    "select value::custom.date from marts.orders",
+    "select count(*) from marts.orders tablesample system (10)",
+  ]) {
+    expect(await planFunctionOffList(sql, governed)).toBeUndefined();
+    expect(await planFunctionOffList(sql, governed, "replay")).toBeDefined();
+  }
+});
+
+it("runs implicit calendar conversions in range and array inputs for each reader", async () => {
+  for (const sql of [
+    "select lower(coalesce(validity, '[now,infinity)'))::text from marts.x",
+    "select (coalesce(nullif(array[timestamp '2020-01-01'], array[timestamp '2020-01-01']), '{now}'))[1]",
+    `select coalesce(validity, '["YESTERDAY","tomorrow")') from marts.x`,
+    String.raw`select coalesce(dates, '{"to\day"}') from marts.x`,
+  ]) {
+    expect(await planFunctionOffList(sql)).toBeUndefined();
+    expect(await planFunctionOffList(sql, undefined, "replay")).toBeDefined();
+  }
+  expect(
+    await planFunctionOffList("select 'snow' as name", undefined, "replay"),
+  ).toBeUndefined();
+});
+
 // The second wall on its own (security review, 6 December 2026): every
 // off-list case of the caller tests is stopped first by passthroughOffList,
 // so a broken planFunctionOffList would stay green there. Each branch is

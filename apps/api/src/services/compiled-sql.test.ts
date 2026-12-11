@@ -3,6 +3,7 @@ import {
   COMPILED_SQL_ENTRIES,
   compiledSqlCache,
   compiledSqlKey,
+  fixedPageDates,
   type CompiledSqlRequest,
   utcDayOf,
 } from "./compiled-sql.js";
@@ -40,6 +41,27 @@ describe("compiledSqlKey", () => {
     expect(utcDayOf(Date.UTC(2026, 11, 2, 23, 59, 59))).toBe("2026-12-02");
     expect(utcDayOf(Date.UTC(2026, 11, 3, 0, 0, 0))).toBe("2026-12-03");
   });
+});
+
+it("recognizes absolute page filters and falls back on structured, rolling and computed dates", () => {
+  const page =
+    "explore { dimensions { bucket: orders.day | week() } measures { value: sales } filters { orders.day >= @2026-01-01, orders.day <= @2026-01-31 } sorts { bucket asc } }";
+  expect(fixedPageDates(page, undefined)).toBe(true);
+  for (const other of [
+    page.replace("@2026-01-31", "@(last 2 hours)"),
+    page.replace("value: sales", "value: now()"),
+    page.replace("sales", "today"),
+    page.replace("week()", "future_calendar_function()"),
+  ])
+    expect(fixedPageDates(other, undefined)).toBe(false);
+  expect(
+    fixedPageDates(page, {
+      filters: [],
+      conditions: [{ expr: "orders.day matches @(last 595 minutes)" }],
+      dateDrills: [],
+      sorts: [],
+    }),
+  ).toBe(false);
 });
 
 describe("compiledSqlCache", () => {

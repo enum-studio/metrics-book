@@ -103,6 +103,7 @@ function services(
   queryAnswers: QueryAnswerCache = queryAnswerCache({ bytes: 0 }),
   // The reader's row rules, none unless a case is about them.
   rowRules: (dataset: string) => readonly RowRule[] = () => [],
+  fixedCalendarSource = false,
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
@@ -123,6 +124,7 @@ function services(
     catalog: {
       ...fixture.datasets,
       semanticSourceDigest: fixtureSemanticDigest(),
+      fixedCalendarSource,
       rowRules,
       rowJoins: () => [],
     },
@@ -2706,6 +2708,101 @@ describe("a governed query compiled once", () => {
 });
 
 describe("a query answer kept in memory", () => {
+  it("recompiles and runs a rolling minute window on every read", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        queryAnswerCache(),
+      );
+      const reader = viewer();
+      const query = {
+        dataset,
+        aql: `explore { measures { n: count(${orders}.order_id) } filters { ${orders}.order_created_timestamp matches @(last 2 minutes) } }`,
+      };
+      await queries.queryDataset(reader, query);
+      await queries.queryDataset(reader, query);
+      expect(asked).toEqual({ rows: 2, compiles: 2 });
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("checks date-only compiled bounds before replaying a rolling date window", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      // A metric or structured input can hide the window from the caller's AQL.
+      // anfra rounds a rolling minute window on a date field to date-only SQL.
+      // Move the effective window without waiting for a real clock boundary.
+      let day = "1900-01-01";
+      const expanded = () =>
+        `explore { measures { n: count(${orders}.order_id) } filters { ${orders}.order_created_date >= @${day} } }`;
+      const defined: SemanticEngine = {
+        ...engine,
+        compile: (input) => engine.compile({ ...input, aql: expanded() }),
+        queryRows: (principal, input, onBatch) =>
+          engine.queryRows(principal, { ...input, aql: expanded() }, onBatch),
+      };
+      const { queries, asked } = answering(defined);
+      const query = {
+        dataset,
+        aql: `explore { measures { n: count(${orders}.order_id) } }`,
+      };
+      const reader = viewer();
+      const first = await queries.queryDataset(reader, query);
+      expect(Number(first.result.records[0]?.[0])).toBeGreaterThan(0);
+      expect(
+        (await queries.queryDataset(reader, query)).result.records,
+      ).toEqual(first.result.records);
+      expect(asked).toEqual({ rows: 1, compiles: 2 });
+      day = "2900-01-01";
+      const moved = await queries.queryDataset(reader, query);
+      expect(Number(moved.result.records[0]?.[0])).toBe(0);
+      expect(asked).toEqual({ rows: 2, compiles: 3 });
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("reuses fixed page dates without compiling, and checks a rolling date on the same catalog", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        queryAnswerCache(),
+        undefined,
+        true,
+      );
+      const reader = viewer();
+      const date = `${orders}.order_created_date`;
+      const read = (filter: string) =>
+        queries.queryDataset(reader, {
+          dataset,
+          aql: `explore { measures { value: total_net_sales_excl_vat } filters { ${filter} } }`,
+        });
+      const range = `${date} >= @2026-08-01, ${date} <= @2026-08-31`;
+      await read(range);
+      await read(range);
+      expect(asked).toEqual({ rows: 1, compiles: 1 });
+      const rolling = `${date} matches @(last 595 minutes)`;
+      await read(rolling);
+      await read(rolling);
+      // The lower bound can change across these two reads. In either case
+      // the second read must compile today's effective date range again.
+      expect(asked.compiles).toBe(3);
+    } finally {
+      await served.drop();
+    }
+  });
+
   const answering = (inner: SemanticEngine = engine) =>
     services(sha256, [], false, undefined, inner, queryAnswerCache());
   const hashed = (records: readonly unknown[][]) =>
