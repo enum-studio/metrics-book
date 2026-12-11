@@ -64,6 +64,36 @@ it("recognizes absolute page filters and falls back on structured, rolling and c
   ).toBe(false);
 });
 
+it("recognizes the planner's grouped KPI dates only when every measure has fixed bounds", () => {
+  const range = "orders.day >= @2026-01-01, orders.day <= @2026-12-11";
+  const measures = `m0: sales | where(${range}), m1: returns | where(${range})`;
+  const page = `explore { measures { ${measures} } filters { ${range} } }`;
+  expect(fixedPageDates(page, undefined)).toBe(true);
+  const grouped = (count: number) =>
+    page.replace(
+      measures,
+      Array.from(
+        { length: count },
+        (_, n) => `m${String(n)}: sales | where(${range})`,
+      ).join(", "),
+    );
+  expect(fixedPageDates(grouped(4), undefined)).toBe(true);
+  expect(fixedPageDates(grouped(5), undefined)).toBe(false);
+  for (const other of [
+    page.replace("m1: returns", "m1: today"),
+    page.replace("returns | where(", "returns | where(now(), "),
+    page.replace("m0: sales", "m0: sales + now()"),
+    page.replace("orders.day <=", "orders.other_day <="),
+    page.replace("<= @2026-12-11", "<= @(last 2 hours)"),
+    page.replace("), m1", ") | last_hour(), m1"),
+    page
+      .replace("orders.day >=", "orders.today >=")
+      .replace("orders.day <=", "orders.today <="),
+    page.replace("filters {", "sorts { bucket asc } unexpected {"),
+  ])
+    expect(fixedPageDates(other, undefined)).toBe(false);
+});
+
 describe("compiledSqlCache", () => {
   it("keeps SQL until its TTL, then forgets it", () => {
     let now = 0;
