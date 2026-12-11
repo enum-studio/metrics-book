@@ -85,8 +85,12 @@ The check rests on two facts, not on the record being complete:
   timestamp was refused until 2 December 2026), plus `btrim` (how `TRIM(x)` parses) and the native functions anfra's AQL
   reference shows its passthrough calling (`concat_ws`, `convert_tz`, `date`,
   `date_add`, `date_sub`, `group_concat`, `listagg`, `regexp_like`,
-  `starts_with`, `string_agg`). Each reads only its arguments, which are
-  bound like any other expression. Any other function, a schema other than
+  `starts_with`, `string_agg`), and AQL's `max_by` and `min_by`, which anfra
+  compiles to DuckDB's `MAX_BY(value, key)` (`arg_max` and `arg_min` are
+  their other names). Each reads only its arguments, which are bound like
+  any other expression. The row such a pick returns shows the order of its
+  key, so the masking checks the key as a sort, and an `ORDER BY` inside any
+  call too; an aggregate's `FILTER` is checked as a filter. Any other function, a schema other than
   `pg_catalog`, `f(*)` other than `count(*)`, VARIADIC, and any operator
   containing `#` refuse.
 
@@ -147,7 +151,16 @@ enclosing select outward, the way SQL resolves it.
   not in Unicode NFC, and two names that fold alike. Every name left reads
   the same on both, and the binder compares names exactly. libpg-query and
   Postgres truncate a name over 63 bytes, and DuckDB reads it whole, so a
-  name over 63 bytes refuses, measured on the plan's own tokens. So does a
+  name over 63 bytes refuses, measured on the plan's own tokens. One
+  exception: a label of an output of the outermost select, as a metric
+  named with more than 63 bytes is, when no other token of the plan starts
+  with its cut name. Nothing in the plan binds to such a label, so the cut
+  changes no binding; the masking reads the answer's header through the
+  same cut (`clipName`, `plan-syntax.ts`). It relies on DuckDB 1.5.6 folding
+  only ASCII case and not normalizing names, so a name spelled apart is a
+  name read apart; a DuckDB that normalizes names stops it being right. A
+  sort that names the label, a
+  set operation, or a long name anywhere else still refuses. So does a
   Unicode escape name (`U&"..."`), whose token does not show its length.
 - **Unqualified name.** The innermost select with a source that lists the
   name binds it, and the reference is accepted when no other source of that
