@@ -135,7 +135,43 @@ export function isAssetRequest(method: string, path: string): boolean {
 /** An SVG can carry script: opened on its own it loads nothing and runs sandboxed, as a brand SVG does. */
 const SVG_POLICY = "default-src 'none'; sandbox";
 
-type SpaFile = { body: Uint8Array<ArrayBuffer>; type: string };
+/** How a file can be sent: as built, and the compressed copies the build wrote beside it. */
+type SpaFile = {
+  body: Uint8Array<ArrayBuffer>;
+  type: string;
+  br?: Uint8Array<ArrayBuffer>;
+  gzip?: Uint8Array<ArrayBuffer>;
+};
+
+/** The compressed copies the build writes beside a file (apps/web/vite.config.ts), by suffix. */
+const ENCODINGS = { ".br": "br", ".gz": "gzip" } as const;
+type Encoding = (typeof ENCODINGS)[keyof typeof ENCODINGS];
+
+/**
+ * The copy of a file to send for the request's Accept-Encoding: brotli, then
+ * gzip, then the file as built. A coding refused with q=0 is never chosen.
+ */
+export function chooseEncoding(
+  accept: string | undefined,
+  file: SpaFile,
+): Encoding | null {
+  const accepted = new Set(
+    (accept ?? "").split(",").flatMap((entry) => {
+      const [coding = "", ...params] = entry.trim().toLowerCase().split(";");
+      const refused = params.some((param) =>
+        /^q=0(?:\.0{0,3})?$/.test(param.trim()),
+      );
+      return coding === "" || refused ? [] : [coding];
+    }),
+  );
+  if (file.br !== undefined && accepted.has("br")) return "br";
+  if (
+    file.gzip !== undefined &&
+    (accepted.has("gzip") || accepted.has("x-gzip"))
+  )
+    return "gzip";
+  return null;
+}
 
 /** The built SPA, read once at start; index is null when no build was loaded. */
 export type Spa = {
@@ -170,7 +206,12 @@ export function loadSpa(folder: string): Spa {
   const index = read("index.html");
   expect(join(folder, ASSETS), "folder");
   const assets = new Map<string, SpaFile>();
-  for (const name of readdirSync(join(folder, ASSETS))) {
+  const names = readdirSync(join(folder, ASSETS));
+  const encoded = new Set(
+    names.filter((name) => Object.hasOwn(ENCODINGS, extname(name))),
+  );
+  for (const name of names) {
+    if (encoded.has(name)) continue;
     const type = ASSET_TYPES[extname(name)];
     if (type === undefined)
       throw new Error(
@@ -181,6 +222,17 @@ export function loadSpa(folder: string): Spa {
         `${join(folder, ASSETS, name)} has no content hash in its name`,
       );
     assets.set(name, { body: read(join(ASSETS, name)), type });
+  }
+  // A compressed copy is served only in place of the file it was made from,
+  // so it needs that file: one standing alone stops the start.
+  for (const name of encoded) {
+    const suffix = extname(name) as keyof typeof ENCODINGS;
+    const file = assets.get(name.slice(0, -suffix.length));
+    if (file === undefined)
+      throw new Error(
+        `${join(folder, ASSETS, name)} is a compressed copy of no file the SPA serves`,
+      );
+    file[ENCODINGS[suffix]] = read(join(ASSETS, name));
   }
   return { index, assets };
 }
@@ -309,16 +361,24 @@ export function spaRoutes(
     if ("response" in refused) return refused.response;
     const file = spa.assets.get(c.req.param("name"));
     if (file === undefined) return c.json({ error: "not_found" }, 404);
-    return c.body(file.body, 200, {
-      "Content-Type": file.type,
-      "Cache-Control":
-        "anonymous" in refused
-          ? "public, max-age=31536000, immutable"
-          : "private, max-age=31536000, immutable",
-      ...(extname(c.req.param("name")) === ".svg" && {
-        "Content-Security-Policy": SVG_POLICY,
-      }),
-    });
+    const encoding = chooseEncoding(c.req.header("accept-encoding"), file);
+    return c.body(
+      encoding === null ? file.body : (file[encoding] ?? file.body),
+      200,
+      {
+        "Content-Type": file.type,
+        // Caches keep one copy per coding the browser accepts.
+        Vary: "Accept-Encoding",
+        ...(encoding !== null && { "Content-Encoding": encoding }),
+        "Cache-Control":
+          "anonymous" in refused
+            ? "public, max-age=31536000, immutable"
+            : "private, max-age=31536000, immutable",
+        ...(extname(c.req.param("name")) === ".svg" && {
+          "Content-Security-Policy": SVG_POLICY,
+        }),
+      },
+    );
   });
   return routes;
 }
