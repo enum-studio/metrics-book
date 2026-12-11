@@ -53,11 +53,17 @@ async function small(label: string): Promise<string> {
   }
 }
 
-test("burst through the engine", async () => {
-  console.log(await small("before"));
-  const started = performance.now();
+function quietLogs(): string {
+  return sh(["logs", fixture.container])
+    .split("\n")
+    .filter((line) => !/"event":"(rpc|http)\.request"/u.test(line))
+    .filter((line) => !line.includes('"level":"INFO","method":"aql'))
+    .join("\n");
+}
+
+async function oversized(count: number): Promise<string[]> {
   const results = await Promise.allSettled(
-    Array.from({ length: BURST }, () =>
+    Array.from({ length: count }, () =>
       fixture.engine.query(principal, {
         dataset: "ecommerce_sales",
         aql: HUGE,
@@ -66,32 +72,39 @@ test("burst through the engine", async () => {
       }),
     ),
   );
-  console.log(
-    `burst of ${String(BURST)} done in ${String(Math.round(performance.now() - started))} ms:`,
-    results.map((result) =>
-      result.status === "fulfilled"
-        ? "ok"
-        : `${(result.reason as Error).name}: ${(result.reason as Error).message.slice(0, 80)}`,
-    ),
+  return results.map((result) =>
+    result.status === "fulfilled"
+      ? "ok"
+      : `${(result.reason as Error).name}: ${(result.reason as Error).message.slice(0, 60)}`,
   );
-  for (const wait of [0, 2_000, 5_000, 10_000]) {
-    await new Promise((resolve) => setTimeout(resolve, wait));
-    console.log(await small(`after +${String(wait)} ms`));
+}
+
+test("burst through the engine", async () => {
+  console.log(await small("before"));
+  for (const count of [1, 1, 4, BURST]) {
+    const started = performance.now();
+    const outcome = await oversized(count);
     console.log(
-      sh([
-        "stats",
-        "--no-stream",
-        "--format",
-        "{{.CPUPerc}} {{.MemUsage}} {{.PIDs}}",
-        fixture.container,
-      ]),
+      `${String(count)} oversized in ${String(Math.round(performance.now() - started))} ms:`,
+      JSON.stringify([...new Set(outcome)]),
     );
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const after = await small(`after ${String(count)}`);
+    console.log(after);
+    console.log(
+      sh(["top", fixture.container, "-eo", "pid,stat,rss,args"]).slice(0, 1500),
+    );
+    if (!after.includes(": ok")) break;
   }
-  console.log(sh(["logs", "--tail", "40", fixture.container]));
   console.log(
-    sh(["exec", fixture.container, "ps", "-eo", "pid,stat,rss,pcpu,args"]),
+    "ANFRA LOG (without request lines):\n",
+    quietLogs().slice(0, 6000),
   );
+  for (const wait of [5_000, 15_000]) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    console.log(await small(`recovery +${String(wait)} ms`));
+  }
   const final = await small("final");
   console.log(final);
-  expect(final).toContain("ok");
+  expect(final).toContain(": ok");
 }, 240_000);
