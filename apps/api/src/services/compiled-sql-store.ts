@@ -69,10 +69,14 @@ export function sharedCompiledSql(options: {
   catalog: {
     semanticSourceDigest?: string;
     fixedCalendarSource?: boolean;
+    names?(): string[];
   };
   logger: Logger;
   now?: () => number;
-}): CompiledSql & { warm(): Promise<WarmReport> } {
+}): CompiledSql & {
+  warm(): Promise<WarmReport>;
+  reprobe(): Promise<void>;
+} {
   const { memory, pool, engine, catalog, logger } = options;
   const now = options.now ?? Date.now;
   const dropped = new Map<string, number>();
@@ -188,8 +192,39 @@ export function sharedCompiledSql(options: {
         .catch(failed("delete"));
     },
   };
+  // One re-probe at a time; a restart seen while one runs probes once more after it.
+  let reprobing: Promise<void> | undefined;
+  let asked = 0;
+  const reprobe = (): Promise<void> => {
+    asked += 1;
+    if (reprobing !== undefined) return reprobing;
+    const started = now();
+    reprobing = (async () => {
+      for (let done = 0; done < asked;) {
+        done = asked;
+        try {
+          const datasets = await probeOrder(pool, catalog);
+          const probed = await probeDatasets(engine, datasets);
+          logger.info("anfra datasets loaded again", {
+            probed,
+            datasets: datasets.length,
+            ms: now() - started,
+          });
+        } catch (error) {
+          logger.warn("anfra datasets not loaded again", {
+            code:
+              error instanceof pg.DatabaseError ? (error.code ?? null) : null,
+          });
+        }
+      }
+    })().finally(() => {
+      reprobing = undefined;
+    });
+    return reprobing;
+  };
   return {
     ...shared,
+    reprobe,
     warm: () =>
       warmCompiledSql(
         { memory, pool, engine, catalog, logger, now },
@@ -213,6 +248,47 @@ export type WarmReport = {
 
 /** The warm-up's probe: names no field, so it reads no definition's data. */
 export const DATASET_PROBE = "explore { measures { probe: 1 } }";
+
+/**
+ * Every dataset the api serves, those readers used most recently first. A
+ * stored name the catalog does not serve is never probed.
+ */
+async function probeOrder(
+  pool: pg.Pool,
+  catalog: { names?(): string[] },
+): Promise<string[]> {
+  const served = new Set(catalog.names?.() ?? []);
+  const used = await pool.query<{ dataset: string }>(
+    `select dataset from compiled_sql
+      group by dataset order by max(used_at) desc, dataset`,
+  );
+  return [
+    ...used.rows.map((row) => row.dataset).filter((name) => served.has(name)),
+    ...[...served].sort(),
+  ].filter((name, index, all) => all.indexOf(name) === index);
+}
+
+/**
+ * Compiles the probe for each dataset, one at a time, so anfra loads it
+ * before a reader's first query does; the SQL is discarded. How many loaded.
+ */
+async function probeDatasets(
+  engine: Pick<SemanticEngine, "compile">,
+  datasets: readonly string[],
+  each: () => void = () => undefined,
+): Promise<number> {
+  let probed = 0;
+  for (const dataset of datasets) {
+    try {
+      await engine.compile({ dataset, aql: DATASET_PROBE });
+      probed += 1;
+    } catch {
+      // A dataset anfra cannot load is its first reader's refusal.
+    }
+    each();
+  }
+  return probed;
+}
 
 /**
  * At boot: read back the SQL this definition and compiler compiled, the most
@@ -316,26 +392,12 @@ async function warmCompiledSql(
         return [{ key, dataset: row.dataset, aql: row.aql, input }];
       })
       .filter((request) => memory.get(request.key) === undefined);
-    const served = new Set(catalog.names?.() ?? []);
-    const used = await pool.query<{ dataset: string }>(
-      `select dataset from compiled_sql
-        group by dataset order by max(used_at) desc, dataset`,
-    );
-    const probes = [
-      ...used.rows.map((row) => row.dataset).filter((name) => served.has(name)),
-      ...[...served].sort(),
-    ].filter((name, index, all) => all.indexOf(name) === index);
+    const probes = await probeOrder(pool, catalog);
     report.left = probes.length + pending.length;
     const compileAll = async () => {
-      for (const dataset of probes) {
-        try {
-          await engine.compile({ dataset, aql: DATASET_PROBE });
-          report.probed += 1;
-        } catch {
-          // A dataset anfra cannot load is its first reader's refusal.
-        }
+      report.probed = await probeDatasets(engine, probes, () => {
         report.left -= 1;
-      }
+      });
       for (const request of pending) {
         try {
           const { sql } = await engine.compile({

@@ -41,7 +41,7 @@ export function createOpsRuntime(deps: {
   catalog: DatasetCatalog;
   admitWarehouseQuery?: () => Promise<void>;
   healthIntervalMs?: number;
-  healthProbe?: () => Promise<{ ok: boolean }>;
+  healthProbe?: () => Promise<{ ok: boolean; instance?: string }>;
   now?: () => number;
 }) {
   const credentialPool = deadlinedPool(deps.databaseUrl);
@@ -104,6 +104,10 @@ export function createOpsRuntime(deps: {
   let result: { databaseOk: boolean; at: number } | undefined;
   let lastHealthy: number | undefined;
   let engineUnhealthy = false;
+  // anfra's instance id as last seen healthy. A new one is a restarted anfra
+  // that has loaded no dataset, so its datasets are loaded again in the
+  // background, never on a reader's request.
+  let anfraInstance: string | undefined;
   let running: Promise<void> | undefined;
   let closed = false;
   const checkEngine = (retry = true): Promise<void> =>
@@ -115,6 +119,11 @@ export function createOpsRuntime(deps: {
         }
         engineUnhealthy = !answer.ok;
         if (answer.ok) lastHealthy = now();
+        if (answer.ok && answer.instance !== undefined) {
+          if (anfraInstance !== undefined && answer.instance !== anfraInstance)
+            void compiledSql.reprobe();
+          anfraInstance = answer.instance;
+        }
       },
       async (reason: unknown) => {
         const timedOut =
