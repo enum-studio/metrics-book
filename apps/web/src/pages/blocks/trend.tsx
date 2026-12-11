@@ -11,7 +11,8 @@ import { useNavigate, useLocation } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import type { SeriesScope } from "../../charts/hover-sync";
 import { verdict, type Direction } from "../../charts/change";
-import { LineView, type Marker } from "../../charts/line";
+import { ReportLine } from "./deferred";
+import type { Marker } from "../../charts/line";
 import { pagesSearch } from "../../url-state";
 import { brandQuery } from "../../shell/brand";
 import { DataRow, DataTable } from "../../shell/data-table";
@@ -323,7 +324,7 @@ function TrendLine({
           better={better}
         />
       ) : (
-        <LineView
+        <ReportLine
           categories={categories}
           dateGrain={grain}
           lines={lines}

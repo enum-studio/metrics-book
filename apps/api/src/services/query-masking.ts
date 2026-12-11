@@ -1,3 +1,5 @@
+import type { Pool } from "pg";
+import { readSnapshot } from "./read-snapshot.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
@@ -359,6 +361,154 @@ async function tagCatalog(
     [...flagged],
   );
   return catalog;
+}
+
+/**
+ * A stamp of every reader-independent row read by tagCatalog. A row is
+ * length-delimited by Postgres's composite binary format. Its fixed-length
+ * digest is sorted with the other row digests. Check source lengths before
+ * serializing anything. Budget compressed JSONB by a conservative maximum
+ * expansion. PGLZ back-references emit at most 273 bytes from at least
+ * three bytes. LZ4 extends a match by at most 255 bytes per length byte.
+ */
+async function placementStamp(
+  db: Queryable,
+  runs: RunsInForce,
+): Promise<string | null | undefined> {
+  const result = await db
+    .query<{ stamp: string | null }>(
+      `with input(source, first_key, second_key, qualifier, metadata, detail) as (
+       select 'node', id, kind::text, case when kind='policy_tag' then name end,
+              masking, case when kind='policy_tag' then attrs end from catalog_node
+        where masking is not null or kind='policy_tag'
+       union all
+       select 'edge',child_id,parent_id,null,null,null from catalog_edge
+        where edge_type='reads' and child_id like 'model:%' and parent_id like 'dbt_model:%'
+       union all
+       select 'edge',e.child_id,e.parent_id,null,null,null from catalog_edge e join catalog_node n on n.id=e.child_id
+        where n.kind='dimension' and e.edge_type='reads' and e.parent_id like 'dbt_column:%'
+       union all
+       select 'record',run_id::text,declares_tags::text,null,null,null from policy_tag_lineage where run_id=any($1::uuid[])
+       union all
+       select 'flag',run_id::text,node_id,null,tags,detail from policy_tag_lineage_flag where run_id=any($1::uuid[])
+       union all
+       select 'column',run_id::text,node_id,relation,tags,unfit from policy_tag_lineage_column where run_id=any($1::uuid[])
+       union all
+       select 'declares',exists(select from policy_tag_lineage where declares_tags)::text,null,null,null,null
+       limit 8193
+     ), sized as (
+       select *, count(*) over () as n,
+              sum(64::bigint + coalesce(octet_length(first_key),0) + coalesce(octet_length(second_key),0) + coalesce(octet_length(qualifier),0)
+                   + coalesce(pg_column_size(metadata),0)::bigint * case coalesce(pg_column_compression(metadata),'') when '' then 1 when 'pglz' then 128 when 'lz4' then 256 else 1048577 end
+                   + coalesce(pg_column_size(detail),0)::bigint * case coalesce(pg_column_compression(detail),'') when '' then 1 when 'pglz' then 128 when 'lz4' then 256 else 1048577 end) over () as bytes
+         from input
+     ), parts as materialized (
+       select case when n<=8192 and bytes<=1048576 then
+         -- JSONB sends numbers as decimal text. Bound that expansion before record_send.
+         case when not exists (
+           select from (
+             select jsonb_path_query(metadata,'strict $.** ? (@.type() == "number")') as value where metadata not in ('[]','{}')
+             union all
+             select jsonb_path_query(detail,'strict $.** ? (@.type() == "number")') as value where detail not in ('[]','{}')
+           ) numbers where scale(value::numeric)>38 or abs(value::numeric)>=1e38
+         ) then sha256(record_send(row(source,first_key,second_key,qualifier,metadata,detail))) end end as part
+       from sized
+     ) select case when bool_and(part is not null)
+                   then encode(sha256(string_agg(part,''::bytea order by part)),'hex') end as stamp from parts`,
+      [runs.runs],
+    )
+    .catch((error: unknown) => {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "57014" &&
+        !error.message.includes("statement timeout")
+      )
+        throw error;
+      return undefined;
+    });
+  return result?.rows[0]?.stamp;
+}
+
+// A dimension may put all its tags on many physical columns. Bound that
+// expansion as well as the source bytes and row count checked by the stamp.
+function fitsPlacementCache(catalog: TagCatalog): boolean {
+  let assignments = 0;
+  for (const fields of [
+    ...catalog.marts.values(),
+    ...catalog.unfit.values(),
+    catalog.byName,
+    catalog.unfitByName,
+    catalog.fields,
+    catalog.fieldsUnfit,
+    catalog.own,
+  ]) {
+    for (const tags of fields.values()) {
+      assignments += tags.length;
+      if (assignments > 32_768) return false;
+    }
+  }
+  return true;
+}
+
+/** One bounded catalog cache per query service. All reader decisions stay in requestMasking. */
+export function createPlacementReader(pool: Pool) {
+  type Entry =
+    { stamp: string; catalog: Promise<TagCatalog> } | { skipUntil: number };
+  const cache = new Map<string, Entry>();
+  const remember = (key: string, entry: Entry) => {
+    const first = cache.keys().next();
+    if (!cache.has(key) && cache.size >= 4 && !first.done)
+      cache.delete(first.value);
+    cache.set(key, entry);
+  };
+  // Large sources continue to read directly. Recheck their size after a minute.
+  const skip = (key: string) => {
+    remember(key, { skipUntil: Date.now() + 60_000 });
+  };
+  return async (dataset: string, runs: RunsInForce): Promise<TagCatalog> => {
+    const key = JSON.stringify([dataset, runs.stamp]);
+    const live = () =>
+      readSnapshot(pool, (db) => tagCatalog(db, dataset, runs));
+    if (key.length > 4096) return live();
+    const entry = cache.get(key);
+    if (entry && "skipUntil" in entry && Date.now() < entry.skipUntil)
+      return live();
+    if (entry && "stamp" in entry) {
+      const current = await placementStamp(pool, runs);
+      if (current == null) {
+        skip(key);
+        return live();
+      }
+      if (entry.stamp === current) return entry.catalog;
+    }
+    const result = await readSnapshot(pool, async (db) => {
+      // A statement timeout aborts this transaction. Roll it back before
+      // using an ordinary snapshot, and never reuse an unvalidated entry.
+      const stamp = await placementStamp(db, runs);
+      if (stamp === undefined) return null;
+      if (stamp === null) {
+        skip(key);
+        return tagCatalog(db, dataset, runs);
+      }
+      const hit = cache.get(key);
+      if (hit && "stamp" in hit && hit.stamp === stamp) return hit.catalog;
+      const filling = { stamp, catalog: tagCatalog(db, dataset, runs) };
+      remember(key, filling);
+      try {
+        const catalog = await filling.catalog;
+        if (!fitsPlacementCache(catalog) && cache.get(key) === filling)
+          skip(key);
+        return catalog;
+      } catch (error) {
+        if (cache.get(key) === filling) cache.delete(key);
+        throw error;
+      }
+    });
+    if (result !== null) return result;
+    skip(key);
+    return live();
+  };
 }
 
 /**
@@ -976,6 +1126,7 @@ export type StoredMasking = MaskingAudit & { catalog: string };
 
 /** What one request's masking needs from the query service. */
 export type MaskingContext = {
+  placements?: ReturnType<typeof createPlacementReader>;
   db: Queryable;
   authorizer: Authorizer;
   policies: TagPolicies;
@@ -1011,7 +1162,10 @@ export async function requestMasking(
   context: MaskingContext,
 ): Promise<QueryMasking | null> {
   const { db, authorizer, policies, principal, dataset, key, record } = context;
-  const catalog = await tagCatalog(db, dataset, context.runsInForce);
+  const catalog =
+    context.placements && context.runsInForce
+      ? await context.placements(dataset, context.runsInForce)
+      : await tagCatalog(db, dataset, context.runsInForce);
   if (catalog.all.size === 0 && catalog.lineage.size === 0) return null;
   const unmasked = new Set<string>();
   const masked = new Map<string, TagPolicy>();

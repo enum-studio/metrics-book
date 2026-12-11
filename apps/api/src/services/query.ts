@@ -6,6 +6,7 @@ import {
   type MaskedField,
   type QueryMasking,
   recheckStoredMasking,
+  createPlacementReader,
   requestMasking,
   SOURCE_CHECK_PREFIX,
   STORED_RESULT_REFUSAL,
@@ -1219,6 +1220,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     maskingKey,
   } = deps;
   const { ui } = deps;
+  const placements = createPlacementReader(pool);
   const tagPolicies = deps.tagPolicies ?? catalogTagPolicies(pool);
   const logger = deps.logger ?? createLogger("warn");
   // Compiled SQL lives with the service, as definitions do; its key also
@@ -2377,6 +2379,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           try {
             inForce = await readRunsInForce(pool);
             masking = await requestMasking({
+              placements,
               db: pool,
               authorizer,
               policies: tagPolicies,
