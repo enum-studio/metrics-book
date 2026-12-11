@@ -652,6 +652,21 @@ export const catalogNode = pgTable(
     label: text("label"),
     description: text("description"),
     attrs: jsonb("attrs").notNull().default({}),
+    // A read needs every listed field, including untagged ones, but none of
+    // the descriptions, examples or definitions beside their policy tags.
+    // PostgreSQL derives this from the same row for existing and new nodes.
+    masking: jsonb("masking").generatedAlwaysAs(sql`case
+      when kind in ('model', 'dimension', 'metric') or (kind = 'dbt_column' and attrs ? 'policy_tags')
+      then json_object(
+        'tags': attrs->'policy_tags',
+        'unfit': attrs->'policy_tags_unfit',
+        'measures': attrs->'measure_policy_tags',
+        'measures_unfit': attrs->'measure_policy_tags_unfit',
+        'measures_own': attrs->'measure_policy_tags_own',
+        'own': attrs->'policy_tags_own',
+        'fallback': attrs->'policy_tags_fallback'
+        absent on null returning jsonb)
+      end`),
     // The dataset that owns the node, when exactly one does.
     dataset: text("dataset"),
     // Every dataset downstream of the node, which decides who sees it.
@@ -677,6 +692,9 @@ export const catalogNode = pgTable(
       .where(
         sql`${table.kind} = 'metric' and ${table.id} not like 'template:%'`,
       ),
+    index("catalog_node_masking_idx")
+      .on(table.id)
+      .where(sql`${table.masking} is not null`),
     index("catalog_node_kind_idx").on(table.kind),
     index("catalog_node_dataset_idx").on(table.dataset),
     index("catalog_node_datasets_idx").using("gin", table.datasets),
@@ -769,6 +787,11 @@ export const catalogEdge = pgTable(
     primaryKey({ columns: [table.childId, table.parentId, table.edgeType] }),
     // The key serves a walk up from a child. A walk down, and the cascade when
     // a parent is deleted, find edges by parent.
+    index("catalog_edge_model_reads_idx")
+      .on(table.childId, table.parentId)
+      .where(
+        sql`${table.edgeType} = 'reads' and ${table.childId} like 'model:%' and ${table.parentId} like 'dbt_model:%'`,
+      ),
     index("catalog_edge_parent_id_idx").on(table.parentId),
     check(
       "catalog_edge_level_check",
