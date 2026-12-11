@@ -34,7 +34,13 @@ const pool = poolFor("api_rw"),
   auditPool = poolFor("audit_writer");
 const logger = createLogger("error"),
   baseUrl = new URL("http://localhost:3000");
+const authorizer = createAuthorizer(
+  new URL(`http://127.0.0.1:${config.postgres + 10000}`),
+);
+const audit = createAuditLog(auditPool, pool);
 const auth = createAuth({
+  authorizer,
+  audit,
   pool,
   deadlinePool: pool,
   rateLimitPool: pool,
@@ -49,15 +55,14 @@ const auth = createAuth({
       roles: ["viewer"],
     })),
     serviceAccounts: new Map(),
+    apps: new Map(),
   },
   providers: {},
 });
 const common = {
   catalog: loadDatasetCatalog(config.root),
-  authorizer: createAuthorizer(
-    new URL(`http://127.0.0.1:${config.postgres + 10000}`),
-  ),
-  audit: createAuditLog(auditPool),
+  authorizer,
+  audit,
 };
 const limiter = createRateLimiter(pool, { limit: 10000, windowSeconds: 86400 });
 const queries = createQueryService({
