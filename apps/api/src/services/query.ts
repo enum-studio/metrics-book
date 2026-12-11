@@ -2582,6 +2582,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 );
               }
               const mcpHandoff =
+                principal.kind !== "anonymous" &&
                 principal.via === "mcp" &&
                 prepareAnswer !== undefined &&
                 answerMaxBytes === QUERY_MCP_MAX_BYTES;

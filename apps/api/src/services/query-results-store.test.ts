@@ -356,6 +356,92 @@ it("bounds pending jobs per owner, resumes a sorted prefix, and restricts public
   }
 });
 
+it("finishes synchronously while optional receipt admission or its pool is occupied", async () => {
+  const lock = await admin.connect();
+  const tiny = new pg.Pool({ connectionString: roleUrl("api_rw"), max: 1 });
+  const busy = await tiny.connect();
+  try {
+    await lock.query("begin");
+    await lock.query(
+      "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_handoff'))",
+    );
+    for (const receiptPool of [pool, tiny]) {
+      const who = { ...owner, via: "mcp" as const };
+      const writer = await store.create(who, {
+        dataset: "fallback",
+        columns: columns.slice(0, 1),
+        aqlHash: "a",
+        allowHandoff: true,
+        firstPageSize: 1,
+      });
+      await writer.append([["7"]]);
+      const result = await writer.finish("sql", {
+        pool: receiptPool,
+        pageSize: 1,
+      });
+      expect(result.pending).toBeUndefined();
+      expect((await store.page(result.id, who, { pageSize: 1 }))?.rows).toEqual(
+        [["7"]],
+      );
+    }
+  } finally {
+    await lock.query("rollback");
+    lock.release();
+    busy.release();
+    await tiny.end();
+  }
+});
+
+it("rejects text that PostgreSQL cannot publish before handing off", async () => {
+  for (const cell of ["\0", "\ud800"]) {
+    const who = { ...owner, via: "mcp" as const };
+    const writer = await store.create(who, {
+      dataset: "json-refused",
+      columns: [{ name: "text", type: "string" }],
+      aqlHash: "a",
+      allowHandoff: true,
+      firstPageSize: 1,
+    });
+    await expect(writer.append([[cell]])).rejects.toBeInstanceOf(Error);
+    expect(
+      (
+        await pool.query(
+          "select id from query_result where dataset='json-refused'",
+        )
+      ).rowCount,
+    ).toBe(0);
+  }
+});
+it("preserves the writer's statement timeout on synchronous fallback", async () => {
+  const writers = new pg.Pool({
+    connectionString: roleUrl("api_rw"),
+    statement_timeout: 100,
+  });
+  const gate = await admin.connect();
+  try {
+    await gate.query("begin");
+    await gate.query(
+      "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_handoff')),pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
+    );
+    const writer = await createQueryResultStore(writers).create(
+      { ...owner, via: "mcp" },
+      {
+        dataset: "fallback-timeout",
+        columns: [],
+        aqlHash: "a",
+        allowHandoff: true,
+        firstPageSize: 1,
+      },
+    );
+    await expect(
+      writer.finish("sql", { pool, pageSize: 1 }),
+    ).rejects.toMatchObject({ code: "57014" });
+  } finally {
+    await gate.query("rollback");
+    gate.release();
+    await writers.end();
+  }
+});
 it("rolls back unlinked rows when a receipt cannot be written", async () => {
   const who = { ...owner, via: "mcp" as const };
   const writer = await store.create(who, {

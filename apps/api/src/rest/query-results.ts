@@ -70,7 +70,7 @@ export function queryResultRoutes(
         queries,
         c.get("principal"),
         c.req.param("csv_id").slice(0, -4),
-        () => authenticate(c, resource),
+        () => authenticate(c, resource, "revalidate"),
       ),
   );
   routes.get(
@@ -102,7 +102,7 @@ export function queryResultRoutes(
               c.req.valid("query"),
               {
                 responseSignal,
-                refreshPrincipal: () => authenticate(c, resource),
+                refreshPrincipal: () => authenticate(c, resource, "revalidate"),
                 async prepareAnswer(answer, signal) {
                   const prepared = await prepareQueryAnswer(
                     answer,

@@ -1,3 +1,4 @@
+import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { DEFAULT_UI } from "../services/ui.js";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import type { CatalogRecordType, PageCatalog } from "../access/page-catalog.js";
@@ -2178,6 +2179,22 @@ it.each([
 ] as const)(
   "returns MCP rows before a blocked insert and serves a %s download from another replica",
   async (outcome) => {
+    const previousDemo = auth.anonymous;
+    const previousLimits = auth.anonymousLimits;
+    const previousApp = app;
+    const limits =
+      outcome === "withdrawn" ? createAnonymousLimits() : undefined;
+    if (limits) {
+      auth.anonymous = { version: 1, roles: ["viewer"] };
+      auth.anonymousLimits = limits;
+      app = appWith(audit);
+    }
+    const session =
+      outcome === "withdrawn"
+        ? await auth.api.getSession({
+            headers: new Headers({ cookie: identity("viewer").cookie }),
+          })
+        : null;
     const gate = await migrator.connect();
     const connectionLost = vi.fn();
     const killed = outcome === "terminated" || outcome === "withdrawn";
@@ -2201,12 +2218,25 @@ it.each([
           return value;
         },
       );
+      const cookiePage = session
+        ? send(
+            `/api/v1/query-results/${first.result_id}`,
+            { headers: { cookie: identity("viewer").cookie } },
+            undefined,
+            replica,
+          )
+        : undefined;
       const page = call("viewer", "get_query_page", {
         result_id: first.result_id,
       });
       await new Promise((resolve) => setTimeout(resolve, 150));
       expect(finished).toBe(false);
       if (outcome === "withdrawn") {
+        if (!session) throw new Error("Missing session");
+        await migrator.query(
+          "update session set expires_at=now()-interval '1 second' where id=$1",
+          [session.session.id],
+        );
         await migrator.query(
           "update oauth_client set disabled=true where client_id=$1",
           [identity("viewer").client],
@@ -2257,6 +2287,7 @@ it.each([
           replica,
         );
         expect(await received.text()).toBe(await unknown.text());
+        expect((await cookiePage)?.status).toBe(404);
         expect(next.isError).toBe(true);
         expect(next.structuredContent).not.toHaveProperty("total_rows");
         expect(JSON.stringify(next)).not.toContain("result_publication_failed");
@@ -2284,6 +2315,17 @@ it.each([
       await gate.query("rollback");
       gate.release();
       api.off("error", connectionLost);
+      if (session)
+        await migrator.query("update session set expires_at=$2 where id=$1", [
+          session.session.id,
+          session.session.expiresAt,
+        ]);
+      if (limits) {
+        limits.close();
+        auth.anonymous = previousDemo;
+        auth.anonymousLimits = previousLimits;
+        app = previousApp;
+      }
       if (outcome === "withdrawn")
         await migrator.query(
           "update oauth_client set disabled=false where client_id=$1",

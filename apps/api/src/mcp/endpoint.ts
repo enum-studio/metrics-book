@@ -252,7 +252,8 @@ export function mcpEndpoint(
                   try {
                     const options = {
                       responseSignal,
-                      refreshPrincipal: () => authenticate(c, resource),
+                      refreshPrincipal: () =>
+                        authenticate(c, resource, "revalidate"),
                       answerMaxBytes: QUERY_MCP_MAX_BYTES,
                       answerEnvelopeBytes:
                         Buffer.byteLength(JSON.stringify(requestId)) +

@@ -513,7 +513,7 @@ Queries that need pagination or a CSV download store the result in Postgres.
 MCP overlaps a small row insert with the next warehouse batch, with at most
 one 64 KiB insert in flight per writer. The first unsorted page comes from
 those same masked rows. A sorted first page uses the writer's transaction to
-apply the same order and cursor as later pages. With available capacity MCP
+apply the same order and cursor as later pages. With available capacity, an authenticated MCP query
 commits a small receipt and bearer credential, audits the query, and returns
 the first page with `csv_status: pending`. PostgreSQL publishes the complete
 result in the row writer's transaction. Other clients can use the URL
@@ -529,7 +529,7 @@ While pending, the receipt has an expired timestamp so older API versions
 cannot serve partial rows. The hourly expiry job retains failed receipts
 for the bearer lifetime. Ready results keep their ordinary 24-hour expiry.
 One owner can have one pending publication; the deployment admits four
-up to a combined 512 MiB. Other requests finish through the existing
+up to a combined 512 MiB. Anonymous demo queries and queries that encounter a busy admission lock or pool finish through the existing
 synchronous writer. Each API process admits four simultaneous waiters per
 owner and 32 in total. Later pages and CSV downloads recheck ownership,
 credentials and access before serving data and record the read in the audit log.

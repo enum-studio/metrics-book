@@ -306,7 +306,7 @@ export function createQueryResultStore(
         );
         if (allowHandoff) {
           const started = await client.query<{ xid: string }>(
-            "select pg_current_xact_id()::text as xid, set_config('statement_timeout','12s',true), set_config('client_connection_check_interval','250ms',true), set_config('idle_in_transaction_session_timeout','60s',true)",
+            "select pg_current_xact_id()::text as xid, set_config('client_connection_check_interval','250ms',true), set_config('idle_in_transaction_session_timeout','60s',true)",
           );
           xid = started.rows[0]?.xid;
         } else {
@@ -351,7 +351,7 @@ export function createQueryResultStore(
     async create(owner, meta) {
       const lease = await acquire(
         false,
-        owner.via === "mcp" && meta.allowHandoff,
+        owner.kind !== "anonymous" && owner.via === "mcp" && meta.allowHandoff,
       );
       const { client, xid } = lease;
       const id = randomUUID();
@@ -445,7 +445,14 @@ export function createQueryResultStore(
               );
               if (
                 owner.via === "mcp" &&
-                added + batch.length + 1 <= MCP_IN_FLIGHT_BYTES
+                added + batch.length + 1 <= MCP_IN_FLIGHT_BYTES &&
+                !batch.some((row) =>
+                  row.some(
+                    (cell) =>
+                      typeof cell === "string" &&
+                      (cell.includes("\0") || !cell.isWellFormed()),
+                  ),
+                )
               ) {
                 pending = write.then(
                   () => undefined,
@@ -537,6 +544,8 @@ export function createQueryResultStore(
             const publish = async () => {
               if (pending) await drain();
               active();
+              if (reserved)
+                await client.query("set local statement_timeout='12s'");
               await client.query(
                 "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
               );

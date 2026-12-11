@@ -16,14 +16,25 @@ export async function reservePublication(
   insert: string,
   values: unknown[],
 ) {
-  const receipt = await pool.connect();
+  // Leave the final pool slot for credential checks and the synchronous query.
+  if (
+    pool.waitingCount ||
+    pool.idleCount + pool.options.max - pool.totalCount <= 1
+  )
+    return false;
+  const receipt = await pool.connect().catch(() => undefined);
+  if (!receipt) return false;
   let destroy = false;
   try {
     await receipt.query("begin");
     await receipt.query("set local statement_timeout='2s'");
-    await receipt.query(
-      "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_handoff'))",
+    const locked = await receipt.query<{ admitted: boolean }>(
+      "select pg_try_advisory_xact_lock(hashtext('metrics_book.query_result_handoff')) as admitted",
     );
+    if (!locked.rows[0]?.admitted) {
+      await receipt.query("rollback");
+      return false;
+    }
     // A fresh snapshot under the lock includes every previously admitted writer.
     const admission = await receipt.query<{ ok: boolean }>(
       `select count(*) < 4 and count(*) filter(where principal_kind=$1 and principal_id=$2) < 1 and
