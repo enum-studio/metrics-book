@@ -28,7 +28,7 @@ key traffic and valid-key checks sharing that credential pool.
 
 With max_connections=100 and three superuser-reserved connections, the API uses
 68 of 97 ordinary slots, or 72 with syncs. The remaining 29, or 25, are shared
-across every database on that server.
+across every database on that server. Issues 23 and 39 add no API pool.
 
 Each pool keeps an idle connection five minutes (`IDLE_CONNECTION_MS` in
 `apps/api/src/services/deadlined-pool.ts`), not pg's default 10 seconds. A
@@ -36,7 +36,8 @@ reader's next page after a pause then reuses its audit and database
 connections instead of signing in again with scram-sha-256: 55 to 80 ms per
 warm page read on a quiet test VM (11 December 2026). The maximum per pool is
 unchanged, so the most the API holds is the same; a burst's connections now stay
-open up to five minutes after it ends instead of ten seconds. Issues 23 and 39 add no API pool.
+open up to five minutes after it ends instead of ten seconds.
+
 The uid split itself opens no database connection, but its schedule socket has
 four handlers that can each open one connection.
 

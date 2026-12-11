@@ -7870,8 +7870,8 @@ forwarders; api must trust only its actual Traefik peer. These controls prevent
 direct-origin bypass and preserve distinct client addresses for allowances.
 The api keeps an idle database connection five minutes, so one anonymous burst
 holds the connections it opened, at most each pool's maximum, for five minutes
-after it ends rather than ten seconds; a burst every five minutes keeps them
-open without a continuous flood. The connection budget in
+after it ends rather than ten seconds; bursts less than five minutes apart keep
+them open without a continuous flood. The connection budget in
 `docs/decisions/postgres_connections.md` already covers every pool full.
 These are unproved until Martin completes "Put the demo behind Dokploy and
 Cloudflare": reboot and direct-origin refusal checks, plus two independent
