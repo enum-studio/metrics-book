@@ -75,7 +75,11 @@ const CLOCK_FIELD =
 // inside where belongs to that range; only a closing parenthesis separates
 // it from the next measure. Every character of every measure must match.
 function fixedKpiMeasures(items: string): boolean {
-  return items.split(/(?<=\))\s*,\s*/u).every((item) => {
+  const measures = items.split(/(?<=\))\s*,\s*/u);
+  // The stock Profit report returned its first figure sooner when its large
+  // grouped KPI kept compiling. Limit the shortcut to the small groups measured.
+  if (measures.length > 4) return false;
+  return measures.every((item) => {
     const measure = /^m\d+: ([a-z_]\w*) \| where\(([^()]*)\)$/u.exec(item);
     const field = measure?.[1];
     const date = DATES.exec(measure?.[2] ?? "")?.[1];

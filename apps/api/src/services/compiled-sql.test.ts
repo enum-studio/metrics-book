@@ -69,6 +69,16 @@ it("recognizes the planner's grouped KPI dates only when every measure has fixed
   const measures = `m0: sales | where(${range}), m1: returns | where(${range})`;
   const page = `explore { measures { ${measures} } filters { ${range} } }`;
   expect(fixedPageDates(page, undefined)).toBe(true);
+  const grouped = (count: number) =>
+    page.replace(
+      measures,
+      Array.from(
+        { length: count },
+        (_, n) => `m${String(n)}: sales | where(${range})`,
+      ).join(", "),
+    );
+  expect(fixedPageDates(grouped(4), undefined)).toBe(true);
+  expect(fixedPageDates(grouped(5), undefined)).toBe(false);
   for (const other of [
     page.replace("m1: returns", "m1: today"),
     page.replace("returns | where(", "returns | where(now(), "),
