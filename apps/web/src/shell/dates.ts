@@ -19,7 +19,9 @@ export function dayHeading(value: string, now = new Date()): string {
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
   if (localDay(value) === localDay(yesterday)) return "Yesterday";
-  return dateTimeFormat("en-GB", {
+  // Built each time, as localDay reads the zone each time: a kept formatter
+  // would keep the zone it was built in.
+  return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",

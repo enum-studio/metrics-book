@@ -44,6 +44,7 @@ export function watchPageTiming(
   const streamed = new Set<number>();
   let answered = false;
   let framesSince = 0;
+  let lastChange = 0;
   let ticking = false;
   let stopped = false;
   const measure = (name: string, detail?: unknown) => {
@@ -76,6 +77,7 @@ export function watchPageTiming(
       snapshot !== undefined &&
       [...snapshot.parts.values()].some((part) => part.status === "answer");
     framesSince = 0;
+    lastChange = performance.now();
     if (!ticking) {
       ticking = true;
       requestAnimationFrame(tick);
@@ -83,9 +85,12 @@ export function watchPageTiming(
   };
   // Decides two frames after the last change, once drawn. One callback a
   // frame, however many changes arrive: a page's load brings thousands.
-  const tick = () => {
+  // A change made in this frame's callbacks before this one, such as a
+  // chart drawing in its own frame, means this frame does not count.
+  const tick = (time: number) => {
     if (stopped) return;
-    if (++framesSince < 2) {
+    framesSince = lastChange >= time ? 0 : framesSince + 1;
+    if (framesSince < 2) {
       requestAnimationFrame(tick);
       return;
     }
