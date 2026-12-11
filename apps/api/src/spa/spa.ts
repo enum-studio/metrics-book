@@ -15,6 +15,19 @@ import {
   inEndedStaticLookup,
   inStaticSessionLookup,
 } from "../auth/impersonation-session.js";
+import {
+  definitionPath,
+  inlineBlock,
+  pagePathOf,
+  personReadBody,
+  type PageInline,
+} from "./page-inline.js";
+
+/**
+ * Asks the API, in process, what the browser's own request to `path` would
+ * get: the same headers, cookie included, through every middleware.
+ */
+export type ApiInProcess = (c: Context, path: string) => Promise<Response>;
 
 /**
  * The SPA's screens: the top-level paths of the route table in
@@ -288,6 +301,34 @@ export function indexWithTheme(
       );
 }
 
+/**
+ * The index as a stream: everything before </body> at once, so the browser
+ * fetches the app while the definition is asked for, then the definition's
+ * data block and the rest. No block when there is none to carry.
+ */
+export function withPageInline(
+  index: Uint8Array<ArrayBuffer>,
+  inline: () => Promise<PageInline | undefined>,
+): ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer> {
+  const html = new TextDecoder().decode(index);
+  const at = html.lastIndexOf("</body>");
+  // An index with no body to end carries nothing, and nothing is asked for.
+  if (at === -1) return index;
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    async start(controller) {
+      controller.enqueue(encoder.encode(html.slice(0, at)));
+      const carried = await inline();
+      controller.enqueue(
+        encoder.encode(
+          (carried === undefined ? "" : inlineBlock(carried)) + html.slice(at),
+        ),
+      );
+      controller.close();
+    },
+  });
+}
+
 export async function personIndex(
   index: Uint8Array<ArrayBuffer>,
   id: string,
@@ -324,8 +365,39 @@ export function spaRoutes(
   logger: Logger,
   modes: readonly [Mode, ...Mode[]],
   ui: Ui,
+  api?: ApiInProcess,
 ): Hono {
   const routes = new Hono();
+  /**
+   * The definition of the page a person opens, as the API answers the app's
+   * own request for it, or undefined where none can be carried and the app
+   * asks as it always has.
+   */
+  const pageInline = async (
+    c: Context,
+    path: string,
+  ): Promise<PageInline | undefined> => {
+    if (api === undefined) return undefined;
+    try {
+      const answered = await api(c, definitionPath(path));
+      const answer: unknown = JSON.parse(await answered.text());
+      const read =
+        answered.status === 200 && new URL(c.req.url).search === ""
+          ? personReadBody(answer)
+          : undefined;
+      return {
+        path,
+        status: answered.status,
+        answer,
+        ...(read !== undefined && { read }),
+      };
+    } catch {
+      logger.warn(
+        "A page's definition could not be carried in its HTML; the app will ask for it",
+      );
+      return undefined;
+    }
+  };
   // Each route checks the session itself: a middleware here would be mounted
   // on every path of the app, not on these alone.
   const refusal = async (c: Context, deadGoesToSignIn = false) => {
@@ -363,7 +435,7 @@ export function spaRoutes(
       const refused = await refusal(c, asksForPage(c));
       if ("response" in refused) return refused.response;
       if (spa.index === null) return c.json({ error: "not_found" }, 404);
-      return c.body(
+      const index =
         "anonymous" in refused || "ended" in refused
           ? indexWithTheme(spa.index, undefined, modes)
           : await personIndex(
@@ -372,16 +444,31 @@ export function spaRoutes(
               auth.deadlinePool,
               logger,
               modes,
-            ),
-        200,
-        {
-          "Content-Type": "text/html; charset=utf-8",
-          // Never kept, so Back after a sign-out on a shared computer cannot
-          // show the last person's page. It names the build's hashed assets too.
-          "Cache-Control":
-            "anonymous" in refused ? "public, max-age=60" : "no-store",
-        },
-      );
+            );
+      // Only a person's session on a GET of a page: an anonymous visitor's
+      // HTML is shared and kept, and a HEAD reads nothing.
+      const page =
+        "person" in refused &&
+        c.req.method === "GET" &&
+        c.req.header("authorization") === undefined
+          ? pagePathOf(c.req.path)
+          : null;
+      if (page !== null)
+        return c.body(
+          withPageInline(index, () => pageInline(c, page)),
+          200,
+          {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+          },
+        );
+      return c.body(index, 200, {
+        "Content-Type": "text/html; charset=utf-8",
+        // Never kept, so Back after a sign-out on a shared computer cannot
+        // show the last person's page. It names the build's hashed assets too.
+        "Cache-Control":
+          "anonymous" in refused ? "public, max-age=60" : "no-store",
+      });
     });
   routes.get(`/${ASSETS}/:name`, async (c) => {
     const refused = await refusal(c);
