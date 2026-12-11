@@ -77,6 +77,13 @@ export interface QueryResultStore {
 const OWNER_BYTES = 256 * 1024 * 1024;
 // The shared app database must retain room for the rest of the stack.
 const DEPLOYMENT_BYTES = 2 * 1024 * 1024 * 1024;
+// An answer this small publishes under the caps lock's shared mode, beside
+// others, while both caps keep a margin of this much per Postgres connection.
+// Every publisher holds a connection, so the answers that publish at once
+// fit that margin and no cap is ever exceeded; an answer that would come
+// closer publishes alone under the exclusive lock, as every answer once did.
+const SHARED_PUBLISH_MAX_BYTES = 256 * 1024;
+const CAPS_LOCK = "hashtext('metrics_book.query_result_caps')";
 // Bound inserts and cursor fetches independently of the upstream batch size.
 const BATCH_ROWS = 500;
 // Allow one small MCP insert to overlap the next warehouse batch.
@@ -541,14 +548,9 @@ export function createQueryResultStore(
               ...(ordinals && { ordinals }),
             };
             firstPage = undefined;
-            const publish = async () => {
-              if (pending) await drain();
-              active();
-              if (reserved)
-                await client.query("set local statement_timeout='12s'");
-              await client.query(
-                "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
-              );
+            // Mark or insert the answer and say whether both caps, less
+            // the margin, still hold it.
+            const place = async (margin: string) => {
               if (reserved) {
                 const marked = await client.query<{ ready: boolean }>(
                   "select publish_query_result($1) as ready",
@@ -559,22 +561,52 @@ export function createQueryResultStore(
               }
               const published = reserved
                 ? await client.query<{ within_caps: boolean }>(
-                    `select coalesce(sum(bytes) filter(where principal_kind=$1 and principal_id=$2),0) <= $3
-                    and coalesce(sum(bytes),0) <= $4 as within_caps from query_result where expires_at>now() and publication_xid is null`,
+                    `select coalesce(sum(bytes) filter(where principal_kind=$1 and principal_id=$2),0) <= $3${margin}
+                    and coalesce(sum(bytes),0) <= $4${margin} as within_caps from query_result where expires_at>now() and publication_xid is null`,
                     [owner.kind, owner.id, ownerCap, DEPLOYMENT_BYTES],
                   )
                 : await client.query<{ within_caps: boolean }>(
-                    `${insert} returning (select coalesce(sum(bytes) filter(where principal_kind=$2 and principal_id=$3),0)+$9 <= $15
-                      and coalesce(sum(bytes),0)+$9 <= $16 from query_result where expires_at>now() and publication_xid is null) as within_caps`,
+                    `${insert} returning (select coalesce(sum(bytes) filter(where principal_kind=$2 and principal_id=$3),0)+$9 <= $15${margin}
+                      and coalesce(sum(bytes),0)+$9 <= $16${margin} from query_result where expires_at>now() and publication_xid is null) as within_caps`,
                     [...metaArgs, null, ownerCap, DEPLOYMENT_BYTES],
                   );
               if (published.rowCount !== 1)
                 throw new Error("Result handoff expired or was removed");
+              return published.rows[0]?.within_caps === true;
+            };
+            const publish = async () => {
+              if (pending) await drain();
+              active();
+              if (reserved)
+                await client.query("set local statement_timeout='12s'");
+              if (
+                owner.kind !== "anonymous" &&
+                bytes <= SHARED_PUBLISH_MAX_BYTES
+              ) {
+                // Rolling back to the savepoint undoes the write and frees
+                // the shared lock, so the exclusive path starts clean.
+                await client.query("savepoint caps_shared");
+                await client.query(
+                  `select pg_advisory_xact_lock_shared(${CAPS_LOCK})`,
+                );
+                if (
+                  await place(
+                    ` - current_setting('max_connections')::bigint * ${String(SHARED_PUBLISH_MAX_BYTES)}`,
+                  )
+                ) {
+                  await lease.commit();
+                  closed = true;
+                  return;
+                }
+                await client.query("rollback to savepoint caps_shared");
+              }
+              await client.query(`select pg_advisory_xact_lock(${CAPS_LOCK})`);
+              const withinCaps = await place("");
               if (owner.kind === "anonymous")
                 await client.query(
                   "delete from query_result where principal_kind='anonymous' and expires_at <= now()",
                 );
-              if (published.rows[0]?.within_caps !== true) {
+              if (!withinCaps) {
                 await client.query(
                   `delete from query_result where id in (
               select id from (select id, sum(bytes) over (order by (id = $4) desc, created_at desc, id desc) as held

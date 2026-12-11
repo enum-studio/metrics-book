@@ -1011,6 +1011,79 @@ it("evicts the owner's oldest at both caps, serializing concurrent finishes", as
   ]);
 });
 
+it("publishes small answers beside each other and one inside the caps' margin alone", async () => {
+  const caps = "hashtext('metrics_book.query_result_caps')";
+  const gate = await admin.connect();
+  const waitingForCaps = async () =>
+    (
+      await gate.query<{ count: number }>(
+        `select count(*)::int from pg_locks where locktype = 'advisory' and objid::bigint = (${caps}::bigint & 4294967295) and database=(select oid from pg_database where datname=current_database()) and not granted`,
+      )
+    ).rows[0]?.count ?? 0;
+  try {
+    // Another publisher holds the lock's shared mode: a small answer far from
+    // both caps publishes beside it instead of waiting.
+    await gate.query(`select pg_advisory_lock_shared(${caps})`);
+    const small = await create();
+    await small.append([
+      ["1", "2026-01-01", "a", "2026-01-01T00:00:00Z", "true"],
+    ]);
+    const published = await small.finish("sql");
+    expect(
+      (
+        await admin.query("select id from query_result where id = $1", [
+          published.id,
+        ])
+      ).rowCount,
+    ).toBe(1);
+    // An owner within one margin of the cap waits for the exclusive lock.
+    const margin =
+      Number(
+        (await gate.query<{ max_connections: string }>("show max_connections"))
+          .rows[0]?.max_connections,
+      ) *
+      256 *
+      1024;
+    await admin.query(
+      `insert into query_result (id, principal_kind, principal_id, dataset, aql_hash, sql_hash, columns, total_rows, bytes, created_at, expires_at) values ($1, 'person', $2, 'sales', 'aql', 'sql', '[]', 0, $3, now() - interval '100 seconds', now() - interval '100 seconds' + interval '1 day')`,
+      [randomUUID(), owner.id, 256 * 1024 * 1024 - margin],
+    );
+    const near = await create();
+    await near.append([
+      ["2", "2026-01-02", "b", "2026-01-02T00:00:00Z", "false"],
+    ]);
+    const finishing = near.finish("sql");
+    let waiting = 0;
+    for (let attempt = 0; attempt < 200 && waiting < 1; attempt++) {
+      waiting = await waitingForCaps();
+      if (waiting < 1) await delay(10);
+    }
+    expect(waiting).toBe(1);
+    // Rolling back to its savepoint gave up its shared hold before it asked
+    // for the exclusive one: the gate is the only holder.
+    expect(
+      (
+        await gate.query<{ count: number }>(
+          `select count(*)::int from pg_locks where locktype = 'advisory' and objid::bigint = (${caps}::bigint & 4294967295) and database=(select oid from pg_database where datname=current_database()) and granted and pid <> pg_backend_pid()`,
+        )
+      ).rows[0]?.count,
+    ).toBe(0);
+    await gate.query(`select pg_advisory_unlock_shared(${caps})`);
+    const kept = await finishing;
+    expect(
+      (
+        await admin.query("select id from query_result where id = $1", [
+          kept.id,
+        ])
+      ).rowCount,
+    ).toBe(1);
+  } finally {
+    await gate.query("select pg_advisory_unlock_all()");
+    gate.release();
+    await admin.query("delete from query_result");
+  }
+});
+
 it("returns authorization metadata before a lazy CSV and refuses an evicted body before its header", async () => {
   const writer = await create();
   await writer.append([["1"]]);
