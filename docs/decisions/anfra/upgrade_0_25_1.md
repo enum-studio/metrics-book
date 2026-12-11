@@ -97,7 +97,9 @@ opt in, and three things keep it so:
 - The probe's `community_extensions_off` is a criterion: anfra must answer
   `false` for the setting, and DuckDB must refuse SQL that sets it to `true`.
   On 0.25.0 the same observation answered `true`, so the probe fails on any pin
-  that reopens it.
+  that reopens it. No automated test reads the setting on a running stack, so
+  this guard holds because the probe runs at every pin bump
+  (`docs/decisions/anfra.md`, "recheck at each pin bump with the probe").
 
 A project that one day needs a community extension in a model gets it through
 a reviewed change to this record and the threat model, not a setting.
@@ -154,4 +156,10 @@ not measurements.
 | `MB_PROBE_NO_MEASUREMENTS=1 uv run python stack/probe/run_probe.py` | 19 of 19 observations | 35 s |
 | The same probe pointed at 0.25.0 | `community_extensions_off` failed: the setting read `true` | 35 s |
 | trivy 0.76.1 on both upstream images and their unpacked sidecars | the same findings on both | minutes |
-| `serving_trust_security_test.py -k hostile_protected_manifest` | 8 passed, the two new paths refused | 57 s |
+| `serving_trust_security_test.py -k hostile_protected_manifest` | 8 passed, the two new paths refused by the suffix check alone | 57 s |
+| `MB_RECORD_ANFRA=1` cassette re-record on the VM (metric values, template semantics, anfra check) | 94 passed; same 427 calls and exit codes, answers differ only in order, ids, timings and the inventory SQL from #298 | 384 s |
+| `MB_RECORD_WARNING_DECISIONS=1` warning sweep on the VM | 10,954 candidates, every `filterReaches` agreed with 0.25.1's compile | 1,173 s |
+| e2e `main_duckdb` (DuckLake marts, served through 0.25.1) | 34 passed | 1,313 s |
+| e2e `sample_postgres` | 35 passed | 1,500 s |
+| e2e `test_upgrade_from_wheel` | 3 passed | 1,476 s |
+| light `mb check` | passed | minutes |

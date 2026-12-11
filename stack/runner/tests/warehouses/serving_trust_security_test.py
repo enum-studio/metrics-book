@@ -995,9 +995,14 @@ def test_a_hostile_protected_manifest_names_no_catalog(
         )
     )
     before = manifest.read_bytes()
-    with pytest.raises(
-        WarehouseError, match=r"not a run id|serving_manifest_unsupported"
-    ):
+    # The run id is valid in the community-extension paths, so only the
+    # suffix check may refuse them.
+    refusal = (
+        r"serving_manifest_unsupported"
+        if "allow_community_extensions" in hostile
+        else r"not a run id|serving_manifest_unsupported"
+    )
+    with pytest.raises(WarehouseError, match=refusal):
         warehouse.prepare_serving(
             orders_manifest(tmp_path / "dbt.json"), warehouse.anfra_config
         )
