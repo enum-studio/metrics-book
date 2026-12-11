@@ -5,6 +5,36 @@ digest is `sha256:772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d55
 Why 0.25.1, and what it changes: [upgrade_0_25_1.md](anfra/upgrade_0_25_1.md).
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
+## Queries take turns for anfra, 11 December 2026
+
+Every query the api sends to anfra passes one admission point in
+`apps/api/src/semantic/query-admission.ts`. It owns two budgets per api
+process:
+- A count of queries in flight, `ANFRA_QUERIES_IN_FLIGHT`, which `mb sizing`
+  derives from the api's memory.
+- Heap: the V8 limit less the 139 MiB the api holds with no answer being
+  built. A streamed query, which hands its rows on batch by batch, is
+  charged the 60 MiB one slot is sized for. A JSON answer, built whole, is
+  charged 7.5 times its answer cap, the expansion measured when an answer is
+  parsed. An answer larger than the whole budget runs alone.
+
+A caller alone may use both budgets whole. When several wait, the order is:
+- A browser session first (a person reading pages, impersonation included),
+  then an agent or script (MCP, REST, CLI, anonymous demo visitors), then
+  work nobody waits on (page exports, alert checks).
+- A waiter two seconds old moves up a lane, so no lane starves.
+- Readers in a lane take turns one query at a time, and a reader's own
+  queries go in page order.
+- While another reader waits, a reader holds at most an equal share of the
+  heap.
+- A page read has at most three queries in flight until its first one
+  settles, so its first figure does not wait behind its wide queries.
+
+Admission changes only when a query reaches anfra. Cerbos still decides each
+query before it runs, and audit and masking are unchanged.
+Stops being right when anfra admits and orders queries itself, or when one
+api process no longer sends all of a host's queries.
+
 ## The pin waits on an upstream golang.org/x/net fix, 9 December 2026
 
 `trivy_image` fails the project anfra image on three fixable HIGH findings in
@@ -1199,3 +1229,99 @@ the reader whitelist and template grammar apply to the completed snapshot.
 
 An older managed Compose fails `mb check` with "differs in services.anfra".
 There is no `mb upgrade` command at this commit.
+
+## A sidecar that died, 11 December 2026
+
+One signed-in reader could take serving down. A burst of queries whose answer
+was wide inside DuckDB (an ad-hoc AQL dimension that is a 73,000-byte literal,
+on a fact table of about 21,000 rows) left anfra answering `503
+sidecar_unavailable` to every later query, a 10-row one too, until the
+container was restarted. It also happened at the api's default of two query
+slots. The api's own handling is sound: a capped read aborts its anfra request
+in `withAnfraResponse`'s `finally`, and every burst call ended as a refusal.
+
+Measured on the Linux test host with anfra 0.25.1 in a 2 GiB, 2 CPU
+container, the same as the stack's:
+
+- `anfra-canal`'s `canal-query` worker builds the whole result before it pages
+  it. One such query took it to about 1.4 GB of resident memory, whether the
+  request asked for 5 rows or all; the next took it past the container's
+  limit. The cgroup counted `oom_kill 1`; only the worker died, so the
+  container, anfra's host and `anfra-node` kept running and Docker saw nothing
+  to restart.
+- anfra's host never starts a sidecar again. `anfra status` then fails and
+  every query answers `503 sidecar_unavailable` ("canal-query is not
+  responding", connection refused on its socket). anfra has no command to
+  restart one.
+- A `page_size` on a streamed request is honoured (5 rows came back), and 50,000
+  is refused with 400, but neither bounds what the worker builds.
+- DuckDB's `memory_limit` set through the served data source's `path` made a
+  single such query fail cleanly (a 422 `query_failed`), and four at once
+  still had the worker killed, because the worker's own copy of a result is
+  outside DuckDB's limit. It also changes the data source the serving trust
+  tests pin, so the core does not use it.
+- 28 concurrent queries with answers of about 7 MiB are fine.
+
+What the core does:
+
+1. `admit` in `semantic/engine.ts` refuses a `/core.query` whose AQL carries a
+   quoted run over 4096 bytes (`semantic/aql-literals.ts`), before any request
+   leaves for anfra. The caller gets 400 `invalid_limit` with the field `aql`,
+   the measured bytes, the rule and a suggestion. The api cannot know a row
+   count, so this is a tripwire on the one amplifier a caller writes into the
+   text, not a bound on every answer: 4 KiB over a 21,000-row table is about
+   86 MB in the worker, over the answer cap and well under the container.
+   The same check refuses all quoted runs of one query together over 16 KiB
+   (`concat` joins them) and any call to `lpad`, `rpad`, `repeat` or `space`,
+   whose width the text does not bound (`7.3e4`, `0x11D28`, `2 * 40000` and
+   nested calls all spell one). No template or example calls them.
+
+   The text is read every way a reader could read it, and the widest reading
+   counts: `//` comments are skipped (AQL has them) and end at a line feed or
+   at any line break, `/* */` ones are skipped flat, nested or not at all,
+   `--` and `#` comments likewise, a quote is escaped by a backslash or
+   written twice or not. A text that fits in 4096 bytes is not read at all,
+   since it cannot hold a wider constant; a typical query is read once. So a quote
+   mark in a comment cannot turn a long literal's body into text outside any
+   run. The price is that a long AQL text with an apostrophe in a comment can
+   be refused by mistake; no template writes one. The pad functions are looked
+   for in the raw text, quoted or not, with a quote mark or a comment between
+   the name and its parenthesis, so a value that holds `repeat (` is refused
+   too. The walk past a name is bounded (1,000 characters, 8 names), and a
+   used-up window counts as a hit, and more than 8 names are refused
+   outright. The scan runs on the event loop every reader shares, so it has a
+   step budget: readings times characters, at most 100,000 (25 to 65 ns a
+   step, so about 6 ms). A text with no comment or escape feature has one
+   reading and may use the REST route's 100,000 characters; every feature at
+   once makes up to 96 readings and about 1,000 characters. A text over the
+   budget is refused unread, with the steps it would have cost. The step count is the test, not a clock.
+
+   The query text is not the only raw AQL in a request. The structured
+   `input` carries conditions whose `expr` is AQL, and filter, sort and
+   drill names anfra may read as expressions. `admit()` scans each of them
+   with the same rules, after the input's shape is checked and before anfra
+   is called, all fields of one request under one step budget, and the
+   refusal names the field (`input.conditions[0].expr`). A filter's `values`
+   are data anfra compares with, so they are not read as AQL: a value may
+   hold quotes or the word "space". `/core.query.compile` is not scanned: it
+   builds SQL and never runs it. A field added to the input schema is read
+   too, because the test lists every string field.
+
+   Not covered, bounded only by the answer caps, the query slots and the
+   restart: `concat` of a caller's own dimension with itself, level on level
+   (a 4 KiB constant widens fourfold a level); other functions whose width
+   comes from an argument, such as `printf` and `format`, left alone because
+   `format` is a legitimate date function; dollar-quoted strings and calls written without a parenthesis; and a table with so many rows that
+   a short constant still adds up. A list of the functions a caller may use
+   would close the first two, and is the better design if AQL grows one.
+2. The anfra health check restarts a worker nobody can repair. After anfra has
+   answered once, four failed `anfra status` checks in a row (about a minute)
+   send SIGTERM to PID 1, and `restart: unless-stopped` starts anfra again with
+   its workers. A failure before the first answer never does, so a slow start
+   is not cut short. A check that hangs past its 10 second timeout is not
+   counted, and the Railway target has no health check, so neither of those
+   recovers by itself.
+
+This record stops being right when a pinned anfra restarts a dead sidecar
+itself, or builds a result in a bounded way: then the health check's kill and
+the literal cap can go. The upstream report is in the pull request.

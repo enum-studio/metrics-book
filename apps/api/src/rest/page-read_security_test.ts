@@ -612,6 +612,96 @@ describe("who may read a page's data", () => {
     expect(writes).toHaveBeenCalledTimes(1);
   });
 
+  it("answers an api reader's unkept parts as a browser read does: unstored, audited alike", async () => {
+    const { pageRead, resultStore } = services();
+    const writes = vi.spyOn(resultStore, "create");
+    const reader = person(["viewer"]);
+    const browser: Principal = { ...reader, via: "browser" };
+    async function readAs(
+      principal: Principal,
+      raw: Parameters<typeof pageRead.start>[2],
+      options?: Parameters<typeof pageRead.start>[4],
+    ) {
+      const requestId = randomUUID();
+      const started = await pageRead.start(
+        principal,
+        "sales/overview",
+        raw,
+        requestId,
+        options,
+      );
+      const lines: PageReadLine[] = [];
+      await started.run((line) => {
+        lines.push(line);
+      });
+      const audit = await migrator.query<Record<string, unknown>>(
+        "select action, resource_kind, resource_id, decision, reason, dataset, metrics, aql_hash, sql_hash, rows, status, error from audit_event where request_id::text=$1",
+        [requestId],
+      );
+      // Each query's own decision and data rows sit under the child request
+      // its link_query row names; compare them without that random id.
+      const children = await migrator.query<Record<string, unknown>>(
+        "select action, resource_kind, resource_id, decision, reason, dataset, metrics, aql_hash, sql_hash, rows, status, error from audit_event where request_id::text in (select resource_id from audit_event where request_id::text=$1 and action='link_query')",
+        [requestId],
+      );
+      const rows = (each: readonly Record<string, unknown>[]) =>
+        each.map((row) => JSON.stringify(row)).sort();
+      return {
+        plan: started.plan,
+        // What each part shows, without its timings or its stored result's id.
+        answers: parts(lines)
+          .map((line) =>
+            JSON.stringify({
+              block: line.block,
+              part: line.part,
+              ...("answer" in line
+                ? {
+                    result: line.answer.result,
+                    columns: line.answer.columns,
+                    masked_fields: line.answer.masked_fields,
+                  }
+                : { error: line.error }),
+            }),
+          )
+          .sort(),
+        stored: parts(lines).filter(
+          (line) => "answer" in line && line.answer.result_id !== null,
+        ).length,
+        audit: rows(audit.rows.filter((row) => row.action !== "link_query")),
+        links: audit.rows.filter((row) => row.action === "link_query").length,
+        children: rows(children.rows),
+      };
+    }
+    const screen = await readAs(browser, { inline_complete: true });
+    const agent = await readAs(reader, {}, { stores: () => false });
+    expect(writes).not.toHaveBeenCalled();
+    expect(agent.answers).toEqual(screen.answers);
+    expect(agent.audit).toEqual(screen.audit);
+    expect(agent.audit.length).toBeGreaterThan(0);
+    expect(agent.stored).toBe(0);
+    expect(agent.links).toBe(agent.plan.queries.length);
+    expect(screen.links).toBe(screen.plan.queries.length);
+    expect(agent.children).toEqual(screen.children);
+    expect(agent.children.length).toBeGreaterThanOrEqual(
+      2 * agent.plan.queries.length,
+    );
+    // A kept part stores its query, which is linked to the read.
+    const kept = agent.plan.queries[0]?.parts[0];
+    if (kept === undefined) throw new Error("The page plans no query");
+    const keeping = await readAs(
+      reader,
+      {},
+      {
+        stores: ({ block, part }) => block === kept.block && part === kept.part,
+      },
+    );
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(keeping.answers).toEqual(agent.answers);
+    // Every part of the kept query, merged parts too, carries its result.
+    expect(keeping.stored).toBe(agent.plan.queries[0]?.parts.length);
+    expect(keeping.children).toEqual(agent.children);
+  });
+
   it("answers a person's plan without running it", async () => {
     const { app, sql } = services();
     const viewer = await signIn(fixture.built, ["viewer"]);

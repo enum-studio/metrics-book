@@ -347,6 +347,11 @@ export interface QueryService {
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
       /**
+       * Where a page puts this query: its position, which goes to anfra
+       * first among the reader's own, and the page read it belongs to.
+       */
+      place?: { rank?: number; read?: string };
+      /**
        * A page export's alert read, under the alert's pinned source receipt
        * and reference date rather than the page's pinned periods. Honoured
        * only with `sourceCheck`. Every other read of a page export principal
@@ -2290,6 +2295,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         prepaid,
         boundByExport,
         rowScopeCheck,
+        place,
       } = {},
       inline = false,
     ) =>
@@ -2818,6 +2824,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       input,
                       limit: rowLimit,
                       signal: deadline,
+                      ...(place !== undefined && { place }),
                       verifyPlan: !proveFirst
                         ? verifyFunctions
                         : async (sql: string) => {
@@ -3507,7 +3514,13 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
       { suggestion: "Retry in a few seconds." },
     );
   if (error instanceof SemanticRefusal && error.reason === "limit")
-    return new ServiceError(400, "invalid_limit", error.message);
+    return new ServiceError(
+      400,
+      "invalid_limit",
+      error.message,
+      undefined,
+      error.detail,
+    );
   // anfra's own message, code and diagnostics go to the caller in detail,
   // redacted of infrastructure and withheld values (semantic/engine-errors.ts).
   const detail = error instanceof AnfraError ? error.detail() : undefined;

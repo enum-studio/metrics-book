@@ -242,6 +242,23 @@ type Deps = {
   anonymousDeadlineMs?: number;
 };
 
+/**
+ * What a reader inside the api, never a caller, asks of a read: the
+ * Markdown export reads its page through the screen's read with these.
+ */
+export type PageReadOptions = {
+  /** Plans no spark series: a reader that writes figures draws none. */
+  figuresOnly?: boolean;
+  /**
+   * Which parts keep a stored result, for a reader that links to some.
+   * A query none of whose parts is kept is answered without storing it.
+   */
+  stores?: (part: { block: string; part: string }) => boolean;
+};
+
+/** A KPI tile's weekly points, drawn and never written. */
+const SPARK_PART = /:(?:spark|previous_spark)$/u;
+
 export function createPageRead(deps: Deps) {
   /** Decides the page as reading it does, then plans its queries. */
   async function prepare(
@@ -249,6 +266,7 @@ export function createPageRead(deps: Deps) {
     path: string,
     raw: PageReadInput,
     requestId: string,
+    options: PageReadOptions,
   ) {
     const input = pageReadInput.parse(raw);
     const page = await deps.pages.getPage(principal, path, requestId, "plan");
@@ -265,7 +283,7 @@ export function createPageRead(deps: Deps) {
     const entity = page.parameter;
     const sections = exportedSections(page, principal.page_export?.format);
     const lookups = catalogLookups(principal, sections);
-    const { asks, refused } = await pageAsks(
+    const { asks: found, refused } = await pageAsks(
       {
         sections,
         filters,
@@ -284,6 +302,11 @@ export function createPageRead(deps: Deps) {
       lookups,
       input.blocks === undefined ? undefined : new Set(input.blocks),
     );
+    // A spark is dropped as an ask, never as a planned query, so a query it
+    // shares with a drawn part still reads for that part.
+    const asks = options.figuresOnly
+      ? found.filter((ask) => ask.kind !== "own" || !SPARK_PART.test(ask.part))
+      : found;
     const deferKpiComparisons =
       input.defer_kpi_comparison_series === true &&
       principal.kind === "person" &&
@@ -402,12 +425,14 @@ export function createPageRead(deps: Deps) {
       path: string,
       raw: PageReadInput,
       requestId: string,
+      options: PageReadOptions = {},
     ) {
       const { input, asks, planned, refused, deferred } = await prepare(
         principal,
         path,
         raw,
         requestId,
+        options,
       );
       const plan: PagePlanAnswer = {
         queries: planned.map((query) => ({
@@ -450,6 +475,7 @@ export function createPageRead(deps: Deps) {
             requestId,
             prepaid,
             input.inline_complete === true,
+            options.stores,
             emit,
             responseSignal,
           );
@@ -466,6 +492,7 @@ export function createPageRead(deps: Deps) {
     requestId: string,
     prepaid: PrepaidRead,
     inlineComplete: boolean,
+    stores: PageReadOptions["stores"],
     emit: (line: PageReadLine) => Promise<void> | void,
     responseSignal?: AbortSignal,
   ) {
@@ -517,12 +544,17 @@ export function createPageRead(deps: Deps) {
         // Each answer's lease ends once its parts are sent.
         const child = new AbortController();
         try {
+          // An answer is stored unless nothing will link to it: a browser
+          // render that takes it whole, or an api reader keeping none of its
+          // parts. An export's answers are always stored.
           const queryDataset =
-            inlineComplete &&
             !query.requiresStoredResult &&
             principal.page_export === undefined &&
-            (anonymous ||
-              (principal.kind === "person" && principal.via === "browser"))
+            ((inlineComplete &&
+              (anonymous ||
+                (principal.kind === "person" &&
+                  principal.via === "browser"))) ||
+              (stores !== undefined && !query.parts.some(stores)))
               ? (deps.queries.queryPageDataset ?? deps.queries.queryDataset)
               : deps.queries.queryDataset;
           const answer = await queryDataset(
@@ -540,6 +572,7 @@ export function createPageRead(deps: Deps) {
               requestId,
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
+              place: { rank: index, read: requestId },
             },
           );
           timings.push({

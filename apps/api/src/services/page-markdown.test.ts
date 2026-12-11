@@ -72,6 +72,9 @@ import type { Principal } from "../access/principal.js";
 import type { QueryInput, QueryAnswer } from "./query.js";
 import type { RecordAnswer } from "./records.js";
 import type { MetricEdges } from "./catalog.js";
+import type { PageRead, PageReadOptions } from "./page-read.js";
+import type { PageAsk } from "./page-plan.js";
+import { ServiceError } from "./service-error.js";
 
 const principal: Principal = {
   id: "reader",
@@ -511,6 +514,75 @@ it("lists a repeated metric only once across blocks", async () => {
   expect(text.match(/## Metrics on this page/g)).toHaveLength(1);
 });
 
+it.each([
+  ["a signed-in reader, side by side", principal, 3],
+  [
+    "an anonymous reader, one at a time",
+    { ...principal, kind: "anonymous" as const, id: "anonymous" },
+    1,
+  ],
+])("reads %s and writes the blocks in page order", async (_name, as, lanes) => {
+  const { dependencies } = reader();
+  let running = 0;
+  let most = 0;
+  const answer = dependencies.queries.queryDataset;
+  // The first block's queries answer last, so a reader that kept blocks
+  // in the order they finished would put it last.
+  const slow = (input: QueryInput) => (input.aql.includes("gross") ? 30 : 1);
+  const queryDataset: typeof answer = async (who, input, options) => {
+    running += 1;
+    most = Math.max(most, running);
+    await new Promise((resolve) => setTimeout(resolve, slow(input)));
+    running -= 1;
+    return answer(who, input, options);
+  };
+  const described: string[] = [];
+  const getMetric: typeof dependencies.catalog.getMetric = async (
+    who,
+    input,
+  ) => {
+    described.push(input.name);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return dependencies.catalog.getMetric(who, input);
+  };
+  const gross = { dataset: "sales", metric: "gross_sales" };
+  const returns = { dataset: "sales", metric: "returns" };
+  const text = await createPageMarkdown({
+    ...dependencies,
+    queries: { ...dependencies.queries, queryDataset },
+    catalog: { ...dependencies.catalog, getMetric },
+  })(as, {
+    ...page,
+    csv: false,
+    sections: [
+      { title: "First", blocks: [{ kpi_tiles: { metrics: [gross, gross] } }] },
+      {
+        title: "Second",
+        blocks: [
+          { kpi_tiles: { metrics: [returns, ref, returns] } },
+          { trend: { metrics: [ref, gross] } },
+        ],
+      },
+    ],
+  });
+  expect(most).toBe(lanes);
+  expect(described.sort()).toEqual([
+    "sales.gross_sales",
+    "sales.net_sales",
+    "sales.returns",
+  ]);
+  expect(text.indexOf("## First")).toBeLessThan(text.indexOf("## Second"));
+  expect(text.indexOf("| gross_sales |")).toBeLessThan(
+    text.indexOf("| returns |"),
+  );
+  expect(text.indexOf("### sales.net_sales (Current)")).toBeLessThan(
+    text.indexOf("### sales.gross_sales (Current)"),
+  );
+  expect(
+    [...text.matchAll(/^- (\w+) \(`/gmu)].map((match) => match[1]),
+  ).toEqual(["gross_sales", "returns", "net_sales"]);
+});
+
 it("writes a map as its top points by its first metric through the map's own query", async () => {
   const { markdown, reads, dependencies } = reader();
   const queryDataset = dependencies.queries.queryDataset;
@@ -780,8 +852,8 @@ it("exports each trend metric through its own dataset and date, including compar
     );
     expect(input.aql).toContain(
       input.dataset === "sales"
-        ? "measures { net_sales }"
-        : "measures { visits }",
+        ? "measures { value: net_sales }"
+        : "measures { value: visits }",
     );
     expect(input.input?.filters).toEqual([
       { field: "partners.country", operator: "is", values: ["DK"] },
@@ -1957,4 +2029,357 @@ it("writes a statement's section band, its bold bottom line and a rate in points
   );
   // One dataset: its totals twice and its columns once.
   expect(reads).toHaveLength(3);
+});
+
+/** A page read that plans `asks` and answers each as `answerOf` says. */
+function sharedPageRead(
+  asks: PageAsk[],
+  answerOf: (ask: PageAsk) => QueryAnswer | "refused" | "unanswered" | "fails",
+  start?: () => Promise<void>,
+) {
+  const calls: {
+    started: { as: Principal; path: string; input: unknown }[];
+    options?: PageReadOptions;
+    signal?: AbortSignal;
+    /** Whether the read was already stopped when it began to run. */
+    stoppedAtRun?: boolean;
+  } = { started: [] };
+  const pageRead: Pick<PageRead, "start"> = {
+    async start(as, path, input, _requestId, options) {
+      calls.started.push({ as, path, input });
+      calls.options = options;
+      await start?.();
+      return {
+        plan: { queries: [], refused: [] },
+        asks,
+        async run(emit, signal) {
+          calls.signal = signal;
+          calls.stoppedAtRun = signal?.aborted;
+          for (const ask of asks) {
+            const answer = answerOf(ask);
+            if (answer === "fails") throw new TypeError("The read broke.");
+            if (answer === "unanswered") continue;
+            await emit(
+              answer === "refused"
+                ? {
+                    block: ask.block,
+                    part: ask.part,
+                    error: { status: 403, code: "forbidden", message: "No." },
+                  }
+                : { block: ask.block, part: ask.part, answer },
+            );
+          }
+          await emit({ done: true, queries: asks.length, timings: [] });
+        },
+      };
+    },
+  };
+  return { pageRead, calls };
+}
+
+const sharedPage: PageAnswer = {
+  ...page,
+  sections: [
+    {
+      title: "Figures",
+      blocks: [
+        { kpi_tiles: { metrics: [ref] } },
+        { trend: { metrics: [ref] } },
+      ],
+    },
+  ],
+};
+
+/** The queries a reader's Markdown sends on its own, and its text. */
+async function ownQueries() {
+  const { reads, markdown } = reader();
+  const text = await markdown(principal, sharedPage, { country: "DK" }, "P-2");
+  return { text, queries: reads.map((read) => read.input) };
+}
+
+/** Each query's answer as the reader's own query service gives it. */
+const ownAnswers = (queries: QueryInput[]) => {
+  const { dependencies } = reader();
+  return Promise.all(
+    queries.map((query) => dependencies.queries.queryDataset(principal, query)),
+  );
+};
+
+/** A planned part for each query, as the read files a block's own query. */
+const ownAsks = (queries: QueryInput[]): PageAsk[] =>
+  queries.map((query, index) => ({
+    kind: "own",
+    block: "0.0",
+    part: `part:${String(index)}`,
+    priority: 0,
+    dataset: query.dataset,
+    aql: query.aql,
+    input: query.input,
+    ...(query.limit !== undefined && { limit: query.limit }),
+    ...(query.page_size !== undefined && { page_size: query.page_size }),
+  }));
+
+it("takes every query the page read plans from the read, and writes the same text", async () => {
+  const own = await ownQueries();
+  // The read's answer to each part is the answer its query gets on its own.
+  const resolved = await ownAnswers(own.queries);
+  const shared = sharedPageRead(
+    ownAsks(own.queries),
+    (ask) => resolved[Number(ask.part.split(":")[1])] ?? "unanswered",
+  );
+  const { reads, dependencies } = reader();
+  const text = await createPageMarkdown({
+    ...dependencies,
+    pageRead: shared.pageRead,
+  })(principal, sharedPage, { country: "DK" }, "P-2");
+  expect(own.queries.length).toBeGreaterThan(0);
+  expect(reads).toEqual([]);
+  expect(text).toBe(own.text);
+  expect(shared.calls.started).toEqual([
+    {
+      as: principal,
+      path: sharedPage.path,
+      input: { filters: { country: "DK" }, parameter: "P-2" },
+    },
+  ]);
+  // Once the Markdown is written, what the read still runs is stopped.
+  expect(shared.calls.signal?.aborted).toBe(true);
+});
+
+it("sends its own query for a part the read refuses, leaves out or does not plan", async () => {
+  const own = await ownQueries();
+  const resolved = await ownAnswers(own.queries);
+  // The first part is refused, the second never answered, the last not
+  // planned at all; one planned query is one the Markdown never sends.
+  const [unused] = ownAsks([
+    {
+      dataset: "sales",
+      aql: "explore { measures { value: other } }",
+      input: own.queries[0]?.input,
+    },
+  ]);
+  if (unused === undefined) throw new Error("No unused ask");
+  const planned = [
+    ...ownAsks(own.queries).slice(0, -1),
+    { ...unused, part: "part:unused" },
+  ];
+  const shared = sharedPageRead(planned, (ask) => {
+    if (ask.part === "part:0") return "refused";
+    if (ask.part === "part:1") return "unanswered";
+    return resolved[Number(ask.part.split(":")[1])] ?? "unanswered";
+  });
+  const { reads, dependencies } = reader();
+  const text = await createPageMarkdown({
+    ...dependencies,
+    pageRead: shared.pageRead,
+  })(principal, sharedPage, { country: "DK" }, "P-2");
+  expect(text).toBe(own.text);
+  expect(reads.map((read) => read.input)).toEqual([
+    own.queries[0],
+    own.queries[1],
+    own.queries.at(-1),
+  ]);
+});
+
+it("takes a merged scalar from the read as the query its tile sends alone", async () => {
+  const own = await ownQueries();
+  const scalar = own.queries.find((query) =>
+    query.aql.startsWith("explore { measures { value: net_sales }"),
+  );
+  if (scalar === undefined) throw new Error("The tile sends no scalar");
+  const [, start, end] =
+    /orders\.date >= @([0-9-]+), orders\.date <= @([0-9-]+)/u.exec(
+      scalar.aql,
+    ) ?? [];
+  if (start === undefined || end === undefined)
+    throw new Error("The scalar names no range");
+  const answer = await reader().dependencies.queries.queryDataset(
+    principal,
+    scalar,
+  );
+  const shared = sharedPageRead(
+    [
+      {
+        kind: "scalar",
+        block: "0.0",
+        part: "tile:0:current",
+        priority: 0,
+        dataset: scalar.dataset,
+        date: "orders.date",
+        metric: "net_sales",
+        range: { start, end },
+        input: scalar.input,
+      },
+    ],
+    () => answer,
+  );
+  const { reads, dependencies } = reader();
+  const text = await createPageMarkdown({
+    ...dependencies,
+    pageRead: shared.pageRead,
+  })(principal, sharedPage, { country: "DK" }, "P-2");
+  expect(text).toBe(own.text);
+  expect(reads.map((read) => read.input)).not.toContainEqual(scalar);
+  expect(reads).toHaveLength(own.queries.length - 1);
+});
+
+it("sends every query itself when the page read is refused as a whole", async () => {
+  const own = await ownQueries();
+  const shared = sharedPageRead(
+    [],
+    () => "unanswered",
+    () => Promise.reject(new ServiceError(403, "forbidden", "No.")),
+  );
+  const { reads, dependencies } = reader();
+  const text = await createPageMarkdown({
+    ...dependencies,
+    pageRead: shared.pageRead,
+  })(principal, sharedPage, { country: "DK" }, "P-2");
+  expect(text).toBe(own.text);
+  expect(reads.map((read) => read.input)).toEqual(own.queries);
+});
+
+it("never starts the page read for an anonymous reader", async () => {
+  const shared = sharedPageRead([], () => "unanswered");
+  const { dependencies } = reader();
+  await createPageMarkdown({ ...dependencies, pageRead: shared.pageRead })(
+    { ...principal, kind: "anonymous", id: "anonymous" },
+    sharedPage,
+  );
+  expect(shared.calls.started).toEqual([]);
+});
+
+it("writes a trend's series under the period and the metric's own name", async () => {
+  const { dependencies } = reader();
+  const answer = dependencies.queries.queryDataset;
+  const text = await createPageMarkdown({
+    ...dependencies,
+    queries: {
+      ...dependencies.queries,
+      queryDataset: async (as, input, options) => ({
+        ...(await answer(as, input, options)),
+        result: { fields: ["bucket", "value"], records: [["2026-10", "1.5"]] },
+      }),
+    },
+  })(principal, {
+    ...page,
+    sections: [{ title: "Trend", blocks: [{ trend: { metrics: [ref] } }] }],
+  });
+  expect(text).toContain(
+    "| period | net_sales |\n| --- | --- |\n| 2026-10 | 1.5 |",
+  );
+  expect(text).not.toContain("bucket");
+});
+
+it("names a page read that fails and sends every query itself", async () => {
+  const own = await ownQueries();
+  const shared = sharedPageRead(ownAsks(own.queries), () => "fails");
+  const warnings: unknown[][] = [];
+  const { reads, dependencies } = reader();
+  const text = await createPageMarkdown({
+    ...dependencies,
+    pageRead: shared.pageRead,
+    logger: { warn: (...entry: unknown[]) => warnings.push(entry) },
+  })(principal, sharedPage, { country: "DK" }, "P-2");
+  expect(text).toBe(own.text);
+  expect(reads.map((read) => read.input)).toEqual(own.queries);
+  // The failure's kind, never its message or values.
+  expect(warnings).toEqual([
+    ["Markdown's page read failed; blocks query alone", { error: "TypeError" }],
+  ]);
+});
+
+it("stops the page read with the reader's request", async () => {
+  const request = new AbortController();
+  // The reader leaves while the read starts, before the Markdown is written.
+  const shared = sharedPageRead(
+    [],
+    () => "unanswered",
+    () => {
+      request.abort("reader left");
+      return Promise.resolve();
+    },
+  );
+  const { dependencies } = reader();
+  await createPageMarkdown({ ...dependencies, pageRead: shared.pageRead })(
+    principal,
+    sharedPage,
+    { country: "DK" },
+    "P-2",
+    { requestId: "request-1", responseSignal: request.signal },
+  );
+  // The Markdown stops the read only once written, after it ran, so a read
+  // stopped before it ran was stopped by the reader's request.
+  expect(shared.calls.stoppedAtRun).toBe(true);
+});
+
+it("asks the page read for figures only, storing just what it links as a CSV", async () => {
+  const shared = sharedPageRead([], () => "unanswered");
+  const { dependencies } = reader();
+  const linked: PageAnswer = {
+    ...sharedPage,
+    sections: [
+      {
+        title: "Figures",
+        blocks: [
+          { kpi_tiles: { metrics: [ref] } },
+          { table: { dataset: "sales", columns: "net_sales" } },
+          { table: { dataset: "sales", columns: "net_sales", csv: false } },
+        ],
+      },
+    ],
+  };
+  const markdown = createPageMarkdown({
+    ...dependencies,
+    pageRead: shared.pageRead,
+  });
+  await markdown(principal, linked).catch(() => undefined);
+  const options = shared.calls.options;
+  expect(options?.figuresOnly).toBe(true);
+  const stores = (block: string) => options?.stores?.({ block, part: "table" });
+  expect([stores("0.0"), stores("0.1"), stores("0.2")]).toEqual([
+    false,
+    true,
+    false,
+  ]);
+  // A part the Markdown cannot place keeps its stored answer.
+  expect(stores("9.9")).toBe(true);
+  // A page without CSV links stores nothing.
+  await markdown(principal, { ...linked, csv: false }).catch(() => undefined);
+  expect(shared.calls.options?.stores?.({ block: "0.1", part: "table" })).toBe(
+    false,
+  );
+});
+
+it("asks a linked table's query again when the read's answer to it was not stored", async () => {
+  const tablePage: PageAnswer = {
+    ...page,
+    sections: [
+      {
+        title: "Orders",
+        blocks: [{ table: { rows: "orders.date", columns: [ref] } }],
+      },
+    ],
+  };
+  const { reads: ownReads, markdown } = reader();
+  const ownText = await markdown(principal, tablePage);
+  const own = ownReads.map((read) => read.input);
+  expect(own.length).toBeGreaterThan(0);
+  expect(ownText).toContain("CSV: /api/v1/query-results/result.csv");
+  // The read answers the table's query unstored, as it does for a block
+  // that links nothing and sends the same query.
+  const unstored = (await ownAnswers(own)).map(
+    (answer) => ({ ...answer, result_id: null }) as unknown as QueryAnswer,
+  );
+  const shared = sharedPageRead(
+    ownAsks(own).map((ask) => ({ ...ask, block: "0.0" })),
+    (ask) => unstored[Number(ask.part.split(":")[1])] ?? "unanswered",
+  );
+  const { reads, dependencies } = reader();
+  const text = await createPageMarkdown({
+    ...dependencies,
+    pageRead: shared.pageRead,
+  })(principal, tablePage);
+  expect(text).toBe(ownText);
+  expect(reads.map((read) => read.input)).toEqual(own);
 });
