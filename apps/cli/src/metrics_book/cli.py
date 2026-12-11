@@ -186,6 +186,11 @@ def console_app(arguments: Sequence[str]) -> typer.Typer:
     other command; anything else, such as --help or a mistyped name, gets the
     full app and its answer."""
     first = arguments[0] if arguments else ""
+    leading = list(itertools.takewhile(lambda each: each.startswith("-"), arguments))
+    # --version is answered before any command runs (AgentGroup.parse_args),
+    # so it loads none; --help still gets the full app.
+    if "--version" in leading and "--help" not in leading:
+        return build_app(only="")
     return build_app(only=first) if first in command_names() else build_app()
 
 
