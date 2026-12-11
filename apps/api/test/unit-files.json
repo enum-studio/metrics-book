@@ -14,6 +14,7 @@
   "src/ops/event-loop-delay.test.ts",
   "src/semantic/aql-literals.test.ts",
   "src/semantic/parse.test.ts",
+  "src/semantic/query-admission.test.ts",
   "src/services/action-send.test.ts",
   "src/services/alerts-arithmetic.test.ts",
   "src/services/book.test.ts",
