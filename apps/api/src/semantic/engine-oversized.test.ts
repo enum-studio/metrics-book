@@ -1,7 +1,11 @@
 import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, test } from "vitest";
 import type { Principal } from "../access/principal.js";
 import {
+  prepareAnfraFixture,
   startAnfraFixture,
   type AnfraFixture,
 } from "../../test/anfra-fixture.js";
@@ -12,7 +16,31 @@ import {
 let fixture: AnfraFixture;
 
 beforeAll(async () => {
-  fixture = await startAnfraFixture("engine");
+  const state = prepareAnfraFixture();
+  const original = readFileSync(
+    join(state, "anfra_config/data_sources.yml"),
+    "utf8",
+  );
+  const limit = process.env.PROBE_MEMORY_LIMIT;
+  const changed =
+    limit === undefined
+      ? original
+      : original.replace(
+          "access_mode=read_only",
+          `access_mode=read_only&memory_limit=${limit}`,
+        );
+  console.log(
+    "PROBE data source path line:",
+    changed
+      .split("\n")
+      .filter((line) => line.includes("path"))
+      .join(" | "),
+  );
+  const folder = mkdtempSync(join(tmpdir(), "oversized-"));
+  const file = join(folder, "data_sources.yml");
+  writeFileSync(file, changed);
+  chmodSync(file, 0o644);
+  fixture = await startAnfraFixture("engine", file);
 }, 300_000);
 
 afterAll(() => {
@@ -59,125 +87,43 @@ function stats(): string {
     .join(" ; ")}`;
 }
 
-async function restart(): Promise<void> {
-  sh(["restart", fixture.container]);
-  for (let attempt = 0; attempt < 120; attempt += 1) {
-    if ((await small("wait")).includes(": ok")) return;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error("anfra did not come back");
-}
-
-async function raw(
-  label: string,
-  body: Record<string, unknown>,
-  accept: string,
-  readLimit: number,
-): Promise<string> {
-  const started = performance.now();
-  const controller = new AbortController();
-  try {
-    const response = await fetch(new URL("/api/core.query", fixture.url), {
-      method: "POST",
-      headers: { "content-type": "application/json", accept },
-      body: JSON.stringify({
-        dataset: "ecommerce_sales",
-        lang: "aql",
-        input: { weekStartDay: "monday" },
-        ...body,
-      }),
-      signal: controller.signal,
-    });
-    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-    let bytes = 0;
-    let lines = 0;
-    for (;;) {
-      const { value, done } = (await reader.read()) as {
-        value: Uint8Array;
-        done: boolean;
-      };
-      if (done) break;
-      bytes += value.byteLength;
-      for (const byte of value) if (byte === 10) lines += 1;
-      if (bytes > readLimit) {
-        controller.abort();
-        break;
-      }
-    }
-    return `${label}: status ${String(response.status)} bytes ${String(bytes)} lines ${String(lines)} in ${String(Math.round(performance.now() - started))} ms`;
-  } catch (error) {
-    return `${label}: ${String(error).slice(0, 200)} after ${String(Math.round(performance.now() - started))} ms`;
-  }
-}
-
-test("what anfra does", async () => {
+test("memory limit holds", async () => {
   const query = (literal: number) =>
     `dimension fct_orders_base__order_lines.payload_0 = '${"x".repeat(literal)}'; explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload_0 } }`;
   const log = (line: string) => {
     console.log(`PROBE ${line} || ${stats()}`);
   };
+  const ask = (literal: number) =>
+    fixture.engine
+      .query(principal, {
+        dataset: "ecommerce_sales",
+        aql: query(literal),
+        limit: 50_000,
+        answerMaxBytes: 8 * 1024 * 1024,
+      })
+      .then(
+        () => "ok",
+        (error: unknown) => {
+          const detail = (error as { detail?: () => unknown }).detail?.();
+          return `${String(error).slice(0, 90)} ${JSON.stringify(detail).slice(0, 160)}`;
+        },
+      );
   log("start");
-  // E2: does a stream honour page_size?
-  log(
-    await raw(
-      "stream page_size=5 literal=73000",
-      { query: query(73_000), page_size: 5 },
-      "application/x-ndjson",
-      50_000_000,
-    ),
-  );
-  log(
-    await raw(
-      "stream page_size=50000 literal=100",
-      { query: query(100), page_size: 50_000 },
-      "application/x-ndjson",
-      50_000_000,
-    ),
-  );
-  log(
-    await raw(
-      "json page_size=10 literal=73000",
-      { query: query(73_000), page_size: 10 },
-      "application/json",
-      50_000_000,
-    ),
-  );
-  // E4: abort a mid-size stream after 1 MB.
-  log(
-    await raw(
-      "stream no page_size literal=5000 abort at 1MB",
-      { query: query(5_000) },
-      "application/x-ndjson",
-      1_000_000,
-    ),
-  );
-  log(await small("after abort"));
-  // E1: the one oversized query, through the engine, with anfra's detail.
-  try {
-    await fixture.engine.query(principal, {
-      dataset: "ecommerce_sales",
-      aql: query(73_000),
-      limit: 50_000,
-      answerMaxBytes: 8 * 1024 * 1024,
-    });
-  } catch (error) {
-    const detail = (error as { detail?: () => unknown }).detail?.();
-    log(
-      `engine oversized: ${String(error).slice(0, 120)} detail ${JSON.stringify(detail).slice(0, 600)}`,
+  log(`single: ${await ask(73_000)}`);
+  log(await small("after single"));
+  log(`second: ${await ask(73_000)}`);
+  log(await small("after second"));
+  for (const count of [4, 16, 28]) {
+    const outcomes = await Promise.all(
+      Array.from({ length: count }, () => ask(73_000)),
     );
+    log(
+      `${String(count)} concurrent: ${JSON.stringify([...new Set(outcomes)])}`,
+    );
+    log(await small(`after ${String(count)}`));
   }
-  log(await small("after first oversized"));
-  try {
-    await fixture.engine.query(principal, {
-      dataset: "ecommerce_sales",
-      aql: query(73_000),
-      limit: 50_000,
-      answerMaxBytes: 8 * 1024 * 1024,
-    });
-  } catch (error) {
-    log(`engine oversized 2: ${String(error).slice(0, 120)}`);
-  }
-  log(await small("after second oversized"));
+  const final = await small("final");
+  console.log(final);
   console.log(
     "ANFRA LOG:",
     sh(["logs", fixture.container])
@@ -188,8 +134,7 @@ test("what anfra does", async () => {
           !line.includes('"method":"aql'),
       )
       .join("\n")
-      .slice(0, 5000),
+      .slice(0, 3000),
   );
-  await restart();
-  log(await small("after restart"));
-}, 240_000);
+  if (!final.includes(": ok")) throw new Error(final);
+}, 280_000);
