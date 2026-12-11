@@ -89,6 +89,8 @@ const SYNC_DECISION_TIMEOUT_MS = 1000;
 const MAX_IN_FLIGHT = 8;
 const MAX_QUEUED = 512;
 const MAX_WAIT_MS = 10_000;
+/** Cerbos refuses a check with more resources (requestLimits.maxResourcesPerRequest). */
+const CHECK_MAX_RESOURCES = 50;
 
 /**
  * A check exactly as Cerbos receives it, copied when it is asked: a caller
@@ -227,10 +229,95 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
     });
   }
   /**
+   * The questions a request asked in this turn of the event loop and has not
+   * sent yet, by the principal that asked them. They go to Cerbos together
+   * once the turn ends, so asks a request starts at once (a page read's
+   * page, datasets, actions and record types) share one round trip.
+   */
+  const unsent = new WeakMap<DecisionMemo, Map<string, Unsent>>();
+  type Asked = {
+    resource: CerbosCheck["resources"][number]["resource"];
+    /** Each action asked, with where its answer goes. */
+    actions: Map<
+      string,
+      { resolve: (allowed: boolean) => void; reject: (cause: unknown) => void }
+    >;
+  };
+  type Unsent = {
+    principal: CerbosCheck["principal"];
+    /** By resource kind, id and attributes. */
+    resources: Map<string, Asked>;
+  };
+  /** Sends a request's unsent questions: one check per principal, split only where Cerbos needs it. */
+  function send(memo: DecisionMemo) {
+    const asking = unsent.get(memo);
+    unsent.delete(memo);
+    try {
+      sendEach(asking);
+    } catch (cause) {
+      // Whatever went wrong, no question is left waiting: each is refused.
+      for (const { resources } of asking?.values() ?? [])
+        for (const { actions } of resources.values())
+          for (const answer of actions.values())
+            answer.reject(new AuthorizerUnavailable({ cause }));
+    }
+  }
+  function sendEach(asking: Map<string, Unsent> | undefined) {
+    for (const { principal, resources } of asking?.values() ?? []) {
+      // Cerbos takes at most CHECK_MAX_RESOURCES resources in one check, and
+      // answers by kind and id, so one kind and id asked with two sets of
+      // attributes goes in two checks.
+      const checks: Asked[][] = [];
+      for (const each of resources.values()) {
+        const id = `${each.resource.kind}\0${each.resource.id}`;
+        const into = checks.find(
+          (batch) =>
+            batch.length < CHECK_MAX_RESOURCES &&
+            !batch.some(
+              (other) => `${other.resource.kind}\0${other.resource.id}` === id,
+            ),
+        );
+        if (into) into.push(each);
+        else checks.push([each]);
+      }
+      for (const batch of checks) {
+        check({
+          principal,
+          resources: batch.map(({ resource, actions }) => ({
+            resource,
+            actions: [...actions.keys()],
+          })),
+        }).then(
+          (results) => {
+            batch.forEach(({ actions }, position) => {
+              for (const [action, answer] of actions) {
+                let decision: boolean | undefined;
+                try {
+                  decision = results[position]?.isAllowed(action);
+                } catch {
+                  decision = undefined;
+                }
+                // An answer that does not name the action decides nothing.
+                if (decision === undefined)
+                  answer.reject(new AuthorizerUnavailable());
+                else answer.resolve(decision);
+              }
+            });
+          },
+          (cause: unknown) => {
+            for (const { actions } of batch)
+              for (const answer of actions.values()) answer.reject(cause);
+          },
+        );
+      }
+    }
+  }
+  /**
    * authorize inside a request's decision scope (decision-scope.ts): each
    * question this request already asked takes its answer, the rest go to
-   * Cerbos in one check, and each answer is kept while it is fresh. Answers
-   * are the same booleans the check gives: any allowed action allows.
+   * Cerbos with the other questions the request asks in this turn of the
+   * event loop, and each answer is kept while it is fresh. Answers are the
+   * same booleans a check gives: any allowed action allows.
    */
   async function remembered(
     memo: DecisionMemo,
@@ -242,62 +329,51 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
     // The key is built from the copy the check sends, so it names exactly
     // what Cerbos decided. The principal is written once, as a prefix.
     const sent = cerbosPrincipal(principal);
-    const asked = resources.map(cerbosResource);
     const prefix = JSON.stringify(sent);
-    const answers = asked.map((resource, index) =>
-      actionsFor(resources[index] ?? resource).map((action) => {
-        const key = `${prefix}\0${JSON.stringify([resource.kind, resource.id, resource.attr, action])}`;
-        const kept = memo.get(key);
-        return {
-          action,
-          key,
-          kept:
-            kept !== undefined && now - kept.at < MAX_AGE_MS
-              ? kept.allowed
-              : undefined,
-        };
-      }),
-    );
-    const missing = asked.flatMap((resource, index) => {
-      const actions = (answers[index] ?? [])
-        .filter((each) => each.kept === undefined)
-        .map((each) => each.action);
-      return actions.length ? [{ resource, actions, index }] : [];
-    });
-    if (missing.length) {
-      const results = check({
-        principal: sent,
-        resources: missing.map(({ resource, actions }) => ({
-          resource,
-          actions,
-        })),
-      });
-      missing.forEach(({ actions, index }, position) => {
-        for (const each of answers[index] ?? []) {
-          if (!actions.includes(each.action)) continue;
-          const allowed = results.then((answered) => {
-            const decision = answered[position]?.isAllowed(each.action);
-            if (decision === undefined) throw new AuthorizerUnavailable();
-            return decision;
-          });
-          const entry = { at: now, allowed };
-          memo.set(each.key, entry);
-          // A failed check is not an answer: the next question asks again.
-          allowed.catch(() => {
-            if (memo.get(each.key) === entry) memo.delete(each.key);
-          });
-          each.kept = allowed;
-        }
-      });
-    }
     const decided = await Promise.all(
-      answers.map((each) =>
-        Promise.all(
-          each.map(
-            ({ kept }) => kept ?? Promise.reject(new AuthorizerUnavailable()),
-          ),
-        ),
-      ),
+      resources.map((original) => {
+        const resource = cerbosResource(original);
+        const asked = JSON.stringify([
+          resource.kind,
+          resource.id,
+          resource.attr,
+        ]);
+        return Promise.all(
+          actionsFor(original).map((action) => {
+            const key = `${prefix}\0${JSON.stringify([resource.kind, resource.id, resource.attr, action])}`;
+            const kept = memo.get(key);
+            if (kept !== undefined && now - kept.at < MAX_AGE_MS)
+              return kept.allowed;
+            let asking = unsent.get(memo);
+            if (asking === undefined) {
+              asking = new Map();
+              unsent.set(memo, asking);
+              setImmediate(send, memo);
+            }
+            let mine = asking.get(prefix);
+            if (mine === undefined) {
+              mine = { principal: sent, resources: new Map() };
+              asking.set(prefix, mine);
+            }
+            let entry = mine.resources.get(asked);
+            if (entry === undefined) {
+              entry = { resource, actions: new Map() };
+              mine.resources.set(asked, entry);
+            }
+            const target = entry;
+            const allowed = new Promise<boolean>((resolve, reject) => {
+              target.actions.set(action, { resolve, reject });
+            });
+            const answer = { at: now, allowed };
+            memo.set(key, answer);
+            // A failed check is not an answer: the next question asks again.
+            allowed.catch(() => {
+              if (memo.get(key) === answer) memo.delete(key);
+            });
+            return allowed;
+          }),
+        );
+      }),
     );
     return decided.map((decisions) => decisions.some((each) => each));
   }
