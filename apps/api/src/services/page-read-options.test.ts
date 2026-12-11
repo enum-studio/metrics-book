@@ -1,0 +1,219 @@
+import { describe, expect, it } from "vitest";
+import type { Principal } from "../access/principal.js";
+import {
+  createPageRead,
+  type PageReadLine,
+  type PageReadOptions,
+} from "./page-read.js";
+import type { PageAnswer } from "./pages.js";
+import type { QueryAnswer, QueryService } from "./query.js";
+import type { RateLimiter } from "./rate-limit.js";
+
+// What the Markdown export asks of the screen's page read: no spark series,
+// and a stored answer only for the parts it links as a CSV.
+
+const DATE = "orders.date";
+const SALES = { dataset: "sales", metric: "net_sales" };
+const ORDERS = { dataset: "sales", metric: "orders" };
+const reader = {
+  kind: "person",
+  id: "reader-1",
+  roles: ["admin"],
+  via: "mcp",
+} as unknown as Principal;
+
+const sections: PageAnswer["sections"] = [
+  {
+    title: "Figures",
+    blocks: [
+      { kpi_tiles: { metrics: [SALES, ORDERS], sparkline: true } },
+      { trend: { metrics: [SALES] } },
+      // The same figure again, so its scalars merge with the first tiles'.
+      { kpi_tiles: { metrics: [SALES] } },
+    ],
+  },
+];
+
+/** An answer with one row whose columns are the query's own aliases. */
+function answerTo(aql: string): QueryAnswer {
+  const fields = [...aql.matchAll(/(\w+):\s/gu)].map((match) => match[1] ?? "");
+  return {
+    result: { fields, records: [fields.map(() => "1")] },
+    columns: fields.map((name) => ({ name })),
+    total_rows: 1,
+    result_id: "result-1",
+  } as unknown as QueryAnswer;
+}
+
+/** A read over fakes that records which query service answered each query. */
+function read(principal: Principal = reader) {
+  const sent: { stored: boolean; aql: string }[] = [];
+  const limiter = {
+    take: () => Promise.resolve({ allowed: true }),
+    peek: () => Promise.resolve({ allowed: true }),
+  } as unknown as RateLimiter;
+  const queries: Pick<
+    QueryService,
+    "queryDataset" | "queryPageDataset" | "weekStarts"
+  > = {
+    weekStarts: "monday",
+    queryDataset: (_principal, input) => {
+      sent.push({ stored: true, aql: input.aql });
+      return Promise.resolve(answerTo(input.aql));
+    },
+    queryPageDataset: (_principal, input) => {
+      sent.push({ stored: false, aql: input.aql });
+      return Promise.resolve({ ...answerTo(input.aql), result_id: null });
+    },
+  };
+  const pageRead = createPageRead({
+    pages: {
+      getPage: () =>
+        Promise.resolve({
+          sections,
+          filter_definitions: [
+            { name: "period", kind: "period", default: "last_month" },
+            { name: "compare", kind: "compare", default: "prior_period" },
+          ],
+          filters: ["period", "compare"],
+          parameter: null,
+          areas: [],
+        }),
+    },
+    catalog: {
+      forPrincipal: () => ({
+        getMetric: () => Promise.resolve({ values: { date: DATE } }),
+        pageMetricDescriptors: (_, names) =>
+          Promise.resolve(
+            Object.fromEntries(
+              names.map((name) => [name, { values: { date: DATE } }]),
+            ),
+          ),
+        catalogTree: () => Promise.reject(new Error("Not read here")),
+        tableSchema: () => Promise.reject(new Error("Not read here")),
+      }),
+    },
+    queries,
+    datasets: { rowRules: () => [] },
+    limiter,
+    now: () => new Date("2026-11-15T12:00:00Z"),
+  });
+  return {
+    sent,
+    async run(options?: PageReadOptions) {
+      const started = await pageRead.start(
+        principal,
+        "sales/overview",
+        {},
+        "request-1",
+        options,
+      );
+      const lines: PageReadLine[] = [];
+      await started.run((line) => {
+        lines.push(line);
+      });
+      const parts = lines.flatMap((line) =>
+        "block" in line ? [`${line.block} ${line.part}`] : [],
+      );
+      return { started, lines, parts: parts.sort() };
+    },
+  };
+}
+
+const spark = (part: string) => /:(?:spark|previous_spark)$/u.test(part);
+
+describe("figuresOnly", () => {
+  it("plans no spark and reads every other part as it reads without it", async () => {
+    const whole = read();
+    const all = await whole.run();
+    const figures = read();
+    const some = await figures.run({ figuresOnly: true });
+    expect(all.parts.some(spark)).toBe(true);
+    expect(some.parts).toEqual(all.parts.filter((part) => !spark(part)));
+    expect(some.started.asks.some((ask) => spark(ask.part))).toBe(false);
+    // The same answers to the same parts, and the queries sent, minus the
+    // spark series alone.
+    const answers = (lines: PageReadLine[]) =>
+      lines
+        .flatMap((line) =>
+          "block" in line && !spark(line.part) ? [JSON.stringify(line)] : [],
+        )
+        .sort();
+    expect(answers(some.lines)).toEqual(answers(all.lines));
+    const sparkAql = new Set(
+      all.started.asks.flatMap((ask) =>
+        ask.kind === "own" && spark(ask.part) ? [ask.aql] : [],
+      ),
+    );
+    expect(figures.sent.map((query) => query.aql).sort()).toEqual(
+      whole.sent
+        .map((query) => query.aql)
+        .filter((aql) => !sparkAql.has(aql))
+        .sort(),
+    );
+  });
+});
+
+describe("stores", () => {
+  it("stores only the queries whose parts are kept", async () => {
+    const reading = read();
+    await reading.run({
+      figuresOnly: true,
+      stores: ({ block }) => block === "0.1",
+    });
+    const trend = reading.sent.filter((query) => query.aql.includes("bucket"));
+    const tiles = reading.sent.filter((query) => !query.aql.includes("bucket"));
+    expect(trend.length).toBeGreaterThan(0);
+    expect(tiles.length).toBeGreaterThan(0);
+    expect(trend.every((query) => query.stored)).toBe(true);
+    expect(tiles.every((query) => !query.stored)).toBe(true);
+  });
+
+  it("stores a merged query when any one of its parts is kept", async () => {
+    const reading = read();
+    const { started } = await reading.run({
+      figuresOnly: true,
+      stores: ({ block }) => block === "0.2",
+    });
+    const merged = started.plan.queries.filter((query) =>
+      query.parts.some((part) => part.block === "0.2"),
+    );
+    expect(
+      merged.some((query) => query.parts.some((part) => part.block === "0.0")),
+    ).toBe(true);
+    const kept = new Set(merged.map((query) => query.aql));
+    expect(
+      reading.sent.filter((query) => kept.has(query.aql)).length,
+    ).toBeGreaterThan(0);
+    for (const query of reading.sent)
+      expect(query.stored).toBe(kept.has(query.aql));
+  });
+
+  it("stores every answer for a reader that names no stores", async () => {
+    const reading = read();
+    await reading.run({ figuresOnly: true });
+    expect(reading.sent.every((query) => query.stored)).toBe(true);
+  });
+
+  it("stores every answer of an export, whatever it keeps", async () => {
+    const reading = read({
+      ...reader,
+      page_export: {
+        id: "export-1",
+        catalog_datasets: ["sales"],
+        query_datasets: ["sales"],
+        row_scopes: {},
+        alert_sources: {},
+        record_sources: {},
+        alert_rules: [],
+        reference_date: "2026-11-15",
+        format: "pdf",
+        conditions: [],
+        filters: [],
+      },
+    });
+    await reading.run({ stores: () => false });
+    expect(reading.sent.length).toBeGreaterThan(0);
+    expect(reading.sent.every((query) => query.stored)).toBe(true);
+  });
+});

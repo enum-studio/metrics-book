@@ -12,7 +12,7 @@ import {
   send,
 } from "../../test/mcp-harness.js";
 import { checkChanges } from "../services/change-marks.js";
-import { createAuthenticate } from "./authenticate.js";
+import { createAuthenticate, signedCookie } from "./authenticate.js";
 import { createCredentialHold } from "./credential-hold.js";
 import { sessionCookieName } from "./auth.js";
 import { parseCookies } from "better-auth/cookies";
@@ -24,7 +24,9 @@ import { parseCookies } from "better-auth/cookies";
  */
 function heldAuthenticator() {
   let hits = 0;
+  let reads = 0;
   const hold = createCredentialHold(async (earlier) => {
+    reads++;
     const checked = await checkChanges(auth.deadlinePool, "auth", earlier);
     if (checked.unchanged) hits++;
     return checked;
@@ -40,6 +42,7 @@ function heldAuthenticator() {
   return {
     hold,
     hits: () => hits,
+    reads: () => reads,
     session: (cookie: string) =>
       route.request("/session", { headers: { cookie } }),
     token: (token: string) =>
@@ -219,6 +222,28 @@ describe("the session cookie named twice", () => {
     }
     expect(held.hits()).toBe(0);
     expect(held.hold.size).toBe(0);
+  });
+});
+
+describe("a session cookie Better Auth would not accept", () => {
+  it("costs no change read, and a signed one is held", async () => {
+    const held = heldAuthenticator();
+    const connection = await connect();
+    const name = sessionCookieName(auth);
+    const value = parseCookies(connection.cookie).get(name) ?? "";
+    const at = value.lastIndexOf(".");
+    expect(at).toBeGreaterThan(0);
+    expect(signedCookie(value, (await auth.$context).secret)).toBe(true);
+    const forged = `${value.slice(0, at)}.${Buffer.alloc(32).toString("base64")}`;
+    for (const cookie of [forged, "bad.signature", "junk"]) {
+      expect(signedCookie(cookie, (await auth.$context).secret)).toBe(false);
+      expect((await held.session(`${name}=${cookie}`)).status).toBe(401);
+    }
+    expect(held.reads()).toBe(0);
+    expect((await held.session(connection.cookie)).status).toBe(200);
+    expect((await held.session(connection.cookie)).status).toBe(200);
+    expect(held.reads()).toBe(2);
+    expect(held.hits()).toBe(1);
   });
 });
 
