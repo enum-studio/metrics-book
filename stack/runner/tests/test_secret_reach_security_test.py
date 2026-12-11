@@ -34,6 +34,7 @@ from runner_support import (
 from testkit.postgres import TEST_WAIT_SECONDS, Database, container_name, docker
 from uid_boundary_support import fault_image
 
+from metrics_book.dbt_profile import DEFAULT_DUCKDB_HEADROOM_BYTES, MIN_DUCKDB_MIB
 from metrics_book.project import load_project
 from metrics_book.secrets import load_manifest
 from metrics_book_runner import descendants, records, schedule
@@ -45,6 +46,12 @@ from metrics_book_runner.descendants import (
 from metrics_book_runner.lock import take_build_lock
 
 wait_until = partial(wait_for, timeout_seconds=TEST_WAIT_SECONDS)
+
+# The jobs container's memory: the least that lets a duckdb load resolve its
+# budget with the default headroom (dbt_profile.duckdb_headroom_bytes refuses
+# less). The product's minimum, not a bigger number, so the test still runs
+# the load in a container as tight as one may be.
+JOBS_MEMORY_MIB = DEFAULT_DUCKDB_HEADROOM_BYTES // 2**20 + MIN_DUCKDB_MIB
 
 # Docker in Docker: when pytest runs in a container on Linux, its daemon may
 # be nested, and --pid=host is that daemon's namespace, not the kernel's first.
@@ -492,7 +499,7 @@ def running_job(
             *security_options,
             f"--pids-limit={pids_limit}",
             *(["--init"] if use_init else []),
-            "--memory=512m",
+            f"--memory={JOBS_MEMORY_MIB}m",
             "--cpus=1",
             "--tmpfs=/tmp:rw,nosuid,nodev,mode=1777",
             f"--mount=type=volume,source={name}_marts,target=/data/marts",

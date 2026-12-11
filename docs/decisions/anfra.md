@@ -1,7 +1,8 @@
-# anfra 0.25.0 on the Parquet hand-off
+# anfra 0.25.1 on the Parquet hand-off
 
-The core pins anfra 0.25.0 and SDK 0.25.0 together. The image's multi-platform
-digest is `sha256:bec80c79a4f163551b0028ae7e1a7073cccd36248cb0810a858f3ad37c77f4df`.
+The core pins anfra 0.25.1 and SDK 0.25.1 together. The image's multi-platform
+digest is `sha256:772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d5581`.
+Why 0.25.1, and what it changes: [upgrade_0_25_1.md](anfra/upgrade_0_25_1.md).
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
 ## The pin waits on an upstream golang.org/x/net fix, 9 December 2026
@@ -18,6 +19,17 @@ later. Until then `trivy_image` stays red on the anfra image, and no ignore
 entry is added. The exposure is bounded: anfra is reachable only from the api
 on an internal network (`AGENTS.md`, rule 4). The base's Debian findings are fixed in the project image itself, from
 the signed snapshots in `stack/project/anfra.Dockerfile`.
+
+On 11 December 2026 the pin moved to 0.25.1 anyway, for its safer DuckDB
+default ([upgrade_0_25_1.md](anfra/upgrade_0_25_1.md)). It changes none of
+these findings. trivy 0.76.1 on the upstream image and on the sidecars it
+unpacks finds the same fixable HIGH Go findings on 0.25.0 and 0.25.1:
+`golang.org/x/net` v0.59.0 in `/usr/local/bin/anfra`, and in `anfra-canal`
+`golang.org/x/net` v0.60.0 (CVE-2026-78661) and
+`github.com/klauspost/compress` v1.18.7 (CVE-2026-116591, fixed in 1.20.2).
+`anfra-node` is byte for byte the same. The rule above stands: `trivy_image`
+turns green with the first anfra release built with `golang.org/x/net` 0.62.0
+and `klauspost/compress` 1.20.2 or later.
 
 ## Serve the sidecars from the image
 

@@ -2419,6 +2419,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               unavailable,
               runsInForce: inForce,
               ...(sourceCheck !== undefined && { sourceCheck }),
+              // A page or goals read's queries share one validated catalog.
+              ...(prepaid !== undefined && { request: prepaid }),
             });
           } catch (error) {
             if (error instanceof AuditUnavailable) throw error;

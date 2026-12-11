@@ -202,7 +202,7 @@ def test_template_numbers_and_dates_survive_upgrade(
     state.mkdir(parents=True, exist_ok=True)
     after = upgrade["after"]["numbers"]
     version = upgrade["version"]
-    assert version["answer"]["version"] == "0.25.0", version
+    assert version["answer"]["version"] == "0.25.1", version
     assert (
         answer_digest(after)
         == json.loads((CORE_ROOT / "stack/e2e/anfra_answers.json").read_text())[
@@ -236,7 +236,7 @@ def test_grouped_answers_match_approved_upgrade(
     stack: E2eStack, upgrade: dict[str, Any]
 ) -> None:
     engine = upgrade["version"]
-    assert engine["answer"]["version"] == "0.25.0", engine
+    assert engine["answer"]["version"] == "0.25.1", engine
     assert (
         answer_digest(upgrade["after"]["grouped"])
         == json.loads((CORE_ROOT / "stack/e2e/anfra_answers.json").read_text())[
