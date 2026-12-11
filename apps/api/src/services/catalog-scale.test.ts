@@ -236,6 +236,7 @@ it("reads the graph once, and walks it in memory after", async () => {
     })),
   });
   const statements: string[] = [];
+  const spent: { text: string; ms: number }[] = [];
   const pool: ReadPool = {
     connect: async () => {
       const client = await api.connect();
@@ -245,7 +246,10 @@ it("reads the graph once, and walks it in memory after", async () => {
           values?: unknown[],
         ) => {
           statements.push(text);
-          return client.query<R>(text, values);
+          const started = performance.now();
+          return client.query<R>(text, values).finally(() => {
+            spent.push({ text, ms: performance.now() - started });
+          });
         },
         release: (error?: Error) => {
           client.release(error);
@@ -274,12 +278,24 @@ it("reads the graph once, and walks it in memory after", async () => {
   forgetCatalogGraph();
   for (const label of ["cold", "warm", "warm"]) {
     statements.length = 0;
+    spent.length = 0;
     const started = performance.now();
     await plan();
     const loads = statements.filter((text) => text === GRAPH_STATEMENT).length;
     console.log(
       `plan's catalog calls ${label}: ${ms(started)} ms, ${String(statements.length)} statements, ${String(loads)} graph reads`,
     );
+    // Where the time goes: each statement's time, summed by its first words.
+    const byText = new Map<string, { count: number; ms: number }>();
+    for (const { text, ms: took } of spent) {
+      const key = text.replace(/\s+/gu, " ").trim().slice(0, 90);
+      const entry = byText.get(key) ?? { count: 0, ms: 0 };
+      byText.set(key, { count: entry.count + 1, ms: entry.ms + took });
+    }
+    for (const [key, entry] of [...byText].sort((a, b) => b[1].ms - a[1].ms))
+      console.log(
+        `  ${label} ${entry.ms.toFixed(1)} ms x${String(entry.count)}: ${key}`,
+      );
     if (label === "warm") expect(loads).toBe(0);
   }
 }, 300_000);
