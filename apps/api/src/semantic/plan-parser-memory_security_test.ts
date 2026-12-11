@@ -140,39 +140,61 @@ it("reads a plan of the wall's largest size without growing the api's memory", (
 });
 
 // Every checker shares one parse of a plan through plan-syntax.ts, which
-// keeps the trees of recent plans. Filled far past its budget with the
-// widest plans it keeps, it must hold its budget, and its trees a bounded
-// part of the api's 512 MiB heap.
+// keeps the trees of recent plans, counted by their nodes. Filled far past
+// its budget with dense plans of several shapes, it must hold its budget,
+// and its trees a bounded part of the api's 512 MiB heap. A plan too large
+// to keep must leave nothing behind, however many distinct ones arrive
+// (security review H1, 11 December 2026).
 const KEPT_PROBE = `
-import { planTree, planSyntaxKept, PLAN_SYNTAX_BUDGET_BYTES } from "./src/semantic/plan-syntax.ts";
-import { planNames } from "./src/semantic/masked-plan.ts";
+import { forgetPlanSyntax, planTree, planSyntaxKept, PLAN_SYNTAX_BUDGET_BYTES } from "./src/semantic/plan-syntax.ts";
+import { planFunctionOffList, planNames } from "./src/semantic/masked-plan.ts";
 import { prePass } from "./src/semantic/row-plan.ts";
-const wide = (seed) => {
-  const columns = [];
+const fill = (part, join, tail, size) => {
+  const parts = [];
   let plan = "";
   for (let i = 0; ; i++) {
-    columns.push('sum(coalesce(lower("t"."c_' + i + '"), \\'x\\') = \\'v' + seed + '\\')::int as "s_' + i + '"');
-    const next = "select " + columns.join(", ") + ' from marts.t "t"';
-    if (Buffer.byteLength(next) > 110000) break;
+    parts.push(part(i));
+    const next = parts.join(join) + tail;
+    if (Buffer.byteLength(next) > size) break;
     plan = next;
   }
   return plan;
 };
+const q = String.fromCharCode(39);
+const shapes = [
+  (seed) => "select " + fill((i) => "sum(coalesce(lower(t.c_" + i + "), " + q + "x" + q + ") = " + q + "v" + seed + q + ")::int as s_" + i, ", ", " from marts.t t", 110000),
+  (seed) => "select a from t where a in (" + fill((i) => String(i + seed), ",", ")", 110000),
+  (seed) => "select a from t where " + fill((i) => "a=" + (i + seed), " or ", "", 110000),
+  (seed) => "select " + fill(() => "a", ",", " from t" + seed, 110000),
+];
 await planTree("select 1");
-gc();
-const start = process.memoryUsage().heapUsed;
 for (let seed = 0; seed < 40; seed++) {
-  const plan = wide(seed);
+  const plan = shapes[seed % shapes.length](seed);
   await planNames(plan);
   await prePass(plan, false);
 }
 gc();
 const kept = planSyntaxKept();
+const holding = process.memoryUsage().heapUsed;
+// What the kept plans hold: the heap with them, less the heap without.
+forgetPlanSyntax();
+gc();
+const heap = holding - process.memoryUsage().heapUsed;
+// Plans past what the cache keeps, each distinct, through the function wall.
+const big = "select a from t where a in (" + Array.from({ length: 26000 }, (_, i) => String(i)).join(",");
+await planFunctionOffList(big + ", -1)");
+gc();
+const before = process.memoryUsage().heapUsed;
+for (let i = 0; i < 1100; i++) await planFunctionOffList(big + ", " + (i + 100000) + ")");
+gc();
 process.stdout.write(JSON.stringify({
   plans: kept.plans,
   bytes: kept.bytes,
   budget: PLAN_SYNTAX_BUDGET_BYTES,
-  heap: process.memoryUsage().heapUsed - start,
+  heap,
+  bigBytes: Buffer.byteLength(big),
+  unkept: process.memoryUsage().heapUsed - before,
+  after: planSyntaxKept().plans,
 }));
 `;
 
@@ -195,18 +217,26 @@ it("keeps parsed plans within its budget and a bounded share of the heap", () =>
   );
   expect(probe.stderr).toBe("");
   expect(probe.status).toBe(0);
-  const { plans, bytes, budget, heap } = z
+  const { plans, bytes, budget, heap, bigBytes, unkept, after } = z
     .object({
       plans: z.number(),
       bytes: z.number(),
       budget: z.number(),
       heap: z.number(),
+      bigBytes: z.number(),
+      unkept: z.number(),
+      after: z.number(),
     })
     .parse(JSON.parse(probe.stdout));
   const MiB = 1024 * 1024;
   expect(plans).toBeGreaterThan(0);
   expect(plans).toBeLessThan(40);
   expect(bytes).toBeLessThanOrEqual(budget);
-  // Measured on Node 24: about 33 MiB for 1 MiB of the widest plans.
-  expect(Math.round(heap / MiB)).toBeLessThan(48);
+  // A kept plan is counted at more than its heap: 13 MiB counted held 9 MiB
+  // on Node 24, so the kept plans hold less than their budget.
+  expect(heap).toBeLessThan(budget);
+  // 1,100 distinct plans of 130 kB, none kept, leave under 8 MiB behind.
+  expect(bigBytes).toBeGreaterThan(120_000);
+  expect(after).toBe(0);
+  expect(Math.round(unkept / MiB)).toBeLessThan(8);
 });

@@ -1,6 +1,6 @@
 import "./wasm-tiering.js";
 import { parse, scan } from "libpg-query";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { tagPolicy } from "../services/masking.js";
 import {
   type PlanTags,
@@ -11,21 +11,27 @@ import {
 import {
   forgetPlanSyntax,
   PLAN_SYNTAX_BUDGET_BYTES,
+  PLAN_SYNTAX_BYTES_PER_NODE,
   planSyntaxKept,
-  planSyntaxReads,
   planTree,
 } from "./plan-syntax.js";
 import { dequote, PlanShape, prePass } from "./row-plan.js";
 
+vi.mock("libpg-query", { spy: true });
+
 beforeEach(() => {
   forgetPlanSyntax();
+  vi.mocked(parse).mockClear();
+  vi.mocked(scan).mockClear();
 });
 
 const PLAN = `select "o"."customer_id" as "c", count("o"."order_id") as "n"
 from marts.fct_orders "o" group by 1 order by 1`;
 
 const calls = (read: "parses" | "scans", sql: string) =>
-  planSyntaxReads(sql)[read];
+  vi
+    .mocked(read === "parses" ? parse : scan)
+    .mock.calls.filter(([text]) => text === sql).length;
 
 it("parses and scans a plan once for every checker of every query", async () => {
   for (let query = 0; query < 3; query++) {
@@ -39,6 +45,13 @@ it("parses and scans a plan once for every checker of every query", async () => 
   // Another text is another plan, however small the difference.
   await planNames(`${PLAN} `);
   expect(calls("parses", `${PLAN} `)).toBe(1);
+});
+
+it("counts a kept plan by its tree, not only its text", async () => {
+  await planTree(PLAN);
+  expect(planSyntaxKept().bytes).toBeGreaterThan(
+    Buffer.byteLength(PLAN) + 10 * PLAN_SYNTAX_BYTES_PER_NODE,
+  );
 });
 
 it("shares a deep-frozen tree that no checker can change", async () => {
@@ -57,6 +70,13 @@ it("shares a deep-frozen tree that no checker can change", async () => {
   expect(() => {
     (tree as { stmts: unknown[] }).stmts.push({});
   }).toThrow(TypeError);
+  // planNames' sets are shared by every reader of the plan: none may change them.
+  expect(() => (names.columns as Set<string>).add("email")).toThrow(TypeError);
+  expect(() => (names.ctes as Set<string>).delete("x")).toThrow(TypeError);
+  expect(() => {
+    (names.outputs as Set<string>).clear();
+  }).toThrow(TypeError);
+  expect(names.columns.has("customer_id")).toBe(true);
 });
 
 // The refusals prePass gave before it shared a scan, read token by token.
@@ -156,6 +176,13 @@ it("holds at most its budget, dropping the plan read longest ago", async () => {
   expect(calls("parses", PLAN)).toBe(1);
   await planTree(filler(0));
   expect(calls("parses", filler(0))).toBe(2);
+  // A tree counted past the budget on its own is read for its caller, never kept.
+  const dense = `select ${Array.from({ length: 50_000 }, () => "a").join(",")} from t`;
+  expect(Buffer.byteLength(dense)).toBeLessThan(120_000);
+  await planTree(dense);
+  await planTree(dense);
+  expect(calls("parses", dense)).toBe(2);
+  expect(planSyntaxKept().bytes).toBeLessThanOrEqual(PLAN_SYNTAX_BUDGET_BYTES);
   // A plan past what any checker reads is parsed for its caller, never kept.
   const wide = `select 1 /* ${"x".repeat(130_000)} */`;
   await planTree(wide);

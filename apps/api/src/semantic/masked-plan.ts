@@ -2805,11 +2805,36 @@ async function readPlanNames(sql: string): Promise<PlanNames> {
   return shared(found);
 }
 
+/** A set kept for every later read of a plan: adding or deleting throws. */
+class SealedSet<T> extends Set<T> {
+  #sealed = false;
+  constructor(values: Iterable<T>) {
+    super();
+    for (const value of values) super.add(value);
+    this.#sealed = true;
+  }
+  override add(value: T): this {
+    if (this.#sealed) throw new TypeError("A plan's names are read only.");
+    return super.add(value);
+  }
+  override delete(): boolean {
+    throw new TypeError("A plan's names are read only.");
+  }
+  override clear(): void {
+    throw new TypeError("A plan's names are read only.");
+  }
+}
+
 /** Kept for every later read of the same plan text: no caller may change it. */
 const shared = (found: PlanNamesFound): PlanNames => {
   for (const relation of found.relations) Object.freeze(relation);
-  Object.freeze(found.relations);
   for (const parts of found.references) Object.freeze(parts);
-  Object.freeze(found.references);
-  return Object.freeze(found);
+  return Object.freeze({
+    ...found,
+    columns: new SealedSet(found.columns),
+    relations: Object.freeze(found.relations),
+    ctes: new SealedSet(found.ctes),
+    references: Object.freeze(found.references),
+    outputs: new SealedSet(found.outputs),
+  });
 };

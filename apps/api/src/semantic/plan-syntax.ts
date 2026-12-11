@@ -35,14 +35,20 @@ export type PlanLexemes = {
 /** A plan above this size is read but not kept: every checker refuses one past 120,000 bytes. */
 export const PLAN_SYNTAX_MAX_KEPT_BYTES = 120_000;
 /**
- * The kept plans' text, in total. A parse tree takes about ten times its
- * text on the heap for the plans anfra compiles for reports, and up to about
- * 32 times for a plan of many wide expressions, so this holds 10 to 32 MiB:
- * the plans of a few dozen report pages.
+ * What one node of a kept tree is counted as. A node of libpg-query's tree
+ * took 23 to 38 bytes of heap on Node 24 (IN lists, OR chains, dense select
+ * lists, wide expressions), and planNames' record of a plan adds at most a
+ * name per node, so a kept plan is counted as its text plus 64 bytes a node.
  */
-export const PLAN_SYNTAX_BUDGET_BYTES = 1024 * 1024;
+export const PLAN_SYNTAX_BYTES_PER_NODE = 64;
+/**
+ * The kept plans, in total, counted as above: about the plans of several
+ * hundred report queries. A tree counted past it alone is never kept.
+ */
+export const PLAN_SYNTAX_BUDGET_BYTES = 16 * 1024 * 1024;
 
 type Entry = {
+  /** The text, then the text and the tree once it is read. */
   bytes: number;
   tree?: Promise<PlanTree>;
   lexemes?: Promise<PlanLexemes>;
@@ -50,19 +56,15 @@ type Entry = {
 };
 const entries = new Map<string, Entry>();
 let keptBytes = 0;
-// How often each plan text was parsed and scanned, for tests.
-const reads = new Map<string, { parses: number; scans: number }>();
-const counted = (sql: string) => {
-  let count = reads.get(sql);
-  if (!count) {
-    count = { parses: 0, scans: 0 };
-    if (reads.size < 1024) reads.set(sql, count);
+
+/** Drops the plans read longest ago until the kept plans fit, never `keep`. */
+const fit = (keep: Entry) => {
+  for (const [oldest, old] of entries) {
+    if (keptBytes <= PLAN_SYNTAX_BUDGET_BYTES) return;
+    if (old === keep) continue;
+    entries.delete(oldest);
+    keptBytes -= old.bytes;
   }
-  return count;
-};
-const parsePlan = (sql: string) => {
-  counted(sql).parses += 1;
-  return parse(sql);
 };
 
 const entryOf = (sql: string): Entry | undefined => {
@@ -78,12 +80,7 @@ const entryOf = (sql: string): Entry | undefined => {
   const entry: Entry = { bytes, derived: new Map() };
   entries.set(sql, entry);
   keptBytes += bytes;
-  for (const [oldest, old] of entries) {
-    if (keptBytes <= PLAN_SYNTAX_BUDGET_BYTES) break;
-    if (old === entry) break;
-    entries.delete(oldest);
-    keptBytes -= old.bytes;
-  }
+  fit(entry);
   return entry;
 };
 
@@ -91,6 +88,19 @@ const forget = (sql: string, entry: Entry) => {
   if (entries.get(sql) !== entry) return;
   entries.delete(sql);
   keptBytes -= entry.bytes;
+};
+
+/** Counts a read tree against the budget, or forgets a plan whose tree alone exceeds it. */
+const weigh = (sql: string, entry: Entry, nodes: number) => {
+  const tree = nodes * PLAN_SYNTAX_BYTES_PER_NODE;
+  if (entries.get(sql) !== entry) return;
+  if (entry.bytes + tree > PLAN_SYNTAX_BUDGET_BYTES) {
+    forget(sql, entry);
+    return;
+  }
+  entry.bytes += tree;
+  keptBytes += tree;
+  fit(entry);
 };
 
 /** Keeps a settled value, or drops the entry when it failed, so no error is kept. */
@@ -106,16 +116,19 @@ function keep<T>(
   return pending;
 }
 
-function deepFreeze<T>(value: T): T {
+/** Freezes a tree and every node in it; returns how many nodes it holds. */
+function deepFreeze(value: unknown): number {
+  let nodes = 0;
   const stack: unknown[] = [value];
   while (stack.length > 0) {
     const next = stack.pop();
     if (next === null || typeof next !== "object" || Object.isFrozen(next))
       continue;
+    nodes += 1;
     Object.freeze(next);
     for (const inner of Object.values(next)) stack.push(inner);
   }
-  return value;
+  return nodes;
 }
 
 /** A name token as the parser reads it: without its quotes. */
@@ -126,7 +139,6 @@ async function readLexemes(sql: string): Promise<PlanLexemes> {
   let unbindable: string | undefined;
   let loose: string | undefined;
   let strict: string | undefined;
-  counted(sql).scans += 1;
   for (const token of (await scan(sql)).tokens) {
     // planNames (binder round 4 L1).
     if (/^u&"/i.test(token.text)) unbindable ??= "a Unicode escape name";
@@ -167,8 +179,12 @@ async function readLexemes(sql: string): Promise<PlanLexemes> {
 /** libpg-query's parse tree of a plan, deep-frozen, read once per plan text. */
 export function planTree(sql: string): Promise<PlanTree> {
   const entry = entryOf(sql);
-  if (!entry) return parsePlan(sql);
-  entry.tree ??= keep(sql, entry, async () => deepFreeze(await parsePlan(sql)));
+  if (!entry) return parse(sql);
+  entry.tree ??= keep(sql, entry, async () => {
+    const tree = await parse(sql);
+    weigh(sql, entry, deepFreeze(tree));
+    return tree;
+  });
   return entry.tree;
 }
 
@@ -205,18 +221,9 @@ export function planSyntaxKept(): { plans: number; bytes: number } {
   return { plans: entries.size, bytes: keptBytes };
 }
 
-/** How often a plan text was parsed and scanned since forgetPlanSyntax, for tests. */
-export function planSyntaxReads(sql: string): {
-  parses: number;
-  scans: number;
-} {
-  return { ...(reads.get(sql) ?? { parses: 0, scans: 0 }) };
-}
-
-/** Drops every kept plan and count, for tests. */
+/** Drops every kept plan, for tests. */
 export function forgetPlanSyntax(): void {
   entries.clear();
-  reads.clear();
   keptBytes = 0;
 }
 

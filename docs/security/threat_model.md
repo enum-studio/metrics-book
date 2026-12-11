@@ -3647,12 +3647,14 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   row is kept. A Cerbos or catalog failure refuses the query; it never unmasks.
 - **One parse per plan, one catalog per read, 11 December 2026.** Every
   checker reads a plan's tree and tokens through `plan-syntax.ts`, which keeps
-  them by the plan's exact text in a bounded process-wide cache (1 MiB of
-  plan text, plans over 120,000 bytes never kept). A tree is a pure function
+  them by the plan's exact text in a bounded process-wide cache: each plan is
+  counted as its text plus 64 bytes a tree node, more than its heap, within
+  16 MiB, and plans over 120,000 bytes are never kept, nor is anything of them
+  (security review H1). A tree is a pure function
   of the text, so it needs no invalidation: a generation, tag or policy change
   that changes the plan changes its text. Trees are deep-frozen, so a checker
   that wrote to one would throw rather than change what the next reader
-  proves, and a failed parse is never kept. Nothing about a reader is kept
+  proves; planNames' sets refuse writes too, and a failed parse is never kept. Nothing about a reader is kept
   there: tags, policies, row rules, the binder against the recorded columns
   and Cerbos are decided on every call. A page or goals read's queries share
   the tag catalog the first of them validated (`createPlacementReader`, keyed
