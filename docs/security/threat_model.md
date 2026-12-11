@@ -4612,6 +4612,13 @@ DuckDB external access is not a sandbox against a malicious catalog.
   root; its build and marts children remain shared, with dlt state under
   marts. Artifacts stay 0700. Clearing inherited SGID lets new serving state
   retain its required worker-owned mode 0750.
+- On `duckdb` a benchmark builds its own lake at `build/lake` in the scratch
+  root. `LAKE_URI` names the live lake and never reaches the benchmark
+  warehouse, so a benchmark cannot restore, build into or compact the live
+  lake. The lake step creates that folder closed to the worker (0750 by its
+  umask), so the uid 1000 identity removes it, with the same capability-free
+  `remove_as_child` that clears load scratch, before the worker removes the
+  rest of the root.
 - On `postgres`, benchmark isolation is enforced by the server. Provisioning
   gives `benchmark_owner` ownership of only `warehouse_benchmark`. The job
   checks that it has no elevated attribute or role membership and refuses
@@ -4802,8 +4809,10 @@ sealed copies of its files. The boundary moved in five places
 - **The lake's location is configuration.** `LAKE_URI` must be a `file` URI that
   is not, holds or sits inside the marts, anfra config, build artifacts, load
   scratch or backups folder (`lake.location_refused`). A compose test proves only
-  `jobs` mounts the volume it lives in. The pinned extension is baked into the
-  jobs image (B8). Rollback to a run published before the lake is refused with
+  `jobs` mounts the volume it lives in. A benchmark's lake is never `LAKE_URI`'s:
+  it is `<scratch>/build/lake`, which passes the same check and which the step
+  identity removes (`benchmark_lake_scratch_security_test.py`). The pinned
+  extension is baked into the jobs image (B8). Rollback to a run published before the lake is refused with
   `rollback_before_upgrade`.
 
   The build's own settings are hardened the same way: the supervisor never
