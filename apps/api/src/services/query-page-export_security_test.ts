@@ -179,6 +179,25 @@ describe("a page export principal's query", () => {
     expect(scoped.link).toBeNull();
   });
 
+  it("stores the answer of the read that stores nothing for other callers, under the export", async () => {
+    const queries = await services();
+    const scoped = await exporter(await person(), []);
+    const answer = await queries.queryPageDataset?.(
+      scoped,
+      { dataset, aql: count },
+      {},
+    );
+    if (!answer) throw new Error("Missing queryPageDataset");
+    // The export's release rechecks every answer it stored; an answer not
+    // stored would escape that recheck.
+    expect(answer.result_id).toEqual(expect.any(String));
+    const stored = await migrator.query<{ page_export_id: string | null }>(
+      "select page_export_id from query_result where id = $1",
+      [answer.result_id],
+    );
+    expect(stored.rows).toEqual([{ page_export_id: scoped.page_export?.id }]);
+  });
+
   it("keeps the caller's own conditions beside the export's", async () => {
     const queries = await services();
     const scoped = await queries.queryDataset(
