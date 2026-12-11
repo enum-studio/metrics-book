@@ -22,6 +22,7 @@ import {
   type QueryService,
   type DatasetCatalog,
 } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
 import type { Mask } from "./masking.js";
 
 export type AlertWindow = { rule: string; metric: string; period: string };
@@ -79,9 +80,11 @@ export function createAlertService({
     const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
     const note = (entry: AlertMaskedField) =>
       masked.set(`${entry.field}\u0000${entry.tag}`, entry);
-    let answer: Awaited<ReturnType<QueryService["queryDataset"]>>;
+    let answer: Awaited<
+      ReturnType<NonNullable<QueryService["queryPageDataset"]>>
+    >;
     try {
-      answer = await queries.queryDataset(
+      answer = await unstoredQuery(queries)(
         principal,
         {
           dataset: rule.metric.dataset,

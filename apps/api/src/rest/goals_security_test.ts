@@ -29,7 +29,7 @@ import {
 import type { Principal } from "../access/principal.js";
 import type { GoalPlan, PlanNode } from "../services/goals-shapes.js";
 import { createMetricOwnerReader } from "../services/metric-owners.js";
-import { notFound } from "../services/query.js";
+import { notFound, type QueryService } from "../services/query.js";
 import {
   createMetricValuesService,
   type ValuesInput,
@@ -119,6 +119,25 @@ beforeEach(async () => {
     goals: [company()],
   };
 });
+
+type QueryRequest = Parameters<QueryService["queryDataset"]>;
+/**
+ * Runs `around` on every query a service asks for, through the stored read
+ * and the read that stores nothing alike: `run` is the read it asked for.
+ */
+function aroundQueries(
+  queries: QueryService,
+  around: (request: QueryRequest, run: () => Promise<unknown>) => unknown,
+) {
+  const reads = queries as Required<QueryService>;
+  for (const name of ["queryDataset", "queryPageDataset"] as const) {
+    const read = reads[name].bind(reads) as (
+      ...request: QueryRequest
+    ) => Promise<unknown>;
+    vi.spyOn(reads, name).mockImplementation(((...request: QueryRequest) =>
+      around(request, () => read(...request))) as never);
+  }
+}
 
 function application(
   serving = fixture.datasets,
@@ -472,6 +491,46 @@ it("records every dataset query decision before anfra and refuses on audit failu
   } finally {
     failing.mockRestore();
     failingAll.mockRestore();
+  }
+});
+it("reaches anfra only once a query's decision row is committed, however slow its write", async () => {
+  const { goals, reads } = application();
+  const caller = person(["viewer"]);
+  const originalAll = fixture.audit.recordAll?.bind(fixture.audit);
+  if (originalAll === undefined)
+    throw new Error("the audit log writes rows together");
+  // Every write holding a query's decision row waits until released, so
+  // the masking and run reads after it finish first.
+  const { promise: held, resolve: release } =
+    Promise.withResolvers<undefined>();
+  let holding = 0;
+  const slow = vi
+    .spyOn(fixture.audit, "recordAll")
+    .mockImplementation(async (events) => {
+      if (events.some((event) => event.status === "decided")) {
+        holding++;
+        await held;
+      }
+      return originalAll(events);
+    });
+  const before = reads.length;
+  try {
+    const answered = goals(caller, { year: 2026 }, randomUUID());
+    await vi.waitFor(() => {
+      expect(holding).toBeGreaterThan(0);
+    });
+    // Long enough for anfra's own round trips on a loaded host: a query that
+    // did not wait for its row would be read well inside it.
+    const until = Date.now() + 2000;
+    while (Date.now() < until && reads.length === before)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reads).toHaveLength(before);
+    release(undefined);
+    expect((await answered).tree).toHaveLength(1);
+    expect(reads.length).toBeGreaterThan(before);
+  } finally {
+    release(undefined);
+    slow.mockRestore();
   }
 });
 it("refuses service accounts as the personal metrics service does", async () => {
@@ -910,12 +969,11 @@ it("withholds a goal whose batch row rules refuse and keeps every other goal", a
     const { goals, reads, queries } = application(scoped);
     // Every query the service asks for, and whether the query service refused it.
     const asked: { aql: string; refused: unknown }[] = [];
-    const queryDataset = queries.queryDataset.bind(queries);
-    vi.spyOn(queries, "queryDataset").mockImplementation(async (...args) => {
-      const call = { aql: args[1].aql, refused: null as unknown };
+    aroundQueries(queries, async ([, input], run) => {
+      const call = { aql: input.aql, refused: null as unknown };
       asked.push(call);
       try {
-        return await queryDataset(...args);
+        return await run();
       } catch (error) {
         call.refused = error;
         throw error;
@@ -1002,10 +1060,9 @@ it("stops a batch at its first refused window and keeps the freshness it read", 
     pages.goals = [{ ...company(), root: SALES, tree: node(SALES) }];
     const { app, goals, reads, queries } = application(scoped);
     const asked: string[] = [];
-    const queryDataset = queries.queryDataset.bind(queries);
-    vi.spyOn(queries, "queryDataset").mockImplementation((...args) => {
-      asked.push(args[1].aql);
-      return queryDataset(...args);
+    aroundQueries(queries, ([, input], run) => {
+      asked.push(input.aql);
+      return run();
     });
     const answer = await goals(DENMARK(), {
       year: 2026,
@@ -1113,7 +1170,7 @@ it("reads each window of a row-ruled batch once, at most 7 queries, when its dat
       new Date("2027-02-01T12:00:00Z"),
     );
     const asked: string[] = [];
-    vi.spyOn(queries, "queryDataset").mockImplementation((_caller, input) => {
+    aroundQueries(queries, ([, input]) => {
       asked.push(input.aql);
       const measures = [...input.aql.matchAll(/\b(?:through|m\d+)(?=:)/gu)].map(
         (match) => match[0],
@@ -1127,7 +1184,7 @@ it("reads each window of a row-ruled batch once, at most 7 queries, when its dat
         },
         has_more: false,
         next_cursor: null,
-      } as unknown as Awaited<ReturnType<typeof queries.queryDataset>>);
+      });
     });
     const answer = await goals(person(["viewer"]), {
       year: 2026,

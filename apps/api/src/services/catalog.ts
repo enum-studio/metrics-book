@@ -101,7 +101,11 @@ import { mayReadModelData } from "./model-preview-access.js";
 import { anyMasked, policyTagNotes, policyTagState } from "./policy-tags.js";
 import { GROUPABLE_MASKS } from "./masking.js";
 import { publishedRowPolicies } from "./row-scope.js";
-import { invalidPolicyTagRefusal } from "./query-masking.js";
+import {
+  invalidPolicyTagRefusal,
+  TAG_POLICIES_STATEMENT,
+} from "./query-masking.js";
+import { snapshotReader } from "./catalog-graph.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import {
   areaOfMetric,
@@ -287,6 +291,19 @@ export const CATALOG_STATEMENTS = {
      order by n.id
      limit $4`,
 };
+
+/**
+ * The statements a snapshot answers from the kept catalog graph's rows: each
+ * reads only catalog_node and catalog_edge, whose writes the catalog change
+ * record follows, so its rows depend on the catalog and its parameters alone
+ * (catalog_security_test.ts checks the list).
+ */
+export const KEPT_STATEMENTS: ReadonlySet<string> = new Set([
+  ...Object.values(CATALOG_STATEMENTS),
+  TREE_STATEMENT,
+  TREE_MODELS_STATEMENT,
+  TAG_POLICIES_STATEMENT,
+]);
 
 /** What the service reads through: a pg.Pool, or a test's one session. */
 export interface ReadPool {
@@ -585,7 +602,7 @@ function catalogService(
       try {
         const db = guarded(client);
         await db.query("begin isolation level repeatable read read only");
-        return await work(db);
+        return await work(snapshotReader(db, KEPT_STATEMENTS));
       } finally {
         // A client that cannot roll back is not given back to the pool.
         await client.query("rollback").then(

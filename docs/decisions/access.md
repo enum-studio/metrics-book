@@ -195,10 +195,19 @@ opened by the app's first middleware). Inside it `authorize` keeps the answer
 to each question it asked, and a question asked again takes that answer. A
 question is the exact input a check sends for one action: the principal as
 Cerbos sees it (id, roles, attributes, kind), the resource's kind, id and
-attributes, labels taken out as for every check, and the action. Questions not
-yet answered go to Cerbos together, in one check. Every request is still
-decided by Cerbos as the principal it carries, and every audit row is
+attributes, labels taken out as for every check, and the action. Every request
+is still decided by Cerbos as the principal it carries, and every audit row is
 written as before.
+
+Questions a request asks in one turn of the event loop and has not had
+answered go to Cerbos together: one check per principal, sent when the turn
+ends. A page read starts its page, dataset, action and record type checks at
+once, so they share one round trip instead of one each. Cerbos decides each
+resource of a check on its own, so a question's answer does not depend on
+what it was sent with. A check carries at most 50 resources, Cerbos's limit,
+and never one kind and id twice, because Cerbos answers by kind and id: the
+same resource asked with other attributes goes in a check of its own. A
+failed check refuses every question in it.
 
 It is safe because nothing a decision reads can change inside one request
 without changing the question. Cerbos loads its policies once at start

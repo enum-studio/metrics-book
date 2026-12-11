@@ -15,6 +15,7 @@ import { createCatalogService } from "../src/services/catalog.js";
 import {
   createQueryService,
   type DatasetCatalog,
+  type QueryInput,
 } from "../src/services/query.js";
 import { createQueryResultStore } from "../src/services/query-results-store.js";
 import { createRateLimiter } from "../src/services/rate-limit.js";
@@ -136,6 +137,16 @@ export async function alertFixture() {
         return anfra.engine.queryRows(...args);
       },
     };
+    const substituted = (input: QueryInput): QueryInput => ({
+      ...input,
+      aql:
+        valueExpression === undefined
+          ? input.aql
+          : input.aql.replace(
+              "value: total_net_sales_excl_vat",
+              `value: ${valueExpression}`,
+            ),
+    });
     const queries = createQueryService({
       ui: DEFAULT_UI,
       pool,
@@ -160,16 +171,18 @@ export async function alertFixture() {
         queryDataset: async (principal, input, options) => {
           const answer = await queries.queryDataset(
             principal,
-            {
-              ...input,
-              aql:
-                valueExpression === undefined
-                  ? input.aql
-                  : input.aql.replace(
-                      "value: total_net_sales_excl_vat",
-                      `value: ${valueExpression}`,
-                    ),
-            },
+            substituted(input),
+            options,
+          );
+          cells.push(...answer.result.records.flat());
+          return answer;
+        },
+        queryPageDataset: async (principal, input, options) => {
+          if (!queries.queryPageDataset)
+            throw new Error("The query service answers without storing");
+          const answer = await queries.queryPageDataset(
+            principal,
+            substituted(input),
             options,
           );
           cells.push(...answer.result.records.flat());

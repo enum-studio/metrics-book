@@ -5,8 +5,10 @@ import { createCliDatabase, roleUrl } from "../../test/database.js";
 import { sha256 } from "../services/audit-name.js";
 import {
   type AuditEvent,
+  type AuditLog,
   AuditUnavailable,
   createAuditLog,
+  recordEach,
   withLeading,
 } from "./audit-log.js";
 
@@ -415,5 +417,63 @@ describe("rows written together", () => {
     await log.flush();
     const rows = await rowsOf([parent, child]);
     expect(rows.map((row) => row.action)).toEqual(["link_query"]);
+  });
+
+  it("writes a begun row before every later row, and written() waits for it", async () => {
+    const parent = randomUUID();
+    const child = randomUUID();
+    requests.push(parent, child);
+    const [link, decided] = events(parent, child);
+    if (link === undefined || decided === undefined)
+      throw new Error("no event");
+    // The begun write is held until released, so a later row cannot pass it.
+    const { promise: held, resolve: release } =
+      Promise.withResolvers<undefined>();
+    const slow: AuditLog = {
+      record: (event) => audit.record(event),
+      async recordAll(rows) {
+        await held;
+        await recordEach(audit, rows);
+      },
+    };
+    const log = withLeading(slow, link);
+    log.begin(decided);
+    let committed = false;
+    const waited = log.written().then(() => {
+      committed = true;
+    });
+    const later = log.record({
+      ...decided,
+      decision: "deny",
+      reason: "row_scope_unavailable",
+      status: "not_found",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(committed).toBe(false);
+    expect(await rowsOf([parent, child])).toEqual([]);
+    release(undefined);
+    await Promise.all([waited, later]);
+    const rows = await rowsOf([parent, child]);
+    expect(rows.map((row) => [row.action, row.status])).toEqual([
+      ["link_query", "linked"],
+      ["query", "decided"],
+      ["query", "not_found"],
+    ]);
+  });
+
+  it("fails written() and every later row when a begun row is refused, writing none of them", async () => {
+    const parent = randomUUID();
+    const child = randomUUID();
+    requests.push(parent, child);
+    const [link, decided] = events(parent, child);
+    if (link === undefined || decided === undefined)
+      throw new Error("no event");
+    const log = withLeading(audit, link);
+    log.begin({ ...decided, decision: "maybe" as "allow" });
+    await expect(log.written()).rejects.toBeInstanceOf(AuditUnavailable);
+    await expect(
+      log.record({ ...decided, decision: "deny", status: "not_found" }),
+    ).rejects.toBeInstanceOf(AuditUnavailable);
+    expect(await rowsOf([parent, child])).toEqual([]);
   });
 });

@@ -82,6 +82,7 @@ import {
   type AuditEvent,
   type AuditLog,
   AuditUnavailable,
+  type QueryLog,
   withLeading,
 } from "../audit/audit-log.js";
 import type { EngineDetail } from "../semantic/engine-errors.js";
@@ -311,10 +312,17 @@ export interface QueryService {
     item?: { input?: QueryInput; rpcId?: string | number },
   ): object;
   describeDataset(principal: Principal, name: string): Promise<ShowDataset>;
+  /**
+   * The query for a caller that reads the answer it is given and nothing
+   * after it: a complete answer that fits one page comes back with a null
+   * result_id and next_cursor, and nothing is written to the result store.
+   * A larger answer, a sorted one, or a page export's is stored as
+   * queryDataset stores it. Access, masking, evidence and audit are the same.
+   */
   queryPageDataset?(
     principal: Principal,
     input: QueryInput,
-    options: Pick<QueryOptions, "requestId" | "responseSignal" | "prepaid">,
+    options: QueryOptions,
   ): Promise<QueryAnswer<string | null>>;
   queryDataset(
     principal: Principal,
@@ -1576,6 +1584,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
     counted = false,
     /** Where the decision row goes; queryDataset's carries its link row. */
     log: AuditLog = audit,
+    /**
+     * Given, the allow row's write is only begun on it, and the caller waits
+     * on its written() before anfra is called (queryDataset).
+     */
+    begun?: QueryLog,
   ): Promise<void> {
     const deny = (reason: string, answer: ServiceError) =>
       refuse(principal, requestId, auditAction, name, reason, answer, log);
@@ -1601,7 +1614,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           (await publishedRowPolicies(pool, catalog, [name])).get(name)
             ?.matches === true)
       ) {
-        await log.record({
+        const decided: AuditEvent = {
           principal,
           requestId,
           action: auditAction,
@@ -1609,7 +1622,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
           dataset: name,
           decision: "allow",
           status: "decided",
-        });
+        };
+        if (begun) begun.begin(decided);
+        else await log.record(decided);
         return;
       }
       reason = attr === null ? "not_found" : "policy";
@@ -2349,6 +2364,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             prepaid !== undefined &&
               prepaidReads.get(prepaid)?.principal === principal,
             log,
+            log,
           );
           const rules = resolvedRowRules(catalog, principal, dataset);
           const rowScope = rowScopeFingerprint(catalog, principal, dataset);
@@ -2375,6 +2391,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               dataset,
               "row_scope_unavailable",
               notFound("not_found"),
+              log,
             );
           }
           let metrics: string[] = [];
@@ -2426,6 +2443,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               error instanceof ServiceError && error.status === 503
                 ? error
                 : unavailable(error),
+              log,
             );
           }
           const confirmRuns = () =>
@@ -2517,6 +2535,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     "Replace the unpaired character with the one you meant, or delete it.",
                 },
               ),
+              log,
             );
           // `mb_source_` names the core's alert source check, which reads no
           // column and so carries no tag. A caller may not name it, alias
@@ -2540,7 +2559,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   suggestion: `Use a name that does not contain ${SOURCE_CHECK_PREFIX}, such as ${reserved.value.slice(SOURCE_CHECK_PREFIX.length).replace(/^[^A-Za-z]+/, "") || "value"}.`,
                 },
               ),
+              log,
             );
+          // The decision row is written before anfra is called (rule 5).
+          await log.written();
           const answer = await engineCall(
             principal,
             requestId,
@@ -2587,14 +2609,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
               )
                 verifyAll = verifyFunctions;
               const columns: StoredColumn[] = [];
+              // Who may take an answer without a stored result is the
+              // caller's to decide (page-read, the services that read their
+              // answer once); a page export's answers are always stored.
               if (
                 inline &&
                 !sort &&
                 !prepareAnswer &&
                 answerMaxBytes === QUERY_REST_MAX_BYTES &&
-                principal.page_export === undefined &&
-                (principal.kind === "anonymous" ||
-                  (principal.kind === "person" && principal.via === "browser"))
+                principal.page_export === undefined
               ) {
                 staged = stageInlinePage(
                   page_size ?? 100,
@@ -3136,9 +3159,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
           if (!responseSignal || responseSignal.aborted) close();
           onMasking?.(masking?.stored() ?? null);
           return answer;
-        } catch (error) {
+        } catch (caught) {
           close();
           release?.();
+          // A decision row whose write failed answers the request, whatever
+          // else stopped it before anfra: an audit failure is never hidden.
+          const unwritten = await log.written().then(
+            () => undefined,
+            (failure: unknown) => failure,
+          );
+          const error =
+            unwritten instanceof AuditUnavailable ? unwritten : caught;
           await writer?.abort();
           if (storedId)
             await pool.query(

@@ -1078,6 +1078,20 @@ it("does not distinguish hidden search hits from missing hits, and exposes stand
   }
 });
 
+it("times only the named routes: a query, never a search", async () => {
+  const query = await request("/query", headers.service, "POST");
+  expect(query.status).toBe(200);
+  expect(query.headers.get("server-timing")).toMatch(/^total;dur=/u);
+  // A search leaves out what the caller may not see, and its timing would
+  // show that something was left out (http/timing.ts, TIMED_ROUTES).
+  const search = await request(
+    `/search?q=${fixture.id.margin}&kinds=metric`,
+    headers.viewer,
+  );
+  expect(search.status).toBe(200);
+  expect(search.headers.get("server-timing")).toBeNull();
+});
+
 it("generates the catalog, query, report and export routes from their validated shapes", async () => {
   const spec = await generateSpecs(app, {
     exclude: [/^(?!\/api\/v1\/).*/, /\/admin\//],
