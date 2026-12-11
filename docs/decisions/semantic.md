@@ -512,9 +512,27 @@ Interactive website pages return complete results inline when they fit the page 
 Queries that need pagination or a CSV download store the result in Postgres.
 MCP overlaps a small row insert with the next warehouse batch, with at most
 one 64 KiB insert in flight per writer. The first unsorted page comes from
-those same masked rows. The API waits for the full result to commit before
-returning its id or download link. Later pages and CSV downloads recheck
-ownership and access and record the read in the audit log.
+those same masked rows. A sorted first page uses the writer's transaction to
+apply the same order and cursor as later pages. With available capacity, an authenticated MCP query
+commits a small receipt and bearer credential, audits the query, and returns
+the first page with `csv_status: pending`. PostgreSQL publishes the complete
+result in the row writer's transaction. Other clients can use the URL
+immediately. A download or page request waits up to four seconds, then returns
+`result_pending` with a retry interval if the writer still runs. Retry the
+same URL while the bearer is valid. An interrupted writer or a publication
+that misses its 20-second deadline returns `result_publication_failed`.
+Run the query again to get a new result in that case.
+
+The receipt holds the writer's PostgreSQL transaction id. Other API replicas
+can see whether publication committed or rolled back even after a restart.
+While pending, the receipt has an expired timestamp so older API versions
+cannot serve partial rows. The hourly expiry job retains failed receipts
+for the bearer lifetime. Ready results keep their ordinary 24-hour expiry.
+One owner can have one pending publication; the deployment admits four
+up to a combined 512 MiB. Anonymous demo queries and queries that encounter a busy admission lock or pool finish through the existing
+synchronous writer. Each API process admits four simultaneous waiters per
+owner and 32 in total. Later pages and CSV downloads recheck ownership,
+credentials and access before serving data and record the read in the audit log.
 Paging never reruns anfra, whose rows have no stable order across executions.
 The query row limit remains 1,000 by default and at most 50,000.
 Stops being right when answers must outlive a warehouse publish as governed

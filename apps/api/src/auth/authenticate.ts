@@ -146,6 +146,7 @@ function unreachable(cause: unknown): HTTPException {
 export type Authenticate = (
   c: Context,
   resource: Resource,
+  mode?: "revalidate",
 ) => Promise<Principal>;
 
 /**
@@ -276,12 +277,20 @@ export function createAuthenticate(
    * limit and not a "bad key". A valid key is never counted against the
    * address; it is counted against its own limit.
    */
+  const admittedKeys = new WeakMap<Context, string>();
   async function viaApiKey(
     c: Context,
     runtime: ApiKeyRuntime,
     key: string,
     resource: Resource,
+    mode?: "revalidate",
   ): Promise<Principal> {
+    if (mode === "revalidate") {
+      const live = await liveKey(c, runtime, key, resource);
+      if (!live || admittedKeys.get(c) !== live.id)
+        throw refuse(401, resource, "invalid_token");
+      return live.principal;
+    }
     const address = clientAddress(c, (await auth.$context).options);
     const failures = principalOf(failurePrincipalId(address), resource);
     const open: Taken =
@@ -312,6 +321,7 @@ export function createAuthenticate(
         taken.retryAfter,
       );
     await stamp(runtime.pool, id);
+    admittedKeys.set(c, id);
     return principal;
   }
 
@@ -491,7 +501,7 @@ export function createAuthenticate(
     return principal;
   }
 
-  const authenticate: Authenticate = async (c, resource) => {
+  const authenticate: Authenticate = async (c, resource, mode) => {
     const authorization = c.req.header("authorization");
     // A closed instance keeps its existing empty-header session behavior.
     if (
@@ -514,10 +524,12 @@ export function createAuthenticate(
       // An API key is for /api/v1 alone. Anywhere else it is read as a token
       // and fails like every bad token.
       return apiKeys !== null && isApiKey(token) && resource.via === "api"
-        ? viaApiKey(c, apiKeys, token, resource).catch((cause: unknown) => {
-            if (cause instanceof HTTPException) throw cause;
-            throw unreachable(cause);
-          })
+        ? viaApiKey(c, apiKeys, token, resource, mode).catch(
+            (cause: unknown) => {
+              if (cause instanceof HTTPException) throw cause;
+              throw unreachable(cause);
+            },
+          )
         : viaToken(c, token, resource);
     }
     if (
@@ -531,7 +543,8 @@ export function createAuthenticate(
     throw refuse(401, resource);
   };
   const checked = new WeakMap<Context, Map<string, Promise<Principal>>>();
-  const prepared: Authenticate = (c, resource) => {
+  const prepared: Authenticate = (c, resource, mode) => {
+    if (mode === "revalidate") return authenticate(c, resource, mode);
     if (auth.anonymous === null) return authenticate(c, resource);
     let resources = checked.get(c);
     if (resources === undefined) {

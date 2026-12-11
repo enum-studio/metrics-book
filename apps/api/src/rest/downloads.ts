@@ -128,7 +128,13 @@ export function downloadRoutes(
           `download_token:${createHash("sha256").update(token).digest("hex")}`,
         );
         if (refusedToken) return refusedToken;
-        return downloadResponse(c, queries, found.principal, found.resultId);
+        return downloadResponse(
+          c,
+          queries,
+          found.principal,
+          found.resultId,
+          async () => (await lookup())?.principal,
+        );
       }),
   );
   return routes;

@@ -2206,6 +2206,7 @@ describe("query result grants and database invariants", () => {
           "page_export_id",
           "principal_id",
           "principal_kind",
+          "publication_xid",
           "row_scope",
           "sql_hash",
           "total_rows",
@@ -2250,6 +2251,21 @@ describe("query result grants and database invariants", () => {
       }>(
         `select rolname, rolsuper, has_function_privilege(oid,'expire_query_results()','EXECUTE') as allowed from pg_roles where rolname <> 'migrator'`,
       );
+      const publishers = await session.query<{
+        rolname: string;
+        rolsuper: boolean;
+        publish: boolean;
+        interrupt: boolean;
+      }>(`select rolname,rolsuper,
+        has_function_privilege(oid,'publish_query_result(uuid)','EXECUTE') as publish,
+        has_function_privilege(oid,'interrupt_overdue_query_result(uuid,text,text)','EXECUTE') as interrupt
+        from pg_roles where rolname <> 'migrator'`);
+      for (const role of publishers.rows) {
+        expect(role.publish, role.rolname).toBe(
+          role.rolsuper || role.rolname === "api_rw",
+        );
+        expect(role.interrupt, role.rolname).toBe(role.publish);
+      }
       for (const role of executors.rows)
         expect(role.allowed, role.rolname).toBe(
           role.rolsuper || role.rolname === "jobs_rw",

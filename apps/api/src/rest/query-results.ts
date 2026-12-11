@@ -70,6 +70,7 @@ export function queryResultRoutes(
         queries,
         c.get("principal"),
         c.req.param("csv_id").slice(0, -4),
+        () => authenticate(c, resource, "revalidate"),
       ),
   );
   routes.get(
@@ -101,6 +102,7 @@ export function queryResultRoutes(
               c.req.valid("query"),
               {
                 responseSignal,
+                refreshPrincipal: () => authenticate(c, resource, "revalidate"),
                 async prepareAnswer(answer, signal) {
                   const prepared = await prepareQueryAnswer(
                     answer,
@@ -134,11 +136,12 @@ export function downloadResponse(
   queries: QueryService,
   principal: Principal,
   id: string,
+  refreshPrincipal?: () => Promise<Principal | undefined>,
 ) {
   return withQueryResponse(c.env, c.req.raw.signal, (signal, waitForWrite) =>
     answer(c, async () => {
       const source = await queries
-        .downloadQueryResult(principal, id)
+        .downloadQueryResult(principal, id, { signal, refreshPrincipal })
         .catch((error: unknown) => {
           if (error instanceof ServiceError && error.retryAfter)
             c.header("Retry-After", String(error.retryAfter));

@@ -1,3 +1,4 @@
+import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { DEFAULT_UI } from "../services/ui.js";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import type { CatalogRecordType, PageCatalog } from "../access/page-catalog.js";
@@ -2167,6 +2168,177 @@ const storedPage = z.object({
 const breakdown = (payload = "'small'") =>
   `dimension fct_orders_base__order_lines.payload = ${payload}; explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload } filters { fct_orders_base__order_lines.order_line_id < 'oli_00000201' } }`;
 const resultSort = "fct_orders_base__order_lines->order_line_id:desc";
+
+it.each([
+  "ready",
+  "terminated",
+  "overdue",
+  "revoked",
+  "expired",
+  "withdrawn",
+] as const)(
+  "returns MCP rows before a blocked insert and serves a %s download from another replica",
+  async (outcome) => {
+    // Reading an expired session can delete it. Give the withdrawal case
+    // its own credential so later cases can still use the shared viewer.
+    const caller = outcome === "withdrawn" ? "withdrawn-viewer" : "viewer";
+    if (outcome === "withdrawn") {
+      const signedIn = await signIn(["viewer"]);
+      identities.set(
+        caller,
+        await connect(undefined, { signedIn, client: await register() }),
+      );
+    }
+    const previousDemo = auth.anonymous;
+    const previousLimits = auth.anonymousLimits;
+    const previousApp = app;
+    const limits =
+      outcome === "withdrawn" ? createAnonymousLimits() : undefined;
+    if (limits) {
+      auth.anonymous = { version: 1, roles: ["viewer"] };
+      auth.anonymousLimits = limits;
+      app = appWith(audit);
+    }
+    const session =
+      outcome === "withdrawn"
+        ? await auth.api.getSession({
+            headers: new Headers({ cookie: identity(caller).cookie }),
+          })
+        : null;
+    const gate = await migrator.connect();
+    const connectionLost = vi.fn();
+    const killed = outcome === "terminated" || outcome === "withdrawn";
+    if (killed) api.on("error", connectionLost);
+    try {
+      await gate.query("begin");
+      await gate.query("lock table query_result_row in share mode");
+      const response = await call(caller, "query", {
+        dataset: "ecommerce_sales",
+        aql: SALES,
+      });
+      expect(response.structuredContent.csv_status).toBe("pending");
+      const first = storedPage.parse(response.structuredContent);
+      expect(first.result.records).toHaveLength(1);
+      const replica = appWith(audit);
+      const path = new URL(first.csv_url).pathname;
+      let finished = false;
+      const download = Promise.resolve(send(path, {}, undefined, replica)).then(
+        (value) => {
+          finished = true;
+          return value;
+        },
+      );
+      const cookiePage = session
+        ? send(
+            `/api/v1/query-results/${first.result_id}`,
+            { headers: { cookie: identity(caller).cookie } },
+            undefined,
+            replica,
+          )
+        : undefined;
+      const page = call(caller, "get_query_page", {
+        result_id: first.result_id,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(finished).toBe(false);
+      if (outcome === "withdrawn") {
+        if (!session) throw new Error("Missing session");
+        await migrator.query(
+          "update session set expires_at=now()-interval '1 second' where id=$1",
+          [session.session.id],
+        );
+        await migrator.query(
+          "update oauth_client set disabled=true where client_id=$1",
+          [identity(caller).client],
+        );
+        await migrator.query(
+          "update query_result_link set expires_at=now() where result_id=$1",
+          [first.result_id],
+        );
+      }
+      if (killed) {
+        const session = await api.query<{ pid: number }>(
+          "select l.pid from query_result r join pg_locks l on l.transactionid::text=r.publication_xid::text where r.id=$1 and l.mode='ExclusiveLock' and l.granted",
+          [first.result_id],
+        );
+        const writer = session.rows[0];
+        if (!writer) throw new Error("Missing writer transaction");
+        await api.query("select pg_terminate_backend($1)", [writer.pid]);
+      }
+      if (outcome === "revoked") {
+        await api.query(
+          "update query_result_link set revoked_at=now() where result_id=$1",
+          [first.result_id],
+        );
+      }
+      if (outcome === "overdue") {
+        await migrator.query(
+          "update query_result set created_at=now()-interval '25 seconds' where id=$1",
+          [first.result_id],
+        );
+        // A waiter supersedes the generation while its writer is still held.
+        expect((await download).status).toBe(409);
+      }
+      if (outcome === "expired") {
+        await migrator.query(
+          "update query_result_link set expires_at=now() where result_id=$1",
+          [first.result_id],
+        );
+      }
+      await gate.query("rollback");
+      const received = await download;
+      const next = await page;
+      if (outcome === "withdrawn") {
+        expect(received.status).toBe(404);
+        const unknown = await send(
+          "/api/v1/downloads/mb_dl_" + "x".repeat(43) + ".csv",
+          {},
+          undefined,
+          replica,
+        );
+        expect(await received.text()).toBe(await unknown.text());
+        expect((await cookiePage)?.status).toBe(404);
+        expect(next.isError).toBe(true);
+        expect(next.structuredContent).not.toHaveProperty("total_rows");
+        expect(JSON.stringify(next)).not.toContain("result_publication_failed");
+      } else if (outcome === "terminated" || outcome === "overdue") {
+        expect(received.status).toBe(409);
+        expect(await received.json()).toMatchObject({
+          error: "result_publication_failed",
+        });
+        expect(next.isError).toBe(true);
+      } else {
+        expect(storedPage.parse(next.structuredContent).result.records).toEqual(
+          first.result.records,
+        );
+        if (outcome === "revoked" || outcome === "expired")
+          expect(received.status).toBe(404);
+        else {
+          expect(received.status).toBe(200);
+          const body = await received.text();
+          const stable = await send(path, {}, undefined, replica);
+          expect(stable.status).toBe(200);
+          expect(body).toEqual(await stable.text());
+        }
+      }
+    } finally {
+      await gate.query("rollback");
+      gate.release();
+      api.off("error", connectionLost);
+      if (limits) {
+        limits.close();
+        auth.anonymous = previousDemo;
+        auth.anonymousLimits = previousLimits;
+        app = previousApp;
+      }
+      if (outcome === "withdrawn")
+        await migrator.query(
+          "update oauth_client set disabled=false where client_id=$1",
+          [identity(caller).client],
+        );
+    }
+  },
+);
 
 it("pages a query exactly once with fresh CSV credentials and each call's audit rows", async () => {
   if (!anfra) throw new Error("anfra has not started");
