@@ -161,10 +161,10 @@ describe("the Server-Timing header", () => {
   });
 
   /** Runs the middleware around a route that makes one Cerbos call. */
-  const served = async (principal: Principal | undefined) => {
+  const served = async (principal: Principal | undefined, status = 200) => {
     const context = {
       var: principal === undefined ? {} : { principal },
-      res: new Response("{}"),
+      res: new Response("{}", { status }),
     };
     await requestTiming()(
       context as unknown as Parameters<ReturnType<typeof requestTiming>>[0],
@@ -186,6 +186,11 @@ describe("the Server-Timing header", () => {
     expect(anonymous.headers.get("server-timing")).toBeNull();
     const none = await served(undefined);
     expect(none.headers.get("server-timing")).toBeNull();
+    // A hidden thing's refusal answers exactly like a missing one's.
+    for (const status of [401, 403, 404, 429, 503]) {
+      const refused = await served(person, status);
+      expect(refused.headers.get("server-timing"), String(status)).toBeNull();
+    }
   });
 });
 

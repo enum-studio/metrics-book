@@ -344,7 +344,7 @@ export function measuredAnswer<T extends object>(
 
 /**
  * Gives every request a recorder, and a signed-in caller's answer a
- * Server-Timing header. A streamed answer's header covers the time before
+ * Server-Timing header, unless the answer is a refusal. A streamed answer's header covers the time before
  * its first byte; its last line carries the rest (rest/pages.ts).
  */
 export function requestTiming(): MiddlewareHandler<{
@@ -354,7 +354,9 @@ export function requestTiming(): MiddlewareHandler<{
     const timing = new RequestTiming();
     await withTiming(timing, next);
     const variables: Partial<{ principal: Principal }> = c.var;
-    if (!seesTiming(variables.principal)) return;
+    // A refusal carries none: a hidden thing answers exactly like a missing
+    // one, and its stage counts could tell them apart.
+    if (!seesTiming(variables.principal) || c.res.status >= 400) return;
     try {
       c.res.headers.set("Server-Timing", serverTiming(timing.summary()));
     } catch {

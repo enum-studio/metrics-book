@@ -38,14 +38,19 @@ sees that wait as its enclosing stage or as `other`.
 ## Who sees it
 
 A signed-in caller sees the timing of its own request: a `Server-Timing`
-header on every answer, the `timing` object on a page read's last line, and
-`timing` on an MCP `query` call made with `measure: true`. An anonymous
+header on every answer that is not a refusal, the `timing` object on a page
+read's last line, and `timing` on an MCP `query` call made with
+`measure: true`. An anonymous
 caller and the holder of a download link see none of it: a link is handed
 to people who are not signed in as its owner.
 
 What the numbers could reveal, and why that is acceptable for a signed-in
 caller:
 
+- A refusal (status 400 and above) carries no timing. A dataset, page or
+  metric the caller may not see answers exactly like a missing one, and the
+  calls a hidden one makes (a Cerbos decision, a catalog read) would tell
+  them apart in the counts even where the time does not.
 - The stage names are a fixed vocabulary; no dataset, metric, field, SQL or
   value goes in a header or summary. A summary carries counts and
   milliseconds only.
