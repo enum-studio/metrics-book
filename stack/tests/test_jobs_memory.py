@@ -33,6 +33,7 @@ SIZED = {
     "MB_HOST_JOBS_CPUS": "10",
     "MB_HOST_ANFRA_MEMORY": "6000m",
     "MB_HOST_ANFRA_CPUS": "3",
+    "MB_HOST_API_CPUS": "2",
 }
 
 
@@ -42,20 +43,29 @@ def limits(services: dict, name: str) -> tuple[int, float]:
 
 
 @pytest.mark.parametrize(
-    ("variables", "jobs", "anfra"),
+    ("variables", "jobs", "anfra", "api_cpus"),
     [
-        ({}, (2560 * 2**20, 2.0), (2 * GIB, 2.0)),
-        (SIZED, (19000 * 2**20, 10.0), (6000 * 2**20, 3.0)),
+        ({}, (2560 * 2**20, 2.0), (2 * GIB, 2.0), 1.0),
+        (SIZED, (19000 * 2**20, 10.0), (6000 * 2**20, 3.0), 2.0),
         (
-            {**SIZED, "MB_JOBS_MEMORY": "6g", "MB_ANFRA_CPUS": "1"},
+            {
+                **SIZED,
+                "MB_JOBS_MEMORY": "6g",
+                "MB_ANFRA_CPUS": "1",
+                "MB_API_CPUS": "1.5",
+            },
             (6 * GIB, 10.0),
             (6000 * 2**20, 1.0),
+            1.5,
         ),
     ],
     ids=["unsized", "sized", "overridden"],
 )
-def test_the_sized_values_set_jobs_and_anfra_and_nothing_else(
-    variables: dict[str, str], jobs: tuple[int, float], anfra: tuple[int, float]
+def test_sizing_sets_only_the_requested_container_limits(
+    variables: dict[str, str],
+    jobs: tuple[int, float],
+    anfra: tuple[int, float],
+    api_cpus: float,
 ) -> None:
     result = compose_config({**MB_BUILT_IMAGES, **variables})
     assert result.returncode == 0, result.stderr
@@ -63,6 +73,11 @@ def test_the_sized_values_set_jobs_and_anfra_and_nothing_else(
     assert limits(services, "jobs") == jobs
     assert limits(services, "anfra") == anfra
     baseline = json.loads(compose_config(MB_BUILT_IMAGES).stdout)["services"]
+    assert limits(services, "api") == (512 * 2**20, api_cpus)
+    # The API's memory, weights and every other resource setting are fixed.
+    services["api"]["deploy"]["resources"]["limits"]["cpus"] = baseline["api"][
+        "deploy"
+    ]["resources"]["limits"]["cpus"]
     for name in ("jobs", "anfra"):
         del services[name]["deploy"], baseline[name]["deploy"]
     assert services == baseline
@@ -109,9 +124,10 @@ def test_the_dev_overlay_takes_the_limits_from_env_files(
         10.0,
     )
     assert limits(services, "anfra") == (6000 * 2**20, 3.0)
+    assert limits(services, "api") == (512 * 2**20, 2.0)
 
 
-def test_every_shipped_compose_file_sizes_jobs_and_anfra_the_same_way() -> None:
+def test_every_shipped_compose_file_sizes_the_same_services() -> None:
     """A different floor, or a literal, would split the limit between files."""
     for path in (
         COMPOSE_FILE,
@@ -119,6 +135,10 @@ def test_every_shipped_compose_file_sizes_jobs_and_anfra_the_same_way() -> None:
         ROOT / "apps/cli/src/metrics_book/assets/compose.yml",
     ):
         services = yaml.safe_load(path.read_text())["services"]
+        assert (
+            services["api"]["deploy"]["resources"]["limits"]["cpus"]
+            == "${MB_API_CPUS:-${MB_HOST_API_CPUS:-1}}"
+        )
         jobs = services["jobs"]["deploy"]["resources"]["limits"]
         anfra = services["anfra"]["deploy"]["resources"]["limits"]
         assert (jobs["memory"], jobs["cpus"]) == (JOBS_MEMORY, JOBS_CPUS), path

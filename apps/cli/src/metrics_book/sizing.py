@@ -13,7 +13,7 @@ host and bounds:
   anfra, which answers every query, gets a quarter of what they leave and jobs,
   where dlt and dbt build the warehouse, the rest. Each keeps the floor that
   fits the smallest supported host, an 8 GiB VM.
-- Pins, MB_JOBS_MEMORY, MB_JOBS_CPUS, MB_ANFRA_MEMORY and MB_ANFRA_CPUS: an
+- Pins, such as MB_JOBS_MEMORY, MB_ANFRA_CPUS and MB_API_CPUS: an
   operator's fixed value for one service, which must fit inside the budget.
 
 `mb sizing apply` writes the sized values as MB_HOST_* to an env file of its
@@ -51,10 +51,12 @@ MIN_BUDGET_CPUS = 2
 DEV_PERCENT = 50
 # anfra's share of what the fixed services leave; jobs takes the rest.
 ANFRA_SHARE = 4
-# Cores jobs leaves to serving in cap mode: Postgres and the api, one each.
+# Cores jobs leaves to serving in cap mode, shared by Postgres and the api.
 SERVING_CPUS = 2
 # At this many cores or fewer, jobs leaves one free even in share mode.
 SMALL_HOST_CPUS = 4
+# Keep a single API core on smaller budgets. A second serves concurrent report reads.
+API_SECOND_CPU_BUDGET = 8
 # The smallest pin: below it jobs starts no build; anfra's is its compose
 # memory reservation, which Docker refuses a limit under.
 MIN_PIN_MIB = 512
@@ -71,36 +73,19 @@ CLAMPED = "clamped to bound"
 
 
 @dataclass(frozen=True)
-class Service:
-    """A sized service: its floor, its pins and its sized variables."""
+class CpuService:
+    """A service whose CPU limit can follow the budget or a separate operator pin."""
 
     name: str
-    floor_memory_mib: int
     floor_cpus: float
-    min_pin_mib: int = MIN_PIN_MIB
-
-    @property
-    def pin_memory(self) -> str:
-        return f"MB_{self.name.upper()}_MEMORY"
 
     @property
     def pin_cpus(self) -> str:
         return f"MB_{self.name.upper()}_CPUS"
 
     @property
-    def host_memory(self) -> str:
-        return f"MB_HOST_{self.name.upper()}_MEMORY"
-
-    @property
     def host_cpus(self) -> str:
         return f"MB_HOST_{self.name.upper()}_CPUS"
-
-    @property
-    def memory_expression(self) -> str:
-        """The compose limit: the pin, else the sized value, else the floor."""
-        return (
-            f"${{{self.pin_memory}:-${{{self.host_memory}:-{self.floor_memory_mib}m}}}}"
-        )
 
     @property
     def cpus_expression(self) -> str:
@@ -109,12 +94,36 @@ class Service:
         )
 
 
+@dataclass(frozen=True)
+class Service(CpuService):
+    """A service whose memory is also split and pinned within the budget."""
+
+    floor_memory_mib: int
+    min_pin_mib: int = MIN_PIN_MIB
+
+    @property
+    def pin_memory(self) -> str:
+        return f"MB_{self.name.upper()}_MEMORY"
+
+    @property
+    def host_memory(self) -> str:
+        return f"MB_HOST_{self.name.upper()}_MEMORY"
+
+    @property
+    def memory_expression(self) -> str:
+        return (
+            f"${{{self.pin_memory}:-${{{self.host_memory}:-{self.floor_memory_mib}m}}}}"
+        )
+
+
 JOBS = Service("jobs", floor_memory_mib=2560, floor_cpus=2)
 ANFRA = Service("anfra", floor_memory_mib=2048, floor_cpus=2, min_pin_mib=1024)
+API = CpuService("api", floor_cpus=1)
 SIZED = (JOBS, ANFRA)
-PINS = tuple(name for s in SIZED for name in (s.pin_memory, s.pin_cpus))
+CPU_SIZED = (*SIZED, API)
+PINS = (*(s.pin_memory for s in SIZED), *(s.pin_cpus for s in CPU_SIZED))
 SETTINGS = (STACK_MEMORY, STACK_CPUS, CPU_MODE, *PINS)
-SIZED_VARIABLES = tuple(n for s in SIZED for n in (s.host_memory, s.host_cpus))
+SIZED_VARIABLES = (*(s.host_memory for s in SIZED), *(s.host_cpus for s in CPU_SIZED))
 # Every name the sizing owns: the stack's secrets manifest reserves them all.
 VARIABLES = (*SETTINGS, *SIZED_VARIABLES)
 
@@ -195,20 +204,14 @@ class Sizing:
 
     def variables(self) -> dict[str, str]:
         """The sized values, by the names compose reads them under."""
-        return {
-            name: value
-            for service in SIZED
-            for name, value in (
-                (
-                    service.host_memory,
-                    f"{int(self.services[service.name]['memory_mib'].value)}m",
-                ),
-                (
-                    service.host_cpus,
-                    cpus_text(self.services[service.name]["cpus"].value),
-                ),
-            )
-        }
+        found = {}
+        for service in SIZED:
+            limit = self.services[service.name]["memory_mib"].value
+            found[service.host_memory] = f"{int(limit)}m"
+        for cpu_service in CPU_SIZED:
+            limit = self.services[cpu_service.name]["cpus"].value
+            found[cpu_service.host_cpus] = cpus_text(limit)
+        return found
 
     def env_file(self) -> str:
         lines = [
@@ -479,18 +482,19 @@ def _pins(settings: Mapping[str, str], budget_cpus: float) -> dict[str, float]:
                     rule=f"at least {service.min_pin_mib} MiB",
                     suggestion=f"{service.pin_memory}={service.floor_memory_mib}m",
                 )
-        if (raw := settings.get(service.pin_cpus)) is not None:
-            pins[service.pin_cpus] = cpus_number(raw, field=service.pin_cpus)
-            if pins[service.pin_cpus] > budget_cpus:
+    for cpu_service in CPU_SIZED:
+        if (raw := settings.get(cpu_service.pin_cpus)) is not None:
+            pins[cpu_service.pin_cpus] = cpus_number(raw, field=cpu_service.pin_cpus)
+            if pins[cpu_service.pin_cpus] > budget_cpus:
                 raise SizingError(
-                    f"{service.pin_cpus} {raw} is more than the budget's "
+                    f"{cpu_service.pin_cpus} {raw} is more than the budget's "
                     f"{cpus_text(budget_cpus)} CPUs; use at most "
                     f"{cpus_text(budget_cpus)}",
                     kind="pins_exceed_budget",
-                    field=service.pin_cpus,
+                    field=cpu_service.pin_cpus,
                     value=raw,
                     rule=f"at most the budget, {cpus_text(budget_cpus)} CPUs",
-                    suggestion=f"{service.pin_cpus}={cpus_text(budget_cpus)}",
+                    suggestion=f"{cpu_service.pin_cpus}={cpus_text(budget_cpus)}",
                 )
     return pins
 
@@ -611,20 +615,24 @@ def size(
 
     cores = budget_cpus.value
     cpus: dict[str, Value] = {}
-    for service in SIZED:
+    for cpu_service in CPU_SIZED:
         top = cores
-        if service.pin_cpus in pins:
-            cpus[service.name] = Value(
-                pins[service.pin_cpus],
+        if cpu_service.pin_cpus in pins:
+            cpus[cpu_service.name] = Value(
+                pins[cpu_service.pin_cpus],
                 OVERRIDE,
                 "the operator's pin",
                 0.01,
                 top,
-                service.pin_cpus,
+                cpu_service.pin_cpus,
             )
             continue
-        if mode == "share":
-            if service is JOBS and cores <= SMALL_HOST_CPUS:
+        if cpu_service is API:
+            want = 2 if cores >= API_SECOND_CPU_BUDGET else API.floor_cpus
+            rule = f"two CPUs at a budget of {API_SECOND_CPU_BUDGET} or more, else one"
+            floor = API.floor_cpus
+        elif mode == "share":
+            if cpu_service is JOBS and cores <= SMALL_HOST_CPUS:
                 want, rule = (
                     max(1.0, cores - 1),
                     f"every budget core but one at {SMALL_HOST_CPUS} cores or "
@@ -635,24 +643,24 @@ def size(
                     cores,
                     "every budget core; CPU weights keep serving ahead of builds",
                 )
-            floor = min(want, service.floor_cpus)
+            floor = min(want, cpu_service.floor_cpus)
         else:
-            if service is JOBS:
+            if cpu_service is JOBS:
                 want, rule = (
                     cores - SERVING_CPUS,
                     f"the budget's cores less {SERVING_CPUS} for Postgres and the api",
                 )
             else:
                 want, rule = cores // ANFRA_SHARE, "a quarter of the budget's cores"
-            floor = min(cores, service.floor_cpus)
+            floor = min(cores, cpu_service.floor_cpus)
         value = max(want, floor)
-        cpus[service.name] = Value(
+        cpus[cpu_service.name] = Value(
             value,
             DEFAULT if value == want else CLAMPED,
             rule,
             floor,
             top,
-            service.pin_cpus,
+            cpu_service.pin_cpus,
         )
 
     return Sizing(
@@ -667,7 +675,11 @@ def size(
         cpu_mode=mode,
         cpu_mode_source=OVERRIDE if mode_raw else DEFAULT,
         services={
-            s.name: {"memory_mib": memory[s.name], "cpus": cpus[s.name]} for s in SIZED
+            s.name: {
+                **({"memory_mib": memory[s.name]} if s.name in memory else {}),
+                "cpus": cpus[s.name],
+            }
+            for s in CPU_SIZED
         },
     )
 
@@ -836,7 +848,7 @@ GRAMMAR = {
     STACK_CPUS: (CPUS_VALUE, "6, 1.5 or 50%"),
     CPU_MODE: (re.compile("share|cap"), "share or cap"),
     **{s.pin_memory: (re.compile(r"\d{1,7}[mg]"), "24g or 2048m") for s in SIZED},
-    **{s.pin_cpus: (re.compile(r"\d{1,4}(\.\d{1,2})?"), "4 or 1.5") for s in SIZED},
+    **{s.pin_cpus: (re.compile(r"\d{1,4}(\.\d{1,2})?"), "4 or 1.5") for s in CPU_SIZED},
 }
 
 

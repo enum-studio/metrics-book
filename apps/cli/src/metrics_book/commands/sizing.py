@@ -148,11 +148,12 @@ def summary(result: sizing.Sizing) -> str:
         f"({result.budget_cpus.source}), CPU mode {result.cpu_mode}",
     ]
     for name, values in result.services.items():
-        memory, cpus = values["memory_mib"], values["cpus"]
-        lines.append(
-            f"{name}: {int(memory.value)} MiB ({memory.source}), "
-            f"{sizing.cpus_text(cpus.value)} CPUs ({cpus.source})"
-        )
+        cpus = values["cpus"]
+        amounts = []
+        if memory := values.get("memory_mib"):
+            amounts.append(f"{int(memory.value)} MiB ({memory.source})")
+        amounts.append(f"{sizing.cpus_text(cpus.value)} CPUs ({cpus.source})")
+        lines.append(f"{name}: {', '.join(amounts)}")
     return "\n".join(lines)
 
 
@@ -209,13 +210,12 @@ def apply(
     dry_run: DryRunOption = False,
     json_output: JsonOption = False,
 ) -> None:
-    """Write the sized jobs and anfra limits where compose reads them.
+    """Write the sized service limits where compose reads them.
 
-    Writes MB_HOST_JOBS_MEMORY, MB_HOST_JOBS_CPUS, MB_HOST_ANFRA_MEMORY and
-    MB_HOST_ANFRA_CPUS to --to, a file of its own; it refuses a file it did not
-    write. Run it at every deploy and upgrade and after resizing the host, then
-    recreate jobs and anfra. mb dev up sizes its own stack on every start, so a
-    developer never runs it.
+    Writes the jobs and anfra limits and MB_HOST_API_CPUS to --to. It refuses
+    a file it did not write. Run it at every deploy and upgrade and after
+    resizing the host, then recreate the sized services. mb dev up sizes its
+    own stack on every start.
 
     Example: mb sizing apply --to acme.sizing.env --env-file acme.env --dry-run --json
     """
@@ -340,7 +340,7 @@ def _set(
                 "diff": sizing.diff(env_file, before, after, redact=True),
                 "next": (
                     "mb sizing apply --to <sized file> --env-file "
-                    f"{env_file}, then recreate jobs and anfra"
+                    f"{env_file}, then recreate the sized services"
                 ),
                 **result.document(),
             },
@@ -375,12 +375,12 @@ def set_(
 ) -> None:
     """Set one sizing setting in the stack's env file.
 
-    The settings: MB_STACK_MEMORY and MB_STACK_CPUS, the whole stack's budget
-    (24g, 6, or a share of the host such as 50%); MB_STACK_CPU_MODE, share or
-    cap; and the pins MB_JOBS_MEMORY, MB_JOBS_CPUS, MB_ANFRA_MEMORY and
-    MB_ANFRA_CPUS. It sizes the host with the new value first and refuses one
-    out of bounds, naming the value that would pass. Only that one line of the
-    file changes; the diff shows sizing lines alone. Then run mb sizing apply.
+    MB_STACK_MEMORY and MB_STACK_CPUS set the stack budget (24g, 6 or a share
+    such as 50%). MB_STACK_CPU_MODE selects share or cap. MB_API_CPUS,
+    MB_JOBS_MEMORY, MB_JOBS_CPUS, MB_ANFRA_MEMORY and MB_ANFRA_CPUS pin a
+    service limit. The command sizes the host before saving the setting and
+    refuses values outside the budget. The diff shows only sizing settings.
+    Run mb sizing apply to generate the sized file.
 
     Example: mb sizing set MB_STACK_MEMORY 50% --env-file acme.env --dry-run --json
     Example: mb sizing set MB_JOBS_MEMORY 24g --env-file acme.env --json

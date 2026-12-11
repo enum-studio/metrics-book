@@ -5166,7 +5166,7 @@ mb shell ui off --dry-run --json
 
 ### `mb sizing apply`
 
-Write the sized jobs and anfra limits where compose reads them.
+Write the sized service limits where compose reads them.
 
 **Usage**
 

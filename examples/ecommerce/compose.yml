@@ -114,7 +114,7 @@ services:
     cpu_shares: 2048
     deploy:
       resources:
-        limits: { memory: 512m, cpus: "1.0" }
+        limits: { memory: 512m, cpus: "${MB_API_CPUS:-${MB_HOST_API_CPUS:-1}}" }
         reservations: { memory: 256m }
 
   postgres:
