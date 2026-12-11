@@ -72,7 +72,7 @@ import type { Principal } from "../access/principal.js";
 import type { QueryInput, QueryAnswer } from "./query.js";
 import type { RecordAnswer } from "./records.js";
 import type { MetricEdges } from "./catalog.js";
-import type { PageRead } from "./page-read.js";
+import type { PageRead, PageReadOptions } from "./page-read.js";
 import type { PageAsk } from "./page-plan.js";
 import { ServiceError } from "./service-error.js";
 
@@ -2039,13 +2039,15 @@ function sharedPageRead(
 ) {
   const calls: {
     started: { as: Principal; path: string; input: unknown }[];
+    options?: PageReadOptions;
     signal?: AbortSignal;
     /** Whether the read was already stopped when it began to run. */
     stoppedAtRun?: boolean;
   } = { started: [] };
   const pageRead: Pick<PageRead, "start"> = {
-    async start(as, path, input) {
+    async start(as, path, input, _requestId, options) {
       calls.started.push({ as, path, input });
+      calls.options = options;
       await start?.();
       return {
         plan: { queries: [], refused: [] },
@@ -2309,4 +2311,42 @@ it("stops the page read with the reader's request", async () => {
   // The Markdown stops the read only once written, after it ran, so a read
   // stopped before it ran was stopped by the reader's request.
   expect(shared.calls.stoppedAtRun).toBe(true);
+});
+
+it("asks the page read for figures only, storing just what it links as a CSV", async () => {
+  const shared = sharedPageRead([], () => "unanswered");
+  const { dependencies } = reader();
+  const linked: PageAnswer = {
+    ...sharedPage,
+    sections: [
+      {
+        title: "Figures",
+        blocks: [
+          { kpi_tiles: { metrics: [ref] } },
+          { table: { dataset: "sales", columns: "net_sales" } },
+          { table: { dataset: "sales", columns: "net_sales", csv: false } },
+        ],
+      },
+    ],
+  };
+  const markdown = createPageMarkdown({
+    ...dependencies,
+    pageRead: shared.pageRead,
+  });
+  await markdown(principal, linked).catch(() => undefined);
+  const options = shared.calls.options;
+  expect(options?.figuresOnly).toBe(true);
+  const stores = (block: string) => options?.stores?.({ block, part: "table" });
+  expect([stores("0.0"), stores("0.1"), stores("0.2")]).toEqual([
+    false,
+    true,
+    false,
+  ]);
+  // A part the Markdown cannot place keeps its stored answer.
+  expect(stores("9.9")).toBe(true);
+  // A page without CSV links stores nothing.
+  await markdown(principal, { ...linked, csv: false }).catch(() => undefined);
+  expect(shared.calls.options?.stores?.({ block: "0.1", part: "table" })).toBe(
+    false,
+  );
 });

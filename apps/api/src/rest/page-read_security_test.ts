@@ -612,6 +612,63 @@ describe("who may read a page's data", () => {
     expect(writes).toHaveBeenCalledTimes(1);
   });
 
+  it("answers an api reader's unkept parts as a browser read does: unstored, audited alike", async () => {
+    const { pageRead, resultStore } = services();
+    const writes = vi.spyOn(resultStore, "create");
+    const reader = person(["viewer"]);
+    const browser: Principal = { ...reader, via: "browser" };
+    async function readAs(
+      principal: Principal,
+      raw: Parameters<typeof pageRead.start>[2],
+      options?: Parameters<typeof pageRead.start>[4],
+    ) {
+      const requestId = randomUUID();
+      const started = await pageRead.start(
+        principal,
+        "sales/overview",
+        raw,
+        requestId,
+        options,
+      );
+      const lines: PageReadLine[] = [];
+      await started.run((line) => {
+        lines.push(line);
+      });
+      const audit = await migrator.query<Record<string, unknown>>(
+        "select action, resource_kind, resource_id, decision, reason, dataset, metrics, aql_hash, sql_hash, rows, status, error from audit_event where request_id::text=$1",
+        [requestId],
+      );
+      return {
+        plan: started.plan,
+        answers: parts(lines)
+          .map((line) => JSON.stringify(line))
+          .sort(),
+        audit: audit.rows.map((row) => JSON.stringify(row)).sort(),
+      };
+    }
+    const screen = await readAs(browser, { inline_complete: true });
+    const agent = await readAs(reader, {}, { stores: () => false });
+    expect(writes).not.toHaveBeenCalled();
+    expect(agent.answers).toEqual(screen.answers);
+    expect(agent.audit).toEqual(screen.audit);
+    expect(agent.audit.length).toBeGreaterThan(0);
+    // A kept part stores its query, which is linked to the read.
+    const kept = agent.plan.queries[0]?.parts[0];
+    if (kept === undefined) throw new Error("The page plans no query");
+    const keeping = await readAs(
+      reader,
+      {},
+      {
+        stores: ({ block, part }) => block === kept.block && part === kept.part,
+      },
+    );
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(keeping.answers.length).toBe(agent.answers.length);
+    expect(
+      keeping.audit.filter((row) => row.includes('"action":"link_query"')),
+    ).toHaveLength(1);
+  });
+
   it("answers a person's plan without running it", async () => {
     const { app, sql } = services();
     const viewer = await signIn(fixture.built, ["viewer"]);

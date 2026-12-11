@@ -328,6 +328,9 @@ const SHARED_QUERY_FIELDS = new Set([
   "limit",
   "page_size",
 ]);
+/** The kinds of block whose answer a Markdown page can link as a CSV. */
+const LINKED_KINDS = new Set(["table", "map", "pivot"]);
+
 /** A value with its object keys in one order, so equal values print alike. */
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -523,6 +526,21 @@ export function createPageMarkdown(deps: Deps) {
           page.path,
           { filters, ...(parameter !== undefined && { parameter }) },
           context?.requestId ?? randomUUID(),
+          {
+            // Markdown writes figures, never sparks, and links a CSV only for
+            // a table, map or pivot: every other answer is read once and not
+            // stored, as Markdown's own queries are.
+            figuresOnly: true,
+            stores: ({ block }) => {
+              const [section, index] = block.split(".").map(Number);
+              const entry = page.sections[section ?? -1]?.blocks[index ?? -1];
+              if (entry === undefined) return true;
+              return Object.entries(entry).some(
+                ([kind, inputs]) =>
+                  LINKED_KINDS.has(kind) && page.csv && inputs.csv !== false,
+              );
+            },
+          },
         )
         .then(
           (read) => {
