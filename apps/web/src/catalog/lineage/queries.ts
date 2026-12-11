@@ -2,9 +2,9 @@ import { queryOptions } from "@tanstack/react-query";
 import { api, read } from "../../api/client";
 import type { LineageState } from "../../url-state";
 import { depthLimited, selectGraph, type Graph } from "./graph";
+import { nodeId } from "./node-id";
 
-export const nodeId = (node: string) =>
-  node.includes(":") ? node : `dbt_model:${node}`;
+export { nodeId };
 
 /**
  * The query state of a view that shows the node alone: a model's
