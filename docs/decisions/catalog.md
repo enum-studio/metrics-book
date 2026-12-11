@@ -167,18 +167,29 @@ visibility, and the walk and metric text to their statements, on the
 hostile fixtures and on a catalog of the larger project's shape
 (`apps/api/test/large-catalog.ts`).
 
+The catalog's own statements are kept the same way. A request's snapshot
+answers each statement in `KEPT_STATEMENTS` (`catalog.ts`), which reads only
+`catalog_node` and `catalog_edge`, from the rows the graph keeps for that
+statement and its exact parameters, the visibility among them. The rows are
+frozen and shared, and a warm request sends no catalog statement to
+Postgres, only the change check. After a change, readers that arrive while
+another loads the graph share that load under the same rule a kept graph is
+served by.
+
 A graph read by a transaction that has written anything is never kept, so
 no reader is served rows that are not committed. A transaction that wrote
 to the catalog sees its own change record, so its mark fails and it reads
 its own graph. A reader whose snapshot does not hold every transaction the
 kept graph's snapshot holds reads its own graph and keeps nothing: a
-mark only says nothing changed since the graph, so without this a request could pair a newer graph with older rows and leave a name it
-should redact. The kept graph also names its database.
+mark only says nothing changed since the graph, so without this a request
+could pair a newer graph with older rows and leave a name it should redact.
+The kept graph also names its database.
 
 Stops being right: when the graph and its answers outgrow the api's memory
-(`catalog-scale.test.ts` prints both at the larger project's size), or when a catalog changes so often that the graph
-is read again on most requests; then Postgres should keep the narrow
-projection itself.
+(`catalog-scale.test.ts` prints both at the larger project's size), when a
+kept statement reads a table the catalog change record does not follow, or
+when a catalog changes so often that the graph is read again on most
+requests; then Postgres should keep the narrow projection itself.
 
 ## A sync replaces the whole graph, or leaves the old one
 

@@ -3706,13 +3706,20 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   read by a transaction that has written anything is never kept, so
   uncommitted rows reach no other reader, and a reader whose snapshot does not
   hold every transaction the kept graph's snapshot holds, or that reads
-  another database, reads its own graph and keeps nothing. `catalog_security_test.ts` holds
+  another database, reads its own graph and keeps nothing. The rows of the
+  catalog's own statements (`KEPT_STATEMENTS`, reading only `catalog_node`
+  and `catalog_edge`) are kept with the graph keyed by the statement and its
+  exact parameters, visibility included, and served under the same rule; a
+  reader that shares another's load after a change does so under it too.
+  `catalog_security_test.ts` holds
   `shows` to the SQL predicate on every fixture node and visibility and each
   metric text part to its statement; `catalog-data-freshness.test.ts` and
   `catalog-scale.test.ts` hold the walk to its statement on the hostile seed
   and at the larger project's scale; `catalog-graph_security_test.ts` proves
   an uncommitted or rolled-back write, or a graph newer than the reader's
-  snapshot, is never served, and that a commit or a fold replaces the graph.
+  snapshot, is never served, that a commit or a fold replaces the graph,
+  that kept statement rows follow the same rule, and that every kept
+  statement reads only the catalog's tables.
 - **Plan check.** For a caller with a masked tag, `verifyMaskedPlan` in
   `apps/api/src/semantic/masked-plan.ts` reads the compiled plan before any row
   is requested and the streamed plan before its header is used. A masked
