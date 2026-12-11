@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  pageReadRequest,
   ANONYMOUS_PIVOT_CELLS,
   PIVOT_MAX_CELLS,
   type PivotPart,
@@ -654,5 +655,37 @@ describe("the pivot's shared wording", () => {
       "Product category",
     );
     expect(pivotHeading("shipping_country_code")).toBe("Shipping country code");
+  });
+});
+
+describe("pageReadRequest", () => {
+  it("builds the read body one way, in one key order, for the browser and the api", () => {
+    expect(
+      pageReadRequest({
+        viewer: "person:p-1",
+        interactive: true,
+        filters: { period: "last_7_days" },
+        parameter: "C-1",
+        blocks: ["0.1"],
+      }),
+    ).toBe(
+      '{"inline_complete":true,"defer_kpi_comparison_series":true,"filters":{"period":"last_7_days"},"parameter":"C-1","blocks":["0.1"]}',
+    );
+    expect(
+      pageReadRequest({
+        viewer: "anonymous",
+        interactive: true,
+        filters: {},
+        parameter: null,
+      }),
+    ).toBe('{"inline_complete":true}');
+    expect(
+      pageReadRequest({
+        viewer: "preview:p-1",
+        interactive: false,
+        filters: {},
+        parameter: null,
+      }),
+    ).toBe("{}");
   });
 });
