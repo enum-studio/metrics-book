@@ -196,15 +196,9 @@ def catalog_json(project_root: Path, *, include_sync_examples: bool = False) -> 
     examples = _sync_examples(project_root) if include_sync_examples else []
     return json.dumps(
         {
-            **(
-                {
-                    "semantic_source_digest": read_semantic_source(
-                        project_root / SEMANTIC_FOLDER
-                    )[0]
-                }
-                if any("row_rules" in dataset for dataset in datasets)
-                else {}
-            ),
+            "semantic_source_digest": read_semantic_source(
+                project_root / SEMANTIC_FOLDER
+            )[0],
             "datasets": datasets,
             "metrics": metric_documentation(project_root),
             **({"sync_examples": examples} if examples else {}),
