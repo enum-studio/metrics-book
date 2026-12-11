@@ -40,12 +40,41 @@ def _read(path: Path) -> bytes:
 # The compiler can expand clock expressions before emitting SQL. Only these
 # known functions in served AML qualify a page's fixed-date filters for replay
 # without compiling again. New functions take the comparison-compile path.
-_FIXED_CALLS = frozenset(
-    "abs and average avg case coalesce count count_distinct date_diff day "
-    "dimensionalize filter group keep_grains max max_by median min month of_all "
-    "or percent_of_total r relationship running_total safe_divide select sum unique "
-    "week where with_relationships year".split()
-)
+_FIXED_CALLS = {
+    "abs",
+    "and",
+    "average",
+    "avg",
+    "case",
+    "coalesce",
+    "count",
+    "count_distinct",
+    "date_diff",
+    "day",
+    "dimensionalize",
+    "filter",
+    "group",
+    "keep_grains",
+    "max",
+    "max_by",
+    "median",
+    "min",
+    "month",
+    "of_all",
+    "or",
+    "percent_of_total",
+    "r",
+    "relationship",
+    "running_total",
+    "safe_divide",
+    "select",
+    "sum",
+    "unique",
+    "week",
+    "where",
+    "with_relationships",
+    "year",
+}
 _CLOCK = re.compile(
     r"@(?![0-9]{4}-[0-9]{2}-[0-9]{2}(?=[,)}\s]|$))|\b(?:matches|now|today|yesterday|tomorrow|ago|current_(?:date|time|timestamp)|"
     r"localtime|localtimestamp|seconds?|minutes?|hours?)\b",
