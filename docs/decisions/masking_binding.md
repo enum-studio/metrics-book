@@ -156,7 +156,10 @@ enclosing select outward, the way SQL resolves it.
   named with more than 63 bytes is, when no other token of the plan starts
   with its cut name. Nothing in the plan binds to such a label, so the cut
   changes no binding; the masking reads the answer's header through the
-  same cut (`clipName`, `plan-syntax.ts`). A sort that names the label, a
+  same cut (`clipName`, `plan-syntax.ts`). It relies on DuckDB 1.5.6 folding
+  only ASCII case and not normalizing names, so a name spelled apart is a
+  name read apart; a DuckDB that normalizes names stops it being right. A
+  sort that names the label, a
   set operation, or a long name anywhere else still refuses. So does a
   Unicode escape name (`U&"..."`), whose token does not show its length.
 - **Unqualified name.** The innermost select with a source that lists the
