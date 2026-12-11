@@ -1224,6 +1224,53 @@ export const policyTagLineageColumn = pgTable(
   ],
 );
 
+const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
+
+/*
+ * One row per domain and transaction that wrote a table of that domain,
+ * written by statement triggers no writer can skip, in the writer's own
+ * transaction: domain 'catalog' for catalog_node, catalog_edge and the
+ * policy tag lineage tables. Each writer inserts its own transaction id, so
+ * writers never wait on each other here. A reader that resolved a domain's
+ * state in a snapshot knows that state is current while no committed row of
+ * the domain is missing from that snapshot
+ * (apps/api/src/services/change-marks.ts).
+ */
+export const changeRecord = pgTable(
+  "change_record",
+  {
+    domain: text("domain").notNull(),
+    xid: xid8("xid").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "change_record_pkey",
+      columns: [table.domain, table.xid],
+    }),
+  ],
+);
+
+/*
+ * A domain's rows of change_record below its horizon have been deleted. A
+ * mark that saw this row with another horizon or xmin is stale: compaction
+ * and a restore both write the row anew.
+ */
+export const changeHorizon = pgTable(
+  "change_horizon",
+  {
+    domain: text("domain").primaryKey(),
+    horizon: xid8("horizon")
+      .notNull()
+      .default(sql`'0'::xid8`),
+  },
+  (table) => [
+    check(
+      "change_horizon_domain_check",
+      sql`${table.domain} ~ '^[a-z][a-z_]{0,31}$'`,
+    ),
+  ],
+);
+
 /*
  * A publish or rollback the runner is about to make: the run whose marts the
  * warehouse will serve, written before the switch. Until a passed publish or
@@ -1520,8 +1567,6 @@ export const reportPreview = pgTable(
   ],
 );
 
-const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
-
 export const queryResult = pgTable(
   "query_result",
   {
@@ -1682,6 +1727,38 @@ export const queryExecution = pgTable(
     check(
       "query_execution_sql_bytes_check",
       sql`octet_length(${table.sql}) <= 262144`,
+    ),
+  ],
+);
+
+// Compiled SQL shared by api processes (services/compiled-sql-store.ts): SQL
+// and what it was compiled from, never a decision, mask or row. Only requests
+// without row rules, as query_execution keeps; out of backups, like it.
+export const compiledSql = pgTable(
+  "compiled_sql",
+  {
+    key: text("key").notNull(),
+    compiler: text("compiler").notNull(),
+    dataset: text("dataset").notNull(),
+    aql: text("aql").notNull(),
+    input: jsonb("input"),
+    semanticSourceDigest: text("semantic_source_digest").notNull(),
+    utcDay: date("utc_day", { mode: "string" }).notNull(),
+    sql: text("sql").notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.key, table.compiler] }),
+    index("compiled_sql_used_at_idx").on(table.usedAt),
+    check(
+      "compiled_sql_shape_check",
+      sql`${table.key} ~ '^[0-9a-f]{64}$' and ${table.semanticSourceDigest} ~ '^[0-9a-f]{64}$' and char_length(${table.compiler}) between 1 and 200 and char_length(${table.dataset}) between 1 and 200`,
+    ),
+    check(
+      "compiled_sql_bytes_check",
+      sql`octet_length(${table.sql}) <= 262144 and octet_length(${table.aql}) <= 65536 and (${table.input} is null or octet_length(${table.input}::text) <= 65536)`,
     ),
   ],
 );

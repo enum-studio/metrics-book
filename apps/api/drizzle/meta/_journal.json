@@ -883,6 +883,20 @@
       "when": 1797003000000,
       "tag": "0125_saved_item_block_check_form",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1797003600000,
+      "tag": "0126_change_record",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1797005127230,
+      "tag": "0127_compiled_sql",
+      "breakpoints": true
     }
   ]
 }

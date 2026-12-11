@@ -21,14 +21,31 @@ export type CompiledSqlRequest = {
   input: QueryTransforms | undefined;
   /** The served AML, as the catalog publisher recorded it. */
   semanticSourceDigest: string | null;
-  /** The runs in force (RunsInForce.stamp): a publish or rollback changes it. */
+  /**
+   * The runs in force (RunsInForce.stamp): a publish or rollback changes it.
+   * A kept answer's key holds it; compiled SQL's does not, because a publish
+   * changes which generation the marts views read, never the SQL anfra
+   * compiles over them (compile-each-query-once.md, "A publish").
+   */
   runs: string;
-  /** anfra compiles a relative date to the dates of its UTC day. */
+  /**
+   * anfra compiles a relative date to the dates of its UTC day. A kept
+   * answer's key holds it. Compiled SQL's does not: only SQL that no day
+   * changes is kept, with fixed page dates or no date literal at all, and
+   * anfra must stream the kept SQL to run it (compile-each-query-once.md,
+   * "A new day").
+   */
   utcDay: string;
 };
 
-/** The key of one request: a SHA-256 over all it is compiled from. */
-export function compiledSqlKey(request: CompiledSqlRequest): string {
+/**
+ * The key of one request's SQL: a SHA-256 over all it is compiled from, the
+ * dataset, the AQL, the input with the row rules' filters joined and the
+ * served AML. Not the runs in force or the UTC day: see CompiledSqlRequest.
+ */
+export function compiledSqlKey(
+  request: Omit<CompiledSqlRequest, "runs" | "utcDay">,
+): string {
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -36,8 +53,6 @@ export function compiledSqlKey(request: CompiledSqlRequest): string {
         request.aql,
         request.input ?? null,
         request.semanticSourceDigest,
-        request.runs,
-        request.utcDay,
       ]),
     )
     .digest("hex");
@@ -73,12 +88,11 @@ const CLOCK_FIELD =
 
 // page-plan emits one qualified absolute range per grouped KPI. The comma
 // inside where belongs to that range; only a closing parenthesis separates
-// it from the next measure. Every character of every measure must match.
+// it from the next measure. Every character of every measure must match,
+// however many measures the group has: what makes the SQL fixed is each
+// measure's shape, never their count.
 function fixedKpiMeasures(items: string): boolean {
   const measures = items.split(/(?<=\))\s*,\s*/u);
-  // The stock Profit report returned its first figure sooner when its large
-  // grouped KPI kept compiling. Limit the shortcut to the small groups measured.
-  if (measures.length > 4) return false;
   return measures.every((item) => {
     const measure = /^m\d+: ([a-z_]\w*) \| where\(([^()]*)\)$/u.exec(item);
     const field = measure?.[1];
@@ -129,6 +143,31 @@ export function fixedPageDates(
 }
 
 export type CompiledSqlCache = ReturnType<typeof compiledSqlCache>;
+
+/**
+ * What a shared store keeps beside a request's SQL, so a later process can
+ * compile the same request again under a new definition or compiler. Only a
+ * request without row rules is shared: its input holds no rule value.
+ */
+export type SharedCompile = {
+  dataset: string;
+  aql: string;
+  input: QueryTransforms | undefined;
+  semanticSourceDigest: string;
+  utcDay: string;
+};
+
+/** Where a governed query's compiled SQL is kept: memory, or memory and Postgres. */
+export interface CompiledSql {
+  /** `stored` false: this process's memory only (a row-scoped request). */
+  get(
+    key: string,
+    stored?: boolean,
+  ): string | undefined | Promise<string | undefined>;
+  /** Keeps the SQL; with `shared`, also for the other processes. */
+  set(key: string, sql: string, shared?: SharedCompile): void;
+  delete(key: string): void;
+}
 
 export function compiledSqlCache(
   options: {

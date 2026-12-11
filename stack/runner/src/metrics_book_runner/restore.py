@@ -91,6 +91,8 @@ TABLES = frozenset(
         "catalog_model_test_scope",
         "catalog_node",
         "catalog_sync",
+        "change_horizon",
+        "change_record",
         "dbt_test_result",
         "embedding_usage",
         "job_request",
@@ -133,6 +135,7 @@ TABLES = frozenset(
         "page_preview",
         "page_preview_catalog_scope",
         "page_export",
+        "compiled_sql",
         "query_execution",
         "query_result",
         "query_result_row",
@@ -284,6 +287,8 @@ FUNCTIONS = frozenset(
         "anonymize_refused_sign_ins",
         "prune_anonymous_history",
         "catalog_node_synced_at",
+        "change_record_compact",
+        "change_record_write",
         "catalog_policy_tag_names",
         "catalog_policy_tag_maps",
         "catalog_policy_tag_keys",
@@ -1069,6 +1074,10 @@ def selected_toc(data: bytes) -> bytes:
                 # A set-password link's digest and a password's hash.
                 "password_link",
                 "password_credential",
+                # Transaction ids of another cluster mean nothing here. The
+                # restored horizon rows make every earlier mark stale, and
+                # every later fold writes them anew.
+                "change_record",
             }
         ):
             continue
@@ -1307,6 +1316,7 @@ INDEXES = frozenset(
         "query_result_link_result_idx",
         "query_result_owner_idx",
         "query_result_pending_idx",
+        "compiled_sql_used_at_idx",
         "rate_limit_last_request_idx",
         "run_step_kind_name_run_idx",
         "run_step_served_idx",
@@ -1343,6 +1353,7 @@ SEQUENCES = frozenset(
 
 CONSTRAINTS = frozenset(
     {
+        "compiled_sql_key_compiler_pk",
         "password_credential_user_id_user_id_fk",
         "home_preference_user_id_user_id_fk",
         "recent_visit_user_id_user_id_fk",
@@ -1425,6 +1436,8 @@ CONSTRAINTS = frozenset(
         "catalog_model_test_scope_sync_id_catalog_sync_id_fk",
         "catalog_model_sql_model_id_catalog_node_id_fk",
         "catalog_model_sql_pkey",
+        "change_horizon_pkey",
+        "change_record_pkey",
         "catalog_dbt_test_sql_test_id_catalog_dbt_test_id_fk",
         "catalog_dbt_test_sql_pkey",
         "device_code_device_code_unique",
