@@ -154,6 +154,8 @@ const pool = databasePool({
 pool.on("error", (error) => {
   logger.error("database connection failed", { error: String(error) });
 });
+// Statements no wrapped service covers are the request's db time.
+timeMethods(pool, "db", ["query", "connect"]);
 
 // Four connections bound stored writers and exports without occupying the auth pool.
 const QUERY_RESULT_CONNECTIONS = 4;
@@ -190,6 +192,7 @@ if (config.anonymous !== null)
 limiterPool.on("error", (error) => {
   logger.error("rate-limit connection failed", { error: String(error) });
 });
+timeMethods(limiterPool, "db", ["query", "connect"]);
 
 const previewPool = createReportPreviewPool(config.databaseUrl);
 previewPool.on("error", (error) => {

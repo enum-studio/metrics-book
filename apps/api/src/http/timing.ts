@@ -35,6 +35,8 @@ export const STAGES = [
   "catalog",
   /** Rate-limit counters. */
   "rate_limit",
+  /** Other statements on the app database, and waiting for a connection. */
+  "db",
   /** The rest of an anfra call: connecting, transfer, parsing the answer. */
   "anfra",
   /** Deciding the page and planning its queries, catalog reads aside. */
