@@ -15,9 +15,9 @@
  * page and no stored shared filter names one of the page's filters, so the
  * body is the one the app will build.
  *
- * This file imports nothing, so it is a script of its own, under a kilobyte,
- * loaded ahead of the app. Its keys are the app's: `early-read.test.ts`
- * holds them equal.
+ * This file imports nothing, so it is a script of its own, under a kilobyte
+ * compressed, loaded ahead of the app. Its keys are the app's:
+ * `early-read.test.ts` holds them equal.
  */
 const EARLY_READS_KEY = "mb-early-reads";
 const SHARED_FILTERS_KEY = "mb-shared-filters";

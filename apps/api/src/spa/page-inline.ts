@@ -40,10 +40,10 @@ export const definitionPath = (path: string) =>
  */
 export function personReadBody(answer: unknown): string | undefined {
   if (typeof answer !== "object" || answer === null) return undefined;
-  const parameter: unknown = Reflect.get(answer, "parameter");
-  const value: unknown =
-    typeof parameter === "object" && parameter !== null
-      ? (Reflect.get(parameter, "value") ?? null)
+  const parameter = "parameter" in answer ? answer.parameter : null;
+  const value =
+    typeof parameter === "object" && parameter !== null && "value" in parameter
+      ? (parameter.value ?? null)
       : null;
   if (value !== null && typeof value !== "string") return undefined;
   return pageReadRequest({
