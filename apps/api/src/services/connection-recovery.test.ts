@@ -3,23 +3,21 @@ import { rotationCases } from "../../test/test-rotation.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import pg from "pg";
 import { z } from "zod";
-import { BOTTLE_ROLES } from "@metrics-book/charts";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   testLabelArguments,
   warmAnfraFixture,
   type AnfraFixture,
 } from "../../test/anfra-fixture.js";
-import { brandJson, PNG, SVG } from "../../test/brand.js";
 import { logger } from "../../test/log-sink.js";
-import { declaredDatasets, modelDomains } from "../../test/project-catalog.js";
+import { writeApiProject } from "../../test/api-project.js";
 import { createApp } from "../app.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createAuth } from "../auth/auth.js";
@@ -216,12 +214,9 @@ beforeAll(async () => {
   ]);
   sessionCookie = person.cookie;
   personEmail = person.email;
-  await mkdir(join(PROJECT, "access"), { recursive: true });
-  await mkdir(join(PROJECT, "catalog"), { recursive: true });
-  await mkdir(join(PROJECT, "brand"), { recursive: true });
+  await mkdir(PROJECT, { recursive: true });
   await rm(join(PROJECT, "access/assignments.yml"), { force: true });
-  const files: Record<string, string | Buffer> = {
-    "stack.yml": await readFile(join(ROOT, "examples/ecommerce/stack.yml")),
+  writeApiProject(PROJECT, CATALOG_DATASETS, {
     // Observe the real pools in the running API without exposing connection strings.
     "observe-pools.mjs": `import { createRequire } from "node:module";
 import { writeFileSync } from "node:fs";
@@ -246,38 +241,8 @@ pg.Pool = class extends OriginalPool {
     });
   }
 };`,
-    "access/service_accounts.yml": "[]",
     "access/anonymous.yml": "version: 1\nroles: [viewer]\n",
-    "catalog/datasets.json": JSON.stringify({
-      datasets: declaredDatasets(CATALOG_DATASETS),
-    }),
-    "catalog/model_domains.json": modelDomains(CATALOG_DATASETS),
-    "catalog/reports.json": JSON.stringify({ reports: [] }),
-    "catalog/pages.json": JSON.stringify({
-      shell: { groups: [], filters: [], exports: [], csv: false },
-      pages: [],
-      actions: [],
-      record_types: [],
-      connections: [],
-      alert_rules: [],
-    }),
-    "brand/brand.json": JSON.stringify(brandJson()),
-    "brand/palette.css": `:root { ${Object.entries(BOTTLE_ROLES)
-      .map(([role, color]) => `--mb-${role}: ${color};`)
-      .join(" ")} }`,
-    "brand/mark.svg": SVG,
-    "brand/mark-dark.svg": SVG,
-    "brand/favicon.svg": SVG,
-    "brand/favicon.ico": PNG,
-    "brand/icon-192.png": PNG,
-    "brand/icon-512.png": PNG,
-    "brand/social.png": PNG,
-  };
-  await Promise.all(
-    Object.entries(files).map(([path, data]) =>
-      writeFile(join(PROJECT, path), data),
-    ),
-  );
+  });
   await database((client) =>
     client.query(
       "insert into catalog_node (id, kind, layer, name, dataset, datasets) values ($1, 'dataset', 'semantic', $2, $2, array[$2::text])",

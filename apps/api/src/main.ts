@@ -389,7 +389,9 @@ const usageVisibility = createUsageVisibility({
   reports: reportService,
   pages,
 });
-const queries = ops.queryService(
+// Exported for the memory probe's hook (test/query-memory-probe.mjs), which
+// fills this service's answer budget inside the shipped api.
+export const queries = ops.queryService(
   queryResults,
   config.publicBaseUrl,
   maskingKey(config.authSecret),

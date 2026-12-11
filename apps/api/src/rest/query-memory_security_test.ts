@@ -5,7 +5,7 @@ import {
   csvLine,
 } from "../services/query-results-store.js";
 import { z } from "zod";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { queryObjects } from "node:v8";
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
@@ -13,13 +13,7 @@ import {
   createServer as createTcpServer,
   connect as connectTcp,
 } from "node:net";
-import {
-  existsSync,
-  symlinkSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { basename, resolve, join } from "node:path";
 import { Hono } from "hono";
 import { serve, type ServerType } from "@hono/node-server";
@@ -35,9 +29,11 @@ import {
   vi,
 } from "vitest";
 import {
+  testLabelArguments,
   warmAnfraFixture,
   type AnfraFixture,
 } from "../../test/anfra-fixture.js";
+import { writeApiProject } from "../../test/api-project.js";
 import {
   auth,
   BASE,
@@ -45,8 +41,10 @@ import {
   type Connection,
   migrator,
   pool,
+  SECRET,
 } from "../../test/mcp-harness.js";
 import {
+  cerbosContainerId,
   cerbosUrl,
   postgresContainerId,
   roleUrl,
@@ -217,20 +215,16 @@ const large = (
 explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload }
 ${[65, 330, 5000].includes(width) ? "filters { fct_orders_base__order_lines.order_line_id < 'oli_00002001' }" : ""} }`;
 
+const DATASETS = [
+  { name: "ecommerce_sales", tags: ["domain:sales"], template: null },
+  { name: "ecommerce_inventory", tags: ["domain:inventory"], template: null },
+];
+
 beforeAll(async () => {
   fixture = await warmAnfraFixture();
   identity = await connect();
   other = await connect();
-  writeProjectCatalog(root, {
-    datasets: [
-      { name: "ecommerce_sales", tags: ["domain:sales"], template: null },
-      {
-        name: "ecommerce_inventory",
-        tags: ["domain:inventory"],
-        template: null,
-      },
-    ],
-  });
+  writeProjectCatalog(root, { datasets: DATASETS });
   const audit = createAuditLog(auditPool, pool);
   const common = {
     catalog: loadDatasetCatalog(root),
@@ -424,50 +418,6 @@ beforeAll(async () => {
     ),
   );
   const host = new Hono();
-  const clients: IncomingMessage[] = [];
-  const probeName = `${basename(resolve("../.."))}-probe`;
-  host.post("/probe", async (c) => {
-    const input = await c.req.json<{
-      path: string;
-      headers: Record<string, string>;
-      body: string;
-      read?: boolean;
-      cancel?: boolean;
-    }>();
-    if (input.cancel) {
-      for (const client of clients) client.destroy();
-      return c.json({});
-    }
-    let bytes = 0;
-    const status = await new Promise<number | undefined>((done, fail) => {
-      // The probe serves on this network namespace (--network=host below).
-      const client = request(
-        `http://127.0.0.1:3000${input.path}`,
-        { method: "POST", headers: input.headers, agent: false },
-        (response) => {
-          clients.push(response);
-          if (input.read) {
-            response.on("data", (chunk: Buffer) => {
-              bytes += chunk.byteLength;
-            });
-            response.resume();
-            response.once("end", () => {
-              done(response.statusCode);
-            });
-          } else {
-            response.pause();
-            done(response.statusCode);
-          }
-          response.on("error", (error: NodeJS.ErrnoException) => {
-            if (error.code !== "ECONNRESET") fail(error);
-          });
-        },
-      );
-      client.on("error", fail);
-      client.end(input.body);
-    });
-    return c.json({ status, bytes });
-  });
   host.route("/", app);
   server = serve({ fetch: host.fetch, port: 0, hostname: "127.0.0.1" });
   server.on(
@@ -512,86 +462,459 @@ beforeAll(async () => {
   if (address === null || typeof address === "string")
     throw new Error("no listening port");
   origin = `http://127.0.0.1:${String(address.port)}`;
-  if (process.env.QUERY_MEMORY_SHAPE) {
-    const modules = join(state, "query-memory-build/node_modules");
-    if (!existsSync(modules))
-      symlinkSync("../../../apps/api/node_modules", modules, "dir");
-    while (
-      /probe/i.test(
-        execFileSync("docker", ["ps", "--format", "{{.Names}}"]).toString(),
-      )
-    )
-      await new Promise((done) => setTimeout(done, 1000));
-    // The floor by default; QUERY_MEMORY_LIMIT and ANFRA_QUERIES_IN_FLIGHT
-    // measure a host-sized api, such as 2048m with 6 slots.
-    const memory = process.env.QUERY_MEMORY_LIMIT ?? "512m";
-    const slots = process.env.ANFRA_QUERIES_IN_FLIGHT ?? "";
-    // The daemon runs in this process's network namespace (Linux only, see
-    // docs/build/test-cuts.md), so the probe joins it, serves on 127.0.0.1:3000
-    // and reaches the test's Postgres, Cerbos, anfra and client on 127.0.0.1.
-    // The probe calls itself at localhost, which may resolve to ::1 first, so
-    // neither loopback address may already hold the port.
-    for (const loopback of ["127.0.0.1", "::1"]) {
-      const taken = createTcpServer();
-      taken.listen(3000, loopback);
-      try {
-        await once(taken, "listening");
-      } catch (error) {
-        // A host without IPv6 has no ::1 to take.
-        if ((error as NodeJS.ErrnoException).code === "EADDRNOTAVAIL") continue;
-        throw new Error(
-          `port 3000 is taken on ${loopback}; the probe serves on it`,
-        );
-      }
-      await new Promise((done) => taken.close(done));
-    }
-    const flags =
-      `--rm --interactive --name ${probeName} --network=host --memory=${memory} --memory-swap=${memory} --cpus=1 --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=node --env=ANFRA_QUERIES_IN_FLIGHT=${slots}`.split(
-        " ",
+  if (process.env.QUERY_MEMORY_SHAPE) await measureShippedApi();
+}, 900_000);
+
+type ProbeState = {
+  held: number;
+  budget: number;
+  grown: number;
+  peak: number;
+  oomKill: number;
+};
+const MIB = 1024 * 1024;
+const answerPage = z.object({
+  total_rows: z.number(),
+  result_id: z.string(),
+  csv_url: z.string().optional(),
+  result: z.object({ records: z.array(z.unknown()) }),
+});
+// The shipped api under a memory limit, when QUERY_MEMORY_SHAPE is set: a
+// manual measurement (docs/build/test-cuts.md). It runs the api image's own
+// dist/main.js with test config, so it measures the wiring production runs and
+// cannot drift from it. A hook loaded before main.js (test/query-memory-probe.mjs)
+// reports the answer budget and the container's cgroup from inside, on a port
+// of its own. As in connection-recovery.test.ts, the container reaches Postgres,
+// Cerbos and anfra by name on a network of its own and publishes its ports on
+// 127.0.0.1 only.
+async function measureShippedApi(): Promise<void> {
+  if (!fixture) throw new Error("the anfra fixture is not started");
+  const anfra = fixture;
+  const shape = process.env.QUERY_MEMORY_SHAPE ?? "";
+  const workload = process.env.QUERY_MEMORY_WORKLOAD ?? "";
+  // The floor by default; QUERY_MEMORY_LIMIT and ANFRA_QUERIES_IN_FLIGHT
+  // measure a host-sized api, such as 2048m with 6 slots.
+  const memory = process.env.QUERY_MEMORY_LIMIT ?? "512m";
+  const slots = process.env.ANFRA_QUERIES_IN_FLIGHT;
+  const checkout = resolve("../..");
+  const name = `mb-${basename(checkout)}-query-memory`;
+  const docker = (...args: string[]) =>
+    execFileSync("docker", args, { encoding: "utf8" }).trim();
+  const image = execFileSync(
+    "uv",
+    [
+      "run",
+      "--frozen",
+      "python",
+      "-m",
+      "metrics_book.checks.test_images",
+      "api",
+    ],
+    { cwd: checkout, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+  ).trim();
+  const project = mkdtempSync(join(state, "query-memory-project-"));
+  writeApiProject(project, DATASETS);
+  const identities = [
+    identity,
+    other,
+    ...(await Promise.all(Array.from({ length: 7 }, () => connect()))),
+  ].map(({ claims, cookie, accessToken }) => ({
+    id: String(claims.sub),
+    cookie,
+    accessToken,
+  }));
+  const reader = (index: number) => {
+    const found = identities[index];
+    if (!found) throw new Error(`no reader ${String(index)}`);
+    return found;
+  };
+  const inContainer = (value: string, alias: string, port: number) => {
+    const url = new URL(value);
+    url.hostname = alias;
+    url.port = String(port);
+    return url.href;
+  };
+  // Only synthetic fixture credentials cross into this throwaway container.
+  const environment: Record<string, string> = {
+    DATABASE_URL: inContainer(roleUrl("api_rw"), "postgres", 5432),
+    DATABASE_ALLOWED_HOSTS: "postgres",
+    AUDIT_DATABASE_URL: inContainer(roleUrl("audit_writer"), "postgres", 5432),
+    CERBOS_URL: inContainer(cerbosUrl().href, "cerbos", 3592),
+    ANFRA_URL: inContainer(anfra.url.href, "anfra", 7878),
+    AUTH_SECRET: SECRET,
+    PROJECT_ROOT: "/project",
+    PUBLIC_BASE_URL: BASE,
+    PORT: "3000",
+    ...(slots ? { ANFRA_QUERIES_IN_FLIGHT: slots } : {}),
+  };
+  const clients: IncomingMessage[] = [];
+  let ports: { api: number; hook: number } | undefined;
+  const probe = async <T>(path: string, body: object = {}): Promise<T> => {
+    if (!ports) throw new Error("the shipped api is not started");
+    const response = await fetch(
+      `http://127.0.0.1:${String(ports.hook)}${path}`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    );
+    if (!response.ok) throw new Error(`${path}: ${await response.text()}`);
+    return (await response.json()) as T;
+  };
+  // A request with the Host the api serves under, as a proxy sends it. "hold"
+  // answers at the headers and leaves the body unread, a slow reader; "count"
+  // reads the body and counts its bytes and lines; "text" keeps it too.
+  const call = (
+    path: string,
+    mode: "hold" | "count" | "text",
+    headers: Record<string, string>,
+    body?: string,
+  ) =>
+    new Promise<{
+      status: number | undefined;
+      type: string | undefined;
+      bytes: number;
+      lines: number;
+      text: string;
+    }>((done, fail) => {
+      if (!ports) throw new Error("the shipped api is not started");
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      let lines = 0;
+      const client = request(
+        `http://127.0.0.1:${String(ports.api)}${path}`,
+        {
+          method: body === undefined ? "GET" : "POST",
+          headers: { host: new URL(BASE).host, ...headers },
+          agent: false,
+        },
+        (response) => {
+          clients.push(response);
+          const answered = () => ({
+            status: response.statusCode,
+            type: response.headers["content-type"],
+            bytes,
+            lines,
+            text: Buffer.concat(chunks).toString("utf8"),
+          });
+          response.on("error", (error: NodeJS.ErrnoException) => {
+            if (error.code !== "ECONNRESET") fail(error);
+          });
+          if (mode === "hold") {
+            response.pause();
+            done(answered());
+            return;
+          }
+          response.on("data", (chunk: Buffer) => {
+            bytes += chunk.byteLength;
+            for (const byte of chunk) if (byte === 10) lines++;
+            if (mode === "text") chunks.push(chunk);
+          });
+          response.once("end", () => {
+            done(answered());
+          });
+        },
       );
-    const config = {
-      clientPort: address.port,
-      shape: process.env.QUERY_MEMORY_SHAPE,
-      workload: process.env.QUERY_MEMORY_WORKLOAD,
-      root: root.replace(resolve("../.."), "/work"),
-      postgres: Number(new URL(roleUrl("api_rw")).port),
-      anfra: Number(fixture.url.port),
-      identities: [
-        identity,
-        other,
-        ...(await Promise.all(Array.from({ length: 7 }, () => connect()))),
-      ].map(({ email, cookie, accessToken, claims }) => ({
-        id: String(claims.sub),
-        email,
-        cookie,
-        accessToken,
-      })),
+      client.on("error", fail);
+      client.end(body);
+    });
+  const origin = new URL(BASE).origin;
+  const send = (
+    mode: "rest" | "mcp",
+    index: number,
+    width: number,
+    batch = 1,
+    read = 0,
+  ) => {
+    const who = reader(workload.startsWith("slow") ? index : index % 2);
+    width *= index % 2 ? 2 : 1;
+    const literal = (shape === "quotes" ? '"' : "x").repeat(
+      shape === "quotes" ? width / 2 : width,
+    );
+    const model = "fct_orders_base__order_lines";
+    const fields = Array.from(
+      { length: shape === "strings" ? width : 1 },
+      (_, i) => `${model}.payload_${String(i)}`,
+    );
+    const dimensions = fields
+      .map(
+        (field) =>
+          `dimension ${field} = '${shape === "strings" ? "xxxxx" : literal}';`,
+      )
+      .join("\n");
+    const aql = `${dimensions} explore { dimensions { ${model}.order_line_id, ${fields.join(",")} } }${shape === "euro" ? " // €" : ""}`;
+    const input = {
+      dataset: "ecommerce_sales",
+      aql,
+      limit: read || (index % 2 ? 10000 : 50000),
     };
-    const command =
-      'node --expose-gc test/query-memory-probe.mjs; result=$?; cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events; exit "$result"';
-    const probe = spawn(
+    const calls = Array.from({ length: batch }, (_, id) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "query", arguments: input },
+    }));
+    return call(
+      `/api/${mode === "rest" ? "v1/query" : "mcp"}`,
+      read ? "count" : "hold",
+      {
+        origin,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...(mode === "rest"
+          ? { cookie: who.cookie }
+          : { authorization: `Bearer ${who.accessToken}` }),
+      },
+      JSON.stringify(mode === "rest" ? input : batch === 1 ? calls[0] : calls),
+    );
+  };
+  // Removes this checkout's own container and network, by their names: a
+  // killed run's leftovers before, this run's after.
+  const clean = () => {
+    spawnSync("docker", ["rm", "--force", name], { stdio: "ignore" });
+    for (const container of [
+      postgresContainerId(),
+      cerbosContainerId(),
+      anfra.container,
+    ])
+      spawnSync("docker", ["network", "disconnect", name, container], {
+        stdio: "ignore",
+      });
+    spawnSync("docker", ["network", "rm", name], { stdio: "ignore" });
+  };
+  clean();
+  try {
+    docker("network", "create", ...testLabelArguments(), name);
+    for (const [alias, container] of [
+      ["postgres", postgresContainerId()],
+      ["cerbos", cerbosContainerId()],
+      ["anfra", anfra.container],
+    ] as const)
+      docker("network", "connect", "--alias", alias, name, container);
+    execFileSync(
       "docker",
       [
         "run",
-        ...flags,
+        "--detach",
+        ...testLabelArguments(),
+        "--name",
+        name,
+        "--network",
+        name,
+        "--publish",
+        "127.0.0.1::3000",
+        "--publish",
+        "127.0.0.1::3001",
+        `--memory=${memory}`,
+        `--memory-swap=${memory}`,
+        "--cpus=1",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges:true",
         "--tmpfs",
-        "/tmp",
-        "-v",
-        `${resolve("../..")}:/work:ro`,
-        "-w",
-        "/work/apps/api",
-        "sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c",
-        "sh",
-        "-c",
-        command,
+        "/tmp:size=64m",
+        "--volume",
+        `${project}:/project:ro`,
+        "--volume",
+        `${resolve("test/query-memory-probe.mjs")}:/probe/query-memory-probe.mjs:ro`,
+        ...Object.keys(environment).flatMap((key) => ["--env", key]),
+        "--entrypoint",
+        "node",
+        image,
+        "--expose-gc",
+        "--import",
+        "/probe/query-memory-probe.mjs",
+        "dist/main.js",
       ],
-      { stdio: ["pipe", "inherit", "inherit"] },
+      { env: { ...process.env, ...environment }, stdio: "ignore" },
     );
-    probe.stdin.end(JSON.stringify(config));
-    const result: unknown = await once(probe, "exit");
-    expect(result).toEqual([0, null]);
+    const published = (port: number) =>
+      Number(
+        docker("port", name, `${String(port)}/tcp`)
+          .split("\n")[0]
+          ?.split(":")
+          .at(-1),
+      );
+    ports = { api: published(3000), hook: published(3001) };
+    const deadline = performance.now() + 120_000;
+    for (;;) {
+      const running = docker("ps", "--quiet", "--filter", `name=^${name}$`);
+      const healthy = running
+        ? await fetch(`http://127.0.0.1:${String(ports.api)}/health`).then(
+            (response) => response.ok,
+            () => false,
+          )
+        : false;
+      if (healthy) break;
+      if (!running || performance.now() > deadline) {
+        spawnSync("docker", ["logs", name], { stdio: "inherit" });
+        throw new Error(
+          running ? "the shipped api did not start" : "the shipped api exited",
+        );
+      }
+      await new Promise((done) => realTimeout(done, 500));
+    }
+    await probe("/baseline");
+    const restWidth = shape === "strings" ? 40 : 330;
+    const mcpWidth = shape === "strings" ? 8 : 65;
+    const build = (index: number) => send("rest", index, restWidth);
+    if (workload === "pages") {
+      const model = "fct_ecommerce_high_level__variant_days";
+      const input = {
+        dataset: "ecommerce_inventory",
+        aql: `dimension ${model}.payload = '${"x".repeat(1000)}'; explore { dimensions { ${model}.variant_day_sk, ${model}.payload } filters { ${model}.calendar_date >= @2026-10-01 } }`,
+        limit: 50000,
+      };
+      for (const mode of ["rest", "mcp"] as const) {
+        const who = reader(0);
+        const pages = await Promise.all(
+          Array.from({ length: 4 }, async (_, id) => {
+            const answer = await call(
+              `/api/${mode === "rest" ? "v1/query" : "mcp"}`,
+              "text",
+              {
+                origin,
+                "content-type": "application/json",
+                accept: "application/json, text/event-stream",
+                ...(mode === "rest"
+                  ? { cookie: who.cookie }
+                  : { authorization: `Bearer ${who.accessToken}` }),
+              },
+              JSON.stringify(
+                mode === "rest"
+                  ? input
+                  : {
+                      jsonrpc: "2.0",
+                      id,
+                      method: "tools/call",
+                      params: { name: "query", arguments: input },
+                    },
+              ),
+            );
+            expect(answer.status).toBe(200);
+            const parsed: unknown = JSON.parse(answer.text);
+            const page =
+              mode === "rest"
+                ? answerPage.parse(parsed)
+                : z
+                    .object({
+                      result: z.object({ structuredContent: answerPage }),
+                    })
+                    .parse(parsed).result.structuredContent;
+            expect(page.total_rows).toBe(50000);
+            expect(page.result.records).toHaveLength(100);
+            expect(answer.bytes).toBeLessThanOrEqual(2 * MIB);
+            return { page, bytes: answer.bytes };
+          }),
+        );
+        console.log(
+          JSON.stringify({
+            mode,
+            stored_rows: 50000,
+            page_bytes: pages.map(({ bytes }) => bytes),
+            page_cgroup_peak: (await probe<ProbeState>("/state")).peak,
+          }),
+        );
+        const page = pages[0]?.page;
+        if (!page) throw new Error("no page");
+        // The MCP link names the public base URL; the request goes to the
+        // published port with that Host, as a proxy sends it.
+        const link = new URL(
+          mode === "rest"
+            ? `/api/v1/query-results/${page.result_id}.csv`
+            : (page.csv_url ?? ""),
+          BASE,
+        );
+        const csv = await call(
+          link.pathname + link.search,
+          "count",
+          mode === "rest" ? { cookie: who.cookie } : {},
+        );
+        expect(csv.status).toBe(200);
+        expect(csv.type).toMatch(/^text\/csv/);
+        // This payload has no embedded newlines: one line a row, and the header.
+        expect(csv.lines).toBe(50001);
+        expect(csv.bytes).toBeGreaterThan(50_000_000);
+        console.log(
+          JSON.stringify({
+            mode,
+            csv_bytes: csv.bytes,
+            csv_rows: csv.lines - 1,
+            csv_cgroup_peak: (await probe<ProbeState>("/state")).peak,
+          }),
+        );
+      }
+    } else if (workload.startsWith("slow")) {
+      const count = Number(workload.slice(4));
+      await Promise.all(
+        Array.from({ length: count }, (_, index) => build(index)),
+      );
+      const one = await send("rest", 8, 10, 1, 1);
+      const two = await send("rest", 8, 10, 1, 2);
+      expect([one.status, two.status]).toEqual([200, 200]);
+      const limit = Math.floor(
+        (30 * 1024 - one.bytes - 1024) / (two.bytes - one.bytes),
+      );
+      const small = await send("rest", 8, 10, 1, limit);
+      expect(small.status).toBe(200);
+      expect(small.bytes * 2).toBeLessThanOrEqual(64 * 1024);
+      expect(small.bytes * 2).toBeGreaterThanOrEqual(56 * 1024);
+    } else if (workload === "building") {
+      for (const index of [0, 1, 0, 1]) await build(index);
+      const filled = await probe<ProbeState>("/fill", {
+        principal: reader(2).id,
+      });
+      expect(filled.held).toBe(filled.budget);
+      const refused = await Promise.all([build(0), build(1)]);
+      expect(refused.map(({ status }) => status)).toEqual([503, 503]);
+      await probe("/release");
+    } else if (workload === "batch")
+      expect((await send("mcp", 0, mcpWidth, 8)).status).toBe(200);
+    else {
+      const modes =
+        workload === "mixed" ? (["rest", "mcp"] as const) : [workload];
+      await Promise.all(
+        Array.from({ length: 8 }, (_, index) => {
+          const mode = modes[index % modes.length] === "mcp" ? "mcp" : "rest";
+          return send(mode, index, mode === "rest" ? restWidth : mcpWidth);
+        }),
+      );
+    }
+    const measured = await probe<ProbeState>("/state");
+    const { held, peak, oomKill } = measured;
+    const factor = held ? measured.grown / (held / 2) : null;
+    if (workload === "pages") expect(held).toBe(0);
+    else
+      expect(held > 0 || workload === "batch", "no slow answers held").toBe(
+        true,
+      );
+    console.log(
+      JSON.stringify({
+        shape,
+        workload,
+        memory,
+        slots: slots ?? "sized",
+        peak,
+        oomKill,
+        held,
+        factor,
+      }),
+    );
+    expect(oomKill).toBe(0);
+    expect(peak).toBeLessThanOrEqual(448 * MIB);
+    // Every answer a reader held is released once its reader goes.
+    for (const client of clients) client.destroy();
+    await expect
+      .poll(async () => (await probe<ProbeState>("/state")).held, {
+        timeout: 30_000,
+      })
+      .toBe(0);
+  } finally {
+    for (const client of clients) client.destroy();
+    clean();
+    rmSync(project, { recursive: true, force: true });
   }
-}, 300_000);
+}
 
 afterAll(async () => {
   await resultPool.end();
