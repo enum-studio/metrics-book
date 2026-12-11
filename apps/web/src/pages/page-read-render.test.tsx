@@ -160,7 +160,25 @@ async function openPage({
 const tile = () => document.querySelector("[data-kpi-value]")?.textContent;
 const notice = () => document.querySelector("[data-block=notice]");
 
+const priorWeeklyQuery = {
+  dataset: "shop",
+  aql: "explore { dimensions { bucket: calendar.reviewed_day | week() } measures { value: net_sales } filters { calendar.reviewed_day >= @2026-11-01, calendar.reviewed_day <= @2026-11-11 } sorts { bucket asc } }",
+  input: {
+    filters: [{ field: "shops.market", operator: "is", values: ["DK"] }],
+    conditions: [],
+    sorts: [],
+    dateDrills: [],
+  },
+  limit: 1000,
+  page_size: 1000,
+};
+
 const tileLines = [
+  line({
+    deferred: [
+      { block: "0.0", part: "tile:0:previous_spark", query: priorWeeklyQuery },
+    ],
+  }),
   line({ block: "0.0", part: "tile:0:current", answer: answer(100) }),
   line({ block: "0.0", part: "tile:0:comparison", answer: answer(80) }),
   line({
@@ -171,9 +189,10 @@ const tileLines = [
   line({ done: true, queries: 2 }),
 ].join("");
 
-it("draws a KPI before its prior weekly series and reads that series once on focus", async () => {
+it("replays the server-planned weekly series across midnight when the page omits period and comparison controls", async () => {
   const page = await openPage({
     blocks: [{ kpi_tiles: { metrics: [SALES], sparkline: true } }],
+    page: { filters: [] },
     query: () => series([["2025-10-01", 40]]),
   });
   await vi.waitFor(() => {
@@ -189,6 +208,7 @@ it("draws a KPI before its prior weekly series and reads that series once on foc
   expect(page.requests).toHaveLength(1);
   const link = document.querySelector<HTMLElement>("[data-kpi-link]");
   if (!link) throw new Error("Missing KPI link");
+  vi.setSystemTime(new Date("2026-11-25T12:00:00Z"));
   act(() => {
     link.focus();
   });
@@ -197,13 +217,10 @@ it("draws a KPI before its prior weekly series and reads that series once on foc
       "biggest gap",
     );
   });
-  expect(page.requests[1]).toMatchObject({
+  expect(page.requests[1]).toEqual({
     path: "/api/v1/query",
-    body: { dataset: "shop", limit: 1000, page_size: 1000 },
+    body: priorWeeklyQuery,
   });
-  expect(JSON.stringify(page.requests[1]?.body)).toContain(
-    "orders.ordered_at | week()",
-  );
   act(() => {
     link.blur();
     link.focus();

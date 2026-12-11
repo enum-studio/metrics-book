@@ -107,7 +107,9 @@ The planner turns blocks into asks and merges asks that one explore answers:
   membership exact for every metric of the example pages.
 - A signed-in interactive reader sends `defer_kpi_comparison_series: true`.
   A built-in KPI needs its prior weekly series for its change tooltip and for
-  a matching hovered week. It reads the same governed series on inspection.
+  a matching hovered week. The API sends the complete deferred query before
+  the first values. Inspection submits that query through the governed query API,
+  with the dates, dataset field, limits and filters of the original page read.
   The initial page read still includes the current line and both headline
   totals. All series count towards the 40-query limit. Anonymous readers,
   exports, custom drawings and clients that omit the option read every series

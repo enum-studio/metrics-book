@@ -176,8 +176,7 @@ function Tile({
   const descriptor = usePageMetricRead(viewer, metric);
   const deferComparison =
     source?.read.deferKpiComparisons === true &&
-    props.inputs.sparkline === true &&
-    props.filters.comparison !== null;
+    props.inputs.sparkline === true;
   const query = tileData(
     metric,
     props,
@@ -194,13 +193,7 @@ function Tile({
       filters={props.filters}
       comparisonRead={
         deferComparison && descriptor !== null
-          ? comparisonSparkQuery(
-              metric,
-              props.filters,
-              props.parameter,
-              descriptor,
-              source,
-            )
+          ? comparisonSparkQuery(source)
           : undefined
       }
       data={descriptor === null ? undefined : data}
@@ -253,7 +246,12 @@ function TileView({
   // Keep the detail read on this page while the pointer moves between weeks.
   // Leaving the page cancels it; another focus in this generation reuses it.
   const comparisons = comparisonRead
-    ? [{ ...comparisonRead, enabled: loaded && inspecting }]
+    ? [
+        {
+          ...comparisonRead,
+          enabled: comparisonRead.enabled === true && loaded && inspecting,
+        },
+      ]
     : [];
   const [weekly] = useQueries({ queries: comparisons });
   const inspectionEvents =

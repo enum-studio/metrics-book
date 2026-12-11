@@ -23,7 +23,12 @@ import {
   type PageLookups,
   type RefusedPart,
 } from "./page-asks.js";
-import { partAnswer, planPage, type PlannedQuery } from "./page-plan.js";
+import {
+  partAnswer,
+  planPage,
+  type OwnAsk,
+  type PlannedQuery,
+} from "./page-plan.js";
 import { exportedSections, exportScoped } from "./page-read-export.js";
 import type { PageAnswer } from "./pages.js";
 import {
@@ -102,8 +107,16 @@ export const pagePlanAnswer = z.object({
 });
 export type PagePlanAnswer = z.infer<typeof pagePlanAnswer>;
 
+/** One interactive detail read, frozen before the page starts executing. */
+type DeferredSeries = {
+  block: string;
+  part: string;
+  query: Pick<OwnAsk, "dataset" | "aql" | "input" | "limit" | "page_size">;
+};
+
 /** One NDJSON line of a read. */
 export type PageReadLine =
+  | { deferred: DeferredSeries[] }
   | { block: string; part: string; answer: QueryAnswer }
   | { block: string; part: string; error: z.infer<typeof refusal> }
   /**
@@ -272,20 +285,32 @@ export function createPageRead(deps: Deps) {
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
     const scope = principal.page_export;
-    if (scope === undefined)
+    if (scope === undefined) {
+      const deferred: DeferredSeries[] = [];
+      const eager = selectedAsks.filter((ask) => {
+        if (!deferKpiComparisons || ask.kind !== "own" || !ask.onKpiInspection)
+          return true;
+        const { block, part, dataset, aql, input, limit, page_size } = ask;
+        deferred.push({
+          block,
+          part,
+          query: { dataset, aql, input, limit, page_size },
+        });
+        return false;
+      });
       return {
         input,
-        asks: selectedAsks.filter(
-          (ask) =>
-            !(deferKpiComparisons && ask.kind === "own" && ask.onKpiInspection),
-        ),
+        asks: eager,
+        deferred,
         planned: plan,
         refused: refused.filter(kept),
       };
+    }
     const { planned, outside } = exportScoped(scope, plan);
     return {
       input,
       asks: selectedAsks,
+      deferred: [],
       planned,
       refused: [...refused.filter(kept), ...outside],
     };
@@ -368,7 +393,7 @@ export function createPageRead(deps: Deps) {
       raw: PageReadInput,
       requestId: string,
     ) {
-      const { input, asks, planned, refused } = await prepare(
+      const { input, asks, planned, refused, deferred } = await prepare(
         principal,
         path,
         raw,
@@ -410,6 +435,7 @@ export function createPageRead(deps: Deps) {
           return run(
             principal,
             planned,
+            deferred,
             refused,
             requestId,
             prepaid,
@@ -424,6 +450,7 @@ export function createPageRead(deps: Deps) {
   async function run(
     principal: Principal,
     planned: readonly PlannedQuery[],
+    deferred: DeferredSeries[],
     refused: readonly RefusedPart[],
     requestId: string,
     prepaid: PrepaidRead,
@@ -523,6 +550,7 @@ export function createPageRead(deps: Deps) {
       }
     };
     try {
+      if (deferred.length) await send({ deferred });
       for (const { block, part, error } of refused)
         await send({ block, part, error: refusalOf(error) });
       const work = planned.map(run);
