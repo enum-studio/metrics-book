@@ -9,6 +9,7 @@ import typer
 
 from metrics_book import sizing
 from metrics_book.commands import DryRunOption, JsonOption
+from metrics_book.dbt_profile import DUCKDB_HEADROOM_SETTING, HEADROOM_RULE
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
@@ -159,8 +160,8 @@ def summary(result: sizing.Sizing) -> str:
         f"(measured by each load; {sizing.SCRATCH_CEILING} sets it)"
     )
     lines.append(
-        f"load DuckDB headroom: {sizing.HEADROOM_RULE} "
-        f"(measured by each load; {sizing.DUCKDB_HEADROOM_SETTING} sets the floor)"
+        f"load DuckDB headroom: {HEADROOM_RULE} "
+        f"(measured by each load; {DUCKDB_HEADROOM_SETTING} sets the floor)"
     )
     return "\n".join(lines)
 
