@@ -28,6 +28,7 @@ import { exportFormat } from "./export-formats";
 import { pageAlertChoices } from "./metric-alert-choices";
 import { ClearFilters, usePageFilters, useSharedFilters } from "./use-filters";
 import { PageReadContext, pageReadQuery, refreshRead } from "./page-read";
+import { endLastView, keepLastView, whenIdle } from "./last-view";
 import { watchPageTiming } from "./page-timing";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
@@ -110,7 +111,17 @@ export default function PageScreen() {
   // Where this read's load went, as performance entries (page-timing.ts).
   const measuring = reading && format === undefined;
   useEffect(() => {
-    if (measuring) return watchPageTiming(client, readKey);
+    if (!measuring) return;
+    // A settled page is kept to paint the next reload; the layer that
+    // painted this one goes either way (last-view.ts).
+    return watchPageTiming(client, readKey, (settled) => {
+      // Copied when the browser is idle: a settled page has nothing to wait on.
+      if (settled)
+        whenIdle(() => {
+          keepLastView(client);
+        });
+      endLastView();
+    });
     // A new key is a new load; the hash names it.
   }, [measuring, client, readHash]);
   useScrollToHash(
