@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { parse } from "yaml";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
@@ -8,7 +8,12 @@ import {
   AuthorizerUnavailable,
   createAuthorizer,
 } from "./authorize.js";
-import { MAX_AGE_MS, withDecisionScope } from "./decision-scope.js";
+import {
+  createSharedDecisions,
+  MAX_AGE_MS,
+  SHARED_MAX_AGE_MS,
+  withDecisionScope,
+} from "./decision-scope.js";
 import type { Principal } from "./principal.js";
 
 // A request asks Cerbos each question once (decision-scope.ts). Real Cerbos
@@ -24,7 +29,12 @@ afterEach(() => {
 
 type Asked = { resources: { resource: { id: string }; actions: string[] }[] };
 
-async function counted() {
+/**
+ * `shared` is how long a decision may come from an earlier request. Off for
+ * the request-scope tests below, which count every check; the tests of the
+ * store itself ask for it.
+ */
+async function counted(shared = 0) {
   const checks: Asked[] = [];
   const state = { failing: false };
   const proxy = createServer((incoming, outgoing) => {
@@ -65,6 +75,7 @@ async function counted() {
   return {
     authorizer: createAuthorizer(
       new URL(`http://127.0.0.1:${String(address.port)}`),
+      { sharedMaxAgeMs: shared },
     ),
     checks,
     state,
@@ -399,4 +410,225 @@ it("rests on a Cerbos that never reloads its policies while it runs", () => {
     expect(config.storage?.driver, path).toBe("disk");
     expect(config.storage?.disk?.watchForChanges, path).toBe(false);
   }
+});
+
+// Answers kept across requests (decision-scope.ts, SHARED_MAX_AGE_MS): a later
+// request takes the answer an earlier one got for the exact same question,
+// for at most a few seconds. Every other test above turns the store off.
+
+it("answers a later request as Cerbos does when asked each time, with no check for a question an earlier request asked", async () => {
+  const { authorizer, checks } = await counted(SHARED_MAX_AGE_MS);
+  const seen = new Set<boolean>();
+  for (const roles of ROLES)
+    for (const action of ACTIONS) {
+      const resources = DATASETS.map((name) => dataset(name));
+      // The authorizer without a request's scope asks Cerbos every time.
+      const asked = await authorizer.authorize(
+        person(roles),
+        action,
+        resources,
+      );
+      const first = await withDecisionScope(() =>
+        authorizer.authorize(person(roles), action, resources),
+      );
+      const before = checks.length;
+      const later = await withDecisionScope(() =>
+        authorizer.authorize(person(roles), action, resources),
+      );
+      expect(first).toEqual(asked);
+      expect(later).toEqual(asked);
+      expect(checks.length - before).toBe(0);
+      for (const each of asked) seen.add(each);
+    }
+  expect([...seen].sort()).toEqual([false, true]);
+});
+
+it("asks again for any change of the question, a revoked role included", async () => {
+  const { authorizer, checks } = await counted(SHARED_MAX_AGE_MS);
+  const sales = dataset("ecommerce_sales");
+  const ask = (who: Principal, resource = sales, action = "query") =>
+    withDecisionScope(() => authorizer.authorize(who, action, [resource]));
+  // The same person, before and after a role is taken away: one request each.
+  expect(await ask(person(["admin"]))).toEqual([true]);
+  expect(await ask(person(["admin"]))).toEqual([true]);
+  expect(checks).toHaveLength(1);
+  expect(await ask(person(["nobody_has_this"]))).toEqual([false]);
+  expect(checks).toHaveLength(2);
+  expect(await ask(person(["admin"]))).toEqual([true]);
+  expect(checks).toHaveLength(2);
+  // Another principal id, kind, attribute, resource attribute, id or action.
+  await ask({ ...person(["viewer"]), id: "someone-else" });
+  await ask({ ...person(["viewer"]), kind: "service_account" });
+  await ask(person(["viewer"], { region: ["DK"] }));
+  await ask(person(["viewer"]), dataset("ecommerce_sales", { tags: ["x"] }));
+  await ask(person(["viewer"]), dataset("ecommerce_profit"));
+  await ask(person(["viewer"]), sales, "describe");
+  expect(checks).toHaveLength(8);
+  // Each of them, once more: kept.
+  await ask(person(["viewer"]), sales, "describe");
+  await ask({ ...person(["viewer"]), id: "someone-else" });
+  expect(checks).toHaveLength(8);
+});
+
+it("keeps an answer no longer than SHARED_MAX_AGE_MS from when it was asked, however often it is used", async () => {
+  const { authorizer, checks } = await counted(SHARED_MAX_AGE_MS);
+  let now = 5_000_000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const ask = () =>
+    withDecisionScope(() =>
+      authorizer.authorize(person(["viewer"]), "query", [
+        dataset("ecommerce_sales"),
+      ]),
+    );
+  await ask();
+  now += SHARED_MAX_AGE_MS - 1_000;
+  await ask();
+  expect(checks).toHaveLength(1);
+  // A use does not make it younger.
+  now += 999;
+  await ask();
+  expect(checks).toHaveLength(1);
+  now += 1;
+  await ask();
+  expect(checks).toHaveLength(2);
+});
+
+it("keeps no failed check and drops every kept answer when one fails", async () => {
+  const { authorizer, checks, state } = await counted(SHARED_MAX_AGE_MS);
+  const ask = (name: string) =>
+    withDecisionScope(() =>
+      authorizer.authorize(person(["viewer"]), "query", [dataset(name)]),
+    );
+  const expected = await ask("ecommerce_sales");
+  expect(await ask("ecommerce_sales")).toEqual(expected);
+  expect(checks).toHaveLength(1);
+  state.failing = true;
+  await expect(ask("ecommerce_profit")).rejects.toBeInstanceOf(
+    AuthorizerUnavailable,
+  );
+  state.failing = false;
+  // The failed question was not kept, and neither was anything before it.
+  expect(await ask("ecommerce_sales")).toEqual(expected);
+  expect(await ask("ecommerce_profit")).toEqual(
+    await authorizer.authorize(person(["viewer"]), "query", [
+      dataset("ecommerce_profit"),
+    ]),
+  );
+  expect(checks).toHaveLength(5);
+});
+
+it("shares only a settled answer: two requests asking at once each ask", async () => {
+  const { authorizer, checks } = await counted(SHARED_MAX_AGE_MS);
+  const ask = () =>
+    withDecisionScope(() =>
+      authorizer.authorize(person(["viewer"]), "query", [
+        dataset("ecommerce_sales"),
+      ]),
+    );
+  const answers = await Promise.all([ask(), ask()]);
+  expect(answers[0]).toEqual(answers[1]);
+  expect(checks).toHaveLength(2);
+  await ask();
+  expect(checks).toHaveLength(2);
+});
+
+it("never keeps what the sync lane, decide, or a call outside a request asks", async () => {
+  const { authorizer, checks } = await counted(SHARED_MAX_AGE_MS);
+  const viewer = person(["viewer"]);
+  const sales = dataset("ecommerce_sales");
+  // Warm the store.
+  await withDecisionScope(() => authorizer.authorize(viewer, "query", [sales]));
+  expect(checks).toHaveLength(1);
+  const syncAsk = () =>
+    withDecisionScope(() =>
+      authorizer.authorize(viewer, "query", [sales], {
+        signal: new AbortController().signal,
+      }),
+    );
+  await syncAsk();
+  await syncAsk();
+  expect(checks).toHaveLength(3);
+  await authorizer.authorize(viewer, "query", [sales]);
+  expect(checks).toHaveLength(4);
+  await authorizer.decide?.(viewer, "query", sales);
+  await authorizer.decide?.(viewer, "query", sales);
+  expect(checks).toHaveLength(6);
+  // The warm answer is still there for the next request.
+  await withDecisionScope(() => authorizer.authorize(viewer, "query", [sales]));
+  expect(checks).toHaveLength(6);
+});
+
+it("keeps at most its size, oldest first, and nothing when its age is zero", () => {
+  const store = createSharedDecisions(1_000, 3);
+  for (const [index, key] of ["a", "b", "c", "d"].entries())
+    store.keep(key, index % 2 === 0, 100 + index, 100 + index);
+  expect(store.size).toBe(3);
+  expect(store.get("a", 110)).toBeUndefined();
+  expect(store.get("b", 110)).toEqual({ at: 101, allowed: false });
+  expect(store.get("d", 110)).toEqual({ at: 103, allowed: false });
+  // Too old to be asked for, or too long a question: not kept.
+  store.keep("old", true, 0, 5_000);
+  store.keep("x".repeat(20_000), true, 5_000, 5_000);
+  expect(store.get("old", 5_000)).toBeUndefined();
+  expect(store.size).toBe(3);
+  // Gone at its age, and not before.
+  expect(store.get("c", 101 + 999)).toBeDefined();
+  expect(store.get("c", 102 + 1_000)).toBeUndefined();
+  const off = createSharedDecisions(0, 3);
+  off.keep("a", true, 1, 1);
+  expect(off.size).toBe(0);
+  store.clear();
+  expect(store.size).toBe(0);
+});
+
+it("rests on an api that restarts whenever Cerbos is recreated", () => {
+  // An answer kept across requests is as old as SHARED_MAX_AGE_MS at most,
+  // and a Cerbos recreated with other policies takes the api with it
+  // (docs/decisions/access.md): compose restarts api on a recreated cerbos.
+  for (const path of [
+    "../../../../stack/compose.yml",
+    "../../../cli/src/metrics_book/assets/compose.yml",
+    "../../../../examples/ecommerce/compose.yml",
+  ]) {
+    const compose = parse(
+      readFileSync(new URL(path, import.meta.url), "utf8"),
+    ) as {
+      services?: {
+        api?: { depends_on?: { cerbos?: { restart?: unknown } } };
+      };
+    };
+    expect(compose.services?.api?.depends_on?.cerbos?.restart, path).toBe(true);
+  }
+});
+
+it("rests on policies that read nothing but the question: no clock", () => {
+  // A kept answer is the answer to the same input, so a condition must read
+  // nothing outside the input. CEL's time functions are the one way a shipped
+  // policy could (a project's own policy that reads the clock is read as of
+  // the first asking within SHARED_MAX_AGE_MS: docs/decisions/access.md).
+  const clock =
+    /\b(now|timeSince|timestamp|duration|getFullYear|getMonth|getDayOfMonth|getDayOfWeek|getDayOfYear|getDate|getHours|getMinutes|getSeconds|getMilliseconds)\s*\(/;
+  const strings = (value: unknown): string[] =>
+    typeof value === "string"
+      ? [value]
+      : Array.isArray(value)
+        ? value.flatMap(strings)
+        : value !== null && typeof value === "object"
+          ? Object.values(value).flatMap(strings)
+          : [];
+  let policies = 0;
+  for (const folder of [
+    "../../../../examples/ecommerce/access/policies",
+    "../../../cli/src/metrics_book/assets/project/access/policies",
+  ]) {
+    const directory = new URL(`${folder}/`, import.meta.url);
+    for (const name of readdirSync(directory)) {
+      if (!name.endsWith(".yaml")) continue;
+      policies++;
+      const text = readFileSync(new URL(name, directory), "utf8");
+      for (const each of strings(parse(text)))
+        expect(each, `${folder}/${name}`).not.toMatch(clock);
+    }
+  }
+  expect(policies).toBeGreaterThanOrEqual(28);
 });

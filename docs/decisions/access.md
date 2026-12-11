@@ -226,6 +226,60 @@ This stops being right if Cerbos reloads policies while it runs, or if a
 request can change its principal's roles or attributes without making a new
 principal.
 
+## A few seconds of answers across requests
+
+Decided 11 December 2026, for page speed. On a
+test VM, a warm page read asked Cerbos 29 to 30 questions (resource and
+action) in 5 to 6 calls, and Cerbos spent 11 to 19 ms of CPU on them whatever
+the transport: the engine, not the wire, is the cost. A unix socket saved
+under 1 ms a page, and an embedded Cerbos needs bundles Cerbos Hub builds.
+But after the first page, 0 to 2 of those questions were new: the 18 dataset,
+5 action and 5 record type checks are the same for a principal on every page.
+
+`authorize` now also takes an answer from an earlier request: one store per
+authorizer (`createSharedDecisions` in `access/decision-scope.ts`), asked
+after the request's own memo and before Cerbos. A remembered decision is still
+Cerbos's decision: the key is the same exact input the memo uses (the
+principal as sent, with id, roles, attributes and kind; the resource's kind,
+id and attributes; the action), Cerbos answers by that input and nothing else
+while its policies are the same, and the policies are the same for as long as
+the api and Cerbos pair runs. Roles and attributes are resolved from Postgres
+on every request and are part of the key, so a revoked role, a changed
+attribute or a changed catalog attribute is another question on the very next
+request, and no mark is needed to see it. The store is a backstop around the
+one gap, a Cerbos replaced with other policies:
+
+- compose restarts the api when Cerbos is recreated (`restart: true`, pinned
+  in all three compose files by `decision-scope_security_test.ts`), and
+  Cerbos never reloads (`watchForChanges: false`, pinned in every shipped config);
+- an answer is kept 10 s from when it was asked (`SHARED_MAX_AGE_MS`), and a
+  use never makes it younger, so a deployment that replaces Cerbos on its own
+  shows the new policies within 10 s;
+- any failed check empties the store, so a Cerbos that went away to come back
+  with other policies is asked afresh;
+- at most 4096 answers are kept, the oldest out first, and a question longer
+  than 16 KiB is not kept;
+- only a settled answer is kept: a pending one is not shared, and a failed
+  check keeps nothing.
+
+Every request still writes its audit rows for every decision it uses, kept or
+asked: the store answers the boolean, the caller records the decision as
+before. `decide` (the outputs an audit rests on), `hasAdminPermission` and the
+sync lane never read or write it. An impersonated or narrowed principal is
+another question, because its id, roles or attributes differ. The shipped
+policies read nothing outside the input and no clock, which
+`decision-scope_security_test.ts` pins by refusing CEL's time functions in
+them. A project's own policy that reads the clock is read as of the first
+asking within the 10 s.
+
+Not built: a policy bundle digest or Postgres change marks in the key. The
+marks add nothing the key lacks, and a digest needs the api to learn the
+deployed bundle, which is a new environment variable or a file baked into the
+api image. This stops being right if a decision starts to read anything that
+is not in the question, if Cerbos reloads policies while it runs, or if a
+deployment replaces Cerbos with other policies without restarting the api and
+10 s is too long: then the bundle digest goes in the key.
+
 ## Domains
 
 Martin approved access by domain on 29 November 2026
