@@ -59,19 +59,24 @@ snapshot is older than the last fold skips too rather than fail its write.
 It deletes the domain's records below the oldest running transaction and
 writes the horizon row anew, raising its value when it can. A mark holds
 only while the horizon row is the one it saw, so every fold makes every
-earlier mark stale. The row is written anew even when the value stays: after
-a restore into another cluster the restored horizon is ahead of the new
-cluster's ids, and a fold that deleted records without writing the row
-would let a mark hold past a change it never saw.
+earlier mark stale. The row is written anew even when the value stays, so
+a fold that deleted records never lets a mark hold past a change it never
+saw.
 
-A restore writes each horizon row anew, which gives it a new xmin, so no
-mark from before the restore holds. `change_record` is not restored: its
-ids belong to the old cluster. A missing horizon row answers changed.
+A backup leaves `change_record` out: its ids belong to the cluster that
+wrote them. Restoring writes each horizon row anew, which gives it a new
+xmin, and the recovery runbook's `clear-logins` step then deletes any
+records an older archive brought and writes each horizon row again at its
+own transaction id, before any API starts. So no mark from before the
+restore holds, the horizon is in the new cluster's ids, and a fresh mark
+holds again once recovery ends. The sandbox restore test skips
+`change_record` data too. A missing horizon row answers changed.
 
 A mark compares the horizon row's xmin, a 32-bit id. A restore into another
 cluster with an API process left running could in principle give the new row
-the same xmin and value as the one a mark saw; the runbook replaces the
-server and so the process, which makes that out of reach.
+the same xmin and value as the one a mark saw; the runbook keeps the API
+stopped until `clear-logins` has run and then starts new processes, which
+makes that out of reach.
 
 ## What it does not cover
 

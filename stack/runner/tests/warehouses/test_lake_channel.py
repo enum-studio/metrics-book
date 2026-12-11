@@ -126,3 +126,34 @@ def test_a_failure_in_the_middle_of_a_frame_closes_it(
     finally:
         step.close()
         server.stop.set()
+
+
+def test_a_missing_served_run_advises_fresh_volumes_only_on_a_fresh_marts(
+    tmp_path: Path,
+) -> None:
+    from metrics_book_runner.warehouses import WarehouseRefusal
+
+    marts = tmp_path / "marts"
+    marts.mkdir()
+    owner = os.getuid()
+
+    def refusal(kept: tuple[str, ...]) -> WarehouseRefusal:
+        with (
+            pytest.raises(WarehouseRefusal) as refused,
+            lake_steps.served_generation(marts, "served", owner, kept),
+        ):
+            pass
+        assert refused.value.code == "publish.lake_refused"
+        return refused.value
+
+    # Fresh build and marts volumes beside an old anfra config: no run it names
+    # is here, so starting empty loses nothing.
+    fresh = refusal(("older", "served"))
+    assert (fresh.field, fresh.value) == ("served_generation", "served")
+    assert fresh.suggestion == lake_steps.FRESH_MARTS_SUGGESTION
+    # A marts volume that still holds another kept run lost only the served
+    # one: an empty lake would drop rows that run still has (D15).
+    (marts / "older").mkdir()
+    kept = refusal(("older", "served"))
+    assert kept.suggestion != lake_steps.FRESH_MARTS_SUGGESTION
+    assert "incident" in kept.suggestion

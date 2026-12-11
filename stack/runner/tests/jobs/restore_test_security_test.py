@@ -2144,6 +2144,75 @@ def test_clear_logins_removes_sessions_and_keys_of_an_old_archive(
             )
 
 
+# A reading's mark and the question apps/api/src/services/change-marks.ts asks
+# of it: the mark holds while the domain's horizon row is the one it saw and
+# no committed record of the domain is missing from its snapshot.
+CHANGE_MARK = """select pg_current_snapshot()::text,
+    h.xmin::text || ':' || h.horizon::text
+    from change_horizon h where h.domain = %s"""
+CHANGE_MARK_HOLDS = """select coalesce(
+    h.xmin::text || ':' || h.horizon::text = %(horizon)s
+    and not exists (select from change_record r where r.domain = %(domain)s
+        and r.xid >= pg_snapshot_xmin(%(snapshot)s::pg_snapshot)
+        and not pg_visible_in_snapshot(r.xid, %(snapshot)s::pg_snapshot)), false)
+    from (select) one left join change_horizon h on h.domain = %(domain)s"""
+
+
+def test_clear_logins_makes_every_earlier_change_mark_stale(
+    login_server: Database, tmp_path: Path
+) -> None:
+    def holds(
+        reader: psycopg.Connection[tuple[object, ...]],
+        domain: str,
+        mark: tuple[object, ...],
+    ) -> object:
+        row = reader.execute(
+            CHANGE_MARK_HOLDS,
+            {"domain": domain, "snapshot": mark[0], "horizon": mark[1]},
+        ).fetchone()
+        assert row is not None
+        return row[0]
+
+    domains = ("auth", "catalog")
+    with psycopg.connect(login_server.url("migrator")) as connection:
+        # An archive taken before backups left change_record out restores
+        # another cluster's ids.
+        connection.execute(
+            "insert into change_record(domain, xid) "
+            "values ('auth', '3'), ('catalog', '3')"
+        )
+    with psycopg.connect(login_server.url("api_rw"), autocommit=True) as reader:
+        # A reader that read the restored state before recovery finished.
+        earlier = {}
+        for domain in domains:
+            mark = reader.execute(CHANGE_MARK, (domain,)).fetchone()
+            assert mark is not None
+            earlier[domain] = mark
+            assert holds(reader, domain, mark) is True
+        cleared = compare_schema(
+            login_server, login_server, tmp_path, ("clear-logins",)
+        )
+        assert cleared.returncode == 0, cleared.stderr
+        assert reader.execute(
+            "select count(*) from change_record where xid = '3'"
+        ).fetchone() == (0,)
+        # Each horizon row is written at the id of the transaction that wrote
+        # it, so its value is in this cluster's ids.
+        assert reader.execute(
+            """select count(*) from change_horizon
+            where horizon::text::bigint %% 4294967296 = xmin::text::bigint
+            and domain = any(%s)""",
+            (list(domains),),
+        ).fetchone() == (2,)
+        # clear-logins writes no catalog table, so the catalog mark goes stale
+        # only because its horizon row was written anew.
+        for domain in domains:
+            assert holds(reader, domain, earlier[domain]) is False, domain
+            fresh = reader.execute(CHANGE_MARK, (domain,)).fetchone()
+            assert fresh is not None
+            assert holds(reader, domain, fresh) is True, domain
+
+
 def test_missing_recovery_container_fails_the_comparison(
     isolated_restore_server: Database, tmp_path: Path
 ) -> None:
