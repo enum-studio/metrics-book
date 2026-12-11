@@ -12,6 +12,7 @@ import {
   forgetPlanSyntax,
   PLAN_SYNTAX_BUDGET_BYTES,
   PLAN_SYNTAX_BYTES_PER_NODE,
+  PLAN_SYNTAX_BYTES_PER_PLAN,
   planSyntaxKept,
   planTree,
 } from "./plan-syntax.js";
@@ -47,10 +48,12 @@ it("parses and scans a plan once for every checker of every query", async () => 
   expect(calls("parses", `${PLAN} `)).toBe(1);
 });
 
-it("counts a kept plan by its tree, not only its text", async () => {
+it("counts a kept plan by its tree and its own records, not only its text", async () => {
   await planTree(PLAN);
   expect(planSyntaxKept().bytes).toBeGreaterThan(
-    Buffer.byteLength(PLAN) + 10 * PLAN_SYNTAX_BYTES_PER_NODE,
+    Buffer.byteLength(PLAN) +
+      PLAN_SYNTAX_BYTES_PER_PLAN +
+      10 * PLAN_SYNTAX_BYTES_PER_NODE,
   );
 });
 
