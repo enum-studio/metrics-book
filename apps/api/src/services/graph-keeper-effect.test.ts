@@ -138,6 +138,8 @@ it("times the first request after a catalog change, with and without the keeper"
     logger,
     gitSha: "keeper-effect",
     catalog: catalogService,
+    // The catalog routes mount beside search; this probe asks no search.
+    search: {} as never,
     pageService: createPageService({
       pages: pages(),
       pool: api,
