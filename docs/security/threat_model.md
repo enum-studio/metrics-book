@@ -3063,7 +3063,7 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   and report elapsed time with no server timing steps.
 - At most `ANFRA_QUERIES_IN_FLIGHT` `/core.query` calls run in flight in the
   process, shared by JSON and streams across engine instances. `mb sizing`
-  sets it from the api's memory: 2 at the 512 MiB floor, up to 16 on a large
+  sets it from the api's memory: 2 at the 512 MiB floor, up to 6 on a large
   host; unset it is 2. The api accepts 1 to 64 and refuses to start with a
   count its V8 heap cannot hold (60 MiB a build beside 139 MiB), so the bound
   stays within the api's memory limit. One page read sends at most 3 of its

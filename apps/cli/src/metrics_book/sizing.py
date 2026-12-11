@@ -70,7 +70,11 @@ API_HEAP_SHARE = 2
 API_BASE_HEAP_MIB = 139
 API_SLOT_HEAP_MIB = 60
 API_QUERY_SLOTS_MIN = 2
-API_QUERY_SLOTS_MAX = 16
+# anfra 0.25 compiles one query at a time: one page read at 15 queries in flight
+# ran slower than at 3, so the api reads at most 3 of a page at once and the
+# sized slots stop at two readers' worth until concurrency is measured on a
+# quiet host. The heap rule above still caps a smaller api.
+API_QUERY_SLOTS_MAX = 6
 # Postgres and Cerbos serve every read beside the api: a quarter of the budget's
 # cores each, from their old fixed limits up to these.
 SERVING_SHARE = 4

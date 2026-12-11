@@ -453,7 +453,7 @@ The rule, in `metrics_book/sizing.py`:
 | CPU mode | `MB_STACK_CPU_MODE`, `share` or `cap` | `cap` when other containers were found, else `share` | |
 | fixed services | none | their compose memory limits, 2,976 MiB with the gateway overlay | |
 | API memory | `MB_API_MEMORY` pins it | a sixteenth of the budget, at most 2,048 MiB, within what pins on jobs and anfra leave | at least 512 MiB |
-| API anfra query slots | follows the API's memory, as `MB_HOST_API_QUERY_SLOTS` | what half the API's memory holds, 60 MiB a query beside 139 MiB | 2 to 16; the API refuses to start with more than its heap holds |
+| API anfra query slots | follows the API's memory, as `MB_HOST_API_QUERY_SLOTS` | what half the API's memory holds, 60 MiB a query beside 139 MiB | 2 to 6; the API refuses to start with more than its heap holds |
 | Postgres CPUs | `MB_POSTGRES_CPUS` pins it | a quarter of the budget's cores | 1 to 4 |
 | Cerbos CPUs | `MB_CERBOS_CPUS` pins it | a quarter of the budget's cores | 0.5 to 2 |
 | anfra memory | `MB_ANFRA_MEMORY` pins it | a quarter of what the fixed services and the API leave of the budget | at least 2,048 MiB |
@@ -471,9 +471,9 @@ largest pin that fits). A budget above the host less its reserve refuses with
 | host | jobs | anfra | API | Postgres, Cerbos CPUs |
 |---|---|---|---|---|
 | 8 GiB VM, about 7,900 MiB, 2 CPUs | 2,560 MiB, 1 | 2,048 MiB, 2 | 512 MiB, 1 CPU, 2 slots | 1, 0.5 |
-| 32 GB test VM, about 32,100 MiB, 8 CPUs | 18,929 MiB, 8 | 6,309 MiB, 8 | 1,880 MiB, 2 CPUs, 13 slots | 2, 2 |
-| 64 GiB, 16 CPUs | 42,312 MiB, 16 | 14,104 MiB, 16 | 2,048 MiB, 2 CPUs, 14 slots | 4, 2 |
-| 800 GiB, 96 CPUs | 572,232 MiB, 96 | 190,744 MiB, 96 | 2,048 MiB, 2 CPUs, 14 slots | 4, 2 |
+| 32 GB test VM, about 32,100 MiB, 8 CPUs | 18,929 MiB, 8 | 6,309 MiB, 8 | 1,880 MiB, 2 CPUs, 6 slots | 2, 2 |
+| 64 GiB, 16 CPUs | 42,312 MiB, 16 | 14,104 MiB, 16 | 2,048 MiB, 2 CPUs, 6 slots | 4, 2 |
+| 800 GiB, 96 CPUs | 572,232 MiB, 96 | 190,744 MiB, 96 | 2,048 MiB, 2 CPUs, 6 slots | 4, 2 |
 
 Beside the limits, compose gives serving the right of way:
 
@@ -594,19 +594,31 @@ of a large page spent longer throttled in the api than running there.
 
 Why each rule:
 
-- **The api's slots are its memory, not its cores.** The api is one Node
-  process with one event loop. `ANFRA_QUERIES_IN_FLIGHT` caps the anfra
-  queries it builds at once because each holds about 60 MiB of V8 heap while
-  its result is parsed and checked; 2 was what a 512 MiB container's 259 MiB
-  heap held beside its 139 MiB base. Node gives the heap about half of the
-  container's memory (560 MiB at 1 GiB, 1,120 MiB at 2 GiB), so the slots are
-  computed from half the api's memory, and the api itself refuses at start a
-  count its measured heap cannot hold, naming the count that fits. A page
-  of 13 queries waited in a queue of 2 while anfra had 8 idle cores.
-- **The api's memory stops at 2 GiB.** One event loop uses one core however
-  much memory it has; 16 slots is already more parallel anfra work than the
-  per-user rate of 60 queries a minute lets one person start. More api memory
-  past that buys nothing until the api runs several processes.
+- **The api's memory grows because a small heap costs CPU.** The api is one
+  Node process, and Node gives V8 about half of the container's memory (259
+  MiB at 512 MiB, 1,120 MiB at 2 GiB). On a cold read, paired and alternated
+  on one dev stack, a 2 GiB api spent 30 to 40 percent less CPU per page than
+  a 512 MiB one (Profit, 13 queries: 854 ms to 541 to 605 ms), with
+  byte-identical answers. It stops at 2 GiB: one event loop uses one core
+  however much memory it has.
+- **The api's slots follow its heap, and stop at 6.** `ANFRA_QUERIES_IN_FLIGHT`
+  caps the anfra queries the api builds at once, because each holds about 60
+  MiB of V8 heap while its result is parsed and checked; 2 was what the 259
+  MiB heap held beside its 139 MiB base. The slots are computed from half the
+  api's memory, and the api refuses at start a count its heap cannot hold,
+  naming the count that fits. At 2 GiB with 14 slots, 28 concurrent builds of
+  about 7 MiB each peaked at 377 MiB with no OOM event. The cap of 6 comes
+  from anfra, not memory: anfra 0.25 compiles one query at a time, and one
+  cold page with 15 queries in flight ran slower than with 3 (a 13-table page
+  65 to 110 ms slower, anfra CPU 960 to 1,420 ms). So one page read keeps at
+  most 3 in flight (`PAGE_READ_LANES`), and 6 lets two readers do that at
+  once. Several readers at 14 slots could not be told apart from 2 on a
+  loaded machine; the number rises when a quiet run shows it helps.
+- **More slots fill the answer budget sooner.** The 16 MiB of answers held in
+  flight does not grow with the heap, so one person who starts many large
+  queries at once gets some 503 answers with a retry suggestion where 2 slots
+  made them wait. The refusal is the existing one; the budget's own sizing is
+  separate work.
 - **Postgres and Cerbos get a quarter of the cores, up to 4 and 2.** Every
   query passes through both: Cerbos decides it, Postgres holds the rate
   limit, the audit row and the evidence. On a quiet dev stack their extra

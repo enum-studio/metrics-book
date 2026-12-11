@@ -39,7 +39,7 @@ SIZED = {
     "MB_HOST_ANFRA_CPUS": "3",
     "MB_HOST_API_CPUS": "2",
     "MB_HOST_API_MEMORY": "1880m",
-    "MB_HOST_API_QUERY_SLOTS": "13",
+    "MB_HOST_API_QUERY_SLOTS": "6",
     "MB_HOST_POSTGRES_CPUS": "2",
     "MB_HOST_CERBOS_CPUS": "2",
 }
@@ -87,7 +87,7 @@ def test_sizing_sets_only_the_requested_container_limits(
         api_cpus,
     )
     slots = services["api"]["environment"]["ANFRA_QUERIES_IN_FLIGHT"]
-    assert slots == ("13" if sized else "")
+    assert slots == ("6" if sized else "")
     assert limits(services, "postgres")[1] == (2.0 if sized else 1.0)
     assert limits(services, "cerbos")[1] == (2.0 if sized else 0.5)
     # Weights, reservations and every other setting are fixed.
@@ -140,7 +140,7 @@ def test_the_dev_overlay_takes_the_limits_from_env_files(
     )
     assert limits(services, "anfra") == (6000 * 2**20, 3.0)
     assert limits(services, "api") == (1880 * 2**20, 2.0)
-    assert services["api"]["environment"]["ANFRA_QUERIES_IN_FLIGHT"] == "13"
+    assert services["api"]["environment"]["ANFRA_QUERIES_IN_FLIGHT"] == "6"
 
 
 def test_every_shipped_compose_file_sizes_the_same_services() -> None:

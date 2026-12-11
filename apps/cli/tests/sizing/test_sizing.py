@@ -76,9 +76,9 @@ def test_api_cpu_limit_uses_the_effective_budget_and_honours_a_pin() -> None:
         # The smallest host keeps every old limit: two anfra queries at once.
         (Host(7900, 2, "t"), "512m", "2", "1", "0.5"),
         (Host(16000, 4, "t"), "936m", "5", "1", "1"),
-        (Host(32100, 8, "t"), "1880m", "13", "2", "2"),
-        (Host(64 * GIB, 16, "t"), "2048m", "14", "4", "2"),
-        (Host(800 * GIB, 96, "t"), "2048m", "14", "4", "2"),
+        (Host(32100, 8, "t"), "1880m", "6", "2", "2"),
+        (Host(64 * GIB, 16, "t"), "2048m", "6", "4", "2"),
+        (Host(800 * GIB, 96, "t"), "2048m", "6", "4", "2"),
     ],
 )
 def test_serving_grows_with_the_host_and_the_smallest_keeps_its_limits(
