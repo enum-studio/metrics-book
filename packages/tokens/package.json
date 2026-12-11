@@ -1,6 +1,6 @@
 {
   "name": "@enum-studio/tokens",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Enum Studio's look as CSS custom properties, a Tailwind 4 theme, two self-hosted fonts and the mark.",
   "license": "Apache-2.0",
   "repository": {

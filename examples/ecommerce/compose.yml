@@ -12,7 +12,7 @@
 # digest; the services run the layered images from MB_ANFRA_IMAGE and
 # MB_CERBOS_IMAGE.
 x-base-images:
-  anfra: ghcr.io/holistics/anfra:0.25.0@sha256:bec80c79a4f163551b0028ae7e1a7073cccd36248cb0810a858f3ad37c77f4df
+  anfra: ghcr.io/holistics/anfra:0.25.1@sha256:772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d5581
   cerbos: ghcr.io/cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4
 
 # Every service starts from this and states its exceptions where it is defined.
