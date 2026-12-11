@@ -439,3 +439,62 @@ export function forgetCatalogGraph(): void {
   held = undefined;
   pending = undefined;
 }
+
+/** A pool the graph keeper borrows one client from per check. */
+export type GraphKeeperPool = {
+  connect(): Promise<Queryable & { release(error?: Error | boolean): void }>;
+};
+
+/** How often the keeper asks whether the catalog changed. */
+export const GRAPH_KEEPER_MS = 2_000;
+
+/**
+ * Keeps the graph loaded, so no person's request reads it whole: at start,
+ * and within GRAPH_KEEPER_MS of a catalog change such as a catalog sync. Each
+ * check is a reader like any request's, a read-only snapshot through
+ * catalogGraph, so the graph it keeps is kept and served by the same rules.
+ * While nothing changed, a check asks Postgres only whether anything did.
+ * A failed check is reported and the next one tries again.
+ */
+export function keepCatalogGraphWarm(
+  pool: GraphKeeperPool,
+  failed: (error: unknown) => void,
+  everyMs = GRAPH_KEEPER_MS,
+): { ready: Promise<void>; stop(): Promise<void> } {
+  let running: Promise<void> | undefined;
+  const check = () =>
+    (running ??= (async () => {
+      try {
+        const client = await pool.connect();
+        try {
+          await client.query("begin isolation level repeatable read read only");
+          await catalogGraph(client);
+        } finally {
+          await client.query("rollback").then(
+            () => {
+              client.release();
+            },
+            (cause: unknown) => {
+              client.release(
+                cause instanceof Error ? cause : new Error(String(cause)),
+              );
+            },
+          );
+        }
+      } catch (error) {
+        failed(error);
+      } finally {
+        running = undefined;
+      }
+    })());
+  const ready = check();
+  const timer = setInterval(() => void check(), everyMs);
+  timer.unref();
+  return {
+    ready,
+    async stop() {
+      clearInterval(timer);
+      await running;
+    },
+  };
+}

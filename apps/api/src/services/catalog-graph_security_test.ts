@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import {
   CatalogGraph,
   catalogGraph,
   forgetCatalogGraph,
+  GRAPH_STATEMENT,
+  keepCatalogGraphWarm,
   snapshotReader,
 } from "./catalog-graph.js";
 import { KEPT_STATEMENTS } from "./catalog.js";
@@ -314,4 +316,57 @@ it("keeps statement rows within their byte budget, whatever keys a caller picks"
   await new Promise((resolve) => setImmediate(resolve));
   expect(graph.keptStatementBytes).toBeGreaterThan(8 * 2 ** 20);
   expect(graph.keptStatementBytes).toBeLessThanOrEqual(16 * 2 ** 20);
+});
+
+it("keeps the graph loaded after a commit, so the next reader reads none of it", async () => {
+  let kept = 0;
+  const pool = {
+    connect: async () => {
+      const client = await api.connect();
+      return {
+        query: (text: string, values?: unknown[]) => {
+          if (text === GRAPH_STATEMENT) kept++;
+          return client.query(text, values);
+        },
+        release: (error?: Error | boolean) => {
+          client.release(error);
+        },
+      };
+    },
+  };
+  const failed = vi.fn();
+  const keeper = keepCatalogGraphWarm(pool, failed, 20);
+  try {
+    await keeper.ready;
+    expect(kept).toBe(1);
+    await add("synced");
+    await vi.waitFor(() => {
+      expect(kept).toBe(2);
+    });
+    // A reader is served the graph the keeper read, the commit included.
+    const client = await api.connect();
+    let read = 0;
+    try {
+      await client.query("begin isolation level repeatable read read only");
+      const graph = await catalogGraph({
+        query: (text: string, values?: unknown[]) => {
+          if (text === GRAPH_STATEMENT) read++;
+          return client.query(text, values);
+        },
+      });
+      expect(has(graph, "synced")).toBe(true);
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
+    expect(read).toBe(0);
+    expect(failed).not.toHaveBeenCalled();
+  } finally {
+    await keeper.stop();
+  }
+  // Stopped, it reads nothing more.
+  const after = kept;
+  await add("later");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(kept).toBe(after);
 });

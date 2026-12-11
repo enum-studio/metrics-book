@@ -176,6 +176,14 @@ Postgres, only the change check. After a change, readers that arrive while
 another loads the graph share that load under the same rule a kept graph is
 served by.
 
+No person's request reads the graph whole. The api reads it at start and
+asks every 2 s whether the catalog changed (`keepCatalogGraphWarm`), so a
+catalog sync is loaded within 2 s, before the next reader. Each check is a
+read-only snapshot through the same `catalogGraph` a request uses, kept and
+served by the same rules. On the larger project's catalog the whole read is
+92-105 ms of a request's 177 ms; a warm definition takes 41-59 ms. While
+nothing changed, a check asks Postgres only whether anything did.
+
 A graph read by a transaction that has written anything is never kept, so
 no reader is served rows that are not committed. A transaction that wrote
 to the catalog sees its own change record, so its mark fails and it reads
