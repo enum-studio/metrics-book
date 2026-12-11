@@ -1253,14 +1253,22 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
   };
 }
 
-/** Public readiness uses only the allowlisted status call, never engine version. */
+/**
+ * Public readiness uses only the allowlisted status call, never engine version.
+ * instance is anfra's process id for this run: it changes when anfra restarts.
+ */
 export function createEngineHealthProbe(
   options: EngineOptions,
-): () => Promise<{ ok: boolean }> {
+): () => Promise<{ ok: boolean; instance?: string }> {
   const send = createAnfraSender(options);
-  return async () => ({
-    ok:
-      parseStatusResult(await send("/core.status", {}), "core.status").server
-        .state === "healthy",
-  });
+  return async () => {
+    const { server } = parseStatusResult(
+      await send("/core.status", {}),
+      "core.status",
+    );
+    return {
+      ok: server.state === "healthy",
+      ...(server.instance_id !== undefined && { instance: server.instance_id }),
+    };
+  };
 }

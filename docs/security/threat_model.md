@@ -3615,6 +3615,16 @@ compile instead of two.
   so it is sent only if it passes the checks that precede a reader: a valid
   input, well-formed AQL, no `mb_source_` name and no passthrough off the
   list. It compiles only; no row is read and nothing is decided or audited.
+- **After anfra restarts.** The api's health check reads anfra's
+  `instance_id` from `/core.status`, the allowlisted status call. When a
+  healthy answer carries a new one, anfra restarted while the api kept
+  running; when the first healthy answer follows a failed one, anfra came up
+  after the api's boot warm-up. Either way the api compiles the same fixed
+  probe per served dataset again, in the background, one at a time, without
+  a principal, and stops between datasets when it shuts down. A reader's
+  request never starts it. Something that can answer the api's status call
+  as anfra can make the api send these probes, which name no field and read
+  no row; that sender can already answer every query.
 - **Accepted: a hit is faster.** A hit skips about 135 ms of compile, so a
   caller who may query a governed dataset can tell from the time whether the
   same dataset, AQL and input ran in the last 10 minutes, or, for a request
