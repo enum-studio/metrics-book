@@ -316,7 +316,44 @@ const refs = (value: unknown): { dataset: string; metric: string }[] => {
     : Object.values(entry).flatMap(refs);
 };
 
+/** A block the reader may not see (403) or that names nothing there (404) is left out. */
+function refusedBlock(error: unknown) {
+  return (
+    error instanceof Error &&
+    "status" in error &&
+    (error.status === 403 || error.status === 404)
+  );
+}
+
 const ANONYMOUS_EXPORT_WORK = 256;
+/**
+ * How many of one export's queries a signed-in reader has in flight at once:
+ * the page read's own per-read cap, since anfra compiles on one thread.
+ */
+const MARKDOWN_QUERY_LANES = 3;
+/** How many of one export's catalog reads run at once, beside its queries. */
+const MARKDOWN_READ_LANES = 4;
+
+/**
+ * A gate that lets `size` operations run at once and starts the rest in the
+ * order they asked.
+ */
+function lanes(size: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async function inLane<T>(operation: () => Promise<T>): Promise<T> {
+    if (running >= size)
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    else running += 1;
+    try {
+      return await operation();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else running -= 1;
+    }
+  };
+}
 /** How many of a map's points its Markdown lists: the top ones by its first metric. */
 const MAP_MARKDOWN_POINTS = 50;
 
@@ -366,15 +403,36 @@ export function createPageMarkdown(deps: Deps) {
       bytes += Buffer.byteLength(text);
       if (bytes > ANONYMOUS_ANSWER_BYTES) throw demoResultTooLarge(bytes);
     }
+    // A signed-in reader's blocks are read side by side, each kind of read
+    // on its own few lanes. An anonymous export reads one thing at a time,
+    // so its work allowance and deadline count exactly what it read.
+    const queryLane = anonymous ? null : lanes(MARKDOWN_QUERY_LANES);
+    const readLane = anonymous ? null : lanes(MARKDOWN_READ_LANES);
     function read<T>(operation: () => Promise<T>): Promise<T> {
       reserve();
-      return operation();
+      return readLane === null ? operation() : readLane(operation);
     }
+    /** Reads that run their own queries, such as alert checks, hold a query lane. */
+    function inQueryLane<T>(operation: () => Promise<T>): Promise<T> {
+      return queryLane === null ? operation() : queryLane(operation);
+    }
+    /**
+     * Each entry's read: side by side for a signed-in reader, where every
+     * read ends before the first failure, in entry order, is raised, so none
+     * is left running after its block is given up.
+     */
     async function mapReads<T, Result>(
       entries: readonly T[],
       operation: (entry: T) => Promise<Result>,
     ) {
-      if (!anonymous) return Promise.all(entries.map(operation));
+      if (!anonymous) {
+        const settled = await Promise.allSettled(entries.map(operation));
+        const failed = settled.find((entry) => entry.status === "rejected");
+        if (failed) throw failed.reason;
+        return settled.flatMap((entry) =>
+          entry.status === "fulfilled" ? [entry.value] : [],
+        );
+      }
       const results = [];
       for (const entry of entries) results.push(await operation(entry));
       return results;
@@ -394,6 +452,7 @@ export function createPageMarkdown(deps: Deps) {
         : unstoredQuery(deps.queries);
       // Release each child answer's lease after reading it; the next query
       // shares the parent admission but has its own answer and execution ID.
+      if (queryLane !== null) return queryLane(() => run(principal, input, {}));
       if (!deadline) return run(principal, input, {});
       const child = new AbortController();
       try {
@@ -434,14 +493,28 @@ export function createPageMarkdown(deps: Deps) {
       });
     const metrics = new Map<string, Definition>();
     const details = new Map<string, MetricAnswer>();
-    async function metric(ref: { dataset: string; metric: string }) {
+    // A metric being described already is waited for, not described again,
+    // so blocks read side by side describe it once, as one after another do.
+    // A refusal is not kept: the next block asks again, as it always has.
+    const describing = new Map<string, Promise<MetricAnswer>>();
+    function metric(ref: {
+      dataset: string;
+      metric: string;
+    }): Promise<MetricAnswer> {
       const name = `${ref.dataset}.${ref.metric}`;
-      let detail = details.get(name);
-      if (!detail) {
-        detail = await read(() => deps.catalog.getMetric(principal, { name }));
-        details.set(name, detail);
+      const detail = details.get(name);
+      if (detail) return Promise.resolve(detail);
+      let pending = describing.get(name);
+      if (pending === undefined) {
+        pending = read(() => deps.catalog.getMetric(principal, { name }))
+          .then((answer) => {
+            details.set(name, answer);
+            return answer;
+          })
+          .finally(() => describing.delete(name));
+        describing.set(name, pending);
       }
-      return detail;
+      return pending;
     }
     async function value(
       ref: { dataset: string; metric: string },
@@ -745,33 +818,31 @@ export function createPageMarkdown(deps: Deps) {
       let text = "";
       if (kind === "prose") text = prose(inputs.text);
       else if (kind === "kpi_tiles") {
-        const rows = [];
-        for (const ref of named) {
-          const current = await value(ref, applied.range);
-          const prior = applied.comparison
-            ? await value(ref, applied.comparison)
-            : null;
+        const rows = await mapReads(named, async (ref) => {
+          const [current, prior] = await mapReads(
+            [applied.range, applied.comparison],
+            (range) => (range ? value(ref, range) : Promise.resolve(null)),
+          );
           const change =
             current !== null && prior !== null && Number(prior) !== 0
               ? `${String(((Number(current) - Number(prior)) / Math.abs(Number(prior))) * 100)}%`
               : "";
           const row = [ref.metric, current, change];
           checkPending(markdownRow(row));
-          rows.push(row);
-        }
+          return row;
+        });
         text = markdownTable(["Metric", "Value", "Change"], rows);
       } else if (kind === "notice" && named[0]) {
         const current = await value(named[0], applied.range);
         if (current !== null && Number(current) !== 0)
           text = prose(inputs.text).replaceAll("{value}", cell(current));
       } else if (kind === "trend") {
-        const tables: string[] = [];
         const trend = trendRanges(inputs, applied);
         const { grain } = trend;
-        for (const ref of named) {
+        const perMetric = await mapReads(named, async (ref) => {
           const detail = await metric(ref);
           const date = detail.values?.date;
-          if (!date) continue;
+          if (!date) return [];
           const ranges = [
             { label: "Current", range: trend.range },
             ...(inputs.compare !== false && trend.comparison !== null
@@ -783,7 +854,7 @@ export function createPageMarkdown(deps: Deps) {
                 ]
               : []),
           ];
-          for (const { label, range } of ranges) {
+          return mapReads(ranges, async ({ label, range }) => {
             const answer = await query({
               dataset: ref.dataset,
               aql: `explore { dimensions { period: ${date} | ${grain}() } measures { ${ref.metric} } filters { ${rangeFilter(date, range)} } sorts { period asc } }`,
@@ -793,10 +864,10 @@ export function createPageMarkdown(deps: Deps) {
             });
             const table = `### ${ref.dataset}.${ref.metric} (${label})\n\n${markdownTable(answer.result.fields, answer.result.records)}`;
             checkPending(table);
-            tables.push(table);
-          }
-        }
-        text = tables.join("\n\n");
+            return table;
+          });
+        });
+        text = perMetric.flat().join("\n\n");
       } else if (kind === "table") {
         if (typeof inputs.rows !== "string") return null;
         const first = named[0];
@@ -976,7 +1047,11 @@ export function createPageMarkdown(deps: Deps) {
             recordColumns.map((column) => column.type),
           )) {
             const result = keys.length
-              ? await deps.records.listByKeys(principal, type, keys)
+              ? await (readLane === null
+                  ? deps.records.listByKeys(principal, type, keys)
+                  : readLane(() =>
+                      deps.records.listByKeys(principal, type, keys),
+                    ))
               : { records: [] };
             records.set(type, result.records);
           }
@@ -1134,7 +1209,9 @@ export function createPageMarkdown(deps: Deps) {
               (name): name is string => typeof name === "string",
             )
           : [];
-        const answers = await deps.alerts.evaluate(principal, rules);
+        const answers = await inQueryLane(() =>
+          deps.alerts.evaluate(principal, rules),
+        );
         named.push(
           ...answers
             .filter((answer) => answer.groups.some((group) => group.triggered))
@@ -1191,9 +1268,11 @@ export function createPageMarkdown(deps: Deps) {
       } else if (kind === "records") {
         if (anonymous || !entity || typeof inputs.type !== "string")
           return null;
-        const answer = await deps.records.listByKeys(principal, inputs.type, [
-          parameter ?? entity.value,
-        ]);
+        const type = inputs.type;
+        const keys = [parameter ?? entity.value];
+        const answer = await (readLane === null
+          ? deps.records.listByKeys(principal, type, keys)
+          : readLane(() => deps.records.listByKeys(principal, type, keys)));
         text = answer.records
           .map(
             (record) =>
@@ -1219,16 +1298,15 @@ export function createPageMarkdown(deps: Deps) {
                   `${child.sign === -1 ? "- " : index ? "+ " : ""}${child.metric}`,
               )
               .join(" ") + ` = ${first.metric}`;
-        const rows = [];
-        for (const ref of [...terms, first]) {
-          const current = await value(ref, applied.range);
-          const prior = applied.comparison
-            ? await value(ref, applied.comparison)
-            : null;
+        const rows = await mapReads([...terms, first], async (ref) => {
+          const [current, prior] = await mapReads(
+            [applied.range, applied.comparison],
+            (range) => (range ? value(ref, range) : Promise.resolve(null)),
+          );
           const row = [ref.metric, current, changeText(current, prior)];
           checkPending(markdownRow(row));
-          rows.push(row);
-        }
+          return row;
+        });
         text += `\n\n${markdownTable(["Metric", "Value", "Change"], rows)}`;
         named.push(...terms);
       } else if (kind === "bridge" || kind === "drivers") {
@@ -1398,60 +1476,95 @@ export function createPageMarkdown(deps: Deps) {
       }
       return text;
     }
-    const sections = [];
-    for (const section of page.sections) {
-      const blocks: string[] = [];
-      for (const block of section.blocks) {
-        reserve();
-        const entry = Object.entries(block)[0];
-        if (!entry) continue;
-        const [kind, inputs] = entry;
-        if (!(inputs.exports ?? page.exports).includes("markdown")) continue;
-        if (anonymous && (kind === "alerts" || kind === "records")) continue;
-        const named = refs(inputs);
-        try {
-          const text = await renderBlock(kind, inputs, named);
-          if (text === null) continue;
-          for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
-            const name = match[1];
-            if (!name) continue;
-            const detail = await read(() =>
-              deps.catalog.getMetric(principal, { name }),
+    /** One block read to its text and the metrics it names, or left out. */
+    type Rendered = {
+      text: string;
+      definitions: {
+        ref: { dataset: string; metric: string };
+        detail: MetricAnswer;
+      }[];
+    } | null;
+    async function readBlock(block: CatalogBlock): Promise<Rendered> {
+      reserve();
+      const entry = Object.entries(block)[0];
+      if (!entry) return null;
+      const [kind, inputs] = entry;
+      if (!(inputs.exports ?? page.exports).includes("markdown")) return null;
+      if (anonymous && (kind === "alerts" || kind === "records")) return null;
+      const named = refs(inputs);
+      try {
+        const text = await renderBlock(kind, inputs, named);
+        if (text === null) return null;
+        for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
+          const name = match[1];
+          if (!name) continue;
+          const detail = await read(() =>
+            deps.catalog.getMetric(principal, { name }),
+          );
+          if (detail.dataset) {
+            const ref = { dataset: detail.dataset, metric: detail.name };
+            named.push(ref);
+            details.set(`${ref.dataset}.${ref.metric}`, detail);
+          }
+        }
+        const definitions = await mapReads(named, async (ref) => ({
+          ref,
+          detail: await metric(ref),
+        }));
+        return { text, definitions };
+      } catch (error) {
+        if (refusedBlock(error)) return null;
+        throw error;
+      }
+    }
+    /** Definitions join only after the whole block succeeds. A refused block leaves no trace. */
+    function keep(rendered: Rendered, blocks: string[]) {
+      if (rendered === null) return;
+      try {
+        for (const { ref, detail } of rendered.definitions) {
+          const key = `${ref.dataset}.${ref.metric}`;
+          if (!metrics.has(key))
+            countBytes(
+              `- ${detail.name} (\`${key}\`): ${detail.definition ?? ""}\n`,
             );
-            if (detail.dataset) {
-              const ref = { dataset: detail.dataset, metric: detail.name };
-              named.push(ref);
-              details.set(`${ref.dataset}.${ref.metric}`, detail);
-            }
-          }
-          // Definitions join only after the whole block succeeds. A refused block leaves no trace.
-          const definitions = await mapReads(named, async (ref) => ({
-            ref,
-            detail: await metric(ref),
-          }));
-          for (const { ref, detail } of definitions) {
-            const key = `${ref.dataset}.${ref.metric}`;
-            if (!metrics.has(key))
-              countBytes(
-                `- ${detail.name} (\`${key}\`): ${detail.definition ?? ""}\n`,
-              );
-            metrics.set(key, {
-              key: detail.name,
-              definition: detail.definition,
-            });
-          }
-          if (text) {
-            countBytes(text);
-            blocks.push(text);
-          }
-        } catch (error) {
-          if (
-            error instanceof Error &&
-            "status" in error &&
-            (error.status === 403 || error.status === 404)
-          )
-            continue;
-          throw error;
+          metrics.set(key, {
+            key: detail.name,
+            definition: detail.definition,
+          });
+        }
+        if (rendered.text) {
+          countBytes(rendered.text);
+          blocks.push(rendered.text);
+        }
+      } catch (error) {
+        if (refusedBlock(error)) return;
+        throw error;
+      }
+    }
+    // Every block is read before any is kept, and they are kept in page
+    // order, so the text, the definitions and a failure are the ones a read
+    // of one block after another gives.
+    const settled = anonymous
+      ? null
+      : page.sections.map((section) =>
+          section.blocks.map((block) =>
+            readBlock(block).then(
+              (rendered) => ({ rendered }),
+              (error: unknown) => ({ error }),
+            ),
+          ),
+        );
+    if (settled !== null) await Promise.all(settled.flat());
+    const sections = [];
+    for (const [at, section] of page.sections.entries()) {
+      const blocks: string[] = [];
+      for (const [index, block] of section.blocks.entries()) {
+        const outcome = settled?.[at]?.[index];
+        if (outcome === undefined) keep(await readBlock(block), blocks);
+        else {
+          const result = await outcome;
+          if ("error" in result) throw result.error;
+          keep(result.rendered, blocks);
         }
       }
       if (blocks.length) sections.push({ title: section.title, blocks });
