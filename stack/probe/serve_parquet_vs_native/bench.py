@@ -274,12 +274,14 @@ OPTIONS: dict[str, dict] = {
     },
     "views_nofilecache": {
         "kind": "views",
+        "threads": (4,),
         "layout": "base",
         "settings": {"enable_external_file_cache": "false"},
         "note": "external file cache off",
     },
     "views_metacache": {
         "kind": "views",
+        "threads": (4,),
         "layout": "base",
         "settings": {"parquet_metadata_cache": "true"},
         "note": "Parquet metadata cache on (anfra cannot set it today)",
@@ -291,18 +293,34 @@ OPTIONS: dict[str, dict] = {
     },
     "views_sort_pd": {
         "kind": "views",
+        "threads": (4,),
         "layout": "sort_partner_date",
         "note": "sorted by partner, date",
     },
     "views_rg30k": {
         "kind": "views",
+        "threads": (4,),
         "layout": "rg30k",
         "note": "row groups of 30,720 rows",
     },
     "views_rg1m": {
         "kind": "views",
+        "threads": (4,),
         "layout": "rg1m",
         "note": "row groups of 1,000,000 rows",
+    },
+    "views_plain": {
+        "kind": "views",
+        "threads": (4,),
+        "layout": "base",
+        "serve": "views_plain",
+        "note": "views without the field-id schema map",
+    },
+    "views_snappy": {
+        "kind": "views",
+        "threads": (4,),
+        "layout": "snappy",
+        "note": "Parquet compressed with snappy, not zstd",
     },
     "native_base": {
         "kind": "native",
@@ -371,12 +389,17 @@ def connect(
 
 
 def copy_to(
-    connection, select: str, target: Path, columns: list[str], row_group: int = 122880
+    connection,
+    select: str,
+    target: Path,
+    columns: list[str],
+    row_group: int = 122880,
+    compression: str = "zstd",
 ) -> None:
     if target.exists():
         shutil.rmtree(target)
     connection.execute(
-        f"copy ({select}) to '{target}' (format parquet, compression zstd, row_group_size {row_group}, "
+        f"copy ({select}) to '{target}' (format parquet, compression {compression}, row_group_size {row_group}, "
         f"file_size_bytes '128MB', field_ids {field_ids(columns)})"
     )
 
@@ -433,11 +456,12 @@ def cmd_layouts(options) -> None:
     base = root / "parquet" / "base"
     connection = connect(threads=options.gen_threads)
     connection.execute(f"set temp_directory = '{root / 'tmp'}'")
-    for layout, order_key, row_group in (
-        ("sort_date_partner", "sort_date_partner", 122880),
-        ("sort_partner_date", "sort_partner_date", 122880),
-        ("rg30k", None, 30720),
-        ("rg1m", None, 1_000_000),
+    for layout, order_key, row_group, compression in (
+        ("sort_date_partner", "sort_date_partner", 122880, "zstd"),
+        ("sort_partner_date", "sort_partner_date", 122880, "zstd"),
+        ("rg30k", None, 30720, "zstd"),
+        ("rg1m", None, 1_000_000, "zstd"),
+        ("snappy", None, 122880, "snappy"),
     ):
         target_root = root / "parquet" / layout
         target_root.mkdir(parents=True, exist_ok=True)
@@ -459,6 +483,7 @@ def cmd_layouts(options) -> None:
                 target_root / name,
                 columns,
                 row_group,
+                compression,
             )
             print(
                 f"layout {layout}/{name}: {du(target_root / name) / 1e6:,.0f} MB, {time.perf_counter() - started:.0f} s",
@@ -469,7 +494,7 @@ def cmd_layouts(options) -> None:
                 shutil.copytree(base / name, target_root / name)
 
 
-def view_body(connection, files: list[Path]) -> str:
+def view_body(connection, files: list[Path], mapped: bool = True) -> str:
     """The serving view's body, the way publish writes it: columns mapped by field id."""
     paths = ", ".join("'" + str(path).replace("'", "''") + "'" for path in files)
     columns = connection.execute(
@@ -480,10 +505,12 @@ def view_body(connection, files: list[Path]) -> str:
         for index, (name, kind, *_rest) in enumerate(columns)
     )
     names = ", ".join(f'"{name}"' for name, *_rest in columns)
+    if not mapped:
+        return f"select {names} from read_parquet([{paths}])"
     return f"select {names} from read_parquet([{paths}], schema = map {{{entries}}})"
 
 
-def build_views(path: Path, folder: Path) -> float:
+def build_views(path: Path, folder: Path, mapped: bool = True) -> float:
     if path.exists():
         path.unlink()
     started = time.perf_counter()
@@ -492,7 +519,7 @@ def build_views(path: Path, folder: Path) -> float:
     for table in sorted(folder.iterdir()):
         files = parquet_files(table)
         connection.execute(
-            f"create view {SCHEMA}.{table.name} as {view_body(connection, files)}"
+            f"create view {SCHEMA}.{table.name} as {view_body(connection, files, mapped)}"
         )
     connection.close()
     return time.perf_counter() - started
@@ -520,7 +547,15 @@ def cmd_serve(options) -> None:
     serve = root / "serve"
     serve.mkdir(parents=True, exist_ok=True)
     sizes: dict[str, dict] = {}
-    for layout in ("base", "sort_date_partner", "sort_partner_date", "rg30k", "rg1m"):
+    build_views(serve / "views_plain.duckdb", root / "parquet" / "base", False)
+    for layout in (
+        "base",
+        "sort_date_partner",
+        "sort_partner_date",
+        "rg30k",
+        "rg1m",
+        "snappy",
+    ):
         seconds = build_views(
             serve / f"views_{layout}.duckdb", root / "parquet" / layout
         )
@@ -552,13 +587,17 @@ def cmd_serve(options) -> None:
     (root / "serve_sizes.json").write_text(json.dumps(sizes, indent=1))
 
 
+def serve_name(spec: dict) -> str:
+    return spec.get("serve") or f"views_{spec['layout']}"
+
+
 def option_paths(root: Path, name: str) -> list[Path]:
     spec = OPTIONS[name]
     if spec["kind"] == "native":
         return [root / "serve" / f"native_{spec['layout']}.duckdb"]
     folder = root / "parquet" / spec["layout"]
     return [
-        root / "serve" / f"views_{spec['layout']}.duckdb",
+        root / "serve" / f"{serve_name(spec)}.duckdb",
         *sorted(folder.rglob("*.parquet")),
     ]
 
@@ -584,7 +623,7 @@ def cmd_child(options) -> None:
     started = time.perf_counter()
     if spec["kind"] == "memory":
         connection = connect(threads=options.threads)
-        serve = root / "serve" / f"views_{spec['layout']}.duckdb"
+        serve = root / "serve" / f"{serve_name(spec)}.duckdb"
         connection.execute(f"attach '{serve}' as v (read_only)")
         connection.execute(f"create schema {SCHEMA}")
         for (table,) in connection.execute(
@@ -601,7 +640,7 @@ def cmd_child(options) -> None:
             / (
                 f"native_{spec['layout']}.duckdb"
                 if spec["kind"] == "native"
-                else f"views_{spec['layout']}.duckdb"
+                else f"{serve_name(spec)}.duckdb"
             )
         )
         connection = connect(threads=options.threads, path=str(file), read_only=True)
@@ -667,7 +706,11 @@ def run_child(root: Path, option: str, threads: int, passes: int, cold: bool) ->
 def cmd_run(options) -> None:
     root = Path(options.root)
     named = options.options.split(",") if options.options else list(OPTIONS)
-    plan = [(option, threads) for option in named for threads in THREADS]
+    plan = [
+        (option, threads)
+        for option in named
+        for threads in OPTIONS[option].get("threads", THREADS)
+    ]
     results = []
     random.seed(options.seed)
     for round_index in range(options.rounds):
