@@ -57,6 +57,11 @@ is what it is, and `mb sizing set` changes a setting with a diff. Serving gets
 8 times jobs' CPU weight and reserved memory, and jobs is the first the host's
 OOM killer picks.
 
+anfra moves to 0.25.1. Its DuckDB opens the served marts with community
+extensions off, so SQL run through anfra cannot install one, such as shellfs,
+which runs shell commands. The served marts need only core extensions, which
+anfra links in, so a project changes nothing.
+
 ### Before you upgrade
 
 
