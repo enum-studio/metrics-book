@@ -640,6 +640,7 @@ const pageRead = createPageRead({
   catalog: catalogService,
   queries,
   datasets: catalog,
+  alerts: alertService,
   limiter,
 });
 const app = createApp({

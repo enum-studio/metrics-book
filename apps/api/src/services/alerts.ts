@@ -18,7 +18,9 @@ import {
 } from "./alerts-arithmetic.js";
 import {
   notFound,
+  payPrepaidBatch,
   ServiceError,
+  type PrepaidRead,
   type QueryService,
   type DatasetCatalog,
 } from "./query.js";
@@ -26,6 +28,17 @@ import { unstoredQuery } from "./query-unstored.js";
 import type { Mask } from "./masking.js";
 
 export type AlertWindow = { rule: string; metric: string; period: string };
+
+/**
+ * A page read an alerts block is answered in: its value queries carry the
+ * read's request, pay the read's dataset batches and take the block's place,
+ * as the read's own queries do.
+ */
+export type AlertRead = {
+  requestId: string;
+  prepaid: PrepaidRead;
+  place: { rank: number; read: string };
+};
 
 /**
  * A field of an alert that a policy tag masks for the principal it was
@@ -73,6 +86,7 @@ export function createAlertService({
     masked: Map<string, AlertMaskedField>,
     shown: Set<string> | undefined,
     responseSignal?: AbortSignal,
+    read?: AlertRead,
   ): Promise<AlertValue[]> {
     const dimensions = rule.by ?? [];
     const sourceCheck = `mb_source_${sourceDigest}`;
@@ -84,6 +98,8 @@ export function createAlertService({
       ReturnType<NonNullable<QueryService["queryPageDataset"]>>
     >;
     try {
+      if (read !== undefined)
+        await payPrepaidBatch(read.prepaid, principal, rule.metric.dataset);
       answer = await unstoredQuery(queries)(
         principal,
         {
@@ -93,6 +109,11 @@ export function createAlertService({
         },
         {
           responseSignal,
+          ...(read !== undefined && {
+            requestId: read.requestId,
+            prepaid: read.prepaid,
+            place: read.place,
+          }),
           // Only this exact source check carries no tag.
           sourceCheck,
           // A page export reads an alert under its pinned source receipt and
@@ -188,6 +209,7 @@ export function createAlertService({
       sourceDigest?: string,
       personalRule?: CatalogAlertRule,
       shown?: Set<string>,
+      read?: AlertRead,
     ) {
       const answers = [];
       const available: {
@@ -271,6 +293,8 @@ export function createAlertService({
                 rows: 0,
               };
             },
+            // Inside a page read, the rule's decision is filed under the read.
+            read?.requestId,
           );
           available.push(rule);
         } catch (error) {
@@ -304,6 +328,7 @@ export function createAlertService({
             masked,
             shown,
             responseSignal,
+            read,
           );
           const previous =
             "change" in rule.when
@@ -316,6 +341,7 @@ export function createAlertService({
                   masked,
                   shown,
                   responseSignal,
+                  read,
                 )
               : [];
           answers.push({
@@ -384,6 +410,28 @@ export function createAlertService({
         shown,
       );
     },
+    /**
+     * An alerts block's rules, answered inside a page read: the same checks,
+     * decisions, audit and answer as `evaluate`, with the value queries
+     * carried by the read.
+     */
+    evaluateInRead(
+      principal: Principal,
+      ruleNames: readonly string[],
+      read: AlertRead,
+      responseSignal?: AbortSignal,
+    ) {
+      return service.evaluate(
+        principal,
+        ruleNames,
+        undefined,
+        responseSignal,
+        undefined,
+        undefined,
+        undefined,
+        read,
+      );
+    },
     evaluatePersonal(
       principal: Principal,
       owner: string,
@@ -412,3 +460,4 @@ export function createAlertService({
     },
   };
 }
+export type AlertService = ReturnType<typeof createAlertService>;

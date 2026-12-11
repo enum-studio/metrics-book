@@ -57,13 +57,14 @@ import { linkTo } from "./links.js";
 import type { Ui } from "./ui.js";
 import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
 import type { QueryAnswer, QueryService } from "./query.js";
+import { ALERTS_PART } from "./alert-names.js";
 import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
 import type { RecordAnswer, RecordService } from "./records.js";
-import type { createAlertService } from "./alerts.js";
+import type { AlertService, createAlertService } from "./alerts.js";
 import type { DatasetAnswer, MetricAnswer } from "./catalog-shapes.js";
 import type { AreaAnswer, BookAnswer } from "./book.js";
 import {
@@ -74,6 +75,8 @@ import {
   rangeValueAql,
   readValue,
 } from "./metric-explain.js";
+
+type AlertAnswer = Awaited<ReturnType<AlertService["evaluate"]>>[number];
 
 const cell = (value: unknown): string => {
   if (value === null || value === undefined) return "";
@@ -520,6 +523,20 @@ export function createPageMarkdown(deps: Deps) {
       const keys = new Map<string, string>();
       const partKey = (block: string, part: string) =>
         JSON.stringify([block, part]);
+      // An alerts block's place on the page, by its inputs, as the read names it.
+      const places = new Map<object, string>();
+      for (const [section, { blocks }] of page.sections.entries())
+        for (const [index, block] of blocks.entries())
+          if (block.alerts !== undefined)
+            places.set(block.alerts, `${String(section)}.${String(index)}`);
+      const alerts = new Map<
+        string,
+        {
+          rules: readonly string[];
+          answer: Promise<AlertAnswer[] | null>;
+          settle: (answer: AlertAnswer[] | null) => void;
+        }
+      >();
       const started = pageRead
         .start(
           principal,
@@ -531,6 +548,16 @@ export function createPageMarkdown(deps: Deps) {
             // a table, map or pivot: every other answer is read once and not
             // stored, as Markdown's own queries are.
             figuresOnly: true,
+            // Only the alerts blocks Markdown writes.
+            alerts: (block) => {
+              const [section, index] = block.split(".").map(Number);
+              const inputs =
+                page.sections[section ?? -1]?.blocks[index ?? -1]?.alerts;
+              return (
+                inputs !== undefined &&
+                (inputs.exports ?? page.exports).includes("markdown")
+              );
+            },
             stores: ({ block }) => {
               const [section, index] = block.split(".").map(Number);
               const entry = page.sections[section ?? -1]?.blocks[index ?? -1];
@@ -564,9 +591,25 @@ export function createPageMarkdown(deps: Deps) {
               );
               answers.set(key, { answer, settle });
             }
+            for (const { block, rules } of read.alerts) {
+              let settle: (answer: AlertAnswer[] | null) => void = () =>
+                undefined;
+              const answer = new Promise<AlertAnswer[] | null>(
+                (resolve) => (settle = resolve),
+              );
+              alerts.set(block, { rules, answer, settle });
+            }
             void read
               .run((line) => {
                 if (!("block" in line)) return;
+                if (line.part === ALERTS_PART && alerts.has(line.block)) {
+                  // A refusal is left to the block's own evaluation, which
+                  // refuses as the read did.
+                  alerts
+                    .get(line.block)
+                    ?.settle("alerts" in line ? line.alerts : null);
+                  return;
+                }
                 const key = keys.get(partKey(line.block, line.part));
                 if (key === undefined) return;
                 answers.get(key)?.settle("answer" in line ? line.answer : null);
@@ -586,6 +629,7 @@ export function createPageMarkdown(deps: Deps) {
               })
               .finally(() => {
                 for (const entry of answers.values()) entry.settle(null);
+                for (const entry of alerts.values()) entry.settle(null);
               });
             return true;
           },
@@ -605,6 +649,23 @@ export function createPageMarkdown(deps: Deps) {
           if (read === false) return null;
           if (read !== true) throw read.failed;
           return (await answers.get(queryKey(input))?.answer) ?? null;
+        },
+        /**
+         * The read's answer to an alerts block, or null to evaluate it: only
+         * when the read evaluated exactly these rules for it.
+         */
+        async alerts(inputs: object, rules: readonly string[]) {
+          const block = places.get(inputs);
+          const read = await started;
+          if (block === undefined || read !== true) return null;
+          const entry = alerts.get(block);
+          if (
+            entry === undefined ||
+            entry.rules.length !== rules.length ||
+            entry.rules.some((rule, at) => rule !== rules[at])
+          )
+            return null;
+          return entry.answer;
         },
         /** Stops what the read still runs once the Markdown is written. */
         stop: () => {
@@ -1389,9 +1450,9 @@ export function createPageMarkdown(deps: Deps) {
               (name): name is string => typeof name === "string",
             )
           : [];
-        const answers = await inQueryLane(() =>
-          deps.alerts.evaluate(principal, rules),
-        );
+        const answers =
+          (await shared?.alerts(inputs, rules)) ??
+          (await inQueryLane(() => deps.alerts.evaluate(principal, rules)));
         named.push(
           ...answers
             .filter((answer) => answer.groups.some((group) => group.triggered))
