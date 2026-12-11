@@ -170,6 +170,10 @@ const splitId = (id: string, kind: string) => {
  * a compiled plan that names a mart outside the dataset still finds its tags.
  * A tag in `policy_tags_unfit` has a mask the node's type cannot take, and is
  * kept apart so it denies the node.
+ *
+ * A kept catalog is served while its change mark holds, so every table read
+ * here needs the change_record_write('catalog') trigger: a new table goes in
+ * migration and in TABLES of change-marks_security_test.ts.
  */
 async function tagCatalog(
   db: Queryable,

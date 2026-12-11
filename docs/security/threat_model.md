@@ -3670,8 +3670,8 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   id, so no writer waits on another. A miss reads the catalog and its mark
   in one repeatable-read snapshot; a hit is served only if no committed
   record of the domain is invisible to that snapshot and the domain's
-  `change_horizon` row is the one it saw. Compaction moves the horizon and a
-  restore writes it anew, so either makes every earlier mark stale, and a
+  `change_horizon` row is the one it saw. Every compaction and every restore
+  writes that row anew, so either makes every earlier mark stale, and a
   missing horizon answers changed. This replaces a content stamp that gave
   up above 8,192 rows or 1 MiB, so a large project read its whole catalog on
   every query. A kept catalog is bounded by its own count, 8 MiB, four per
