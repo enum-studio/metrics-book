@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.20.0@sha256:26147acbda4f14c5add9946e2fd2ed543fc402884fd75146bd342a7f6271dc1d
 FROM node:24-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c AS node
 FROM ghcr.io/astral-sh/uv:0.12.8@sha256:d1cbaeadc234fe19c0d93daabcf5e98738cd93c6d1dd4918ef6aa30735feb23a AS uv
-FROM ghcr.io/holistics/anfra:0.25.0@sha256:bec80c79a4f163551b0028ae7e1a7073cccd36248cb0810a858f3ad37c77f4df AS anfra
+FROM ghcr.io/holistics/anfra:0.25.1@sha256:772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d5581 AS anfra
 FROM ghcr.io/cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4 AS cerbos
 # The ducklake extension the jobs image bakes (stack/runner/Dockerfile), for the
 # same DuckDB, pinned by the same digests: the evals build marts in a lake and
