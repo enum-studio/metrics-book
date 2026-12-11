@@ -1,0 +1,194 @@
+"""A deployed format 3 project moves to DuckLake marts with 0.5.0.
+
+The group's copy of the example starts at format 3: each mart external, as
+format 3 wrote it, and the format 3 schema macro. prepare runs `mb upgrade`,
+which migrates it and runs `mb check --all`, and the copy must come out as the
+shipped example. The stack then serves it.
+
+No runner from before the lake exists in this checkout (ducklake-marts spec,
+D13), so the test makes a published generation look like one: it removes the
+generation's catalog copy, the one thing rollback reads to tell a generation
+from before the lake. Removing it changes nothing anfra serves.
+"""
+
+import json
+import shutil
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+from anfra_upgrade_support import capture_snapshot
+from e2e_support import CORE_ROOT, MB, E2eStack, JobRun, commit_project, run
+from test_anfra_upgrade import QUERIES
+
+from metrics_book import __version__
+from metrics_book.semantic_rules.golden import read_golden
+from metrics_book.templates.lock import file_digest, read_lock, write_lock
+from metrics_book_runner.warehouses.lake_generation import CATALOG_COPY
+
+SEMANTIC = CORE_ROOT / "examples/ecommerce/semantic"
+FROZEN_MACRO = (
+    CORE_ROOT / "apps/cli/tests/upgrade/frozen/generate_schema_name_format_3.sql"
+)
+SCHEMA_MACRO = "transform/macros/generate_schema_name.sql"
+LAKE_LAYER = "    materialized: table\n"
+EXTERNAL_LAYER = (
+    "    materialized: \"{{ 'external' if target.type == 'duckdb' else 'table' }}\"\n"
+    "    # DuckDB writes the mart's Parquet with zstd"
+    " (docs/standards/performance.md).\n"
+    "    options: { compression: zstd }\n"
+)
+STATE = CORE_ROOT / ".metrics_book/state/format-4-upgrade"
+# The stack.yml header is the project's own text: the migration moves the
+# format key and leaves the comment above it.
+HEADER = ("Project format 4;", "Project format 3;")
+
+UNSEAL = """
+import json, os, stat, sys
+folder = os.path.join("/data/marts", sys.argv[1])
+mode = stat.S_IMODE(os.stat(folder).st_mode)
+os.chmod(folder, mode | stat.S_IWUSR)
+try:
+    os.unlink(os.path.join(folder, sys.argv[2]))
+finally:
+    os.chmod(folder, mode)
+print(json.dumps(os.path.lexists(os.path.join(folder, sys.argv[2]))))
+"""
+
+
+def to_format_3(root: Path) -> list[str]:
+    """Rewrites the example copy at root as format 3 held it, and relocks it, so
+    the copies still count as unedited template files. Returns the marts files."""
+    lock = read_lock(root)
+    locked = {path: name for name, entry in lock.items() for path in entry.files}
+    hashes: dict[str, dict[str, str]] = {}
+    marts = []
+    for path in sorted((root / "transform").rglob("marts/marts.yml")):
+        relative = path.relative_to(root).as_posix()
+        text = path.read_text()
+        assert text.count(LAKE_LAYER) == 1, relative
+        rewritten = text.replace(LAKE_LAYER, EXTERNAL_LAYER)
+        path.write_text(rewritten)
+        marts.append(relative)
+        if relative in locked:
+            hashes.setdefault(locked[relative], {})[relative] = file_digest(
+                relative, rewritten.encode()
+            )
+    write_lock(
+        root,
+        {
+            name: replace(entry, files=entry.files | hashes.get(name, {}))
+            for name, entry in lock.items()
+        },
+    )
+    shutil.copyfile(FROZEN_MACRO, root / SCHEMA_MACRO)
+    stack = root / "stack.yml"
+    text = stack.read_text()
+    assert "\nformat: 4\n" in text and HEADER[0] in text
+    stack.write_text(text.replace("\nformat: 4\n", "\nformat: 3\n").replace(*HEADER))
+    return marts
+
+
+def files(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and ".git" not in path.relative_to(root).parts
+    }
+
+
+def prepare(root: Path) -> None:
+    """The group's copy, upgraded from format 3 by mb upgrade as a person would."""
+    shipped = files(root)
+    marts = to_format_3(root)
+    commit_project(root)
+    output = run([str(MB), "upgrade", __version__, "--json"], cwd=root, timeout=1500)
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / "upgrade.json").write_text(output)
+    result = json.loads(output)
+    assert result["ok"], output
+    (report,) = [
+        migrated for migrated in result["migrated"] if migrated.get("from_format") == 3
+    ]
+    assert sorted(done["file"] for done in report["files_rewritten"]) == marts
+    assert sorted(report["templates_relocked"]) == marts
+    assert report["materializations_left"] == []
+    assert report["schema_macro"]["status"] == "replaced"
+    # mb upgrade refreshes compose.yml from the core: the shipped one, without
+    # the container names this test gave the copy, which go back.
+    upgraded = files(root)
+    shipped_compose = CORE_ROOT / "examples/ecommerce/compose.yml"
+    assert upgraded["compose.yml"] == shipped_compose.read_bytes()
+    (root / "compose.yml").write_bytes(shipped["compose.yml"])
+    upgraded["compose.yml"] = shipped["compose.yml"]
+    upgraded["stack.yml"] = upgraded["stack.yml"].replace(
+        HEADER[1].encode(), HEADER[0].encode()
+    )
+    changed = sorted(
+        name
+        for name in upgraded.keys() | shipped.keys()
+        if upgraded.get(name) != shipped.get(name)
+    )
+    assert changed == [], changed
+
+
+def golden_numbers(stack: E2eStack, name: str) -> dict[str, Any]:
+    queries = {
+        f"golden.{index}.{entry['question']}": {
+            "dataset": entry["dataset"],
+            "query": entry["aql"],
+        }
+        for index, entry in enumerate(read_golden(SEMANTIC)[0])
+    }
+    return capture_snapshot(stack, STATE / f"{name}.json", "anfra", QUERIES, queries)
+
+
+def chain(stack: E2eStack) -> JobRun:
+    ran = stack.run_job("chain")
+    assert (ran.status, ran.error) == ("passed", None)
+    assert stack.served_run() == ran.id
+    return ran
+
+
+@pytest.fixture(scope="module")
+def upgraded(stack: E2eStack, first_run: JobRun) -> dict[str, Any]:
+    assert (first_run.status, first_run.error) == ("passed", None)
+    assert stack.served_run() == first_run.id
+    return {"run": first_run.id, "numbers": golden_numbers(stack, "first")}
+
+
+def test_an_upgraded_format_3_project_builds_its_marts_into_the_lake(
+    stack: E2eStack, upgraded: dict[str, Any]
+) -> None:
+    assert upgraded["numbers"], "the example has golden questions"
+    sealed = stack.jobs_python(
+        "import json, os, sys; print(json.dumps(os.path.lexists(sys.argv[1])))",
+        f"/data/marts/{upgraded['run']}/{CATALOG_COPY}",
+    )
+    assert sealed is True
+
+
+def test_rollback_to_a_generation_from_before_the_lake_is_refused(
+    stack: E2eStack, upgraded: dict[str, Any]
+) -> None:
+    before = upgraded["run"]
+    # The generation published before the upgrade, as rollback sees one.
+    assert stack.jobs_python(UNSEAL, before, CATALOG_COPY) is False
+    assert stack.served_run() == before
+    assert golden_numbers(stack, "before") == upgraded["numbers"]
+
+    first_lake = chain(stack)
+    assert golden_numbers(stack, "after") == upgraded["numbers"]
+
+    refused = stack.run_job("rollback")
+    assert refused.status == "failed", refused
+    assert "rollback_before_upgrade" in (refused.error or ""), refused
+    assert before in (refused.error or ""), refused
+    assert stack.served_run() == first_lake.id
+
+    second_lake = chain(stack)
+    rolled = stack.run_job("rollback")
+    assert (rolled.status, rolled.error) == ("passed", None)
+    assert stack.served_run() == first_lake.id != second_lake.id
+    assert golden_numbers(stack, "rolled_back") == upgraded["numbers"]

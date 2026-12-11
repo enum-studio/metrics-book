@@ -21,6 +21,8 @@ MODULE_WAREHOUSES = {
     "test_phase_eight_screens": ("duckdb",),
     "test_anfra_upgrade": ("duckdb",),
     "test_upgrade_from_wheel": ("duckdb",),
+    # DuckLake marts and their rollback refusal are duckdb's alone.
+    "test_format_4_upgrade": ("duckdb",),
     "test_demo_project": ("duckdb",),
     "test_conventions": ("duckdb",),
     "test_own_source": ("duckdb", "postgres"),
@@ -195,6 +197,9 @@ GROUP_SECONDS = {
     "bootstrap_failure": 450,
     "test_demo_project": 470,  # Observed: 465 s warm on the VM, 25 Nov 2026.
     "test_upgrade_from_wheel": 400,
+    # Estimate, not a measurement: mb upgrade with mb check --all, three chains
+    # at scale 0.01, two rollbacks and four golden captures.
+    "format_upgrade_duckdb": 1200,
     # Per case: 802 test seconds / 16 cases on the VM, warm, 25 Nov 2026,
     # rounded up (1,224 before the older-project cut).
     "test_own_source": 51,
@@ -245,6 +250,7 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "bootstrap_failure": (PROJECT_COMPOSE, ()),
     "test_demo_project": ("stack/compose.yml", ()),
     "test_upgrade_from_wheel": ("apps/api/test/compose.yml", ()),
+    "format_upgrade_duckdb": (PROJECT_COMPOSE, ()),
     # Each case builds on the shared testkit Postgres; no stack of its own.
     "test_own_source": None,
     "railway": (PROJECT_COMPOSE, ()),
@@ -406,7 +412,14 @@ def full_warning_sweep(requested: bool, warehouse: str) -> bool:
 def chain_scale(group: str) -> str:
     # These groups prove that a chain publishes, not what it computes, and
     # operations groups prove what an operation does to whatever was published.
-    if group in {"bootstrap_failure", "reverse_etl_legacy", *OPERATIONS_GROUPS}:
+    # format_upgrade compares the numbers a project serves before and after
+    # its own publishes, not pinned values.
+    if group in {
+        "bootstrap_failure",
+        "reverse_etl_legacy",
+        "format_upgrade",
+        *OPERATIONS_GROUPS,
+    }:
         return "0.01"
     if group == "sample" and os.environ.get("MB_TEST_ROTATION") != "all":
         return "0.01"
