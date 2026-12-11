@@ -170,8 +170,9 @@ GROUP_SECONDS = {
     # Measured like the sync groups: 1173 s, stopping where the crash proof
     # fails on main too, before its two later chains and prune.
     "reverse_etl_replay_duckdb": 1173,
-    # Planned: the crash proof's own stack, before a VM measurement.
-    "reverse_etl_replay_postgres": 1744,
+    # At sample scale 0.01 with one preview page, d2ecb40 on the test VM,
+    # 10 December 2026, load 3 to 8.8: 1,478 s, setup 416 s, each chain 220 s.
+    "reverse_etl_replay_postgres": 1478,
     # On a Linux test VM: the four cases captured both engines on one publication in
     # 1,503 s at dd7801540, including setup and teardown. Split, each alone on
     # the test VM on 4 December 2026, both engines: the numbers at fd3553bda in
