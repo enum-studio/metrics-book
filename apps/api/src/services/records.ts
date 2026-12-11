@@ -7,6 +7,7 @@ import {
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { invalidName } from "./audit-name.js";
+import type { ReadPool } from "./catalog.js";
 import { auditedRead } from "./audited-read.js";
 import {
   type DatasetCatalog,
@@ -61,8 +62,8 @@ export type RecordDeps = {
   /** The datasets whose `query` decision the read follows. */
   catalog: DatasetCatalog;
   recordTypes: readonly CatalogRecordType[];
-  /** api_rw reads the catalog's semantic memberships. */
-  pool: Pick<Pool, "query">;
+  /** api_rw reads the catalog's semantic memberships; narrow masking reads one snapshot. */
+  pool: Pick<Pool, "query"> & ReadPool;
   queries?: Pick<QueryService, "queryDataset">;
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
@@ -312,7 +313,7 @@ export function createRecordService({
         ...(keepMasking && { record: keepMasking }),
       },
       principal,
-      await narrowFields(pool, keys, read.split),
+      (db) => narrowFields(db, keys, read.split),
     );
     if (masking === null) return { records };
     masking.refuseFilters(ruled, "row_rule");

@@ -6,6 +6,7 @@ import {
   type MaskingAudit,
 } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
+import type { ReadPool } from "./catalog.js";
 import type { Queryable } from "./freshness.js";
 import { maskCell, strictest, tagPolicy, type TagPolicy } from "./masking.js";
 import {
@@ -15,6 +16,7 @@ import {
   type MaskedField,
   type TagPolicies,
 } from "./query-masking.js";
+import { readSnapshot } from "./read-snapshot.js";
 import { splitBindings } from "./row-scope.js";
 import { ServiceError, unavailable } from "./service-error.js";
 
@@ -62,7 +64,11 @@ export type NarrowMasking = {
 };
 
 export type NarrowMaskingDeps = {
-  db: Queryable;
+  /**
+   * The keys' bindings and tags are read in one repeatable-read snapshot from
+   * this pool, and the connection is given back before Cerbos decides.
+   */
+  db: ReadPool;
   authorizer: Authorizer;
   policies: TagPolicies;
   /** The HMAC key of sha256 masks; a keyed mask without it is unavailable. */
@@ -101,20 +107,37 @@ export async function narrowFields(
 }
 
 /**
+ * The dimensions behind each narrow key: given, or read from the catalog in
+ * the same snapshot as their tags (narrowFields).
+ */
+export type NarrowKeys =
+  | ReadonlyMap<string, readonly string[]>
+  | ((db: Queryable) => Promise<ReadonlyMap<string, readonly string[]>>);
+
+/**
  * Decides the tags of every narrow key a read touches, once, for the reader.
  * Null when the catalog carries no tag and the lineage step flags nothing:
  * every narrow is shown as stored. Cerbos failing never unmasks: the read is
- * refused as unavailable.
+ * refused as unavailable. The keys' bindings, the tag catalog and the
+ * dimensions' edges come from one snapshot: read apart, a sync committing
+ * between them could leave a key with the tags of neither catalog.
  */
 export async function narrowMasking(
   deps: NarrowMaskingDeps,
   principal: Principal,
-  keys: ReadonlyMap<string, readonly string[]>,
+  named: NarrowKeys,
 ): Promise<NarrowMasking | null> {
-  if (keys.size === 0) return null;
-  const fields = [...new Set([...keys.values()].flat())];
-  const tags = await dimensionTags(deps.db, fields);
-  if (tags === null) return null;
+  if (typeof named !== "function" && named.size === 0) return null;
+  const read = await readSnapshot(deps.db, async (db) => {
+    const keys = typeof named === "function" ? await named(db) : named;
+    if (keys.size === 0) return null;
+    const fields = [...new Set([...keys.values()].flat())];
+    const tags = await dimensionTags(db, fields);
+    return tags === null ? null : { keys, tags };
+  });
+  // The snapshot's connection is back in the pool before Cerbos is asked.
+  if (read === null) return null;
+  const { keys, tags } = read;
   deps.record?.({ unmasked: [], masked: [] });
   const carried = (key: string) =>
     (keys.get(key) ?? []).flatMap((field) => {

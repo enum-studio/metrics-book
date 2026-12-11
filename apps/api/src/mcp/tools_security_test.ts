@@ -937,8 +937,9 @@ it("get_metric masks a note's tagged narrow for a caller without the tag, shows 
     audit,
     authorizer,
     createRecordService({
-      // The fixture's session holds the metric and the tagged dimension.
-      pool: fixture.db,
+      // The fixture's session holds the metric and the tagged dimension;
+      // narrow masking's snapshot is a savepoint inside it.
+      pool: { query: fixture.db.query.bind(fixture.db), ...fixture.pool },
       authorizer,
       catalog: fixture.datasetCatalog,
       audit,
