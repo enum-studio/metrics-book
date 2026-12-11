@@ -1,11 +1,12 @@
 """Bounds for executing reviewed compiled models without publishing them."""
 
 import json
+import os
 import shutil
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -120,15 +121,24 @@ def safe_build_file(path: Path) -> None:
         raise WarehouseError("benchmark_path")
 
 
+def scratch_root(overrides: Mapping[str, str]) -> Path:
+    """The benchmark's scratch folder, from the locations it was given."""
+    return Path(unquote(urlsplit(overrides["BUILD_ARTIFACTS_URI"]).path)).parent
+
+
 def fail_benchmark(overrides: Mapping[str, str]) -> None:
-    root = Path(unquote(urlsplit(overrides["BUILD_ARTIFACTS_URI"]).path)).parent
-    (root / "FAILED").touch()
+    (scratch_root(overrides) / "FAILED").touch()
 
 
 @contextmanager
 def benchmark_directories(
-    run_id: str, kind: str, threads: int
+    run_id: str, kind: str, threads: int, step_folders: Sequence[str] = ()
 ) -> Iterator[Mapping[str, str]]:
+    """The benchmark's scratch folder, removed when the block ends.
+
+    `step_folders` names folders under it that a step makes closed to the
+    worker, such as a lake (mode 0750 by the step's umask): the step identity
+    removes them, since the worker's group cannot write there."""
     refuse_unless_run_id(run_id)
     remaining_seconds()
     parent = local_file_uri("BUILD_ARTIFACTS_URI").resolve().parent
@@ -160,6 +170,16 @@ def benchmark_directories(
         if not (root / "FAILED").exists():
             try:
                 remaining_seconds()
+                closed = [
+                    str(root / name)
+                    for name in step_folders
+                    if os.path.lexists(root / name)
+                ]
+                if closed:
+                    # Local, because the context imports this package.
+                    from metrics_book_runner.context import remove_as_child
+
+                    remove_as_child(closed)
                 shutil.rmtree(root)
             except BaseException:
                 root.mkdir(exist_ok=True)

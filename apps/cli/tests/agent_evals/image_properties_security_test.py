@@ -29,4 +29,4 @@ def test_eval_docker_validators_run_offline(
     image_properties: subprocess.CompletedProcess[str],
 ) -> None:
     assert image_properties.returncode == 0, image_properties.stderr
-    assert "0.25.0" in image_properties.stdout and "0.58.0" in image_properties.stdout
+    assert "0.25.1" in image_properties.stdout and "0.58.0" in image_properties.stdout
