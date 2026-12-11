@@ -1,4 +1,4 @@
-// Build first: pnpm --filter @metrics-book/api exec tsc -p tsconfig.build.json --outDir ../../.metrics_book/state/query-memory-build; cp apps/api/package.json .metrics_book/state/package.json; Node 24: QUERY_MEMORY_SHAPE=plain QUERY_MEMORY_WORKLOAD=pages pnpm --filter @metrics-book/api test src/rest/query-memory_security_test.ts
+// Linux only, on the test's own network (--network=host). Build first: pnpm --filter @metrics-book/charts build; pnpm --filter @metrics-book/api exec tsc -p tsconfig.build.json --outDir ../../.metrics_book/state/query-memory-build; cp apps/api/package.json .metrics_book/state/package.json; then point packages/charts/package.json at dist/ as apps/api/Dockerfile does. Node 24: QUERY_MEMORY_SHAPE=plain QUERY_MEMORY_WORKLOAD=pages pnpm --filter @metrics-book/api test src/rest/query-memory_security_test.ts
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { once } from "node:events";
@@ -28,7 +28,7 @@ const { createSearchService } = await load("services/search");
 const { createLogger } = await load("log");
 const poolFor = (role) =>
   new pg.Pool({
-    connectionString: `postgresql://${role}:${role}_test@host.docker.internal:${config.postgres}/metrics_book`,
+    connectionString: `postgresql://${role}:${role}_test@127.0.0.1:${config.postgres}/metrics_book`,
   });
 const pool = poolFor("api_rw"),
   auditPool = poolFor("audit_writer");
@@ -55,7 +55,7 @@ const auth = createAuth({
 const common = {
   catalog: loadDatasetCatalog(config.root),
   authorizer: createAuthorizer(
-    new URL(`http://host.docker.internal:${config.postgres + 10000}`),
+    new URL(`http://127.0.0.1:${config.postgres + 10000}`),
   ),
   audit: createAuditLog(auditPool),
 };
@@ -68,7 +68,7 @@ const queries = createQueryService({
   publicBaseUrl: baseUrl,
   engine: createSemanticEngine({
     weekStarts: "monday",
-    anfraUrl: new URL(`http://host.docker.internal:${config.anfra}`),
+    anfraUrl: new URL(`http://127.0.0.1:${config.anfra}`),
     timeoutMs: 30000,
   }),
 });
@@ -84,17 +84,17 @@ const app = createApp({
   catalog: createCatalogService(dependencies),
   search: createSearchService({ ...dependencies, embedder: null }),
 });
-const server = serve({ fetch: app.fetch, hostname: "0.0.0.0", port: 3000 });
+const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 3000 });
 await once(server, "listening");
 const closed = [];
 server.on("request", (_, outgoing) => closed.push(once(outgoing, "close")));
 global.gc();
 const baseline = process.memoryUsage().arrayBuffers;
 const control = async (input) => {
-  const response = await fetch(
-    `http://host.docker.internal:${config.clientPort}/probe`,
-    { method: "POST", body: JSON.stringify(input) },
-  );
+  const response = await fetch(`http://127.0.0.1:${config.clientPort}/probe`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
   assert.equal(response.status, 200);
   return response.json();
 };

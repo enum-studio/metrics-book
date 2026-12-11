@@ -438,16 +438,11 @@ beforeAll(async () => {
       for (const client of clients) client.destroy();
       return c.json({});
     }
-    const port = execFileSync("docker", ["port", probeName, "3000/tcp"], {
-      encoding: "utf8",
-    })
-      .trim()
-      .split(":")
-      .at(-1);
     let bytes = 0;
     const status = await new Promise<number | undefined>((done, fail) => {
+      // The probe serves on this network namespace (--network=host below).
       const client = request(
-        `http://127.0.0.1:${String(port)}${input.path}`,
+        `http://127.0.0.1:3000${input.path}`,
         { method: "POST", headers: input.headers, agent: false },
         (response) => {
           clients.push(response);
@@ -531,8 +526,17 @@ beforeAll(async () => {
     // measure a host-sized api, such as 2048m with 6 slots.
     const memory = process.env.QUERY_MEMORY_LIMIT ?? "512m";
     const slots = process.env.ANFRA_QUERIES_IN_FLIGHT ?? "";
+    // The daemon runs in this process's network namespace (Linux only, see
+    // docs/build/test-cuts.md), so the probe joins it, serves on 127.0.0.1:3000
+    // and reaches the test's Postgres, Cerbos, anfra and client on 127.0.0.1.
+    const taken = createTcpServer();
+    taken.listen(3000, "127.0.0.1");
+    await once(taken, "listening").catch(() => {
+      throw new Error("port 3000 is taken here; the probe serves on it");
+    });
+    await new Promise((done) => taken.close(done));
     const flags =
-      `--rm --interactive --name ${probeName} -p 127.0.0.1::3000 --memory=${memory} --memory-swap=${memory} --cpus=1 --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=node --env=ANFRA_QUERIES_IN_FLIGHT=${slots}`.split(
+      `--rm --interactive --name ${probeName} --network=host --memory=${memory} --memory-swap=${memory} --cpus=1 --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=node --env=ANFRA_QUERIES_IN_FLIGHT=${slots}`.split(
         " ",
       );
     const config = {
