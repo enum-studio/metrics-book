@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
+import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -282,3 +283,21 @@ it("reads the graph once, and walks it in memory after", async () => {
     if (label === "warm") expect(loads).toBe(0);
   }
 }, 300_000);
+
+it("reads the embedding column only in search, so a read never pulls it from TOAST", () => {
+  const folder = fileURLToPath(new URL(".", import.meta.url));
+  const offenders = readdirSync(folder)
+    .filter((file) => file.endsWith(".ts") && !/[._]test\.ts$/u.test(file))
+    .flatMap((file) => {
+      const text = readFileSync(join(folder, file), "utf8");
+      return [
+        ...(/select\s+\*\s+from\s+catalog_node\b/iu.test(text)
+          ? [`${file}: select * from catalog_node`]
+          : []),
+        ...(file !== "search.ts" && /(?<!')\bembedding\b(?![_'])/u.test(text)
+          ? [`${file}: names the embedding column`]
+          : []),
+      ];
+    });
+  expect(offenders).toEqual([]);
+});
