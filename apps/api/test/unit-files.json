@@ -13,6 +13,7 @@
   "src/http/window-counter.test.ts",
   "src/ops/event-loop-delay.test.ts",
   "src/semantic/aql-literals.test.ts",
+  "src/semantic/query-input.test.ts",
   "src/semantic/parse.test.ts",
   "src/services/action-send.test.ts",
   "src/services/alerts-arithmetic.test.ts",

@@ -6,6 +6,7 @@ import {
   aqlConstants,
   longestAqlLiteral,
   wideAqlConstant,
+  wideAqlTexts,
 } from "./aql-literals.js";
 
 test("measures the longest quoted run in bytes", () => {
@@ -171,4 +172,53 @@ test("a scan is bounded in steps: readings times text length", () => {
   const short = wideAqlConstant(`/* ' */ y = '' x = '${long}'`);
   expect(short?.value).toBeGreaterThanOrEqual(long.length);
   expect(short?.message).not.toContain("steps");
+});
+
+test("a scan of several fields names the field that holds the wide constant", () => {
+  const long = "x".repeat(AQL_LITERAL_MAX_BYTES + 1);
+  expect(
+    wideAqlTexts([
+      { field: "input.conditions[0].expr", text: "a > 1" },
+      { field: "input.conditions[1].expr", text: `b == '${long}'` },
+    ]),
+  ).toMatchObject({ field: "input.conditions[1].expr", value: long.length });
+  expect(
+    wideAqlTexts([{ field: "input.sorts[0].field", text: "repeat('a', 9)" }]),
+  ).toMatchObject({ field: "input.sorts[0].field", value: 1 });
+  expect(wideAqlTexts([])).toBeUndefined();
+});
+
+test("the fields of one request share one step budget", () => {
+  // Each text is within the budget alone; together they are not.
+  const text = `a == 'b' // ${"y".repeat(AQL_LITERAL_MAX_BYTES)}`;
+  const one = wideAqlTexts([{ field: "input.conditions[0].expr", text }]);
+  expect(one).toBeUndefined();
+  const many = Array.from({ length: 40 }, (_, index) => ({
+    field: `input.conditions[${String(index)}].expr`,
+    text,
+  }));
+  const refusal = wideAqlTexts(many);
+  expect(refusal?.message).toContain("steps");
+  expect(refusal?.value).toBeGreaterThan(AQL_SCAN_BUDGET);
+  // A hundred short expressions, which are not read many ways, are fine.
+  expect(
+    wideAqlTexts(
+      Array.from({ length: 100 }, (_, index) => ({
+        field: `input.conditions[${String(index)}].expr`,
+        text: "fct_orders.net_sales > 100 and fct_orders.country == 'DK'",
+      })),
+    ),
+  ).toBeUndefined();
+});
+
+test("a hundred 100,000-character fields are refused before any is read", () => {
+  const started = performance.now();
+  const refusal = wideAqlTexts(
+    Array.from({ length: 100 }, (_, index) => ({
+      field: `input.conditions[${String(index)}].expr`,
+      text: "a".repeat(100_000),
+    })),
+  );
+  expect(refusal?.message).toContain("steps");
+  expect(performance.now() - started).toBeLessThan(200);
 });

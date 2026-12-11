@@ -256,49 +256,101 @@ export function longestAqlLiteral(aql: string): number {
   return aqlConstants(aql).longest;
 }
 
-/** The constant a query writes that is too wide to repeat on a row, if any. */
-export function wideAqlConstant(
-  aql: string,
-): { message: string; value: number; rule: string } | undefined {
-  const size = Buffer.byteLength(aql, "utf8");
-  if (size > AQL_TEXT_MAX_BYTES)
-    return {
-      message: `the AQL text is ${String(size)} bytes; a query may carry at most ${String(AQL_TEXT_MAX_BYTES)}`,
-      value: size,
-      rule: `AQL text is at most ${String(AQL_TEXT_MAX_BYTES)} bytes, so reading it for wide constants stays cheap.`,
-    };
+/** A refusal of AQL text, with the request field that holds the text. */
+export type WideAql = {
+  field: string;
+  message: string;
+  value: number;
+  rule: string;
+};
+
+/**
+ * The first wide constant in any of `texts`, each a raw AQL field of one
+ * request (`aql`, or `input.conditions[0].expr`), or undefined. The texts share
+ * one step budget, so a request cannot spread a scan over many fields.
+ */
+export function wideAqlTexts(
+  texts: readonly { field: string; text: string }[],
+): WideAql | undefined {
+  const sizes = texts.map(({ text }) => Buffer.byteLength(text, "utf8"));
+  for (const [index, size] of sizes.entries())
+    if (size > AQL_TEXT_MAX_BYTES)
+      return {
+        field: texts[index]?.field ?? "aql",
+        message: `the AQL text is ${String(size)} bytes; a query may carry at most ${String(AQL_TEXT_MAX_BYTES)}`,
+        value: size,
+        rule: `AQL text is at most ${String(AQL_TEXT_MAX_BYTES)} bytes, so reading it for wide constants stays cheap.`,
+      };
   // A text that fits in one constant's budget cannot hold a wider constant,
   // so the many readings are only for the texts that could.
-  const readings = size <= AQL_LITERAL_MAX_BYTES ? [] : readingsFor(aql);
-  const steps = readings.length * aql.length;
+  const longIndexes = sizes.flatMap((size, index) =>
+    size > AQL_LITERAL_MAX_BYTES ? [index] : [],
+  );
+  // Each long text has at least one reading: its length alone is a floor on
+  // the steps, checked before any text is read for its features.
+  const floor = longIndexes.reduce(
+    (sum, index) => sum + (texts[index]?.text.length ?? 0),
+    0,
+  );
+  const readings = new Map<number, Reading[]>();
+  let steps = floor;
+  if (floor <= AQL_SCAN_BUDGET) {
+    steps = 0;
+    for (const index of longIndexes) {
+      const text = texts[index]?.text ?? "";
+      const found = readingsFor(text);
+      readings.set(index, found);
+      steps += found.length * text.length;
+    }
+  }
   if (steps > AQL_SCAN_BUDGET)
     return {
-      message: `the AQL text of ${String(aql.length)} characters would take ${String(steps)} steps to check; a query may take at most ${String(AQL_SCAN_BUDGET)}`,
+      field: texts[longIndexes[0] ?? 0]?.field ?? "aql",
+      message: `the AQL of this request would take ${String(steps)} steps to check; a query may take at most ${String(AQL_SCAN_BUDGET)}`,
       value: steps,
-      rule: `Checking AQL for wide constants is bounded to ${String(AQL_SCAN_BUDGET)} steps (about 10 ms), counted as text length times the ways its comments and quotes could be read; remove comments or escapes, or send less text.`,
+      rule: `Checking AQL for wide constants is bounded to ${String(AQL_SCAN_BUDGET)} steps per request (about 10 ms), counted as text length times the ways its comments and quotes could be read, all fields together; remove comments or escapes, or send less text.`,
     };
-  const { longest, total, widening } =
-    size <= AQL_LITERAL_MAX_BYTES
-      ? { longest: 0, total: 0, widening: wideningCall(aql) }
-      : aqlConstants(aql, readings);
-  const refusal = (what: string, value: number, limit: number) => ({
+  const refusal = (
+    field: string,
+    what: string,
+    value: number,
+    limit: number,
+  ) => ({
+    field,
     message: `${what} is ${String(value)} bytes; a query may carry at most ${String(limit)}`,
     value,
     rule: `AQL string constants are at most ${String(limit)} bytes each and ${String(AQL_LITERALS_TOTAL_MAX_BYTES)} together, since the engine builds a whole answer before it pages it.`,
   });
-  if (longest > AQL_LITERAL_MAX_BYTES)
-    return refusal("an AQL string literal", longest, AQL_LITERAL_MAX_BYTES);
-  if (total > AQL_LITERALS_TOTAL_MAX_BYTES)
-    return refusal(
-      "the AQL string literals together",
-      total,
-      AQL_LITERALS_TOTAL_MAX_BYTES,
-    );
-  if (widening !== undefined)
-    return {
-      message: `the AQL function ${widening} builds a value of any width; a query may not call it`,
-      value: 1,
-      rule: "AQL may not call lpad, rpad, repeat or space, since their width is not bounded by the query text and the engine builds a whole answer before it pages it.",
-    };
+  for (const [index, { field, text }] of texts.entries()) {
+    const { longest, total, widening } = readings.has(index)
+      ? aqlConstants(text, readings.get(index))
+      : { longest: 0, total: 0, widening: wideningCall(text) };
+    if (longest > AQL_LITERAL_MAX_BYTES)
+      return refusal(
+        field,
+        "an AQL string literal",
+        longest,
+        AQL_LITERAL_MAX_BYTES,
+      );
+    if (total > AQL_LITERALS_TOTAL_MAX_BYTES)
+      return refusal(
+        field,
+        "the AQL string literals together",
+        total,
+        AQL_LITERALS_TOTAL_MAX_BYTES,
+      );
+    if (widening !== undefined)
+      return {
+        field,
+        message: `the AQL function ${widening} builds a value of any width; a query may not call it`,
+        value: 1,
+        rule: "AQL may not call lpad, rpad, repeat or space, since their width is not bounded by the query text and the engine builds a whole answer before it pages it.",
+      };
+  }
   return undefined;
+}
+
+/** The constant a query writes that is too wide to repeat on a row, if any. */
+export function wideAqlConstant(aql: string): WideAql | undefined {
+  return wideAqlTexts([{ field: "aql", text: aql }]);
 }

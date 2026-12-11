@@ -1266,6 +1266,17 @@ What the core does:
    once makes up to 96 readings and about 1,000 characters. A text over the
    budget is refused unread, with the steps it would have cost. The step count is the test, not a clock.
 
+   The query text is not the only raw AQL in a request. The structured
+   `input` carries conditions whose `expr` is AQL, and filter, sort and
+   drill names anfra may read as expressions. `admit()` scans each of them
+   with the same rules, after the input's shape is checked and before anfra
+   is called, all fields of one request under one step budget, and the
+   refusal names the field (`input.conditions[0].expr`). A filter's `values`
+   are data anfra compares with, so they are not read as AQL: a value may
+   hold quotes or the word "space". `/core.query.compile` is not scanned: it
+   builds SQL and never runs it. A field added to the input schema is read
+   too, because the test lists every string field.
+
    Not covered, bounded only by the answer caps, the query slots and the
    restart: `concat` of a caller's own dimension with itself, level on level
    (a 4 KiB constant widens fourfold a level); other functions whose width

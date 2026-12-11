@@ -3,8 +3,12 @@ import { getHeapStatistics } from "node:v8";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, type Logger } from "../log.js";
 import type { Principal } from "../access/principal.js";
-import { wideAqlConstant } from "./aql-literals.js";
-import { queryTransforms, type QueryTransforms } from "./query-input.js";
+import { wideAqlConstant, wideAqlTexts, type WideAql } from "./aql-literals.js";
+import {
+  inputAqlTexts,
+  queryTransforms,
+  type QueryTransforms,
+} from "./query-input.js";
 import { engineDetail, type EngineDetail } from "./engine-errors.js";
 import type { ResultColumn } from "../services/query-results-store.js";
 import type { paths } from "@holistics/anfra-sdk/api";
@@ -383,6 +387,16 @@ const BODY_KEYS: ReadonlyMap<string, readonly string[]> = new Map(
 );
 export const ANFRA_OPERATIONS: readonly string[] = [...BODY_KEYS.keys()];
 
+function wideRefusal(wide: WideAql): SemanticRefusal {
+  return new SemanticRefusal("limit", wide.message, {
+    field: wide.field,
+    value: wide.value,
+    rule: wide.rule,
+    suggestion:
+      "Filter on a column instead of a long constant, or send a shorter value.",
+  });
+}
+
 /** The body anfra may receive for operation, or a refusal. */
 function admit(
   operation: string,
@@ -413,14 +427,7 @@ function admit(
   }
   if (operation === "/core.query" && typeof body.query === "string") {
     const wide = wideAqlConstant(body.query);
-    if (wide !== undefined)
-      throw new SemanticRefusal("limit", wide.message, {
-        field: "aql",
-        value: wide.value,
-        rule: wide.rule,
-        suggestion:
-          "Filter on a column instead of a long constant, or send a shorter value.",
-      });
+    if (wide !== undefined) throw wideRefusal(wide);
   }
   if (keys.includes("lang") && body.lang !== "aql") {
     throw new SemanticRefusal(
@@ -428,11 +435,19 @@ function admit(
       `${operation} takes AQL only, and this asks for ${String(body.lang)}`,
     );
   }
-  if (
-    body.input !== undefined &&
-    !queryTransforms.safeParse(body.input).success
-  )
-    throw new SemanticRefusal("operation", "query input has an invalid shape");
+  if (body.input !== undefined) {
+    const input = queryTransforms.safeParse(body.input);
+    if (!input.success)
+      throw new SemanticRefusal(
+        "operation",
+        "query input has an invalid shape",
+      );
+    // The input's conditions are raw AQL too: the same scan, one shared budget.
+    if (operation === "/core.query") {
+      const wide = wideAqlTexts(inputAqlTexts(input.data));
+      if (wide !== undefined) throw wideRefusal(wide);
+    }
+  }
   if (keys.includes("page_size"))
     checkRows(body.page_size, ANFRA_JSON_MAX, "page size");
   return body;
