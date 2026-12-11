@@ -210,7 +210,12 @@ test("the compose health check stops an anfra whose worker died, so it restarts"
 }, 180_000);
 
 /** One anfra answer read to its end and thrown away, straight to anfra. */
-async function drain(origin: URL, aql: string, stop: AbortSignal) {
+async function drain(
+  origin: URL,
+  aql: string,
+  stop: AbortSignal,
+  received: { answers: number; bytes: number },
+) {
   try {
     const response = await fetch(new URL("/api/core.query", origin), {
       method: "POST",
@@ -223,7 +228,11 @@ async function drain(origin: URL, aql: string, stop: AbortSignal) {
       }),
       signal: stop,
     });
-    await response.arrayBuffer();
+    const body = await response.arrayBuffer();
+    if (response.status === 200) {
+      received.answers += 1;
+      received.bytes += body.byteLength;
+    }
   } catch {
     // Aborted at the end of the test, or refused: the load only has to keep up.
   }
@@ -254,8 +263,10 @@ test("the compose health check passes for a minute while anfra is busy with legi
     // straight to anfra: far more than the api's query slots would let
     // through, and everything a reader may legitimately ask.
     const aql = wideQuery(1_000);
+    const received = { answers: 0, bytes: 0 };
     const load = Array.from({ length: 24 }, async () => {
-      while (!stop.signal.aborted) await drain(own.url, aql, stop.signal);
+      while (!stop.signal.aborted)
+        await drain(own.url, aql, stop.signal, received);
     });
     const checks: { status: number | null; seconds: number }[] = [];
     // Five checks, 15 seconds apart: longer than the four that stop anfra.
@@ -266,6 +277,9 @@ test("the compose health check passes for a minute while anfra is busy with legi
     }
     stop.abort();
     await Promise.all(load);
+    // The load really ran: dozens of whole answers of about 21 MB each.
+    expect(received.answers).toBeGreaterThanOrEqual(24);
+    expect(received.bytes).toBeGreaterThan(24 * 10 * 1024 * 1024);
     expect(checks.map((one) => one.status)).toEqual([0, 0, 0, 0, 0]);
     // compose gives a check ten seconds.
     for (const one of checks) expect(one.seconds).toBeLessThan(10);
