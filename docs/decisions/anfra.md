@@ -1247,8 +1247,11 @@ What the core does:
    nested calls all spell one). No template or example calls them.
 
    The text is read every way a reader could read it, and the widest reading
-   counts: `//` comments are skipped (AQL has them), `/* */` ones skipped or
-   not, a quote escaped by a backslash or written twice or not. So a quote
+   counts: `//` comments are skipped (AQL has them) and end at a line feed or
+   at any line break, `/* */` ones are skipped flat, nested or not at all,
+   `--` and `#` comments likewise, a quote is escaped by a backslash or
+   written twice or not. A text that fits in 4096 bytes is not read at all,
+   since it cannot hold a wider constant; a typical query is read once. So a quote
    mark in a comment cannot turn a long literal's body into text outside any
    run. The price is that a long AQL text with an apostrophe in a comment can
    be refused by mistake; no template writes one. The pad functions are looked
@@ -1260,7 +1263,7 @@ What the core does:
    restart: `concat` of a caller's own dimension with itself, level on level
    (a 4 KiB constant widens fourfold a level); other functions whose width
    comes from an argument, such as `printf` and `format`, left alone because
-   `format` is a legitimate date function; and a table with so many rows that
+   `format` is a legitimate date function; dollar-quoted strings and calls written without a parenthesis; and a table with so many rows that
    a short constant still adds up. A list of the functions a caller may use
    would close the first two, and is the better design if AQL grows one.
 2. The anfra health check restarts a worker nobody can repair. After anfra has

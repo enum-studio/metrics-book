@@ -37,6 +37,22 @@ test("a quote mark in a comment cannot hide a long literal", () => {
     ).toBeGreaterThanOrEqual(long.length);
 });
 
+test("another line terminator ends a // comment, read both ways", () => {
+  const long = "a".repeat(AQL_LITERAL_MAX_BYTES + 1);
+  for (const end of ["\r", "\u2028", "\u2029", "\u0085"])
+    expect(
+      longestAqlLiteral(`x // c${end} d = '${long}'`),
+      JSON.stringify(end),
+    ).toBeGreaterThanOrEqual(long.length);
+});
+
+test("a quote after a carriage return inside a comment hides nothing either", () => {
+  const long = "a".repeat(AQL_LITERAL_MAX_BYTES + 1);
+  expect(
+    longestAqlLiteral(`x // c\r ' \n d = '${long}'`),
+  ).toBeGreaterThanOrEqual(long.length);
+});
+
 test("a doubled quote does not split a long literal either", () => {
   const half = "a".repeat(AQL_LITERAL_MAX_BYTES);
   expect(longestAqlLiteral(`x = '${half}''${half}'`)).toBe(

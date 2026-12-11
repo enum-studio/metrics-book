@@ -42,19 +42,75 @@ export type AqlConstants = {
   widening: string | undefined;
 };
 
-type Reading = { block: boolean; doubled: boolean };
-const READINGS: Reading[] = [
-  { block: false, doubled: false },
-  { block: true, doubled: false },
-  { block: false, doubled: true },
-  { block: true, doubled: true },
-];
+type Reading = {
+  /** How `/* *\/` comments read: not at all, flat, or nested. */
+  block: "none" | "flat" | "nested";
+  /** Whether a quote written twice stays inside its run. */
+  doubled: boolean;
+  /** A second line-comment opener, besides `//`. */
+  opener: "" | "--" | "#";
+  /** Whether a line comment ends at a line feed only, or at any line break. */
+  lineEnd: "lf" | "any";
+};
+/**
+ * The readings that can differ on this text: a reading that turns on a feature
+ * the text does not use reads it the same as the one without, so a typical
+ * query is read once.
+ */
+function readingsFor(aql: string): Reading[] {
+  const blocks: Reading["block"][] = aql.includes("/*")
+    ? ["none", "flat", "nested"]
+    : ["none"];
+  const doubles = /(['"`])\1/u.test(aql) ? [false, true] : [false];
+  const openers: Reading["opener"][] = [""];
+  if (aql.includes("--")) openers.push("--");
+  if (aql.includes("#")) openers.push("#");
+  const ends: Reading["lineEnd"][] = /[\r\u0085\u2028\u2029]/u.test(aql)
+    ? ["lf", "any"]
+    : ["lf"];
+  return blocks.flatMap((block) =>
+    doubles.flatMap((doubled) =>
+      openers.flatMap((opener) =>
+        ends.map((lineEnd) => ({ block, doubled, opener, lineEnd })),
+      ),
+    ),
+  );
+}
+const LINE_END = /[\r\n\u0085\u2028\u2029]/u;
+
+/** Index just past the comment that starts at `index`, or `index` if none. */
+function skipComment(aql: string, index: number, reading: Reading): number {
+  const opens = (opener: string) => aql.startsWith(opener, index);
+  if (opens("//") || (reading.opener !== "" && opens(reading.opener))) {
+    let cursor = index;
+    while (cursor < aql.length) {
+      const here = aql[cursor] as string;
+      cursor += 1;
+      if (reading.lineEnd === "lf" ? here === "\n" : LINE_END.test(here)) break;
+    }
+    return cursor;
+  }
+  if (reading.block !== "none" && opens("/*")) {
+    let depth = 1;
+    let cursor = index + 2;
+    while (cursor < aql.length && depth > 0) {
+      if (aql.startsWith("*/", cursor)) {
+        depth -= 1;
+        cursor += 2;
+      } else if (reading.block === "nested" && aql.startsWith("/*", cursor)) {
+        depth += 1;
+        cursor += 2;
+      } else cursor += 1;
+    }
+    return cursor;
+  }
+  return index;
+}
 
 /**
- * One reading of the quoted runs. `//` comments end at a line break; with
- * `block`, `/* ... *\/` ones are skipped; a quote mark ends its run unless a
- * backslash escapes it, or with `doubled` unless it is written twice.
- * An unterminated run counts to the end of the text.
+ * One reading of the quoted runs. A comment is skipped by `skipComment`; a
+ * quote mark ends its run unless a backslash escapes it, or with `doubled`
+ * unless it is written twice. An unterminated run counts to the end.
  */
 function readRuns(aql: string, reading: Reading) {
   let longest = 0;
@@ -62,13 +118,12 @@ function readRuns(aql: string, reading: Reading) {
   let index = 0;
   while (index < aql.length) {
     const char = aql[index] as string;
-    if (char === "/" && aql[index + 1] === "/") {
-      const lineEnd = aql.indexOf("\n", index);
-      index = lineEnd === -1 ? aql.length : lineEnd + 1;
-    } else if (reading.block && char === "/" && aql[index + 1] === "*") {
-      const close = aql.indexOf("*/", index + 2);
-      index = close === -1 ? aql.length : close + 2;
-    } else if (QUOTES.has(char)) {
+    const after =
+      char === "/" || char === "-" || char === "#"
+        ? skipComment(aql, index, reading)
+        : index;
+    if (after !== index) index = after;
+    else if (QUOTES.has(char)) {
       const start = index + 1;
       let end = start;
       while (end < aql.length) {
@@ -90,7 +145,7 @@ function readRuns(aql: string, reading: Reading) {
 
 /**
  * The constants in `aql`, read every way a reader of the text could: with and
- * without block comments, with backslash escapes or doubled quotes. The
+ * without block comments (flat or nested), with `--` or `#` comments too, with backslash escapes or doubled quotes. Dollar-quoted strings are not read. The
  * widest reading counts, so a quote mark in a comment cannot turn the body of
  * a long literal into text outside any run. A reading anfra does not use can
  * only make a run longer, so it can refuse a long AQL text that holds an
@@ -99,7 +154,7 @@ function readRuns(aql: string, reading: Reading) {
 export function aqlConstants(aql: string): AqlConstants {
   let longest = 0;
   let total = 0;
-  for (const reading of READINGS) {
+  for (const reading of readingsFor(aql)) {
     const found = readRuns(aql, reading);
     longest = Math.max(longest, found.longest);
     total = Math.max(total, found.total);
@@ -120,7 +175,12 @@ export function longestAqlLiteral(aql: string): number {
 export function wideAqlConstant(
   aql: string,
 ): { message: string; value: number; rule: string } | undefined {
-  const { longest, total, widening } = aqlConstants(aql);
+  // A text that fits in one constant's budget cannot hold a wider constant,
+  // so the many readings are only for the texts that could.
+  const { longest, total, widening } =
+    Buffer.byteLength(aql, "utf8") <= AQL_LITERAL_MAX_BYTES
+      ? { longest: 0, total: 0, widening: WIDENING_CALL.exec(aql)?.[1] }
+      : aqlConstants(aql);
   const refusal = (what: string, value: number, limit: number) => ({
     message: `${what} is ${String(value)} bytes; a query may carry at most ${String(limit)}`,
     value,
