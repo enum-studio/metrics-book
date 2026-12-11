@@ -3704,13 +3704,15 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   visibility are kept keyed by that exact visibility, so they are shared
   only between readers Cerbos gave the same datasets and reports. A graph
   read by a transaction that has written anything is never kept, so
-  uncommitted rows reach no other reader. `catalog_security_test.ts` holds
+  uncommitted rows reach no other reader, and a reader whose snapshot cannot
+  see the kept graph's newest change, or began before the domain's horizon,
+  or reads another database, reads its own graph and keeps nothing. `catalog_security_test.ts` holds
   `shows` to the SQL predicate on every fixture node and visibility and each
   metric text part to its statement; `catalog-data-freshness.test.ts` and
   `catalog-scale.test.ts` hold the walk to its statement on the hostile seed
   and at the larger project's scale; `catalog-graph_security_test.ts` proves
-  an uncommitted or rolled-back write is never served, and that a commit or
-  a fold replaces the graph.
+  an uncommitted or rolled-back write, or a graph newer than the reader's
+  snapshot, is never served, and that a commit or a fold replaces the graph.
 - **Plan check.** For a caller with a masked tag, `verifyMaskedPlan` in
   `apps/api/src/semantic/masked-plan.ts` reads the compiled plan before any row
   is requested and the streamed plan before its header is used. A masked

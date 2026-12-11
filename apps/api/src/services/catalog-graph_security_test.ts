@@ -115,3 +115,28 @@ it("reads the graph again after a fold rewrites the horizon", async () => {
   expect(after).not.toBe(kept);
   expect(has(after, "base")).toBe(true);
 });
+
+it("never serves a reader a graph newer than its own snapshot", async () => {
+  await add("base");
+  await read();
+  const reader = await api.connect();
+  try {
+    await reader.query("begin isolation level repeatable read read only");
+    // The reader's snapshot is taken by its first statement.
+    await reader.query("select 1");
+    await add("late");
+    const kept = await read();
+    expect(has(kept, "late")).toBe(true);
+    // The kept graph's mark still holds in the reader's snapshot, which
+    // cannot see the change; it reads its own graph instead.
+    const own = await catalogGraph(reader);
+    expect(own).not.toBe(kept);
+    expect(has(own, "late")).toBe(false);
+    expect(has(own, "base")).toBe(true);
+  } finally {
+    await reader.query("rollback");
+    reader.release();
+  }
+  // Its own graph was not kept.
+  expect(has(await read(), "late")).toBe(true);
+});

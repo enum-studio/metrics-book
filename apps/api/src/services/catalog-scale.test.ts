@@ -23,7 +23,11 @@ import {
   GRAPH_STATEMENT,
 } from "./catalog-graph.js";
 import { createCatalogService, type ReadPool } from "./catalog.js";
-import { METRIC_TEXT_PARTS, metricTextParts } from "./metric-text.js";
+import {
+  METRIC_TEXT_PARTS,
+  metricText,
+  metricTextParts,
+} from "./metric-text.js";
 
 // A catalog of the larger project's shape (test/large-catalog.ts), committed
 // so the kept graph is what a request is served, and removed after.
@@ -183,6 +187,35 @@ it("reads the graph once, and walks it in memory after", async () => {
   console.log(
     `data freshness for 13 metrics: statement ${median(statement).toFixed(1)} ms, graph cold ${median(cold).toFixed(1)} ms, graph warm ${median(warm).toFixed(1)} ms`,
   );
+
+  // What the kept answers weigh: each visibility's metric text and freshness
+  // graph, for ten different visibilities on one kept graph.
+  await snapshot(async (db) => {
+    global.gc?.();
+    const before = process.memoryUsage().heapUsed;
+    const graph = await catalogGraph(db);
+    const loaded = process.memoryUsage().heapUsed;
+    for (let index = 0; index < 10; index++) {
+      const visibility: [string[], string[]] = [
+        built.datasets.filter((_, at) => at !== index),
+        [],
+      ];
+      await metricText(db, visibility);
+      freshnessRows(
+        graph,
+        visibility,
+        roots,
+        visibility[0],
+        3_001,
+        built.publication,
+      );
+    }
+    global.gc?.();
+    const after = process.memoryUsage().heapUsed;
+    console.log(
+      `heap: graph ${((loaded - before) / 2 ** 20).toFixed(1)} MiB (with garbage), ten visibilities' answers ${((after - loaded) / 2 ** 20).toFixed(1)} MiB`,
+    );
+  });
 
   // A plan's catalog calls, through the service, cold and warm.
   writeProjectCatalog(project, {
