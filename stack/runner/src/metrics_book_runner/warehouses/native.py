@@ -78,8 +78,9 @@ class NativeSession:
         """Waits for the child to start, then starts the session's deadline. A
         loaded host can take most of a fixed deadline just to start Python and
         import DuckDB, so the deadline covers the child's work and not its start.
-        The start stays bounded by the job's own deadline, which `deadline` holds
-        until then; the child reads nothing a step controls before it is ready."""
+        The start stays bounded by `deadline` until then: 900 seconds or the
+        benchmark's remaining time. The child reads nothing a step controls
+        before it is ready."""
         from metrics_book_runner.warehouses.diagnostics import remaining_seconds
 
         if self._line(memoryview(b"")) != READY:
