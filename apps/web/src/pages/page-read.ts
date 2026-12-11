@@ -13,6 +13,12 @@ import { freshWindow } from "../api/answer-cache";
 import { api, ApiError, failed, read } from "../api/client";
 import type { operations } from "../api/schema";
 import { rendererPagePath } from "./data";
+import {
+  pageReadUrl,
+  recordEarlyRead,
+  sharedNow,
+  takeEarlyRead,
+} from "./early-read";
 import type { FilterSearch } from "./filters";
 import type { PageViewer } from "./viewer";
 
@@ -329,6 +335,15 @@ const readKey = (
     ? ["pages", "read", path, filters, parameter, viewer]
     : ["pages", "read", path, filters, parameter, viewer, blocks];
 
+/** The early read's response as the api client answers a streamed read. */
+async function adoptEarly(pending: Promise<Response>) {
+  const response = await pending;
+  if (response.ok)
+    return { data: response.body, error: undefined, response } as const;
+  const error: unknown = await response.json().catch(() => undefined);
+  return { data: undefined, error, response } as const;
+}
+
 /**
  * The open page's one read, keyed by its path, its own filters, its entity
  * and who reads it (null when the account could not be read): a change of
@@ -360,27 +375,50 @@ export const pageReadQuery = (
     queryFn: async ({ client, signal, queryKey }) => {
       let snapshot = startSnapshot();
       client.setQueryData(queryKey, snapshot);
-      const body = await read(
-        api.POST("/api/v1/pages/{path}/read", {
-          params: { path: { path } },
-          // The export credential checks the same literal separators as the router.
-          ...(caller === "renderer" && {
-            pathSerializer: (template: string) =>
-              template.replace("{path}", rendererPagePath(path)),
+      const request = {
+        ...(caller === "interactive" &&
+          (viewer === "anonymous" || viewer?.startsWith("person:")) && {
+            inline_complete: true,
           }),
-          body: {
-            ...(caller === "interactive" &&
-              (viewer === "anonymous" || viewer?.startsWith("person:")) && {
-                inline_complete: true,
-              }),
-            ...(deferKpiComparisons && { defer_kpi_comparison_series: true }),
-            ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),
-            ...(parameter !== null && { parameter }),
-            ...(blocks !== undefined && { blocks: [...blocks] }),
+        ...(deferKpiComparisons && { defer_kpi_comparison_series: true }),
+        ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),
+        ...(parameter !== null && { parameter }),
+        ...(blocks !== undefined && { blocks: [...blocks] }),
+      };
+      // The open page's own read can start from the HTML (early-read.ts):
+      // taken only when it is this exact request.
+      const opened = caller === "interactive" && blocks === undefined;
+      const json = JSON.stringify(request);
+      const shared = opened ? sharedNow() : null;
+      const early = opened ? takeEarlyRead(pageReadUrl(path), json) : undefined;
+      if (early !== undefined) {
+        if (signal.aborted) early.controller.abort();
+        signal.addEventListener(
+          "abort",
+          () => {
+            early.controller.abort();
           },
-          parseAs: "stream",
-          signal,
-        }),
+          { once: true },
+        );
+      }
+      // Recorded as it is sent: a person who leaves before a slow answer
+      // arrives still opens the page early next time.
+      if (opened) recordEarlyRead({ path, body: json, filters, shared });
+      const body = await read(
+        early !== undefined
+          ? adoptEarly(early.response)
+          : api.POST("/api/v1/pages/{path}/read", {
+              params: { path: { path } },
+              // The export credential checks the same literal separators as the router.
+              ...(caller === "renderer" && {
+                pathSerializer: (template: string) =>
+                  template.replace("{path}", rendererPagePath(path)),
+              }),
+              body: request,
+              bodySerializer: () => json,
+              parseAs: "stream",
+              signal,
+            }),
       );
       if (body === null) throw unreadable();
       await readLines(body, signal, (line) => {
