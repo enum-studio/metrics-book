@@ -1126,7 +1126,29 @@ export function createApp(
   // table the security tests walk is the one production has.
   app.route(
     "/",
-    spaRoutes(deps.spa ?? NO_SPA, deps.auth, deps.logger, brand.modes, ui),
+    spaRoutes(
+      deps.spa ?? NO_SPA,
+      deps.auth,
+      deps.logger,
+      brand.modes,
+      ui,
+      // The app's own request for a page's definition, made for it: the
+      // browser's headers and connection, through every middleware here,
+      // and dropped with the browser's. It runs inside this request's
+      // async contexts, so each guard it passes must decide it afresh, as
+      // the impersonation guard and the decision memo do.
+      async (c, path) => {
+        const headers = new Headers(c.req.raw.headers);
+        headers.set("accept", "application/json");
+        return await app.fetch(
+          new Request(new URL(path, c.req.url), {
+            headers,
+            signal: c.req.raw.signal,
+          }),
+          c.env,
+        );
+      },
+    ),
   );
   app.route("/", reportFrameRoutes(deps.auth, ui));
   app.route(
