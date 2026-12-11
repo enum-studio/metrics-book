@@ -118,6 +118,11 @@ type Context =
 type Output = { name: string; value: Value };
 
 const AGGREGATE_FUNCTIONS = new Set(["count", "sum", "avg", "min", "max"]);
+// AQL's max_by and min_by compile to DuckDB's max_by(value, key) and
+// min_by(value, key); arg_max and arg_min are DuckDB's other names for them.
+// Each returns the value of the row its key ranks first, so the key is a
+// sort: evaluate checks it as one.
+const ORDERED_PICKS = new Set(["max_by", "min_by", "arg_max", "arg_min"]);
 // Aggregates beyond those five: never a masked value's aggregate, but any may
 // be a masked measure the api could not place.
 const OTHER_AGGREGATES = new Set([
@@ -133,6 +138,7 @@ const OTHER_AGGREGATES = new Set([
   "var_pop",
   "bool_and",
   "bool_or",
+  ...ORDERED_PICKS,
 ]);
 /**
  * The only functions a plan may call while a tag is masked (P-C1). Each reads
@@ -798,6 +804,20 @@ function evaluate(
       name.length === 1 || (name.length === 2 && name[0] === "pg_catalog");
     if (!call.over && builtin && AGGREGATE_FUNCTIONS.has(fn))
       return aggregate(c, call, fn, scope, context, depth);
+    // Which row an ordered pick returns reveals the order of its key, as a
+    // sort would. The value and the key may carry no masked value: the
+    // call below refuses either, as it does inside any function.
+    const key = list(call.args ?? [])[1];
+    if (builtin && ORDERED_PICKS.has(fn) && key !== undefined) {
+      const ranked = evaluate(c, key, scope, "order", depth + 1);
+      refuseAggregate(
+        c,
+        ranked,
+        "masked_field_use",
+        `Pick the row by another field than ${fn}'s key.`,
+      );
+      refuseSemantic(c, ranked, "order");
+    }
     const inside = nested(c, call, scope, context, depth);
     if (inside.raw.size) refuseRaw(c, inside, context);
     // A window or another aggregate may be an unplaced masked measure too.

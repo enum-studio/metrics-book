@@ -22,6 +22,8 @@ const lines = "fct_orders_base__order_lines";
 const from = `from marts.${orders} "${orders}"`;
 const customer = `"${orders}"."customer_id"`;
 const total = `"${orders}"."order_total_incl_vat_eur"`;
+const order = `"${orders}"."order_id"`;
+const date = `"${orders}"."order_created_date"`;
 
 // Real plans from the anfra fixture, keyed by what they do with the field.
 const aql = {
@@ -51,6 +53,15 @@ const written = {
   star: `select * ${from}`,
   subquery_filter: `select count(*) as n ${from} where "${orders}"."order_id" in (select o.order_id from marts.${orders} o where o.customer_id = '1')`,
   group_expression: `select lower(${customer}) as c ${from} group by lower(${customer})`,
+  // AQL's max_by and min_by, as DuckDB plans them: max_by(value, key).
+  pick_value: `select max_by(${customer}, ${date}) as c ${from}`,
+  pick_value_min: `select min_by(${customer}, ${date}) as c ${from}`,
+  pick_key: `select max_by(${order}, ${total}) as c ${from}`,
+  pick_key_min: `select min_by(${order}, ${customer}) as c ${from}`,
+  pick_key_arg_max: `select arg_max(${order}, ${total}) as c ${from}`,
+  pick_key_arg_min: `select arg_min(${order}, ${total}) as c ${from}`,
+  pick_by_count: `select max_by(k, n) as c from (select "${orders}"."shipping_country_code" as k, count(${customer}) as n ${from} group by 1) s`,
+  pick_of_count: `select max_by(n, k) as c from (select "${orders}"."shipping_country_code" as k, count(${customer}) as n ${from} group by 1) s`,
 } as const;
 type Case = keyof typeof aql | keyof typeof written;
 const sql = new Map<Case, string>();
@@ -120,8 +131,13 @@ function expected(name: Case, policy: TagPolicy): Outcome {
     case "having":
       return all ? "pass" : count ? "masked_field_filter" : "masked_field_use";
     // A sort orders the rows by the real count, which count_only hides.
+    // Picking a row by that count is a sort.
     case "measure_sort":
+    case "pick_by_count":
       return all ? "pass" : "masked_field_use";
+    // One group's count, picked by an unmasked key.
+    case "pick_of_count":
+      return count ? "pass" : "masked_field_use";
     default:
       return "masked_field_use";
   }
@@ -162,6 +178,27 @@ describe.each(policies)(
     );
   },
 );
+
+describe("max_by and min_by over unmasked fields", () => {
+  // The metric shape of a real project: the value at the period's end.
+  const picks = [
+    `select max_by(${order}, ${date}) as c ${from}`,
+    `select "${orders}"."shipping_country_code" as k, min_by(${order}, ${date}) as c ${from} group by 1`,
+    `select arg_max(${order}, ${date}) as c, arg_min(${order}, ${date}) as d ${from}`,
+  ];
+  it.each(policies)(
+    "pass while $mask with aggregates $aggregates is masked on other columns",
+    async (policy) => {
+      for (const text of picks)
+        await expect(verifyMaskedPlan(text, tagged(policy))).resolves.toEqual([
+          expect.objectContaining({ masked: [] }) as unknown,
+          ...(text.includes(" as d ") || text.includes(" as k,")
+            ? [expect.objectContaining({ masked: [] }) as unknown]
+            : []),
+        ]);
+    },
+  );
+});
 
 describe("the checker", () => {
   const sha = tagPolicy("pii", "Identifies a person.", {
@@ -562,6 +599,16 @@ describe("a masked semantic field the api could not place (S3a-H4)", () => {
       await expect(
         verifyMaskedPlan(text, unplaced("allowed")),
       ).resolves.toBeDefined();
+  });
+  const pickedBySum = `select max_by(k, n) as c from (select "${orders}"."shipping_country_code" as k, sum(${total}) as n ${from} group by 1) s`;
+  it("refuses picking a row by any measure, as it refuses a sort", async () => {
+    await expect(verifyMaskedPlan(pickedBySum, tags)).rejects.toMatchObject({
+      code: "masked_field_use",
+      value: "salary",
+    });
+    await expect(
+      verifyMaskedPlan(pickedBySum, unplaced("allowed")),
+    ).resolves.toBeDefined();
   });
   it("passes the same measures without a filter or a sort", async () => {
     for (const name of ["sum", "ctes", "count"] as const)
