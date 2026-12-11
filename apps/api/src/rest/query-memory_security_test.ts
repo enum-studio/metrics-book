@@ -485,8 +485,9 @@ const answerPage = z.object({
 // cannot drift from it. A hook loaded before main.js (test/query-memory-probe.mjs)
 // reports the answer budget and the container's cgroup from inside, on a port
 // of its own. As in connection-recovery.test.ts, the container reaches Postgres,
-// Cerbos and anfra by name on a network of its own and publishes its ports on
-// 127.0.0.1 only.
+// Cerbos and anfra by name on a network of its own. It publishes no port: the
+// test reaches it at its address on that network, which Linux routes, and so
+// runs this on Linux only.
 async function measureShippedApi(): Promise<void> {
   if (!fixture) throw new Error("the anfra fixture is not started");
   const anfra = fixture;
@@ -549,11 +550,14 @@ async function measureShippedApi(): Promise<void> {
     ...(slots ? { ANFRA_QUERIES_IN_FLIGHT: slots } : {}),
   };
   const clients: IncomingMessage[] = [];
-  let ports: { api: number; hook: number } | undefined;
+  // The container's own address on its network: a published port would put
+  // docker-proxy and two more socket buffers between the api and a slow
+  // reader, and those swallow an answer the api should still be holding.
+  let address: string | undefined;
   const probe = async <T>(path: string, body: object = {}): Promise<T> => {
-    if (!ports) throw new Error("the shipped api is not started");
+    if (!address) throw new Error("the shipped api is not started");
     const response = await fetch(
-      `http://127.0.0.1:${String(ports.hook)}${path}`,
+      `http://${address}:3001${path}`,
       {
         method: "POST",
         body: JSON.stringify(body),
@@ -578,12 +582,12 @@ async function measureShippedApi(): Promise<void> {
       lines: number;
       text: string;
     }>((done, fail) => {
-      if (!ports) throw new Error("the shipped api is not started");
+      if (!address) throw new Error("the shipped api is not started");
       const chunks: Buffer[] = [];
       let bytes = 0;
       let lines = 0;
       const client = request(
-        `http://127.0.0.1:${String(ports.api)}${path}`,
+        `http://${address}:3000${path}`,
         {
           method: body === undefined ? "GET" : "POST",
           headers: { host: new URL(BASE).host, ...headers },
@@ -702,10 +706,6 @@ async function measureShippedApi(): Promise<void> {
         name,
         "--network",
         name,
-        "--publish",
-        "127.0.0.1::3000",
-        "--publish",
-        "127.0.0.1::3001",
         `--memory=${memory}`,
         `--memory-swap=${memory}`,
         "--cpus=1",
@@ -729,19 +729,18 @@ async function measureShippedApi(): Promise<void> {
       ],
       { env: { ...process.env, ...environment }, stdio: "ignore" },
     );
-    const published = (port: number) =>
-      Number(
-        docker("port", name, `${String(port)}/tcp`)
-          .split("\n")[0]
-          ?.split(":")
-          .at(-1),
-      );
-    ports = { api: published(3000), hook: published(3001) };
+    address = docker(
+      "container",
+      "inspect",
+      "--format",
+      `{{(index .NetworkSettings.Networks "${name}").IPAddress}}`,
+      name,
+    ).trim();
     const deadline = performance.now() + 120_000;
     for (;;) {
       const running = docker("ps", "--quiet", "--filter", `name=^${name}$`);
       const healthy = running
-        ? await fetch(`http://127.0.0.1:${String(ports.api)}/health`).then(
+        ? await fetch(`http://${address}:3000/health`).then(
             (response) => response.ok,
             () => false,
           )
