@@ -49,6 +49,20 @@ def test_a_dedicated_server_gives_jobs_and_anfra_what_the_rest_leaves(
     assert result.budget_memory.source == sizing.DEFAULT
 
 
+def test_api_cpu_limit_uses_the_effective_budget_and_honours_a_pin() -> None:
+    host = Host(64 * GIB, 16, "test")
+    assert size(host).variables()["MB_HOST_API_CPUS"] == "2"
+    assert size(host, {"MB_STACK_CPUS": "8"}).variables()["MB_HOST_API_CPUS"] == "2"
+    shared = size(host, neighbours=[Neighbour("neighbour", 512, 10, "limit")])
+    assert shared.variables()["MB_HOST_API_CPUS"] == "1"
+    assert size(Host(7900, 2, "test")).variables()["MB_HOST_API_CPUS"] == "1"
+    pinned = size(host, {"MB_API_CPUS": "3.5"})
+    assert pinned.variables()["MB_HOST_API_CPUS"] == "3.5"
+    assert pinned.services["api"]["cpus"].source == sizing.OVERRIDE
+    with pytest.raises(sizing.SizingError, match="MB_API_CPUS"):
+        size(host, {"MB_STACK_CPUS": "4", "MB_API_CPUS": "5"})
+
+
 def test_other_containers_shrink_the_budget_and_cap_cores() -> None:
     others = (
         Neighbour("db", 4 * GIB, 2.0, "limit"),
