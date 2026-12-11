@@ -1199,3 +1199,62 @@ the reader whitelist and template grammar apply to the completed snapshot.
 
 An older managed Compose fails `mb check` with "differs in services.anfra".
 There is no `mb upgrade` command at this commit.
+
+## A sidecar that died, 11 December 2026
+
+One signed-in reader could take serving down. A burst of queries whose answer
+was wide inside DuckDB (an ad-hoc AQL dimension that is a 73,000-byte literal,
+on a fact table of about 21,000 rows) left anfra answering `503
+sidecar_unavailable` to every later query, a 10-row one too, until the
+container was restarted. It also happened at the api's default of two query
+slots. The api's own handling is sound: a capped read aborts its anfra request
+in `withAnfraResponse`'s `finally`, and every burst call ended as a refusal.
+
+Measured on the Linux test host with anfra 0.25.1 in a 2 GiB, 2 CPU
+container, the same as the stack's:
+
+- `anfra-canal`'s `canal-query` worker builds the whole result before it pages
+  it. One such query took it to about 1.4 GB of resident memory, whether the
+  request asked for 5 rows or all; the next took it past the container's
+  limit. The cgroup counted `oom_kill 1`; only the worker died, so the
+  container, anfra's host and `anfra-node` kept running and Docker saw nothing
+  to restart.
+- anfra's host never starts a sidecar again. `anfra status` then fails and
+  every query answers `503 sidecar_unavailable` ("canal-query is not
+  responding", connection refused on its socket). anfra has no command to
+  restart one.
+- A `page_size` on a streamed request is honoured (5 rows came back), and 50,000
+  is refused with 400, but neither bounds what the worker builds.
+- DuckDB's `memory_limit` set through the served data source's `path` made a
+  single such query fail cleanly (a 422 `query_failed`), and four at once
+  still had the worker killed, because the worker's own copy of a result is
+  outside DuckDB's limit. It also changes the data source the serving trust
+  tests pin, so the core does not use it.
+- 28 concurrent queries with answers of about 7 MiB are fine.
+
+What the core does:
+
+1. `admit` in `semantic/engine.ts` refuses a `/core.query` whose AQL carries a
+   quoted run over 4096 bytes (`semantic/aql-literals.ts`), before any request
+   leaves for anfra. The caller gets 400 `invalid_limit` with the field `aql`,
+   the measured bytes, the rule and a suggestion. The api cannot know a row
+   count, so this is a tripwire on the one amplifier a caller writes into the
+   text, not a bound on every answer: 4 KiB over a 21,000-row table is about
+   86 MB in the worker, over the answer cap and well under the container.
+   The same check refuses all quoted runs of one query together over 16 KiB
+   (`concat` joins them) and a width over 4096 given to `lpad`, `rpad`,
+   `repeat` or `space`. A comment is not skipped, so an apostrophe in a `//`
+   comment of a very long AQL text can be refused by mistake; no template
+   writes one. The answer caps and the query slots stay the bound on what the
+   api reads and holds.
+2. The anfra health check restarts a worker nobody can repair. After anfra has
+   answered once, four failed `anfra status` checks in a row (about a minute)
+   send SIGTERM to PID 1, and `restart: unless-stopped` starts anfra again with
+   its workers. A failure before the first answer never does, so a slow start
+   is not cut short. A check that hangs past its 10 second timeout is not
+   counted, and the Railway target has no health check, so neither of those
+   recovers by itself.
+
+This record stops being right when a pinned anfra restarts a dead sidecar
+itself, or builds a result in a bounded way: then the health check's kill and
+the literal cap can go. The upstream report is in the pull request.

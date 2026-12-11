@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { parse } from "yaml";
 import type { Principal } from "../access/principal.js";
 import {
@@ -80,20 +80,31 @@ function running(container: string): string {
 }
 
 let fixture: AnfraFixture;
+// Every request the engine sends, to prove the refused shape never leaves.
+const sent: Request[] = [];
+const realFetch = globalThis.fetch;
+const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+  if (input instanceof Request) sent.push(input.clone());
+  return realFetch(input, init);
+});
 
 beforeAll(async () => {
   fixture = await startAnfraFixture("engine");
 }, 300_000);
 
 afterAll(() => {
+  spy.mockRestore();
   fixture.close();
 });
 
 test("a burst of answers too wide for anfra is refused before anfra builds one", async () => {
   const orders = await smallAnswer(fixture.engine);
+  const before = sent.length;
   const outcomes = await Promise.allSettled(
     Array.from({ length: 28 }, () => wide(fixture.engine, 73_000)),
   );
+  // Not one of them left the api.
+  expect(sent.length).toBe(before);
   for (const outcome of outcomes) {
     expect(outcome.status).toBe("rejected");
     const refusal = (outcome as PromiseRejectedResult).reason as unknown;
@@ -163,7 +174,12 @@ test("the compose health check stops an anfra whose worker died, so it restarts"
     // anfra stays up through three failed checks in a row ...
     for (let failed = 1; failed <= 3; failed += 1) {
       expect(run().status).not.toBe(0);
-      expect(running(own.container)).toBe("true");
+      // A stop is asynchronous: give an early one time to show.
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      expect(
+        running(own.container),
+        `still up after failure ${String(failed)}`,
+      ).toBe("true");
     }
     // ... and the fourth stops it, so the restart policy starts it again.
     expect(run().status).not.toBe(0);

@@ -1,30 +1,49 @@
 /**
- * The longest string literal, in bytes, that the api lets a caller's AQL carry
- * to anfra. anfra's DuckDB worker (canal-query) builds a whole result before it
- * pages it, so a literal that a dimension repeats on every row costs its width
- * times the table's rows, and a 73,000-byte literal over 21,000 rows took the
- * worker past the container's memory limit. The kernel then killed it and anfra
- * never started it again (docs/decisions/anfra.md, "A sidecar that died").
+ * What the api lets a caller's AQL write into a row. anfra's DuckDB worker
+ * (canal-query) builds a whole result before it pages it, so a constant that a
+ * dimension repeats on every row costs its width times the table's rows. A
+ * 73,000-byte literal over 21,000 rows took the worker past the container's
+ * memory limit, the kernel killed it, and anfra never started it again
+ * (docs/decisions/anfra.md, "A sidecar that died").
  *
- * The api cannot know a query's row count, so this is a tripwire on the one
- * amplifier a caller writes into the query text, not a bound on every answer.
- * The answer caps and the anfra query slots stay the bound on what the api
- * reads and holds. 4 KiB is far above any value a filter or a label carries
- * and keeps a 50,000-row answer of one such literal near 200 MB in the worker.
+ * The api cannot know a query's row count, so these are tripwires on the
+ * constants a caller writes into the query text, not a bound on every answer:
+ * a table with millions of rows can still make a short constant wide. The
+ * answer caps and the anfra query slots bound what the api reads and holds,
+ * and the anfra health check restarts a worker the kernel killed. 4 KiB is far
+ * above any value a filter or a label carries, and over a table of 21,000 rows
+ * it is about 86 MB in the worker.
  */
 export const AQL_LITERAL_MAX_BYTES = 4096;
+/** The bytes of every quoted run in one query, which `concat` can join. */
+export const AQL_LITERALS_TOTAL_MAX_BYTES = 16 * 1024;
+/** The width a `lpad`, `rpad`, `repeat` or `space` call may ask for. */
+export const AQL_PAD_MAX_WIDTH = AQL_LITERAL_MAX_BYTES;
 
 const QUOTES = new Set(["'", '"', "`"]);
+const PADDING_CALL = /\b(?:lpad|rpad|repeat|space)\b[^)]*/giu;
+const WHOLE_NUMBER = /(?<![\w.])\d+(?![\w.])/gu;
+
+export type AqlConstants = {
+  /** Bytes of the longest quoted run. */
+  longest: number;
+  /** Bytes of all quoted runs together. */
+  total: number;
+  /** The largest whole number written in a padding or repeating call. */
+  padWidth: number;
+};
 
 /**
- * The byte width of the longest quoted run in `aql`. Every quote character
- * opens a run that the same character closes, and a backslash escapes the next
- * character, as anfra's string literals do. Comments are not recognised: an
- * apostrophe in one can only make a run longer, never hide one, so the check
- * errs toward refusing. An unterminated run counts to the end of the text.
+ * The constants in `aql`. Every quote character opens a run that the same
+ * character closes, and a backslash escapes the next character, as anfra's
+ * string literals do. Comments are not recognised: an apostrophe in one can
+ * only make a run longer, never hide one, so a long AQL text with an apostrophe
+ * in a comment can be refused by mistake. An unterminated run counts to the end
+ * of the text.
  */
-export function longestAqlLiteral(aql: string): number {
+export function aqlConstants(aql: string): AqlConstants {
   let longest = 0;
+  let total = 0;
   for (let index = 0; index < aql.length; index += 1) {
     const quote = aql[index] as string;
     if (!QUOTES.has(quote)) continue;
@@ -34,16 +53,50 @@ export function longestAqlLiteral(aql: string): number {
       end += aql[end] === "\\" ? 2 : 1;
     }
     end = Math.min(end, aql.length);
-    // UTF-8 takes at most three bytes for a UTF-16 unit, so a run that cannot
-    // pass the limit even at that width is not measured exactly.
-    const units = end - start;
-    longest = Math.max(
-      longest,
-      units * 3 <= longest
-        ? 0
-        : Buffer.byteLength(aql.slice(start, end), "utf8"),
-    );
+    const bytes = Buffer.byteLength(aql.slice(start, end), "utf8");
+    longest = Math.max(longest, bytes);
+    total += bytes;
     index = end;
   }
-  return longest;
+  let padWidth = 0;
+  for (const call of aql.matchAll(PADDING_CALL))
+    for (const number of call[0].matchAll(WHOLE_NUMBER))
+      padWidth = Math.max(padWidth, Number(number[0]));
+  return { longest, total, padWidth };
+}
+
+/** The byte width of the longest quoted run in `aql`. */
+export function longestAqlLiteral(aql: string): number {
+  return aqlConstants(aql).longest;
+}
+
+/** The constant a query writes that is too wide to repeat on a row, if any. */
+export function wideAqlConstant(
+  aql: string,
+): { message: string; value: number; rule: string } | undefined {
+  const { longest, total, padWidth } = aqlConstants(aql);
+  const refusal = (what: string, value: number, limit: number) => ({
+    message: `${what} is ${String(value)}; a query may carry at most ${String(limit)}`,
+    value,
+    rule: `AQL ${what.replace(/^an? /u, "")} is at most ${String(limit)}, since the engine builds a whole answer before it pages it.`,
+  });
+  if (longest > AQL_LITERAL_MAX_BYTES)
+    return refusal(
+      "an AQL string literal in bytes",
+      longest,
+      AQL_LITERAL_MAX_BYTES,
+    );
+  if (total > AQL_LITERALS_TOTAL_MAX_BYTES)
+    return refusal(
+      "the AQL string literals together, in bytes,",
+      total,
+      AQL_LITERALS_TOTAL_MAX_BYTES,
+    );
+  if (padWidth > AQL_PAD_MAX_WIDTH)
+    return refusal(
+      "a width given to lpad, rpad, repeat or space",
+      padWidth,
+      AQL_PAD_MAX_WIDTH,
+    );
+  return undefined;
 }

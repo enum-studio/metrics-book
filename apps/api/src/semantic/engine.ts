@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, type Logger } from "../log.js";
 import type { Principal } from "../access/principal.js";
-import { AQL_LITERAL_MAX_BYTES, longestAqlLiteral } from "./aql-literals.js";
+import { wideAqlConstant } from "./aql-literals.js";
 import { queryTransforms, type QueryTransforms } from "./query-input.js";
 import { engineDetail, type EngineDetail } from "./engine-errors.js";
 import type { ResultColumn } from "../services/query-results-store.js";
@@ -368,19 +368,15 @@ function admit(
     );
   }
   if (operation === "/core.query" && typeof body.query === "string") {
-    const literal = longestAqlLiteral(body.query);
-    if (literal > AQL_LITERAL_MAX_BYTES)
-      throw new SemanticRefusal(
-        "limit",
-        `an AQL string literal is ${String(literal)} bytes; a query may carry at most ${String(AQL_LITERAL_MAX_BYTES)}`,
-        {
-          field: "aql",
-          value: literal,
-          rule: `A string literal in AQL is at most ${String(AQL_LITERAL_MAX_BYTES)} bytes, since the engine builds a whole answer before it pages it.`,
-          suggestion:
-            "Filter on a column instead of a long literal, or send a shorter value.",
-        },
-      );
+    const wide = wideAqlConstant(body.query);
+    if (wide !== undefined)
+      throw new SemanticRefusal("limit", wide.message, {
+        field: "aql",
+        value: wide.value,
+        rule: wide.rule,
+        suggestion:
+          "Filter on a column instead of a long constant, or send a shorter value.",
+      });
   }
   if (keys.includes("lang") && body.lang !== "aql") {
     throw new SemanticRefusal(
