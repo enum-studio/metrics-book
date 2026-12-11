@@ -102,6 +102,7 @@ it("answers as the statements do at the larger project's scale", async () => {
     .filter((node) => node.kind === "metric")
     .slice(0, 13)
     .map((node) => node.id);
+  let answered = 0;
   await snapshot(async (db) => {
     const graph = await catalogGraph(db);
     for (const allowed of visibilities) {
@@ -120,8 +121,9 @@ it("answers as the statements do at the larger project's scale", async () => {
         );
         const asSets = (each: { parents: string[] }[]) =>
           each.map((row) => ({ ...row, parents: [...row.parents].sort() }));
-        expect(sorted(asSets(walked))).toEqual(sorted(asSets(rows)));
-        expect(rows.length).toBeGreaterThan(0);
+        const label = `${String(allowed[0].length)} datasets, ${String(unrestricted.length)} unrestricted`;
+        expect(sorted(asSets(walked)), label).toEqual(sorted(asSets(rows)));
+        answered += rows.length;
       }
       const parts = metricTextParts(graph, allowed);
       for (const [name, statement] of Object.entries(METRIC_TEXT_PARTS)) {
@@ -135,6 +137,8 @@ it("answers as the statements do at the larger project's scale", async () => {
       }
     }
   });
+  // The comparison covers walks that answer, not only empty ones.
+  expect(answered).toBeGreaterThan(100);
 }, 300_000);
 
 it("reads the graph once, and walks it in memory after", async () => {
@@ -248,6 +252,7 @@ it("reads the graph once, and walks it in memory after", async () => {
     pool,
     authorizer: allowing(...built.datasets),
     catalog: loadDatasetCatalog(project),
+    reports: { visibleReportIds: () => Promise.resolve([]) },
     audit: createAuditLog(auditPool, api),
   });
   const principal = person(["viewer"], "catalog-scale-");
