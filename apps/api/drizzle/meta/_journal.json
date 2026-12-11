@@ -869,6 +869,13 @@
       "when": 1796982078694,
       "tag": "0123_catalog_masking_projection",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1796986072293,
+      "tag": "0124_mcp_result_publication",
+      "breakpoints": true
     }
   ]
 }

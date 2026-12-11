@@ -1,3 +1,5 @@
+import { HTTPException } from "hono/http-exception";
+import { waitForPublication } from "./query-publication.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import {
   catalogTagPolicies,
@@ -253,6 +255,7 @@ export type QueryAnswer<Id extends string | null = string> = Omit<
   QueryPage<Id> & {
     /** The id `explain query:<id>` accepts: the audit id of this query. */
     request_id: string;
+    csv_status?: "pending";
     sql_hash: string;
     /** The catalog page that reruns the query, or null past MAX_LINK characters. */
     link: string | null;
@@ -283,6 +286,7 @@ export interface QueryService {
     input: PageInput,
     options?: {
       responseSignal?: AbortSignal;
+      refreshPrincipal?: () => Promise<Principal | undefined>;
       answerMaxBytes?: number;
       answerEnvelopeBytes?: number;
       prepareAnswer?: (
@@ -294,6 +298,10 @@ export interface QueryService {
   downloadQueryResult(
     principal: Principal,
     id: string,
+    options?: {
+      signal?: AbortSignal;
+      refreshPrincipal?: () => Promise<Principal | undefined>;
+    },
   ): Promise<AsyncIterable<Uint8Array>>;
   responseContext(
     principal: Principal,
@@ -1681,7 +1689,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
     requestId: string,
     id: string,
     action: DatasetAction,
-  ) {
+    options?: {
+      signal?: AbortSignal;
+      refreshPrincipal?: () => Promise<Principal | undefined>;
+    },
+  ): Promise<{
+    dataset: string;
+    columns: StoredColumn[];
+    row_scope: string | null;
+    masking: Awaited<ReturnType<typeof recheckStoredMasking>>;
+  }> {
     const resourceId = z.uuid().safeParse(id).success ? id : invalidName(id);
     if (principal.via !== "download_link")
       await takeRate(principal, async (reason, error) => {
@@ -1704,11 +1721,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
         ? (
             await pool.query<{
               dataset: string;
+              publication_xid: string | null;
               columns: StoredColumn[];
               row_scope: string | null;
               masking: StoredMasking | null;
             }>(
-              "select dataset, columns,row_scope,masking from query_result where id = $1 and principal_kind = $2 and principal_id = $3 and expires_at > now()",
+              "select dataset, columns,row_scope,masking,publication_xid from query_result where id = $1 and principal_kind = $2 and principal_id = $3 and (expires_at > now() or (publication_xid is not null and created_at > now()-interval '15 minutes'))",
               [id, principal.kind, principal.id],
             )
           ).rows[0]
@@ -1788,6 +1806,38 @@ export function createQueryService(deps: QueryDeps): QueryService {
         }),
       });
       throw refused;
+    }
+    if (metadata.publication_xid) {
+      try {
+        await waitForPublication(pool, id, principal, options?.signal);
+        if (options?.refreshPrincipal) {
+          const fresh = await options.refreshPrincipal();
+          if (!fresh || JSON.stringify(fresh) !== JSON.stringify(principal))
+            throw notFound("not_found");
+        }
+      } catch (error) {
+        if (options?.signal?.aborted) throw error;
+        const refused =
+          error instanceof ServiceError
+            ? error
+            : error instanceof HTTPException &&
+                (error.status === 401 || error.status === 403)
+              ? notFound("not_found")
+              : unavailable(error);
+        await audit.record({
+          principal,
+          requestId,
+          action,
+          resource: { kind: "query_result", id },
+          dataset: metadata.dataset,
+          decision: "deny",
+          rows: 0,
+          bytes: 0,
+          status: refused.code,
+        });
+        throw refused;
+      }
+      return owned(principal, requestId, id, action, options);
     }
     return { ...metadata, masking };
   }
@@ -1876,6 +1926,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       input,
       {
         responseSignal,
+        refreshPrincipal,
         answerMaxBytes,
         answerEnvelopeBytes = 0,
         prepareAnswer,
@@ -1888,6 +1939,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           requestId,
           id,
           "read_query_result",
+          { signal: responseSignal, refreshPrincipal },
         );
         const event = {
           action: "read_query_result",
@@ -1964,7 +2016,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           throw error;
         }
       }),
-    downloadQueryResult: (principal, id) =>
+    downloadQueryResult: (principal, id, options) =>
       guardAudit(async () => {
         const requestId = randomUUID();
         const metadata = await owned(
@@ -1972,6 +2024,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           requestId,
           id,
           "download_query_result",
+          options,
         );
         const event = {
           principal,
@@ -2496,11 +2549,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     : RESULT_MAX_BYTES,
                 );
               }
+              const mcpHandoff =
+                principal.via === "mcp" &&
+                prepareAnswer !== undefined &&
+                answerMaxBytes === QUERY_MCP_MAX_BYTES;
               const openWriter = async () => {
                 const active = (writer ??= await results.create(principal, {
                   dataset,
                   aqlHash: requestedHash,
                   columns,
+                  allowHandoff: mcpHandoff,
                   ...(!sort && { firstPageSize: page_size ?? 100 }),
                   rowScope,
                   // Read when the answer is finished, after every tag it
@@ -2820,7 +2878,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
               const stored =
                 staged && !streamed.has_more
                   ? staged.take()
-                  : await (await openWriter()).finish(sha256(streamed.sql));
+                  : await (
+                      await openWriter()
+                    ).finish(
+                      sha256(streamed.sql),
+                      mcpHandoff
+                        ? { pool, pageSize: page_size ?? 100, sort }
+                        : undefined,
+                    );
               staged = undefined;
               storedId = stored.id ?? undefined;
               storedRows = stored.totalRows;
@@ -2865,7 +2930,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   stored.id,
                   stored.totalRows,
                   stored.id !== null && rows.length < stored.totalRows
-                    ? resultCursor(stored.id, "", rows.length - 1)
+                    ? resultCursor(
+                        stored.id,
+                        sort ?? "",
+                        stored.ordinals?.[rows.length - 1] ?? rows.length - 1,
+                      )
                     : null,
                   columns,
                   columns.map((column) => column.name),
@@ -2906,6 +2975,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 );
               const build = () => ({
                 ...first,
+                ...(stored.id !== null &&
+                  stored.pending && { csv_status: "pending" as const }),
                 aql,
                 request_id: requestId,
                 sql_hash: sha256(streamed.sql),
@@ -2981,6 +3052,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
             },
             (result) => ({
               ...(rowScope === null && { sqlHash: result.sql_hash }),
+              ...(result.csv_status === "pending" && {
+                reason: "result_pending",
+              }),
               rows: storedRows,
               bytes: storedBytes,
               metrics,

@@ -2168,6 +2168,96 @@ const breakdown = (payload = "'small'") =>
   `dimension fct_orders_base__order_lines.payload = ${payload}; explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload } filters { fct_orders_base__order_lines.order_line_id < 'oli_00000201' } }`;
 const resultSort = "fct_orders_base__order_lines->order_line_id:desc";
 
+it.each(["ready", "terminated", "overdue", "revoked", "expired"] as const)(
+  "returns MCP rows before a blocked insert and serves a %s download from another replica",
+  async (outcome) => {
+    const gate = await migrator.connect();
+    const connectionLost = vi.fn();
+    if (outcome === "terminated") api.on("error", connectionLost);
+    try {
+      await gate.query("begin");
+      await gate.query("lock table query_result_row in share mode");
+      const response = await call("viewer", "query", {
+        dataset: "ecommerce_sales",
+        aql: SALES,
+      });
+      expect(response.structuredContent.csv_status).toBe("pending");
+      const first = storedPage.parse(response.structuredContent);
+      expect(first.result.records).toHaveLength(1);
+      const replica = appWith(audit);
+      const path = new URL(first.csv_url).pathname;
+      let finished = false;
+      const download = Promise.resolve(send(path, {}, undefined, replica)).then(
+        (value) => {
+          finished = true;
+          return value;
+        },
+      );
+      const page = call("viewer", "get_query_page", {
+        result_id: first.result_id,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(finished).toBe(false);
+      if (outcome === "terminated") {
+        const session = await api.query<{ pid: number }>(
+          "select l.pid from query_result r join pg_locks l on l.transactionid::text=r.publication_xid::text where r.id=$1 and l.mode='ExclusiveLock' and l.granted",
+          [first.result_id],
+        );
+        const writer = session.rows[0];
+        if (!writer) throw new Error("Missing writer transaction");
+        await api.query("select pg_terminate_backend($1)", [writer.pid]);
+      }
+      if (outcome === "revoked") {
+        await api.query(
+          "update query_result_link set revoked_at=now() where result_id=$1",
+          [first.result_id],
+        );
+      }
+      if (outcome === "overdue") {
+        await migrator.query(
+          "update query_result set created_at=now()-interval '25 seconds' where id=$1",
+          [first.result_id],
+        );
+        // A waiter supersedes the generation while its writer is still held.
+        expect((await download).status).toBe(409);
+      }
+      if (outcome === "expired") {
+        await migrator.query(
+          "update query_result_link set expires_at=now() where result_id=$1",
+          [first.result_id],
+        );
+      }
+      await gate.query("rollback");
+      const received = await download;
+      const next = await page;
+      if (outcome === "terminated" || outcome === "overdue") {
+        expect(received.status).toBe(409);
+        expect(await received.json()).toMatchObject({
+          error: "result_publication_failed",
+        });
+        expect(next.isError).toBe(true);
+      } else {
+        expect(storedPage.parse(next.structuredContent).result.records).toEqual(
+          first.result.records,
+        );
+        if (outcome === "revoked" || outcome === "expired")
+          expect(received.status).toBe(404);
+        else {
+          expect(received.status).toBe(200);
+          const body = await received.text();
+          const stable = await send(path, {}, undefined, replica);
+          expect(stable.status).toBe(200);
+          expect(body).toEqual(await stable.text());
+        }
+      }
+    } finally {
+      await gate.query("rollback");
+      gate.release();
+      api.off("error", connectionLost);
+    }
+  },
+);
+
 it("pages a query exactly once with fresh CSV credentials and each call's audit rows", async () => {
   if (!anfra) throw new Error("anfra has not started");
   const since = (

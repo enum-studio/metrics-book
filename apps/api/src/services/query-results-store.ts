@@ -1,3 +1,4 @@
+import { reservePublication } from "./query-publication.js";
 import { demoRefusal, demoResultTooLarge } from "../http/anonymous-limits.js";
 import { ANONYMOUS_LIMITS } from "../config.js";
 import { randomUUID } from "node:crypto";
@@ -18,11 +19,16 @@ export interface ResultColumn {
 type Cell = string | boolean | null;
 export interface ResultWriter {
   append(rows: readonly (readonly Cell[])[]): Promise<void>;
-  finish(sqlHash: string): Promise<{
+  finish(
+    sqlHash: string,
+    handoff?: { pool: Pool; pageSize: number; sort?: string },
+  ): Promise<{
     id: string;
     totalRows: number;
     bytes: number;
     firstPage?: Cell[][];
+    ordinals?: number[];
+    pending?: true;
   }>;
   abort(): Promise<void>;
 }
@@ -49,6 +55,7 @@ export interface QueryResultStore {
       columns: ResultColumn[];
       /** Retain the first unsorted page until its rows commit. */
       firstPageSize?: number;
+      allowHandoff?: boolean;
       rowScope?: string | null;
       /**
        * The masking decision kept with the answer, read when it is finished:
@@ -157,6 +164,47 @@ export function resultCursor(id: string, sort: string, last: number): string {
   return Buffer.from(JSON.stringify({ id, sort, last })).toString("base64url");
 }
 
+function resultOrdering(columns: ResultColumn[], sort: string) {
+  const used = new Set<string>();
+  const ordering: {
+    expression: SQL;
+    anchor: SQL;
+    descending: boolean;
+  }[] = [];
+  for (const part of sort === "" ? [] : sort.split(",")) {
+    const [name, direction, extra] = part.split(":");
+    const index = columns.findIndex((column) => column.name === name);
+    const column = columns[index];
+    if (
+      column === undefined ||
+      used.has(column.name) ||
+      extra !== undefined ||
+      (direction !== "asc" && direction !== "desc")
+    )
+      throw refusal(
+        "invalid_sort",
+        "sort",
+        sort,
+        "Sort names columns with asc or desc",
+        `Use ${columns.map((column) => `${column.name}:asc`).join(",")}.`,
+      );
+    used.add(column.name);
+    const value = sql`(cells ->> ${index}::int)`;
+    const expression = SORT_CAST[column.type](value);
+    ordering.push({
+      expression,
+      anchor: SORT_CAST[column.type](sql`(anchor.cells ->> ${index}::int)`),
+      descending: direction === "desc",
+    });
+  }
+  ordering.push({
+    expression: sql`ordinal`,
+    anchor: sql`anchor.ordinal`,
+    descending: false,
+  });
+  return ordering;
+}
+
 // Apply the byte cut in Postgres before any row JSON reaches the API process.
 const boundedRows = (
   where: SQL,
@@ -192,7 +240,7 @@ type Stored = {
   total_rows: number;
   bytes: number;
 };
-const FIND = `select dataset, columns, total_rows, bytes::float8 as bytes from query_result where id = $1 and principal_kind = $2 and principal_id = $3 and expires_at > now()`;
+const FIND = `select dataset, columns, total_rows, bytes::float8 as bytes from query_result where id = $1 and principal_kind = $2 and principal_id = $3 and expires_at > now() and publication_xid is null`;
 export const csvLine = (cells: readonly Cell[], columns?: ResultColumn[]) =>
   cells
     .map((cell, index) => {
@@ -214,7 +262,8 @@ export function createQueryResultStore(
   engineTimeoutMs = 30_000,
 ): QueryResultStore {
   const streams = new Map<string, number>();
-  async function acquire(readOnly?: boolean) {
+  async function acquire(readOnly?: boolean, allowHandoff = false) {
+    let xid: string | undefined;
     const client = await pool.connect().catch((cause: unknown) => {
       throw new ServiceError(
         503,
@@ -255,9 +304,16 @@ export function createQueryResultStore(
             ? "begin isolation level repeatable read read only"
             : "begin",
         );
-        await client.query(
-          "set local idle_in_transaction_session_timeout = '60s'",
-        );
+        if (allowHandoff) {
+          const started = await client.query<{ xid: string }>(
+            "select pg_current_xact_id()::text as xid, set_config('statement_timeout','12s',true), set_config('client_connection_check_interval','250ms',true), set_config('idle_in_transaction_session_timeout','60s',true)",
+          );
+          xid = started.rows[0]?.xid;
+        } else {
+          await client.query(
+            "set local idle_in_transaction_session_timeout = '60s'",
+          );
+        }
       } catch (error) {
         await rollback();
         throw error;
@@ -265,6 +321,7 @@ export function createQueryResultStore(
     }
     return {
       client,
+      xid,
       release,
       rollback,
       onFailure: (handler: () => void) => {
@@ -292,8 +349,11 @@ export function createQueryResultStore(
   }
   return {
     async create(owner, meta) {
-      const lease = await acquire(false);
-      const { client } = lease;
+      const lease = await acquire(
+        false,
+        owner.via === "mcp" && meta.allowHandoff,
+      );
+      const { client, xid } = lease;
       const id = randomUUID();
       let totalRows = 0,
         bytes = 0,
@@ -310,8 +370,10 @@ export function createQueryResultStore(
         pending = undefined;
         if (outcome) throw outcome.error;
       };
+      let publication: Promise<void> | undefined;
       let timer: ReturnType<typeof setTimeout>;
       const abort = async () => {
+        if (publication) return publication;
         if (closed) return;
         closed = true;
         firstPage = undefined;
@@ -402,78 +464,140 @@ export function createQueryResultStore(
             throw error;
           }
         },
-        async finish(sqlHash) {
+        async finish(sqlHash, handoff) {
           active();
           clearTimeout(timer);
           try {
-            if (pending) await drain();
-            active();
             const masking = meta.masking?.() ?? null;
-            // Every finisher sees the previous commit before it measures live storage.
-            await client.query(
-              "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
-            );
             const ownerCap =
               owner.kind === "anonymous"
                 ? ANONYMOUS_LIMITS.resultBytes
                 : OWNER_BYTES;
-            // Under the cap lock this statement sees the previous finish. The
-            // subquery sees the rows before this insert, so add its bytes once.
-            const published = await client.query<{ within_caps: boolean }>(
-              `insert into query_result (id, principal_kind, principal_id, dataset, aql_hash, sql_hash, columns, total_rows, bytes, expires_at, page_export_id,row_scope,masking) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,now() + make_interval(secs => $10),$11,$12,$13)
-               returning (select coalesce(sum(bytes) filter (where principal_kind = $2 and principal_id = $3), 0) + $9 <= $14
-                             and coalesce(sum(bytes), 0) + $9 <= $15
-                          from query_result where expires_at > now()) as within_caps`,
-              [
-                id,
-                owner.kind,
-                owner.id,
-                meta.dataset,
-                meta.aqlHash,
-                sqlHash,
-                JSON.stringify(meta.columns),
-                totalRows,
+            const metaArgs = [
+              id,
+              owner.kind,
+              owner.id,
+              meta.dataset,
+              meta.aqlHash,
+              sqlHash,
+              JSON.stringify(meta.columns),
+              totalRows,
+              bytes,
+              owner.kind === "anonymous" ? ANONYMOUS_LIMITS.resultSeconds : TTL,
+              owner.page_export?.id ?? null,
+              meta.rowScope ?? null,
+              masking === null ? null : JSON.stringify(masking),
+            ];
+            const insert = `insert into query_result (id,principal_kind,principal_id,dataset,aql_hash,sql_hash,columns,total_rows,bytes,expires_at,page_export_id,row_scope,masking,publication_xid)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,case when $14::xid8 is null then now() + make_interval(secs => $10) else '-infinity'::timestamptz end,$11,$12,$13,$14)`;
+            let reserved = false;
+            let ordinals: number[] | undefined;
+            if (handoff && xid && (firstPage !== undefined || handoff.sort)) {
+              if (handoff.sort) {
+                if (pending) await drain();
+                active();
+                const order = resultOrdering(meta.columns, handoff.sort).map(
+                  (key) =>
+                    key.descending
+                      ? sql`${key.expression} desc nulls last`
+                      : sql`${key.expression} asc nulls last`,
+                );
+                const query = dialect.sqlToQuery(
+                  boundedRows(
+                    sql`result_id = ${id} and ordinal < ${totalRows}`,
+                    order,
+                    handoff.pageSize,
+                    PAGE_MAX_BYTES,
+                  ),
+                );
+                const sorted = await client.query<{
+                  cells: Cell[];
+                  ordinal: number;
+                }>(query.sql, query.params);
+                firstPage = sorted.rows.map((row) => row.cells);
+                ordinals = sorted.rows.map((row) => row.ordinal);
+              }
+              reserved = await reservePublication(
+                handoff.pool,
+                owner,
                 bytes,
-                owner.kind === "anonymous"
-                  ? ANONYMOUS_LIMITS.resultSeconds
-                  : TTL,
-                owner.page_export?.id ?? null,
-                meta.rowScope ?? null,
-                masking === null ? null : JSON.stringify(masking),
-                ownerCap,
-                DEPLOYMENT_BYTES,
-              ],
-            );
-            if (owner.kind === "anonymous")
-              await client.query(
-                "delete from query_result where principal_kind='anonymous' and expires_at <= now()",
-              );
-            if (published.rows[0]?.within_caps !== true) {
-              await client.query(
-                `delete from query_result where id in (
-              select id from (select id, sum(bytes) over (order by (id = $4) desc, created_at desc, id desc) as held
-                from query_result where principal_kind = $1 and principal_id = $2 and expires_at > now()) live where held > $3)`,
-                [owner.kind, owner.id, ownerCap, id],
-              );
-              await client.query(
-                `delete from query_result where id in (
-              select id from (select id, coalesce(sum(bytes) over (order by (principal_kind = $1 and principal_id = $2) desc, created_at, id
-                rows between unbounded preceding and 1 preceding), 0) as preceding
-                from query_result where id <> $4 and expires_at > now()) owned
-              where preceding < (select coalesce(sum(bytes), 0) - $3 from query_result where expires_at > now()))`,
-                [owner.kind, owner.id, DEPLOYMENT_BYTES, id],
+                2 * OWNER_BYTES,
+                insert,
+                [...metaArgs, xid],
               );
             }
-            await lease.commit();
-            closed = true;
-            const committedPage = firstPage;
-            firstPage = undefined;
-            return {
+            const result = {
               id,
               totalRows,
               bytes,
-              ...(committedPage && { firstPage: committedPage }),
+              ...(firstPage && { firstPage }),
+              ...(ordinals && { ordinals }),
             };
+            firstPage = undefined;
+            const publish = async () => {
+              if (pending) await drain();
+              active();
+              await client.query(
+                "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
+              );
+              if (reserved) {
+                const marked = await client.query<{ ready: boolean }>(
+                  "select publish_query_result($1) as ready",
+                  [id],
+                );
+                if (!marked.rows[0]?.ready)
+                  throw new Error("Result handoff expired or was removed");
+              }
+              const published = reserved
+                ? await client.query<{ within_caps: boolean }>(
+                    `select coalesce(sum(bytes) filter(where principal_kind=$1 and principal_id=$2),0) <= $3
+                    and coalesce(sum(bytes),0) <= $4 as within_caps from query_result where expires_at>now() and publication_xid is null`,
+                    [owner.kind, owner.id, ownerCap, DEPLOYMENT_BYTES],
+                  )
+                : await client.query<{ within_caps: boolean }>(
+                    `${insert} returning (select coalesce(sum(bytes) filter(where principal_kind=$2 and principal_id=$3),0)+$9 <= $15
+                      and coalesce(sum(bytes),0)+$9 <= $16 from query_result where expires_at>now() and publication_xid is null) as within_caps`,
+                    [...metaArgs, null, ownerCap, DEPLOYMENT_BYTES],
+                  );
+              if (published.rowCount !== 1)
+                throw new Error("Result handoff expired or was removed");
+              if (owner.kind === "anonymous")
+                await client.query(
+                  "delete from query_result where principal_kind='anonymous' and expires_at <= now()",
+                );
+              if (published.rows[0]?.within_caps !== true) {
+                await client.query(
+                  `delete from query_result where id in (
+              select id from (select id, sum(bytes) over (order by (id = $4) desc, created_at desc, id desc) as held
+                from query_result where principal_kind = $1 and principal_id = $2 and expires_at > now() and publication_xid is null) live where held > $3)`,
+                  [owner.kind, owner.id, ownerCap, id],
+                );
+                await client.query(
+                  `delete from query_result where id in (
+              select id from (select id, coalesce(sum(bytes) over (order by (principal_kind = $1 and principal_id = $2) desc, created_at, id
+                rows between unbounded preceding and 1 preceding), 0) as preceding
+                from query_result where id <> $4 and expires_at > now() and publication_xid is null) owned
+              where preceding < (select coalesce(sum(bytes), 0) - $3 from query_result where expires_at > now() and publication_xid is null))`,
+                  [owner.kind, owner.id, DEPLOYMENT_BYTES, id],
+                );
+              }
+              await lease.commit();
+              closed = true;
+            };
+            if (reserved) {
+              // pg_xact_status records rollback even if this process disappears.
+              publication = publish()
+                .catch(async () => {
+                  closed = true;
+                  await lease.rollback();
+                })
+                .catch((error: unknown) => {
+                  pool.emit("error", error);
+                });
+              return { ...result, pending: true };
+            }
+            await publish();
+            return result;
           } catch (error) {
             await abort();
             throw error;
@@ -500,43 +624,7 @@ export function createQueryResultStore(
           "Use page_size 100.",
         );
       const sort = input.sort ?? "";
-      const used = new Set<string>();
-      const ordering: {
-        expression: SQL;
-        anchor: SQL;
-        descending: boolean;
-      }[] = [];
-      for (const part of sort === "" ? [] : sort.split(",")) {
-        const [name, direction, extra] = part.split(":");
-        const index = columns.findIndex((column) => column.name === name);
-        const column = columns[index];
-        if (
-          column === undefined ||
-          used.has(column.name) ||
-          extra !== undefined ||
-          (direction !== "asc" && direction !== "desc")
-        )
-          throw refusal(
-            "invalid_sort",
-            "sort",
-            sort,
-            "Sort names columns with asc or desc",
-            `Use ${columns.map((column) => `${column.name}:asc`).join(",")}.`,
-          );
-        used.add(column.name);
-        const value = sql`(cells ->> ${index}::int)`;
-        const expression = SORT_CAST[column.type](value);
-        ordering.push({
-          expression,
-          anchor: SORT_CAST[column.type](sql`(anchor.cells ->> ${index}::int)`),
-          descending: direction === "desc",
-        });
-      }
-      ordering.push({
-        expression: sql`ordinal`,
-        anchor: sql`anchor.ordinal`,
-        descending: false,
-      });
+      const ordering = resultOrdering(columns, sort);
       let after = sql`true`;
       let anchorJoin = sql``;
       if (input.cursor !== undefined) {
