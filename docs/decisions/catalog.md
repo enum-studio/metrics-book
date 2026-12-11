@@ -182,7 +182,8 @@ catalog sync is loaded within 2 s, before the next reader. Each check is a
 read-only snapshot through the same `catalogGraph` a request uses, kept and
 served by the same rules. On the larger project's catalog the whole read is
 92-105 ms of a request's 177 ms; a warm definition takes 41-59 ms. While
-nothing changed, a check asks Postgres only whether anything did.
+nothing changed, a check is two small statements: whether anything
+changed, and whether its snapshot holds the kept graph's.
 
 A graph read by a transaction that has written anything is never kept, so
 no reader is served rows that are not committed. A transaction that wrote

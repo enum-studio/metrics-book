@@ -453,7 +453,7 @@ export const GRAPH_KEEPER_MS = 2_000;
  * and within GRAPH_KEEPER_MS of a catalog change such as a catalog sync. Each
  * check is a reader like any request's, a read-only snapshot through
  * catalogGraph, so the graph it keeps is kept and served by the same rules.
- * While nothing changed, a check asks Postgres only whether anything did.
+ * While nothing changed, a check is the change mark and the snapshot check.
  * A failed check is reported and the next one tries again.
  */
 export function keepCatalogGraphWarm(
