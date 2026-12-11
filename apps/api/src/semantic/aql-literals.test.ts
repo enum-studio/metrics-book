@@ -95,6 +95,12 @@ test("a call to a function that builds a value of any width is refused", () => {
     "// don't\n| select repeat('x', 73000)",
     "/* it's */ x = repeat('x', 73000)",
     "x = '\\' || repeat('x', 73000) || '\\'",
+    "x = repeat // c\r('x', 73000)",
+    "x = repeat // c\u2028('x', 73000)",
+    "x = repeat -- c\n('x', 73000)",
+    "x = repeat # c\n('x', 73000)",
+    "x = repeat /* a /* b */ c */ ('x', 73000)",
+    `x = repeat${" ".repeat(5000)}('x', 73000)`,
   ];
   for (const aql of shapes) expect(wideAqlConstant(aql), aql).toBeDefined();
   expect(aqlConstants("x = rpad('a', 5, 'b')").widening).toBe("rpad");
@@ -116,4 +122,25 @@ test("an ordinary query passes", () => {
       "explore { dimensions { orders.country } filters { orders.country == 'DK' } limit 100 }",
     ),
   ).toBeUndefined();
+});
+
+test("a text built to make a pattern backtrack is answered at once", () => {
+  const started = performance.now();
+  for (const aql of [
+    `repeat${"/**/".repeat(40)}x`,
+    `repeat${"/**/".repeat(4000)}x`,
+    "repeat /*".repeat(11_000),
+    "space //\n".repeat(10_000),
+    "lpad ".repeat(30_000),
+  ])
+    wideAqlConstant(aql);
+  // The unbounded pattern took a minute on a 167-byte text; this has seconds.
+  expect(performance.now() - started).toBeLessThan(5000);
+});
+
+test("a backslash that is not an escape cannot hide a literal", () => {
+  const long = "a".repeat(AQL_LITERAL_MAX_BYTES + 1);
+  expect(
+    longestAqlLiteral(`x = '\\' || '${long}' || '\\'`),
+  ).toBeGreaterThanOrEqual(long.length);
 });

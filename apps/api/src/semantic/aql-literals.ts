@@ -23,15 +23,52 @@ const QUOTES = new Set(["'", '"', "`"]);
  * Functions whose output is as wide as an argument asks, with no bound the api
  * can read from the text (`repeat('a', 7.3e4)`, `rpad(x, 2 * 40000, 'b')`,
  * nested calls). No template or example uses one, so a caller's AQL may not.
- * The name is looked for in the raw text, quoted or not, with a quote mark or a
- * comment allowed between it and its parenthesis, so no way of reading the
- * quotes or the comments around it can hide it. A value that merely contains
- * `repeat (` is refused too, which is the price of not trusting a lexer.
+ * The name is looked for in the raw text, quoted or not, followed by its
+ * parenthesis with only blanks, quote marks and comments between, read every
+ * way `readRuns` reads comments, so no way of reading the quotes or the
+ * comments around it can hide it. A value that merely contains `repeat (` is
+ * refused too, which is the price of not trusting a lexer.
  */
-const WIDENING_CALL = new RegExp(
-  String.raw`\b(lpad|rpad|repeat|space)\b(?:\s|["'\x60]|/\*[\s\S]*?\*/|//[^\n]*(?:\n|$))*\(`,
-  "iu",
-);
+const WIDENING_NAME = /\b(lpad|rpad|repeat|space)\b/giu;
+/** More name matches than any query has: refused without looking further. */
+const WIDENING_NAME_MAX = 200;
+/** How far past a name the walk looks for its parenthesis. */
+const WIDENING_WALK_MAX = 2000;
+
+/**
+ * Whether a `(` follows `from` after only blanks, quote marks and comments, in
+ * one reading. Linear in the window; a window used up counts as a hit, so
+ * padding cannot push the parenthesis out of sight.
+ */
+function parenFollows(aql: string, from: number, reading: Reading): boolean {
+  const limit = Math.min(aql.length, from + WIDENING_WALK_MAX);
+  let index = from;
+  while (index < limit) {
+    const char = aql[index] as string;
+    if (/\s/u.test(char) || QUOTES.has(char)) index += 1;
+    else if (char === "(") return true;
+    else {
+      const after = skipComment(aql, index, reading);
+      if (after === index) return false;
+      index = after;
+    }
+  }
+  return index < aql.length;
+}
+
+/** The first widening function called in `aql`, in any reading. */
+function wideningCall(aql: string): string | undefined {
+  const names = [...aql.matchAll(WIDENING_NAME)];
+  if (names.length === 0) return undefined;
+  if (names.length > WIDENING_NAME_MAX) return names[0]?.[1]?.toLowerCase();
+  const readings = commentReadings();
+  for (const name of names) {
+    const from = name.index + name[0].length;
+    if (readings.some((reading) => parenFollows(aql, from, reading)))
+      return name[1]?.toLowerCase();
+  }
+  return undefined;
+}
 
 export type AqlConstants = {
   /** Bytes of the longest quoted run. */
@@ -47,6 +84,8 @@ type Reading = {
   block: "none" | "flat" | "nested";
   /** Whether a quote written twice stays inside its run. */
   doubled: boolean;
+  /** Whether a backslash escapes the character after it. */
+  backslash: boolean;
   /** A second line-comment opener, besides `//`. */
   opener: "" | "--" | "#";
   /** Whether a line comment ends at a line feed only, or at any line break. */
@@ -62,6 +101,7 @@ function readingsFor(aql: string): Reading[] {
     ? ["none", "flat", "nested"]
     : ["none"];
   const doubles = /(['"`])\1/u.test(aql) ? [false, true] : [false];
+  const backslashes = aql.includes("\\") ? [true, false] : [true];
   const openers: Reading["opener"][] = [""];
   if (aql.includes("--")) openers.push("--");
   if (aql.includes("#")) openers.push("#");
@@ -70,9 +110,32 @@ function readingsFor(aql: string): Reading[] {
     : ["lf"];
   return blocks.flatMap((block) =>
     doubles.flatMap((doubled) =>
-      openers.flatMap((opener) =>
-        ends.map((lineEnd) => ({ block, doubled, opener, lineEnd })),
+      backslashes.flatMap((backslash) =>
+        openers.flatMap((opener) =>
+          ends.map((lineEnd) => ({
+            block,
+            doubled,
+            backslash,
+            opener,
+            lineEnd,
+          })),
+        ),
       ),
+    ),
+  );
+}
+
+/** Every way of reading comments, for finding a call hidden behind one. */
+function commentReadings(): Reading[] {
+  return (["flat", "nested"] as const).flatMap((block) =>
+    (["", "--", "#"] as const).flatMap((opener) =>
+      (["lf", "any"] as const).map((lineEnd) => ({
+        block,
+        doubled: false,
+        backslash: true,
+        opener,
+        lineEnd,
+      })),
     ),
   );
 }
@@ -128,7 +191,7 @@ function readRuns(aql: string, reading: Reading) {
       let end = start;
       while (end < aql.length) {
         const here = aql[end];
-        if (here === "\\") end += 2;
+        if (here === "\\" && reading.backslash) end += 2;
         else if (here !== char) end += 1;
         else if (reading.doubled && aql[end + 1] === char) end += 2;
         else break;
@@ -162,7 +225,7 @@ export function aqlConstants(aql: string): AqlConstants {
   return {
     longest,
     total,
-    widening: WIDENING_CALL.exec(aql)?.[1]?.toLowerCase(),
+    widening: wideningCall(aql),
   };
 }
 
@@ -179,7 +242,7 @@ export function wideAqlConstant(
   // so the many readings are only for the texts that could.
   const { longest, total, widening } =
     Buffer.byteLength(aql, "utf8") <= AQL_LITERAL_MAX_BYTES
-      ? { longest: 0, total: 0, widening: WIDENING_CALL.exec(aql)?.[1] }
+      ? { longest: 0, total: 0, widening: wideningCall(aql) }
       : aqlConstants(aql);
   const refusal = (what: string, value: number, limit: number) => ({
     message: `${what} is ${String(value)} bytes; a query may carry at most ${String(limit)}`,
