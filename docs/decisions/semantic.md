@@ -553,6 +553,23 @@ snapshots; those need a separate lifecycle and explicit versioned definitions.
 | 24 hours | Enough time to inspect and download a run; reads expire immediately and the hourly job deletes rows and links. Backups have their own retention. | A reviewed retention rule requires shorter storage or durable snapshots. |
 | 15 minutes per CSV link | A hosted MCP client can download without an API credential and retry a failed stream. | Client download times or the tolerated bearer exposure changes. |
 
+Both byte caps are checked when a result publishes, under one advisory lock.
+A result of at most 256 KiB, the size of nearly every page block, takes the
+lock's shared mode and publishes beside the others. It does so while both
+caps keep a margin of 256 KiB for every Postgres connection.
+Neither cap is exceeded: of the shared results live at any moment, the one
+whose check ran last saw every one committed before it, and the others held
+a connection and the lock at that check, so they fit the margin. That needs
+one result per transaction, the lock held to commit, the check after the
+lock, no prepared transactions, and no other write to the caps without the
+lock. A larger result, an anonymous one
+or one inside the margin takes the exclusive mode, checks the caps exactly
+and evicts as the table says. Under the exclusive lock alone, 13 small
+results from one owner took three times as long as with no lock, and four
+owners' bursts took five times as long.
+Stops being right when results are usually larger than 256 KiB, or
+`max_connections` grows so far that the margin swallows a cap.
+
 `csv_url` is a relative deployment path on REST and an absolute URL on MCP,
 built from the configured resource origin. Browser sessions download stored
 results through the authenticated result route until the result expires.
