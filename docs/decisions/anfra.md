@@ -1257,15 +1257,14 @@ What the core does:
    be refused by mistake; no template writes one. The pad functions are looked
    for in the raw text, quoted or not, with a quote mark or a comment between
    the name and its parenthesis, so a value that holds `repeat (` is refused
-   too. The walk past a name is bounded (2000 characters, 200 names), and a
+   too. The walk past a name is bounded (1,000 characters, 8 names), and a
    used-up window counts as a hit, and more than 8 names are refused
    outright. The scan runs on the event loop every reader shares, so it has a
    step budget: readings times characters, at most 100,000 (25 to 65 ns a
    step, so about 6 ms). A text with no comment or escape feature has one
    reading and may use the REST route's 100,000 characters; every feature at
-   once makes 72 or more readings and about 1,000 characters. A text over the
-   budget is refused unread, with the steps it would have cost, and one over
-   256 KiB the same way. The step count is the test, not a clock.
+   once makes up to 96 readings and about 1,000 characters. A text over the
+   budget is refused unread, with the steps it would have cost. The step count is the test, not a clock.
 
    Not covered, bounded only by the answer caps, the query slots and the
    restart: `concat` of a caller's own dimension with itself, level on level
