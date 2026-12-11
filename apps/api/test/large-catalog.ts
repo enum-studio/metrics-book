@@ -456,8 +456,18 @@ export function buildLargeCatalog(
     );
     edge(metric.id, target.dimension.id, "mentions");
   }
-  for (let index = 0; index < shape.policyTags; index++)
-    node("policy_tag", "semantic", `${prefix}_tag${String(index)}`);
+  for (let index = 0; index < shape.policyTags; index++) {
+    const name = `${prefix}_tag${String(index)}`;
+    const tag = node("policy_tag", "semantic", name);
+    tag.attrs = {
+      name,
+      mask: "sha256",
+      aggregates: "allowed",
+      description: text(400),
+      applies_when: text(300),
+      examples: [],
+    };
+  }
 
   // Every node lists the datasets downstream of it: a model's and its
   // dimensions' are the datasets holding it, and lineage carries them up.
@@ -539,11 +549,13 @@ export async function seedLargeCatalog(
 ): Promise<void> {
   for (let start = 0; start < built.nodes.length; start += 2_000)
     await db.query(
-      `insert into catalog_node (id, kind, layer, name, label, description, attrs, dataset, datasets, embedding)
+      `insert into catalog_node (id, kind, layer, name, label, description, attrs, dataset, datasets, embedding, embedding_model, embedding_hash)
        select id, kind, layer, name, label, description, attrs, dataset, datasets,
               case when $2::boolean then
                 (select array_agg(random()::real) from generate_series(1, 1536 + 0 * length(id)))::vector
-              end
+              end,
+              case when $2::boolean then 'synthetic' end,
+              case when $2::boolean then encode(sha256(convert_to(id, 'UTF8')), 'hex') end
          from jsonb_to_recordset($1::jsonb) as seeded(
            id text, kind text, layer text, name text, label text, description text,
            attrs jsonb, dataset text, datasets text[])`,
