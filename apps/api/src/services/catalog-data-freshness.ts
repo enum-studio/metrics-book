@@ -233,9 +233,14 @@ export function freshnessRows(
     `freshness\u0000${visibilityKey(allowed)}\u0000${JSON.stringify([...unrestricted].sort())}\u0000${publication}`,
     () => freshnessGraph(graph, allowed, unrestricted, publication),
   );
+  // The statement's limit counts the roots too.
   const reached = new Set<string>();
-  const pending = roots.filter((id) => eligible.has(id));
-  for (const id of pending) reached.add(id);
+  const pending: string[] = [];
+  for (const id of roots)
+    if (eligible.has(id) && !reached.has(id) && reached.size < limit) {
+      reached.add(id);
+      pending.push(id);
+    }
   while (pending.length && reached.size < limit) {
     const id = pending.pop() as string;
     for (const input of inputs.get(id) ?? [])
