@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { createServer, request } from "node:http";
+import { parse } from "yaml";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { cerbosUrl } from "../../test/database.js";
 import {
@@ -268,4 +270,23 @@ it("still answers a principal with no role without asking", async () => {
   );
   expect(answer).toEqual([false]);
   expect(checks).toHaveLength(0);
+});
+
+it("rests on a Cerbos that never reloads its policies while it runs", () => {
+  // The memo is sound only while one question has one answer for the life of
+  // the server (docs/decisions/access.md). Every config the core ships, and
+  // so every project's (checks/cerbos.py compares it byte for byte), says so.
+  for (const path of [
+    "../../../../stack/cerbos/config.yaml",
+    "../../../cli/src/metrics_book/assets/stack/cerbos/config.yaml",
+    "../../../../examples/ecommerce/.metrics_book/stack/cerbos/config.yaml",
+  ]) {
+    const config = parse(
+      readFileSync(new URL(path, import.meta.url), "utf8"),
+    ) as {
+      storage?: { driver?: string; disk?: { watchForChanges?: unknown } };
+    };
+    expect(config.storage?.driver, path).toBe("disk");
+    expect(config.storage?.disk?.watchForChanges, path).toBe(false);
+  }
 });
