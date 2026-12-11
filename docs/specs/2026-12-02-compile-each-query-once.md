@@ -230,7 +230,11 @@ for a fresh Profit page.
   Out of backups, like query evidence.
 - **Boot.** Before it serves, the api reads its digest's and compiler's
   rows into memory, the most recently used first, at most 1,000 and 8 MiB of
-  SQL. Then it compiles again, one at a time, up to 200 requests asked in the
+  SQL. Then, one at a time, it compiles a fixed probe for every dataset it
+  serves, the most recently used first: anfra's first compile of a dataset in
+  a fresh process loads the dataset, 0.1 to 4 seconds on a larger real
+  project and about 0.1 seconds after that, and `/core.query` pays it even
+  when the api holds the SQL. Then it compiles again up to 200 requests asked in the
   last day under another digest or compiler: a deploy or an anfra upgrade. A stored request is sent only if
   it passes the checks that precede a reader (valid input, well-formed AQL,
   no reserved name, no passthrough off the list). It waits at most 15 seconds

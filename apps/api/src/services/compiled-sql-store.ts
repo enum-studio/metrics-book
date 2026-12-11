@@ -203,25 +203,37 @@ export function sharedCompiledSql(options: {
 }
 
 export type WarmReport = {
+  /** Datasets anfra compiled a probe for, so a reader's first query skips its load. */
+  probed: number;
   preloaded: number;
   recompiled: number;
   left: number;
   ms: number;
 };
 
+/** The warm-up's probe: names no field, so it reads no definition's data. */
+export const DATASET_PROBE = "explore { measures { probe: 1 } }";
+
 /**
  * At boot: read back the SQL this definition and compiler compiled, the most
- * recently used first, then compile again, one at a time, what readers asked
- * for in the last day under another definition or compiler (a deploy or an
- * anfra upgrade). Waits at most BOOT_COMPILE_MS for those compiles; the rest
- * go on after the api serves.
+ * recently used first. Then, one at a time: compile a probe for every dataset,
+ * the most recently used first, because anfra's first compile of a dataset in
+ * a fresh process loads it (0.1 to 4 s on a large project, then about 0.1 s),
+ * and /core.query pays that even when the api holds the SQL; then compile
+ * again what readers asked for in the last day under another definition or
+ * compiler (a deploy or an anfra upgrade). Waits at most BOOT_COMPILE_MS for
+ * those compiles; the rest go on after the api serves.
  */
 async function warmCompiledSql(
   context: {
     memory: CompiledSqlCache;
     pool: pg.Pool;
     engine: Pick<SemanticEngine, "compile">;
-    catalog: { semanticSourceDigest?: string; fixedCalendarSource?: boolean };
+    catalog: {
+      semanticSourceDigest?: string;
+      fixedCalendarSource?: boolean;
+      names?(): string[];
+    };
     logger: Logger;
     now: () => number;
   },
@@ -233,7 +245,13 @@ async function warmCompiledSql(
 ): Promise<WarmReport> {
   const { memory, pool, engine, catalog, logger, now } = context;
   const started = now();
-  const report: WarmReport = { preloaded: 0, recompiled: 0, left: 0, ms: 0 };
+  const report: WarmReport = {
+    probed: 0,
+    preloaded: 0,
+    recompiled: 0,
+    left: 0,
+    ms: 0,
+  };
   const digest = catalog.semanticSourceDigest;
   const stamp = await own.compiler();
   if (digest === undefined || stamp === null) return report;
@@ -298,8 +316,26 @@ async function warmCompiledSql(
         return [{ key, dataset: row.dataset, aql: row.aql, input }];
       })
       .filter((request) => memory.get(request.key) === undefined);
-    report.left = pending.length;
+    const served = new Set(catalog.names?.() ?? []);
+    const used = await pool.query<{ dataset: string }>(
+      `select dataset from compiled_sql
+        group by dataset order by max(used_at) desc, dataset`,
+    );
+    const probes = [
+      ...used.rows.map((row) => row.dataset).filter((name) => served.has(name)),
+      ...[...served].sort(),
+    ].filter((name, index, all) => all.indexOf(name) === index);
+    report.left = probes.length + pending.length;
     const compileAll = async () => {
+      for (const dataset of probes) {
+        try {
+          await engine.compile({ dataset, aql: DATASET_PROBE });
+          report.probed += 1;
+        } catch {
+          // A dataset anfra cannot load is its first reader's refusal.
+        }
+        report.left -= 1;
+      }
       for (const request of pending) {
         try {
           const { sql } = await engine.compile({

@@ -10,6 +10,7 @@ import {
   type SharedCompile,
 } from "./compiled-sql.js";
 import {
+  DATASET_PROBE,
   PRELOADED_SQL_BYTES,
   STORED_SQL_BYTES,
   sharedCompiledSql,
@@ -53,6 +54,7 @@ function apiProcess(
     digest?: string;
     compiled?: (aql: string) => string;
     now?: () => number;
+    datasets?: string[];
   } = {},
 ) {
   const compiles: string[] = [];
@@ -63,8 +65,8 @@ function apiProcess(
       weekStarts: "monday",
       status: () =>
         Promise.resolve({ ok: true, version: options.version ?? "0.25.1" }),
-      compile: ({ aql }) => {
-        compiles.push(aql);
+      compile: ({ dataset, aql }) => {
+        compiles.push(aql === DATASET_PROBE ? `probe ${dataset}` : aql);
         const sql = (options.compiled ?? ((text) => `select /* ${text} */ 1`))(
           aql,
         );
@@ -74,6 +76,7 @@ function apiProcess(
     catalog: {
       semanticSourceDigest: options.digest ?? DIGEST,
       fixedCalendarSource: true,
+      ...(options.datasets && { names: () => options.datasets ?? [] }),
     },
     logger,
     now: options.now,
@@ -185,6 +188,22 @@ describe("compiled SQL shared across api processes", () => {
     expect(await after.store.get(compile(rolling.aql).key)).toBeUndefined();
     expect(logs.join("\n")).not.toContain("select");
   });
+  it("loads every dataset into anfra at boot, the most recently used first, before compiling again", async () => {
+    const old = "b".repeat(64);
+    const before = apiProcess({ digest: old });
+    const sales = compile(SALES, old);
+    before.store.set(sales.key, "select 1", sales);
+    await stored(1);
+    const after = apiProcess({ datasets: ["a_dataset", "ecommerce_sales"] });
+    const report = await after.store.warm();
+    expect(report).toMatchObject({ probed: 2, recompiled: 1, left: 0 });
+    expect(after.compiles).toEqual([
+      "probe ecommerce_sales",
+      "probe a_dataset",
+      SALES,
+    ]);
+  });
+
   it("reads a row-scoped request from this process's memory only", async () => {
     const sales = compile(SALES);
     apiProcess().store.set(sales.key, "select 1", sales);
