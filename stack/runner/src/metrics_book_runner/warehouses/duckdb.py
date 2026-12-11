@@ -1549,8 +1549,9 @@ class DuckdbWarehouse(PruningWarehouse):
         seconds rather than the chain's loads."""
         with self.serving_lock():
             current = self.current_run()
+            kept = list(self._served())
         with lake_steps.served_generation(
-            self.marts.resolve(), current, identity.current_uid()
+            self.marts.resolve(), current, identity.current_uid(), kept
         ):
             pass
 
