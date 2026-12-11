@@ -234,9 +234,9 @@ describe("max_by and min_by over unmasked fields", () => {
 
 describe("a name over 63 bytes", () => {
   // libpg-query cuts it to 63 bytes and DuckDB reads it whole. A metric of a
-  // real project was named with 69 bytes: its plan labels the answer with it.
+  // real project was named with more than 63: its plan labels the answer with it.
   const long =
-    "average_partner_base_cost_per_contracted_place_as_stated_incl_vat_aed";
+    "average_order_value_per_returning_customer_as_invoiced_incl_vat_eur";
   const cut = long.slice(0, 63);
   const sha = tagPolicy("pii", "Identifies a person.", {
     mask: "sha256",
