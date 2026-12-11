@@ -4,7 +4,15 @@ import { z } from "zod";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { brandDocumentSchema } from "../brand/load.js";
-import { describe, emptyQuery, validate, type RestEnv } from "./validation.js";
+import {
+  describe,
+  emptyQuery,
+  validate,
+  type RestEnv,
+  callers,
+} from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "get_openapi", "get_brand_schema");
 
 /**
  * The checked-in OpenAPI document of this version (pnpm openapi writes it, the
@@ -47,14 +55,25 @@ export function contractRoutes(
   routes.get(
     "/openapi.json",
     credential,
-    describe("get_openapi", document),
+    describe(
+      "get_openapi",
+      {
+        summary: "Get this OpenAPI document",
+        description: "The document of the running version.",
+      },
+      document,
+    ),
     validate("query", emptyQuery),
     (c) => answer(c, () => Promise.resolve(c.body(openapi(), 200, headers))),
   );
   routes.get(
     "/brand.schema.json",
     credential,
-    describe("get_brand_schema", document),
+    describe(
+      "get_brand_schema",
+      "Get the JSON schema of the brand document",
+      document,
+    ),
     validate("query", emptyQuery),
     (c) =>
       answer(c, () =>

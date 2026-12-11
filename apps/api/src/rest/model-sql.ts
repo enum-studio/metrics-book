@@ -3,7 +3,15 @@ import { z } from "zod";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { answer } from "../admin/routes.js";
 import type { createModelSqlService } from "../services/model-sql.js";
-import { describe, emptyQuery, validate, type RestEnv } from "./validation.js";
+import {
+  describe,
+  emptyQuery,
+  validate,
+  type RestEnv,
+  callers,
+} from "./validation.js";
+// Who may call this: any credential the resource takes
+callers("any", "get_model_sql");
 
 const modelInput = z.object({
   name: z.string().regex(/^[a-z][a-z0-9_]{0,127}$/u),
@@ -27,7 +35,7 @@ export function modelSqlRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("get_model_sql", modelSqlAnswer),
+    describe("get_model_sql", "Get a model's SQL", modelSqlAnswer),
     validate("param", modelInput),
     validate("query", emptyQuery),
     (c) =>

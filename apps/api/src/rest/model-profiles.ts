@@ -15,8 +15,13 @@ import {
   invalidInput,
   type RestEnv,
   validate,
+  callers,
 } from "./validation.js";
 import type { Context } from "hono";
+// Who may call these: any credential the resource takes
+callers("any", "get_model_profile", "get_raw_table_profile");
+// Who may call this (canRequest in services/model-profiles.ts): a person.
+callers("person", "request_model_profile");
 
 const path = "/catalog/models/:name/profile";
 const params = z.strictObject({ name: modelPreviewName });
@@ -36,7 +41,11 @@ export function modelProfileRoutes(
     .get(
       path,
       credential,
-      describe("get_model_profile", modelProfileAnswer),
+      describe(
+        "get_model_profile",
+        "Get a model's column profile",
+        modelProfileAnswer,
+      ),
       validate("param", params),
       validate("query", emptyQuery),
       (c) =>
@@ -54,7 +63,11 @@ export function modelProfileRoutes(
     .get(
       "/catalog/raw-tables/:name/profile",
       credential,
-      describe("get_raw_table_profile", modelProfileAnswer),
+      describe(
+        "get_raw_table_profile",
+        "Get a raw table's column profile",
+        modelProfileAnswer,
+      ),
       validate("param", z.strictObject({ name: rawProfileName })),
       validate("query", emptyQuery),
       (c) =>
@@ -75,7 +88,16 @@ export function modelProfileRoutes(
       credential,
       validate("param", params),
       validate("query", emptyQuery),
-      describe("request_model_profile", modelProfileAccepted, 202),
+      describe(
+        "request_model_profile",
+        {
+          summary: "Request a model's column profile",
+          description:
+            "Answers 202 while the isolated jobs lane makes the profile.",
+        },
+        modelProfileAccepted,
+        202,
+      ),
       async (c) => {
         const principal = c.get("principal");
         return (

@@ -63,6 +63,9 @@ from metrics_book.init.compose import project_compose
 from metrics_book.perf.format import format_rules
 from metrics_book.project import load_project
 from metrics_book.remote.device import begin_login, poll_login
+from metrics_book.sizing import JOBS
+
+JOBS_MEMORY_PIN = JOBS.pin_memory
 
 CORE_ROOT = Path(__file__).resolve().parents[2]
 OWNER_RECORD = "owner"
@@ -1720,6 +1723,12 @@ def running_stack(
     scale_name = "SOURCES__SAMPLE_ECOMMERCE__SCALE"
     chosen_scale = os.environ.get(scale_name)
     os.environ[scale_name] = chain_scale(group)
+    # scale_1 proves the full-volume build at the smallest jobs limit shipped,
+    # an 8 GiB host's, whatever the machine running it: mb dev up's sizing
+    # takes the shell's pin first.
+    chosen_jobs_memory = os.environ.pop(JOBS_MEMORY_PIN, None)
+    if group == "scale_1":
+        os.environ[JOBS_MEMORY_PIN] = f"{JOBS.floor_memory_mib}m"
     os.environ["MB_DEV_PORT"] = str(stack_port())
     try:
         waiting = time.monotonic()
@@ -1778,6 +1787,9 @@ def running_stack(
                     del os.environ[scale_name]
                 else:
                     os.environ[scale_name] = chosen_scale
+                os.environ.pop(JOBS_MEMORY_PIN, None)
+                if chosen_jobs_memory is not None:
+                    os.environ[JOBS_MEMORY_PIN] = chosen_jobs_memory
                 if chosen is None:
                     del os.environ["MB_DEV_PORT"]
                 else:

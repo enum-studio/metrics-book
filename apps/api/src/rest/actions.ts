@@ -11,7 +11,9 @@ import {
   type ActionService,
 } from "../services/actions.js";
 import { sendAnswer } from "../services/action-send.js";
-import { invalidInput } from "./validation.js";
+import { invalidInput, callers } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "run_action", "get_action_send");
 
 /**
  * POST /api/v1/actions/:name, the one route that runs a declared action. The
@@ -41,6 +43,11 @@ export function actionRoutes(
     "/actions/:name",
     describeAdmin(
       "run_action",
+      {
+        summary: "Run a declared action",
+        description:
+          "Answers 202 when the send is queued; read it with get_action_send.",
+      },
       200,
       async (c: Context<AppEnv, "/actions/:name">) => {
         const principal = await authenticate(c, resource);
@@ -97,6 +104,7 @@ export function actionRoutes(
     "/actions/sends/:id",
     describeAdmin(
       "get_action_send",
+      "Get the status of an action send",
       200,
       async (c: Context<AppEnv, "/actions/sends/:id">) => {
         const principal = await authenticate(c, resource);

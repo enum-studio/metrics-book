@@ -217,7 +217,7 @@ if [ ! -f /project/transform/dbt_project.yml ]; then
   exit 0
 fi
 case "$WAREHOUSE_TYPE" in
-  duckdb) target='type: duckdb, path: ":memory:"' ;;
+  duckdb) target='type: duckdb, path: ":memory:", config_options: {autoinstall_known_extensions: false, autoload_known_extensions: false, allow_community_extensions: false, lock_configuration: true, allowed_configs: [enable_profiling, profiling_output]}' ;;
   postgres) target="type: postgres, host: localhost, port: 5432, user: parse, password: '', dbname: parse, schema: parse" ;;
   bigquery) target='type: bigquery, method: oauth-secrets, token: stand-in, project: stand-in, dataset: stand-in, location: EU, threads: 1' ;;
   snowflake) target='type: snowflake, account: stand-in, user: stand-in, password: stand-in, database: stand_in, warehouse: stand-in, schema: stand-in, threads: 1' ;;

@@ -480,6 +480,7 @@ def test_only_jobs_mounts_the_lakes_storage(
     assert environment["LAKE_URI"] == "file:///data/build/lake"
     assert environment["LAKE_CATALOG_MAX_BYTES"] == "1073741824"
     assert environment["BUILD_DISK_FLOOR_BYTES"] == "2147483648"
+    assert environment["DUCKDB_HEADROOM_BYTES"] == "1073741824"
     lake = PurePosixPath(environment["LAKE_URI"].removeprefix("file://"))
     assert lake.is_absolute()
 

@@ -30,10 +30,14 @@ const EXEMPT = new Set(ORIGIN_EXEMPT_PATHS);
  *   a path or credentials, or the value "null", is no origin of ours.
  * - Except a declared app's own request from an origin it names
  *   (access/apps.yml, declaredAppRequest in http/cors.ts), and only without
- *   the session cookie: to the token endpoint, or to /api/v1 with a bearer
- *   token of that app. Such a request answers to the app's own token, which
- *   the route checks. Any other credential from that origin (an API key, the
- *   CLI's token, another app's) is refused, and so is the cookie.
+ *   the session cookie: to the token or revocation endpoint with a form whose
+ *   one client_id is that app's, or to /api/v1 with a bearer token of that
+ *   app. Such a request answers to the app's own token or form, which the
+ *   route checks. Any other credential from that origin (an API key, the
+ *   CLI's token, another app's token or client_id) is refused, and so is the
+ *   cookie. To learn the client_id, this reads at most 16 KiB of a copy of
+ *   the form, and only from a declared app's origin; nothing else from
+ *   another site is read before this check passes.
  * - No Origin is refused when the request carries the session cookie. A
  *   request with only a bearer token or an API key may have none, since a
  *   machine sends none, and neither may one to the token and device endpoints
@@ -63,7 +67,8 @@ export function originCheck(
       );
     }
     if (parsedOrigin(sent) === publicOrigin) return next();
-    if (!withCookie && declaredAppRequest(c, sent, apps())) return next();
+    if (!withCookie && (await declaredAppRequest(c, sent, apps())))
+      return next();
     return refused(c, "This request comes from another origin.");
   };
 }

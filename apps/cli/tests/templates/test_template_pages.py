@@ -9,6 +9,16 @@ from metrics_book.semantic_rules.pages import check_pages
 from metrics_book.semantic_rules.writes import check_writes
 
 
+def statement_metrics(lines: list[dict[str, object]]) -> set[str]:
+    """The metrics of a profit_and_loss block, including its nested groups (#293)."""
+    found: set[str] = set()
+    for line in lines:
+        if "metric" in line:
+            found.add(str(line["metric"]))
+        found |= statement_metrics(line.get("lines", []))  # type: ignore[arg-type]
+    return found
+
+
 def test_every_report_metric_has_a_builtin_page_home(repo_root: Path) -> None:
     template = repo_root / "templates/ecommerce"
     metrics = {
@@ -28,6 +38,8 @@ def test_every_report_metric_has_a_builtin_page_home(repo_root: Path) -> None:
                 for kind, options in block.items():
                     if kind in {"kpi_tiles", "trend"}:
                         shown.update(options["metrics"])
+                    if kind == "profit_and_loss":
+                        shown.update(statement_metrics(options["lines"]))
                     if kind == "table":
                         shown.update(
                             c if isinstance(c, str) else c.get("metric", "")

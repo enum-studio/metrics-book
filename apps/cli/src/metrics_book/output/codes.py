@@ -14,6 +14,7 @@ PIPELINES_PSEUDONYMIZE_KEY: Final = "pipelines.pseudonymize_key"
 PIPELINES_PSEUDONYMIZE_VALUE: Final = "pipelines.pseudonymize_value"
 LOAD_SCRATCH_CEILING: Final = "load.scratch_ceiling"
 BUILD_DISK_FLOOR: Final = "build.disk_floor"
+BUILD_DUCKDB_HEADROOM: Final = "build.duckdb_headroom"
 # The DuckLake lake behind the duckdb warehouse's marts
 # (docs/specs/2026-12-09-ducklake-marts.md).
 PUBLISH_LAKE_REFUSED: Final = "publish.lake_refused"
@@ -334,6 +335,16 @@ HOST_METRICS_NOT_LINUX: Final = "host_metrics.not_linux"
 HOST_METRICS_PATH_INVALID: Final = "host_metrics.path_invalid"
 HOST_METRICS_PROJECT_INVALID: Final = "host_metrics.project_invalid"
 HOST_METRICS_SYSTEMD_FAILED: Final = "host_metrics.systemd_failed"
+
+# Sizing the stack needs a supported host, settings in bounds and a file of its own.
+SIZING_DOCKER_UNREACHABLE: Final = "sizing.docker_unreachable"
+SIZING_HOST_TOO_SMALL: Final = "sizing.host_too_small"
+SIZING_STACK_BUDGET_EXCEEDS_HOST: Final = "sizing.stack_budget_exceeds_host"
+SIZING_BUDGET_BELOW_MINIMUM: Final = "sizing.budget_below_minimum"
+SIZING_PINS_EXCEED_BUDGET: Final = "sizing.pins_exceed_budget"
+SIZING_VALUE_INVALID: Final = "sizing.value_invalid"
+SIZING_SETTING_UNKNOWN: Final = "sizing.setting_unknown"
+SIZING_ENV_FILE_FOREIGN: Final = "sizing.env_file_foreign"
 
 # Provisioned passwords belong outside the project.
 SECRETS_PROVISION_UNSUPPORTED: Final = "secrets.provision_unsupported"
@@ -1103,6 +1114,7 @@ BRAND: Final = tuple(
             "verify.",
             "build.",
             "host_metrics.",
+            "sizing.",
             "release.",
             "dev.",
             "skills.",

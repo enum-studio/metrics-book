@@ -54,10 +54,22 @@ Dokploy and Coolify deployment through this guide supports sops and env only.
 Infisical projects use the VM guide for the whole deployment instead of this platform path.
 Its `mb secrets start --container <service>` sequence uses stack.yml's Compose project name for the stores, networks and immutable runtime volumes.
 Platform redeployment does not preserve those host launches.
-Dokploy's custom command fully replaces its default and must begin with `docker`:
+Size the stack from the deployment server, into a third file of `../files/`. On the server, from the application's checkout folder, as a user that can run Docker:
 
 ```bash
-docker compose -p <app> -f compose.yml -f ../files/mb.override.yml -f ../files/mb.local.override.yml up -d
+mb sizing apply --to ../files/mb.sizing.env --env-file .env --project-name <app> --json
+```
+
+It reads the server's memory and CPUs from `docker info` and every container outside `<app>`, the platform's own included, keeps a reserve for the OS and Docker, and gives jobs and anfra what the other services leave, never less than they need on an 8 GiB server.
+The file holds no secret, and the command refuses to write over a file it did not write.
+Run it again after each upgrade and after resizing the server, then redeploy.
+Settings in the Environment tab change it: `MB_STACK_MEMORY` and `MB_STACK_CPUS` for the whole stack (`24g`, `50%`), `MB_STACK_CPU_MODE`, and the pins `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY` and `MB_ANFRA_CPUS`. `mb sizing show --env-file .env --json` checks them before you redeploy.
+
+Dokploy's custom command fully replaces its default and must begin with `docker`.
+Naming the sized file as an env file stops Compose from reading the tab's `.env` on its own, so name both:
+
+```bash
+docker compose -p <app> --env-file .env --env-file ../files/mb.sizing.env -f compose.yml -f ../files/mb.override.yml -f ../files/mb.local.override.yml up -d
 ```
 
 Use that same project name for the host collector and all manual Compose commands.
@@ -117,7 +129,7 @@ not tested as a Dokploy deployment. Add `compose.warehouse_gateway.yml` right af
 `compose.yml` in the custom command from step 4:
 
 ```bash
-docker compose -p <app> -f compose.yml -f compose.warehouse_gateway.yml -f ../files/mb.override.yml -f ../files/mb.local.override.yml up -d --remove-orphans
+docker compose -p <app> --env-file .env --env-file ../files/mb.sizing.env -f compose.yml -f compose.warehouse_gateway.yml -f ../files/mb.override.yml -f ../files/mb.local.override.yml up -d --remove-orphans
 ```
 
 For Coolify, ensure its resolved command also includes both files. A deployment

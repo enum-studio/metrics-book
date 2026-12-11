@@ -12,7 +12,24 @@ import {
   teamAlertMuteResult,
   type TeamAlerts,
 } from "../services/team-alerts.js";
-import { describe, validate, jsonBody, type RestEnv } from "./validation.js";
+import {
+  callers,
+  describe,
+  validate,
+  jsonBody,
+  type RestEnv,
+} from "./validation.js";
+// Who may call these (currentPerson in services/team-alerts.ts decides): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "create_team_alert",
+  "update_team_alert",
+  "delete_team_alert",
+  "team_alert_history",
+);
+
+// Who may call these (currentPerson in services/team-alerts.ts decides): a person's own browser session or the CLI.
+callers("own_sign_in", "mute_team_alert");
 const query = z.strictObject({
   dry_run: z.enum(["true", "false"]).default("false"),
 });
@@ -37,7 +54,7 @@ export function teamAlertRoutes(
   routes.post(
     "/teams/:role/alerts",
     credential,
-    describe("create_team_alert", teamAlertResult),
+    describe("create_team_alert", "Create a team alert", teamAlertResult),
     validate("query", query),
     validate("param", path.omit({ id: true })),
     jsonBody("Send a team alert."),
@@ -60,7 +77,7 @@ export function teamAlertRoutes(
   routes.patch(
     "/teams/:role/alerts/:id",
     credential,
-    describe("update_team_alert", teamAlertResult),
+    describe("update_team_alert", "Update a team alert", teamAlertResult),
     validate("query", query),
     validate("param", path),
     jsonBody("Send the changes and revision."),
@@ -83,7 +100,7 @@ export function teamAlertRoutes(
   routes.delete(
     "/teams/:role/alerts/:id",
     credential,
-    describe("delete_team_alert", teamAlertDelete),
+    describe("delete_team_alert", "Delete a team alert", teamAlertDelete),
     validate("query", query.extend({ revision: z.uuid() })),
     validate("param", path),
     (c) =>
@@ -106,6 +123,7 @@ export function teamAlertRoutes(
     credential,
     describe(
       "team_alert_history",
+      "Get the history of a team alert",
       z.object({ history: z.array(teamAlertHistory) }),
     ),
     validate("param", path),
@@ -124,7 +142,11 @@ export function teamAlertRoutes(
   routes.put(
     "/me/team-alerts/:id/mute",
     credential,
-    describe("mute_team_alert", teamAlertMuteResult),
+    describe(
+      "mute_team_alert",
+      "Mute a team alert for yourself",
+      teamAlertMuteResult,
+    ),
     validate("query", query),
     validate("param", path.omit({ role: true })),
     jsonBody("Send whether to mute."),

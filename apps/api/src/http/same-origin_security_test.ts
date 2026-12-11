@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { describe, expect, it } from "vitest";
-import { crossSiteRefusal } from "../app.js";
+import { cookieCrossSiteRefusal, crossSiteRefusal } from "../app.js";
 import { isCrossSite, sameOrigin } from "./same-origin.js";
 
 const BASE = "https://metrics.example.com";
@@ -126,21 +126,44 @@ describe("sameOrigin", () => {
       expect((await send(route(true), none, method)).status, method).toBe(403);
   });
 
-  it("treats a bearer token as it always has: no browser header passes, a sent one is checked", async () => {
-    for (const authorization of ["Bearer person", "Bearer service"]) {
-      const bearer = (headers: Record<string, string>, method = "GET") =>
-        route(false).request("/read", {
-          method,
-          headers: { authorization, ...headers },
-        });
-      expect((await bearer({})).status).toBe(200);
-      expect((await bearer({}, "POST")).status).toBe(200);
-      expect((await bearer({ "sec-fetch-site": "cross-site" })).status).toBe(
-        403,
-      );
-      expect(
-        (await bearer({ origin: "https://attacker.invalid" }, "POST")).status,
-      ).toBe(403);
+  it("passes a bearer token from any site and origin: the rule guards the cookie, which a bearer request never uses", async () => {
+    // A declared app's page on its own origin sends these with every fetch,
+    // beside its own token (docs/decisions/auth.md, declared apps).
+    for (const authorization of ["Bearer person", "Bearer service"])
+      for (const navigation of [false, true])
+        for (const method of ["GET", "POST", "PUT", "DELETE"])
+          for (const headers of [
+            {},
+            { "sec-fetch-site": "cross-site" },
+            { "sec-fetch-site": "same-site" },
+            {
+              "sec-fetch-site": "cross-site",
+              origin: "https://app.example.com",
+            },
+            { "sec-fetch-site": "same-site", origin: "http://localhost:5173" },
+          ] as Record<string, string>[]) {
+            const response = await route(navigation).request("/read", {
+              method,
+              // The cookie beside it changes nothing: authenticate reads the
+              // bearer alone.
+              headers: { authorization, cookie: "session=s", ...headers },
+            });
+            expect(
+              response.status,
+              `${authorization} ${method} ${JSON.stringify(headers)}`,
+            ).toBe(200);
+          }
+  });
+
+  it("still refuses the cookie from another site beside an empty Authorization header", async () => {
+    // An empty header is no bearer: a closed instance reads the cookie then.
+    for (const site of ["cross-site", "same-site"]) {
+      const response = await send(route(false), {
+        authorization: "",
+        "sec-fetch-site": site,
+      });
+      expect(response.status, site).toBe(403);
+      expect(await response.json()).toEqual(REFUSAL);
     }
   });
 
@@ -152,24 +175,25 @@ describe("sameOrigin", () => {
     expect(response.status).toBe(401);
   });
 
-  it("checks only the principals a route names, and every one by default", async () => {
-    const people = route(true, (kind) => kind === "person");
+  it("checks only the principals a route names, and every cookie request by default", async () => {
     const crossSite = { "sec-fetch-site": "cross-site" };
-    expect((await send(people, crossSite)).status).toBe(403);
+    expect((await send(route(true), crossSite)).status).toBe(403);
     expect(
       (
-        await people.request("/read", {
-          headers: { authorization: "Bearer service", ...crossSite },
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await route(true).request("/read", {
-          headers: { authorization: "Bearer service", ...crossSite },
-        })
+        await send(
+          route(true, (kind) => kind === "person"),
+          crossSite,
+        )
       ).status,
     ).toBe(403);
+    expect(
+      (
+        await send(
+          route(true, (kind) => kind === "service_account"),
+          crossSite,
+        )
+      ).status,
+    ).toBe(200);
   });
 });
 
@@ -198,6 +222,58 @@ describe("isCrossSite without an origin, as crossSiteRefusal uses it", () => {
       expect(await response.json()).toEqual({
         error: "An admin request can only be made from this site's own page.",
       });
+    }
+  });
+
+  it("refuses a bearer token from another site too: a form route never reads one", async () => {
+    const response = await write({
+      authorization: "Bearer person",
+      "sec-fetch-site": "cross-site",
+    });
+    expect(response.status).toBe(403);
+  });
+});
+
+describe("cookieCrossSiteRefusal, as the data routes use it", () => {
+  const app = new Hono();
+  app.all("/data", (c) => {
+    const refusal = cookieCrossSiteRefusal(
+      c,
+      "An admin request can only be made",
+    );
+    return refusal ?? c.json({ ok: true });
+  });
+  const data = (headers: Record<string, string>, method = "GET") =>
+    app.request("/data", { method, headers });
+
+  it("passes a bearer token from another site, so a declared app's page reads with its own token", async () => {
+    for (const method of ["GET", "POST"])
+      for (const site of ["cross-site", "same-site", "none"])
+        expect(
+          (
+            await data(
+              {
+                authorization: "Bearer token",
+                cookie: "session=s",
+                "sec-fetch-site": site,
+                origin: "https://app.example.com",
+              },
+              method,
+            )
+          ).status,
+          `${method} ${site}`,
+        ).toBe(200);
+  });
+
+  it("refuses the cookie from another site, an empty Authorization header beside it included", async () => {
+    for (const headers of [
+      { cookie: "session=s", "sec-fetch-site": "cross-site" },
+      { cookie: "session=s", "sec-fetch-site": "same-site" },
+      { cookie: "session=s", authorization: "", "sec-fetch-site": "same-site" },
+      { "sec-fetch-site": "cross-site" },
+    ] as Record<string, string>[]) {
+      const response = await data(headers);
+      expect(response.status, JSON.stringify(headers)).toBe(403);
     }
   });
 });

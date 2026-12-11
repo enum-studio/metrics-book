@@ -115,6 +115,7 @@ and add a line under Changes. Do not delete the row.
 | `pipelines.pseudonymize_value` | current |
 | `load.scratch_ceiling` | current |
 | `build.disk_floor` | current |
+| `build.duckdb_headroom` | current |
 | `publish.lake_refused` | current |
 | `lake.setting_out_of_range` | current |
 | `lake.location_refused` | current |
@@ -596,6 +597,14 @@ and add a line under Changes. Do not delete the row.
 | `shell.unknown_default` | current |
 | `sign_in_line_control_character` | current |
 | `sign_in_line_length` | current |
+| `sizing.budget_below_minimum` | current |
+| `sizing.docker_unreachable` | current |
+| `sizing.env_file_foreign` | current |
+| `sizing.host_too_small` | current |
+| `sizing.pins_exceed_budget` | current |
+| `sizing.setting_unknown` | current |
+| `sizing.stack_budget_exceeds_host` | current |
+| `sizing.value_invalid` | current |
 | `skills.ambiguous_source` | current |
 | `skills.refused` | current |
 | `skills.unknown_source` | current |
@@ -982,6 +991,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   added for marts in a DuckLake on the duckdb warehouse.
 - 2026-12-09: `load.disk_floor` renamed to `build.disk_floor`. The floor
   now guards every build step, not only a load, as `BUILD_DISK_FLOOR_BYTES`.
+- 2026-12-10: `build.duckdb_headroom` added. `DUCKDB_HEADROOM_BYTES`, the jobs
+  memory a duckdb build leaves outside DuckDB, is below 512 MiB or leaves
+  DuckDB less than 512 MiB.
 - 2026-12-10: `policy_tags.split_by_tagged` added, a warning. A budget's
   `split_by` names a breakdown bound to a dimension carrying a policy tag, so
   the `_split_value` column the budget publishes needs the tag too.

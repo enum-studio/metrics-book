@@ -175,6 +175,7 @@ PROJECT_RESERVED_NAMES = (
     "BUILD_ARTIFACTS_URI",
     "LOAD_SCRATCH_URI",
     "BUILD_DISK_FLOOR_BYTES",
+    "DUCKDB_HEADROOM_BYTES",
     "LAKE_URI",
     "LAKE_CATALOG_MAX_BYTES",
     "LOAD_SCRATCH_CEILING_BYTES",
@@ -191,7 +192,18 @@ PROJECT_RESERVED_NAMES = (
     "MB_API_PORT",
     "MB_CERBOS_IMAGE",
     "MB_JOBS_IMAGE",
+    # The stack's budget, pins and sized limits: mb sizing's (sizing.VARIABLES).
+    "MB_STACK_MEMORY",
+    "MB_STACK_CPUS",
+    "MB_STACK_CPU_MODE",
     "MB_JOBS_MEMORY",
+    "MB_JOBS_CPUS",
+    "MB_ANFRA_MEMORY",
+    "MB_ANFRA_CPUS",
+    "MB_HOST_JOBS_MEMORY",
+    "MB_HOST_JOBS_CPUS",
+    "MB_HOST_ANFRA_MEMORY",
+    "MB_HOST_ANFRA_CPUS",
     "MB_SYNC_API_ORIGIN",
     "MB_DELIVERY_ROLES",
     "SYNC_GRANT_CONSUMER_PASSWORD",
@@ -209,6 +221,9 @@ PROJECT_RESERVED_NAMES = (
     # The jobs image's folder of the pinned DuckLake extension: a project value
     # would point DuckDB at extensions of its own choosing.
     "MB_DUCKDB_EXTENSION_DIR",
+    # The jobs image's DuckDB allocator policy: a project value would replace
+    # it in every lane and drop it from step children (docs/decisions/runner.md).
+    "DUCKDB_JE_MALLOC_CONF",
     # Warehouses set these for their own dbt step.
     *(
         name

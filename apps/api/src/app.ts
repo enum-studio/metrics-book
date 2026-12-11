@@ -1,3 +1,4 @@
+import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { teamAlertRoutes } from "./rest/team-alerts.js";
 import { alertEditorRoutes } from "./rest/alert-editors.js";
 import type { TeamAlerts } from "./services/team-alerts.js";
@@ -140,7 +141,7 @@ import { bodyLimit } from "./http/body-limit.js";
 import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
 import { declaredAppCors } from "./http/cors.js";
-import { isCrossSite } from "./http/same-origin.js";
+import { bearerCredential, isCrossSite } from "./http/same-origin.js";
 import {
   AUTHORIZATION_SERVER_METADATA_PATH,
   MCP_PATH,
@@ -376,7 +377,9 @@ export function createApp(
   // The browser's headers first, so every answer carries them, a refusal or a
   // 404 too. The log next, so a request turned away is logged. Then the
   // limits, so no route, Better Auth included, reads a longer URL or body, and
-  // the origin check, before a body from another site is read. Static docs
+  // the origin check, before a body from another site is read. The origin
+  // check itself reads at most 16 KiB of a copy of a declared app's token or
+  // revocation form, for its client_id (http/origin-check.ts). Static docs
   // precede the gate; public-paths_security_test.ts checks every route.
   app.use(
     securityHeaders(
@@ -419,9 +422,11 @@ export function createApp(
     ),
   );
   // CORS for the origins of the project's declared apps (access/apps.yml),
-  // on /api/v1 and the token endpoint only, for an app's own token, after
-  // the log so a preflight is logged, and before every limit and check, so a
-  // refusal carries it too and the app can read why.
+  // on /api/v1, the token and revocation endpoints and the authorization
+  // server metadata only, for an app's own token or client_id, after the log
+  // so a preflight is logged, and around every limit and check, so a refusal
+  // carries it too and the app can read why. It decides once the route has
+  // answered and reads no body itself: the origin check reads the client_id.
   const declaredApps = () => deps.auth.access.apps;
   app.use(declaredAppCors(declaredApps, sessionCookieName(deps.auth)));
   // Capture refusals made before the route, including the credential gate.
@@ -692,7 +697,7 @@ export function createApp(
   // Each route checks its own credential, a person's token or session, and the
   // service asks Cerbos for the admin action and writes the audit rows.
   const crossSite = (c: Context) =>
-    crossSiteRefusal(c, "An admin request can only be made");
+    cookieCrossSiteRefusal(c, "An admin request can only be made");
   if (deps.serviceAccountKeys !== undefined)
     app.route(
       "/api/v1/admin",
@@ -862,7 +867,8 @@ export function createApp(
         authenticate,
         resources.api,
         deps.preferences,
-        (c) => crossSiteRefusal(c, "A preferences request can only be made"),
+        (c) =>
+          cookieCrossSiteRefusal(c, "A preferences request can only be made"),
         deps.auth.anonymousLimits?.pageReads,
       ),
     );
@@ -1021,6 +1027,7 @@ export function createApp(
         {
           path: "/pages/:path{.+}/preview",
           operationId: "get_page_preview",
+          summary: "Get a PNG preview of a page",
           metadata: true,
         },
       ),
@@ -1153,9 +1160,13 @@ export function createApp(
           )
         ).rows[0]?.email
       : undefined;
+    const oauthQuery = signedQueryOf(c.req.url);
     return c.html(
       signInPage(signInOptions(context), shown, {
-        oauthQuery: signedQueryOf(c.req.url),
+        oauthQuery,
+        queryVerified:
+          oauthQuery !== "" &&
+          (await verifyOAuthQueryParams(oauthQuery, context.secret)),
         returnTo: authorizeReturn(c.req.query("return"), ui),
         refusal: error === undefined ? "" : refusalSentence(error),
         // The page's own words; the query only chooses whether they show.
@@ -1166,6 +1177,7 @@ export function createApp(
             : "",
         devSignIn,
         devEmail,
+        apps: declaredApps(),
       }),
       200,
       signInHeaders,
@@ -1180,27 +1192,43 @@ export function createApp(
     if (refusal !== null) return refusal;
     const { provider, oauth_query, return_to, dev_email, email, password } =
       await c.req.parseBody();
+    const signedQuery =
+      typeof oauth_query === "string" && oauth_query !== ""
+        ? oauth_query
+        : undefined;
     // The dev form, only while the dev sign-in is open: Better Auth's rate
     // limiter writes a row for any path it is asked, open or not.
     if (typeof dev_email === "string") {
       if (!servedAuthRoutes(await deps.auth.$context).has("POST /dev/sign-in"))
         return c.json({ error: "not_found" }, 404);
+      // With a client's signed query, the provider carries on with the
+      // client's request once the session is set, as after a password.
       const signedIn = await authHandler(
-        jsonRequest(c, `${AUTH_BASE_PATH}/dev/sign-in`, { email: dev_email }),
+        jsonRequest(
+          c,
+          `${AUTH_BASE_PATH}/dev/sign-in`,
+          {
+            email: dev_email,
+            ...(signedQuery !== undefined && { oauth_query: signedQuery }),
+          },
+          { answerAsJson: true },
+        ),
       );
-      return signedIn.ok
-        ? seeOther(signInLanding(return_to, ui), signedIn)
-        : signedIn;
+      if (!signedIn.ok) return signedIn;
+      const answer: unknown = await signedIn
+        .clone()
+        .json()
+        .catch(() => undefined);
+      return seeOther(
+        continuedTo(answer) ?? signInLanding(return_to, ui),
+        signedIn,
+      );
     }
     // The password form, only while stack.yml declares password.
     if (typeof password === "string" || typeof email === "string") {
       if (!deps.auth.password) return c.json({ error: "not_found" }, 404);
       if (typeof password !== "string" || typeof email !== "string")
         return c.json({ error: "email and password are required" }, 400);
-      const signedQuery =
-        typeof oauth_query === "string" && oauth_query !== ""
-          ? oauth_query
-          : undefined;
       const request = jsonRequest(
         c,
         `${AUTH_BASE_PATH}${PASSWORD_SIGN_IN_PATH}`,
@@ -1218,25 +1246,26 @@ export function createApp(
         .clone()
         .json()
         .catch(() => undefined);
-      if (answered.ok) {
-        const url = field(answer, "url");
+      if (answered.ok)
         return seeOther(
-          field(answer, "redirect") === true && typeof url === "string"
-            ? url
-            : signInLanding(return_to, ui),
+          continuedTo(answer) ?? signInLanding(return_to, ui),
           answered,
         );
-      }
       const code = field(answer, "code");
       if (answered.status === 403 && code === "access_denied")
         return toSignIn({ error: "access_denied" });
       const headers = new Headers(signInHeaders);
       const retryAfter = answered.headers.get("retry-after");
       if (retryAfter !== null) headers.set("retry-after", retryAfter);
+      const context = await deps.auth.$context;
       return c.html(
-        signInPage(signInOptions(await deps.auth.$context), shown, {
+        signInPage(signInOptions(context), shown, {
           oauthQuery: signedQuery,
+          queryVerified:
+            signedQuery !== undefined &&
+            (await verifyOAuthQueryParams(signedQuery, context.secret)),
           returnTo: authorizeReturn(return_to, ui),
+          apps: declaredApps(),
           email,
           refusal:
             answered.status === 401
@@ -1258,8 +1287,7 @@ export function createApp(
         provider,
         callbackURL: signInLanding(return_to, ui),
         // Back from the provider, Better Auth finishes the client's request.
-        ...(typeof oauth_query === "string" &&
-          oauth_query !== "" && { oauth_query }),
+        ...(signedQuery !== undefined && { oauth_query: signedQuery }),
       }),
     );
     const location = started.headers.get("location");
@@ -1586,6 +1614,19 @@ export function crossSiteRefusal(c: Context, what: string): Response | null {
 }
 
 /**
+ * The cross-site rule of a data route: crossSiteRefusal for a request the
+ * session cookie may decide. One with a bearer credential never uses the
+ * cookie (bearerCredential, http/same-origin.ts), so it passes from any site:
+ * a declared app's page sends its own token from its own origin.
+ */
+export function cookieCrossSiteRefusal(
+  c: Context,
+  what: string,
+): Response | null {
+  return bearerCredential(c) ? null : crossSiteRefusal(c, what);
+}
+
+/**
  * Why Better Auth refused a request, as far as the person needs to be told: no
  * session or not allowed. Too many is passed on as it came, with its
  * Retry-After.
@@ -1610,6 +1651,18 @@ function tooManyAttempts(retryAfter: string | null): string {
   return minutes <= 1
     ? "Too many attempts. Wait a minute and try again."
     : `Too many attempts. Wait ${String(minutes)} minutes and try again.`;
+}
+
+/**
+ * Where the provider sends a person who has just signed in inside a client's
+ * request: the consent page, or the client with its code. Undefined when the
+ * sign-in carried no client's request.
+ */
+function continuedTo(answer: unknown): string | undefined {
+  const url = field(answer, "url");
+  return field(answer, "redirect") === true && typeof url === "string"
+    ? url
+    : undefined;
 }
 
 /** The query string of a request when it is the provider's signed one, else "". */

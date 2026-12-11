@@ -19,13 +19,31 @@ An ambiguous name lists only visible candidates.
 
 | Code | REST HTTP status | Next step |
 |---|---|---|
+| `access.admin_required` | 403 | Ask an admin to sign in and make the curation change. |
+| `access.assignment_exists` | 409 | Read the live assignment for this provider and identity, then update it instead of adding one. |
+| `access.impersonation_read_only` | 403 | Impersonation reads only. End it and sign in as yourself to change anything. |
+| `access.last_admin` | 409 | Grant another verified person admin before removing the last active direct admin. |
+| `access.owner_cannot_query` | 403 | Choose an owner who may query the metric, or invite the person with the dataset roles first. |
+| `access.password_no_assignment` | 409 | Invite the address first with `mb access invitations create --email ADDRESS --provider password --role viewer`. |
+| `access.password_other_provider` | 409 | Let the person sign in with their own provider, or ask a maintainer to move them to password sign-in. |
+| `access.password_sign_in_off` | 409 | Add `password` to `sign_in.providers` in `stack.yml`, then review, build and deploy. |
+| `access.person_required` | 403 | Budgets are set by a person's own sign-in: run `mb login` with your own account. |
+| `access.scope_required` | 403 | Sign in again with the `access:write` scope, as `suggestion` shows (`mb login --scopes access:write --url ...`). |
+| `access.self_suspend` | 409 | Ask another admin to suspend this person. |
+| `access.stale_revision` | 409 | Read the alert editors again and send their current revision. |
 | `access.target_unavailable` | 404 | Uses `field: "person"` and a null value. Read the access assignments or people available to you. |
 | `action_not_found` | 404 | List the actions with `mb actions list`, then run one of them. |
-| `actions.connection_not_yet` | 501 | Run an action that writes records until connections are sent. |
 | `actions.batch_duplicate` | 400 | Remove one of the two indexed items, or choose a different period or split value. |
 | `actions.batch_size` | 400 | Send between 1 and 400 items; split larger inputs into separate batches. |
+| `actions.connection_not_yet` | 501 | Run an action that writes records until connections are sent. |
 | `actions.field_required` | 400 | Send a value for every field the action requires. |
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
+| `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |
+| `alert_editors.unknown_team` | 400 | List the teams and choose one with active members. |
+| `alerts.no_change` | 400 | Send at least one changed field. |
+| `alerts.not_team_editor` | 403 | Ask one of the team's alert editors, which `suggestion` names when there are any. |
+| `alerts.stale_revision` | 409 | Read the alert and send its current revision. |
+| `alerts.team_limit` | 409 | Delete a team alert before creating another; a team keeps at most 32. |
 | `ambiguous_name` | 409 | Retry with one of the visible ids in the suggestion. |
 | `answer_budget_full` | 503 | Wait for `Retry-After`, or lower `limit`. |
 | `answer_over_share` | 400 | Use the measured `limit` in the suggestion; MCP batches can also be split. |
@@ -34,8 +52,10 @@ An ambiguous name lists only visible candidates.
 | `api_key_not_found` | 404 | Use the API key id returned when it was created. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
 | `compiled_plan_changed` | 503 | Retry after `Retry-After`: the definitions or published data changed while the query ran. |
-| `page.too_many_queries` | 400 | Move the blocks the suggestion names to a sub page: a page read runs at most 40 queries. |
 | `connection_not_found` | 404 | List admin connections and use a returned id. |
+| `curation.invalid_home` | 400 | Fix the field named in `field` (`heading`, `role` or `items`), which the database refused. |
+| `curation.item_replaced` | 409 | Read the team home again and add the item by name. |
+| `curation.target_unavailable` | 404 | Use a team role, dataset.metric, an area name or a report path available to you. |
 | `dataset_not_found` | 404 | Search for datasets you can use, then use a returned name. |
 | `demo_auth_limited` | 429 | Wait for `Retry-After`; stop sending failed credentials from this address. |
 | `demo_busy` | 429 or 503 | Wait for `Retry-After`, then retry when demo capacity recovers. |
@@ -46,6 +66,10 @@ An ambiguous name lists only visible candidates.
 | `engine_unavailable` | 502 | Retry after the query engine recovers. |
 | `expiry_too_long` | 400 | Shorten `expires_in_days` to the stated limit. |
 | `forbidden` | 403 | Ask a person with the required permission to perform the action. |
+| `goals.invalid_period` | 400 | Use a period in the plan's year (`YYYY`, `YYYY-Qn` or `YYYY-MM`), as `suggestion` shows. |
+| `goals.plan_unavailable` | 404 | Choose one of the plans or years the `suggestion` lists. |
+| `goals.split_not_offered` | 400 | Use one of the splits the `suggestion` lists for the budget. |
+| `goals.too_many_queries` | 400 | Omit some splits or choose a plan with fewer goals: one goals read runs a capped number of queries. |
 | `invalid_body` | 400 | Send the documented JSON object. |
 | `invalid_cursor` | 400 | Use the previous audit page's `next_cursor` unchanged, once. |
 | `invalid_dataset` | 400 | Supply the audit `dataset` filter only once. |
@@ -60,57 +84,130 @@ An ambiguous name lists only visible candidates.
 | `invalid_limit` | 400 | Use a whole number within this operation's documented limit. |
 | `invalid_principal` | 400 | Supply the audit `principal` filter only once. |
 | `invalid_query` | 400 | Correct the AQL or search text using the refusal's rule. |
+| `invalid_sort` | 400 | Sort by columns of the stored result with `asc` or `desc`, as `suggestion` shows. |
 | `invalid_status` | 400 | Supply the audit `status` filter only once. |
 | `invalid_to` | 400 | Supply one valid audit end time with its time zone. |
-| `label_not_found` | 404 | List the labels with `GET /api/v1/labels`, then use a returned name. |
+| `invalid_via` | 400 | Use `browser`, `mcp`, `api`, `cli`, `download_link`, `web`, `alert_check` or `alert_test` for the audit `via` filter. |
 | `key_exists` | 409 | Make a new key pair with a new `kid`; ids are never reused. |
 | `key_not_found` | 404 | Use the uploaded key's `kid` or public-key thumbprint. |
 | `key_pair_not_allowed` | 400 | Declare `key_pair` in the account's `credential_kinds` in git and deploy. |
 | `key_set_refused` | 400 | Send one public JWK at the top level, not a key set. |
+| `label_not_found` | 404 | List the labels with `GET /api/v1/labels`, then use a returned name. |
 | `masked_field_denied` | 403 | Leave the field out: its policy tag (`value`) blocks it, and `rule` carries the tag's description. |
 | `masked_field_filter` | 403 | Remove the filter on the masked field. Select it as a plain column, or use an aggregate its tag allows, as `suggestion` says; under `aggregates: deny` no aggregate passes. A record write narrowed by a masked key: leave `narrow.<key>` out, or ask for the tag. |
 | `masked_field_passthrough` | 403 | Rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions: `field` names where the call sits and `value` the function. Use AQL functions instead. |
-| `row_scoped_passthrough` | 403 | Row rules limit the rows you may read on this dataset: rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions. `field` names where the call sits and `value` the function. Use AQL's typed functions instead. |
-| `row_scoped_expression` | 403 | Row rules limit the rows you may read on this dataset: the AQL or query input holds something that can fail on a stored value (arithmetic, a cast, a comment or a function off the list), which the warehouse may run on rows outside your rules. `field` names where it sits and `value` the construct. Filter with plain comparisons on fields, or use a governed metric or dimension that computes the value. |
-| `passthrough_not_allowed` | 403 | A `sql_*` or `agg_*` passthrough names a native function that may read more than its arguments, such as `query_to_xml` or `read_csv`, or no plain quoted name; every `ai_*` call is refused. `field` names where the call sits and `value` the function. Use AQL's typed functions, or a passthrough to a function that reads only its arguments, such as `sql_text('lower', field)`. |
 | `masked_field_use` | 403 | Select the masked field as a plain column, or use an aggregate its tag allows, as `suggestion` says. |
 | `metric_not_found` | 404 | Search for metrics, then use a returned name or id. |
+| `metric_tree.no_positive_term` | 400 | Ask for a metric whose sum in `semantic/metric_tree.yml` adds at least one term. |
+| `metric_tree.no_product_edge` | 400 | Ask for a metric that is the parent of a product edge in `semantic/metric_tree.yml`. |
+| `metric_tree.no_sum_edge` | 400 | Ask for a metric that is the parent of a sum edge in `semantic/metric_tree.yml`. |
+| `metric_values.not_offered` | 400 | Add the dataset's `date` in `semantic/metric_values.yml` to draw a trend, then deploy. |
+| `model_material_busy` | 503 | Retry after `Retry-After`: the warehouse is updating. |
+| `model_preview_not_found` | 404 | Use the model documentation and lineage available to you. |
+| `model_profile_busy` | 409 | Wait for the current profile to finish, then ask again. |
+| `model_profile_not_found` | 404 | Use a model with approved preview fields and dataset access. |
 | `node_not_found` | 404 | Search, then trace a returned node id. |
+| `not_found` | 404 | Run a query and use the result_id it returns. |
 | `not_ready` | 503 | Retry after the api finishes setting up the account. |
+| `ops.monitoring_not_configured` | 503 | Run the monitoring stack, or read usage by door from `GET /api/v1/usage`. |
+| `ops_budget_exceeded` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
+| `ops_busy` | 429 | Wait for an existing read request to finish: at most 20 read jobs run at once and 5 per principal. |
+| `ops_invalid_input` | 400 | Remove the input `field` names: the operation takes none. |
+| `ops_no_evidence` | 409 | The disk request has no bounded recorded result. Run `mb ops disk` again. |
+| `ops_not_found` | 404 | Use the request id returned by an authorized mb ops command. |
+| `ops_pending` | 409 | The disk request is still running. Watch it with `mb ops request <id>`. |
+| `ops_request_failed` | 409 | The disk request did not pass. Run `mb ops disk` again. |
+| `ops_scope_required` | 403 | Sign in again with `ops:write`, as `suggestion` shows (`mb login --scope 'metrics:read ops:write'`). |
+| `ops_stale_plan` | 409 | Run `mbr run catalog` in the runner for this image, then retry. |
+| `ops_unsupported` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
+| `ops_write_uncertain` | 503 | The request may be queued. Inspect it with `mb ops request <id> --watch --json` and never submit it again. |
+| `page.too_many_queries` | 400 | Move the blocks the suggestion names to a sub page: a page read runs at most 40 queries. |
 | `page_not_found` | 404 | Read the shell for the pages you may open, then use a returned path. |
+| `pages.export_not_yet` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
+| `pages.export_off` | 403 | Choose a format in the page's `exports`, which `suggestion` lists. |
+| `passthrough_not_allowed` | 403 | A `sql_*` or `agg_*` passthrough names a native function that may read more than its arguments, such as `query_to_xml` or `read_csv`, or no plain quoted name; every `ai_*` call is refused. `field` names where the call sits and `value` the function. Use AQL's typed functions, or a passthrough to a function that reads only its arguments, such as `sql_text('lower', field)`. |
+| `pins.limit` | 409 | Remove a pin with `DELETE /api/v1/me/pins` before adding another; you keep at most 50. |
+| `pins.order_invalid` | 400 | List each of your pins once, as `GET /api/v1/me/pins` shows them. |
+| `pins.revision_conflict` | 409 | Read `GET /api/v1/me/pins` again and send its `revision`. |
 | `policy_tags.lineage_untagged` | 403 | Run the `suggestion`, usually `mb tags apply <tag> <upstream column> --downstream`, in the project and deploy. The column in `field` derives from a column carrying the tag `value` and declares neither the tag nor a declassify, so the catalog sync flagged it and every caller, admins included, is refused it. A stored answer or page export file read after the flag is refused on `result_id` or `id`. A sync over it is refused with the same code. |
+| `preview_not_found` | 404 | Use a report and audience role available to you, with a rendered preview. |
 | `private_key_refused` | 400 | Keep private material local; send only a new pair's public JWK. |
+| `query_sql_too_large` | 400 | Select fewer measures or simplify the AQL: compiled SQL is at most 256 KiB. |
+| `question_not_found` | 404 | List the questions you can see with GET /api/v1/questions and use an id it returns. |
+| `questions.already_verified` | 409 | Another answer was verified first. Read the question with `GET /api/v1/questions/{id}`. |
+| `questions.docs_state` | 409 | Ask for the answer in the docs before closing the gap, and read `GET /api/v1/questions/docs` before asking twice. |
+| `questions.forbidden` | 403 | Ask the assignee named in `routed_to`, or an admin. |
+| `questions.not_verified` | 409 | Verify one answer with `POST /api/v1/answers/{id}/verify` first. |
+| `questions.person_required` | 403 | Sign in as a person or use a service account to read questions. |
+| `questions.rate_limited` | 429 | Wait for `Retry-After`: the hourly limit for asking, answering or verifying is reached. |
+| `questions.scope_required` | 403 | Reconnect the connector and allow `questions:write`, or ask in the browser. |
+| `questions.self_verify` | 403 | Ask the assignee, the asker or an admin to verify your answer. |
 | `rate_limited` | 429 | Wait for the retry interval in the refusal message. |
+| `recents.rate_limited` | 429 | Wait for `Retry-After`; record a visit only when a resource page settles. |
+| `record_type_not_found` | 404 | Read the page that shows the records, then ask for them. |
 | `records.choice_unknown` | 400 | Send one of the field's options; the suggestion names the nearest. |
 | `records.edit_none` | 403 | Records of this type never change after they are written. Write a new record. |
 | `records.edit_own` | 403 | Only the record's author changes it. Ask the author. |
 | `records.field_out_of_range` | 400 | Send a number within the declared range. Budget text has at most 38 digits across the integer and fraction. |
-| `record_type_not_found` | 404 | Read the page that shows the records, then ask for them. |
-| `records.too_many_keys` | 400 | Ask for at most 200 keys, then ask again for the rest. |
 | `records.field_required` | 400 | Send a value for every required field. |
+| `records.field_scale` | 400 | Send a number with no more decimals than the field declares. |
 | `records.field_too_long` | 400 | Shorten the text to the field's `max` characters. |
 | `records.field_type` | 400 | Send the value as the field's declared type. |
 | `records.field_unknown` | 400 | Send only the fields the record type declares. |
+| `records.follow_up_action_required` | 403 | Open the follow-up in Inbox and submit an explanation. |
 | `records.metric_qualified` | 400 | Records attach to a metric's bare name. Send the name in the suggestion, without its dataset. |
+| `records.period_closed` | 409 | Change a closed period's number in a pull request that names the metric in `expected_changes`. |
+| `records.period_overlaps` | 409 | Use the grain of the record that holds the overlapping period (its id is `value`), or hide that record first. |
+| `records.period_taken` | 409 | Edit the record that holds this period (its id is `value`) instead of adding one. |
 | `records.person_unknown` | 400 | Send the id of a person who can sign in. |
 | `records.record_unknown` | 404 | List the type's records and use a returned id of a shown record. |
+| `records.split_and_total` | 409 | Hide the existing total or split records before changing the budget level. |
 | `records.split_binding_conflict` | 409 | The catalog binds the split key in `value` to more than one field across the metric's datasets, so a row-limited reader's split budgets cannot be mapped. Bind the breakdown to the same model field in every dataset that holds the metric, deploy, then read again. |
+| `records.split_conflict` | 409 | Use the existing split dimension, or hide its records before changing dimension. |
+| `records.split_value_case` | 409 | Use the spelling of the existing split value. |
 | `records.target_invalid` | 400 | Attach the record as its type declares: an entity key, or a metric and a date. |
 | `records.too_many_keys` | 400 | Ask for at most 200 keys, then ask again for the rest. |
 | `records.type_retired` | 409 | The project no longer declares this type. Write to a type it declares. |
 | `records.type_unknown` | 404 | Write to a record type the project declares. |
-| `record_type_not_found` | 404 | Read the page that shows the records, then ask for them. |
 | `report_not_found` | 404 | List reports, then use a returned path including `.html`. |
 | `reserved_source_check` | 400 | Rename the field, metric or alias in `field` so it does not contain `mb_source_` in any case, which the core keeps for its alert source check. |
+| `row_scoped_expression` | 403 | Row rules limit the rows you may read on this dataset: the AQL or query input holds something that can fail on a stored value (arithmetic, a cast, a comment or a function off the list), which the warehouse may run on rows outside your rules. `field` names where it sits and `value` the construct. Filter with plain comparisons on fields, or use a governed metric or dimension that computes the value. |
+| `row_scoped_passthrough` | 403 | Row rules limit the rows you may read on this dataset: rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions. `field` names where the call sits and `value` the function. Use AQL's typed functions instead. |
+| `saved.cycle` | 409 | Pick a parent folder outside the folder being moved. |
+| `saved.depth` | 409 | Folders nest three deep at most: pick a parent nearer the top. |
+| `saved.folder_limit` | 409 | Delete a folder with `DELETE /api/v1/me/saved/folders/{id}`; you keep at most 100. |
+| `saved.folder_unavailable` | 404 | Read your saved folders, then use an id they list. |
+| `saved.item_limit` | 409 | Remove an item with `DELETE /api/v1/me/saved/items`; you keep at most 500. |
+| `saved.name_taken` | 409 | Choose another folder name or put the folder somewhere else. |
+| `saved.person_required` | 403 | Sign in with your own account in the browser or the CLI to pin or save. |
+| `saved.restore_conflict` | 409 | Read your saved folders and file the items again by hand. |
+| `saved.target_unavailable` | 404 | Read your pins or saved items, then use a kind and target they list. |
 | `service_account_disabled` | 409 | Review the account declaration in git and deploy before adding keys. |
 | `service_account_not_found` | 404 | Declare the account in `access/service_accounts.yml` and deploy. |
 | `stored_result_masking_changed` | 403 | Run the query again, or export the page again when `field` is `id`. The stored answer or rendered file shows the policy tag `value` unmasked, which is masked for you now, and stored values are never masked again. |
+| `sync.busy` | 503 | Inspect the sync with `mb sync status` before asking for an explicit resume or discard. |
+| `sync.invalid` | 400 or 503 | Send only the documented sync request fields. A 503 comes from the sync grant database: inspect the sync with `mb sync status`. |
+| `sync.preview_local_only` | 400 | Send `preview_rows` as 0: a remote preview carries no row values. |
+| `sync.quota_exceeded` | 503 | Inspect the sync with `mb sync status` before asking again. |
+| `sync.review_unverified` | 503 | Verify the deployment review, then restart the API. |
+| `sync.snapshot_unavailable` | 409 | Choose one published generation, then inspect it with `mb sync status`. |
+| `sync.unavailable` | 503 | Inspect the sync with `mb sync status` before asking for an explicit resume or discard. |
+| `sync.uncertain` | 503 | The outcome is not known. Inspect the sync with `mb sync status` before asking again. |
 | `term_not_found` | 404 | Search for terms, then use a returned name or id. |
 | `too_many_live_keys` | 409 | Revoke one of the two live keys before adding another. |
 | `unavailable` | 503 | Retry after authorization, database or audit service recovery. |
 | `unknown_field` | 400 | Remove the unrecognized body field. |
 | `unknown_filter` | 400 | Use only the documented audit filters. |
+| `unrelated_dimensions` | 400 | Query the unrelated facts separately. |
 | `unsupported_key` | 400 | Use a public EC P-256 or Ed25519 JWK. |
+| `values_unavailable` | 409 | Choose a metric that has a calendar date; a metric without one cannot be monitored. |
+| `views.limit_reached` | 409 | Delete a saved view with `DELETE /api/v1/me/views/{id}`; you keep at most 100. |
+| `views.name_exists` | 409 | Choose another name, or delete the old view on that page first. |
+| `views.person_required` | 403 | Sign in with your own account in the browser or the CLI to save views. |
+| `warehouse_resources.admin_required` | 403 | Ask an administrator to sign in and manage warehouse resources. |
+| `warehouse_resources.changed` | 409 | Reload Warehouse resources, review the changes and save again. |
+| `warehouse_resources.unbounded` | 409 | The warehouse hard limit is active and this query has no verified maximum cost. Open a saved result, or ask an administrator to review Warehouse resources. |
+| `warehouse_resources.unsupported` | 409 | This warehouse has no resource controls: leave them unset. |
 
 REST and MCP validate arguments before calling services. These adapter
 refusals use `invalid_input` (400 in REST), with an input echo capped at 120
@@ -119,7 +216,7 @@ Authentication and HTTP guards have their own codes, such as `origin_refused`
 and `body_too_large`; they are outside the service-code table.
 
 To add, rename or remove a service code, update this page with `codes.ts`
-in the same change. Announce a rename or removal as an interface change.
+in the same change: `openapi-contract.test.ts` fails when a code is in one and not the other. Announce a rename or removal as an interface change.
 
 Rollback discovery uses `GET /api/v1/ops/rollback/current`, operation
 `ops_rollback_current`, with API credentials, ops/read permission and audit.

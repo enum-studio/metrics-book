@@ -15,7 +15,7 @@ from metrics_book_runner.context import (
     JobContext,
     SyncEnvironmentPolicy,
 )
-from metrics_book_runner.identity import sync_credentials
+from metrics_book_runner.identity import SYNC_PUBLIC_NAMES, sync_credentials
 
 DESTINATION = "DESTINATION__CONTACTS__API_KEY"
 WAREHOUSE_PASSWORD = "DESTINATION__POSTGRES__CREDENTIALS__PASSWORD"
@@ -111,6 +111,38 @@ def test_sync_pipe_carries_the_destination_and_access_names() -> None:
         **dict.fromkeys(SYNC_ACCESS_NAMES, "synthetic-value"),
     }
     assert sync_credentials({**credentials, "PATH": "/usr/bin"}) == credentials
+
+
+def test_the_image_step_names_reach_the_sync_child_as_public(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The jobs image sets DUCKDB_JE_MALLOC_CONF for every process, the sync
+    # worker included. A step name the pipe counts as a credential refuses
+    # every sync before its child starts (sync_credential_names).
+    from metrics_book_runner.context import BASE_STEP_ENVIRONMENT
+
+    context = sync_context(write_project(tmp_path / "project"))
+    for name in (*BASE_STEP_ENVIRONMENT, DESTINATION, *SYNC_ACCESS_NAMES):
+        monkeypatch.setenv(name, "synthetic-value")
+    environment = context._step_environment("contacts", "sync", None)
+    assert "DUCKDB_JE_MALLOC_CONF" in environment
+    assert sync_credentials(environment) == {
+        name: "synthetic-value" for name in (DESTINATION, *SYNC_ACCESS_NAMES)
+    }
+    # A new public name reaches the uid-1003 child outside the credential pipe
+    # and passes its bootstrap check, so it needs a reviewed edit here.
+    assert {
+        "PATH",
+        "LANG",
+        "TZ",
+        "DLT_DATA_DIR",
+        "RUNTIME__DLTHUB_TELEMETRY",
+        "DUCKDB_JE_MALLOC_CONF",
+    } == SYNC_PUBLIC_NAMES
+    # Action and notification children take the same names from the image.
+    base = dict.fromkeys(set(BASE_STEP_ENVIRONMENT) - {"HOME"}, "synthetic-value")
+    assert sync_credentials(base, action=True) == {}
+    assert sync_credentials(base, notification=True) == {}
 
 
 def test_only_the_sync_step_receives_the_masking_key(

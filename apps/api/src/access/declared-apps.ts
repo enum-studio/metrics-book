@@ -9,7 +9,18 @@ export type AppDeclaration = {
 };
 
 export const APPS = "access/apps.yml";
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
+/**
+ * The loopback hosts plain http may name, on any port, as URL reads them
+ * (`hostname` keeps the brackets of `[::1]`). Loopback means these three
+ * everywhere: LOCAL_HOSTS in apps/cli/src/metrics_book/project/apps.py (mb
+ * check) and LOOPBACK in packages/client/src/index.ts (createApi) hold the
+ * same list, and declared-apps.test.ts keeps the three equal.
+ */
+export const LOCAL_HOSTS: ReadonlySet<string> = new Set([
+  "localhost",
+  "127.0.0.1",
+  "[::1]",
+]);
 
 function secure(url: URL): boolean {
   return (
@@ -60,11 +71,11 @@ export function checkApps(
       const url = URL.parse(value);
       if (url === null || !secure(url))
         throw new Error(
-          `${where}: https, or http://localhost and http://127.0.0.1 (apps.not_https)`,
+          `${where}: https, or http://localhost, http://127.0.0.1 and http://[::1] (apps.not_https)`,
         );
       if (url.protocol === "http:" && publicBaseUrl?.protocol === "https:")
         throw new Error(
-          `${where}: https, since PUBLIC_BASE_URL is https; http://localhost and http://127.0.0.1 are for a stack served over http (apps.not_https)`,
+          `${where}: https, since PUBLIC_BASE_URL is https; http://localhost, http://127.0.0.1 and http://[::1] are for a stack served over http (apps.not_https)`,
         );
       // URL's own serialization lowercases the host, encodes it as punycode
       // and drops the scheme's default port: an origin is exactly that.

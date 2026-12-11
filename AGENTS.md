@@ -186,7 +186,8 @@ standards win. Skills are installed by `mb skills sync` at the SHAs in
 - A command: one module in `apps/cli/src/metrics_book/commands/`.
 - A release: `apps/cli/scripts/release.py`; local proof: `release_dry_run.py`.
 - Deployment checks: `mb verify-baseline` before merge, `mb verify` after deploy.
-- Host setup: a person runs `mb secrets provision` and `mb host-metrics`.
+- Host setup: a person runs `mb secrets provision`, `mb host-metrics` and
+  `mb sizing apply`.
 - A check `mb check` runs: `apps/cli/src/metrics_book/checks/`, registered
   with the area it covers.
 - A job: `stack/runner/src/metrics_book_runner/jobs/<name>.py`.
@@ -242,7 +243,7 @@ list; the shard test fails until it does.
 |---|---|
 | `apps/cli/tests/check` | `pytest apps/cli: check` |
 | `apps/cli/tests/checks`, `anfra_check`, `brand`, `conventions`, `dbt_rules`, `labels`, `marts`, `metric_values`, `palettes`, `perf`, `project_check`, `quality`, `semantic_rules`, `tags`, `template_semantics` | `pytest apps/cli: checks` |
-| `apps/cli/tests/dev`, `host_metrics`, `ops`, `release`, `remote`, `upgrade`, `verify` | `pytest apps/cli: dev` |
+| `apps/cli/tests/dev`, `host_metrics`, `ops`, `release`, `remote`, `sizing`, `upgrade`, `verify` | `pytest apps/cli: dev` |
 | `apps/cli/tests/templates`, `init` | `pytest apps/cli: templates` |
 | any other `apps/cli` folder | `pytest apps/cli: project` |
 | `stack/tests` | `stack_tests: images`, `gateways`, `other` |

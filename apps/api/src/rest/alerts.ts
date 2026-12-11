@@ -3,7 +3,7 @@ import {
   withQueryResponse,
 } from "../http/query-response.js";
 import type { createAlertChecks } from "../services/alert-checks.js";
-import { jsonBody } from "./validation.js";
+import { jsonBody, callers } from "./validation.js";
 import { MASKS } from "../services/masking.js";
 import { linkTarget } from "../services/links.js";
 import type { Context } from "hono";
@@ -14,6 +14,8 @@ import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import type { createAlertService } from "../services/alerts.js";
 import { describe, validate, type RestEnv } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "evaluate_alerts", "test_alert");
 
 const input = z.strictObject({
   rules: z
@@ -72,7 +74,7 @@ export function alertRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("evaluate_alerts", alertsAnswer),
+    describe("evaluate_alerts", "Evaluate alert rules", alertsAnswer),
     validate("query", input),
     (c) =>
       withQueryResponse(c.env, c.req.raw.signal, (responseSignal) =>
@@ -103,6 +105,7 @@ export function alertRoutes(
       },
       describe(
         "test_alert",
+        "Test an alert rule",
         z.object({
           failures: z.number().int().nonnegative(),
           notifications: z.array(

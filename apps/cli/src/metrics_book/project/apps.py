@@ -25,8 +25,13 @@ from metrics_book.output import codes
 FILE: Final = "access/apps.yml"
 # What an app may ask for. apps/api/src/auth/client-ids.ts holds the same list.
 SCOPE_CEILING: Final = ("profile", "offline_access", "metrics:read")
-# The two loopback hosts plain http may name, on any port.
-LOCAL_HOSTS: Final = ("localhost", "127.0.0.1")
+# The loopback hosts plain http may name, on any port: localhost, 127.0.0.1 and
+# [::1] (urlsplit reads the host of http://[::1]:5173 as "::1"). The same list
+# is LOCAL_HOSTS in apps/api/src/access/declared-apps.ts, which the api checks
+# at start, and LOOPBACK in packages/client/src/index.ts, for the tokens
+# createApi sends; apps/api/src/access/declared-apps.test.ts keeps the three
+# equal.
+LOCAL_HOSTS: Final = ("localhost", "127.0.0.1", "::1")
 
 # The plain form of an http(s) URL: lowercase scheme, a host of ASCII
 # letters, digits, dots, hyphens and underscores or an IPv6 literal, an
@@ -155,10 +160,10 @@ def _secure_problem(where: str, value: str, parts: Any) -> AppProblem | None:
         where,
         codes.APPS_NOT_HTTPS,
         value,
-        "A redirect URI or origin is https, except http://localhost and "
-        "http://127.0.0.1 on any port. mb check cannot know where the stack "
-        "runs, so it allows those two; the api refuses them at start when "
-        "PUBLIC_BASE_URL is https",
+        "A redirect URI or origin is https, except http://localhost, "
+        "http://127.0.0.1 and http://[::1] on any port. mb check cannot know "
+        "where the stack runs, so it allows those three; the api refuses them "
+        "at start when PUBLIC_BASE_URL is https",
         f"https://{rest}",
     )
 

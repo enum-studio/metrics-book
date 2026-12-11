@@ -13,7 +13,15 @@ import {
   qualityResourceAnswer,
   type QualityService,
 } from "../services/quality.js";
-import { describe, emptyQuery, type RestEnv, validate } from "./validation.js";
+import {
+  describe,
+  emptyQuery,
+  type RestEnv,
+  validate,
+  callers,
+} from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "get_quality", "get_resource_quality");
 
 const qualityQuery = z.strictObject({
   who: z.enum(QUALITY_WHO).optional(),
@@ -65,7 +73,7 @@ export function qualityRoutes(
   routes.get(
     "/quality",
     credential,
-    describe("get_quality", qualityAnswer),
+    describe("get_quality", "List data quality results", qualityAnswer),
     validate("query", qualityQuery),
     (c) =>
       answer(c, async () =>
@@ -81,7 +89,11 @@ export function qualityRoutes(
   routes.get(
     "/quality/:kind/:key",
     credential,
-    describe("get_resource_quality", qualityResourceAnswer),
+    describe(
+      "get_resource_quality",
+      "Get the data quality of one resource",
+      qualityResourceAnswer,
+    ),
     validate("param", resourceInput),
     validate("query", emptyQuery),
     (c) =>

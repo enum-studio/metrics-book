@@ -27,7 +27,10 @@ import {
   reportInput,
   type RestEnv,
   validate,
+  callers,
 } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "get_shell", "get_cache", "read_page", "get_page");
 
 const metric = z.object({ metric: z.string(), dataset: z.string() });
 const exportsAnswer = z.array(z.enum(["present", "markdown", "pdf", "pptx"]));
@@ -211,7 +214,7 @@ export function pageRoutes(
   routes.get(
     "/shell",
     credential,
-    describe("get_shell", shellAnswer),
+    describe("get_shell", "Get the navigation of the web app", shellAnswer),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
@@ -221,7 +224,15 @@ export function pageRoutes(
   routes.get(
     "/cache",
     credential,
-    describe("get_cache", cacheAnswer),
+    describe(
+      "get_cache",
+      {
+        summary: "Get the cache version and freshness window",
+        description:
+          "The version changes when a publish, a catalog sync, a deploy or the reader's own access changes.",
+      },
+      cacheAnswer,
+    ),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () => c.json(await pages.getCache(c.get("principal")))),
@@ -229,7 +240,7 @@ export function pageRoutes(
   routes.get(
     "/pages/:path{.+?}",
     credential,
-    describe("get_page", pageAnswer),
+    describe("get_page", "Get a page", pageAnswer),
     validate("param", reportInput),
     validate("query", emptyQuery),
     (c) =>
@@ -252,7 +263,13 @@ export function pageRoutes(
     routes.post(
       "/pages/:path{.+}/read",
       credential,
-      describe("read_page", pagePlanAnswer),
+      describe(
+        "read_page",
+        "Read the data of a page",
+        pagePlanAnswer,
+        200,
+        [502],
+      ),
       describeRoute({
         operationId: "read_page",
         responses: {

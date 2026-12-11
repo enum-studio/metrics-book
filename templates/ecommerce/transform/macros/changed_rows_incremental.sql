@@ -15,7 +15,9 @@
     A column removed or given another type is refused: a full refresh rebuilds
     the table with the new columns (docs/standards/performance.md, Builds).
 
-    The two statements are outside sqlfmt, which formats queries only.
+    The two statements are outside sqlfmt, which formats queries only: the
+    first one's semicolon is written {{ ';' }} because sqlfmt refuses a file
+    that holds two statements.
 #}
 {% macro get_incremental_changed_rows_sql(arg_dict) %}
     {%- set target = arg_dict["target_relation"] -%}
@@ -79,7 +81,7 @@
                         from {{ target }}
                     )
                 ) as differing_rows
-        );
+        ){{ ';' }}
 
     insert into {{ target }} ({{ columns }})
     select {{ columns }}

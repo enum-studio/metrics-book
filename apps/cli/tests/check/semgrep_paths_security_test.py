@@ -64,6 +64,8 @@ def semgrep_hits(scanner: str) -> dict[str, dict[str, list[int]]]:
         for name, module in TYPED_CLIENT_IN_API.items():
             statement = REEXPORTS.get(name, 'import {{ createApi }} from "{module}";\n')
             sources[name] = statement.format(module=module)
+        for name in TYPED_CLIENT_IN_API_TESTS:
+            sources[name] = 'import { createApi } from "@metrics-book/client";\n'
         sources["apps/web/src/api/schema.ts"] = (
             'export type { paths } from "@metrics-book/client";\n'
         )
@@ -139,6 +141,8 @@ def test_only_chart_tests_are_exempt_in_the_charts_package(
 TYPED_CLIENT = "apps/web/src/api/client.ts"
 TYPED_CLIENT_IN_API = {
     "apps/api/src/rest/typed.ts": "@metrics-book/client",
+    # Production code whose name only looks like a test's.
+    "apps/api/src/rest/typed.testing.ts": "@metrics-book/client",
     "apps/api/src/services/typed.ts": "@metrics-book/client/dist/index.js",
     "apps/api/src/semantic/typed.ts": "../../../../packages/client/src/index.ts",
     "apps/api/src/semantic/engine-typed.ts": (
@@ -148,6 +152,13 @@ TYPED_CLIENT_IN_API = {
     "apps/api/src/rest/type-reexport.ts": "@metrics-book/client",
     "apps/api/src/services/type-reexport.ts": "../../../../packages/client/src",
 }
+# The api's tests call it through the published client, as a custom frontend
+# does, to prove the contract; they ship nothing, so the rule leaves them be.
+# Names that only look like tests stay refused (TYPED_CLIENT_IN_API above).
+TYPED_CLIENT_IN_API_TESTS = (
+    "apps/api/src/auth/declared-apps_security_test.ts",
+    "apps/api/src/rest/typed.test.ts",
+)
 TYPE_EXPORT = 'export type {{ paths }} from "{module}";\n'
 # Named re-exports, a value and a type-only one, each on line 1. semgrep reads
 # `export { x } from` as an import; `export type { x } from` needs the regex.

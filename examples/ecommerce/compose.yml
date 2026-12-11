@@ -108,9 +108,14 @@ services:
         condition: service_healthy
         # Recreating Cerbos restarts the api, so its start-up probe runs again.
         restart: true
+    # Serving runs ahead of builds: when cores are short it gets 8 times jobs'
+    # CPU weight, and its reserved memory is the last the kernel reclaims
+    # (docs/decisions/runner.md, "The stack's limits follow the host").
+    cpu_shares: 2048
     deploy:
       resources:
         limits: { memory: 512m, cpus: "1.0" }
+        reservations: { memory: 256m }
 
   postgres:
     ulimits:
@@ -197,9 +202,14 @@ services:
       timeout: 5s
       retries: 10
       start_period: 60s
+    # Serving runs ahead of builds: when cores are short it gets 8 times jobs'
+    # CPU weight, and its reserved memory is the last the kernel reclaims
+    # (docs/decisions/runner.md, "The stack's limits follow the host").
+    cpu_shares: 2048
     deploy:
       resources:
         limits: { memory: 1g, cpus: "1.0" }
+        reservations: { memory: 512m }
 
   anfra:
     ulimits:
@@ -260,9 +270,19 @@ services:
     depends_on:
       serve_init:
         condition: service_completed_successfully
+    # Serving runs ahead of builds: when cores are short it gets 8 times jobs'
+    # CPU weight, and its reserved memory is the last the kernel reclaims
+    # (docs/decisions/runner.md, "The stack's limits follow the host").
+    cpu_shares: 2048
     deploy:
       resources:
-        limits: { memory: 2g, cpus: "2.0" }
+        # Every query runs here, and anfra documents no memory or thread
+        # setting of its own. Sized with jobs by mb sizing; an operator's
+        # MB_ANFRA_MEMORY and MB_ANFRA_CPUS pin it.
+        limits:
+          memory: "${MB_ANFRA_MEMORY:-${MB_HOST_ANFRA_MEMORY:-2048m}}"
+          cpus: "${MB_ANFRA_CPUS:-${MB_HOST_ANFRA_CPUS:-2}}"
+        reservations: { memory: 1g }
 
   cerbos:
     ulimits:
@@ -295,6 +315,8 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+    # Serving's CPU weight, as the api's.
+    cpu_shares: 2048
     deploy:
       resources:
         limits: { memory: 256m, cpus: "0.5" }
@@ -372,6 +394,9 @@ services:
       # falls below the floor (deploy/vm.md).
       LOAD_SCRATCH_URI: ${LOAD_SCRATCH_URI:-file:///data/build/scratch}
       BUILD_DISK_FLOOR_BYTES: ${BUILD_DISK_FLOOR_BYTES:-2147483648}
+      # What a duckdb build's DuckDB leaves of this container's memory for dbt,
+      # the worker and memory DuckDB does not count; its budget is the rest.
+      DUCKDB_HEADROOM_BYTES: ${DUCKDB_HEADROOM_BYTES:-1073741824}
       LOAD_SCRATCH_CEILING_BYTES: ${LOAD_SCRATCH_CEILING_BYTES:-8589934592}
       # The lake's folder on the build volume, and the most bytes publish reads
       # from its catalog (docs/specs/2026-12-09-ducklake-marts.md, D14).
@@ -429,14 +454,22 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+    # Builds yield to serving: an eighth of its CPU weight, and the first
+    # container the kernel's OOM killer picks when the host runs out.
+    cpu_shares: 256
+    oom_score_adj: 500
     deploy:
       resources:
-        # The largest share: dlt and dbt run DuckDB here. The limits add up
-        # to 7,968 MiB including the sandbox, restore, serve_init and monitoring,
-        # leaving 224 MiB of an 8 GiB VM for the OS and proxy. On a larger VM
-        # an operator raises MB_JOBS_MEMORY (deploy/vm.md).
+        # The largest share: dlt and dbt run DuckDB here. mb sizing sizes
+        # jobs and anfra from the host into MB_HOST_*; an operator's
+        # MB_JOBS_MEMORY and MB_JOBS_CPUS pin it. Unsized, the limits add up to 7,968 MiB including the sandbox,
+        # restore, serve_init and monitoring, which fits an 8 GiB VM, the
+        # smallest supported (deploy/vm.md, docs/decisions/runner.md).
         # Compose refuses a pids_limit that differs from this one.
-        limits: { memory: "${MB_JOBS_MEMORY:-2560m}", cpus: "2.0", pids: 2048 }
+        limits:
+          memory: "${MB_JOBS_MEMORY:-${MB_HOST_JOBS_MEMORY:-2560m}}"
+          cpus: "${MB_JOBS_CPUS:-${MB_HOST_JOBS_CPUS:-2}}"
+          pids: 2048
 
   restore:
     ulimits:

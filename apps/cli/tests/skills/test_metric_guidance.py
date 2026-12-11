@@ -16,7 +16,10 @@ def test_define_metric_teaches_only_the_required_description_sections(
         repo_root
         / "apps/cli/src/metrics_book/assets/skills/semantic/define-metric/SKILL.md"
     ).read_text()
+    # Item 5 also teaches the format sections (#254); only the description
+    # sentences after it name the required sections.
     instruction = text.split("5. ", 1)[1].split("\n\n", 1)[0]
+    instruction = instruction.split("Use exactly three", 1)[1]
     assert re.findall(r"`([^`]+)`", instruction) == list(METRIC_LINES)
     assert not any(label in instruction for label in OLD_LINES)
 

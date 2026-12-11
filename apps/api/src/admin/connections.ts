@@ -1,3 +1,5 @@
+import { ACCESS_WRITE_SCOPE } from "../auth/oauth.js";
+import { callers } from "../rest/validation.js";
 import { type Context, Hono } from "hono";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
@@ -10,6 +12,9 @@ import {
   connectionList,
   revokedConnection,
 } from "./shapes.js";
+
+// Who may call these (createAdminActions in services/admin-action.ts decides): a person's own browser session or the CLI, never a service account or another client.
+callers("own_sign_in", "list_connections", "revoke_connection", "read_audit");
 
 /**
  * /api/v1/admin/connections and /api/v1/admin/audit: thin adapters over the
@@ -34,6 +39,7 @@ export function connectionRoutes(
       "/connections",
       describeAdmin(
         "list_connections",
+        "List every person's live connections",
         200,
         async (c: Context<AppEnv, "/connections">) => {
           const principal = await authenticate(c, resource);
@@ -45,7 +51,7 @@ export function connectionRoutes(
             )
           );
         },
-        { response: connectionList },
+        { response: connectionList, scope: ACCESS_WRITE_SCOPE },
       ),
     );
 
@@ -53,6 +59,7 @@ export function connectionRoutes(
       "/connections/:id",
       describeAdmin(
         "revoke_connection",
+        "Revoke a connection",
         200,
         async (c: Context<AppEnv, "/connections/:id">) => {
           const principal = await authenticate(c, resource);
@@ -71,7 +78,7 @@ export function connectionRoutes(
             )
           );
         },
-        { response: revokedConnection },
+        { response: revokedConnection, scope: ACCESS_WRITE_SCOPE },
       ),
     );
   }
@@ -81,6 +88,7 @@ export function connectionRoutes(
       "/audit",
       describeAdmin(
         "read_audit",
+        "Read the audit log",
         200,
         async (c: Context<AppEnv, "/audit">) => {
           const principal = await authenticate(c, resource);

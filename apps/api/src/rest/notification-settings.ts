@@ -7,12 +7,20 @@ import {
   notificationSettingsShape,
 } from "../services/notification-settings.js";
 import {
+  callers,
   describe,
   emptyQuery,
   jsonBody,
   validate,
   type RestEnv,
 } from "./validation.js";
+
+// Who may call these (services/notification-settings.ts decides): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "get_notification_settings",
+  "set_notification_settings",
+);
 export function notificationSettingsRoutes(
   authenticate: Authenticate,
   resource: Resource,
@@ -26,7 +34,11 @@ export function notificationSettingsRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("get_notification_settings", notificationSettingsShape),
+    describe(
+      "get_notification_settings",
+      "Get your notification settings",
+      notificationSettingsShape,
+    ),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
@@ -39,7 +51,11 @@ export function notificationSettingsRoutes(
       c.set("principal", await authenticate(c, resource));
       return crossSite(c) ?? next();
     },
-    describe("set_notification_settings", notificationSettingsShape),
+    describe(
+      "set_notification_settings",
+      "Set your notification settings",
+      notificationSettingsShape,
+    ),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with notification settings.",

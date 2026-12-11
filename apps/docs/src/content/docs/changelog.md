@@ -12,6 +12,15 @@ Project format 4: marts are tables in DuckLake.
 `mbr run chain --args '{"full_refresh": true}'` rebuilds incremental models
 from nothing, and `mbr run` takes `--json`.
 
+The stack takes the host it runs on. `mb sizing apply` gives jobs and anfra
+what the other services leave of the host, less a reserve and any other
+containers, past floors that fit an 8 GiB VM; `mb dev up` sizes its own stack
+to half the Docker host on every start. `MB_STACK_MEMORY`, `MB_STACK_CPUS` and
+`MB_STACK_CPU_MODE` set the budget, `mb sizing show --json` says why each value
+is what it is, and `mb sizing set` changes a setting with a diff. Serving gets
+8 times jobs' CPU weight and reserved memory, and jobs is the first the host's
+OOM killer picks.
+
 ### Before you upgrade
 
 This core refuses a format 3 project until `mb upgrade` moves it to format 4.
@@ -43,6 +52,16 @@ holds `is_variant_for_sale` or `abc_grade`: read the first on
 `dim_ecommerce_high_level__variant_grades`. A project that installed the
 template keeps its own copy and does not change.
 
+Size the stack before you start the upgraded one. Run
+`mb sizing apply --to /etc/metrics-book/<project>.sizing.env --env-file /etc/metrics-book/<project>.env --project-name <project> --json`
+on the host and add `--env-file /etc/metrics-book/<project>.sizing.env` after
+the host env file in your `dc` function; on Dokploy, write
+`../files/mb.sizing.env` and name `--env-file .env --env-file ../files/mb.sizing.env`
+in the custom command (deploy guides). Until you do, both keep their old limits, 2,560 MiB and 2,048
+MiB with 2 CPUs each. Anfra's limit is now `MB_ANFRA_MEMORY` and
+`MB_ANFRA_CPUS` when you set them, and `MB_JOBS_CPUS` joins `MB_JOBS_MEMORY`.
+An `MB_JOBS_MEMORY` you set still wins; remove it to let the host size `jobs`.
+
 `LOAD_DISK_FLOOR_BYTES` is renamed `BUILD_DISK_FLOOR_BYTES`, since the floor
 now guards the lake's build steps as well as a load. A value you set under the
 old name is ignored and the 2 GiB default applies, so move it to the new name
@@ -60,6 +79,20 @@ Guides overview, as `book` opens the Metrics Book, so `mb check` and
 `mb build` refuse a page there with `pages.reserved_path`. Move the page to
 another path, for example `pages/team/guides.yml`. Pages under
 `pages/guides/` are not affected.
+
+### Builds
+
+- A dbt build on duckdb no longer runs out of memory in the jobs container.
+  DuckDB kept memory it had freed, about 800 MiB in the sample at scale 1,
+  outside the budget it reports, so a build at its full budget reached the
+  container's limit and a busy host killed it. The jobs image now sets
+  `DUCKDB_JE_MALLOC_CONF`, so DuckDB returns freed memory at once.
+- DuckDB's budget is the jobs container's limit less `DUCKDB_HEADROOM_BYTES`,
+  default 1 GiB, where it was the smaller of 60% and the limit less 1 GiB. A
+  larger `MB_JOBS_MEMORY` now goes to DuckDB: `8g` gives it 7 GiB, not 4.8.
+  The default 2,560 MiB still gives 1,536 MiB. A headroom below 512 MiB, or
+  one that leaves DuckDB less than 512 MiB, stops the build with
+  `build.duckdb_headroom`.
 
 ### Pages
 
@@ -91,6 +124,41 @@ another path, for example `pages/team/guides.yml`. Pages under
   which it sends as `Authorization: Bearer` and never with the cookie.
   [Build your own frontend](/docs/guides/build-your-own-frontend/#use-the-typed-client)
   shows it.
+- A declared app's token that holds `profile` reads `GET /api/v1/me`: the
+  signed-in person's own profile, the same answer their session gets. The
+  OpenAPI document lists the `oauth2` scheme with `profile` for that route.
+  The person's own pins, saved items, recents and home choices, and every
+  personal write, stay with their own sign-in: a browser session or the CLI.
+- A declared app can end its own grant at the token revocation endpoint
+  (RFC 7009), `POST /api/auth/oauth2/revoke`, which the authorization server
+  metadata names as `revocation_endpoint`. Send `client_id` and either token
+  as a form; the whole grant ends, as ending the connection under Settings
+  does, and the answer is an empty 200 whatever the token. A token from a
+  grant that already ended, or a rotated refresh token, ends nothing. Other
+  clients are refused with `invalid_client`, as RFC 6749 section 5.2 names a
+  client the server cannot authenticate.
+- At the token and revocation endpoints, a request from a declared app's
+  page must name that app's own `client_id`, once: one naming another app,
+  another kind of client or none is refused with `origin_refused`, so one
+  app's page can neither refresh nor end another app's grant. A page that
+  sent another app's `client_id`, or none, reached the endpoint before.
+- The authorization server metadata answers a declared app's origin with
+  CORS, so a browser app can discover the endpoints with a standard OAuth
+  library. It answered no browser on another origin before.
+- A declared app's page calls `GET /api/v1/me`, `POST /api/v1/query` and the
+  other routes its token may use from its own origin. Those routes refused
+  any request whose `Sec-Fetch-Site` was not `same-origin`, a bearer token's
+  included, so a browser app on another origin or port got 403. The rule
+  guards only the session cookie.
+- `access/apps.yml` takes `http://[::1]` as loopback at start, as `mb check`
+  and the typed client already did.
+- `examples/ecommerce` declares no app. The custom frontend example ships its
+  declaration in `examples/custom-frontend/apps.yml`, to copy into the
+  project a local stack runs: its plain http addresses would stop a stack
+  served over https.
+- `@metrics-book/client` sets `detail.error` for every refusal code of the
+  API, a rate limit's included, and resolves
+  `@metrics-book/client/openapi.json` inside the repository's workspace too.
 
 ### Monitoring
 
@@ -99,6 +167,23 @@ another path, for example `pages/team/guides.yml`. Pages under
   `unknown` before. The CLI's list of job names had missed it since the job
   shipped in 0.1.3, and the security test that compares that list with the
   runner's jobs had been failing since then.
+
+### Security
+
+- The agent eval grader's file phase fails when anything changed the graded
+  project while it ran. Since 0.3.0
+  ([#235](https://github.com/enum-studio/metrics-book/pull/235)) the phase
+  checked a writable copy, so a file check that ran the agent's dbt Jinja could
+  rewrite a file before another check read it, and the phase passed a project
+  it should fail. The grader now records each path's inode, mode, size,
+  modification and change time before the phase and compares them after. A
+  change fails the phase with `a file check changed the graded project` and
+  the paths, even one that restored the bytes. `.git` and the `transform/`
+  folder itself are read-only, so git and dbt write nothing in the graded
+  copy. Only a misclassified check could do this: no shipped file check runs
+  agent Jinja. Checks that read copies of their own, outside the graded
+  project, are tracked in
+  [#312](https://github.com/enum-studio/metrics-book/issues/312).
 
 ### For contributors
 

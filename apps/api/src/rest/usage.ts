@@ -8,7 +8,15 @@ import {
   usageKindParam,
   type ResourceUsageService,
 } from "../services/resource-usage.js";
-import { describe, emptyQuery, validate, type RestEnv } from "./validation.js";
+import {
+  describe,
+  emptyQuery,
+  validate,
+  type RestEnv,
+  callers,
+} from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "list_usage", "get_usage");
 
 const one = z.strictObject({
   kind: usageKindParam,
@@ -37,7 +45,11 @@ export function usageRoutes(
       c.set("principal", principal);
       return next();
     },
-    describe("list_usage", resourceUsageList),
+    describe(
+      "list_usage",
+      "List how often resources are read",
+      resourceUsageList,
+    ),
     validate("query", listQuery),
     (c) =>
       answer(c, async () =>
@@ -61,7 +73,7 @@ export function usageRoutes(
       c.set("principal", principal);
       return next();
     },
-    describe("get_usage", resourceUsage),
+    describe("get_usage", "Get how often one resource is read", resourceUsage),
     validate("query", emptyQuery),
     validate("param", one),
     (c) => {

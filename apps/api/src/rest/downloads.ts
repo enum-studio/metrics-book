@@ -30,7 +30,15 @@ export function downloadRoutes(
   const limiter = createRateLimiter(pool, { limit: 120, windowSeconds: 60 });
   routes.get(
     DOWNLOAD_PATH.slice("/api/v1".length),
-    describe("download_query_link", z.string()),
+    describe(
+      "download_query_link",
+      {
+        summary: "Download a result as CSV through a link",
+        description:
+          "The token in the path is the credential; no other credential is read.",
+      },
+      z.string(),
+    ),
     describeRoute({
       security: [],
       responses: {

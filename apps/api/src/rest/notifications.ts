@@ -4,7 +4,16 @@ import type { Context } from "hono";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { createNotifications, inboxAnswer } from "../services/alert-checks.js";
-import { describe, validate, type RestEnv } from "./validation.js";
+import { callers, describe, validate, type RestEnv } from "./validation.js";
+
+// Who may call these (person in services/alert-checks.ts decides): a person's own browser session or the CLI, never a declared app's token.
+callers(
+  "own_sign_in",
+  "list_notifications",
+  "count_notifications",
+  "read_notifications",
+  "read_notification",
+);
 export function notificationRoutes(
   authenticate: Authenticate,
   resource: Resource,
@@ -18,7 +27,7 @@ export function notificationRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("list_notifications", inboxAnswer),
+    describe("list_notifications", "List your notifications", inboxAnswer),
     validate(
       "query",
       z.strictObject({
@@ -46,6 +55,7 @@ export function notificationRoutes(
     },
     describe(
       "count_notifications",
+      "Count your unread notifications",
       z.object({ unread_count: z.number().int().nonnegative() }),
     ),
     (c) =>
@@ -61,7 +71,11 @@ export function notificationRoutes(
       c.set("principal", await authenticate(c, resource));
       return crossSite(c) ?? next();
     },
-    describe("read_notifications", z.object({ read: z.boolean() })),
+    describe(
+      "read_notifications",
+      "Mark all your notifications as read",
+      z.object({ read: z.boolean() }),
+    ),
     (c) =>
       answer(c, async () =>
         c.json(
@@ -75,7 +89,11 @@ export function notificationRoutes(
       c.set("principal", await authenticate(c, resource));
       return crossSite(c) ?? next();
     },
-    describe("read_notification", z.object({ read: z.boolean() })),
+    describe(
+      "read_notification",
+      "Mark one notification as read",
+      z.object({ read: z.boolean() }),
+    ),
     validate("param", z.object({ id: z.uuid() })),
     (c) =>
       answer(c, async () =>

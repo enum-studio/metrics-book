@@ -1,3 +1,4 @@
+import { callers } from "./validation.js";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import type { AppEnv } from "../app.js";
@@ -6,6 +7,9 @@ import { answer } from "../admin/routes.js";
 import { opsReadOrigin } from "../ops/read-routes.js";
 import { describe } from "./validation.js";
 import { usageSchema, type OpsUsage } from "../services/ops-usage.js";
+
+// Who may call these (createOpsAction in services/ops-action.ts decides): a person's session, the CLI or a service account, never a declared app or a connector.
+callers("no_app", "ops_usage");
 
 export function opsUsageRoutes(
   authenticate: Authenticate,
@@ -21,7 +25,7 @@ export function opsUsageRoutes(
       await next();
     },
     opsReadOrigin(resource),
-    describe("ops_usage", usageSchema),
+    describe("ops_usage", "Get usage over a range", usageSchema),
     describeRoute({
       security: [{ bearerAuth: [] }, { sessionCookie: [] }],
       parameters: [

@@ -11,7 +11,10 @@ import {
   reportInput,
   type RestEnv,
   validate,
+  callers,
 } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "list_reports", "get_report_definition", "get_report");
 
 const reportAnswer = z.object({
   path: z.string(),
@@ -44,7 +47,7 @@ export function reportRoutes(
   routes.get(
     "/reports",
     credential,
-    describe("list_reports", z.array(reportAnswer)),
+    describe("list_reports", "List reports", z.array(reportAnswer)),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
@@ -56,6 +59,7 @@ export function reportRoutes(
     credential,
     describe(
       "get_report_definition",
+      "Get a report's definition",
       z.object({
         path: z.string(),
         html: z.string(),
@@ -79,7 +83,7 @@ export function reportRoutes(
   routes.get(
     "/reports/:path{.+\\.html}",
     credential,
-    describe("get_report", reportAnswer),
+    describe("get_report", "Get a report", reportAnswer),
     validate("param", reportInput),
     validate("query", emptyQuery),
     (c) =>

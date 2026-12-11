@@ -242,8 +242,13 @@ def test_an_international_host_passes_in_punycode_and_loopback_passes(
             "https://xn--bcher-kva.example/cb",
             "https://portal.example.com:8443/cb?next=1",
             "http://localhost:5173/auth/callback",
+            "http://[::1]:5173/auth/callback",
         ],
-        origins=["https://xn--bcher-kva.example", "http://127.0.0.1:8080"],
+        origins=[
+            "https://xn--bcher-kva.example",
+            "http://127.0.0.1:8080",
+            "http://[::1]:8080",
+        ],
     )
     assert apps_findings(declare(tmp_path, app)) == []
     [refused] = apps_findings(

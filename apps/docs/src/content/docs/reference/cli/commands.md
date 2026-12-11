@@ -5162,6 +5162,124 @@ mb shell ui off --dry-run --json
 
 `shell.section_unknown`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
 
+## sizing
+
+### `mb sizing apply`
+
+Write the sized jobs and anfra limits where compose reads them.
+
+**Usage**
+
+```text
+mb sizing apply [OPTIONS]
+```
+
+**Options**
+
+- `--to VALUE`: The sized file to write, of its own, such as /etc/metrics-book/<project>.sizing.env. Compose reads it as the --env-file after the stack's. Required.
+- `--env-file VALUE`: The stack's env file, such as /etc/metrics-book/<project>.env; repeat it in the order compose reads them. Only the sizing's own settings are read from it.
+- `--project-name VALUE`: The stack's compose project. Its own containers are not counted as other containers on the host. Default: COMPOSE_PROJECT_NAME.
+- `--host-memory VALUE`: Size for this much memory, such as 32g, not docker info's.
+- `--host-cpus VALUE`: Size for this many CPUs, not docker info's.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sizing apply --to acme.sizing.env --env-file acme.env --dry-run --json
+```
+
+**Refusal codes**
+
+`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `usage`.
+
+### `mb sizing set`
+
+Set one sizing setting in the stack's env file.
+
+**Usage**
+
+```text
+mb sizing set [OPTIONS] NAME VALUE
+```
+
+**Options**
+
+- `--env-file VALUE`: The stack's env file to edit, such as /etc/metrics-book/<project>.env. Required.
+- `--project-name VALUE`: The stack's compose project. Its own containers are not counted as other containers on the host. Default: COMPOSE_PROJECT_NAME.
+- `--host-memory VALUE`: Size for this much memory, such as 32g, not docker info's.
+- `--host-cpus VALUE`: Size for this many CPUs, not docker info's.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sizing set MB_STACK_MEMORY 50% --env-file acme.env --dry-run --json
+```
+
+**Refusal codes**
+
+`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `usage`.
+
+### `mb sizing show`
+
+Show the host, the stack's budget and every sized limit, with why.
+
+**Usage**
+
+```text
+mb sizing show [OPTIONS]
+```
+
+**Options**
+
+- `--env-file VALUE`: The stack's env file, such as /etc/metrics-book/<project>.env; repeat it in the order compose reads them. Only the sizing's own settings are read from it.
+- `--project-name VALUE`: The stack's compose project. Its own containers are not counted as other containers on the host. Default: COMPOSE_PROJECT_NAME.
+- `--host-memory VALUE`: Size for this much memory, such as 32g, not docker info's.
+- `--host-cpus VALUE`: Size for this many CPUs, not docker info's.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sizing show --env-file acme.env --project-name acme --json
+```
+
+**Refusal codes**
+
+`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `usage`.
+
+### `mb sizing unset`
+
+Remove one sizing setting from the stack's env file: its default returns.
+
+**Usage**
+
+```text
+mb sizing unset [OPTIONS] NAME
+```
+
+**Options**
+
+- `--env-file VALUE`: The stack's env file to edit, such as /etc/metrics-book/<project>.env. Required.
+- `--project-name VALUE`: The stack's compose project. Its own containers are not counted as other containers on the host. Default: COMPOSE_PROJECT_NAME.
+- `--host-memory VALUE`: Size for this much memory, such as 32g, not docker info's.
+- `--host-cpus VALUE`: Size for this many CPUs, not docker info's.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sizing unset MB_JOBS_MEMORY --env-file acme.env --dry-run --json
+```
+
+**Refusal codes**
+
+`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `usage`.
+
 ## skills
 
 ### `mb skills sync`

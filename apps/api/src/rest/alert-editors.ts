@@ -1,3 +1,4 @@
+import { callers } from "./validation.js";
 import { Hono, type Context } from "hono";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
@@ -8,6 +9,9 @@ import {
   alertEditorsResult,
   type AlertEditors,
 } from "../services/alert-editors.js";
+
+// Who may call these (requireOAuthGrant in services/alert-editors.ts decides): a person's own browser session or the CLI.
+callers("own_sign_in", "list_alert_editors", "set_alert_editors");
 export function alertEditorRoutes(
   authenticate: Authenticate,
   resource: Resource,
@@ -19,6 +23,7 @@ export function alertEditorRoutes(
     "/curation/alert-editors",
     describeAdmin(
       "list_alert_editors",
+      "List who may edit team alerts",
       200,
       async (c) => {
         const principal = await authenticate(c, resource);
@@ -36,6 +41,7 @@ export function alertEditorRoutes(
     "/curation/alert-editors",
     describeAdmin(
       "set_alert_editors",
+      "Set who may edit team alerts",
       200,
       async (c) => {
         const principal = await authenticate(c, resource);

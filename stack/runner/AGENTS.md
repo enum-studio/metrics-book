@@ -87,8 +87,8 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   files under `MARTS_URI/<run>/<mart>/<n>.parquet`. The marts root has no
   group write: no step creates or links there. No mart is a per-run Parquet
   file written by dbt, and the build has no per-run marts folder or carry-over.
-  `LAKE_URI`, `LAKE_CATALOG_MAX_BYTES` and `BUILD_DISK_FLOOR_BYTES` are
-  operator settings.
+  `LAKE_URI`, `LAKE_CATALOG_MAX_BYTES`, `BUILD_DISK_FLOOR_BYTES` and
+  `DUCKDB_HEADROOM_BYTES` are operator settings.
 - Pushing to `VICTORIAMETRICS_URL` and reporting to `GATUS_URL` happen
   only when each is set.
 - Child processes take an argv list, never a shell. Start them with

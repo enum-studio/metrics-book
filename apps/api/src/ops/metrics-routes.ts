@@ -1,3 +1,4 @@
+import { callers } from "../rest/validation.js";
 import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import type { AppEnv } from "../app.js";
@@ -6,6 +7,7 @@ import type { Authenticate, Resource } from "../auth/authenticate.js";
 import {
   authRefusal,
   bodyTooLargeRefusal,
+  derivedErrors,
   emptyQuery,
   refusal,
   uriTooLongRefusal,
@@ -13,12 +15,17 @@ import {
 } from "../rest/validation.js";
 import type { OpsMetrics } from "../services/ops-metrics.js";
 
+// Who may call these (createOpsAction in services/ops-action.ts decides): a person's session, the CLI or a service account, never a declared app or a connector.
+callers("no_app", "ops_metrics");
+
 export function metricsRoutes(
   authenticate: Authenticate,
   resource: Resource,
   metrics: OpsMetrics,
 ) {
   const routes = new Hono<AppEnv>();
+  // A GET with no body or parameter: the same rules prune its own list.
+  derivedErrors.set("ops_metrics", []);
   routes.get(
     "/metrics",
     async (c, next) => {
@@ -27,6 +34,8 @@ export function metricsRoutes(
     },
     describeRoute({
       operationId: "ops_metrics",
+      summary: "Get the Prometheus metrics",
+      description: "Answers in Prometheus text format to the monitoring key.",
       responses: {
         413: {
           description: "The request body is too large.",

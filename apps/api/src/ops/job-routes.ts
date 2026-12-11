@@ -6,13 +6,18 @@ import { z } from "zod";
 import { answer } from "../admin/routes.js";
 import { MAX_BODY_BYTES, type AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { OPS_WRITE_SCOPE } from "../auth/oauth.js";
 import { bodyLimit } from "../http/body-limit.js";
 import { originCheck } from "../http/origin-check.js";
 import { sameOrigin } from "../http/same-origin.js";
 import {
+  callers,
   authMessageRefusal,
   authRefusal,
   bodyTooLargeRefusal,
+  derivedErrors,
+  operationDoc,
+  operationScopes,
   originRefusal,
   refusal,
   uriTooLongRefusal,
@@ -21,6 +26,11 @@ import type { OpsContext } from "../services/ops-contracts.js";
 import type { OpsJobs } from "../services/ops-jobs.js";
 import { ServiceError } from "../services/query.js";
 import { opsEnqueueBody, opsRequest } from "./components.js";
+
+// Who may call these (queueCredentialAllowed in services/ops-action.ts decides): a person's browser session or the CLI holding ops:write, which no other client holds.
+callers("person", "ops_enqueue_job");
+// Who may call these (createOpsAction in services/ops-action.ts decides): a person's session, the CLI or a service account, never a declared app or a connector.
+callers("no_app", "ops_request", "ops_rollback_current");
 
 const JOB = z.enum([
   "ops_explain",
@@ -66,12 +76,26 @@ function describeJob(enqueue: boolean, current = false) {
     502: "A required service failed.",
     503: "Authorization, audit or evidence is unavailable; inspect an uncertain write before retrying.",
   };
+  const operationId = current
+    ? "ops_rollback_current"
+    : enqueue
+      ? "ops_enqueue_job"
+      : "ops_request";
+  // Queuing needs the write scope (queueCredentialAllowed below).
+  if (enqueue) operationScopes.set(operationId, [OPS_WRITE_SCOPE]);
+  derivedErrors.set(operationId, [409, 502]);
   return describeRoute({
-    operationId: current
-      ? "ops_rollback_current"
-      : enqueue
-        ? "ops_enqueue_job"
-        : "ops_request",
+    operationId,
+    ...operationDoc(
+      enqueue
+        ? {
+            summary: "Queue an operations job",
+            description: "Answers 202 and runs in the isolated jobs lane.",
+          }
+        : current
+          ? "Get the current rollback state"
+          : "Get an operations request",
+    ),
     security: [{ bearerAuth: [] }, { sessionCookie: [] }],
     parameters: current
       ? []

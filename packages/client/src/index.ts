@@ -1,5 +1,6 @@
 import createClient from "openapi-fetch";
-import type { paths } from "./schema.js";
+import { REFUSAL_CODES } from "./refusal-codes.js";
+import type { components, paths } from "./schema.js";
 
 export type { Client, MethodResponse } from "openapi-fetch";
 export type {
@@ -10,7 +11,24 @@ export type {
   webhooks,
 } from "./schema.js";
 
+/**
+ * Every code the API's own refusals carry in `error`, as the OpenAPI document
+ * lists them (not_found, metric_values.not_offered, ...). Generated with the
+ * rest of the types, so it is the union of the API's version, never a second
+ * list.
+ */
+export type RefusalCode = components["schemas"]["Refusal"]["error"];
+
+const KNOWN_CODES: ReadonlySet<string> = new Set(REFUSAL_CODES);
+
+/** Whether `code` is one of the API's refusal codes (RefusalCode). */
+export function isRefusalCode(code: string): code is RefusalCode {
+  return KNOWN_CODES.has(code);
+}
+
 export interface Refusal {
+  /** The API's own code when the answer is its refusal; absent for any other answer. */
+  error?: RefusalCode;
   field: string | null;
   value: string | number | boolean | null;
   rule: string | null;
@@ -20,7 +38,29 @@ export interface Refusal {
 }
 
 /**
- * A failed call, with the sentence a person reads. kind is the api's own
+ * The sentences the package writes itself, for the three answers that carry
+ * none of the API's. They name no page and no log, so a server can use them
+ * as they are; an app passes its own to `read` and `failed`.
+ */
+export interface Wording {
+  /** No answer arrived. */
+  unreachable: string;
+  /** The answer was not the API's refusal. */
+  unknown: (status: number) => string;
+  /** The API refused with a code and no sentence: the person is viewed read only, or that view ended. */
+  readOnlyView: string;
+}
+
+export const NEUTRAL_WORDING: Wording = {
+  unreachable: "The server could not be reached.",
+  unknown: (status) =>
+    `The server answered ${String(status)} without saying why.`,
+  readOnlyView:
+    "The server refused this change: the view is read only, or the view has ended.",
+};
+
+/**
+ * A failed call, with a sentence to show. kind is the api's own
  * error code (not_found, metric_values.not_offered, ...), "unknown" when the
  * answer was not the api's refusal, and "unreachable" when no answer came.
  */
@@ -53,7 +93,13 @@ export interface ApiOptions {
   token?: () => string | Promise<string>;
 }
 
-/** The plain-http origins a token may go to: this machine's own. */
+/**
+ * The plain-http origins a token may go to: this machine's own. The same list
+ * is LOCAL_HOSTS in apps/cli/src/metrics_book/project/apps.py (mb check) and
+ * in apps/api/src/access/declared-apps.ts (the api at start), for the redirect
+ * URIs and origins of a declared app; apps/api/src/access/declared-apps.test.ts
+ * keeps the three equal.
+ */
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** Errors the caller's token function threw, which read() passes on as they are. */
@@ -111,7 +157,10 @@ export function createApi({ token, ...options }: ApiOptions) {
 type Answer<T> = { data?: T; error?: unknown; response: Response };
 
 /** The data of a call that succeeded, or an ApiError that says what went wrong. */
-export async function read<T>(request: Promise<Answer<T>>): Promise<T> {
+export async function read<T>(
+  request: Promise<Answer<T>>,
+  wording: Wording = NEUTRAL_WORDING,
+): Promise<T> {
   let answer: Answer<T>;
   try {
     answer = await request;
@@ -119,12 +168,7 @@ export async function read<T>(request: Promise<Answer<T>>): Promise<T> {
     // fetch rejects with a TypeError only when no answer arrived. The
     // caller's token function failing is its own error, whatever its type.
     if (!(error instanceof TypeError) || tokenFailures.has(error)) throw error;
-    throw new ApiError(
-      0,
-      "unreachable",
-      "The server could not be reached. Check your connection, then reload the page.",
-      { cause: error },
-    );
+    throw new ApiError(0, "unreachable", wording.unreachable, { cause: error });
   }
   const { data, error, response } = answer;
   if (response.ok && data !== undefined) return data;
@@ -133,12 +177,9 @@ export async function read<T>(request: Promise<Answer<T>>): Promise<T> {
     response.status,
     error,
     Number.isFinite(wait) && wait > 0 ? wait : undefined,
+    wording,
   );
 }
-
-/** The sentence for the one refusal the api sends with a code and no message. */
-export const READ_ONLY_VIEW =
-  "You are viewing as another person, which is read only, or that view has ended. Return to your account to do this.";
 
 function text(body: object, key: string): string | undefined {
   const value: unknown = Reflect.get(body, key);
@@ -155,6 +196,7 @@ export function failed(
   status: number,
   body: unknown,
   retryAfter?: number,
+  wording: Wording = NEUTRAL_WORDING,
 ): ApiError {
   if (typeof body === "object" && body !== null) {
     const code = text(body, "code");
@@ -162,6 +204,10 @@ export function failed(
     const message = text(body, "message");
     const value: unknown = Reflect.get(body, "value");
     const detail: Refusal = {
+      // The API's own code, whether or not the body has a suggestion beside
+      // it (a rate limit has none); any other body's `error`, such as an
+      // OAuth error, stays out, so `error` is always a RefusalCode.
+      ...(error !== undefined && isRefusalCode(error) && { error }),
       field: text(body, "field") ?? null,
       value:
         typeof value === "string" ||
@@ -181,7 +227,7 @@ export function failed(
       return new ApiError(
         status,
         code,
-        message ?? READ_ONLY_VIEW,
+        message ?? wording.readOnlyView,
         undefined,
         retryAfter,
         detail,
@@ -193,7 +239,7 @@ export function failed(
   return new ApiError(
     status,
     "unknown",
-    `The server answered ${String(status)} without saying why. Reload the page; if it happens again, the api's log has the reason.`,
+    wording.unknown(status),
     undefined,
     retryAfter,
   );

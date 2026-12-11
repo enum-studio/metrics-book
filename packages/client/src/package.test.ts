@@ -22,6 +22,9 @@ const SHIPPED = [
   "README.md",
   "dist/index.d.ts",
   "dist/index.js",
+  "dist/openapi.json",
+  "dist/refusal-codes.d.ts",
+  "dist/refusal-codes.js",
   "dist/schema.d.ts",
   "package.json",
 ];
@@ -87,6 +90,7 @@ it("publishes a manifest that points at dist and names no workspace", () => {
   expect(manifest.version).toBe(source.version);
   expect(manifest.exports).toEqual({
     ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
+    "./openapi.json": "./dist/openapi.json",
   });
   expect(manifest.private).toBeUndefined();
   // A browser library: an engines range would refuse installs under
@@ -102,6 +106,32 @@ it("publishes a manifest that points at dist and names no workspace", () => {
     url: "git+https://github.com/enum-studio/metrics-book.git",
     directory: "packages/client",
   });
+});
+
+it("ships the API's OpenAPI document as an export, equal to the checked-in one", () => {
+  const shipped = readFileSync(
+    join(consumer, "node_modules/@metrics-book/client/dist/openapi.json"),
+    "utf8",
+  );
+  expect(shipped).toBe(
+    readFileSync(join(PACKAGE, "../../apps/api/openapi.json"), "utf8"),
+  );
+  // A generator reads it from node_modules by the package's own name.
+  const probe = join(consumer, "document.mjs");
+  writeFileSync(
+    probe,
+    [
+      'import { createRequire } from "node:module";',
+      'const document = createRequire(import.meta.url)("@metrics-book/client/openapi.json");',
+      "console.log(document.openapi, Object.keys(document.paths).length > 100);",
+    ].join("\n"),
+  );
+  expect(
+    execFileSync(process.execPath, [probe], {
+      cwd: consumer,
+      encoding: "utf8",
+    }).trim(),
+  ).toBe("3.1.0 true");
 });
 
 it("reaches no file outside the package", () => {
