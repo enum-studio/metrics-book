@@ -648,15 +648,20 @@ def cmd_child(options) -> None:
         connection.execute(f"set {key} = {value}")
     start_s = time.perf_counter() - started
     passes = []
+    cpu_passes = []
     digests = {}
     for _pass in range(options.passes):
         times = {}
+        cpus = {}
         for name, sql in QUERIES:
             began = time.perf_counter()
+            cpu_began = time.process_time()
             rows = connection.execute(sql).fetchall()
             times[name] = (time.perf_counter() - began) * 1000
+            cpus[name] = (time.process_time() - cpu_began) * 1000
             digests[name] = digest(rows)
         passes.append(times)
+        cpu_passes.append(cpus)
     memory = connection.execute(
         "select coalesce(sum(memory_usage_bytes), 0) from duckdb_memory()"
     ).fetchone()[0]
@@ -667,6 +672,8 @@ def cmd_child(options) -> None:
                 "threads": options.threads,
                 "start_s": start_s,
                 "passes": passes,
+                "cpu_passes": cpu_passes,
+                "start_cpu_s": time.process_time(),
                 "digests": digests,
                 "rss_mb": peak_rss_mb(),
                 "duckdb_memory_mb": memory / 1e6,
@@ -746,7 +753,7 @@ def report(results: list[dict]) -> int:
         f"answers: {len(reference)} queries, {wrong} differing results over {len(results)} runs"
     )
     print(
-        f"{'option':20} {'thr':>3} {'cold ms':>8} {'warm ms':>8} {'start s':>8} {'rss MB':>7} {'duckdb MB':>9} {'load':>9} {'n':>3}"
+        f"{'option':20} {'thr':>3} {'cold ms':>8} {'warm ms':>8} {'cpu warm':>8} {'start s':>8} {'rss MB':>7} {'duckdb MB':>9} {'load':>9} {'n':>3}"
     )
     keys = sorted(
         {(r["option"], r["threads"]) for r in results},
@@ -764,13 +771,25 @@ def report(results: list[dict]) -> int:
             )
             for r in group
         )
+        cpu = (
+            statistics.median(
+                sum(
+                    statistics.median(p[name] for p in r["cpu_passes"][1:])
+                    for name, _ in QUERIES
+                )
+                for r in group
+                if "cpu_passes" in r
+            )
+            if any("cpu_passes" in r for r in group)
+            else 0
+        )
         start = statistics.median(r["start_s"] for r in group)
         rss = statistics.median(r["rss_mb"] for r in group)
         mem = statistics.median(r["duckdb_memory_mb"] for r in group)
         low = min(r["load_before"] for r in group)
         high = max(r["load_after"] for r in group)
         print(
-            f"{option:20} {threads:>3} {cold:>8.0f} {warm:>8.0f} {start:>8.1f} {rss:>7.0f} {mem:>9.0f} {low:>4.1f}-{high:<4.1f} {len(group):>3}"
+            f"{option:20} {threads:>3} {cold:>8.0f} {warm:>8.0f} {cpu:>8.0f} {start:>8.1f} {rss:>7.0f} {mem:>9.0f} {low:>4.1f}-{high:<4.1f} {len(group):>3}"
         )
     return 1 if wrong else 0
 
