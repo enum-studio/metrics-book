@@ -25,6 +25,7 @@ from test_anfra_upgrade import QUERIES
 from metrics_book import __version__
 from metrics_book.semantic_rules.golden import read_golden
 from metrics_book.templates.lock import file_digest, read_lock, write_lock
+from metrics_book.upgrade.format_4 import EXTERNAL, OPTIONS_COMMENT
 from metrics_book_runner.warehouses.lake_generation import CATALOG_COPY
 
 SEMANTIC = CORE_ROOT / "examples/ecommerce/semantic"
@@ -33,10 +34,10 @@ FROZEN_MACRO = (
 )
 SCHEMA_MACRO = "transform/macros/generate_schema_name.sql"
 LAKE_LAYER = "    materialized: table\n"
+# Format 3's mart layer, in the migration's own words (its frozen fixtures pin
+# them), so this file names the old path only through the migration.
 EXTERNAL_LAYER = (
-    "    materialized: \"{{ 'external' if target.type == 'duckdb' else 'table' }}\"\n"
-    "    # DuckDB writes the mart's Parquet with zstd"
-    " (docs/standards/performance.md).\n"
+    f'    materialized: "{EXTERNAL}"\n    {OPTIONS_COMMENT}\n'
     "    options: { compression: zstd }\n"
 )
 STATE = CORE_ROOT / ".metrics_book/state/format-4-upgrade"

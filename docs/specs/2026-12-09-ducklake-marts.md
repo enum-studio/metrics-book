@@ -336,9 +336,15 @@ not kept beside the new one.
 
 What happens to a deployment: until its first DuckLake publish, the old
 generation keeps serving. anfra reads its views file, and no code is needed
-for that. The first DuckLake publish writes `served.json` with itself alone.
-`prune_published` then removes the old folders after the grace, as it removes
-any unkept folder. Rollback refuses them (D7).
+for that. The first DuckLake publish adds itself to `served.json` like any
+publish, so the old generations stay in the history until three newer runs
+push them out, and `prune_published` removes their folders after that, as it
+removes any unkept folder. Until then rollback names the newest old generation
+and refuses it with `rollback_before_upgrade`, whose suggestion is to build and
+publish a new run, and serving stays where it is (D7). After a second DuckLake
+publish, rollback reaches the first. `stack/e2e/test_format_4_upgrade.py`
+proves the refusal and the rollback after it. (Corrected 11 December 2026: this
+paragraph first said the first publish writes `served.json` with itself alone.)
 
 Deleted, with their tests:
 
