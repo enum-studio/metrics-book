@@ -1,8 +1,19 @@
 import { randomUUID } from "node:crypto";
+import { Hono } from "hono";
 import pg from "pg";
 import { afterAll, expect, it } from "vitest";
 import { countingCerbos } from "../../test/cerbos-counting-proxy.js";
 import { roleUrl } from "../../test/database.js";
+import { grantAccess } from "../../test/database-grants.js";
+import {
+  assignments,
+  auth,
+  resources,
+  signIn,
+} from "../../test/mcp-harness.js";
+import { createAuthenticate } from "../auth/authenticate.js";
+import { createCredentialHold } from "../auth/credential-hold.js";
+import { checkChanges } from "../services/change-marks.js";
 import { databaseRolesForUser } from "./database-access.js";
 import { SHARED_MAX_AGE_MS, withDecisionScope } from "./decision-scope.js";
 import type { Principal } from "./principal.js";
@@ -82,6 +93,47 @@ it("asks Cerbos again, and refuses, on the next request after a role is revoked"
     "update access_assignment set state='revoked',revoked_at=now() where domain=$1",
     [domain],
   );
+  expect(await read()).toEqual({ roles: ["viewer"], allowed: [false] });
+  expect(checks).toHaveLength(asked + 1);
+});
+
+it("reaches a held session's next request: the revoked role is gone and the kept answer is not taken", async () => {
+  // The session is held while nothing it was checked against changed
+  // (auth/credential-hold.ts); a change to an access rule ends the hold, so
+  // the next request resolves the person's roles again.
+  const hold = createCredentialHold((earlier) =>
+    checkChanges(auth.deadlinePool, "auth", earlier),
+  );
+  const authenticate = createAuthenticate(auth, null, hold);
+  const route = new Hono();
+  route.get("/", async (c) => c.json(await authenticate(c, resources.api)));
+  const { cookie, rule } = await signIn(["admin"]);
+  const { authorizer, checks } = await countingCerbos(SHARED_MAX_AGE_MS);
+  const profit = { kind: "dataset", id: "ecommerce_profit", attr: {} } as const;
+  const read = async () => {
+    const response = await route.request("/", { headers: { cookie } });
+    if (response.status !== 200) return response.status;
+    const who = (await response.json()) as Principal;
+    return {
+      roles: who.roles,
+      allowed: await withDecisionScope(() =>
+        authorizer.authorize(who, "query", [profit]),
+      ),
+    };
+  };
+  expect(await read()).toEqual({ roles: ["admin"], allowed: [true] });
+  const asked = checks.length;
+  // Held, and the kept answer serves it.
+  expect(await read()).toEqual({ roles: ["admin"], allowed: [true] });
+  expect(checks).toHaveLength(asked);
+  // The admin rule is revoked: the very next request is refused, and when the
+  // person is admitted again with a lesser role, the very next request has
+  // that role alone and is answered by Cerbos, not by the admin's kept answer.
+  assignments.splice(assignments.indexOf(rule), 1);
+  await grantAccess(assignments);
+  expect(await read()).toBe(403);
+  assignments.push({ ...rule, roles: ["viewer"] });
+  await grantAccess(assignments);
   expect(await read()).toEqual({ roles: ["viewer"], allowed: [false] });
   expect(checks).toHaveLength(asked + 1);
 });
