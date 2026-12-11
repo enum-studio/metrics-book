@@ -4,6 +4,7 @@ import type { SemanticEngine } from "../semantic/engine.js";
 import {
   RequestTiming,
   STAGES,
+  TIMED_ROUTES,
   currentTiming,
   measuredAnswer,
   recordEngineQuery,
@@ -162,13 +163,20 @@ describe("the Server-Timing header", () => {
     );
   });
 
-  /** Runs the middleware around a route that makes one Cerbos call. */
-  const served = async (principal: Principal | undefined, status = 200) => {
+  /**
+   * Runs the middleware around a route that makes one Cerbos call and
+   * answers `status`, as if `route` had matched.
+   */
+  const served = async (
+    principal: Principal | undefined,
+    route = "/api/v1/query",
+    status = 200,
+  ) => {
     const context = {
       var: principal === undefined ? {} : { principal },
       res: new Response("{}", { status }),
     };
-    await requestTiming()(
+    await requestTiming(() => route)(
       context as unknown as Parameters<ReturnType<typeof requestTiming>>[0],
       () => timed("cerbos", () => Promise.resolve()),
     );
@@ -190,9 +198,30 @@ describe("the Server-Timing header", () => {
     expect(none.headers.get("server-timing")).toBeNull();
     // A hidden thing's refusal answers exactly like a missing one's.
     for (const status of [401, 403, 404, 429, 503]) {
-      const refused = await served(person, status);
+      const refused = await served(person, "/api/v1/query", status);
       expect(refused.headers.get("server-timing"), String(status)).toBeNull();
     }
+  });
+
+  it("goes only on the named routes, never on a search or a list", async () => {
+    const person = { kind: "person", id: "p1" } as Principal;
+    expect(
+      (await served(person, "/api/v1/pages/:path{.+}/read")).headers.get(
+        "server-timing",
+      ),
+    ).not.toBeNull();
+    // A search or a list leaves out what the caller may not see; its timing
+    // would show that something was left out.
+    for (const path of ["/api/v1/search", "/api/v1/catalog/metrics"]) {
+      expect(
+        (await served(person, path)).headers.get("server-timing"),
+        path,
+      ).toBeNull();
+    }
+    expect([...TIMED_ROUTES]).toEqual([
+      "/api/v1/pages/:path{.+}/read",
+      "/api/v1/query",
+    ]);
   });
 });
 

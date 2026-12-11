@@ -79,6 +79,7 @@ import { createQueryResultLinks } from "./services/query-result-links.js";
 import { downloadRoutes } from "./rest/downloads.js";
 import type { Principal } from "./access/principal.js";
 import { type Context, Hono } from "hono";
+import { routePath } from "hono/route";
 import { getIP } from "better-auth/api";
 import { HTTPException } from "hono/http-exception";
 import type { Pool } from "pg";
@@ -385,7 +386,7 @@ export function createApp(
   // Where each request's time goes, and a signed-in caller's Server-Timing
   // header (docs/decisions/request_timing.md). Outermost, so the total starts
   // at the first middleware, and each middleware added after it is timed.
-  app.use(requestTiming());
+  app.use(requestTiming((c) => routePath(c, -1)));
   timeEveryMiddleware(app);
   // The browser's headers first, so every answer carries them, a refusal or a
   // 404 too. The log next, so a request turned away is logged. Then the
