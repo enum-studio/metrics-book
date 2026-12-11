@@ -163,3 +163,8 @@ not measurements.
 | e2e `sample_postgres` | 35 passed | 1,500 s |
 | e2e `test_upgrade_from_wheel` | 3 passed | 1,476 s |
 | light `mb check` | passed | minutes |
+| e2e `anfra_upgrade_duckdb`: rule 15 numbers at total and daily grain, grouped answers | 2 passed; every pinned number unchanged | 1,287 s |
+| `vitest apps/api: warnings`, replaying the recorded decisions | 2 passed | 74 s |
+| `pnpm --dir apps/api exec vitest run src/semantic`, the allowlist and engine error security tests included | passed | minutes |
+| `anfra_serving_security_test.py` on the VM at load 25 | 4 passed; `[volume]` failed in runner publish code (`export_changed` on a republish after a short-grace prune), not in anfra. The release gate reruns it alone | 946 s |
+| e2e `ops_duckdb` at load 25 | 5 passed, then stopped at the 1,800 s check deadline; the release gate reruns it alone | 1,842 s |
