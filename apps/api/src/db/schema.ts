@@ -1731,6 +1731,38 @@ export const queryExecution = pgTable(
   ],
 );
 
+// Compiled SQL shared by api processes (services/compiled-sql-store.ts): SQL
+// and what it was compiled from, never a decision, mask or row. Only requests
+// without row rules, as query_execution keeps; out of backups, like it.
+export const compiledSql = pgTable(
+  "compiled_sql",
+  {
+    key: text("key").notNull(),
+    compiler: text("compiler").notNull(),
+    dataset: text("dataset").notNull(),
+    aql: text("aql").notNull(),
+    input: jsonb("input"),
+    semanticSourceDigest: text("semantic_source_digest").notNull(),
+    utcDay: date("utc_day", { mode: "string" }).notNull(),
+    sql: text("sql").notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.key, table.compiler] }),
+    index("compiled_sql_used_at_idx").on(table.usedAt),
+    check(
+      "compiled_sql_shape_check",
+      sql`${table.key} ~ '^[0-9a-f]{64}$' and ${table.semanticSourceDigest} ~ '^[0-9a-f]{64}$' and char_length(${table.compiler}) between 1 and 200 and char_length(${table.dataset}) between 1 and 200`,
+    ),
+    check(
+      "compiled_sql_bytes_check",
+      sql`octet_length(${table.sql}) <= 262144 and octet_length(${table.aql}) <= 65536 and (${table.input} is null or octet_length(${table.input}::text) <= 65536)`,
+    ),
+  ],
+);
+
 export const syncVerification = pgTable(
   "sync_verification",
   {

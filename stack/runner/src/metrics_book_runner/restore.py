@@ -135,6 +135,7 @@ TABLES = frozenset(
         "page_preview",
         "page_preview_catalog_scope",
         "page_export",
+        "compiled_sql",
         "query_execution",
         "query_result",
         "query_result_row",
@@ -1315,6 +1316,7 @@ INDEXES = frozenset(
         "query_result_link_result_idx",
         "query_result_owner_idx",
         "query_result_pending_idx",
+        "compiled_sql_used_at_idx",
         "rate_limit_last_request_idx",
         "run_step_kind_name_run_idx",
         "run_step_served_idx",
@@ -1351,6 +1353,7 @@ SEQUENCES = frozenset(
 
 CONSTRAINTS = frozenset(
     {
+        "compiled_sql_key_compiler_pk",
         "password_credential_user_id_user_id_fk",
         "home_preference_user_id_user_id_fk",
         "recent_visit_user_id_user_id_fk",
