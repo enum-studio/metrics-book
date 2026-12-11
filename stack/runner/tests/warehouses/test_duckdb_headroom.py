@@ -1,7 +1,7 @@
 """A load's DuckDB leaves room for what the load's own process already holds."""
 
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import dlt
 import pyarrow as pa
@@ -16,6 +16,7 @@ from metrics_book.dbt_profile import (
     duckdb_budget,
 )
 from metrics_book_runner.jobs.load import peak_memory_bytes, run_steps
+from metrics_book_runner.warehouses import duckdb as duckdb_warehouse
 
 MIB = 2**20
 GIB = 2**30
@@ -118,3 +119,67 @@ def test_the_load_step_is_told_what_extract_and_normalize_held(
     # second after normalize, with the peak this process had reached by then.
     assert len(warehouse.held) == 2
     assert before <= warehouse.held[1] <= peak_memory_bytes()
+
+
+# A source holds this while it extracts, as pyarrow kept the decoded footer of
+# the larger real project's first file, so the process's peak passes it.
+HELD_BY_THE_SOURCE: list[bytearray] = []
+
+
+def test_a_large_first_input_on_a_fresh_state_fits_without_a_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The failed load's shape: a fresh project, no DUCKDB_HEADROOM_BYTES, and
+    a first input that leaves more held in the load's process than the 1 GiB
+    default leaves room for, beside what DuckDB does not count. Nothing is
+    learned from an earlier run: the load step's DuckDB is sized in this one."""
+    monkeypatch.delenv(DUCKDB_HEADROOM_SETTING, raising=False)
+    monkeypatch.setenv("RUNTIME__DLTHUB_TELEMETRY", "false")
+    limit = 8 * GIB
+    cgroup = tmp_path / "cgroup"
+    cgroup.mkdir()
+    (cgroup / "memory.max").write_text(str(limit))
+    monkeypatch.setattr(duckdb_warehouse, "CGROUP_ROOT", cgroup)
+
+    @dlt.resource(name="events")
+    def events() -> Any:
+        # Written, not only reserved, so every page counts in resident memory.
+        HELD_BY_THE_SOURCE.append(bytearray(b"\x01") * (600 * MIB))
+        yield [{"id": index} for index in range(100)]
+
+    @dlt.source(name="first")
+    def first() -> Any:
+        return events()
+
+    class Measured(duckdb_warehouse.DuckdbWarehouse):
+        """The DuckDB warehouse, keeping the budget the load step got."""
+
+        budgets: ClassVar[list[tuple[int, str]]] = []
+
+        def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
+            destination = super().dlt_destination(held_bytes)
+            credentials = destination.config_params["credentials"]
+            self.budgets.append((held_bytes, credentials.global_config["memory_limit"]))
+            return destination
+
+    warehouse = Measured(build_path=tmp_path / "build.duckdb", marts=tmp_path / "marts")
+    pipeline = dlt.pipeline(
+        pipeline_name="first",
+        pipelines_dir=str(tmp_path / "dlt"),
+        destination=warehouse.dlt_destination(),
+        dataset_name="raw_first",
+    )
+    try:
+        steps = run_steps(pipeline, warehouse, first(), "jsonl")  # type: ignore[arg-type]
+        steps.loaded.raise_on_failed_jobs()
+    finally:
+        HELD_BY_THE_SOURCE.clear()
+
+    held, budget = Measured.budgets[-1]
+    duckdb_bytes = int(budget.removesuffix("MiB")) * MIB
+    assert held >= 600 * MIB
+    # The 1 GiB default leaves DuckDB a budget that, beside what the process
+    # holds and what DuckDB does not count, passes the container's limit.
+    assert limit - GIB + held + MIN_DUCKDB_HEADROOM_BYTES > limit
+    # The load step's DuckDB, sized in this run, leaves room for both.
+    assert duckdb_bytes + held + MIN_DUCKDB_HEADROOM_BYTES <= limit
