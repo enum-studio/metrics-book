@@ -559,13 +559,10 @@ async function measureShippedApi(): Promise<void> {
   let address: string | undefined;
   const probe = async <T>(path: string, body: object = {}): Promise<T> => {
     if (!address) throw new Error("the shipped api is not started");
-    const response = await fetch(
-      `http://${address}:3001${path}`,
-      {
-        method: "POST",
-        body: JSON.stringify(body),
-      },
-    );
+    const response = await fetch(`http://${address}:3001${path}`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
     if (!response.ok) throw new Error(`${path}: ${await response.text()}`);
     return (await response.json()) as T;
   };
@@ -655,6 +652,9 @@ async function measureShippedApi(): Promise<void> {
       dataset: "ecommerce_sales",
       aql,
       limit: read || (index % 2 ? 10000 : 50000),
+      // The shipped api sends a page of 100 rows by default: a sized answer
+      // asks for all its rows on its first page.
+      ...(read && { page_size: read }),
     };
     const calls = Array.from({ length: batch }, (_, id) => ({
       jsonrpc: "2.0",
@@ -910,11 +910,14 @@ async function measureShippedApi(): Promise<void> {
     expect(peak).toBeLessThanOrEqual(448 * MIB);
     // Every answer a reader held is released once its reader goes.
     for (const client of clients) client.destroy();
-    await expect
-      .poll(async () => (await probe<ProbeState>("/state")).held, {
-        timeout: 30_000,
-      })
-      .toBe(0);
+    // A hook, not a test: Vitest's expect.poll runs only inside a test.
+    let released = -1;
+    for (const until = Date.now() + 30_000; Date.now() < until;) {
+      released = (await probe<ProbeState>("/state")).held;
+      if (released === 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    expect(released).toBe(0);
   } catch (error) {
     // What the api itself said, when the run fails.
     spawnSync("docker", ["logs", "--tail", "60", name], { stdio: "inherit" });

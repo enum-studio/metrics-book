@@ -52,16 +52,28 @@ const routes = {
       oomKill: Number(/^oom_kill (\d+)$/m.exec(cgroup("memory.events"))[1]),
     };
   },
-  // Half the budget's free bytes, held for one reader as main's own query
-  // service holds an answer, so the next answers find the budget full.
+  // The budget's free bytes, held as main's own query service holds
+  // answers, so the next answers find the budget full. One reader holds at
+  // most half the budget, so the fill takes as many readers as it needs.
   "/fill": async ({ principal }) => {
     const { queries } = await import(`${DIST}main.js`);
-    const remaining = QUERY_ANSWER_BYTES_HELD - queryAnswerBytesInFlight();
-    const filler = Buffer.alloc(remaining / 2, 1);
     const controller = new AbortController();
-    const owner = queries.responseContext({ kind: "person", id: principal });
-    bufferQueryAnswer(owner, filler.byteLength, controller.signal);
-    filled = { filler, controller };
+    const fillers = [];
+    for (let reader = 0; ; reader++) {
+      const remaining = QUERY_ANSWER_BYTES_HELD - queryAnswerBytesInFlight();
+      if (remaining <= 0) break;
+      const filler = Buffer.alloc(
+        Math.min(remaining, QUERY_ANSWER_BYTES_HELD / 2) / 2,
+        1,
+      );
+      const owner = queries.responseContext({
+        kind: "person",
+        id: `${principal}-fill-${String(reader)}`,
+      });
+      bufferQueryAnswer(owner, filler.byteLength, controller.signal);
+      fillers.push(filler);
+    }
+    filled = { fillers, controller };
     return {
       held: queryAnswerBytesInFlight(),
       budget: QUERY_ANSWER_BYTES_HELD,
