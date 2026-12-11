@@ -18,6 +18,7 @@
   "src/semantic/query-admission.test.ts",
   "src/services/action-send.test.ts",
   "src/services/alerts-arithmetic.test.ts",
+  "src/services/answer-warm-up.test.ts",
   "src/services/book.test.ts",
   "src/services/budget-input.test.ts",
   "src/services/catalog-models.test.ts",

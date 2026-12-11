@@ -254,6 +254,12 @@ export type PageReadOptions = {
    * A query none of whose parts is kept is answered without storing it.
    */
   stores?: (part: { block: string; part: string }) => boolean;
+  /**
+   * Plans the read as a person's open page plans it, for the answer warm-up
+   * (answer-warm-up.ts), which reads as a service account for each reader
+   * shape and must plan the queries that shape's people send.
+   */
+  interactive?: boolean;
 };
 
 /** A KPI tile's weekly points, drawn and never written. */
@@ -309,7 +315,7 @@ export function createPageRead(deps: Deps) {
       : found;
     const deferKpiComparisons =
       input.defer_kpi_comparison_series === true &&
-      principal.kind === "person" &&
+      (principal.kind === "person" || options.interactive === true) &&
       principal.page_export === undefined;
     const plan = planPage(asks, {
       deferKpiComparisons,

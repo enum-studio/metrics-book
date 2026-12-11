@@ -1,0 +1,180 @@
+import { describe, expect, it } from "vitest";
+import type { Principal } from "../access/principal.js";
+import { createLogger } from "../log.js";
+import { laneOf } from "../semantic/query-admission.js";
+import {
+  createAnswerWarmUp,
+  shapeKey,
+  warmPrincipal,
+  type WarmShape,
+} from "./answer-warm-up.js";
+import { queryAnswerCache } from "./query-answers.js";
+
+const person = (over: Partial<Principal> = {}): Principal => ({
+  kind: "person",
+  id: "p1",
+  roles: ["viewer"],
+  attributes: {},
+  via: "browser",
+  client_id: null,
+  ...over,
+});
+
+/** A pool that answers the warm-up's three reads. */
+function fakePool(state: { stamp: string; viewed: string[] }) {
+  return {
+    query: (text: string) => {
+      if (text.includes("recent_visit"))
+        return Promise.resolve({
+          rows: state.viewed.map((target) => ({ target })),
+        });
+      if (text.includes("catalog_sync"))
+        return Promise.resolve({
+          rows: [{ git_sha: "abc", at: new Date(0) }],
+        });
+      const [role, rest = ""] = state.stamp.split(":");
+      const [run_id, at] = rest.split("@");
+      return Promise.resolve({ rows: [{ role, run_id, at }] });
+    },
+  } as never;
+}
+
+function harness(
+  state: { stamp: string; viewed: string[] },
+  shapes: WarmShape[] = [],
+) {
+  const reads: { id: string; path: string; interactive?: boolean }[] = [];
+  const dropped: string[] = [];
+  const cache = queryAnswerCache();
+  const warm = createAnswerWarmUp({
+    pool: fakePool(state),
+    pageRead: {
+      start: (principal, path, _body, _id, options) => {
+        reads.push({
+          id: principal.id,
+          path,
+          ...(options?.interactive !== undefined && {
+            interactive: options.interactive,
+          }),
+        });
+        return Promise.resolve({
+          run: () => Promise.resolve(),
+        } as never);
+      },
+    },
+    queries: {},
+    queryAnswers: {
+      ...cache,
+      dropOtherRuns: (runs: string) => {
+        dropped.push(runs);
+      },
+    },
+    pagePaths: ["a", "b", "c"],
+    assignedShapes: () => Promise.resolve(shapes),
+    logger: createLogger("error"),
+    pauseMs: 0,
+    spacingMs: 0,
+  });
+  return { warm, reads, dropped };
+}
+
+describe("reader shapes", () => {
+  it("are equal whatever the order of roles, attributes and values", () => {
+    expect(
+      shapeKey({ roles: ["b", "a"], attributes: { x: ["2", "1"], w: [] } }),
+    ).toBe(
+      shapeKey({ roles: ["a", "b"], attributes: { w: [], x: ["1", "2"] } }),
+    );
+    expect(shapeKey({ roles: ["a"], attributes: {} })).not.toBe(
+      shapeKey({ roles: ["a"], attributes: { x: ["1"] } }),
+    );
+  });
+
+  it("are read as the warm-up's own service account, in the background lane", () => {
+    const principal = warmPrincipal({
+      roles: ["viewer"],
+      attributes: { countries: ["DK"] },
+    });
+    expect(principal).toMatchObject({
+      kind: "service_account",
+      via: "api",
+      roles: ["viewer"],
+      attributes: { countries: ["DK"] },
+    });
+    expect(principal.id).toMatch(/^answer_warm_up_[0-9a-f]{16}$/u);
+    expect(laneOf(principal)).toBe("background");
+    // A service account that is not the warm-up's keeps its lane.
+    expect(laneOf({ ...principal, id: "nightly_export" })).toBe("agent");
+  });
+});
+
+describe("a warm-up pass", () => {
+  it("reads every page for every shape, the most viewed first, planned as a person's open page", async () => {
+    const state = { stamp: "served:run_1@t1", viewed: ["c"] };
+    const { warm, reads, dropped } = harness(state, [
+      { roles: ["viewer"], attributes: {} },
+    ]);
+    warm.observe(person({ roles: ["analyst"] }));
+    const report = await warm.pass();
+    expect(report).toMatchObject({ shapes: 2, pages: 3, reads: 6 });
+    // Page by page, the most viewed first; for each, the shape a reader
+    // showed first, then what the rules assign.
+    const analyst = warmPrincipal({ roles: ["analyst"], attributes: {} }).id;
+    const viewer = warmPrincipal({ roles: ["viewer"], attributes: {} }).id;
+    expect(reads).toEqual(
+      ["c", "a", "b"].flatMap((path) => [
+        { id: analyst, path, interactive: true },
+        { id: viewer, path, interactive: true },
+      ]),
+    );
+    expect(dropped).toEqual(["served:run_1@t1"]);
+  });
+
+  it("reads again only when the generation changes or a new shape reads", async () => {
+    const state = { stamp: "served:run_1@t1", viewed: [] };
+    const { warm, reads } = harness(state, [
+      { roles: ["viewer"], attributes: {} },
+    ]);
+    await warm.pass();
+    expect(reads).toHaveLength(3);
+    expect(await warm.pass()).toBeUndefined();
+    // A known shape changes nothing; a new one is warmed at the next look.
+    warm.observe(person());
+    expect(await warm.pass()).toBeUndefined();
+    warm.observe(person({ roles: ["editor"] }));
+    await warm.pass();
+    expect(reads).toHaveLength(9);
+    state.stamp = "served:run_2@t2";
+    await warm.pass();
+    expect(reads).toHaveLength(15);
+  });
+
+  it("waits while a publish is switching", async () => {
+    const state = { stamp: "pending:run_2@t2", viewed: [] };
+    const { warm, reads } = harness(state, [
+      { roles: ["viewer"], attributes: {} },
+    ]);
+    expect(await warm.pass()).toBeUndefined();
+    expect(reads).toEqual([]);
+  });
+
+  it("learns no shape from an export, an impersonation, an alert or anyone anonymous", async () => {
+    const state = { stamp: "served:run_1@t1", viewed: [] };
+    const { warm, reads } = harness(state);
+    warm.observe(person({ kind: "anonymous", id: "anonymous" }));
+    warm.observe(person({ via: "alert_check" }));
+    warm.observe(
+      person({
+        impersonation: {
+          id: "i",
+          actor_person_id: "a",
+          actor_session_id: "s",
+          expires_at: "2026-12-11T00:00:00Z",
+        },
+      }),
+    );
+    warm.observe(warmPrincipal({ roles: ["viewer"], attributes: {} }));
+    expect(await warm.pass()).toMatchObject({ shapes: 0, reads: 0 });
+    expect(reads).toEqual([]);
+  });
+});

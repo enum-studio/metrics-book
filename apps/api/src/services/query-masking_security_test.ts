@@ -34,6 +34,11 @@ import { createRateLimiter } from "./rate-limit.js";
 import { compiledSqlCache, type CompiledSql } from "./compiled-sql.js";
 import { sharedCompiledSql } from "./compiled-sql-store.js";
 import { createLogger } from "../log.js";
+import {
+  type AnswerWarmUp,
+  createAnswerWarmUp,
+  observing,
+} from "./answer-warm-up.js";
 
 // Spec decisions 3, 4 and 6 on real Postgres, Cerbos and anfra: the caller
 // who may not unmask `pii` gets keyed hashes in every batch, page and CSV,
@@ -3211,6 +3216,112 @@ describe("a query answer kept in memory", () => {
         [`dataset:${dataset}`],
       );
       await served.drop();
+    }
+  });
+
+  it("warms a repeated read after a publish for its reader's shape alone, deciding and auditing every warm read", async () => {
+    const first = await serveFlaggedRun(migrator);
+    let second: Awaited<ReturnType<typeof serveFlaggedRun>> | undefined;
+    const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+    const every = await services().queries.queryDataset(reader(), {
+      dataset,
+      aql: byCountry,
+      limit: 100,
+    });
+    const [one, two] = every.result.records
+      .map(([country]) => country)
+      .filter((country): country is string => typeof country === "string");
+    if (one === undefined || two === undefined)
+      throw new Error("Expected two countries");
+    await migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', true, 'semantic_source_digest', $2::text) where id = $1",
+      [`dataset:${dataset}`, fixtureSemanticDigest()],
+    );
+    try {
+      const rule: RowRule = {
+        field: `${orders}.shipping_country_code`,
+        attribute: "countries",
+        table: `marts.${orders}`,
+        column: "shipping_country_code",
+      };
+      const cache = queryAnswerCache();
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        cache,
+        (name) => (name === dataset ? [rule] : []),
+      );
+      const observed = observing(queries, () => warm);
+      const warm: AnswerWarmUp = createAnswerWarmUp({
+        pool,
+        pageRead: { start: () => Promise.reject(new Error("no pages")) },
+        queries,
+        queryAnswers: cache,
+        pagePaths: [],
+        assignedShapes: () => Promise.resolve([]),
+        logger: createLogger("error"),
+        pauseMs: 0,
+        spacingMs: 0,
+      });
+      const scoped = (country: string): Principal => ({
+        ...viewer(),
+        attributes: { countries: [country] },
+      });
+      const ask = (principal: Principal) =>
+        observed.queryDataset(principal, {
+          dataset,
+          aql: byCountry,
+          limit: 100,
+        });
+      const countries = (records: readonly unknown[][]) =>
+        [...new Set(records.map(([country]) => country))].sort();
+      const before = await ask(scoped(one));
+      expect(countries(before.result.records)).toEqual([one]);
+      expect(asked.rows).toBe(1);
+      // A publish: the warm-up reads the remembered read again, as its shape.
+      second = await serveFlaggedRun(migrator);
+      const report = await warm.pass();
+      expect(report).toMatchObject({ reads: 1, refused: 0, failed: 0 });
+      expect(asked.rows).toBe(2);
+      // Another person of the same shape reads without anfra, its own rows.
+      const after = await ask(scoped(one));
+      expect(asked.rows).toBe(2);
+      expect(countries(after.result.records)).toEqual([one]);
+      expect(hashed(after.result.records)).toBe(false);
+      // Nothing changed and no new shape: the next look reads nothing.
+      expect(await warm.pass()).toBeUndefined();
+      // A person of another shape gets nothing the warm-up read: its own run.
+      const other = await ask(scoped(two));
+      expect(asked.rows).toBe(3);
+      expect(countries(other.result.records)).toEqual([two]);
+      // Every warm read was decided by Cerbos and audited as the warm-up's
+      // own service account, before and after anfra (rule 5).
+      const warmed = await pool.query<{
+        principal_kind: string;
+        decision: string;
+        status: string;
+      }>(
+        "select principal_kind, decision, status from audit_event where principal_id like 'answer_warm_up_%' and action = 'query' and dataset = $1 order by id",
+        [dataset],
+      );
+      expect(warmed.rows).toEqual([
+        {
+          principal_kind: "service_account",
+          decision: "allow",
+          status: "decided",
+        },
+        { principal_kind: "service_account", decision: "allow", status: "ok" },
+      ]);
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",
+        [`dataset:${dataset}`],
+      );
+      await second?.drop();
+      await first.drop();
     }
   });
 

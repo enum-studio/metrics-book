@@ -3604,6 +3604,48 @@ reader before a row leaves; only anfra is skipped.
   api's memory comes from `mb sizing`. The memory probe measures the 512 MiB
   api, where the budget stays at 32 MiB.
 
+#### Answers warmed before readers ask, 11 December 2026
+
+`answer-warm-up.ts` fills the kept answers above before people ask. It reads
+every page's default state, and each read REST, MCP, the CLI or a report
+repeated, once for each reader shape: a set of roles and attributes, which
+decides a reader's row rules and mask set. It reads again when a publish,
+rollback, catalog sync or new UTC day changes the runs, catalog or day, and
+when a reader of a shape not yet warmed reads. It starts at boot, so a fresh
+deployment's first publish warms every page with no reading history.
+
+- **Every warm read is a governed read.** It goes through the same page read
+  and query service a reader's request takes: Cerbos decides it, `audit_event`
+  records it before and after anfra, the row plan and masking proofs run on
+  its SQL, and its rate limits apply. Its principal is a service account named
+  `answer_warm_up_<shape digest>` with that shape's roles and attributes and
+  no other grant; Cerbos decides for it what it decides for a reader of that
+  shape. A shape that may not read a page is refused, counted and skipped.
+- **Nothing it reads leaves the process.** It answers no request and sends
+  nothing. Its page reads keep no part in the result store (`stores` is
+  false); a query that must be stored, such as a sorted table, is stored under
+  its own principal, which nobody else can read. The rows go only into the
+  kept answers, under the keys above.
+- **A reader takes only what its own SQL and mask set find.** A warm read
+  fills an entry exactly as that shape's reader would. A later reader finds
+  rows only through the SQL its own proofs ran on and its own mask set, so a
+  warm read for one shape gives no other shape anything;
+  `query-masking_security_test.ts` proves a warmed row-ruled read is found by
+  a reader of the same shape and by no reader of another, and that the warm
+  reads are decided and audited as the warm-up's own account.
+- **The shapes it learns are bounded and hold no identity.** Shapes come from
+  the access rules (`access/assignments.yml`, or live rows of
+  `access_assignment` when people are managed in the database) and from
+  readers seen since start: people and service accounts reading as
+  themselves, never an export, an impersonation, an alert check or an
+  anonymous reader. Only roles and attributes are kept, at most 200 shapes and
+  500 repeated reads, and a pass reads for at most 50 shapes, the most
+  recently seen first.
+- **It never crowds out readers.** Its reads take the background admission
+  lane, behind every reader's, with a pause between reads. A pass while a
+  publish is switching waits for the switch; a new generation frees the old
+  one's entries (`dropOtherRuns`) before it reads.
+
 #### One compile for a governed query, 2 December 2026
 
 Spec: `docs/specs/2026-12-02-compile-each-query-once.md`. A query with row
