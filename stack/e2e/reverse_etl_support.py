@@ -72,6 +72,32 @@ def git(root: Path, *args: str) -> str:
     return run(["git", *args], cwd=root, env=IDENTITY).strip()
 
 
+REPLAY_PAGE = "management/overview"
+
+
+def one_preview_page(root: Path) -> None:
+    """Keep one page, so each chain renders two previews, not thirty-two.
+
+    The replay proves a sync crash leaves a live renderer and its publish
+    whole; one page in both themes keeps the renderer live in every chain.
+    Goals go with the shell's other groups: a team plan names a team that
+    shell.yml declares.
+    """
+    pages = root / "pages"
+    for page in pages.rglob("*.yml"):
+        if page.relative_to(pages).with_suffix("").as_posix() != REPLAY_PAGE:
+            page.unlink()
+    shutil.rmtree(root / "goals")
+    shell = (root / "shell.yml").read_text()
+    shell = (
+        shell[: shell.index("groups: [")]
+        + f'groups: [{{"name": "Overview", "pages": ["{REPLAY_PAGE}"]}}]\n'
+        + shell[shell.index("filters:") : shell.index("guides:")]
+        + "guides:\n  pages: []\n"
+    )
+    (root / "shell.yml").write_text(shell)
+
+
 def prepare(
     root: Path,
     warehouse: str,
@@ -83,6 +109,8 @@ def prepare(
         (root / "transform/package-lock.yml").unlink()
         ignore = root / ".gitignore"
         ignore.write_text(ignore.read_text() + "\ntransform/package-lock.yml\n")
+    if group == "reverse_etl_replay":
+        one_preview_page(root)
     fixture = root.parent / "recipient"
     fixture.mkdir()
     observations = fixture / "observations"
@@ -664,9 +692,13 @@ def enabled_stack(
             with_monitoring=True,
         ) as stack:
             try:
+                stack.phase_seconds["stack up"] = stack.up_seconds
+                marked = time.monotonic()
                 assert_private_timing(stack)
                 original_tags = list(stack._stack.images.environment().values())
                 fixture_image(stack, tag)
+                stack.phase_seconds["fixture image"] = time.monotonic() - marked
+                marked = time.monotonic()
                 root = stack.root
                 manifest = root / "transform/target/manifest.json"
                 manifest.parent.mkdir(exist_ok=True)
@@ -775,6 +807,8 @@ print(json.dumps(project_build_commands(locate(Path(root),Path(core)),sha,
                         stack._stack, SubprocessExecutor()
                     ),
                 )
+                stack.phase_seconds["project images"] = time.monotonic() - marked
+                marked = time.monotonic()
                 stack.jobs_image = images.jobs
                 compose_file = root / "compose.yml"
                 compose = yaml.safe_load(compose_file.read_text())
@@ -848,6 +882,7 @@ print(json.dumps(project_build_commands(locate(Path(root),Path(core)),sha,
                 stack.wait_api()
                 assert_shipped_sender_rules(stack)
                 stack.login("dev@metrics-book.test", "sync", write=True)
+                stack.phase_seconds["sync services"] = time.monotonic() - marked
                 yield stack
             finally:
                 # Invalid synthetic declarations must not prevent teardown.
@@ -1031,14 +1066,28 @@ finally { await client.end(); }
     )
 
 
+# The module report_previews runs as the renderer's supervisor, in lane 1002.
+RENDERER_MODULE = "metrics_book_runner.jobs.report_previews"
+
+
 def lane_pids(
-    stack: E2eStack, action: Literal["inspect", "hold", "kill"] = "inspect"
+    stack: E2eStack,
+    action: Literal["inspect", "hold", "kill"] = "inspect",
+    *,
+    wait: float = 0,
 ) -> dict[str, list[int]]:
     """The renderer (1002) and sync (1003) lane processes in jobs.
 
     hold stops the renderer's supervisor with SIGSTOP and names it in
     held_renderer, so it stays alive however quickly Chromium finishes; the
-    test resumes that exact peer. kill ends the one live sync child.
+    test resumes that exact peer. The supervisor is the lane process running
+    RENDERER_MODULE: the lane's other processes are five-second helpers, a
+    temporary folder before each render and its cleanup after, and holding
+    one of those makes its parent kill it and fail the preview. With wait,
+    hold first reads /proc every 20 ms for up to that many seconds until a
+    supervisor starts, in the same process that stops it, so a renderer of a
+    few seconds cannot slip between seeing it and holding it. kill ends the
+    one live sync child.
     """
     document: dict[str, list[int]] = json.loads(
         stack.compose(
@@ -1049,21 +1098,32 @@ def lane_pids(
             "-I",
             "-c",
             """
-import json,os,signal,sys
+import json,os,signal,sys,time
 from pathlib import Path
-lanes = {'1002': [], '1003': []}
-for path in Path('/proc').glob('[0-9]*/status'):
-    try:
-        fields = dict(line.split(':',1) for line in path.read_text().splitlines())
-    except FileNotFoundError:
-        continue
-    uid = fields['Uid'].split()[0]
-    if uid in lanes:
-        lanes[uid].append(int(path.parent.name))
-        assert fields['Groups'].strip() == ''
+supervisor = ['-m', sys.argv[3]]
+def read():
+    lanes = {'1002': [], '1003': [], 'renderers': []}
+    for path in Path('/proc').glob('[0-9]*/status'):
+        try:
+            fields = dict(line.split(':',1) for line in path.read_text().splitlines())
+            argv = (path.parent / 'cmdline').read_bytes().decode().split(chr(0))
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        uid = fields['Uid'].split()[0]
+        if uid in ('1002', '1003'):
+            lanes[uid].append(int(path.parent.name))
+            assert fields['Groups'].strip() == ''
+        if uid == '1002' and argv[-3:-1] == supervisor:
+            lanes['renderers'].append(int(path.parent.name))
+    return lanes
+deadline = time.monotonic() + float(sys.argv[2])
+lanes = read()
+while sys.argv[1]=='hold' and not lanes['renderers'] and time.monotonic() < deadline:
+    time.sleep(0.02)
+    lanes = read()
 if sys.argv[1]=='hold':
-    assert lanes['1002'], 'The live renderer must be held'
-    peer = min(lanes['1002'])
+    assert lanes['renderers'], 'The live renderer must be held'
+    peer = min(lanes['renderers'])
     os.kill(peer,signal.SIGSTOP)
     lanes['held_renderer'] = [peer]
 if sys.argv[1]=='kill':
@@ -1072,6 +1132,9 @@ if sys.argv[1]=='kill':
 print(json.dumps(lanes))
 """,
             action,
+            str(wait),
+            RENDERER_MODULE,
+            timeout=wait + 120,
         )
     )
     return document

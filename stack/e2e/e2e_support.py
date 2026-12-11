@@ -909,7 +909,9 @@ class E2eStack:
         self.credential_root = credential_root
         self.group = group
         self.up_seconds = 0.0
-        self.job_timings: list[dict[str, object]] = []
+        self.job_timings: list[dict[str, Any]] = []
+        # Seconds per named phase, summed, so a slow test says where it waits.
+        self.phase_seconds: dict[str, float] = {}
         # Runs a test asked for and waited on; any other run is a leftover.
         self.started: set[str] = set()
         self.chain_runs: set[str] = set()
@@ -924,6 +926,21 @@ class E2eStack:
     @property
     def url(self) -> str:
         return self._stack.url
+
+    @contextmanager
+    def phase(self, name: str) -> Iterator[None]:
+        started = time.monotonic()
+        try:
+            yield
+        finally:
+            self.phase_seconds[name] = (
+                self.phase_seconds.get(name, 0.0) + time.monotonic() - started
+            )
+
+    def phase_summary(self) -> str:
+        return ", ".join(
+            f"{name} {seconds:.0f} s" for name, seconds in self.phase_seconds.items()
+        )
 
     def compose(
         self, *arguments: str, stdin: str | None = None, timeout: float | None = None

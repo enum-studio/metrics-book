@@ -170,8 +170,9 @@ GROUP_SECONDS = {
     # Measured like the sync groups: 1173 s, stopping where the crash proof
     # fails on main too, before its two later chains and prune.
     "reverse_etl_replay_duckdb": 1173,
-    # Planned: the crash proof's own stack, before a VM measurement.
-    "reverse_etl_replay_postgres": 1744,
+    # At sample scale 0.01 with one preview page, d2ecb40 on the test VM,
+    # 10 December 2026, load 3 to 8.8: 1,478 s, setup 416 s, each chain 220 s.
+    "reverse_etl_replay_postgres": 1478,
     # On a Linux test VM: the four cases captured both engines on one publication in
     # 1,503 s at dd7801540, including setup and teardown. Split, each alone on
     # the test VM on 4 December 2026, both engines: the numbers at fd3553bda in
@@ -406,7 +407,15 @@ def full_warning_sweep(requested: bool, warehouse: str) -> bool:
 def chain_scale(group: str) -> str:
     # These groups prove that a chain publishes, not what it computes, and
     # operations groups prove what an operation does to whatever was published.
-    if group in {"bootstrap_failure", "reverse_etl_legacy", *OPERATIONS_GROUPS}:
+    # The replay proves what a sync crash leaves of a publish, the renderer and
+    # the generation it read, never what the marts hold; its sync models read
+    # four and seventeen orders.
+    if group in {
+        "bootstrap_failure",
+        "reverse_etl_legacy",
+        "reverse_etl_replay",
+        *OPERATIONS_GROUPS,
+    }:
         return "0.01"
     if group == "sample" and os.environ.get("MB_TEST_ROTATION") != "all":
         return "0.01"

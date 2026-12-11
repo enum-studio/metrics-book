@@ -907,3 +907,19 @@ custom block's frame. Still measured: the frame route and its policy by
 `apps/api/src/spa/report-preview_security_test.ts`, and the faces `look.ts`
 writes, with their hostile cases, by `look.test.tsx` and
 `frame_security_test.tsx` beside it.
+
+## Crash replay proof at sample scale with one preview page (11 December 2026)
+
+`test_reverse_etl.py::test_crash_preserves_renderer_publish_and_replay` took
+3,224 s on the test VM at 25eb305 and 2,759 s alone at 3e118bd, over the
+30-minute rule. Its four chains made 80 percent of that: each loaded sample
+scale 0.1 and rendered 32 previews in two themes. The proof still covers a
+render in flight (the renderer is held with SIGSTOP mid-render), the publish
+it belongs to, the sync crash and replay, the alert, the quota refusals and
+prune after two later chains. Measured at d2ecb40 on Postgres, VM load 3 to
+8.8: 1,478 s, each chain about 220 s.
+
+| Test or assert | Action | No longer measured there | Still measured |
+|---|---|---|---|
+| e2e groups `reverse_etl_replay_duckdb` and `reverse_etl_replay_postgres` (`chain_scale` in `stack/e2e/e2e_selection.py`) | Its chains load sample scale 0.01, not 0.1 | Mart sizes beyond four and seventeen orders in the sync models during a crash | The proof reads what a crash leaves of a publish, the renderer and the generation it read, never what the marts hold. `reverse_etl_sync_*` keeps 0.1 and `scale_1_*` keeps 1 |
+| The same groups' project copy (`one_preview_page` in `stack/e2e/reverse_etl_support.py`) | It keeps one page, `management/overview`, and drops the others, the goals and the guides | The other 31 previews rendering beside a crash | `volume_previews_security_test.py` renders all 32 previews on both warehouses in the `scale_1` groups. The crash proof needs one render in flight, and it holds that render |
