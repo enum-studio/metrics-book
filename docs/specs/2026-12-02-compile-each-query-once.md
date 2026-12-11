@@ -239,6 +239,14 @@ for a fresh Profit page.
   it passes the checks that precede a reader (valid input, well-formed AQL,
   no reserved name, no passthrough off the list). It waits at most 15 seconds
   and never refuses to start; the rest are compiled by their readers.
+- **anfra restarts alone.** A restart by anfra's healthcheck leaves the api
+  running and anfra with no dataset loaded. The api's 5-second health check
+  reads anfra's `instance_id` from `/core.status`; when a healthy answer
+  carries a new one, or anfra answers healthy for the first time after the
+  api saw it down, the api compiles the probe for every served dataset
+  again, in the background and the most recently used first. A reader's
+  request never starts it, and a restart seen during one probes once more
+  after it.
 - **Row-scoped requests** read and write this process's memory only.
 
 ## When this stops being right
