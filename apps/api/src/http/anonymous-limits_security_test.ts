@@ -2049,6 +2049,73 @@ it("counts an unavailable unknown-link lookup in the address failure window", as
   }
 });
 
+it("delivers an anonymous MCP query with a ready result and no bearer credential", async () => {
+  const app = start(undefined, anfra.engine, undefined, {
+    reports: createReportService({
+      ui: DEFAULT_UI,
+      pool: fixture.pool,
+      authorizer,
+      audit,
+      catalog: fixture.datasetCatalog,
+      reports: new Map(),
+      projectRoot: root,
+    }),
+  });
+  const response = await send(
+    "/api/mcp",
+    {
+      method: "POST",
+      headers: {
+        ...query.headers,
+        accept: "application/json, text/event-stream",
+        origin: auth.baseUrl.origin,
+        host: auth.baseUrl.host,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "query",
+          arguments: {
+            dataset: "ecommerce_sales",
+            aql: "explore { measures { total_net_sales_excl_vat } }",
+          },
+        },
+      }),
+    },
+    "198.18.39.1",
+    app,
+  );
+  expect(response.status).toBe(200);
+  const rpc = z
+    .object({
+      result: z.object({
+        structuredContent: z.object({
+          result_id: z.uuid(),
+          csv_url: z.string(),
+          csv_status: z.string().optional(),
+          result: z.object({ records: z.array(z.unknown()) }),
+        }),
+      }),
+    })
+    .parse(await response.json());
+  const first = rpc.result.structuredContent;
+  expect(first.result.records).toHaveLength(1);
+  expect(first.csv_status).toBeUndefined();
+  expect(new URL(first.csv_url).pathname).toBe(
+    `/api/v1/query-results/${first.result_id}.csv`,
+  );
+  expect(
+    (
+      await data.query(
+        "select publication_xid,(select count(*)::int from query_result_link where result_id=r.id) as links from query_result r where r.id=$1 and principal_kind='anonymous'",
+        [first.result_id],
+      )
+    ).rows,
+  ).toEqual([{ publication_xid: null, links: 0 }]);
+});
+
 it("R2 counts MCP's anonymous fallback despite a junk session cookie", async () => {
   const app = start();
   const input = {
@@ -3434,17 +3501,64 @@ it("keeps real service-account keys on their own allowance after successful veri
       runtime,
     );
     const input = { headers: { authorization: `Bearer ${key}` } };
-    for (let index = 0; index < 2; index++)
-      expect(
-        (
-          await send(
-            `/api/v1/datasets/${fixture.sales}`,
-            input,
-            "198.18.58.1",
-            app,
-          )
-        ).status,
-      ).toBe(200);
+    expect(
+      (
+        await send(
+          `/api/v1/datasets/${fixture.sales}`,
+          input,
+          "198.18.58.1",
+          app,
+        )
+      ).status,
+    ).toBe(200);
+    const gate = await migrator.connect();
+    try {
+      await gate.query("begin");
+      await gate.query(
+        "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
+      );
+      const writer = await createQueryResultStore(data).create(
+        {
+          id: name,
+          kind: "service_account",
+          via: "mcp",
+          client_id: null,
+          roles: ["viewer"],
+          attributes: {},
+        },
+        {
+          dataset: "ecommerce_sales",
+          columns: [],
+          aqlHash: "a",
+          firstPageSize: 1,
+          allowHandoff: true,
+        },
+      );
+      const result = await writer.finish("sql", { pool: data, pageSize: 1 });
+      expect(result.pending).toBe(true);
+      const observed = vi.spyOn(data, "query");
+      const downloading = send(
+        `/api/v1/query-results/${result.id}.csv`,
+        input,
+        "198.18.58.1",
+        app,
+      );
+      await expect
+        .poll(() =>
+          observed.mock.calls.some(
+            ([query]) =>
+              typeof query === "string" && query.includes("as within_deadline"),
+          ),
+        )
+        .toBe(true);
+      await gate.query("rollback");
+      const response = await downloading;
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("\r\n");
+    } finally {
+      await gate.query("rollback");
+      gate.release();
+    }
     const refused = await send(
       `/api/v1/datasets/${fixture.sales}`,
       input,

@@ -1520,6 +1520,8 @@ export const reportPreview = pgTable(
   ],
 );
 
+const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
+
 export const queryResult = pgTable(
   "query_result",
   {
@@ -1531,6 +1533,7 @@ export const queryResult = pgTable(
     principalId: text("principal_id").notNull(),
     dataset: text("dataset").notNull(),
     rowScope: text("row_scope"),
+    publicationXid: xid8("publication_xid"),
     /** The tags decided when the answer was stored: {unmasked, masked, catalog}. */
     masking: jsonb("masking"),
     aqlHash: text("aql_hash").notNull(),
@@ -1544,6 +1547,9 @@ export const queryResult = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
   (table) => [
+    index("query_result_pending_idx")
+      .on(table.createdAt)
+      .where(sql`${table.publicationXid} is not null`),
     check(
       "query_result_row_scope_check",
       sql`${table.rowScope} ~ '^[a-f0-9]{64}$'`,
@@ -1565,7 +1571,7 @@ export const queryResult = pgTable(
     ),
     check(
       "query_result_retention_check",
-      sql`${table.expiresAt} = ${table.createdAt} + case when ${table.principalKind} = 'anonymous' then interval '1 hour' else interval '24 hours' end`,
+      sql`(${table.publicationXid} is null and ${table.expiresAt} = ${table.createdAt} + case when ${table.principalKind} = 'anonymous' then interval '1 hour' else interval '24 hours' end) or (${table.publicationXid} is not null and ${table.principalKind} <> 'anonymous' and ${table.expiresAt} = '-infinity'::timestamp with time zone)`,
     ),
     index("query_result_owner_idx").on(
       table.principalKind,

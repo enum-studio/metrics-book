@@ -261,6 +261,8 @@ export const SERVICE_CODES = [
   "connection_not_found",
   "engine_query_failed",
   "engine_unavailable",
+  "result_pending",
+  "result_publication_failed",
   "expiry_too_long",
   "forbidden",
   "invalid_body",

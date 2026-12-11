@@ -18,8 +18,9 @@ read as them.
 
 Project format 4. Run `mb upgrade 0.5.0`, then read "Before you upgrade": the
 first run after it rebuilds every mart, and starting the data fresh is the
-simplest path. The API applies migrations 0121 through 0123 when it starts.
+simplest path. The API applies migrations 0121 through 0124 when it starts.
 Migration 0123 builds the masking projection and indexes in the catalog.
+Migration 0124 records whether an MCP download is ready.
 
 `mbr run chain --args '{"full_refresh": true}'` rebuilds incremental models
 from nothing, and `mbr run` takes `--json`.
@@ -33,7 +34,10 @@ Interactive reports send small complete answers directly to the browser. A
 table's Download CSV button prepares the selected table on demand and checks
 that its figures still match. Paginated results and CSV URLs used by custom
 drawing scripts still have stored results. MCP writes batches of rows while the
-warehouse produces the next batch.
+warehouse produces the next batch. An eligible signed-in MCP query can return
+its first page and a pending CSV link before the last transaction commits.
+A reader that follows the link or asks for the next page waits for publication.
+An interrupted writer gives the reader a rerun response.
 
 The web app downloads its startup JavaScript in one file. Opening a report
 fetches the account, brand, navigation and page definition while the screen

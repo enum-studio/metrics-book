@@ -1,3 +1,6 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { z } from "zod";
+import { waitForPublication } from "./query-publication.js";
 import { createServer, connect, type Socket } from "node:net";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
@@ -9,6 +12,7 @@ import { roleUrl } from "../../test/database.js";
 import type { Principal } from "../access/principal.js";
 import {
   createQueryResultStore,
+  resultCursor,
   stageInlinePage,
   type ResultColumn,
 } from "./query-results-store.js";
@@ -204,6 +208,314 @@ it("stages complete batches only, within the row, UTF-8 byte and process limits"
     });
   }
   expect(stageInlinePage(1, 8)?.take().totalRows).toBe(0);
+});
+
+it("hands off an MCP page while its final write is held and publishes every CSV row after release", async () => {
+  const who = { ...owner, via: "mcp" as const };
+  const writer = await store.create(who, {
+    dataset: "handoff",
+    columns: columns.slice(0, 1),
+    aqlHash: "a",
+    firstPageSize: 2,
+    allowHandoff: true,
+  });
+  const gate = await admin.connect();
+  try {
+    await gate.query("begin");
+    await gate.query("lock table query_result_row in share mode");
+    await writer.append([["1"], ["2"], ["3"]]);
+    const handed = writer.finish("sql", { pool, pageSize: 2 });
+    const result = await Promise.race([
+      handed,
+      delay(1000).then(() => {
+        throw new Error("Handoff waited for bulk insert");
+      }),
+    ]);
+    expect(result.firstPage).toEqual([["1"], ["2"]]);
+    const receipt = await pool.query<{ publication_xid: string | null }>(
+      "select publication_xid from query_result where id=$1",
+      [result.id],
+    );
+    expect(receipt.rows[0]?.publication_xid).toBeTruthy();
+    // Older replicas filter by expiry. Their unchanged maintenance job invokes this database function.
+    expect(
+      (
+        await pool.query(
+          "select id from query_result where id=$1 and expires_at>now()",
+          [result.id],
+        )
+      ).rowCount,
+    ).toBe(0);
+    const jobs = new pg.Pool({ connectionString: roleUrl("jobs_rw") });
+    try {
+      await jobs.query("select expire_query_results()");
+    } finally {
+      await jobs.end();
+    }
+    expect(
+      (await pool.query("select id from query_result where id=$1", [result.id]))
+        .rowCount,
+    ).toBe(1);
+    expect(await store.csv(result.id, who)).toBeUndefined();
+    await gate.query("rollback");
+    await expect
+      .poll(
+        async () =>
+          (
+            await pool.query<{ publication_xid: string | null }>(
+              "select publication_xid from query_result where id=$1",
+              [result.id],
+            )
+          ).rows[0]?.publication_xid,
+      )
+      .toBeNull();
+    const csv = await store.csv(result.id, who);
+    if (!csv) throw new Error("Missing ready CSV");
+    let body = "";
+    for await (const chunk of csv.body) body += new TextDecoder().decode(chunk);
+    expect(body).toBe("amount\r\n1\r\n2\r\n3\r\n");
+  } finally {
+    await gate.query("rollback");
+    gate.release();
+    await writer.abort();
+  }
+});
+
+it("bounds pending jobs per owner, resumes a sorted prefix, and restricts publication to the writer", async () => {
+  const who = { ...owner, via: "mcp" as const };
+  const gate = await admin.connect();
+  const options = { pool, pageSize: 2, sort: "amount:desc" };
+  const meta = {
+    dataset: "handoff",
+    aqlHash: "a",
+    columns: columns.slice(0, 1),
+    allowHandoff: true,
+  };
+  const first = await store.create(who, meta);
+  const queued = await store.create(who, meta);
+  try {
+    await gate.query("begin");
+    await gate.query(
+      "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
+    );
+    await first.append(
+      Array.from({ length: 1100 }, (_, i) => [String(i % 401)]),
+    );
+    await queued.append([["4"]]);
+    const result = await first.finish("sql", options);
+    expect(result.pending).toBe(true);
+    expect(result.firstPage).toEqual([["400"], ["400"]]);
+    expect(result.ordinals).toEqual([400, 801]);
+    const foreign = await pool.query<{ ready: boolean }>(
+      "select publish_query_result($1) as ready",
+      [result.id],
+    );
+    expect(foreign.rows).toEqual([{ ready: false }]);
+    let finished = false;
+    const second = queued.finish("sql", options).then((r) => {
+      finished = true;
+      return r;
+    });
+    await delay(50);
+    expect(finished).toBe(false);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int as n from query_result where publication_xid is not null and principal_id=$1",
+          [who.id],
+        )
+      ).rows,
+    ).toEqual([{ n: 1 }]);
+    await gate.query("rollback");
+    expect((await second).pending).toBeUndefined();
+    await expect
+      .poll(
+        async () =>
+          (
+            await store.page(result.id, who, {
+              pageSize: 2,
+              sort: options.sort,
+            })
+          )?.rows,
+      )
+      .toEqual(result.firstPage);
+    const cursor = resultCursor(result.id, options.sort, 801);
+    expect(
+      (
+        await store.page(result.id, who, {
+          pageSize: 1,
+          sort: options.sort,
+          cursor,
+        })
+      )?.rows,
+    ).toEqual([["399"]]);
+  } finally {
+    await gate.query("rollback");
+    gate.release();
+    await Promise.all([first.abort(), queued.abort()]);
+  }
+});
+
+it("finishes synchronously while optional receipt admission or its pool is occupied", async () => {
+  const lock = await admin.connect();
+  const tiny = new pg.Pool({ connectionString: roleUrl("api_rw"), max: 1 });
+  const busy = await tiny.connect();
+  try {
+    await lock.query("begin");
+    await lock.query(
+      "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_handoff'))",
+    );
+    for (const receiptPool of [pool, tiny]) {
+      const who = { ...owner, via: "mcp" as const };
+      const writer = await store.create(who, {
+        dataset: "fallback",
+        columns: columns.slice(0, 1),
+        aqlHash: "a",
+        allowHandoff: true,
+        firstPageSize: 1,
+      });
+      await writer.append([["7"]]);
+      const result = await writer.finish("sql", {
+        pool: receiptPool,
+        pageSize: 1,
+      });
+      expect(result.pending).toBeUndefined();
+      expect((await store.page(result.id, who, { pageSize: 1 }))?.rows).toEqual(
+        [["7"]],
+      );
+    }
+  } finally {
+    await lock.query("rollback");
+    lock.release();
+    busy.release();
+    await tiny.end();
+  }
+});
+
+it("rejects text that PostgreSQL cannot publish before handing off", async () => {
+  for (const cell of ["\0", "\ud800"]) {
+    const who = { ...owner, via: "mcp" as const };
+    const writer = await store.create(who, {
+      dataset: "json-refused",
+      columns: [{ name: "text", type: "string" }],
+      aqlHash: "a",
+      allowHandoff: true,
+      firstPageSize: 1,
+    });
+    await expect(writer.append([[cell]])).rejects.toBeInstanceOf(Error);
+    expect(
+      (
+        await pool.query(
+          "select id from query_result where dataset='json-refused'",
+        )
+      ).rowCount,
+    ).toBe(0);
+  }
+});
+it("preserves the writer's statement timeout on synchronous fallback", async () => {
+  const writers = new pg.Pool({
+    connectionString: roleUrl("api_rw"),
+    statement_timeout: 100,
+  });
+  const gate = await admin.connect();
+  try {
+    await gate.query("begin");
+    await gate.query(
+      "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_handoff')),pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
+    );
+    const writer = await createQueryResultStore(writers).create(
+      { ...owner, via: "mcp" },
+      {
+        dataset: "fallback-timeout",
+        columns: [],
+        aqlHash: "a",
+        allowHandoff: true,
+        firstPageSize: 1,
+      },
+    );
+    await expect(
+      writer.finish("sql", { pool, pageSize: 1 }),
+    ).rejects.toMatchObject({ code: "57014" });
+  } finally {
+    await gate.query("rollback");
+    gate.release();
+    await writers.end();
+  }
+});
+it("rolls back unlinked rows when a receipt cannot be written", async () => {
+  const who = { ...owner, via: "mcp" as const };
+  const writer = await store.create(who, {
+    dataset: "receipt-fail",
+    aqlHash: "a",
+    columns: columns.slice(0, 1),
+    firstPageSize: 1,
+    allowHandoff: true,
+  });
+  await writer.append([["1"]]);
+  await admin.query(
+    "revoke insert(publication_xid) on query_result from api_rw",
+  );
+  try {
+    await expect(
+      writer.finish("sql", { pool, pageSize: 1 }),
+    ).rejects.toMatchObject({ code: "42501" });
+    expect(
+      (
+        await admin.query(
+          "select id from query_result where dataset='receipt-fail'",
+        )
+      ).rowCount,
+    ).toBe(0);
+    expect(
+      (
+        await admin.query(
+          "select 1 from query_result_row where principal_id=$1",
+          [who.id],
+        )
+      ).rowCount,
+    ).toBe(0);
+  } finally {
+    await admin.query(
+      "grant insert(publication_xid) on query_result to api_rw",
+    );
+    await writer.abort();
+  }
+});
+
+it("reports an interrupted publication from a killed API writer process while its final database lock is still held", async () => {
+  const gate = await admin.connect();
+  let child: ChildProcess | undefined;
+  try {
+    await gate.query("begin");
+    await gate.query(
+      "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
+    );
+    child = spawn(
+      process.execPath,
+      ["--import", "tsx", "test/query-publication-writer.ts"],
+      {
+        cwd: new URL("../../", import.meta.url),
+        env: { ...process.env, MB_TEST_PUBLICATION_DB: roleUrl("api_rw") },
+        stdio: ["ignore", "ignore", "inherit", "ipc"],
+      },
+    );
+    const receipt = z
+      .object({ id: z.uuid(), first: z.array(z.array(z.string())) })
+      .parse((await once(child, "message"))[0]);
+    expect(receipt.first).toEqual([["1"]]);
+    const exited = once(child, "exit");
+    child.kill("SIGKILL");
+    await exited;
+    const who = { ...owner, id: "process-restart", via: "mcp" as const };
+    await expect(
+      waitForPublication(pool, receipt.id, who),
+    ).rejects.toMatchObject({ code: "result_publication_failed" });
+    expect(await store.csv(receipt.id, who)).toBeUndefined();
+  } finally {
+    child?.kill("SIGKILL");
+    await gate.query("rollback");
+    gate.release();
+  }
 });
 
 it("overlaps an MCP batch insert with the producer and publishes only after all writes commit", async () => {
