@@ -27,7 +27,6 @@ import itertools
 import json
 import os
 import random
-import resource
 import shutil
 import statistics
 import subprocess
@@ -324,6 +323,14 @@ OPTIONS: dict[str, dict] = {
 THREADS = (4, 8)
 
 
+def peak_rss_mb() -> float:
+    """This process's own peak resident set (VmHWM), not its parent's."""
+    for line in Path("/proc/self/status").read_text().splitlines():
+        if line.startswith("VmHWM:"):
+            return int(line.split()[1]) / 1024
+    return 0.0
+
+
 def load() -> float:
     return float(Path("/proc/loadavg").read_text().split()[0])
 
@@ -581,7 +588,7 @@ def cmd_child(options) -> None:
         connection.execute(f"attach '{serve}' as v (read_only)")
         connection.execute(f"create schema {SCHEMA}")
         for (table,) in connection.execute(
-            "select table_name from duckdb_views() where schema_name = 'marts' and database_name = 'v' order by 1"
+            "select view_name from duckdb_views() where schema_name = 'marts' and database_name = 'v' order by 1"
         ).fetchall():
             connection.execute(
                 f"create table {SCHEMA}.{table} as select * from v.{SCHEMA}.{table}"
@@ -622,7 +629,7 @@ def cmd_child(options) -> None:
                 "start_s": start_s,
                 "passes": passes,
                 "digests": digests,
-                "rss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
+                "rss_mb": peak_rss_mb(),
                 "duckdb_memory_mb": memory / 1e6,
                 "load_before": load_before,
                 "load_after": load(),
@@ -650,8 +657,10 @@ def run_child(root: Path, option: str, threads: int, passes: int, cold: bool) ->
         ],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
+    if process.returncode:
+        raise RuntimeError(f"{option} t{threads}: {process.stderr[-1500:]}")
     return json.loads(process.stdout.strip().splitlines()[-1])
 
 
