@@ -61,6 +61,10 @@ function built(extra: Record<string, string> = {}): string {
     brotliCompressSync(SCRIPT),
   );
   writeFileSync(join(folder, "assets/index-a1b2c3d4.js.gz"), gzipSync(SCRIPT));
+  writeFileSync(
+    join(folder, "assets/logo-d4e5_f6-7.svg.br"),
+    brotliCompressSync(files["assets/logo-d4e5_f6-7.svg"] ?? ""),
+  );
   return folder;
 }
 
@@ -225,6 +229,27 @@ describe("the SPA the api serves", () => {
     const signedOut = await asset("br, gzip", {});
     expect(signedOut.status).toBe(401);
     expect(signedOut.headers.get("content-encoding")).toBeNull();
+    // HEAD answers as GET does, behind the same check.
+    const head = await app.request("/assets/index-a1b2c3d4.js", {
+      method: "HEAD",
+      headers: { cookie, "accept-encoding": "br" },
+    });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-encoding")).toBe("br");
+    const headSignedOut = await app.request("/assets/index-a1b2c3d4.js", {
+      method: "HEAD",
+      headers: { "accept-encoding": "br" },
+    });
+    expect(headSignedOut.status).toBe(401);
+    expect(headSignedOut.headers.get("content-encoding")).toBeNull();
+    // A compressed SVG keeps the policy that stops its script.
+    const svg = await app.request("/assets/logo-d4e5_f6-7.svg", {
+      headers: { cookie, "accept-encoding": "br" },
+    });
+    expect(svg.headers.get("content-encoding")).toBe("br");
+    expect(svg.headers.get("content-security-policy")?.split(", ").at(-1)).toBe(
+      "default-src 'none'; sandbox",
+    );
     // The copies are never their own addresses.
     for (const path of [
       "/assets/index-a1b2c3d4.js.br",
@@ -526,6 +551,18 @@ describe("loadSpa", () => {
     const folder = built();
     symlinkSync("/etc/hosts", join(folder, "assets/index-b2c3d4e5.css.br"));
     expect(() => loadSpa(folder)).toThrow("assets/index-b2c3d4e5.css.br");
+  });
+
+  it("refuses a compressed copy that does not decode to its file", () => {
+    const folder = built();
+    writeFileSync(
+      join(folder, "assets/index-b2c3d4e5.css.br"),
+      brotliCompressSync("body { display: none; }"),
+    );
+    expect(() => loadSpa(folder)).toThrow("assets/index-b2c3d4e5.css.br");
+    const gz = built();
+    writeFileSync(join(gz, "assets/index-b2c3d4e5.css.gz"), "not gzip");
+    expect(() => loadSpa(gz)).toThrow("assets/index-b2c3d4e5.css.gz");
   });
 
   it("refuses an asset name without vite's content hash", () => {

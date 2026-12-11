@@ -5,6 +5,7 @@ import type { Logger } from "../log.js";
 import type { Mode } from "../brand/load.js";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { type Context, Hono } from "hono";
 import { sessionCookieName, type Auth } from "../auth/auth.js";
 import { sessionPerson } from "../auth/authenticate.js";
@@ -146,31 +147,37 @@ type SpaFile = {
 /** The compressed copies the build writes beside a file (apps/web/vite.config.ts), by suffix. */
 const ENCODINGS = { ".br": "br", ".gz": "gzip" } as const;
 type Encoding = (typeof ENCODINGS)[keyof typeof ENCODINGS];
+const DECODE: Readonly<Record<Encoding, (copy: Uint8Array) => Uint8Array>> = {
+  br: brotliDecompressSync,
+  gzip: gunzipSync,
+};
 
 /**
- * The copy of a file to send for the request's Accept-Encoding: brotli, then
- * gzip, then the file as built. A coding refused with q=0 is never chosen.
+ * The bytes to send for the request's Accept-Encoding and the coding they are
+ * in: brotli, then gzip, then the file as built. A coding refused with q=0 is
+ * never chosen, and a coding is named only with its own copy's bytes.
  */
-export function chooseEncoding(
+export function encodedBody(
   accept: string | undefined,
   file: SpaFile,
-): Encoding | null {
+): { body: Uint8Array<ArrayBuffer>; encoding: Encoding | null } {
   const accepted = new Set(
     (accept ?? "").split(",").flatMap((entry) => {
       const [coding = "", ...params] = entry.trim().toLowerCase().split(";");
       const refused = params.some((param) =>
         /^q=0(?:\.0{0,3})?$/.test(param.trim()),
       );
-      return coding === "" || refused ? [] : [coding];
+      return coding === "" || refused ? [] : [coding.trim()];
     }),
   );
-  if (file.br !== undefined && accepted.has("br")) return "br";
+  if (file.br !== undefined && accepted.has("br"))
+    return { body: file.br, encoding: "br" };
   if (
     file.gzip !== undefined &&
     (accepted.has("gzip") || accepted.has("x-gzip"))
   )
-    return "gzip";
-  return null;
+    return { body: file.gzip, encoding: "gzip" };
+  return { body: file.body, encoding: null };
 }
 
 /** The built SPA, read once at start; index is null when no build was loaded. */
@@ -232,7 +239,22 @@ export function loadSpa(folder: string): Spa {
       throw new Error(
         `${join(folder, ASSETS, name)} is a compressed copy of no file the SPA serves`,
       );
-    file[ENCODINGS[suffix]] = read(join(ASSETS, name));
+    const encoding = ENCODINGS[suffix];
+    const copy = read(join(ASSETS, name));
+    // A copy that does not decode to its file's bytes would send other
+    // content to the browsers that accept its coding.
+    const decodes = (() => {
+      try {
+        return Buffer.from(DECODE[encoding](copy)).equals(file.body);
+      } catch {
+        return false;
+      }
+    })();
+    if (!decodes)
+      throw new Error(
+        `${join(folder, ASSETS, name)} does not decode to the file it sits beside`,
+      );
+    file[encoding] = copy;
   }
   return { index, assets };
 }
@@ -361,24 +383,23 @@ export function spaRoutes(
     if ("response" in refused) return refused.response;
     const file = spa.assets.get(c.req.param("name"));
     if (file === undefined) return c.json({ error: "not_found" }, 404);
-    const encoding = chooseEncoding(c.req.header("accept-encoding"), file);
-    return c.body(
-      encoding === null ? file.body : (file[encoding] ?? file.body),
-      200,
-      {
-        "Content-Type": file.type,
-        // Caches keep one copy per coding the browser accepts.
-        Vary: "Accept-Encoding",
-        ...(encoding !== null && { "Content-Encoding": encoding }),
-        "Cache-Control":
-          "anonymous" in refused
-            ? "public, max-age=31536000, immutable"
-            : "private, max-age=31536000, immutable",
-        ...(extname(c.req.param("name")) === ".svg" && {
-          "Content-Security-Policy": SVG_POLICY,
-        }),
-      },
+    const { body, encoding } = encodedBody(
+      c.req.header("accept-encoding"),
+      file,
     );
+    return c.body(body, 200, {
+      "Content-Type": file.type,
+      // Caches keep one copy per coding the browser accepts.
+      Vary: "Accept-Encoding",
+      ...(encoding !== null && { "Content-Encoding": encoding }),
+      "Cache-Control":
+        "anonymous" in refused
+          ? "public, max-age=31536000, immutable"
+          : "private, max-age=31536000, immutable",
+      ...(extname(c.req.param("name")) === ".svg" && {
+        "Content-Security-Policy": SVG_POLICY,
+      }),
+    });
   });
   return routes;
 }
