@@ -118,7 +118,12 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def sign_in(client: httpx.Client) -> None:
-    signed = client.post("/api/auth/dev/sign-in", json={"email": DEV_ADMIN})
+    # The auth routes refuse a POST that names no origin, as a browser's does.
+    signed = client.post(
+        "/api/auth/dev/sign-in",
+        json={"email": DEV_ADMIN},
+        headers={"Origin": str(client.base_url).rstrip("/")},
+    )
     if signed.status_code != 200:
         sys.exit(f"dev sign-in refused: {signed.status_code}; is this a dev stack?")
 
