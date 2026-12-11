@@ -3608,10 +3608,10 @@ reader before a row leaves; only anfra is skipped.
 
 `answer-warm-up.ts` fills the kept answers above before people ask. It reads
 every page's default state, and each read REST, MCP, the CLI or a report
-repeated, once for each reader shape: a set of roles and attributes, which
+asked at least twice, once for each reader shape: a set of roles and attributes, which
 decides a reader's row rules and mask set. It reads again when a publish,
-rollback, catalog sync or new UTC day changes the runs, catalog or day, and
-when a reader of a shape not yet warmed reads. It starts at boot, so a fresh
+rollback, catalog sync or new UTC day changes the runs, catalog or day; a
+reader of a shape not yet warmed has that shape alone warmed. It starts at boot, so a fresh
 deployment's first publish warms every page with no reading history.
 
 - **Every warm read is a governed read.** It goes through the same page read
@@ -3619,12 +3619,17 @@ deployment's first publish warms every page with no reading history.
   records it before and after anfra, the row plan and masking proofs run on
   its SQL, and its rate limits apply. Its principal is a service account named
   `answer_warm_up_<shape digest>` with that shape's roles and attributes and
-  no other grant; Cerbos decides for it what it decides for a reader of that
-  shape. A shape that may not read a page is refused, counted and skipped.
+  no other grant. Both project schemas refuse a declared service account
+  named with that prefix, so no project account shares its rate counters,
+  results or audit rows. Cerbos sees `principal_kind: service_account`, so a
+  policy that tests the kind or the id can decide differently for it than for
+  a person of the shape: that only refuses the warm read, or fills an entry
+  under another mask set or SQL that no such person finds. A refused read is
+  counted and skipped.
 - **Nothing it reads leaves the process.** It answers no request and sends
   nothing. Its page reads keep no part in the result store (`stores` is
   false); a query that must be stored, such as a sorted table, is stored under
-  its own principal, which nobody else can read. The rows go only into the
+  its own principal, which no request reads. The rows go only into the
   kept answers, under the keys above.
 - **A reader takes only what its own SQL and mask set find.** A warm read
   fills an entry exactly as that shape's reader would. A later reader finds
@@ -3639,10 +3644,17 @@ deployment's first publish warms every page with no reading history.
   readers seen since start: people and service accounts reading as
   themselves, never an export, an impersonation, an alert check or an
   anonymous reader. Only roles and attributes are kept, at most 200 shapes and
-  500 repeated reads, and a pass reads for at most 50 shapes, the most
-  recently seen first.
+  500 repeated reads of at most 16 KiB of input each, and a pass reads for at
+  most 50 shapes, the most recently seen first.
+- **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
+  read's rows in `audit_event`: about pages times shapes times one plus two
+  per query each pass, a pass after each publish, catalog sync and UTC day.
+  The ops query latency budget leaves the warm-up's account out; the usage
+  rollup still counts it as an agent until its own change.
 - **It never crowds out readers.** Its reads take the background admission
-  lane, behind every reader's, with a pause between reads. A pass while a
+  lane, behind every reader's, with a pause between reads, and each shape's
+  account waits 1.1 s per dataset it read before its next read, under the
+  60 tokens a minute each principal has. A pass while a
   publish is switching waits for the switch; a new generation frees the old
   one's entries (`dropOtherRuns`) before it reads.
 

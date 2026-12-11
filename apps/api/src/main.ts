@@ -953,6 +953,8 @@ answerWarmUp.start();
 
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
+  // Stops starting warm reads now; the one in flight ends with the requests.
+  const warmUpStopped = answerWarmUp.stop();
   auth.anonymousLimits?.close();
   app.authenticate.close();
   // Stops taking connections and waits for the requests in flight, then
@@ -963,7 +965,7 @@ function shutDown(signal: NodeJS.Signals): void {
       process.exitCode = 1;
     }
     Promise.all([
-      answerWarmUp.stop(),
+      warmUpStopped,
       alertChecks.stop(),
       deliveryReconciliation.stop(),
       notificationDelivery.stop(),

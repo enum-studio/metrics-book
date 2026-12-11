@@ -3278,8 +3278,10 @@ describe("a query answer kept in memory", () => {
         });
       const countries = (records: readonly unknown[][]) =>
         [...new Set(records.map(([country]) => country))].sort();
+      // Asked twice, so the warm-up reads it again.
       const before = await ask(scoped(one));
       expect(countries(before.result.records)).toEqual([one]);
+      await ask(scoped(one));
       expect(asked.rows).toBe(1);
       // A publish: the warm-up reads the remembered read again, as its shape.
       second = await serveFlaggedRun(migrator);

@@ -1068,19 +1068,19 @@ default state ahead of time, once per reader shape, into the kept answers
 
 - **What it reads.** Every page in the catalog, the most viewed in the last 7
   days first (`recent_visit`), planned as a person's open page. Then each read
-  that REST, MCP, the CLI or a report made since start, the most repeated
-  first. Pages are read whole, so their queries are not repeated one by one.
+  that REST, MCP, the CLI or a report asked at least twice since start, the
+  most repeated first. Pages are read whole, so their queries are not repeated one by one.
 - **For whom.** One service account per reader shape, the roles and
   attributes that decide row rules and masking. Shapes come from the access
   rules and from readers seen since start. At most 50 a pass.
 - **When.** At start, then whenever the runs in force, the newest passed
-  catalog sync or the UTC day changes, looked at every 15 seconds, and when a
-  reader of a new shape reads. A fresh deployment has no reading history, so
+  catalog sync or the UTC day changes, looked at every 15 seconds. A reader of
+  a new shape has that shape alone warmed at the next look. A fresh deployment has no reading history, so
   its first publish warms every page for every shape the access rules give.
 - **How hard.** One read at a time, page by page with each page read for
   every shape, in the background admission lane, with a 250 ms pause between
-  reads and at least 1.1 s between two reads of one shape, under the 60 a
-  minute each principal may make. Each read is decided, audited and rate
+  reads, and each shape waits 1.1 s per dataset it read before its next read,
+  under the 60 tokens a minute each principal has. Each read is decided, audited and rate
   limited as its own service account.
 
 When this stops being right: when the shapes outgrow 50, when a pass takes

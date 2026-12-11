@@ -38,6 +38,9 @@ export const WARM_PAUSE_MS = 250;
  * well under the 60 a minute every principal may (QUERY_RATE_LIMIT).
  */
 export const WARM_SPACING_MS = 1_100;
+/** A read is read again once asked this often, and only when its input is this small. */
+export const WARM_REPEAT_COUNT = 2;
+export const WARM_REPEAT_INPUT_BYTES = 16 * 1024;
 /** The service account every warm read is decided and audited as. */
 export const WARM_ACCOUNT = WARM_ACCOUNT_PREFIX.slice(0, -1);
 
@@ -135,8 +138,9 @@ export function createAnswerWarmUp(deps: {
     { shape: WarmShape; input: QueryInput; count: number }
   >();
   let warmed: string | undefined;
-  // The shapes the last pass read for.
+  // The shapes the last full pass read for, and those first seen since.
   let warmedShapes = new Set<string>();
+  const pending = new Map<string, WarmShape>();
   let running: Promise<WarmReport | undefined> | undefined;
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
@@ -223,11 +227,24 @@ export function createAnswerWarmUp(deps: {
     const started = now();
     const found = await trigger();
     if (found === undefined) return undefined;
-    if (!force && found.key === warmed) return undefined;
-    // A new generation's answers replace the old one's: free the old at once.
-    deps.queryAnswers.dropOtherRuns(found.runs);
-    const { list, skipped } = await shapes();
-    warmedShapes = new Set(list.map(shapeKey));
+    // A new generation, catalog or day reads for every shape; otherwise only
+    // the shapes first seen since, under the generation already warmed.
+    const full = force || found.key !== warmed;
+    if (!full && pending.size === 0) return undefined;
+    let list: WarmShape[];
+    let skipped = 0;
+    if (full) {
+      // A new generation's answers replace the old one's: free the old at once.
+      deps.queryAnswers.dropOtherRuns(found.runs);
+      ({ list, skipped } = await shapes());
+      pending.clear();
+      warmedShapes = new Set(list.map(shapeKey));
+    } else {
+      list = [...pending.values()];
+      pending.clear();
+      for (const shape of list) warmedShapes.add(shapeKey(shape));
+    }
+    const listed = new Set(list.map(shapeKey));
     const pages = await pageOrder();
     const report: WarmReport = {
       trigger: createHash("sha256")
@@ -236,7 +253,7 @@ export function createAnswerWarmUp(deps: {
         .slice(0, 16),
       shapes: list.length,
       pages: pages.length,
-      repeats: repeats.size,
+      repeats: 0,
       reads: 0,
       refused: 0,
       failed: 0,
@@ -244,17 +261,19 @@ export function createAnswerWarmUp(deps: {
       stopped: false,
       ms: 0,
     };
-    // When each shape's account last started a read.
-    const lastRead = new Map<string, number>();
+    // When each shape's account may start its next read: a read spends one
+    // rate-limit token per dataset it reads, so it waits that many spacings.
+    const nextRead = new Map<string, number>();
     const settle = async (
       principal: Principal,
-      read: () => Promise<unknown>,
+      read: () => Promise<number>,
     ) => {
-      const last = lastRead.get(principal.id);
-      if (last !== undefined) await wait(last + spacingMs - now());
-      lastRead.set(principal.id, now());
+      const next = nextRead.get(principal.id);
+      if (next !== undefined) await wait(next - now());
+      const at = now();
+      let tokens = 1;
       try {
-        await read();
+        tokens = await read();
         report.reads++;
       } catch (error) {
         // A shape that may not read a page or dataset is refused as a reader
@@ -263,6 +282,7 @@ export function createAnswerWarmUp(deps: {
         if (status !== undefined && status < 500) report.refused++;
         else report.failed++;
       }
+      nextRead.set(principal.id, at + spacingMs * Math.max(1, tokens));
       await wait(pauseMs);
     };
     const body = JSON.parse(
@@ -288,24 +308,33 @@ export function createAnswerWarmUp(deps: {
             { interactive: true, stores: () => false },
           );
           await read.run(() => undefined);
+          return new Set(read.plan.queries.map((query) => query.dataset)).size;
         });
       }
     }
-    // Repeated reads: REST, MCP and CLI queries and reports, the most asked first.
+    // Repeated reads: REST, MCP and CLI queries and reports asked at least
+    // twice, the most asked first, for the shapes this pass reads for.
     const queryPageDataset = deps.queries.queryPageDataset;
+    const again = [...repeats.values()]
+      .filter(
+        ({ shape, count }) =>
+          count >= WARM_REPEAT_COUNT && listed.has(shapeKey(shape)),
+      )
+      .sort((a, b) => b.count - a.count);
+    report.repeats = again.length;
     if (queryPageDataset !== undefined)
-      for (const { shape, input } of [...repeats.values()].sort(
-        (a, b) => b.count - a.count,
-      )) {
+      for (const { shape, input } of again) {
         if (stopped) break;
         const principal = warmPrincipal(shape);
-        await settle(principal, () =>
-          queryPageDataset(principal, input, { requestId: randomUUID() }),
-        );
+        await settle(principal, async () => {
+          await queryPageDataset(principal, input, { requestId: randomUUID() });
+          return 1;
+        });
       }
     // A pass the trigger moved under reads again at the next look.
     const after = await trigger().catch(() => undefined);
-    warmed = after?.key === found.key ? found.key : undefined;
+    if (after?.key !== found.key) warmed = undefined;
+    else if (full) warmed = found.key;
     report.stopped = stopped;
     report.ms = now() - started;
     deps.logger.info("answers warmed", report);
@@ -328,26 +357,30 @@ export function createAnswerWarmUp(deps: {
 
   return {
     /**
-     * Learns a reader's shape from a read it made. A new shape is warmed at
-     * the next look, for every page, under the generation already warmed.
+     * Learns a reader's shape from a read it made. A shape first seen since
+     * start is warmed alone at the next look, under the generation already
+     * warmed; once per shape, so shapes past the caps never keep every look
+     * busy.
      */
     observe(principal: Principal) {
       if (!readsAsItself(principal)) return;
       const shape = sorted(principal);
       const key = shapeKey(shape);
-      // Once per shape since start, so shapes past the cap never keep
-      // every look busy.
       const first = !seen.has(key);
       remember(seen, key, shape, WARM_SEEN_MAX);
-      if (first && !warmedShapes.has(key)) warmed = undefined;
+      if (first && !warmedShapes.has(key))
+        remember(pending, key, shape, shapesMax);
     },
-    /** Remembers a standalone read (REST, MCP, CLI, a report) to read again. */
+    /** Counts a standalone read (REST, MCP, CLI, a report), to read again once repeated. */
     repeat(principal: Principal, input: QueryInput) {
       // A sorted read is stored, so it is read again by its reader, not here.
       if (!readsAsItself(principal) || input.sort !== undefined) return;
+      const text = JSON.stringify(input);
+      // A large input is not kept: the memory it holds stays small.
+      if (Buffer.byteLength(text) > WARM_REPEAT_INPUT_BYTES) return;
       const shape = sorted(principal);
       const key = createHash("sha256")
-        .update(JSON.stringify([shapeKey(shape), input]))
+        .update(JSON.stringify([shapeKey(shape), text]))
         .digest("hex");
       const before = repeats.get(key);
       remember(

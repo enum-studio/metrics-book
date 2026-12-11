@@ -58,6 +58,7 @@ function harness(
           }),
         });
         return Promise.resolve({
+          plan: { queries: [], refused: [] },
           run: () => Promise.resolve(),
         } as never);
       },
@@ -141,12 +142,20 @@ describe("a warm-up pass", () => {
     // A known shape changes nothing; a new one is warmed at the next look.
     warm.observe(person());
     expect(await warm.pass()).toBeUndefined();
+    // The new shape alone, every page.
     warm.observe(person({ roles: ["editor"] }));
-    await warm.pass();
-    expect(reads).toHaveLength(9);
+    expect(await warm.pass()).toMatchObject({ shapes: 1, reads: 3 });
+    const editor = warmPrincipal({ roles: ["editor"], attributes: {} }).id;
+    expect(reads.slice(3).map(({ id }) => id)).toEqual([
+      editor,
+      editor,
+      editor,
+    ]);
+    expect(await warm.pass()).toBeUndefined();
+    // A new generation: every shape again.
     state.stamp = "served:run_2@t2";
-    await warm.pass();
-    expect(reads).toHaveLength(15);
+    expect(await warm.pass()).toMatchObject({ shapes: 2, reads: 6 });
+    expect(reads).toHaveLength(12);
   });
 
   it("waits while a publish is switching", async () => {
@@ -176,5 +185,37 @@ describe("a warm-up pass", () => {
     warm.observe(warmPrincipal({ roles: ["viewer"], attributes: {} }));
     expect(await warm.pass()).toMatchObject({ shapes: 0, reads: 0 });
     expect(reads).toEqual([]);
+  });
+
+  it("reads again only what was asked twice, and keeps no large input", async () => {
+    const state = { stamp: "served:run_1@t1", viewed: [] };
+    const asked: string[] = [];
+    const warm = createAnswerWarmUp({
+      pool: fakePool(state),
+      pageRead: { start: () => Promise.reject(new Error("no pages")) },
+      queries: {
+        queryPageDataset: (_principal, input) => {
+          asked.push(input.aql);
+          return Promise.resolve({} as never);
+        },
+      },
+      queryAnswers: queryAnswerCache(),
+      pagePaths: [],
+      assignedShapes: () => Promise.resolve([]),
+      logger: createLogger("error"),
+      pauseMs: 0,
+      spacingMs: 0,
+    });
+    const reader = person({ via: "api" });
+    const read = (aql: string) => ({ dataset: "orders", aql });
+    warm.observe(reader);
+    warm.repeat(reader, read("twice"));
+    warm.repeat(reader, read("twice"));
+    warm.repeat(reader, read("once"));
+    const large = "x".repeat(17 * 1024);
+    warm.repeat(reader, read(large));
+    warm.repeat(reader, read(large));
+    expect(await warm.pass()).toMatchObject({ repeats: 1, reads: 1 });
+    expect(asked).toEqual(["twice"]);
   });
 });
