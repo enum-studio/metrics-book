@@ -91,6 +91,8 @@ TABLES = frozenset(
         "catalog_model_test_scope",
         "catalog_node",
         "catalog_sync",
+        "catalog_horizon",
+        "catalog_write",
         "dbt_test_result",
         "embedding_usage",
         "job_request",
@@ -284,6 +286,8 @@ FUNCTIONS = frozenset(
         "anonymize_refused_sign_ins",
         "prune_anonymous_history",
         "catalog_node_synced_at",
+        "catalog_write_compact",
+        "catalog_write_record",
         "catalog_policy_tag_names",
         "catalog_policy_tag_maps",
         "catalog_policy_tag_keys",
@@ -1069,6 +1073,9 @@ def selected_toc(data: bytes) -> bytes:
                 # A set-password link's digest and a password's hash.
                 "password_link",
                 "password_credential",
+                # Transaction ids of another cluster mean nothing here; the
+                # restored horizon row makes every earlier reading stale.
+                "catalog_write",
             }
         ):
             continue
@@ -1425,6 +1432,8 @@ CONSTRAINTS = frozenset(
         "catalog_model_test_scope_sync_id_catalog_sync_id_fk",
         "catalog_model_sql_model_id_catalog_node_id_fk",
         "catalog_model_sql_pkey",
+        "catalog_horizon_pkey",
+        "catalog_write_pkey",
         "catalog_dbt_test_sql_test_id_catalog_dbt_test_id_fk",
         "catalog_dbt_test_sql_pkey",
         "device_code_device_code_unique",

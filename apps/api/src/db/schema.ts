@@ -1224,6 +1224,36 @@ export const policyTagLineageColumn = pgTable(
   ],
 );
 
+const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
+
+/*
+ * One row per transaction that wrote catalog_node, catalog_edge or a policy
+ * tag lineage table, written by statement triggers no writer can skip, in the
+ * writer's own transaction. Each writer inserts its own transaction id, so
+ * writers never wait on each other here. A reader that read the catalog in a
+ * snapshot knows that reading is current while no committed row is missing
+ * from that snapshot (apps/api/src/services/catalog-version.ts).
+ */
+export const catalogWrite = pgTable("catalog_write", {
+  xid: xid8("xid").primaryKey(),
+});
+
+/*
+ * Rows of catalog_write below the horizon have been deleted. A reading whose
+ * snapshot predates the horizon, or that saw this row with another value or
+ * xmin, is stale: compaction and a restore both write the row anew.
+ */
+export const catalogHorizon = pgTable(
+  "catalog_horizon",
+  {
+    id: boolean("id").primaryKey().default(true),
+    horizon: xid8("horizon")
+      .notNull()
+      .default(sql`'0'::xid8`),
+  },
+  (table) => [check("catalog_horizon_singleton_check", sql`${table.id}`)],
+);
+
 /*
  * A publish or rollback the runner is about to make: the run whose marts the
  * warehouse will serve, written before the switch. Until a passed publish or
@@ -1519,8 +1549,6 @@ export const reportPreview = pgTable(
     ),
   ],
 );
-
-const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
 
 export const queryResult = pgTable(
   "query_result",
