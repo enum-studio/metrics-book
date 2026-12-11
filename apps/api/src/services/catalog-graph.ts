@@ -439,3 +439,81 @@ export function forgetCatalogGraph(): void {
   held = undefined;
   pending = undefined;
 }
+
+/** A pool the graph keeper borrows one client from per check. */
+export type GraphKeeperPool = {
+  connect(): Promise<Queryable & { release(error?: Error | boolean): void }>;
+};
+
+/** How often the keeper asks whether the catalog changed. */
+export const GRAPH_KEEPER_MS = 2_000;
+/** The longest wait between checks while they keep failing. */
+export const GRAPH_KEEPER_BACKOFF_MS = 60_000;
+
+/**
+ * Keeps the graph loaded, so a person's request rarely reads it whole: the
+ * keeper reads it at start, and again within GRAPH_KEEPER_MS (plus the read
+ * itself) of a catalog change such as a catalog sync. A request that comes
+ * sooner, or whose snapshot is older than the kept graph, reads its own, as
+ * it did before. Each check is a reader like any request's, a read-only
+ * snapshot through catalogGraph, so the graph it keeps is kept and served by
+ * the same rules. While nothing changed, a check is the change mark and the
+ * snapshot check. A failed check is reported, and the wait before the next
+ * doubles, up to GRAPH_KEEPER_BACKOFF_MS; requests read the graph meanwhile.
+ */
+export function keepCatalogGraphWarm(
+  pool: GraphKeeperPool,
+  failed: (error: unknown) => void,
+  everyMs = GRAPH_KEEPER_MS,
+): { ready: Promise<void>; stop(): Promise<void> } {
+  let stopped = false;
+  let wait = everyMs;
+  let timer: NodeJS.Timeout | undefined;
+  const once = async (): Promise<boolean> => {
+    try {
+      const client = await pool.connect();
+      try {
+        await client.query("begin isolation level repeatable read read only");
+        await catalogGraph(client);
+      } finally {
+        await client.query("rollback").then(
+          () => {
+            client.release();
+          },
+          (cause: unknown) => {
+            client.release(
+              cause instanceof Error ? cause : new Error(String(cause)),
+            );
+          },
+        );
+      }
+      return true;
+    } catch (error) {
+      try {
+        failed(error);
+      } catch {
+        // A report that fails must not stop the keeper or the process.
+      }
+      return false;
+    }
+  };
+  // One check at a time: the next is scheduled only once this one ends.
+  let running = Promise.resolve();
+  const check = () => {
+    running = once().then((passed) => {
+      wait = passed ? everyMs : Math.min(wait * 2, GRAPH_KEEPER_BACKOFF_MS);
+      if (stopped) return;
+      timer = setTimeout(check, wait);
+      timer.unref();
+    });
+  };
+  check();
+  return {
+    ready: running,
+    async stop() {
+      stopped = true;
+      clearTimeout(timer);
+      await running;
+    },
+  };
+}
