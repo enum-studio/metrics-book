@@ -14,6 +14,8 @@ import {
 } from "./early-read";
 import { pageReadQuery } from "./page-read";
 import { SHARED_FILTERS_KEY } from "./shared-filters";
+import { forgetInlineDefinition, PAGE_INLINE_ID } from "./page-inline";
+import { pageReadRequest } from "@metrics-book/charts/page-queries";
 
 const posted = vi.hoisted(() => ({
   bodies: [] as string[],
@@ -104,6 +106,8 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   vi.unstubAllGlobals();
+  document.getElementById(PAGE_INLINE_ID)?.remove();
+  forgetInlineDefinition();
 });
 
 it("names the storage the boot script reads as the app writes it", () => {
@@ -112,6 +116,7 @@ it("names the storage the boot script reads as the app writes it", () => {
     EARLY_READ_GLOBAL,
     SHARED_FILTERS_KEY,
     KEPT_KEY,
+    PAGE_INLINE_ID,
   ])
     expect(bootSource).toContain(`"${key}"`);
 });
@@ -313,4 +318,112 @@ it("records the read as it is sent, before a slow answer arrives", async () => {
     ),
   ).toEqual([`/pages/${PATH}?period=last_30_days`]);
   await client.cancelQueries();
+});
+
+/** The definition and read body a person's HTML carries (apps/api/src/spa/page-inline.ts). */
+const FIRST_BODY = pageReadRequest({
+  viewer: VIEWER,
+  interactive: true,
+  filters: {},
+  parameter: null,
+});
+function carry(inline: Record<string, unknown> = {}) {
+  const block = document.createElement("script");
+  block.type = "application/json";
+  block.id = PAGE_INLINE_ID;
+  block.textContent = JSON.stringify({
+    path: PATH,
+    status: 200,
+    answer: { filters: ["period"] },
+    read: FIRST_BODY,
+    ...inline,
+  });
+  document.body.append(block);
+}
+
+it("sends the read the HTML carries on a first visit, and the page takes it without asking again", async () => {
+  window.history.replaceState(null, "", `/pages/${PATH}`);
+  const fetches: Request[] = [];
+  vi.stubGlobal("fetch", (input: string, init: RequestInit) => {
+    fetches.push(new Request(new URL(input, location.origin), init));
+    return Promise.resolve(stream());
+  });
+  carry();
+  expect(await boot()).toMatchObject({ url: URL_OF_READ, body: FIRST_BODY });
+  expect(fetches).toHaveLength(1);
+  const client = new QueryClient();
+  const snapshot = await client.query(pageReadQuery(PATH, {}, null, VIEWER));
+  expect(snapshot.phase).toBe("done");
+  expect(posted.bodies).toEqual([]);
+});
+
+it.each([
+  [
+    "an address with a query",
+    () => {
+      window.history.replaceState(
+        null,
+        "",
+        `/pages/${PATH}?period=last_7_days`,
+      );
+    },
+  ],
+  [
+    "a kept answer for the page",
+    () => {
+      sessionStorage.setItem(
+        KEPT_KEY,
+        JSON.stringify({ queries: [{ queryKey: ["pages", "read", PATH] }] }),
+      );
+    },
+  ],
+  [
+    "a stored shared value of one of the page's filters",
+    () => {
+      localStorage.setItem(
+        SHARED_FILTERS_KEY,
+        JSON.stringify({ person: "p-1", values: { period: "last_7_days" } }),
+      );
+    },
+  ],
+  [
+    "a block of another page",
+    () => {
+      document.getElementById(PAGE_INLINE_ID)?.remove();
+      carry({ path: "other/page" });
+    },
+  ],
+  [
+    "a block with no read",
+    () => {
+      document.getElementById(PAGE_INLINE_ID)?.remove();
+      carry({ read: undefined, status: 404 });
+    },
+  ],
+  [
+    "an unreadable block",
+    () => {
+      const block = document.getElementById(PAGE_INLINE_ID);
+      if (block !== null) block.textContent = "{";
+    },
+  ],
+])("sends no carried read for %s", async (_, change) => {
+  window.history.replaceState(null, "", `/pages/${PATH}`);
+  const fetches = vi.fn();
+  vi.stubGlobal("fetch", fetches);
+  carry();
+  change();
+  expect(await boot()).toBeUndefined();
+  expect(fetches).not.toHaveBeenCalled();
+});
+
+it("sends the carried read when a shared value names none of the page's filters", async () => {
+  window.history.replaceState(null, "", `/pages/${PATH}`);
+  vi.stubGlobal("fetch", () => Promise.resolve(stream()));
+  localStorage.setItem(
+    SHARED_FILTERS_KEY,
+    JSON.stringify({ person: "p-1", values: { market: "DK" } }),
+  );
+  carry();
+  expect(await boot()).toMatchObject({ body: FIRST_BODY });
 });

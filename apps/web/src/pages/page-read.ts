@@ -1,5 +1,9 @@
 import type { QueryInput } from "@metrics-book/charts/page-filters";
-import { partNames, type TableLayout } from "@metrics-book/charts/page-queries";
+import {
+  pageReadRequest,
+  partNames,
+  type TableLayout,
+} from "@metrics-book/charts/page-queries";
 import {
   queryOptions,
   useQuery,
@@ -375,20 +379,20 @@ export const pageReadQuery = (
     queryFn: async ({ client, signal, queryKey }) => {
       let snapshot = startSnapshot();
       client.setQueryData(queryKey, snapshot);
-      const request = {
-        ...(caller === "interactive" &&
-          (viewer === "anonymous" || viewer?.startsWith("person:")) && {
-            inline_complete: true,
-          }),
-        ...(deferKpiComparisons && { defer_kpi_comparison_series: true }),
-        ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),
-        ...(parameter !== null && { parameter }),
-        ...(blocks !== undefined && { blocks: [...blocks] }),
-      };
+      const json = pageReadRequest({
+        viewer,
+        interactive: caller === "interactive",
+        filters,
+        parameter,
+        blocks,
+      });
+      // The typed body the client checks; the bytes sent are `json`.
+      const request = JSON.parse(json) as NonNullable<
+        operations["read_page"]["requestBody"]
+      >["content"]["application/json"];
       // The open page's own read can start from the HTML (early-read.ts):
       // taken only when it is this exact request.
       const opened = caller === "interactive" && blocks === undefined;
-      const json = JSON.stringify(request);
       const shared = opened ? sharedNow() : null;
       const early = opened ? takeEarlyRead(pageReadUrl(path), json) : undefined;
       if (early !== undefined) {
