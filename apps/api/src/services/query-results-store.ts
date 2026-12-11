@@ -247,6 +247,7 @@ export function createQueryResultStore(
       const abort = async () => {
         if (closed) return;
         closed = true;
+        completePage = undefined;
         clearTimeout(timer);
         await lease.rollback();
       };
@@ -381,11 +382,13 @@ export function createQueryResultStore(
             }
             await lease.commit();
             closed = true;
+            const committedPage = completePage;
+            completePage = undefined;
             return {
               id,
               totalRows,
               bytes,
-              ...(completePage && { completePage }),
+              ...(committedPage && { completePage: committedPage }),
             };
           } catch (error) {
             await abort();
