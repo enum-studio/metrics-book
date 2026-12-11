@@ -306,6 +306,11 @@ another path, for example `pages/team/guides.yml`. Pages under
   with it only that one more. It failed on every run since the CLI tests began
   setting the folder
   ([#350](https://github.com/enum-studio/metrics-book/pull/350)).
+- Migration `0125_saved_item_block_check_form` writes the saved item block
+  check as `>= 1 and <= 512`, which prints the same after a dump and restore,
+  so the restore drill's schema comparison passes again. The rule is
+  unchanged
+  ([#366](https://github.com/enum-studio/metrics-book/pull/366)).
 - The generated `/api/v1` types moved to `packages/client/src/schema.d.ts`.
   `pnpm --filter @metrics-book/client gen:api` writes them, and the web app's
   `gen:api` runs the same command. The warehouse provider is now a literal
