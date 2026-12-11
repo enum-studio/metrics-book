@@ -14,6 +14,8 @@ import {
 import { checkChanges } from "../services/change-marks.js";
 import { createAuthenticate } from "./authenticate.js";
 import { createCredentialHold } from "./credential-hold.js";
+import { sessionCookieName } from "./auth.js";
+import { parseCookies } from "better-auth/cookies";
 
 /**
  * An authenticator that holds credentials, behind a session route at the REST
@@ -203,9 +205,17 @@ describe("the session cookie named twice", () => {
   it("is resolved every time and never held", async () => {
     const held = heldAuthenticator();
     const connection = await connect();
-    const twice = `${connection.cookie}; ${connection.cookie}`;
-    await held.session(twice);
-    await held.session(twice);
+    const name = sessionCookieName(auth);
+    const value = parseCookies(connection.cookie).get(name) ?? "";
+    expect(value).not.toBe("");
+    for (const header of [
+      `${connection.cookie}; ${connection.cookie}`,
+      // Spaced and quoted so one parser skips it and the other does not.
+      `${name} ="${value}\\; ${name}=other`,
+    ]) {
+      await held.session(header);
+      await held.session(header);
+    }
     expect(held.hits()).toBe(0);
     expect(held.hold.size).toBe(0);
   });

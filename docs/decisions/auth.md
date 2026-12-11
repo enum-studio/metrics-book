@@ -416,9 +416,11 @@ cookie or bearer token, and a request makes one read instead.
   session's `expires_at` when it lasts only as long as that session (the CLI
   and declared apps), since a session reaching its end writes nothing.
 - **One cookie, one key.** A session is held only when the request names the
-  session cookie once, so the key is always the cookie Better Auth resolved.
-  A cookie with a bad signature now costs the one change read before Better
-  Auth refuses it; the sign-in rate limits and the deadlined pool bound that.
+  session cookie once and Better Auth's cookie parser reads the same value
+  as Hono's, so the key is always the cookie Better Auth resolved. A cookie
+  with a bad signature now costs the one change read before Better Auth
+  refuses it. Outside `/api/auth` no rate limit bounds that; the deadlined
+  pool does, and the read is one index lookup.
 - **What is held.** A person's session or token that resolved to a principal.
   Never a refusal, an API key (its rate limit and last-use stamp run per
   request), a key pair, an export render token, an impersonation or an

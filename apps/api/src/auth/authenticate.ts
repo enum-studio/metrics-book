@@ -40,6 +40,7 @@ import { CLOCK_TOLERANCE_SECONDS, connectionEnded } from "./revocation.js";
 import { APP_SCOPE_CEILING, appOfClient } from "./client-ids.js";
 import { AUTH_BASE_PATH } from "./routes.js";
 import { type CredentialHold, credentialKey } from "./credential-hold.js";
+import { parseCookies } from "better-auth/cookies";
 import {
   accountOfClient,
   clientIdOf,
@@ -509,15 +510,19 @@ export function createAuthenticate(
     if (effective) return effective;
     // A session is held under the digest of the exact cookie that names it,
     // checked before it is resolved (credential-hold.ts).
-    // Only when the header names that cookie once: parsers differ on which
-    // of two they take, and the key must name the cookie Better Auth reads.
+    // Only when the header names that cookie once and both parsers read the
+    // same value from it: the key must name the cookie Better Auth resolves.
     const name = sessionCookieName(auth);
+    const header = c.req.header("cookie") ?? "";
     const cookie = getCookie(c, name);
-    const named = (c.req.header("cookie") ?? "")
+    const named = header
       .split(";")
-      .filter((part) => part.trim().startsWith(`${name}=`)).length;
+      .filter((part) => part.split("=")[0]?.trim() === name).length;
     const key =
-      hold === undefined || cookie === undefined || named !== 1
+      hold === undefined ||
+      cookie === undefined ||
+      named !== 1 ||
+      parseCookies(header).get(name) !== cookie
         ? undefined
         : credentialKey("session", cookie);
     const checked =
