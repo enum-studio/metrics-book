@@ -1,51 +1,26 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, beforeAll, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { parse } from "yaml";
 import type { Principal } from "../access/principal.js";
 import {
-  prepareAnfraFixture,
   startAnfraFixture,
   type AnfraFixture,
 } from "../../test/anfra-fixture.js";
+import {
+  AnswerTooLarge,
+  SemanticRefusal,
+  type SemanticEngine,
+} from "./engine.js";
+import { AQL_LITERAL_MAX_BYTES } from "./aql-literals.js";
 
-// PROBE (to become the regression test): a burst of oversized answers must not
-// leave anfra unable to answer the next small query.
-
-let fixture: AnfraFixture;
-
-beforeAll(async () => {
-  const state = prepareAnfraFixture();
-  const original = readFileSync(
-    join(state, "anfra_config/data_sources.yml"),
-    "utf8",
-  );
-  const limit = process.env.PROBE_MEMORY_LIMIT;
-  const changed =
-    limit === undefined
-      ? original
-      : original.replace(
-          "access_mode=read_only",
-          `access_mode=read_only&memory_limit=${limit}`,
-        );
-  console.log(
-    "PROBE data source path line:",
-    changed
-      .split("\n")
-      .filter((line) => line.includes("path"))
-      .join(" | "),
-  );
-  const folder = mkdtempSync(join(tmpdir(), "oversized-"));
-  const file = join(folder, "data_sources.yml");
-  writeFileSync(file, changed);
-  chmodSync(file, 0o644);
-  fixture = await startAnfraFixture("engine", file);
-}, 300_000);
-
-afterAll(() => {
-  fixture.close();
-});
+// An answer that is wide inside DuckDB (a literal repeated on every row) is
+// built whole by anfra's canal-query worker before any paging. On 11 December
+// 2026 a burst of such queries took the worker past the container's memory
+// limit: the kernel killed it, anfra never started it again, and every later
+// query answered 503 sidecar_unavailable until the container was restarted.
+// This file starts anfra containers of its own, since a failing run leaves one
+// unable to answer and the worker's shared warm anfra must not be left that way.
 
 const principal: Principal = {
   kind: "person",
@@ -56,85 +31,151 @@ const principal: Principal = {
   client_id: null,
 };
 
-function sh(dockerArguments: string[]): string {
+function docker(...dockerArguments: string[]): string {
   const done = spawnSync("docker", dockerArguments, { encoding: "utf8" });
   return `${done.stdout}${done.stderr}`;
 }
 
-async function small(label: string): Promise<string> {
-  const started = performance.now();
-  try {
-    const answer = await fixture.engine.query(principal, {
-      dataset: "ecommerce_sales",
-      aql: "explore { measures { number_of_orders } }",
-      limit: 10,
-      answerMaxBytes: 64 * 1024,
-      signal: AbortSignal.timeout(20_000),
-    });
-    return `${label}: ok ${String(answer.result.records.length)} rows in ${String(Math.round(performance.now() - started))} ms`;
-  } catch (error) {
-    return `${label}: FAILED after ${String(Math.round(performance.now() - started))} ms: ${String(error).slice(0, 300)}`;
-  }
+function wideQuery(literalBytes: number): string {
+  return `dimension fct_orders_base__order_lines.payload_0 = '${"x".repeat(literalBytes)}'; explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload_0 } }`;
 }
 
-function stats(): string {
-  return `${sh(["exec", fixture.container, "cat", "/sys/fs/cgroup/memory.events"]).replaceAll("\n", " ")} | ${sh(
-    ["top", fixture.container, "-eo", "pid,rss,args"],
-  )
-    .split("\n")
-    .filter((line) => /canal|anfra-node/u.test(line))
-    .map((line) => line.trim().slice(0, 60))
-    .join(" ; ")}`;
+function wide(engine: SemanticEngine, literalBytes: number) {
+  return engine.query(principal, {
+    dataset: "ecommerce_sales",
+    aql: wideQuery(literalBytes),
+    limit: 50_000,
+    answerMaxBytes: 8 * 1024 * 1024,
+  });
 }
 
-test("memory limit holds", async () => {
-  const query = (literal: number) =>
-    `dimension fct_orders_base__order_lines.payload_0 = '${"x".repeat(literal)}'; explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload_0 } }`;
-  const log = (line: string) => {
-    console.log(`PROBE ${line} || ${stats()}`);
-  };
-  const ask = (literal: number) =>
-    fixture.engine
-      .query(principal, {
-        dataset: "ecommerce_sales",
-        aql: query(literal),
-        limit: 50_000,
-        answerMaxBytes: 8 * 1024 * 1024,
-      })
-      .then(
-        () => "ok",
-        (error: unknown) => {
-          const detail = (error as { detail?: () => unknown }).detail?.();
-          return `${String(error).slice(0, 90)} ${JSON.stringify(detail).slice(0, 160)}`;
-        },
-      );
-  log("start");
-  log(`single: ${await ask(73_000)}`);
-  log(await small("after single"));
-  log(`second: ${await ask(73_000)}`);
-  log(await small("after second"));
-  for (const count of [4, 16, 28]) {
-    const outcomes = await Promise.all(
-      Array.from({ length: count }, () => ask(73_000)),
-    );
-    log(
-      `${String(count)} concurrent: ${JSON.stringify([...new Set(outcomes)])}`,
-    );
-    log(await small(`after ${String(count)}`));
-  }
-  const final = await small("final");
-  console.log(final);
-  console.log(
-    "ANFRA LOG:",
-    sh(["logs", fixture.container])
-      .split("\n")
-      .filter(
-        (line) =>
-          !/"event":"(rpc|http)\.request"/u.test(line) &&
-          !line.includes('"method":"aql'),
-      )
-      .join("\n")
-      .slice(0, 3000),
+async function smallAnswer(engine: SemanticEngine): Promise<number> {
+  const answer = await engine.query(principal, {
+    dataset: "ecommerce_sales",
+    aql: "explore { measures { number_of_orders } }",
+    limit: 10,
+    answerMaxBytes: 64 * 1024,
+    signal: AbortSignal.timeout(20_000),
+  });
+  return Number(answer.result.records[0]?.[0]);
+}
+
+/** The kernel's out-of-memory kills inside this container. */
+function memoryKills(container: string): number {
+  const events = docker(
+    "exec",
+    container,
+    "cat",
+    "/sys/fs/cgroup/memory.events",
   );
-  if (!final.includes(": ok")) throw new Error(final);
-}, 280_000);
+  return Number(/^oom_kill (\d+)$/mu.exec(events)?.[1]);
+}
+
+function canalRunning(container: string): boolean {
+  return docker("top", container, "-eo", "args").includes("anfra-canal");
+}
+
+function running(container: string): string {
+  return docker("inspect", "--format", "{{.State.Running}}", container).trim();
+}
+
+let fixture: AnfraFixture;
+
+beforeAll(async () => {
+  fixture = await startAnfraFixture("engine");
+}, 300_000);
+
+afterAll(() => {
+  fixture.close();
+});
+
+test("a burst of answers too wide for anfra is refused before anfra builds one", async () => {
+  const orders = await smallAnswer(fixture.engine);
+  const outcomes = await Promise.allSettled(
+    Array.from({ length: 28 }, () => wide(fixture.engine, 73_000)),
+  );
+  for (const outcome of outcomes) {
+    expect(outcome.status).toBe("rejected");
+    const refusal = (outcome as PromiseRejectedResult).reason as unknown;
+    expect(refusal).toBeInstanceOf(SemanticRefusal);
+    expect(refusal).toMatchObject({
+      reason: "limit",
+      detail: { field: "aql", value: 73_000 },
+    });
+  }
+  // anfra built none of them: its worker was not killed.
+  expect(memoryKills(fixture.container)).toBe(0);
+  expect(canalRunning(fixture.container)).toBe(true);
+  expect(await smallAnswer(fixture.engine)).toBe(orders);
+}, 120_000);
+
+test("a literal at the limit reaches anfra and the answer cap refuses its answer", async () => {
+  const orders = await smallAnswer(fixture.engine);
+  // 4 KiB on each of the table's 21,000 rows is about 86 MB in the worker: far
+  // over the 8 MiB answer cap, well under the container.
+  const outcomes = await Promise.allSettled(
+    Array.from({ length: 6 }, () =>
+      wide(fixture.engine, AQL_LITERAL_MAX_BYTES),
+    ),
+  );
+  for (const outcome of outcomes) {
+    expect(outcome.status).toBe("rejected");
+    expect((outcome as PromiseRejectedResult).reason).toBeInstanceOf(
+      AnswerTooLarge,
+    );
+  }
+  expect(memoryKills(fixture.container)).toBe(0);
+  expect(canalRunning(fixture.container)).toBe(true);
+  expect(await smallAnswer(fixture.engine)).toBe(orders);
+}, 180_000);
+
+/** The anfra health check of stack/compose.yml, as compose hands it to a shell. */
+function composeHealthCheck(): string {
+  const compose = parse(
+    readFileSync(
+      new URL("../../../../stack/compose.yml", import.meta.url),
+      "utf8",
+    ),
+  ) as { services: { anfra: { healthcheck: { test: string[] } } } };
+  const [shell, script] = compose.services.anfra.healthcheck.test;
+  expect(shell).toBe("CMD-SHELL");
+  // Compose reads $$ as a literal $.
+  return (script as string).replaceAll("$$", "$");
+}
+
+test("the compose health check stops an anfra whose worker died, so it restarts", async () => {
+  const own = await startAnfraFixture("engine");
+  try {
+    const check = composeHealthCheck();
+    const run = () =>
+      spawnSync("docker", ["exec", own.container, "sh", "-c", check]);
+    // Healthy: the check passes and records that anfra answered.
+    expect(run().status).toBe(0);
+    // The kernel's out-of-memory killer took the DuckDB worker, as in the wedge.
+    docker(
+      "exec",
+      own.container,
+      "sh",
+      "-c",
+      'for p in /proc/[0-9]*; do case "$(tr "\\0" " " < $p/cmdline)" in *anfra-canal*) kill -9 ${p#/proc/};; esac; done',
+    );
+    expect(canalRunning(own.container)).toBe(false);
+    // anfra stays up through three failed checks in a row ...
+    for (let failed = 1; failed <= 3; failed += 1) {
+      expect(run().status).not.toBe(0);
+      expect(running(own.container)).toBe("true");
+    }
+    // ... and the fourth stops it, so the restart policy starts it again.
+    expect(run().status).not.toBe(0);
+    const deadline = Date.now() + 30_000;
+    let state = "true";
+    while (state === "true" && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      state = running(own.container);
+    }
+    // The fixture container is removed when it stops (docker run --rm).
+    expect(state).not.toBe("true");
+  } finally {
+    own.close();
+  }
+}, 180_000);

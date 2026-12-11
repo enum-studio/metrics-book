@@ -262,7 +262,24 @@ services:
         read_only: true
     healthcheck:
       # anfra checks the server and its sidecars and exits 1 unless they answer.
-      test: [CMD, anfra, status]
+      # anfra never starts a sidecar again once one has died, and the kernel's
+      # out-of-memory killer takes canal-query, its DuckDB worker, when a
+      # whole answer is wider than the container (docs/decisions/anfra.md,
+      # "A sidecar that died"). After anfra has answered once, four failed
+      # checks in a row (about a minute) stop it, and the restart policy
+      # starts it again. A failure before the first answer never stops it.
+      test:
+        - CMD-SHELL
+        - |
+          if anfra status > /dev/null 2>&1; then
+            : > /tmp/anfra_answered
+            rm -f /tmp/anfra_failures
+            exit 0
+          fi
+          [ -e /tmp/anfra_answered ] || exit 1
+          echo x >> /tmp/anfra_failures
+          [ "$$(wc -c < /tmp/anfra_failures)" -ge 4 ] && kill -TERM 1
+          exit 1
       interval: 15s
       timeout: 10s
       retries: 3
