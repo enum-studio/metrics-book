@@ -8,6 +8,13 @@ import { Refused } from "../../../admin/ui";
 import type { Action, RecordEntry } from "./data";
 import { ActionSendStatus } from "../table/action-send";
 import { RecordList } from "./list";
+
+/** A field's current value for its input: text, a number when numbers count, else empty. */
+function textOf(value: unknown, numbers: boolean): string {
+  if (typeof value === "string") return value;
+  if (numbers && typeof value === "number") return String(value);
+  return "";
+}
 import type { SignedInPageViewer } from "../../viewer";
 
 export function ActionDrawer({
@@ -124,11 +131,7 @@ export function ActionDrawer({
                   <Select
                     name={field.name}
                     required={field.required}
-                    defaultValue={
-                      typeof record?.fields[field.name] === "string"
-                        ? String(record.fields[field.name])
-                        : ""
-                    }
+                    defaultValue={textOf(record?.fields[field.name], false)}
                   >
                     <option value="">Choose</option>
                     {field.options?.map((option) => (
@@ -149,10 +152,7 @@ export function ActionDrawer({
                     defaultValue={
                       field.type === "bool"
                         ? undefined
-                        : typeof record?.fields[field.name] === "string" ||
-                            typeof record?.fields[field.name] === "number"
-                          ? String(record.fields[field.name])
-                          : ""
+                        : textOf(record?.fields[field.name], true)
                     }
                     type={
                       field.type === "bool"
