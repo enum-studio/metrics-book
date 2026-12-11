@@ -3573,32 +3573,36 @@ reader before a row leaves; only anfra is skipped.
   header: the SQL anfra ran and its columns. The reader's row-plan and
   masking proofs run on that SQL and its masking is decided on that header.
   Only then does a second key find rows: a SHA-256 over the proved SQL's
-  hash, the runs in force, the row limit, the byte cap and the reader's
-  mask set. A reader's row rules are compiled into its SQL, so another
-  reader's rows are under another SQL and another key;
+  hash, the runs in force, the UTC day, the row limit, the byte cap and the
+  reader's mask set. A reader's row rules are compiled into its SQL, so
+  another reader's rows are under another SQL and another key;
   `query-masking_security_test.ts` proves two readers with different row
-  rule values each get only their own rows, on a run and on a hit.
+  rule values each get only their own rows, on a run and on a hit. The rows
+  key names no dataset or catalog: equal SQL reads equal rows because every
+  dataset is read through the one warehouse connection anfra serves
+  (rule 11). A second connection would put its identity in the key.
 - **Each mask set keeps its own rows.** A reader whose mask set differs
   from an entry's no longer replaces it; the two are kept side by side, each
   under its own key. Rows are still kept unmasked and masked for each reader
   on the way out, so a fault in the mask set key would still mask what the
   reader's own decisions mask.
-- **No age limit; a publish frees the old generation.** Every part of both
+- **A day at most; a publish frees the old generation.** Every part of both
   keys changes with what changes the rows or the SQL: a publish or rollback
   (the runs in force), a catalog sync (the semantic source digest and the
   mask set's tag catalog), a new UTC day, a deploy (the process), and a
   reader's roles or attributes (its row filters and mask set). The hour
-  bounded only memory, so it goes; the byte budget bounds memory, least
-  recently used out first. An old generation's entries are never read
-  again, so they leave first; the warm-up that follows this change frees
-  them at once when a publish lands. Rows now sit in memory for as long as their generation is served and
-  read, not an hour: the exposure of a process dump or a heap read is
-  unchanged in kind and longer in time.
+  becomes a day: it bounds how long unmasked rows of a generation nobody
+  reads again sit in memory, for example after a publish that erased rows.
+  `dropOtherRuns` frees an old generation's entries at once; the warm-up
+  that follows this change calls it when a publish lands. Every entry is
+  counted in the byte budget with its key, so nothing the cache holds sits
+  outside it.
 - **The budget grows with the api.** A third of the V8 heap left after the
   api's base and its anfra slots, never less than the 32 MiB kept before
   (`answerCacheBytes` in `engine.ts`); the anfra admission budget gives up
   what the cache grew past 32 MiB, so every slot's answer still fits. The
-  api's memory comes from `mb sizing`.
+  api's memory comes from `mb sizing`. The memory probe measures the 512 MiB
+  api, where the budget stays at 32 MiB.
 
 #### One compile for a governed query, 2 December 2026
 

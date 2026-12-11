@@ -2798,6 +2798,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 const keptRows = queryAnswers.rows({
                   sql: proved?.sql ?? keptAnswer.sql,
                   runs: compiledRequest.runs,
+                  utcDay: compiledRequest.utcDay,
                   limit: rowLimit,
                   maxBytes,
                   mask: maskSetOf(masking?.stored() ?? null),
@@ -2987,6 +2988,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 if (answer !== undefined && compiledRequest !== undefined)
                   queryAnswers.keep(answerKey, answer, {
                     runs: compiledRequest.runs,
+                    utcDay: compiledRequest.utcDay,
                     limit: rowLimit,
                     maxBytes,
                   });

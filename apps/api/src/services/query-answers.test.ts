@@ -88,7 +88,12 @@ describe("answerRecorder", () => {
 });
 
 describe("queryAnswerCache", () => {
-  const limits = { runs: request.runs, limit: 1000, maxBytes: 8 * 1024 * 1024 };
+  const limits = {
+    runs: request.runs,
+    utcDay: request.utcDay,
+    limit: 1000,
+    maxBytes: 8 * 1024 * 1024,
+  };
   const kept = (mask: string, value: string) => {
     const recorder = answerRecorder();
     recorder.add([[value]]);
@@ -136,12 +141,15 @@ describe("queryAnswerCache", () => {
     ]);
   });
 
-  it("keeps an answer with no age limit, and frees another generation's at once", () => {
+  it("keeps an answer a day at most, and frees another generation's at once", () => {
     let now = 0;
     const cache = queryAnswerCache({ now: () => now });
     cache.keep("k", kept("clear", "a"), limits);
-    now = 30 * 24 * 60 * 60_000;
+    now = 24 * 60 * 60_000 - 1;
     expect(cache.header("k")).toBeDefined();
+    now = 24 * 60 * 60_000;
+    expect(cache.header("k")).toBeUndefined();
+    cache.keep("k", kept("clear", "a"), limits);
     cache.keep("k2", kept("clear", "b"), { ...limits, runs: "served:run_2" });
     cache.dropOtherRuns("served:run_2");
     expect(cache.header("k")).toBeUndefined();
@@ -149,6 +157,34 @@ describe("queryAnswerCache", () => {
       undefined,
     );
     expect(cache.header("k2")).toBeDefined();
+    expect(cache.size).toBe(2);
+  });
+
+  it("holds nothing outside its budget, keys included, however many answers pass", () => {
+    const bytes = 64 * 1024;
+    const cache = queryAnswerCache({ bytes });
+    for (let i = 0; i < 5000; i++)
+      cache.keep(`k${String(i)}`, kept("clear", `v${String(i)}`), {
+        ...limits,
+        runs: `served:run_${String(i)}`,
+      });
+    expect(cache.bytes).toBeLessThanOrEqual(bytes);
+    expect(cache.size).toBeLessThanOrEqual(512);
+    cache.dropOtherRuns("served:run_4999");
+    expect(cache.size).toBe(2);
+  });
+
+  it("keeps a day's rows apart from the next day's for the same SQL", () => {
+    const cache = queryAnswerCache();
+    cache.keep("k", kept("clear", "a"), limits);
+    expect(
+      cache.rows({
+        ...limits,
+        utcDay: "2026-12-03",
+        sql: "select 1",
+        mask: "clear",
+      }),
+    ).toBeUndefined();
   });
 
   it("keeps nothing when its budget is zero", () => {
