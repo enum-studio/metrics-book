@@ -1244,13 +1244,25 @@ What the core does:
    The same check refuses all quoted runs of one query together over 16 KiB
    (`concat` joins them) and any call to `lpad`, `rpad`, `repeat` or `space`,
    whose width the text does not bound (`7.3e4`, `0x11D28`, `2 * 40000` and
-   nested calls all spell one). No template or example calls them. Not
-   covered: `concat` of a caller's own dimension with itself, level on level,
-   which widens a 4 KiB constant fourfold a level; the answer caps, the query
-   slots and the restart bound that. A comment is not skipped, so an apostrophe in a `//`
-   comment of a very long AQL text can be refused by mistake; no template
-   writes one. The answer caps and the query slots stay the bound on what the
-   api reads and holds.
+   nested calls all spell one). No template or example calls them.
+
+   The text is read every way a reader could read it, and the widest reading
+   counts: `//` comments are skipped (AQL has them), `/* */` ones skipped or
+   not, a quote escaped by a backslash or written twice or not. So a quote
+   mark in a comment cannot turn a long literal's body into text outside any
+   run. The price is that a long AQL text with an apostrophe in a comment can
+   be refused by mistake; no template writes one. The pad functions are looked
+   for in the raw text, quoted or not, with a quote mark or a comment between
+   the name and its parenthesis, so a value that holds `repeat (` is refused
+   too.
+
+   Not covered, bounded only by the answer caps, the query slots and the
+   restart: `concat` of a caller's own dimension with itself, level on level
+   (a 4 KiB constant widens fourfold a level); other functions whose width
+   comes from an argument, such as `printf` and `format`, left alone because
+   `format` is a legitimate date function; and a table with so many rows that
+   a short constant still adds up. A list of the functions a caller may use
+   would close the first two, and is the better design if AQL grows one.
 2. The anfra health check restarts a worker nobody can repair. After anfra has
    answered once, four failed `anfra status` checks in a row (about a minute)
    send SIGTERM to PID 1, and `restart: unless-stopped` starts anfra again with

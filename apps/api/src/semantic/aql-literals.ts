@@ -23,50 +23,92 @@ const QUOTES = new Set(["'", '"', "`"]);
  * Functions whose output is as wide as an argument asks, with no bound the api
  * can read from the text (`repeat('a', 7.3e4)`, `rpad(x, 2 * 40000, 'b')`,
  * nested calls). No template or example uses one, so a caller's AQL may not.
+ * The name is looked for in the raw text, quoted or not, with a quote mark or a
+ * comment allowed between it and its parenthesis, so no way of reading the
+ * quotes or the comments around it can hide it. A value that merely contains
+ * `repeat (` is refused too, which is the price of not trusting a lexer.
  */
-const WIDENING_CALL = /\b(?:lpad|rpad|repeat|space)\s*\(/iu;
+const WIDENING_CALL = new RegExp(
+  String.raw`\b(lpad|rpad|repeat|space)\b(?:\s|["'\x60]|/\*[\s\S]*?\*/|//[^\n]*(?:\n|$))*\(`,
+  "iu",
+);
 
 export type AqlConstants = {
   /** Bytes of the longest quoted run. */
   longest: number;
   /** Bytes of all quoted runs together. */
   total: number;
-  /** The first `lpad`, `rpad`, `repeat` or `space` call outside a quoted run. */
+  /** The first `lpad`, `rpad`, `repeat` or `space` call. */
   widening: string | undefined;
 };
 
+type Reading = { block: boolean; doubled: boolean };
+const READINGS: Reading[] = [
+  { block: false, doubled: false },
+  { block: true, doubled: false },
+  { block: false, doubled: true },
+  { block: true, doubled: true },
+];
+
 /**
- * The constants in `aql`. Every quote character opens a run that the same
- * character closes, and a backslash escapes the next character, as anfra's
- * string literals do. Comments are not recognised: an apostrophe in one can
- * only make a run longer, never hide one, so a long AQL text with an apostrophe
- * in a comment can be refused by mistake. An unterminated run counts to the end
- * of the text.
+ * One reading of the quoted runs. `//` comments end at a line break; with
+ * `block`, `/* ... *\/` ones are skipped; a quote mark ends its run unless a
+ * backslash escapes it, or with `doubled` unless it is written twice.
+ * An unterminated run counts to the end of the text.
+ */
+function readRuns(aql: string, reading: Reading) {
+  let longest = 0;
+  let total = 0;
+  let index = 0;
+  while (index < aql.length) {
+    const char = aql[index] as string;
+    if (char === "/" && aql[index + 1] === "/") {
+      const lineEnd = aql.indexOf("\n", index);
+      index = lineEnd === -1 ? aql.length : lineEnd + 1;
+    } else if (reading.block && char === "/" && aql[index + 1] === "*") {
+      const close = aql.indexOf("*/", index + 2);
+      index = close === -1 ? aql.length : close + 2;
+    } else if (QUOTES.has(char)) {
+      const start = index + 1;
+      let end = start;
+      while (end < aql.length) {
+        const here = aql[end];
+        if (here === "\\") end += 2;
+        else if (here !== char) end += 1;
+        else if (reading.doubled && aql[end + 1] === char) end += 2;
+        else break;
+      }
+      end = Math.min(end, aql.length);
+      const bytes = Buffer.byteLength(aql.slice(start, end), "utf8");
+      longest = Math.max(longest, bytes);
+      total += bytes;
+      index = end + 1;
+    } else index += 1;
+  }
+  return { longest, total };
+}
+
+/**
+ * The constants in `aql`, read every way a reader of the text could: with and
+ * without block comments, with backslash escapes or doubled quotes. The
+ * widest reading counts, so a quote mark in a comment cannot turn the body of
+ * a long literal into text outside any run. A reading anfra does not use can
+ * only make a run longer, so it can refuse a long AQL text that holds an
+ * apostrophe in a comment by mistake.
  */
 export function aqlConstants(aql: string): AqlConstants {
   let longest = 0;
   let total = 0;
-  let outside = "";
-  let copied = 0;
-  for (let index = 0; index < aql.length; index += 1) {
-    const quote = aql[index] as string;
-    if (!QUOTES.has(quote)) continue;
-    outside += aql.slice(copied, index) + " ";
-    const start = index + 1;
-    let end = start;
-    while (end < aql.length && aql[end] !== quote) {
-      end += aql[end] === "\\" ? 2 : 1;
-    }
-    end = Math.min(end, aql.length);
-    const bytes = Buffer.byteLength(aql.slice(start, end), "utf8");
-    longest = Math.max(longest, bytes);
-    total += bytes;
-    index = end;
-    copied = Math.min(end + 1, aql.length);
+  for (const reading of READINGS) {
+    const found = readRuns(aql, reading);
+    longest = Math.max(longest, found.longest);
+    total = Math.max(total, found.total);
   }
-  outside += aql.slice(copied);
-  const widening = WIDENING_CALL.exec(outside)?.[0].replace(/\s*\($/u, "");
-  return { longest, total, widening };
+  return {
+    longest,
+    total,
+    widening: WIDENING_CALL.exec(aql)?.[1]?.toLowerCase(),
+  };
 }
 
 /** The byte width of the longest quoted run in `aql`. */

@@ -27,12 +27,20 @@ test("a quote inside another kind of quote is part of its run", () => {
   expect(longestAqlLiteral(`x == "it's ${"a".repeat(100)}"`)).toBe(105);
 });
 
-test("splitting a long literal with comments or quotes does not hide it", () => {
+test("a quote mark in a comment cannot hide a long literal", () => {
   const long = "a".repeat(AQL_LITERAL_MAX_BYTES + 1);
   expect(longestAqlLiteral(`dimension d = '${long}'`)).toBe(long.length);
-  // An apostrophe in a comment only lengthens a run, so the check refuses.
-  expect(longestAqlLiteral(`// it's\n x == 'a' // ${"b".repeat(5000)} '`)).toBe(
-    5005,
+  for (const comment of ["// don't", '// say "hi', "// `x", "/* it's */"])
+    expect(
+      longestAqlLiteral(`${comment}\n dimension d = '${long}'`),
+      comment,
+    ).toBeGreaterThanOrEqual(long.length);
+});
+
+test("a doubled quote does not split a long literal either", () => {
+  const half = "a".repeat(AQL_LITERAL_MAX_BYTES);
+  expect(longestAqlLiteral(`x = '${half}''${half}'`)).toBe(
+    2 * AQL_LITERAL_MAX_BYTES + 2,
   );
 });
 
@@ -64,19 +72,26 @@ test("a call to a function that builds a value of any width is refused", () => {
     "x = repeat(repeat('a', 4096), 4096)",
     "x = SPACE (70000)",
     "x = space\n(1)",
+    "x = repeat/*c*/('a', 70000)",
+    "x = repeat // c\n('a', 70000)",
+    "x = \"repeat\"('a', 70000)",
+    "x = `repeat`('a', 70000)",
+    "// don't\n| select repeat('x', 73000)",
+    "/* it's */ x = repeat('x', 73000)",
+    "x = '\\' || repeat('x', 73000) || '\\'",
   ];
-  for (const aql of shapes)
-    expect(wideAqlConstant(aql), aql).toMatchObject({ value: 1 });
+  for (const aql of shapes) expect(wideAqlConstant(aql), aql).toBeDefined();
   expect(aqlConstants("x = rpad('a', 5, 'b')").widening).toBe("rpad");
 });
 
-test("a function name inside a quoted value or inside another name is not a call", () => {
-  expect(aqlConstants("filters { a == 'repeat(3)' }").widening).toBeUndefined();
-  expect(aqlConstants('filters { a == "space (1)" }').widening).toBeUndefined();
+test("a function name inside another name is not a call", () => {
   expect(
     aqlConstants("x = is_repeat(a) + workspace(b)").widening,
   ).toBeUndefined();
   expect(aqlConstants("x = repeat_orders").widening).toBeUndefined();
+  expect(
+    aqlConstants("filters { a == 'repeat customers' }").widening,
+  ).toBeUndefined();
 });
 
 test("an ordinary query passes", () => {
