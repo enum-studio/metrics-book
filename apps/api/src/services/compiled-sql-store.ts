@@ -1,4 +1,4 @@
-import pg from "pg";
+import { DatabaseError, type Pool } from "pg";
 import type { Logger } from "../log.js";
 import { passthroughOffList } from "../semantic/passthrough.js";
 import {
@@ -64,7 +64,7 @@ export async function compilerStamp(
 
 export function sharedCompiledSql(options: {
   memory: CompiledSqlCache;
-  pool: pg.Pool;
+  pool: Pool;
   engine: Pick<SemanticEngine, "status" | "weekStarts" | "compile">;
   catalog: {
     semanticSourceDigest?: string;
@@ -107,7 +107,7 @@ export function sharedCompiledSql(options: {
     // operation and the error's code only.
     logger.warn("compiled SQL store unavailable", {
       operation,
-      code: error instanceof pg.DatabaseError ? (error.code ?? null) : null,
+      code: error instanceof DatabaseError ? (error.code ?? null) : null,
     });
   };
   const store = async (key: string, sql: string, shared: SharedCompile) => {
@@ -227,7 +227,7 @@ export const DATASET_PROBE = "explore { measures { probe: 1 } }";
 async function warmCompiledSql(
   context: {
     memory: CompiledSqlCache;
-    pool: pg.Pool;
+    pool: Pool;
     engine: Pick<SemanticEngine, "compile">;
     catalog: {
       semanticSourceDigest?: string;
@@ -375,7 +375,7 @@ async function warmCompiledSql(
     ]);
   } catch (error) {
     logger.warn("compiled SQL warm-up stopped", {
-      code: error instanceof pg.DatabaseError ? (error.code ?? null) : null,
+      code: error instanceof DatabaseError ? (error.code ?? null) : null,
     });
   }
   report.ms = now() - started;

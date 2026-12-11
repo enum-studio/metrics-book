@@ -188,8 +188,8 @@ const FILE_IMPORTS = new Set(
     ["pg", "services/bounded-pool.ts", "default"],
     ["pg", "services/ops-jobs.ts", "default"],
     ["pg", "services/query-evidence.ts", "default"],
-    // pg.Pool as a type and pg.DatabaseError for instanceof; it queries only the pool its caller passes.
-    ["pg", "services/compiled-sql-store.ts", "default"],
+    // DatabaseError for instanceof only; it queries the pool its caller passes and cannot build one.
+    ["pg", "services/compiled-sql-store.ts", "DatabaseError"],
     ["pg", "sync/runtime.ts", "default"],
   ].map((entry) => entry.join("|")),
 );
