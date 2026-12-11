@@ -3,6 +3,7 @@ import { z } from "zod";
 import { queryInput } from "../../rest/validation.js";
 import { ANNOTATIONS, type ToolContext } from "../result.js";
 import { registerTool } from "../register.js";
+import { currentTiming, seesTiming } from "../../http/timing.js";
 
 export const queryToolInput = queryInput.extend({
   page_size: z.number().int().min(1).max(1000).optional(),
@@ -10,6 +11,12 @@ export const queryToolInput = queryInput.extend({
     .string()
     .max(8192, "Use at most 8192 characters for sort.")
     .optional(),
+  measure: z
+    .boolean()
+    .optional()
+    .describe(
+      "Add timing: where this call's time went, as total_ms, warehouse_ms (SQL running in the warehouse), overhead_ms (everything else) and each stage's calls and wall time.",
+    ),
 });
 
 export function query(server: McpServer, context: ToolContext) {
@@ -23,6 +30,17 @@ export function query(server: McpServer, context: ToolContext) {
       inputSchema: queryToolInput,
       annotations: ANNOTATIONS,
     },
-    (input) => context.services.queries.queryDataset(context.principal, input),
+    async ({ measure, ...input }) => {
+      const answer = await context.services.queries.queryDataset(
+        context.principal,
+        input,
+      );
+      const timing = currentTiming();
+      return measure === true &&
+        timing !== undefined &&
+        seesTiming(context.principal)
+        ? { ...answer, timing: timing.summary() }
+        : answer;
+    },
   );
 }

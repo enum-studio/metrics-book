@@ -9,6 +9,7 @@
   "src/embedding/embedder.test.ts",
   "src/embedding/prices.test.ts",
   "src/embedding/settings.test.ts",
+  "src/http/timing.test.ts",
   "src/http/window-counter.test.ts",
   "src/ops/event-loop-delay.test.ts",
   "src/semantic/parse.test.ts",

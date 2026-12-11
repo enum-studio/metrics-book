@@ -1,4 +1,5 @@
 import type { Ui } from "./ui.js";
+import { timeEngine } from "../http/timing.js";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Authorizer } from "../access/authorize.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -58,13 +59,16 @@ export function createOpsRuntime(deps: {
     ...common,
     budgets: loadOpsBudgets(deps.projectRoot),
   });
-  const engine = createSemanticEngine({
-    admitWarehouseQuery: deps.admitWarehouseQuery,
-    anfraUrl: deps.anfraUrl,
-    weekStarts: deps.weekStarts,
-    timeoutMs: 30_000,
-    logger: deps.logger,
-  });
+  // Each anfra call is a span of its request (http/timing.ts).
+  const engine = timeEngine(
+    createSemanticEngine({
+      admitWarehouseQuery: deps.admitWarehouseQuery,
+      anfraUrl: deps.anfraUrl,
+      weekStarts: deps.weekStarts,
+      timeoutMs: 30_000,
+      logger: deps.logger,
+    }),
+  );
   const probe =
     deps.healthProbe ??
     createEngineHealthProbe({

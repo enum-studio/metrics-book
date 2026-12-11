@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+import type { Principal } from "../access/principal.js";
+import {
+  RequestTiming,
+  STAGES,
+  currentTiming,
+  recordEngineQuery,
+  requestTiming,
+  serverTiming,
+  timeMethods,
+  timed,
+  timedSync,
+  withTiming,
+} from "./timing.js";
+
+/** A recorder whose spans are given as milliseconds from its origin. */
+function spans(
+  entries: [(typeof STAGES)[number], number, number][],
+): RequestTiming {
+  const timing = new RequestTiming();
+  for (const [stage, from, to] of entries)
+    timing.record(stage, timing.origin + from, timing.origin + to);
+  return timing;
+}
+
+describe("a request's timing summary", () => {
+  it("counts overlapping time once and splits the total by the most specific stage", () => {
+    const timing = spans([
+      ["page_plan", 0, 20],
+      ["catalog", 5, 15],
+      ["cerbos", 10, 12],
+      // Two queries in parallel lanes.
+      ["anfra", 20, 60],
+      ["warehouse", 30, 50],
+      ["anfra", 25, 55],
+      ["warehouse", 40, 52],
+      ["audit", 60, 64],
+      ["audit", 61, 63],
+    ]);
+    const summary = timing.summary(timing.origin + 80);
+    expect(summary.total_ms).toBe(80);
+    expect(summary.warehouse_ms).toBe(22);
+    expect(summary.overhead_ms).toBe(58);
+    expect(summary.stages.warehouse).toEqual({
+      count: 2,
+      wall_ms: 22,
+      busy_ms: 32,
+    });
+    expect(summary.stages.audit).toEqual({ count: 2, wall_ms: 4, busy_ms: 6 });
+    expect(summary.critical_path).toEqual({
+      warehouse: 22,
+      cerbos: 2,
+      audit: 4,
+      catalog: 8,
+      anfra: 18,
+      page_plan: 10,
+      other: 16,
+    });
+    const sum = Object.values(summary.critical_path).reduce(
+      (left, right) => left + right,
+      0,
+    );
+    expect(sum).toBeCloseTo(summary.total_ms, 5);
+    expect(summary.spans).toBe(9);
+  });
+
+  it("clips spans to the request and keeps counting past its span limit", () => {
+    const timing = spans([["store", -5, 5]]);
+    for (let at = 0; at < 9000; at++)
+      timing.record("audit", timing.origin, timing.origin);
+    const summary = timing.summary(timing.origin + 10);
+    expect(summary.stages.store?.wall_ms).toBe(5);
+    expect(summary.spans).toBe(8192);
+    expect(summary.dropped_spans).toBe(809);
+  });
+
+  it("places anfra's compile and execution steps inside its call", () => {
+    const timing = new RequestTiming();
+    const start = timing.origin + 10;
+    recordEngineQuery(timing, start, start + 40, {
+      steps: [
+        { step: "compiling_query", start_ms: 0 },
+        { step: "connecting_to_dw", start_ms: 12 },
+        { step: "executing_query", start_ms: 15 },
+      ],
+      end_ms: 35,
+    });
+    // A replayed answer carries no steps of its own run.
+    recordEngineQuery(timing, start + 40, start + 41, undefined);
+    const summary = timing.summary(timing.origin + 60);
+    expect(summary.stages.compile).toEqual({
+      count: 1,
+      wall_ms: 12,
+      busy_ms: 12,
+    });
+    expect(summary.warehouse_ms).toBe(20);
+    expect(summary.stages.anfra?.count).toBe(2);
+    expect(summary.critical_path.anfra).toBe(9);
+  });
+});
+
+describe("recording spans", () => {
+  it("records nothing outside a request and the stage inside one", async () => {
+    expect(currentTiming()).toBeUndefined();
+    await expect(timed("audit", () => Promise.resolve(1))).resolves.toBe(1);
+    const timing = new RequestTiming();
+    await withTiming(timing, async () => {
+      await timed("audit", () => Promise.resolve());
+      await expect(
+        timed("cerbos", () => Promise.reject(new Error("no"))),
+      ).rejects.toThrow("no");
+      expect(() =>
+        timedSync("serialize", () => {
+          throw new Error("bad");
+        }),
+      ).toThrow("bad");
+    });
+    const summary = timing.summary();
+    expect(Object.keys(summary.stages)).toEqual([
+      "cerbos",
+      "audit",
+      "serialize",
+    ]);
+  });
+
+  it("wraps methods in place, keeping sync answers sync", async () => {
+    const service = {
+      base: 2,
+      double(value: number) {
+        return value * this.base;
+      },
+      async later(value: number) {
+        await Promise.resolve();
+        return value + this.base;
+      },
+    };
+    const same = timeMethods(service, "catalog", ["double", "later"]);
+    expect(same).toBe(service);
+    const timing = new RequestTiming();
+    await withTiming(timing, async () => {
+      expect(service.double(3)).toBe(6);
+      await expect(service.later(3)).resolves.toBe(5);
+    });
+    expect(timing.summary().stages.catalog?.count).toBe(2);
+  });
+});
+
+describe("the Server-Timing header", () => {
+  it("names only fixed stages, totals first", () => {
+    const timing = spans([
+      ["cerbos", 0, 3],
+      ["warehouse", 3, 5],
+    ]);
+    expect(serverTiming(timing.summary(timing.origin + 10))).toBe(
+      'total;dur=10, warehouse;dur=2, overhead;dur=8, cerbos;dur=3;desc="1"',
+    );
+  });
+
+  /** Runs the middleware around a route that makes one Cerbos call. */
+  const served = async (principal: Principal | undefined) => {
+    const context = {
+      var: principal === undefined ? {} : { principal },
+      res: new Response("{}"),
+    };
+    await requestTiming()(
+      context as unknown as Parameters<ReturnType<typeof requestTiming>>[0],
+      () => timed("cerbos", () => Promise.resolve()),
+    );
+    return context.res;
+  };
+
+  it("goes to a signed-in caller and never to an anonymous one", async () => {
+    const person = { kind: "person", id: "p1" } as Principal;
+    const signedIn = await served(person);
+    expect(signedIn.headers.get("server-timing")).toMatch(
+      /^total;dur=[\d.]+, warehouse;dur=0, overhead;dur=[\d.]+, cerbos;dur=[\d.]+;desc="1"$/u,
+    );
+    const anonymous = await served({
+      kind: "anonymous",
+      id: "a1",
+    } as Principal);
+    expect(anonymous.headers.get("server-timing")).toBeNull();
+    const none = await served(undefined);
+    expect(none.headers.get("server-timing")).toBeNull();
+  });
+});

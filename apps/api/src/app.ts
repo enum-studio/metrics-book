@@ -149,6 +149,7 @@ import {
 } from "./http/public-paths.js";
 import { asRateLimited } from "./http/rate-limited.js";
 import { requestLog } from "./http/request-log.js";
+import { requestTiming, timed } from "./http/timing.js";
 import { securityHeaders } from "./http/security-headers.js";
 import type { Logger } from "./log.js";
 import { mcpEndpoint, refuseForeignOrigin } from "./mcp/endpoint.js";
@@ -329,7 +330,13 @@ export function createApp(
     pool: deps.auth.deadlinePool,
     auth: deps.auth,
   });
-  const authenticate = createAuthenticate(deps.auth, deps.apiKeys ?? null);
+  const credentials = createAuthenticate(deps.auth, deps.apiKeys ?? null);
+  // Resolving a credential is the request's auth time (http/timing.ts).
+  const authenticate = Object.assign(
+    (...input: Parameters<typeof credentials>) =>
+      timed("auth", () => credentials(...input)),
+    { ready: credentials.ready, close: credentials.close },
+  );
   const catalog =
     deps.reports === undefined
       ? deps.catalog
@@ -421,6 +428,9 @@ export function createApp(
           },
     ),
   );
+  // Where each request's time goes, and a signed-in caller's Server-Timing
+  // header (docs/decisions/request_timing.md).
+  app.use(requestTiming());
   // CORS for the origins of the project's declared apps (access/apps.yml),
   // on /api/v1, the token and revocation endpoints and the authorization
   // server metadata only, for an app's own token or client_id, after the log

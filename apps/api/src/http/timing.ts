@@ -1,0 +1,447 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { MiddlewareHandler } from "hono";
+import type { Principal } from "../access/principal.js";
+import type { SemanticEngine } from "../semantic/engine.js";
+import type { QueryTimings } from "../semantic/types.js";
+import type { QueryResultStore } from "../services/query-results-store.js";
+
+// Where one request's time went (docs/decisions/request_timing.md). Each
+// request gets one recorder, carried by AsyncLocalStorage so the services
+// need no new argument; the dependencies main.ts builds (Cerbos, the audit
+// log, anfra, the result store, the limiter, the catalog) record a span per
+// call. A span is three numbers in typed arrays, so a request with hundreds
+// of calls allocates nothing per span.
+
+/**
+ * The stages, most specific first. When stages overlap, an instant of the
+ * request's wall time goes to the first one active then, so `critical_path`
+ * adds up to the total: an instant where the warehouse runs is warehouse time
+ * whatever else waits on it, and so on down the list.
+ */
+export const STAGES = [
+  /** anfra's executing_query step: the SQL running in the warehouse. */
+  "warehouse",
+  /** anfra compiling AQL to SQL, as a step of a query or a compile call. */
+  "compile",
+  /** Cerbos decisions. */
+  "cerbos",
+  /** audit_event writes. */
+  "audit",
+  /** Writing or reading stored query results in Postgres. */
+  "store",
+  /** Masking and plan proofs: tag metadata, the masked-plan, row-plan and header checks. */
+  "mask",
+  /** Catalog and metadata reads: metrics, the tree, dataset attributes, shows. */
+  "catalog",
+  /** Rate-limit counters. */
+  "rate_limit",
+  /** The rest of an anfra call: connecting, transfer, parsing the answer. */
+  "anfra",
+  /** Deciding the page and planning its queries, catalog reads aside. */
+  "page_plan",
+  /** Resolving the caller's credential or session. */
+  "auth",
+  /** Turning answer lines into JSON text. */
+  "serialize",
+  /** Handing lines to the response stream, waiting on the client included. */
+  "stream",
+] as const;
+export type Stage = (typeof STAGES)[number];
+const INDEX = Object.fromEntries(STAGES.map((stage, at) => [stage, at])) as {
+  [S in Stage]: number;
+};
+
+// A request past this many spans keeps counting what it drops; Profit
+// records about 250.
+const MAX_SPANS = 8192;
+
+export class RequestTiming {
+  readonly origin = performance.now();
+  private stage = new Uint8Array(256);
+  private start = new Float64Array(256);
+  private end = new Float64Array(256);
+  private size = 0;
+  dropped = 0;
+
+  /** Keeps one span; times are performance.now() values. */
+  record(stage: Stage, start: number, end: number) {
+    if (this.size === this.stage.length) {
+      if (this.size >= MAX_SPANS) {
+        this.dropped++;
+        return;
+      }
+      this.stage = grow(this.stage, new Uint8Array(this.size * 2));
+      this.start = grow(this.start, new Float64Array(this.size * 2));
+      this.end = grow(this.end, new Float64Array(this.size * 2));
+    }
+    this.stage[this.size] = INDEX[stage];
+    this.start[this.size] = start;
+    this.end[this.size] = Math.max(start, end);
+    this.size++;
+  }
+
+  /** The request so far: totals per stage and the critical path. */
+  summary(now = performance.now()): TimingSummary {
+    const total = now - this.origin;
+    const count = new Uint32Array(STAGES.length);
+    const busy = new Float64Array(STAGES.length);
+    const wall = new Float64Array(STAGES.length);
+    const path = new Float64Array(STAGES.length);
+    // Each span opens at its start and closes at its end, both clipped to
+    // the request: a sweep over the sorted edges sees which stages run.
+    const edges: number[] = [];
+    for (let at = 0; at < this.size; at++) {
+      const stage = this.stage[at] ?? 0;
+      const from = clip(this.start[at] ?? 0, this.origin, now);
+      const to = clip(this.end[at] ?? 0, this.origin, now);
+      count[stage] = (count[stage] ?? 0) + 1;
+      busy[stage] = (busy[stage] ?? 0) + (to - from);
+      if (to > from) edges.push(at, at + this.size);
+    }
+    const time = (edge: number) =>
+      edge < this.size
+        ? clip(this.start[edge] ?? 0, this.origin, now)
+        : clip(this.end[edge - this.size] ?? 0, this.origin, now);
+    edges.sort((left, right) => time(left) - time(right) || right - left);
+    const active = new Int32Array(STAGES.length);
+    let attributed = 0;
+    let last = this.origin;
+    for (const edge of edges) {
+      const at = time(edge);
+      if (at > last) {
+        let first = -1;
+        for (let stage = 0; stage < STAGES.length; stage++)
+          if ((active[stage] ?? 0) > 0) {
+            wall[stage] = (wall[stage] ?? 0) + (at - last);
+            if (first < 0) first = stage;
+          }
+        if (first >= 0) {
+          path[first] = (path[first] ?? 0) + (at - last);
+          attributed += at - last;
+        }
+        last = at;
+      }
+      const stage =
+        edge < this.size
+          ? (this.stage[edge] ?? 0)
+          : (this.stage[edge - this.size] ?? 0);
+      active[stage] = (active[stage] ?? 0) + (edge < this.size ? 1 : -1);
+    }
+    const stages: TimingSummary["stages"] = {};
+    const criticalPath: TimingSummary["critical_path"] = {};
+    STAGES.forEach((stage, at) => {
+      if ((count[at] ?? 0) === 0) return;
+      stages[stage] = {
+        count: count[at] ?? 0,
+        wall_ms: ms(wall[at] ?? 0),
+        busy_ms: ms(busy[at] ?? 0),
+      };
+      if ((path[at] ?? 0) > 0) criticalPath[stage] = ms(path[at] ?? 0);
+    });
+    criticalPath.other = ms(total - attributed);
+    const warehouse = wall[INDEX.warehouse] ?? 0;
+    return {
+      total_ms: ms(total),
+      warehouse_ms: ms(warehouse),
+      overhead_ms: ms(total - warehouse),
+      stages,
+      critical_path: criticalPath,
+      spans: this.size,
+      ...(this.dropped > 0 && { dropped_spans: this.dropped }),
+    };
+  }
+}
+
+export type TimingSummary = {
+  /** From the request's arrival to now. */
+  total_ms: number;
+  /** Wall time with at least one query running in the warehouse. */
+  warehouse_ms: number;
+  /** total_ms minus warehouse_ms: everything Metrics Book and anfra add. */
+  overhead_ms: number;
+  /**
+   * Each stage seen: its calls, the wall time with at least one running
+   * (overlaps counted once) and the sum of their durations.
+   */
+  stages: Partial<
+    Record<Stage, { count: number; wall_ms: number; busy_ms: number }>
+  >;
+  /**
+   * The total split by the most specific stage running at each instant;
+   * `other` is time no stage covers. Adds up to total_ms.
+   */
+  critical_path: Partial<Record<Stage | "other", number>>;
+  spans: number;
+  dropped_spans?: number;
+};
+
+const storage = new AsyncLocalStorage<RequestTiming>();
+
+type Method = (...callArguments: unknown[]) => unknown;
+
+/** The current request's recorder, if it has one. */
+export function currentTiming(): RequestTiming | undefined {
+  return storage.getStore();
+}
+
+/** Runs `work` with `timing` as its requests' recorder. */
+export function withTiming<T>(timing: RequestTiming, work: () => T): T {
+  return storage.run(timing, work);
+}
+
+/** Runs `work` as a span of `stage` of the current request, if any. */
+export function timed<T>(stage: Stage, work: () => Promise<T>): Promise<T> {
+  const timing = storage.getStore();
+  if (timing === undefined) return work();
+  const start = performance.now();
+  const done = () => {
+    timing.record(stage, start, performance.now());
+  };
+  let running: Promise<T>;
+  try {
+    running = work();
+  } catch (error) {
+    done();
+    throw error;
+  }
+  running.then(done, done);
+  return running;
+}
+
+/** `timed` for synchronous work. */
+export function timedSync<T>(stage: Stage, work: () => T): T {
+  const timing = storage.getStore();
+  if (timing === undefined) return work();
+  const start = performance.now();
+  try {
+    return work();
+  } finally {
+    timing.record(stage, start, performance.now());
+  }
+}
+
+/**
+ * Wraps each named method of `target` in place, so every call is a span of
+ * `stage`; the object keeps its identity for everyone holding it.
+ */
+export function timeMethods<T extends object>(
+  target: T,
+  stage: Stage,
+  names: readonly (keyof T & string)[],
+): T {
+  const methods = target as Record<string, unknown>;
+  for (const name of names) {
+    const original = methods[name];
+    if (typeof original !== "function") continue;
+    methods[name] = function (this: unknown, ...callArguments: unknown[]) {
+      const timing = storage.getStore();
+      if (timing === undefined)
+        return (original as Method).apply(this, callArguments) as unknown;
+      const start = performance.now();
+      const done = () => {
+        timing.record(stage, start, performance.now());
+      };
+      let answer: unknown;
+      try {
+        answer = (original as Method).apply(this, callArguments);
+      } catch (error) {
+        done();
+        throw error;
+      }
+      if (answer instanceof Promise) answer.then(done, done);
+      else done();
+      return answer;
+    };
+  }
+  return target;
+}
+
+/**
+ * The spans one anfra query adds: the whole call as anfra time, and inside
+ * it the compile and the warehouse's execution from anfra's own steps,
+ * placed from the call's start. A query answered without running (anfra
+ * reports no execution step) adds no warehouse time.
+ */
+export function recordEngineQuery(
+  timing: RequestTiming,
+  start: number,
+  end: number,
+  timings: QueryTimings | undefined,
+) {
+  timing.record("anfra", start, end);
+  if (timings === undefined) return;
+  const steps = timings.steps;
+  for (let at = 0; at < steps.length; at++) {
+    const step = steps[at];
+    if (step === undefined) continue;
+    const stage =
+      step.step === "compiling_query"
+        ? "compile"
+        : step.step === "executing_query"
+          ? "warehouse"
+          : undefined;
+    if (stage === undefined) continue;
+    const until = steps[at + 1]?.start_ms ?? timings.end_ms;
+    timing.record(
+      stage,
+      Math.min(end, start + step.start_ms),
+      Math.min(end, start + until),
+    );
+  }
+}
+
+/**
+ * The Server-Timing header of a summary: the totals, then each stage's wall
+ * time with its call count. Stage names are this module's fixed vocabulary;
+ * nothing a caller or the data chose goes in.
+ */
+export function serverTiming(summary: TimingSummary): string {
+  const entries = [
+    `total;dur=${String(summary.total_ms)}`,
+    `warehouse;dur=${String(summary.warehouse_ms)}`,
+    `overhead;dur=${String(summary.overhead_ms)}`,
+  ];
+  for (const stage of STAGES) {
+    const each = summary.stages[stage];
+    if (each === undefined || stage === "warehouse") continue;
+    entries.push(
+      `${stage};dur=${String(each.wall_ms)};desc="${String(each.count)}"`,
+    );
+  }
+  return entries.join(", ");
+}
+
+/** Whether `principal` sees its own request's timing (decision: signed in only). */
+export function seesTiming(principal: Principal | undefined): boolean {
+  return principal !== undefined && principal.kind !== "anonymous";
+}
+
+/**
+ * Gives every request a recorder, and a signed-in caller's answer a
+ * Server-Timing header. A streamed answer's header covers the time before
+ * its first byte; its last line carries the rest (rest/pages.ts).
+ */
+export function requestTiming(): MiddlewareHandler<{
+  Variables: { principal: Principal };
+}> {
+  return async (c, next) => {
+    const timing = new RequestTiming();
+    await withTiming(timing, next);
+    const variables: Partial<{ principal: Principal }> = c.var;
+    if (!seesTiming(variables.principal)) return;
+    try {
+      c.res.headers.set("Server-Timing", serverTiming(timing.summary()));
+    } catch {
+      // A response with immutable headers goes out without it.
+    }
+  };
+}
+
+function grow<T extends Uint8Array | Float64Array>(from: T, to: T): T {
+  to.set(from);
+  return to;
+}
+
+function clip(value: number, low: number, high: number) {
+  return value < low ? low : value > high ? high : value;
+}
+
+/** Milliseconds to a tenth. */
+function ms(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
+/**
+ * Times every anfra call of `engine` in place: a show is a catalog read, a
+ * compile is compile time, and a query is anfra time with its compile and
+ * warehouse steps inside. The plan and header checks a query runs as its
+ * answer arrives are masking time.
+ */
+export function timeEngine<T extends SemanticEngine>(engine: T): T {
+  timeMethods(engine, "catalog", ["show"]);
+  timeMethods(engine, "compile", ["compile"]);
+  const query = engine.query.bind(engine);
+  const queryRows = engine.queryRows.bind(engine);
+  const measured = async <R extends { timings: QueryTimings }>(
+    work: () => Promise<R>,
+  ): Promise<R> => {
+    const timing = storage.getStore();
+    if (timing === undefined) return work();
+    const start = performance.now();
+    let answer: R | undefined;
+    try {
+      answer = await work();
+      return answer;
+    } finally {
+      recordEngineQuery(timing, start, performance.now(), answer?.timings);
+    }
+  };
+  engine.query = (principal, input) => measured(() => query(principal, input));
+  engine.queryRows = (principal, input, onBatch) =>
+    measured(() =>
+      queryRows(
+        principal,
+        {
+          ...input,
+          ...(input.verifyPlan && {
+            verifyPlan: (sql: string) =>
+              timed("mask", () => input.verifyPlan?.(sql) ?? Promise.resolve()),
+          }),
+          ...(input.onHeader && {
+            onHeader: (
+              columns: Parameters<NonNullable<typeof input.onHeader>>[0],
+              fields: string[],
+            ) =>
+              timed(
+                "mask",
+                () => input.onHeader?.(columns, fields) ?? Promise.resolve(),
+              ),
+          }),
+        },
+        onBatch,
+      ),
+    );
+  return engine;
+}
+
+/**
+ * Times every call of a service's methods as `stage`, and of the services
+ * its `forPrincipal` and `withReports` views give, which are new objects.
+ */
+export function timeService<T extends object>(service: T, stage: Stage): T {
+  const methods = service as Record<string, unknown>;
+  const views = ["forPrincipal", "withReports"];
+  timeMethods(
+    service,
+    stage,
+    Object.keys(methods).filter(
+      (name) => typeof methods[name] === "function" && !views.includes(name),
+    ) as (keyof T & string)[],
+  );
+  for (const name of views) {
+    const view = methods[name];
+    if (typeof view !== "function") continue;
+    methods[name] = (...callArguments: unknown[]) => {
+      const answer: unknown = (view as Method).apply(service, callArguments);
+      return answer === service || typeof answer !== "object" || answer === null
+        ? answer
+        : timeService(answer, stage);
+    };
+  }
+  return service;
+}
+
+/** Times the result store and each writer it opens as store time. */
+export function timeResults<T extends QueryResultStore>(store: T): T {
+  timeMethods(store, "store", ["page", "csv"]);
+  const create = store.create.bind(store);
+  store.create = (owner, meta) =>
+    timed("store", async () =>
+      timeMethods(await create(owner, meta), "store", [
+        "append",
+        "finish",
+        "abort",
+      ]),
+    );
+  return store;
+}
