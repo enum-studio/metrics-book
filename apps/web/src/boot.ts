@@ -45,6 +45,8 @@ function start() {
   // A kept answer is drawn without a read, or asked again once it is checked.
   if (sessionStorage.getItem(KEPT_KEY)?.includes(kept) === true) return;
   const path = decodeURIComponent(pathname.slice(PAGES.length));
+  // A dot segment would resolve the URL outside the page's read.
+  if (path === "." || path === "..") return;
   const url = `/api/v1/pages/${encodeURIComponent(path)}/read`;
   const controller = new AbortController();
   const response = fetch(url, {
