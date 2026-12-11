@@ -302,12 +302,12 @@ SUITE_CPUS = {
 }
 # What each worker of a suite starts for itself, from where testkit starts it.
 # A runner worker's Postgres has no limit and counts as the stack's postgres.
-STACK_POSTGRES_CPUS = float(
+STACK_POSTGRES_CPUS = cpus_value(
     yaml.safe_load((ROOT / "stack/compose.yml").read_text())["services"]["postgres"][
         "deploy"
     ]["resources"]["limits"]["cpus"]
 )
-CERBOS_WORKER_CPUS = float(
+CERBOS_WORKER_CPUS = cpus_value(
     yaml.safe_load((ROOT / "apps/api/test/compose.yml").read_text())["services"][
         "cerbos_worker"
     ]["deploy"]["resources"]["limits"]["cpus"]

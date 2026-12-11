@@ -437,7 +437,32 @@ file and grants no read or write operation.
   so a view as another person started in another tab meanwhile is decided as
   the identity the session had then, the same race the SPA's own read has,
   held a little longer. Sign-out, a session's end and the start or end of a
-  view remove the records. The SPA keeps the answers it read in
+  view remove the records. A person's page HTML also carries the page's
+  definition (`apps/api/src/spa/page-inline.ts`). For a GET of
+  `/pages/<path>` with a live session and no `Authorization` header, the
+  screen route asks `GET /api/v1/pages/<path>` in process, through the whole
+  app, with the browser's own headers and connection and only `Accept` set to
+  JSON. So the definition is authenticated, rate limited, decided by Cerbos
+  and audited exactly as the SPA's own request, which the SPA then does not
+  send when it takes the block. The SPA reads the block once, at its first
+  ask, and takes it only for the page the browser is still at; any other
+  ask goes to the API as before. The in-process request carries the
+  browser's abort signal, and the HTML waits for it at most two seconds
+  before it is sent without the block. A definition that arrives later is still
+  decided and recorded; the SPA then asks for its own, a second row. The answer, a refusal included, goes in a `type="application/json"`
+  data block after the app's scripts, with every `<` and both line
+  separators escaped, so no text in a definition can end the block; nothing
+  in it runs and the CSP is unchanged. Anonymous and demo HTML, a HEAD,
+  every other screen and a dead session carry nothing and ask for nothing,
+  and the HTML stays `no-store`. Beside a definition the API allowed, at an
+  address without a query, the block holds the read body the SPA builds for
+  that address (`pageReadRequest` in `@metrics-book/charts/page-queries`,
+  shared by both). The boot script sends it as the early read only when the
+  tab has no usable record for the address, keeps no answer for the page and holds
+  no stored shared value of one of the page's filters. It is the browser's
+  own read, decided and audited like any read, and the SPA takes it only on
+  the same URL and body. Tests: `apps/api/src/spa/page-inline_security_test.ts`,
+  `apps/web/src/pages/early-read.test.ts`. The SPA keeps the answers it read in
   the tab's `sessionStorage` so a reload shows them at once
   (`apps/web/src/api/kept-answers.ts`), each keyed as its screen asked it,
   filter values and reader included. They are the answers the api already
@@ -1794,7 +1819,8 @@ Ops reports, request inspection and job writes each use their own two-connection
 pool with statement and client deadlines. Separate credential and query-evidence
 pools keep reads from occupying authentication, revocation, rollback or evidence
 connections. API-key checks keep ten credential connections. One API process
-can open at most 66 connections; the shared Postgres budget is recorded in
+can open at most 68 connections, 72 with syncs, and keeps an idle one five
+minutes; the shared Postgres budget is recorded in
 `docs/decisions/postgres_connections.md`. An exhausted credential pool answers
 503 without database details. The existing
 per-principal ops action limiter bounds reads before database work.
@@ -3751,7 +3777,9 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   record of the domain is invisible to that snapshot and the domain's
   `change_horizon` row is the one it saw. Every compaction and every restore
   writes that row anew, so either makes every earlier mark stale, and a
-  missing horizon answers changed. This replaces a content stamp that gave
+  missing horizon answers changed. Backups leave `change_record` out, and
+  the recovery runbook's `clear-logins` deletes any an older archive holds
+  and writes each horizon row at its own transaction id before an API starts. This replaces a content stamp that gave
   up above 8,192 rows or 1 MiB, so a large project read its whole catalog on
   every query. A kept catalog is bounded by its own count, 8 MiB, four per
   process; a larger one is read anew each time. Only the migrator, which
@@ -3774,7 +3802,11 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   catalog's own statements (`KEPT_STATEMENTS`, reading only `catalog_node`
   and `catalog_edge`) are kept with the graph keyed by the statement and its
   exact parameters, visibility included, and served under the same rule; a
-  reader that shares another's load after a change does so under it too.
+  reader that shares another's load after a change does so under it too. The
+  api also reads the graph at start and about 2 s after each catalog change
+  (`keepCatalogGraphWarm`), as a read-only snapshot through the same
+  `catalogGraph`, so the graph it keeps is kept under the same rules; a
+  request that comes sooner still reads its own.
   `catalog_security_test.ts` holds
   `shows` to the SQL predicate on every fixture node and visibility and each
   metric text part to its statement; `catalog-data-freshness.test.ts` and
@@ -7858,6 +7890,11 @@ responses must bypass the cache. Persistent Docker-aware firewall rules must
 admit only Cloudflare's IPv4 and IPv6 ranges. Traefik must trust only those
 forwarders; api must trust only its actual Traefik peer. These controls prevent
 direct-origin bypass and preserve distinct client addresses for allowances.
+The api keeps an idle database connection five minutes, so one anonymous burst
+holds the connections it opened, at most each pool's maximum, for five minutes
+after it ends rather than ten seconds; bursts less than five minutes apart keep
+them open without a continuous flood. The connection budget in
+`docs/decisions/postgres_connections.md` already covers every pool full.
 These are unproved until Martin completes "Put the demo behind Dokploy and
 Cloudflare": reboot and direct-origin refusal checks, plus two independent
 networks proving one address's 429 leaves the other working. The runbook's
@@ -10628,6 +10665,9 @@ The worker stops a package's child once its folder passes
 `LOAD_SCRATCH_CEILING_BYTES` or the disk's free space falls below
 `BUILD_DISK_FLOOR_BYTES`, and records `load.scratch_ceiling` or
 `build.disk_floor`. Both are host settings with defaults, as restore's are.
+Unset, the ceiling is half the scratch disk's free space above the floor when
+the package starts, at least 8 GiB. The floor, not the ceiling, is what keeps
+a hostile package from filling the disk.
 The same floor guards the dbt build, `lake_prepare` and `lake_maintain`, on
 the build volume and on `LAKE_URI`'s disk.
 

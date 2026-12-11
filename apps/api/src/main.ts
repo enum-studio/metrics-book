@@ -92,6 +92,7 @@ import {
 import { createQueryEmbedder } from "./embedding/embedder.js";
 import { guardedFetch } from "./http/guarded-fetch.js";
 import { createCatalogService } from "./services/catalog.js";
+import { keepCatalogGraphWarm } from "./services/catalog-graph.js";
 import { createSearchService } from "./services/search.js";
 import {
   createResourceUsage,
@@ -895,6 +896,19 @@ await app.authenticate.ready.catch(refuseToStart);
 // changed is compiled again, for at most 15 s, so the first readers after a
 // deploy do not each wait on anfra. It never refuses to start.
 await ops.warmCompiledSql();
+// The catalog graph is read now and about 2 s after each catalog change,
+// such as a catalog sync, so a person's request rarely reads it whole. A
+// failure is logged at most once a minute, the keeper waits longer before
+// each next check, and requests read the graph themselves meanwhile.
+let graphFailureLogged = 0;
+const graphKeeper = keepCatalogGraphWarm(pool, (error) => {
+  if (Date.now() - graphFailureLogged < 60_000) return;
+  graphFailureLogged = Date.now();
+  logger.warn("the catalog graph could not be read ahead; requests read it", {
+    error: String(error),
+  });
+});
+await graphKeeper.ready;
 const server = serve(
   {
     fetch: app.fetch,
@@ -919,6 +933,7 @@ function shutDown(signal: NodeJS.Signals): void {
       process.exitCode = 1;
     }
     Promise.all([
+      graphKeeper.stop(),
       alertChecks.stop(),
       deliveryReconciliation.stop(),
       notificationDelivery.stop(),

@@ -181,6 +181,46 @@ def test_up_requests_scheduled_sample_chain_and_reports_its_id(
     )
 
 
+def test_up_waits_for_the_sample_data_run_it_requested(
+    in_acme: Path, executor: FakeExecutor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from metrics_book.dev import stack
+
+    waited: list[dict[str, object]] = []
+
+    def run_job(_workspace, _executor, pipeline, **options):
+        waited.append({"pipeline": pipeline, **options})
+        return {"outcome": "passed", "rows": 4096, "duration_ms": 61000}
+
+    monkeypatch.setattr(stack, "run_job", run_job)
+    executor.sample_data_request_id = "bb033cd5-47fb-4532-8ef5-2306b9a99a96\n"
+    result = CliRunner().invoke(
+        app, ["dev", "up", "--wait", "--wait-timeout", "900", "--json"]
+    )
+    assert result.exit_code == 0, result.stderr
+    assert waited == [
+        {
+            "pipeline": "chain",
+            "wait": True,
+            "dry_run": False,
+            "timeout": 900,
+            "request_id": "bb033cd5-47fb-4532-8ef5-2306b9a99a96",
+        }
+    ]
+    assert json.loads(result.stdout)["sample_data"] == {
+        "outcome": "passed",
+        "rows": 4096,
+        "duration_ms": 61000,
+    }
+    # Nothing requested: nothing to wait for.
+    waited.clear()
+    executor.sample_data_request_id = "\n"
+    result = CliRunner().invoke(app, ["dev", "up", "--wait", "--json"])
+    assert result.exit_code == 0, result.stderr
+    assert waited == []
+    assert json.loads(result.stdout)["sample_data"] is None
+
+
 def test_up_with_an_old_engine_exits_1_with_the_sentence(
     in_acme: Path, executor: FakeExecutor
 ) -> None:
