@@ -13,7 +13,12 @@ import { freshWindow } from "../api/answer-cache";
 import { api, ApiError, failed, read } from "../api/client";
 import type { operations } from "../api/schema";
 import { rendererPagePath } from "./data";
-import { recordEarlyRead, takeEarlyRead } from "./early-read";
+import {
+  pageReadUrl,
+  recordEarlyRead,
+  sharedNow,
+  takeEarlyRead,
+} from "./early-read";
 import type { FilterSearch } from "./filters";
 import type { PageViewer } from "./viewer";
 
@@ -367,18 +372,18 @@ export const pageReadQuery = (
       // taken only when it is this exact request.
       const opened = caller === "interactive" && blocks === undefined;
       const json = JSON.stringify(request);
-      const url = `/api/v1/pages/${encodeURIComponent(path)}/read`;
-      const early = opened ? takeEarlyRead(url, json) : undefined;
-      if (early !== undefined)
+      const shared = opened ? sharedNow() : null;
+      const early = opened ? takeEarlyRead(pageReadUrl(path), json) : undefined;
+      if (early !== undefined) {
+        if (signal.aborted) early.controller.abort();
         signal.addEventListener(
           "abort",
           () => {
             early.controller.abort();
           },
-          {
-            once: true,
-          },
+          { once: true },
         );
+      }
       const body = await read(
         early !== undefined
           ? adoptEarly(early.response)
@@ -395,7 +400,7 @@ export const pageReadQuery = (
               signal,
             }),
       );
-      if (opened) recordEarlyRead(path, url, json);
+      if (opened) recordEarlyRead({ path, body: json, filters, shared });
       if (body === null) throw unreadable();
       await readLines(body, signal, (line) => {
         // A cancelled read writes nothing more: a newer fetch of the same

@@ -424,7 +424,21 @@ file and grants no read or write operation.
   person and only once they are known. A session that ends without sign
   out leaves its entry in the browser until the next person's first write
   replaces it, but that person's pages never read it. Sign-out and the start
-  or end of a view remove the entry. The SPA keeps the answers it read in
+  or end of a view remove the entry. An open page's read can start from the
+  HTML (`apps/web/src/boot.ts`, a script of its own under the same CSP): the
+  SPA records in `localStorage` (`mb-early-reads`, 50 addresses, a week) the
+  body of each read it sent whose filters are all in the page's address, so a
+  record is a function of the address alone and never holds stored shared
+  values. On a later load of that exact address, with the shared filters
+  unchanged and no kept answer, the boot script sends that body to the read
+  URL it builds from the address, never one from storage, so it can only send
+  the open page's read. The api decides and audits it for the session like
+  any read. The SPA takes the response only when its own read is the same
+  URL and body, and cancels it otherwise. It is decided when the HTML loads,
+  so a view as another person started in another tab meanwhile is decided as
+  the identity the session had then, the same race the SPA's own read has,
+  held a little longer. Sign-out, a session's end and the start or end of a
+  view remove the records. The SPA keeps the answers it read in
   the tab's `sessionStorage` so a reload shows them at once
   (`apps/web/src/api/kept-answers.ts`), each keyed as its screen asked it,
   filter values and reader included. They are the answers the api already

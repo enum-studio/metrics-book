@@ -4,9 +4,12 @@ import bootSource from "../boot.ts?raw";
 import { forgetKept, KEPT_KEY } from "../api/kept-answers";
 import {
   EARLY_READ_GLOBAL,
+  EARLY_READ_FOR_MS,
   EARLY_READS_KEY,
   keptMarker,
   recordEarlyRead,
+  rememberEarlyReads,
+  sharedNow,
   takeEarlyRead,
 } from "./early-read";
 import { pageReadQuery } from "./page-read";
@@ -65,6 +68,20 @@ const stream = () =>
     { headers: { "content-type": "application/x-ndjson" } },
   );
 
+const FILTERS = { period: "last_30_days" };
+const record = (
+  filters: Record<string, string> = FILTERS,
+  where?: { pathname: string; search: string },
+  now?: number,
+) => {
+  recordEarlyRead(
+    { path: PATH, body: READ_BODY, filters, shared: sharedNow() },
+    localStorage,
+    where,
+    now,
+  );
+};
+
 async function boot() {
   vi.resetModules();
   await import("../boot");
@@ -78,6 +95,7 @@ beforeEach(() => {
   posted.bodies.length = 0;
 });
 afterEach(() => {
+  rememberEarlyReads();
   Reflect.deleteProperty(globalThis, EARLY_READ_GLOBAL);
   localStorage.clear();
   sessionStorage.clear();
@@ -100,7 +118,7 @@ it("starts the read sent last time at this address, and the page takes it withou
     fetches.push(new Request(new URL(input, location.origin), init));
     return Promise.resolve(stream());
   });
-  recordEarlyRead(PATH, URL_OF_READ, READ_BODY);
+  record();
   const early = await boot();
   expect(early).toMatchObject({ url: URL_OF_READ, body: READ_BODY });
   expect(fetches).toHaveLength(1);
@@ -119,7 +137,7 @@ it("starts the read sent last time at this address, and the page takes it withou
 
 it("cancels an early read the page does not ask for, and reads its own", async () => {
   vi.stubGlobal("fetch", () => Promise.resolve(stream()));
-  recordEarlyRead(PATH, URL_OF_READ, READ_BODY);
+  record();
   const early = await boot();
   const client = new QueryClient();
   await client.query(
@@ -146,10 +164,10 @@ it("records the body the page sends, so the next load of the address can replay 
   );
   expect(records).toEqual({
     [`/pages/${PATH}?period=last_30_days`]: {
-      url: URL_OF_READ,
-      shared: null,
       body: READ_BODY,
+      shared: null,
       kept: keptMarker(PATH),
+      at: expect.any(Number) as number,
     },
   });
 });
@@ -191,20 +209,22 @@ it.each([
 ])("starts nothing early for %s", async (_, change) => {
   const fetches = vi.fn();
   vi.stubGlobal("fetch", fetches);
-  recordEarlyRead(PATH, URL_OF_READ, READ_BODY);
+  record();
   change();
   expect(await boot()).toBeUndefined();
   expect(fetches).not.toHaveBeenCalled();
 });
 
 it("records a page's read only at its own address, keeps the latest fifty, and forgets them with the kept answers", () => {
-  recordEarlyRead("other/page", "/api/v1/pages/other%2Fpage/read", "{}");
+  recordEarlyRead({
+    path: "other/page",
+    body: "{}",
+    filters: {},
+    shared: null,
+  });
   expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
   for (let index = 0; index < 60; index++)
-    recordEarlyRead(PATH, URL_OF_READ, READ_BODY, localStorage, {
-      pathname: `/pages/${PATH}`,
-      search: `?n=${String(index)}`,
-    });
+    record({}, { pathname: `/pages/${PATH}`, search: `?n=${String(index)}` });
   const addresses = Object.keys(
     JSON.parse(localStorage.getItem(EARLY_READS_KEY) ?? "{}") as object,
   );
@@ -212,6 +232,53 @@ it("records a page's read only at its own address, keeps the latest fifty, and f
   expect(addresses.at(-1)).toBe(`/pages/${PATH}?n=59`);
   forgetKept();
   expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
+  // A read still landing after the tab left its account records nothing.
+  record();
+  expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
+});
+
+it("never records a body holding a filter value its address does not, as a stored shared filter fills in", () => {
+  record({ period: "last_30_days", market: "DK" });
+  expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
+  record({ period: "last_7_days" });
+  expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
+  record(
+    { market: "DK" },
+    { pathname: `/pages/${PATH}`, search: "?market=%5B%22DK%22%5D" },
+  );
+  expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
+  record({ period: "last_30_days" });
+  expect(localStorage.getItem(EARLY_READS_KEY)).not.toBeNull();
+});
+
+it("sends only the open page's read, whatever the stored record names", async () => {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", (input: string) => {
+    urls.push(input);
+    return Promise.resolve(stream());
+  });
+  localStorage.setItem(
+    EARLY_READS_KEY,
+    JSON.stringify({
+      [`/pages/${PATH}?period=last_30_days`]: {
+        url: "/api/v1/admin/access",
+        body: READ_BODY,
+        shared: null,
+        kept: keptMarker(PATH),
+        at: Date.now(),
+      },
+    }),
+  );
+  await boot();
+  expect(urls).toEqual([URL_OF_READ]);
+});
+
+it("does not replay a record older than its week", async () => {
+  const fetches = vi.fn();
+  vi.stubGlobal("fetch", fetches);
+  record(FILTERS, undefined, Date.now() - EARLY_READ_FOR_MS - 1);
+  expect(await boot()).toBeUndefined();
+  expect(fetches).not.toHaveBeenCalled();
 });
 
 it("gives the early read out once", () => {
