@@ -300,6 +300,47 @@ describe("a page's blocks as asks", () => {
     ]);
   });
 
+  it("reads each table dataset once per page plan and keeps every table's query", async () => {
+    const datasets = ["sales", "stock", "orders", "returns"];
+    const tables = Array.from({ length: 13 }, (_, index) => ({
+      table: {
+        rows: "orders.channel",
+        dataset: datasets[index % datasets.length],
+      },
+    }));
+    const described: string[] = [];
+    const lookup: PageLookups = {
+      ...lookups,
+      schema: (dataset) => {
+        described.push(dataset);
+        return lookups.schema("sales");
+      },
+    };
+
+    for (let plan = 0; plan < 2; plan++) {
+      const { asks, refused } = await pageAsks(context(tables), lookup);
+      expect(refused).toEqual([]);
+      expect(
+        asks.map(({ block, dataset, kind }) => ({ block, dataset, kind })),
+      ).toEqual(
+        tables.map(({ table }, index) => ({
+          block: `0.${String(index)}`,
+          dataset: table.dataset,
+          kind: "own",
+        })),
+      );
+      for (const ask of asks)
+        expect(ask).toMatchObject({
+          aql: "explore { dimensions { channel: orders.channel }   }",
+          input,
+          page_size: 1000,
+          limit: 50_000,
+        });
+    }
+
+    expect(described).toEqual([...datasets, ...datasets]);
+  });
+
   it("asks nothing for a table whose record key changes its query, which the browser reads itself", async () => {
     const table = {
       table: {

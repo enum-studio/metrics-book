@@ -560,7 +560,12 @@ export function createPageService({
         },
         requestId,
       ),
-    getPage: (principal: Principal, path: string, requestId?: string) => {
+    getPage: (
+      principal: Principal,
+      path: string,
+      requestId?: string,
+      mode: "display" | "plan" = "display",
+    ) => {
       const found = candidates(path);
       return auditedRead(
         audit,
@@ -643,11 +648,15 @@ export function createPageService({
               ),
             ),
           );
-          const nativeMetrics =
+          // Planning reads the dates it needs separately. The browser's
+          // page definition also describes its metrics and their freshness.
+          const displayMetadata =
+            mode === "display" &&
             !principal.page_export &&
             !principal.observePreviewCatalog &&
-            !principal.impersonation &&
-            principal.kind !== "service_account"
+            !principal.impersonation;
+          const nativeMetrics =
+            displayMetadata && principal.kind !== "service_account"
               ? descriptorMetricNames(sections)
               : [];
           const descriptors =
@@ -659,12 +668,9 @@ export function createPageService({
                 );
           // Only the metrics of sections this principal may see: the
           // freshness of a hidden block's metric is never asked for.
-          const freshnessMetrics =
-            !principal.page_export &&
-            !principal.observePreviewCatalog &&
-            !principal.impersonation
-              ? pageMetricNames(sections)
-              : [];
+          const freshnessMetrics = displayMetadata
+            ? pageMetricNames(sections)
+            : [];
           const freshness =
             freshnessMetrics.length === 0
               ? undefined

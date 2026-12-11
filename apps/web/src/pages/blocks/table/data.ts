@@ -30,6 +30,31 @@ import {
 export { columnsOf };
 export type TableRow = Readonly<Record<string, unknown>>;
 export { ANONYMOUS_TABLE_ROWS };
+
+const datasetDetail = (dataset: string, signal: AbortSignal) =>
+  read(
+    api.GET("/api/v1/datasets/{name}", {
+      params: { path: { name: dataset } },
+      signal,
+    }),
+  );
+
+async function tableSchema(
+  dataset: string,
+  signal: AbortSignal,
+): Promise<TableSchema> {
+  const detail = await datasetDetail(dataset, signal);
+  return {
+    models: detail.models.map(({ name, fields }) => ({
+      name,
+      fields: fields.map(({ name, primary_key }) => ({ name, primary_key })),
+    })),
+    dimensions: detail.dimensions.map(({ name }) => ({ name })),
+    metrics: detail.metrics.map(({ name }) => ({ name })),
+    truncated: detail.truncated,
+  };
+}
+
 export const tableQuery = (
   inputs: Readonly<Record<string, unknown>>,
   filters: PageFilters,
@@ -70,12 +95,30 @@ export const tableQuery = (
       const detailOf = (dataset: string) => {
         let detail = details.get(dataset);
         if (detail === undefined) {
-          detail = read(
-            api.GET("/api/v1/datasets/{name}", {
-              params: { path: { name: dataset } },
-              signal,
-            }),
-          );
+          signal.throwIfAborted();
+          // A table leaving the page doesn't cancel a sibling's lookup.
+          detail =
+            source === undefined
+              ? datasetDetail(dataset, signal)
+              : client
+                  .query({
+                    queryKey: [
+                      "pages",
+                      "table-schema",
+                      source.read.key,
+                      source.read.generation,
+                      viewer,
+                      dataset,
+                    ],
+                    queryFn: ({ signal }) => tableSchema(dataset, signal),
+                    staleTime: Infinity,
+                    retry: false,
+                    meta: { keep: () => false },
+                  })
+                  .then((schema) => {
+                    signal.throwIfAborted();
+                    return schema;
+                  });
           details.set(dataset, detail);
         }
         return detail;
