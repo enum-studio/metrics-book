@@ -482,15 +482,20 @@ it("retains deleted history and refuses malformed team paths and unknown editor 
     expect(
       (await request("editor", "POST", `/teams/${role}/alerts`, body)).status,
     ).toBe(400);
-  expect(
-    await (
-      await request("admin", "POST", "/curation/alert-editors", {
-        role: "unknown_team",
-        revision: "0",
-        people: [],
-      })
-    ).json(),
-  ).toMatchObject({ error: "alert_editors.unknown_team" });
+  const unknownTeam = await request(
+    "admin",
+    "POST",
+    "/curation/alert-editors",
+    {
+      role: "unknown_team",
+      revision: "0",
+      people: [],
+    },
+  );
+  expect(unknownTeam.status).toBe(400);
+  expect(await unknownTeam.json()).toMatchObject({
+    error: "alert_editors.unknown_team",
+  });
 });
 it("requires an admin and member editors, and checks the editor set revision", async () => {
   expect(

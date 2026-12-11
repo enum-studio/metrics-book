@@ -1237,6 +1237,12 @@ it("documents the team alert authorization surface", async () => {
     expect(operation?.operationId).toBe(operationId);
     expect(operation?.responses).toHaveProperty("401");
     expect(operation?.responses).toHaveProperty("403");
-    expect(operation?.responses).toHaveProperty("404");
+    if (operationId === "list_alert_editors") {
+      // The collection lists visible teams, including an empty list.
+      expect(operation?.responses).toHaveProperty("200");
+      expect(operation?.responses).not.toHaveProperty("404");
+    } else {
+      expect(operation?.responses).toHaveProperty("404");
+    }
   }
 });
