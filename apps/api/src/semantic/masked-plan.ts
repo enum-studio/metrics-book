@@ -1,6 +1,7 @@
 // First: V8 must read its tiering flags before libpg-query compiles.
 import "./wasm-tiering.js";
-import { parse, scan } from "libpg-query";
+import { parse } from "libpg-query";
+import { planLexemes } from "./plan-lexemes.js";
 import {
   ALLOWED_AGGREGATES,
   GROUPABLE_MASKS,
@@ -9,7 +10,6 @@ import {
 } from "../services/masking.js";
 import { ServiceError } from "../services/service-error.js";
 import {
-  dequote,
   fold,
   list,
   object,
@@ -2668,15 +2668,8 @@ export async function planNames(sql: string): Promise<PlanNames> {
     // libpg-query truncates a name over 63 bytes, as Postgres does, and
     // DuckDB reads it whole; a Unicode escape spells a name its token does
     // not show. Neither is left to bindPlan (binder round 4 L1).
-    for (const token of (await scan(sql)).tokens) {
-      if (/^u&"/i.test(token.text))
-        found.unbindable ??= "a Unicode escape name";
-      if (
-        token.tokenName === "IDENT" &&
-        Buffer.byteLength(dequote(token.text)) > 63
-      )
-        found.unbindable ??= "a name over 63 bytes";
-    }
+    const { unbindable } = await planLexemes(sql);
+    if (unbindable !== undefined) found.unbindable = unbindable;
   } catch {
     return { ...found, everything: true };
   }

@@ -1,6 +1,7 @@
 // First: V8 must read its tiering flags before libpg-query compiles.
 import "./wasm-tiering.js";
-import { parse, scan } from "libpg-query";
+import { parse } from "libpg-query";
+import { planLexemes } from "./plan-lexemes.js";
 import type { RowJoin, RowRule } from "../services/row-scope.js";
 import { ServiceError } from "../services/service-error.js";
 
@@ -155,27 +156,9 @@ export class PlanShape extends Error {
 export async function prePass(sql: string, strict: boolean) {
   if (Buffer.byteLength(sql) > 120_000 || sql.includes("\u0000"))
     throw new PlanShape("Select fewer fields.");
-  for (const token of (await scan(sql)).tokens) {
-    if (["UIDENT", "USCONST", "C_COMMENT"].includes(token.tokenName))
-      throw new PlanShape("Use plain field names, without comments.");
-    if (token.tokenName === "IDENT") {
-      if (Buffer.byteLength(dequote(token.text)) > 63)
-        throw new PlanShape("Use names of at most 63 bytes.");
-      if (
-        strict &&
-        !/^(?:[A-Za-z_][A-Za-z_0-9]{0,62}|"[A-Za-z0-9_.:> -]{1,63}")$/u.test(
-          token.text,
-        )
-      )
-        throw new PlanShape("Use plain field names.");
-    }
-    if (
-      strict &&
-      token.tokenName === "SCONST" &&
-      !/^'(?:[^'\\]|'')*'$/su.test(token.text)
-    )
-      throw new PlanShape("Use plain values.");
-  }
+  const facts = await planLexemes(sql);
+  const issue = strict ? facts.strict : facts.loose;
+  if (issue !== undefined) throw new PlanShape(issue);
   const tree = await parse(sql);
   if (tree.stmts?.length !== 1) throw new PlanShape("Send one query.");
   return tree;
@@ -418,5 +401,3 @@ export async function verifyRowPlan(
 
 /** Names compared as the warehouse compares them: without case. */
 export const fold = (name: string) => name.toLowerCase();
-export const dequote = (text: string) =>
-  text.startsWith('"') ? text.slice(1, -1).replaceAll('""', '"') : text;
