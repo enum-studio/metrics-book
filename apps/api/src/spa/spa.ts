@@ -23,6 +23,9 @@ import {
   type PageInline,
 } from "./page-inline.js";
 
+/** How long a person's page HTML waits for the definition it carries. */
+export const INLINE_WAIT_MS = 2_000;
+
 /**
  * Asks the API, in process, what the browser's own request to `path` would
  * get: the same headers, cookie included, through every middleware.
@@ -378,24 +381,43 @@ export function spaRoutes(
     path: string,
   ): Promise<PageInline | undefined> => {
     if (api === undefined) return undefined;
+    const asked = (async () => {
+      try {
+        const answered = await api(c, definitionPath(path));
+        const answer: unknown = JSON.parse(await answered.text());
+        const read =
+          answered.status === 200 && new URL(c.req.url).search === ""
+            ? personReadBody(answer)
+            : undefined;
+        return {
+          path,
+          status: answered.status,
+          answer,
+          ...(read !== undefined && { read }),
+        };
+      } catch {
+        logger.warn(
+          "A page's definition could not be carried in its HTML; the app will ask for it",
+        );
+        return undefined;
+      }
+    })();
+    // The app starts once the HTML has arrived, so a slow definition goes
+    // without the block rather than holding the app back.
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => {
+        logger.warn(
+          "A page's definition took too long to carry in its HTML; the app will ask for it",
+          { wait_ms: INLINE_WAIT_MS },
+        );
+        resolve(undefined);
+      }, INLINE_WAIT_MS);
+    });
     try {
-      const answered = await api(c, definitionPath(path));
-      const answer: unknown = JSON.parse(await answered.text());
-      const read =
-        answered.status === 200 && new URL(c.req.url).search === ""
-          ? personReadBody(answer)
-          : undefined;
-      return {
-        path,
-        status: answered.status,
-        answer,
-        ...(read !== undefined && { read }),
-      };
-    } catch {
-      logger.warn(
-        "A page's definition could not be carried in its HTML; the app will ask for it",
-      );
-      return undefined;
+      return await Promise.race([asked, late]);
+    } finally {
+      clearTimeout(timer);
     }
   };
   // Each route checks the session itself: a middleware here would be mounted
