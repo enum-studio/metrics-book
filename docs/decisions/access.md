@@ -265,13 +265,26 @@ one gap, a Cerbos replaced with other policies:
 
 Every request still writes its audit rows for every decision it uses, kept or
 asked: the store answers the boolean, the caller records the decision as
-before. `decide` (the outputs an audit rests on), `hasAdminPermission` and the
-sync lane never read or write it. An impersonated or narrowed principal is
-another question, because its id, roles or attributes differ. The shipped
-policies read nothing outside the input and no clock, which
-`decision-scope_security_test.ts` pins by refusing CEL's time functions in
-them. A project's own policy that reads the clock is read as of the first
-asking within the 10 s.
+before. `query-decision-store-audit_security_test.ts` reads the same dataset
+with Cerbos asked every time, asked for the first time and answered from the
+store, and requires the same answers on the wire and the same audit rows in
+number and content from each, for an allow and a deny. `decide` (the outputs
+an audit rests on), `hasAdminPermission` and the sync lane never read or write
+the store (`decision-scope_security_test.ts`). An impersonated or narrowed
+principal is another question, because its id, roles or attributes differ from
+the impersonator's, and that test proves an impersonated read never takes the
+impersonator's kept answer. Roles are resolved from Postgres on every request,
+through a held credential too: `decision-scope-roles_security_test.ts` revokes
+a role and requires the very next request, held session included, to ask
+Cerbos and be refused.
+
+The shipped policies read nothing outside the question and no clock. The same
+test walks every condition, output and variable of the shipped and example
+policies and allows only `P.id`, `P.roles`, `P.attr`, `R.id`, `R.kind` and
+`R.attr` and a short list of pure functions, so a condition that reads the
+request, runtime values, auxiliary data or the clock fails it. A project's own
+policy that reads the clock is read as of the first asking within the 10 s; an
+`mb check` refusal for it is not built.
 
 Not built: a policy bundle digest or Postgres change marks in the key. The
 marks add nothing the key lacks, and a digest needs the api to learn the
