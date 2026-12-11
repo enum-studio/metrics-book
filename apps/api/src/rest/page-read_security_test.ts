@@ -1000,11 +1000,22 @@ describe("an alerts block", () => {
           ),
         ),
       ).toEqual(shape(own.rows));
+      // Each value query writes its decided and ok rows; the read links each.
       const queries = own.rows.filter(
-        (row) => row.action === "query" && row.resource_kind === "dataset",
+        (row) =>
+          row.action === "query" &&
+          row.resource_kind === "dataset" &&
+          row.status === "decided",
       );
       expect(queries.length).toBeGreaterThan(0);
       expect(links).toHaveLength(queries.length);
+      for (const { resource_id } of links) {
+        const linked = await migrator.query<{ status: string }>(
+          "select status from audit_event where request_id::text=$1 and action='query' order by at",
+          [resource_id],
+        );
+        expect(linked.rows.map((row) => row.status)).toEqual(["decided", "ok"]);
+      }
       for (const row of [...links, ...pageView])
         expect(row.request).toBe(requestId);
       for (const row of read.rows.filter(
