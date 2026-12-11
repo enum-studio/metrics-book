@@ -885,6 +885,10 @@ const app = createApp({
 // Every interface: inside a container the proxy reaches the api from outside.
 await auth.anonymousLimits?.ready.catch(refuseToStart);
 await app.authenticate.ready.catch(refuseToStart);
+// Today's compiled SQL is read back, and what a new definition or anfra
+// changed is compiled again, for at most 15 s, so the first readers after a
+// deploy do not each wait on anfra. It never refuses to start.
+await ops.warmCompiledSql();
 const server = serve(
   {
     fetch: app.fetch,

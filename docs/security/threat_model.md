@@ -1723,6 +1723,18 @@ Audit remains append-only. Reads enforce 30-day expiry independently of cleanup.
 Ops/read plus current dataset query permission allows another person's compiled
 SQL and plan, literals included, on every inspection.
 
+Compiled SQL in compiled_sql is shared by every api process. api_rw reads,
+inserts and deletes rows and updates only sql and used_at; backup_reader holds
+MAINTAIN only, to lock it for a dump, and backups leave its rows out. A row holds SQL, AQL and
+input for a request no row rule shaped, so it names no principal and no rule
+value, but it can hold a caller's filter literals, like query_execution. Rows
+are never trusted with what runs: each request proves the stored SQL, and anfra
+must stream the same SQL or the request answers 503 and the row is deleted.
+A writer of the table can therefore refuse queries until the rows are deleted,
+and make the warehouse run a request's real compile once per planted row before
+its stream proof refuses it, but never change what a query reads ("Compile each
+governed query once", below).
+
 Request inspection rechecks query traces and model dataset permissions on every
 poll. Model checks first require a passed catalog_sync matching the API SHA.
 With stale catalog evidence, an exact hidden model request id can reveal a
@@ -3517,8 +3529,11 @@ compile instead of two.
 
 - **What is kept.** SQL only: never a decision, a mask or a row. The key is a
   SHA-256 of the dataset, the AQL, the input with the row rules' filters
-  joined, the served semantic source digest, the runs in force and the UTC
-  day. It holds no principal: two readers with the same rule values send the
+  joined and the served semantic source digest. The UTC day is not in it:
+  only SQL no day changes is kept (fixed page dates, or no date literal).
+  The runs in force are not in it either: a publish changes which generation the marts views
+  read, not the SQL, and each request proves the SQL by the runs now in
+  force. It holds no principal: two readers with the same rule values send the
   same input and get the same SQL.
 - **Every request proves it.** The row-plan check and the masking plan check
   run on the kept SQL before anfra runs anything, for each request, as on a
@@ -3540,11 +3555,29 @@ compile instead of two.
   minutes each at most. A caller who may query can fill it with distinct
   queries, no faster than their rate limit and admission lanes let them run
   queries, and the oldest entries go first.
+- **Shared across processes.** A compile no row rule shaped is also kept in
+  Postgres (`compiled_sql`, `compiled-sql-store.ts`), by key and anfra
+  version: 5,000 rows, 256 KiB of SQL each, deleted after 7 days unread. A
+  row-scoped request neither writes nor reads it. A stored row is proved and
+  compared like a kept one, so a writer of the table can refuse queries and,
+  once per planted row, make the warehouse run the request's real compile
+  before its stream proof; it can never change what a query reads.
+- **At boot.** Before it serves, the api reads its rows back into memory,
+  at most 1,000 and 8 MiB of SQL. Then, without a principal and one at a
+  time, it compiles one fixed probe per served dataset
+  (`explore { measures { probe: 1 } }`, no field named; its SQL is discarded,
+  never kept or stored) and up to 200 stored requests a new definition or
+  anfra changed. It waits at most 15 seconds; the rest continue after it
+  serves. A stored request is a caller's text, anonymous callers' included,
+  so it is sent only if it passes the checks that precede a reader: a valid
+  input, well-formed AQL, no `mb_source_` name and no passthrough off the
+  list. It compiles only; no row is read and nothing is decided or audited.
 - **Accepted: a hit is faster.** A hit skips about 135 ms of compile, so a
   caller who may query a governed dataset can tell from the time whether the
-  same dataset, AQL and input ran in the last 10 minutes. The input holds the
-  row rules' filters, so a caller without row rules can probe whether a
-  reader with given rule values asked a given query. That is activity, never
+  same dataset, AQL and input ran in the last 10 minutes, or, for a request
+  no row rule shaped, in the last 7 days on any api process. The input holds
+  the row rules' filters, so a caller without row rules can probe whether a
+  reader with given rule values asked a given query within 10 minutes. That is activity, never
   data, as with the embeddings cache (B6); it stops being acceptable if a
   query's text or input itself becomes secret.
 
