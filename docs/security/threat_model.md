@@ -3656,6 +3656,41 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   answer's fields, each once, through Cerbos `unmask` in batches of 50. A tag
   first touched by the streamed plan or the header is decided then, before any
   row is kept. A Cerbos or catalog failure refuses the query; it never unmasks.
+- **One parse per plan, one catalog per read, 11 December 2026.** Every
+  checker reads a plan's tree and tokens through `plan-syntax.ts`, which keeps
+  them by the plan's exact text in a bounded process-wide cache: each plan is
+  counted as its text plus 64 bytes a tree node and 2 KiB a plan, more than
+  its heap, within 16 MiB, and plans over 120,000 bytes are never kept, nor is anything of them
+  (security review H1). A tree is a pure function
+  of the text, so it needs no invalidation: a generation, tag or policy change
+  that changes the plan changes its text. Trees are deep-frozen, so a checker
+  that wrote to one would throw rather than change what the next reader
+  proves; planNames' sets refuse writes too, and a failed parse is never kept. Nothing about a reader is kept
+  there: tags, policies, row rules, the binder against the recorded columns
+  and Cerbos are decided on every call. A page or goals read's queries share
+  the tag catalog the first of them validated (`createPlacementReader`, keyed
+  by dataset and runs in force), validated after the read began, so a tag
+  change committed mid-read reaches the next read rather than the read's later
+  queries; a failed validation is not shared, and a changed generation is
+  validated anew. Across reads, a kept catalog is served while its mark
+  holds (`change-marks.ts`, migration 0126, `docs/decisions/change_marks.md`).
+  Statement triggers on `catalog_node`, `catalog_edge` and the three policy
+  tag lineage tables record each writing transaction's id in
+  `change_record`, domain `catalog`, inside that transaction, truncates and
+  statements that match no row included. Each writer inserts only its own
+  id, so no writer waits on another. A miss reads the catalog and its mark
+  in one repeatable-read snapshot; a hit is served only if no committed
+  record of the domain is invisible to that snapshot and the domain's
+  `change_horizon` row is the one it saw. Every compaction and every restore
+  writes that row anew, so either makes every earlier mark stale, and a
+  missing horizon answers changed. This replaces a content stamp that gave
+  up above 8,192 rows or 1 MiB, so a large project read its whole catalog on
+  every query. A kept catalog is bounded by its own count, 8 MiB, four per
+  process; a larger one is read anew each time. Only the migrator, which
+  owns the tables, or a superuser can disable the triggers or set
+  `session_replication_role`; `change-marks_security_test.ts` proves they
+  are enabled on all five tables and that neither the API nor the jobs role
+  can write, delete or fold the record.
 - **Plan check.** For a caller with a masked tag, `verifyMaskedPlan` in
   `apps/api/src/semantic/masked-plan.ts` reads the compiled plan before any row
   is requested and the streamed plan before its header is used. A masked
