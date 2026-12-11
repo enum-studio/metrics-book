@@ -149,6 +149,7 @@ import {
 } from "./http/public-paths.js";
 import { asRateLimited } from "./http/rate-limited.js";
 import { requestLog } from "./http/request-log.js";
+import { requestTiming, timed, timeEveryMiddleware } from "./http/timing.js";
 import { securityHeaders } from "./http/security-headers.js";
 import type { Logger } from "./log.js";
 import { mcpEndpoint, refuseForeignOrigin } from "./mcp/endpoint.js";
@@ -329,7 +330,13 @@ export function createApp(
     pool: deps.auth.deadlinePool,
     auth: deps.auth,
   });
-  const authenticate = createAuthenticate(deps.auth, deps.apiKeys ?? null);
+  const credentials = createAuthenticate(deps.auth, deps.apiKeys ?? null);
+  // Resolving a credential is the request's auth time (http/timing.ts).
+  const authenticate = Object.assign(
+    (...input: Parameters<typeof credentials>) =>
+      timed("auth", () => credentials(...input)),
+    { ready: credentials.ready, close: credentials.close },
+  );
   const catalog =
     deps.reports === undefined
       ? deps.catalog
@@ -374,6 +381,11 @@ export function createApp(
   const authHandler = async (request: Request) =>
     asRateLimited(await deps.auth.handler(request));
 
+  // Where each request's time goes, and a signed-in caller's Server-Timing
+  // header (docs/decisions/request_timing.md). Outermost, so the total starts
+  // at the first middleware, and each middleware added after it is timed.
+  app.use(requestTiming());
+  timeEveryMiddleware(app);
   // The browser's headers first, so every answer carries them, a refusal or a
   // 404 too. The log next, so a request turned away is logged. Then the
   // limits, so no route, Better Auth included, reads a longer URL or body, and

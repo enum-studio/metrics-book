@@ -46,7 +46,13 @@ export type PageReadLine =
   | { kind: "refused"; block: string; part: string; error: ApiError }
   /** The read stopped: every part still pending fails with this refusal. */
   | { kind: "stop"; error: ApiError }
-  | { kind: "done"; queries: number };
+  | { kind: "done"; queries: number; timing?: ServerTiming };
+
+/**
+ * Where the server spent the read's time, on a signed-in reader's done line
+ * (the API's TimingSummary); the browser only hands it to page-timing.ts.
+ */
+export type ServerTiming = Readonly<Record<string, unknown>>;
 
 type Landed =
   | { status: "answer"; answer: QueryAnswer }
@@ -68,6 +74,8 @@ export type PageReadSnapshot = {
   stop: ApiError | null;
   /** The queries the read ran, from its done line. */
   queries: number | null;
+  /** The server's timing, from a signed-in reader's done line. */
+  timing?: ServerTiming;
 };
 
 export const partKey = (block: string, part: string) => `${block} ${part}`;
@@ -227,7 +235,11 @@ export function parseLine(text: string): PageReadLine {
   if (Array.isArray(value.deferred))
     return { kind: "deferred", queries: deferredQueries(value.deferred) };
   if (value.done === true && typeof value.queries === "number")
-    return { kind: "done", queries: value.queries };
+    return {
+      kind: "done",
+      queries: value.queries,
+      ...(isRecord(value.timing) && { timing: value.timing }),
+    };
   const error = value.error === undefined ? undefined : refusalOf(value.error);
   if (typeof value.block === "string" && typeof value.part === "string") {
     const { block, part } = value;
@@ -263,7 +275,12 @@ export function applyLine(
     case "stop":
       return { ...snapshot, phase: "stopped", stop: line.error };
     case "done":
-      return { ...snapshot, phase: "done", queries: line.queries };
+      return {
+        ...snapshot,
+        phase: "done",
+        queries: line.queries,
+        ...(line.timing !== undefined && { timing: line.timing }),
+      };
   }
 }
 

@@ -39,6 +39,7 @@ const BARE = new Set([
   "@metrics-book/charts/page-queries",
   "@metrics-book/charts/profit-and-loss",
   "node:fs",
+  "node:async_hooks",
   "node:crypto",
   "node:os",
   "node:path",
