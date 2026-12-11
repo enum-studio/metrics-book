@@ -3799,7 +3799,11 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   catalog's own statements (`KEPT_STATEMENTS`, reading only `catalog_node`
   and `catalog_edge`) are kept with the graph keyed by the statement and its
   exact parameters, visibility included, and served under the same rule; a
-  reader that shares another's load after a change does so under it too.
+  reader that shares another's load after a change does so under it too. The
+  api also reads the graph at start and about 2 s after each catalog change
+  (`keepCatalogGraphWarm`), as a read-only snapshot through the same
+  `catalogGraph`, so the graph it keeps is kept under the same rules; a
+  request that comes sooner still reads its own.
   `catalog_security_test.ts` holds
   `shows` to the SQL predicate on every fixture node and visibility and each
   metric text part to its statement; `catalog-data-freshness.test.ts` and
