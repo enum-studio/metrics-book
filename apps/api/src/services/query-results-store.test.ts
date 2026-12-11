@@ -184,6 +184,33 @@ it.each(["fresh", "mixed", "retained", "vacuumed"])(
   },
 );
 
+it("returns the committed first page only when all rows fit its count and byte limits", async () => {
+  for (const [pageSize, batches, fits] of [
+    [2, [], true],
+    [2, [[["æ", null]], [["2", true]]], true],
+    [1, [[["1"]], [["2"]]], false],
+    [2, [[["a".repeat(1_100_000)], ["b".repeat(1_100_000)]]], false],
+  ] as const) {
+    const writer = await store.create(owner, {
+      dataset: "sales",
+      aqlHash: "aql",
+      columns: columns.slice(0, 2),
+      completePageSize: pageSize,
+    });
+    for (const batch of batches) await writer.append(batch);
+    const result = await writer.finish("sql");
+    const page = await store.page(result.id, owner, { pageSize });
+    expect(page).toBeDefined();
+    if (fits) {
+      expect(result.completePage).toEqual(page?.rows);
+      expect(page?.nextCursor).toBeNull();
+    } else {
+      expect(result.completePage).toBeUndefined();
+      expect(page?.nextCursor).not.toBeNull();
+    }
+  }
+});
+
 it("refuses a single row above the page cap including Postgres JSON spacing", async () => {
   const writer = await create();
   try {
