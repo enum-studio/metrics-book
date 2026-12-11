@@ -56,24 +56,45 @@ export async function recordEach(
 }
 
 /**
- * An audit log whose first row is written together with `leading`, in one
- * statement, so a request that must record two rows before anfra makes one
- * round trip. Later rows pass straight through. `flush` writes `leading`
- * alone when the request ends before any other row.
+ * One query's audit log. Its first row is written together with `leading`,
+ * in one statement, so a query that records two rows before anfra makes one
+ * round trip. `begin` starts a row's write without waiting for it, so the
+ * reads that come next run while it is written; every later row, and
+ * `written`, wait for it, so rows keep their order and a caller that needs
+ * the row committed (before anfra) waits on `written`. A write that fails
+ * fails every later row and `written`. `flush` writes `leading` alone when
+ * the query ends before any other row.
  */
+export type QueryLog = AuditLog & {
+  begin(event: AuditEvent): void;
+  written(): Promise<void>;
+  flush(): Promise<void>;
+};
 export function withLeading(
   audit: AuditLog,
   leading: AuditEvent | undefined,
-): AuditLog & { flush(): Promise<void> } {
+): QueryLog {
   let pending = leading;
+  let begun = Promise.resolve();
+  const write = (event: AuditEvent) => {
+    if (pending === undefined) return audit.record(event);
+    const first = pending;
+    pending = undefined;
+    return recordEach(audit, [first, event]);
+  };
   return {
-    record(event) {
-      if (pending === undefined) return audit.record(event);
-      const first = pending;
-      pending = undefined;
-      return recordEach(audit, [first, event]);
+    async record(event) {
+      await begun;
+      await write(event);
     },
+    begin(event) {
+      begun = begun.then(() => write(event));
+      // Seen by whoever waits on it; never an unhandled rejection.
+      begun.catch(() => undefined);
+    },
+    written: () => begun,
     async flush() {
+      await begun;
       if (pending === undefined) return;
       const first = pending;
       pending = undefined;

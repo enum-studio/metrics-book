@@ -210,6 +210,116 @@ it("shares one check between concurrent askers of the same question", async () =
   expect(checks).toHaveLength(1);
 });
 
+it("sends the questions a request asks at once in one check, answered as asked alone", async () => {
+  const { authorizer, checks } = await counted();
+  const viewer = person(["finance_viewer"]);
+  const tag = (name: string): AccessResource => ({
+    kind: "policy_tag",
+    id: name,
+    attr: { tag: name },
+  });
+  const ask = () =>
+    Promise.all([
+      authorizer.authorize(
+        viewer,
+        "describe",
+        DATASETS.map((name) => dataset(name)),
+      ),
+      authorizer.authorize(
+        viewer,
+        "query",
+        DATASETS.map((name) => dataset(name)),
+      ),
+      authorizer.authorize(viewer, "unmask", [tag("pii"), tag("finance")]),
+    ]);
+  const alone = await ask();
+  expect(checks).toHaveLength(3);
+  const together = await withDecisionScope(ask);
+  expect(together).toEqual(alone);
+  expect(checks).toHaveLength(4);
+  expect(
+    checks[3]?.resources.map(({ resource, actions }) => [resource.id, actions]),
+  ).toEqual([
+    ...DATASETS.map((name) => [name, ["describe", "query"]]),
+    ["pii", ["unmask"]],
+    ["finance", ["unmask"]],
+  ]);
+});
+
+it("sends each principal's questions in a check of its own", async () => {
+  const { authorizer, checks } = await counted();
+  const resources = DATASETS.map((name) => dataset(name));
+  const ask = () =>
+    Promise.all(
+      ROLES.map((roles) =>
+        authorizer.authorize(person(roles), "query", resources),
+      ),
+    );
+  const alone = await ask();
+  const together = await withDecisionScope(ask);
+  expect(together).toEqual(alone);
+  // Asked alone, then together: one check per principal each time.
+  expect(checks).toHaveLength(2 * ROLES.length);
+  expect(new Set(alone.flat())).toEqual(new Set([true, false]));
+});
+
+it("splits what it sends at Cerbos's resource limit and by kind and id", async () => {
+  const { authorizer, checks } = await counted();
+  const viewer = person(["viewer"]);
+  const many = Array.from({ length: 120 }, (_, index) =>
+    dataset(`ecommerce_extra_${String(index)}`),
+  );
+  const ask = () =>
+    Promise.all([
+      authorizer.authorize(viewer, "query", many.slice(0, 50)),
+      authorizer.authorize(viewer, "query", many.slice(50, 100)),
+      authorizer.authorize(viewer, "query", many.slice(100)),
+      // The same kind and id with other attributes is another question.
+      authorizer.authorize(viewer, "query", [dataset("ecommerce_sales")]),
+      authorizer.authorize(viewer, "query", [
+        dataset("ecommerce_sales", { restricted: true }),
+      ]),
+    ]);
+  const alone = await ask();
+  const before = checks.length;
+  const together = await withDecisionScope(ask);
+  expect(together).toEqual(alone);
+  const sent = checks.slice(before);
+  expect(
+    sent.map((each) => each.resources.length).sort((a, b) => b - a),
+  ).toEqual([50, 50, 21, 1]);
+  for (const each of sent) {
+    const ids = each.resources.map(({ resource }) => resource.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  }
+});
+
+it("refuses every question of a failed check and keeps none of them", async () => {
+  const { authorizer, checks, state } = await counted();
+  const viewer = person(["viewer"]);
+  const ask = () =>
+    Promise.all([
+      authorizer.authorize(viewer, "describe", [dataset("ecommerce_sales")]),
+      authorizer.authorize(viewer, "query", [dataset("ecommerce_profit")]),
+    ]);
+  const expected = await ask();
+  await withDecisionScope(async () => {
+    state.failing = true;
+    const failed = await Promise.allSettled([
+      authorizer.authorize(viewer, "describe", [dataset("ecommerce_sales")]),
+      authorizer.authorize(viewer, "query", [dataset("ecommerce_profit")]),
+    ]);
+    for (const each of failed) {
+      expect(each.status).toBe("rejected");
+      if (each.status === "rejected")
+        expect(each.reason).toBeInstanceOf(AuthorizerUnavailable);
+    }
+    state.failing = false;
+    expect(await ask()).toEqual(expected);
+  });
+  expect(checks).toHaveLength(4);
+});
+
 it("remembers no failed check: it refuses, and the next question asks again", async () => {
   const { authorizer, checks, state } = await counted();
   const ask = () =>

@@ -1574,8 +1574,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
     name: string,
     auditAction: DatasetAction = action,
     counted = false,
-    /** Where the decision row goes; queryDataset's carries its link row. */
-    log: AuditLog = audit,
+    /**
+     * Where the decision row goes. queryDataset's carries its link row and
+     * only begins the allow row's write: it waits for it before anfra.
+     */
+    log: AuditLog & { begin?: (event: AuditEvent) => void } = audit,
   ): Promise<void> {
     const deny = (reason: string, answer: ServiceError) =>
       refuse(principal, requestId, auditAction, name, reason, answer, log);
@@ -1601,7 +1604,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           (await publishedRowPolicies(pool, catalog, [name])).get(name)
             ?.matches === true)
       ) {
-        await log.record({
+        const decided: AuditEvent = {
           principal,
           requestId,
           action: auditAction,
@@ -1609,7 +1612,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
           dataset: name,
           decision: "allow",
           status: "decided",
-        });
+        };
+        if (log.begin) log.begin(decided);
+        else await log.record(decided);
         return;
       }
       reason = attr === null ? "not_found" : "policy";
@@ -2375,6 +2380,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               dataset,
               "row_scope_unavailable",
               notFound("not_found"),
+              log,
             );
           }
           let metrics: string[] = [];
@@ -2424,6 +2430,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               error instanceof ServiceError && error.status === 503
                 ? error
                 : unavailable(error),
+              log,
             );
           }
           const confirmRuns = () =>
@@ -2515,6 +2522,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     "Replace the unpaired character with the one you meant, or delete it.",
                 },
               ),
+              log,
             );
           // `mb_source_` names the core's alert source check, which reads no
           // column and so carries no tag. A caller may not name it, alias
@@ -2538,7 +2546,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   suggestion: `Use a name that does not contain ${SOURCE_CHECK_PREFIX}, such as ${reserved.value.slice(SOURCE_CHECK_PREFIX.length).replace(/^[^A-Za-z]+/, "") || "value"}.`,
                 },
               ),
+              log,
             );
+          // The decision row is written before anfra is called (rule 5).
+          await log.written();
           const answer = await engineCall(
             principal,
             requestId,
