@@ -17,6 +17,7 @@ import {
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
+import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { createAuthorizer } from "../access/authorize.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { createAuditLog } from "../audit/audit-log.js";
@@ -89,10 +90,21 @@ const audit = createAuditLog(auditPool, pool);
 const authorizer = createAuthorizer(cerbosUrl());
 const spa = loadSpa(built());
 
-function application(auth: ReturnType<typeof build>["auth"]) {
+function application(
+  auth: ReturnType<typeof build>["auth"],
+  anonymous = false,
+) {
   return createApp({
     pool,
-    auth,
+    auth: anonymous
+      ? {
+          ...auth,
+          anonymous: { version: 1, roles: ["viewer"] },
+          anonymousLimits: createAnonymousLimits(undefined, () =>
+            Promise.resolve({ bavail: 500, blocks: 1000 }),
+          ),
+        }
+      : auth,
     logger,
     gitSha: "test",
     spa,
@@ -274,5 +286,29 @@ describe("a page's HTML without a person's session", () => {
       expect(response.status).toBe(302);
       expect(carried(await response.text())).toBeNull();
     }
+  });
+
+  it("carries nothing to the open demo: its HTML is shared and kept, as before", async () => {
+    const built = build([]);
+    const app = application(built.auth, true);
+    const response = await html(app, "/pages/overview");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(carried(await response.text())).toBeNull();
+  });
+
+  it("carries nothing beside an Authorization header, whatever the cookie", async () => {
+    const built = build([]);
+    const app = application(built.auth);
+    const cookie = await signIn(built, ["viewer"]);
+    const before = await pageRows(app, cookie);
+    for (const authorization of ["Bearer not-a-token", ""]) {
+      const response = await html(app, "/pages/overview", {
+        cookie,
+        authorization,
+      });
+      expect(carried(await response.text()), authorization).toBeNull();
+    }
+    expect(await pageRows(app, cookie)).toEqual(before);
   });
 });

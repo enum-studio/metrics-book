@@ -14,7 +14,7 @@ import {
 } from "./early-read";
 import { pageReadQuery } from "./page-read";
 import { SHARED_FILTERS_KEY } from "./shared-filters";
-import { PAGE_INLINE_ID } from "./page-inline";
+import { forgetInlineDefinition, PAGE_INLINE_ID } from "./page-inline";
 import { pageReadRequest } from "@metrics-book/charts/page-queries";
 
 const posted = vi.hoisted(() => ({
@@ -107,6 +107,7 @@ afterEach(() => {
   sessionStorage.clear();
   vi.unstubAllGlobals();
   document.getElementById(PAGE_INLINE_ID)?.remove();
+  forgetInlineDefinition();
 });
 
 it("names the storage the boot script reads as the app writes it", () => {

@@ -444,7 +444,11 @@ file and grants no read or write operation.
   app, with the browser's own headers and connection and only `Accept` set to
   JSON. So the definition is authenticated, rate limited, decided by Cerbos
   and audited exactly as the SPA's own request, which the SPA then does not
-  send. The answer, a refusal included, goes in a `type="application/json"`
+  send when it takes the block. The SPA reads the block once, at its first
+  ask, and takes it only for the page the browser is still at; any other
+  ask goes to the API as before. The in-process request carries the
+  browser's abort signal, and the HTML waits for it at most two seconds
+  before it is sent without the block. The answer, a refusal included, goes in a `type="application/json"`
   data block after the app's scripts, with every `<` and both line
   separators escaped, so no text in a definition can end the block; nothing
   in it runs and the CSP is unchanged. Anonymous and demo HTML, a HEAD,
@@ -453,7 +457,7 @@ file and grants no read or write operation.
   address without a query, the block holds the read body the SPA builds for
   that address (`pageReadRequest` in `@metrics-book/charts/page-queries`,
   shared by both). The boot script sends it as the early read only when the
-  tab has no record for the address, keeps no answer for the page and holds
+  tab has no usable record for the address, keeps no answer for the page and holds
   no stored shared value of one of the page's filters. It is the browser's
   own read, decided and audited like any read, and the SPA takes it only on
   the same URL and body. Tests: `apps/api/src/spa/page-inline_security_test.ts`,
