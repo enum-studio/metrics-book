@@ -298,6 +298,8 @@ def scenario(
         "--security-opt=no-new-privileges",
         "--ulimit=core=1",
         "--memory=224m",
+        # No swap, so the worker's bound is 224 MiB on every host.
+        "--memory-swap=224m",
         "--user=1001:1000",
         "--tmpfs=/tmp:size=32m,uid=1001,gid=1000,mode=0700",
         "--mount",

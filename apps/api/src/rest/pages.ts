@@ -21,6 +21,7 @@ import { pageMetricDescriptor } from "../services/catalog-shapes.js";
 import { ServiceError } from "../services/service-error.js";
 import { pageDataFreshness } from "../services/page-freshness.js";
 import { uiSchema } from "../services/ui.js";
+import { currentTiming, seesTiming, timed, timedSync } from "../http/timing.js";
 import {
   describe,
   emptyQuery,
@@ -275,7 +276,7 @@ export function pageRoutes(
         responses: {
           200: {
             description:
-              'With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. A planned table answer can include table_layout with its dataset, key and field aliases. The final line is {done: true, queries, timings}. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes.',
+              'With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. A planned table answer can include table_layout with its dataset, key and field aliases. The final line is {done: true, queries, timings}; for a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes.',
             content: {
               "application/json": { schema: resolver(pagePlanAnswer) },
               "application/x-ndjson": { schema: resolver(z.string()) },
@@ -297,11 +298,14 @@ export function pageRoutes(
             answer(c, async () => {
               const input = c.req.valid("json");
               const requestId = c.get("requestId");
-              const started = await read.start(
-                c.get("principal"),
-                c.req.valid("param").path,
-                input,
-                requestId,
+              const principal = c.get("principal");
+              const started = await timed("page_plan", () =>
+                read.start(
+                  principal,
+                  c.req.valid("param").path,
+                  input,
+                  requestId,
+                ),
               );
               if (input.plan)
                 return c.json(started.plan, 200, {
@@ -316,11 +320,23 @@ export function pageRoutes(
                 responseSignal ?? c.req.raw.signal,
               );
               const release = holdAnonymousAdmission();
+              const timing = seesTiming(principal)
+                ? currentTiming()
+                : undefined;
               started
-                .run(
-                  (each) => stream.write(`${JSON.stringify(each)}\n`),
-                  stream.signal,
-                )
+                .run((each) => {
+                  // The last line tells a signed-in reader where the
+                  // read's time went (docs/decisions/request_timing.md).
+                  const line =
+                    "done" in each && timing !== undefined
+                      ? { ...each, timing: timing.summary() }
+                      : each;
+                  const text = timedSync(
+                    "serialize",
+                    () => `${JSON.stringify(line)}\n`,
+                  );
+                  return timed("stream", () => stream.write(text));
+                }, stream.signal)
                 .then(
                   () => {
                     stream.close();

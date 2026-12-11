@@ -36,7 +36,7 @@ PUBLISHING = (
 )
 # The one npm publish that may run on a manual run: it writes nothing.
 NPM_DRY_RUN = (
-    'for tarball in npm/*.tgz; do npm publish "$tarball" --dry-run --access public '
+    'for tarball in npm/*.tgz; do npm publish "./$tarball" --dry-run --access public '
     "--ignore-scripts; done"
 )
 # The only steps of the images job that may run on a manual run: they write nothing.
@@ -121,7 +121,7 @@ def test_npm_publishes_by_trusted_publishing_after_pypi():
     publish = [run for run in runs if "npm publish" in run]
     assert len(publish) == 1
     assert (
-        'npm publish "$tarball" --provenance --access public --ignore-scripts'
+        'npm publish "./$tarball" --provenance --access public --ignore-scripts'
         in publish[0]
     )
     # Only the tarballs the credential-free job packed and proved are published.

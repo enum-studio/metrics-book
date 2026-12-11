@@ -15,7 +15,7 @@
     "gen:api": "pnpm --filter @metrics-book/client gen:api"
   },
   "dependencies": {
-    "@holistics/anfra-sdk": "0.25.0",
+    "@holistics/anfra-sdk": "0.25.1",
     "@dagrejs/dagre": "1.1.5",
     "@enum-studio/tokens": "workspace:*",
     "@metrics-book/charts": "workspace:*",

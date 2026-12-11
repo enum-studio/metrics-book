@@ -12,6 +12,7 @@ import type { PageFilters, Range } from "./filters";
 import type { QueryAnswer } from "./page-read";
 import type { PageViewer } from "./viewer";
 import { shellQueryKey } from "./shell-key";
+import { preloadRenderers } from "./blocks/renderers";
 
 export type Shell =
   operations["get_shell"]["responses"][200]["content"]["application/json"];
@@ -60,8 +61,8 @@ export const pageQuery = (
 ) =>
   queryOptions({
     queryKey: ["pages", "page", path],
-    queryFn: () =>
-      read(
+    queryFn: async () => {
+      const page = await read(
         api.GET("/api/v1/pages/{path}", {
           params: { path: { path } },
           // The export credential checks the same literal separators as the router.
@@ -70,7 +71,10 @@ export const pageQuery = (
               template.replace("{path}", rendererPagePath(path)),
           }),
         }),
-      ),
+      );
+      preloadRenderers(page);
+      return page;
+    },
     retry: false,
   });
 

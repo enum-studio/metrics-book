@@ -141,6 +141,7 @@ BACKUP_OUT = frozenset(
         "catalog_model_preview",
         "catalog_model_profile",
         "catalog_model_profile_history",
+        "compiled_sql",
         "query_execution",
         "query_result",
         "query_result_row",

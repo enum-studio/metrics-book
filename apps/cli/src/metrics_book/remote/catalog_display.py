@@ -5,7 +5,7 @@ from metrics_book.remote import JsonObject, JsonValue
 from metrics_book.remote.client import execute_read
 from metrics_book.remote.contracts import json_value, validate_response
 from metrics_book.remote.display import cell
-from metrics_book.semantic_rules.rules import METRIC_LINK
+from metrics_book.semantic_rules.links import METRIC_LINK
 
 
 def _object(value: JsonValue) -> JsonObject:

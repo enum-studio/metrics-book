@@ -701,10 +701,16 @@ HOSTILE_PAYLOADS = {
         b"UPDATE drizzle.__drizzle_migrations SET hash='chosen_archive_text'"
     ),
     "result-version": b"UPDATE drizzle.__drizzle_migrations SET hash=repeat('x',300)",
+    # Building the value takes the sandbox about twice its size: the string,
+    # then the buffer that compresses it. The sandbox has 384 MiB and, on a host
+    # without swap, nothing more, so 96 MiB is what it can hold. A check that
+    # reads the whole value into the worker needs about three times that, more
+    # than the worker's 224 MiB (no swap, see restore_test_security_test.py), and
+    # is killed.
     "oversized-hash": (
         b"SET statement_timeout=0; "
         b"INSERT INTO drizzle.__drizzle_migrations(id,hash,created_at) "
-        b"VALUES (9999,repeat('x',314572800),9999)"
+        b"VALUES (9999,repeat('x',100663296),9999)"
     ),
     "temp-file": (
         b"SET statement_timeout=0; SET work_mem='64kB'; "

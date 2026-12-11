@@ -1,4 +1,5 @@
 import type { Ui } from "./ui.js";
+import { timeEngine, timeMethods } from "../http/timing.js";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Authorizer } from "../access/authorize.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -17,6 +18,9 @@ import { createOpsHealth } from "./ops-health.js";
 import { createOpsJobs } from "./ops-jobs.js";
 import { createOpsQueries } from "./ops-queries.js";
 import { createOpsWork } from "./ops-work.js";
+import { warmPlanParser } from "../semantic/plan-syntax.js";
+import { compiledSqlCache } from "./compiled-sql.js";
+import { sharedCompiledSql } from "./compiled-sql-store.js";
 import { createQueryEvidence } from "./query-evidence.js";
 import { createQueryService, type DatasetCatalog } from "./query.js";
 import type { QueryResultStore } from "./query-results-store.js";
@@ -45,7 +49,20 @@ export function createOpsRuntime(deps: {
   const jobPool = deadlinedPool(deps.databaseUrl);
   const jobReadPool = deadlinedPool(deps.databaseUrl);
   const evidencePool = deadlinedPool(deps.databaseUrl);
-  const pools = [credentialPool, readPool, jobPool, jobReadPool, evidencePool];
+  // Its own pool: a request's compiled SQL lookup never waits behind evidence.
+  const compilePool = deadlinedPool(deps.databaseUrl);
+  const pools = [
+    credentialPool,
+    readPool,
+    jobPool,
+    jobReadPool,
+    evidencePool,
+    compilePool,
+  ];
+  // The query service's, the credential check's and the compiled SQL
+  // lookup's statements are the request's db time (http/timing.ts).
+  for (const pool of [credentialPool, evidencePool, compilePool])
+    timeMethods(pool, "db", ["query", "connect"]);
   for (const pool of pools) {
     if (pool !== credentialPool) pool.options.max = 2;
     pool.on("error", () => {
@@ -58,13 +75,16 @@ export function createOpsRuntime(deps: {
     ...common,
     budgets: loadOpsBudgets(deps.projectRoot),
   });
-  const engine = createSemanticEngine({
-    admitWarehouseQuery: deps.admitWarehouseQuery,
-    anfraUrl: deps.anfraUrl,
-    weekStarts: deps.weekStarts,
-    timeoutMs: 30_000,
-    logger: deps.logger,
-  });
+  // Each anfra call is a span of its request (http/timing.ts).
+  const engine = timeEngine(
+    createSemanticEngine({
+      admitWarehouseQuery: deps.admitWarehouseQuery,
+      anfraUrl: deps.anfraUrl,
+      weekStarts: deps.weekStarts,
+      timeoutMs: 30_000,
+      logger: deps.logger,
+    }),
+  );
   const probe =
     deps.healthProbe ??
     createEngineHealthProbe({
@@ -74,6 +94,13 @@ export function createOpsRuntime(deps: {
       logger: deps.logger,
     });
   const now = deps.now ?? Date.now;
+  const compiledSql = sharedCompiledSql({
+    memory: compiledSqlCache(),
+    pool: compilePool,
+    engine,
+    catalog: deps.catalog,
+    logger: deps.logger,
+  });
   let result: { databaseOk: boolean; at: number } | undefined;
   let lastHealthy: number | undefined;
   let engineUnhealthy = false;
@@ -185,8 +212,17 @@ export function createOpsRuntime(deps: {
         limiter: deps.limiter,
         catalog: deps.catalog,
         engine,
+        compiledSql,
         evidence: createQueryEvidence(evidencePool, deps.gitSha),
       }),
+    /**
+     * Before the api serves: loads the SQL parser every proof uses, then reads
+     * back and compiles today's SQL.
+     */
+    async warmCompiledSql() {
+      await warmPlanParser().catch(() => undefined);
+      return compiledSql.warm();
+    },
     async close() {
       if (closed) return;
       closed = true;

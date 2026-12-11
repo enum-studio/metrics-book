@@ -1,5 +1,10 @@
 import { PlanKind } from "@cerbos/core";
 import { HTTP } from "@cerbos/http";
+import {
+  type DecisionMemo,
+  decisionMemo,
+  MAX_AGE_MS,
+} from "./decision-scope.js";
 import { accessAttributes } from "./labels.js";
 import type { Principal } from "./principal.js";
 
@@ -84,6 +89,66 @@ const SYNC_DECISION_TIMEOUT_MS = 1000;
 const MAX_IN_FLIGHT = 8;
 const MAX_QUEUED = 512;
 const MAX_WAIT_MS = 10_000;
+/** Cerbos refuses a check with more resources (requestLimits.maxResourcesPerRequest). */
+const CHECK_MAX_RESOURCES = 50;
+
+/**
+ * A check exactly as Cerbos receives it, copied when it is asked: a caller
+ * that changes its principal or resource later, or while the check waits for
+ * a slot, changes neither what Cerbos decides nor the memo's key for it.
+ */
+type CerbosCheck = {
+  principal: {
+    id: string;
+    roles: string[];
+    attr: Record<string, AttributeValue>;
+  };
+  resources: {
+    resource: Pick<AccessResource, "kind" | "id" | "attr">;
+    actions: string[];
+  }[];
+};
+
+/** The principal as every check sends it to Cerbos. */
+function cerbosPrincipal(principal: Principal): CerbosCheck["principal"] {
+  return structuredClone({
+    id: principal.id,
+    roles: principal.roles,
+    attr: {
+      ...principal.attributes,
+      principal_kind: principal.kind,
+    },
+  });
+}
+
+/**
+ * A resource as every check sends it: its kind, id and attributes alone.
+ * Labels organize and never decide access: no label: tag reaches Cerbos,
+ * whichever service built the resource.
+ */
+function cerbosResource(
+  resource: AccessResource,
+): CerbosCheck["resources"][number]["resource"] {
+  return structuredClone({
+    kind: resource.kind,
+    id: resource.id,
+    attr: accessAttributes(resource.attr),
+  });
+}
+
+/** One check of resources, each with its actions, as Cerbos receives it. */
+function cerbosCheck(
+  principal: Principal,
+  asked: { resource: AccessResource; actions: readonly string[] }[],
+): CerbosCheck {
+  return {
+    principal: cerbosPrincipal(principal),
+    resources: asked.map(({ resource, actions }) => ({
+      resource: cerbosResource(resource),
+      actions: [...actions],
+    })),
+  };
+}
 
 export function createAuthorizer(cerbosUrl: URL): Authorizer {
   const cerbos = new HTTP(cerbosUrl.origin);
@@ -137,38 +202,14 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
    * One checkResources round trip. Cerbos answers in the order asked: take
    * each answer by position, and only when it names the resource asked about.
    */
-  async function check(
-    principal: Principal,
-    asked: { resource: AccessResource; actions: string[] }[],
-    syncSignal?: AbortSignal,
-  ) {
+  async function check(request: CerbosCheck, syncSignal?: AbortSignal) {
+    const asked = request.resources;
     const response = await limited(
       () =>
         cerbos
-          .checkResources(
-            {
-              principal: {
-                id: principal.id,
-                roles: principal.roles,
-                attr: {
-                  ...principal.attributes,
-                  principal_kind: principal.kind,
-                },
-              },
-              // Labels organize and never decide access: no label: tag
-              // reaches Cerbos, whichever service built the resource.
-              resources: asked.map(({ resource, actions }) => ({
-                resource: {
-                  ...resource,
-                  attr: accessAttributes(resource.attr),
-                },
-                actions,
-              })),
-            },
-            {
-              signal: syncSignal ?? AbortSignal.timeout(DECISION_TIMEOUT_MS),
-            },
-          )
+          .checkResources(request, {
+            signal: syncSignal ?? AbortSignal.timeout(DECISION_TIMEOUT_MS),
+          })
           .catch((cause: unknown) => {
             throw new AuthorizerUnavailable({ cause });
           }),
@@ -186,6 +227,155 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
         throw new AuthorizerUnavailable();
       return result;
     });
+  }
+  /**
+   * The questions a request asked in this turn of the event loop and has not
+   * sent yet, by the principal that asked them. They go to Cerbos together
+   * once the turn ends, so asks a request starts at once (a page read's
+   * page, datasets, actions and record types) share one round trip.
+   */
+  const unsent = new WeakMap<DecisionMemo, Map<string, Unsent>>();
+  type Asked = {
+    resource: CerbosCheck["resources"][number]["resource"];
+    /** Each action asked, with where its answer goes. */
+    actions: Map<
+      string,
+      { resolve: (allowed: boolean) => void; reject: (cause: unknown) => void }
+    >;
+  };
+  type Unsent = {
+    principal: CerbosCheck["principal"];
+    /** By resource kind, id and attributes. */
+    resources: Map<string, Asked>;
+  };
+  /** Sends a request's unsent questions: one check per principal, split only where Cerbos needs it. */
+  function send(memo: DecisionMemo) {
+    const asking = unsent.get(memo);
+    unsent.delete(memo);
+    try {
+      sendEach(asking);
+    } catch (cause) {
+      // Whatever went wrong, no question is left waiting: each is refused.
+      for (const { resources } of asking?.values() ?? [])
+        for (const { actions } of resources.values())
+          for (const answer of actions.values())
+            answer.reject(new AuthorizerUnavailable({ cause }));
+    }
+  }
+  function sendEach(asking: Map<string, Unsent> | undefined) {
+    for (const { principal, resources } of asking?.values() ?? []) {
+      // Cerbos takes at most CHECK_MAX_RESOURCES resources in one check, and
+      // answers by kind and id, so one kind and id asked with two sets of
+      // attributes goes in two checks.
+      const checks: Asked[][] = [];
+      for (const each of resources.values()) {
+        const id = `${each.resource.kind}\0${each.resource.id}`;
+        const into = checks.find(
+          (batch) =>
+            batch.length < CHECK_MAX_RESOURCES &&
+            !batch.some(
+              (other) => `${other.resource.kind}\0${other.resource.id}` === id,
+            ),
+        );
+        if (into) into.push(each);
+        else checks.push([each]);
+      }
+      for (const batch of checks) {
+        check({
+          principal,
+          resources: batch.map(({ resource, actions }) => ({
+            resource,
+            actions: [...actions.keys()],
+          })),
+        }).then(
+          (results) => {
+            batch.forEach(({ actions }, position) => {
+              for (const [action, answer] of actions) {
+                let decision: boolean | undefined;
+                try {
+                  decision = results[position]?.isAllowed(action);
+                } catch {
+                  decision = undefined;
+                }
+                // An answer that does not name the action decides nothing.
+                if (decision === undefined)
+                  answer.reject(new AuthorizerUnavailable());
+                else answer.resolve(decision);
+              }
+            });
+          },
+          (cause: unknown) => {
+            for (const { actions } of batch)
+              for (const answer of actions.values()) answer.reject(cause);
+          },
+        );
+      }
+    }
+  }
+  /**
+   * authorize inside a request's decision scope (decision-scope.ts): each
+   * question this request already asked takes its answer, the rest go to
+   * Cerbos with the other questions the request asks in this turn of the
+   * event loop, and each answer is kept while it is fresh. Answers are the
+   * same booleans a check gives: any allowed action allows.
+   */
+  async function remembered(
+    memo: DecisionMemo,
+    principal: Principal,
+    resources: AccessResource[],
+    actionsFor: (resource: AccessResource) => readonly string[],
+  ): Promise<boolean[]> {
+    const now = performance.now();
+    // The key is built from the copy the check sends, so it names exactly
+    // what Cerbos decided. The principal is written once, as a prefix.
+    const sent = cerbosPrincipal(principal);
+    const prefix = JSON.stringify(sent);
+    const decided = await Promise.all(
+      resources.map((original) => {
+        const resource = cerbosResource(original);
+        const asked = JSON.stringify([
+          resource.kind,
+          resource.id,
+          resource.attr,
+        ]);
+        return Promise.all(
+          actionsFor(original).map((action) => {
+            const key = `${prefix}\0${JSON.stringify([resource.kind, resource.id, resource.attr, action])}`;
+            const kept = memo.get(key);
+            if (kept !== undefined && now - kept.at < MAX_AGE_MS)
+              return kept.allowed;
+            let asking = unsent.get(memo);
+            if (asking === undefined) {
+              asking = new Map();
+              unsent.set(memo, asking);
+              setImmediate(send, memo);
+            }
+            let mine = asking.get(prefix);
+            if (mine === undefined) {
+              mine = { principal: sent, resources: new Map() };
+              asking.set(prefix, mine);
+            }
+            let entry = mine.resources.get(asked);
+            if (entry === undefined) {
+              entry = { resource, actions: new Map() };
+              mine.resources.set(asked, entry);
+            }
+            const target = entry;
+            const allowed = new Promise<boolean>((resolve, reject) => {
+              target.actions.set(action, { resolve, reject });
+            });
+            const answer = { at: now, allowed };
+            memo.set(key, answer);
+            // A failed check is not an answer: the next question asks again.
+            allowed.catch(() => {
+              if (memo.get(key) === answer) memo.delete(key);
+            });
+            return allowed;
+          }),
+        );
+      }),
+    );
+    return decided.map((decisions) => decisions.some((each) => each));
   }
   return {
     async hasAdminPermission(principal, actions) {
@@ -222,9 +412,9 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
     },
     async decide(principal, action, resource) {
       if (principal.roles.length === 0) return { allowed: false, outputs: [] };
-      const [result] = await check(principal, [
-        { resource, actions: [action] },
-      ]);
+      const [result] = await check(
+        cerbosCheck(principal, [{ resource, actions: [action] }]),
+      );
       const allowed = result?.isAllowed(action);
       if (allowed === undefined) throw new AuthorizerUnavailable();
       return {
@@ -259,12 +449,18 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
       // Cerbos refuses a principal with no role. No policy can allow one: every
       // rule names a role, and the derived roles need one too.
       if (principal.roles.length === 0) return resources.map(() => false);
+      // The sync lane keeps its one reserved slot and deadline: no memo.
+      const memo = syncSignal ? undefined : decisionMemo();
+      if (memo !== undefined)
+        return remembered(memo, principal, resources, actionsFor);
       const results = await check(
-        principal,
-        resources.map((resource) => ({
-          resource,
-          actions: [...actionsFor(resource)],
-        })),
+        cerbosCheck(
+          principal,
+          resources.map((resource) => ({
+            resource,
+            actions: actionsFor(resource),
+          })),
+        ),
         syncSignal,
       );
       return resources.map((resource, index) => {

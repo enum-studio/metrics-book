@@ -138,3 +138,108 @@ it("reads a plan of the wall's largest size without growing the api's memory", (
   expect(Math.round((settled - warm) / MiB)).toBeLessThan(32);
   expect(Math.round((peak - settled) / MiB)).toBeLessThan(64);
 });
+
+// Every checker shares one parse of a plan through plan-syntax.ts, which
+// keeps the trees of recent plans, counted by their nodes. Filled far past
+// its budget with dense plans of several shapes, it must hold its budget,
+// and its trees a bounded part of the api's 512 MiB heap. A plan too large
+// to keep must leave nothing behind, however many distinct ones arrive
+// (security review H1, 11 December 2026).
+const KEPT_PROBE = `
+import { forgetPlanSyntax, planTree, planSyntaxKept, PLAN_SYNTAX_BUDGET_BYTES } from "./src/semantic/plan-syntax.ts";
+import { planFunctionOffList, planNames } from "./src/semantic/masked-plan.ts";
+import { prePass } from "./src/semantic/row-plan.ts";
+const fill = (part, join, tail, size) => {
+  const parts = [];
+  let bytes = Buffer.byteLength(tail);
+  for (let i = 0; ; i++) {
+    const next = Buffer.byteLength(part(i)) + (i > 0 ? join.length : 0);
+    if (bytes + next > size) break;
+    bytes += next;
+    parts.push(part(i));
+  }
+  return parts.join(join) + tail;
+};
+const q = String.fromCharCode(39);
+const shapes = [
+  (seed) => "select " + fill((i) => "sum(coalesce(lower(t.c_" + i + "), " + q + "x" + q + ") = " + q + "v" + seed + q + ")::int as s_" + i, ", ", " from marts.t t", 110000),
+  (seed) => "select a from t where a in (" + fill((i) => String(i + seed), ",", ")", 110000),
+  (seed) => "select a from t where " + fill((i) => "a=" + (i + seed), " or ", "", 110000),
+  (seed) => "select " + fill(() => "a", ",", " from t" + seed, 110000),
+];
+await planTree("select 1");
+for (let seed = 0; seed < 16; seed++) {
+  const plan = shapes[seed % shapes.length](seed);
+  await planNames(plan);
+  await prePass(plan, false);
+}
+gc();
+const kept = planSyntaxKept();
+const holding = process.memoryUsage().heapUsed;
+// What the kept plans hold: the heap with them, less the heap without.
+forgetPlanSyntax();
+gc();
+const heap = holding - process.memoryUsage().heapUsed;
+// Plans past what the cache keeps, each distinct, through the function wall.
+const big = "select a from t where a in (" + Array.from({ length: 26000 }, (_, i) => String(i)).join(",");
+await planFunctionOffList(big + ", -1)");
+gc();
+const before = process.memoryUsage().heapUsed;
+for (let i = 0; i < 300; i++) await planFunctionOffList(big + ", " + (i + 100000) + ")");
+gc();
+process.stdout.write(JSON.stringify({
+  plans: kept.plans,
+  bytes: kept.bytes,
+  budget: PLAN_SYNTAX_BUDGET_BYTES,
+  heap,
+  bigBytes: Buffer.byteLength(big),
+  unkept: process.memoryUsage().heapUsed - before,
+  after: planSyntaxKept().plans,
+}));
+`;
+
+it("keeps parsed plans within its budget and a bounded share of the heap", () => {
+  const probe = spawnSync(
+    process.execPath,
+    [
+      "--expose-gc",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "--eval",
+      KEPT_PROBE,
+    ],
+    {
+      cwd: resolve(import.meta.dirname, "../.."),
+      encoding: "utf8",
+      // A guard against a hung probe, not a speed bound: it takes about 30 s
+      // on a quiet machine and four times that on a loaded test host.
+      timeout: 300_000,
+    },
+  );
+  expect(probe.stderr).toBe("");
+  expect(probe.status).toBe(0);
+  const { plans, bytes, budget, heap, bigBytes, unkept, after } = z
+    .object({
+      plans: z.number(),
+      bytes: z.number(),
+      budget: z.number(),
+      heap: z.number(),
+      bigBytes: z.number(),
+      unkept: z.number(),
+      after: z.number(),
+    })
+    .parse(JSON.parse(probe.stdout));
+  const MiB = 1024 * 1024;
+  expect(plans).toBeGreaterThan(0);
+  expect(plans).toBeLessThan(16);
+  expect(bytes).toBeLessThanOrEqual(budget);
+  // A kept plan is counted at more than its heap: 13 MiB counted held 9 MiB
+  // on Node 24, so the kept plans hold less than their budget.
+  expect(heap).toBeLessThan(budget);
+  // 300 distinct plans of 145 kB, none kept, leave under 8 MiB behind:
+  // keeping their text alone would hold over 40 MiB.
+  expect(bigBytes).toBeGreaterThan(120_000);
+  expect(after).toBe(0);
+  expect(Math.round(unkept / MiB)).toBeLessThan(8);
+});
