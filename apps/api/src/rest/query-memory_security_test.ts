@@ -756,6 +756,7 @@ async function measureShippedApi(): Promise<void> {
       await new Promise((done) => realTimeout(done, 500));
     }
     await probe("/baseline");
+    let statuses: (number | undefined)[] = [];
     const restWidth = shape === "strings" ? 40 : 330;
     const mcpWidth = shape === "strings" ? 8 : 65;
     const build = (index: number) => send("rest", index, restWidth);
@@ -874,21 +875,22 @@ async function measureShippedApi(): Promise<void> {
     else {
       const modes =
         workload === "mixed" ? (["rest", "mcp"] as const) : [workload];
-      await Promise.all(
+      statuses = await Promise.all(
         Array.from({ length: 8 }, (_, index) => {
           const mode = modes[index % modes.length] === "mcp" ? "mcp" : "rest";
           return send(mode, index, mode === "rest" ? restWidth : mcpWidth);
         }),
-      );
+      ).then((answers) => answers.map(({ status }) => status));
     }
     const measured = await probe<ProbeState>("/state");
     const { held, peak, oomKill } = measured;
     const factor = held ? measured.grown / (held / 2) : null;
     if (workload === "pages") expect(held).toBe(0);
     else
-      expect(held > 0 || workload === "batch", "no slow answers held").toBe(
-        true,
-      );
+      expect(
+        held > 0 || workload === "batch",
+        `no slow answers held; statuses ${JSON.stringify(statuses)}`,
+      ).toBe(true);
     console.log(
       JSON.stringify({
         shape,
@@ -910,6 +912,10 @@ async function measureShippedApi(): Promise<void> {
         timeout: 30_000,
       })
       .toBe(0);
+  } catch (error) {
+    // What the api itself said, when the run fails.
+    spawnSync("docker", ["logs", "--tail", "60", name], { stdio: "inherit" });
+    throw error;
   } finally {
     for (const client of clients) client.destroy();
     clean();
