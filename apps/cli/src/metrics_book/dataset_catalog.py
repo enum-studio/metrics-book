@@ -31,7 +31,7 @@ from metrics_book.semantic_rules.row_permissions import (
     validate_row_policy_sources,
 )
 from metrics_book.semantic_rules.rules import metric_sections
-from metrics_book.semantic_source import read_semantic_source
+from metrics_book.semantic_source import semantic_source_catalog
 
 TEMPLATE_TAG_PREFIX = "template:"
 SYNC_EXAMPLES_FILE = "demo/syncs.example.yml"
@@ -194,11 +194,11 @@ def catalog_json(project_root: Path, *, include_sync_examples: bool = False) -> 
     """The file's text. ASCII preserves lookalike tags exactly in the image."""
     datasets = dataset_catalog(project_root)
     examples = _sync_examples(project_root) if include_sync_examples else []
+    source = semantic_source_catalog(project_root / SEMANTIC_FOLDER)
     return json.dumps(
         {
-            "semantic_source_digest": read_semantic_source(
-                project_root / SEMANTIC_FOLDER
-            )[0],
+            "semantic_source_digest": source.digest,
+            **({"calendar_replay_version": 1} if source.fixed_calendar_source else {}),
             "datasets": datasets,
             "metrics": metric_documentation(project_root),
             **({"sync_examples": examples} if examples else {}),

@@ -119,6 +119,8 @@ import type { RateLimiter } from "./rate-limit.js";
 import {
   compiledSqlCache,
   compiledSqlKey,
+  fixedPageDates,
+  hasCalendarBound,
   hasIntradayBound,
   type CompiledSqlCache,
   utcDayOf,
@@ -137,6 +139,7 @@ export interface DatasetCatalog {
   /** Every dataset the api serves, in no particular order. */
   names(): string[];
   semanticSourceDigest?: string;
+  fixedCalendarSource?: boolean;
   rowRules?(dataset: string): readonly RowRule[];
   rowJoins?(dataset: string): readonly RowJoin[];
   /** Built documentation only; never used to authorize a request. */
@@ -2475,8 +2478,30 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       maxBytes,
                     })
                   : null;
-              const keptAnswer =
+              const compile = async () =>
+                (
+                  await engine
+                    .compile({ dataset, aql, input, signal: deadline })
+                    .catch(withhold)
+                ).sql;
+              let keptAnswer =
                 answerKey === null ? undefined : queryAnswers.get(answerKey);
+              const fixedDates =
+                catalog.semanticSourceDigest !== undefined &&
+                catalog.fixedCalendarSource === true &&
+                fixedPageDates(aql, input);
+              let freshSql: string | undefined;
+              if (
+                keptAnswer !== undefined &&
+                !fixedDates &&
+                hasCalendarBound(keptAnswer.sql)
+              ) {
+                freshSql = await compile();
+                if (freshSql !== keptAnswer.sql) {
+                  if (answerKey !== null) queryAnswers.delete(answerKey);
+                  keptAnswer = undefined;
+                }
+              }
               // A governed query is proved before anfra runs it. Its SQL
               // comes from a kept answer or the cache when the same request
               // ran or compiled within the TTL; anfra then compiles it once,
@@ -2491,20 +2516,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     ? null
                     : compiledSqlKey(compiledRequest);
                 const kept =
-                  keptAnswer?.sql ??
-                  (key === null ? undefined : compiledSql.get(key));
-                const sql =
-                  kept ??
-                  (
-                    await engine
-                      .compile({
-                        dataset,
-                        aql,
-                        input,
-                        signal: deadline,
-                      })
-                      .catch(withhold)
-                  ).sql;
+                  freshSql === undefined
+                    ? (keptAnswer?.sql ??
+                      (key === null ? undefined : compiledSql.get(key)))
+                    : undefined;
+                const sql = freshSql ?? kept ?? (await compile());
                 proved = { sql, key, kept: kept !== undefined };
                 // On a hit as on a fresh compile: this request's own proof.
                 await verifyAll(sql);
@@ -2617,9 +2633,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // anfra compiled the proved SQL again for this run: keep it.
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.
-              const sameBoundsThroughoutDay = !hasIntradayBound(streamed.sql);
+              const noTimestampBounds = !hasIntradayBound(streamed.sql);
               if (
-                sameBoundsThroughoutDay &&
+                noTimestampBounds &&
+                (fixedDates || !hasCalendarBound(streamed.sql)) &&
                 executionVerified &&
                 stream.matched &&
                 proved?.key &&
@@ -2700,7 +2717,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               if (
                 recorder !== undefined &&
                 answerKey !== null &&
-                sameBoundsThroughoutDay &&
+                noTimestampBounds &&
                 (verifyAll === undefined ||
                   (executionVerified && stream.matched)) &&
                 (await planFunctionOffList(

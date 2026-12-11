@@ -54,6 +54,58 @@ export const utcDayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
 export const hasIntradayBound = (sql: string): boolean =>
   /\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}/u.test(sql);
 
+/** On a date field anfra rounds a rolling minute or hour window to calendar
+ * dates. Those bounds can change during the UTC day. Only a fresh compile can
+ * distinguish them from fixed dates once a metric or query input is expanded. */
+export const hasCalendarBound = (sql: string): boolean =>
+  /\d{4}-\d{2}-\d{2}/u.test(sql);
+
+// A page emits simple field projections, optional date grains and a pair of
+// inclusive absolute dates. Recognize only those shapes. An arbitrary query
+// or structured transform can expand calendar periods in other ways.
+const SORT = /^([a-z_]\w*(?:\.[a-z_]\w*)?)\s+(?:asc|desc)$/iu;
+const PROJECTION =
+  /^(?:[a-z_]\w*\s*:\s*)?([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s*\|\s*(?:day|week|month|quarter|year)\(\))?$/iu;
+const DATES =
+  /^([a-z_]\w*\.[a-z_]\w*)\s*>=\s*@\d{4}-\d{2}-\d{2}\s*,\s*\1\s*<=\s*@\d{4}-\d{2}-\d{2}$/iu;
+const CLOCK_FIELD =
+  /(?:^|\.)(?:now|today|yesterday|tomorrow|current_(?:date|time|timestamp)|localtime|localtimestamp)$/iu;
+
+export function fixedPageDates(
+  aql: string,
+  input: QueryTransforms | undefined,
+): boolean {
+  if (
+    input &&
+    (input.filters.length ||
+      input.conditions.length ||
+      input.dateDrills.length ||
+      input.sorts.length)
+  )
+    return false;
+  const body = /^\s*explore\s*\{([^]*)\}\s*$/iu.exec(aql)?.[1];
+  if (body === undefined) return false;
+  const clauses = /\s*(dimensions|measures|filters|sorts)\s*\{([^{}]*)\}/giuy;
+  let end = 0;
+  while (end < body.length) {
+    const clause = clauses.exec(body);
+    if (!clause) return body.slice(end).trim() === "";
+    end = clauses.lastIndex;
+    const [, name = "", fields = ""] = clause;
+    const items = fields.trim();
+    if (name.toLowerCase() === "filters") {
+      if (!DATES.test(items)) return false;
+      continue;
+    }
+    const fieldPattern = name.toLowerCase() === "sorts" ? SORT : PROJECTION;
+    for (const item of items.split(",")) {
+      const field = fieldPattern.exec(item.trim())?.[1];
+      if (!field || CLOCK_FIELD.test(field)) return false;
+    }
+  }
+  return true;
+}
+
 export type CompiledSqlCache = ReturnType<typeof compiledSqlCache>;
 
 export function compiledSqlCache(
