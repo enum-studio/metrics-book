@@ -3774,7 +3774,9 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   record of the domain is invisible to that snapshot and the domain's
   `change_horizon` row is the one it saw. Every compaction and every restore
   writes that row anew, so either makes every earlier mark stale, and a
-  missing horizon answers changed. This replaces a content stamp that gave
+  missing horizon answers changed. Backups leave `change_record` out, and
+  the recovery runbook's `clear-logins` deletes any an older archive holds
+  and writes each horizon row at its own transaction id before an API starts. This replaces a content stamp that gave
   up above 8,192 rows or 1 MiB, so a large project read its whole catalog on
   every query. A kept catalog is bounded by its own count, 8 MiB, four per
   process; a larger one is read anew each time. Only the migrator, which

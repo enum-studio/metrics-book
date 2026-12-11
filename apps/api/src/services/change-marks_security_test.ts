@@ -48,7 +48,20 @@ it("records every statement kind of every table the tag catalog reads", async ()
       where p.proname = 'change_record_write' and not t.tgisinternal
       order by 1`,
   );
-  expect(triggers.rows).toEqual(
+  // Other domains record through the same function (auth, migration 0128);
+  // each trigger names one known domain, and the catalog's are exactly these.
+  const domain = (definition: string) =>
+    /FOR EACH STATEMENT EXECUTE FUNCTION change_record_write\('([a-z_]+)'\)$/.exec(
+      definition,
+    )?.[1];
+  expect(
+    triggers.rows.filter(
+      (row) => !["auth", "catalog"].includes(domain(row.definition) ?? ""),
+    ),
+  ).toEqual([]);
+  expect(
+    triggers.rows.filter((row) => domain(row.definition) === "catalog"),
+  ).toEqual(
     TABLES.map((table) => ({
       table,
       type: 4 | 8 | 16 | 32,
