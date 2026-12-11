@@ -149,7 +149,12 @@ const ENCODINGS = { ".br": "br", ".gz": "gzip" } as const;
 type Encoding = (typeof ENCODINGS)[keyof typeof ENCODINGS];
 /** A compressed copy's bytes, decoded; zlib only decompresses in memory. */
 function decode(encoding: Encoding, copy: Uint8Array): Uint8Array {
-  return encoding === "br" ? brotliDecompressSync(copy) : gunzipSync(copy);
+  switch (encoding) {
+    case "br":
+      return brotliDecompressSync(copy);
+    case "gzip":
+      return gunzipSync(copy);
+  }
 }
 
 /**

@@ -67,10 +67,10 @@ export async function compilerStamp(
  * this module needs no value from pg: it only ever uses the pool it is given.
  */
 function sqlState(error: unknown): string | null {
-  const code: unknown =
-    typeof error === "object" && error !== null && "code" in error
-      ? error.code
-      : undefined;
+  // A system error (EPIPE) has a code too, but no severity.
+  if (typeof error !== "object" || error === null || !("severity" in error))
+    return null;
+  const code: unknown = "code" in error ? error.code : undefined;
   return typeof code === "string" && /^[0-9A-Z]{5}$/u.test(code) ? code : null;
 }
 
