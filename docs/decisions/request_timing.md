@@ -50,6 +50,11 @@ database time as audit. No other stage starts work in a request that it
 waits on later: Cerbos, masking, rate-limit, store and catalog calls are
 awaited where they start.
 
+One gap: when a query is refused after its decision row was begun (a row
+rule or masking refusal, say), the refusal's own audit row waits for the
+begun row first, and that wait shows as `other`, not `audit`. Allowed reads,
+the ones the numbers steer by, are counted exactly.
+
 ## In the browser
 
 The web app marks where a page load's time goes as performance entries
