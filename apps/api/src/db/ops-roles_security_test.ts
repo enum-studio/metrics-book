@@ -310,6 +310,8 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           "--exclude-table-data=sync_caller",
           "--exclude-table-data=password_link",
           "--exclude-table-data=password_credential",
+          "--exclude-table-data=compiled_sql",
+          "--exclude-table-data=kept_answer",
         ],
         {
           encoding: "utf8",

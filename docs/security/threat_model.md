@@ -1870,7 +1870,8 @@ Top/run/diff contain no SQL. A non-disk request id looks like a missing disk id.
 
 Query SQL in query_execution can hold filter literals. Its owner is migrator;
 api_rw reads and inserts only request_id/sql/git_sha. jobs_rw reads and deletes,
-backup_reader reads, and other application roles have no access. Deletion is
+backup_reader holds no SELECT and backups leave its rows out, and other application
+roles have no access. Deletion is
 not restricted to expired rows: a jobs credential can erase recent evidence.
 Audit remains append-only. Reads enforce 30-day expiry independently of cleanup.
 Ops/read plus current dataset query permission allows another person's compiled
