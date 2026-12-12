@@ -310,9 +310,11 @@ refuse_while_running() {
 # only while no run is in it. A run queued for a slot is not in it yet, though
 # it holds its commit's lock, so a paused queue lets install go on.
 hold_slots() {
-  local dir=$checkouts/slots file fd files
+  local dir=$checkouts/slots file fd files slots
   mkdir -p "$dir"
-  mapfile -t files < <(slot_files "$dir" "$(slot_count)")
+  # On a line of its own, so a count it cannot work out stops install.
+  slots=$(slot_count)
+  mapfile -t files < <(slot_files "$dir" "$slots")
   for file in "${files[@]}"; do
     exec {fd}> "$file"
     flock --nonblock "$fd" ||

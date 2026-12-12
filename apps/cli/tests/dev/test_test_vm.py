@@ -108,6 +108,7 @@ case "$*" in
       echo "${STUB_ADDRESS_BEFORE-172.17.0.2}"
     fi ;;
   "build "*) ;;
+  "info --format "*NCPU*) echo 16 67430727680 ;;
   "run --detach "*)
     if [ -n "${STUB_SLOTS_PROBE:-}" ]; then
       for lock in "${STUB_SLOTS_PROBE%%:*}"/slot-*.lock; do
@@ -1644,6 +1645,27 @@ def test_install_refuses_while_a_run_holds_a_slot(
     calls = log.read_text().splitlines()
     assert not [call for call in calls if call.startswith("docker build")]
     assert not replaced(calls)
+
+
+def test_install_refuses_when_it_cannot_count_the_slots(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Holding no slot would let install replace the container under a run."""
+    script, environment, checkouts, log = stand_in_vm(
+        repo_root,
+        tmp_path,
+        docker=INSTALL_DOCKER,
+        flock=REAL_FLOCK.format(python=sys.executable),
+        extra={"MB_TEST_SLOTS": "0"},
+    )
+    (checkouts / "slots").mkdir()
+    with (checkouts / "slots/slot-1.lock").open("a") as running:
+        fcntl.flock(running, fcntl.LOCK_EX)
+        result = plain_run(script, environment, "install", "--yes")
+
+    assert result.returncode == 1
+    assert "MB_TEST_SLOTS must be a whole number" in result.stderr
+    assert not replaced(log.read_text().splitlines())
 
 
 def test_install_goes_on_beside_runs_queued_for_a_slot_and_holds_every_slot(
