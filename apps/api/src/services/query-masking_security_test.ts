@@ -41,6 +41,7 @@ import {
   type AnswerWarmUp,
   createAnswerWarmUp,
   observing,
+  warmPrincipal,
 } from "./answer-warm-up.js";
 
 // Spec decisions 3, 4 and 6 on real Postgres, Cerbos and anfra: the caller
@@ -3363,23 +3364,19 @@ describe("a query answer kept in memory", () => {
   // reader just after a start does while the warm-up reads, waits for that
   // read instead of running its own.
   describe("asked while anfra runs it", () => {
-    const deferred = () => {
-      let resolve = () => {};
-      const promise = new Promise<void>((done) => {
-        resolve = done;
-      });
-      return { promise, resolve };
-    };
-    // The first read anfra runs waits for `release`, then answers or fails.
-    const held = (fail = false) => {
-      const entered = deferred();
-      const release = deferred();
+    // The first read anfra runs waits for `release`, then answers or fails;
+    // `admitted` false holds it before its lane admits it, as a warm read
+    // queued behind live readers is held.
+    const held = ({ fail = false, admitted = true } = {}) => {
+      const entered = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
       let calls = 0;
       const inner: SemanticEngine = {
         ...engine,
         queryRows: async (principal, input, onBatch) => {
           if (calls++ === 0) {
-            entered.resolve();
+            if (admitted) input.onAdmitted?.();
+            entered.resolve(undefined);
             await release.promise;
             if (fail) throw new Error("anfra stopped");
           }
@@ -3391,12 +3388,12 @@ describe("a query answer kept in memory", () => {
     // The service's flights, telling the case when a reader waits on one.
     const watched = () => {
       const flights = answerFlights();
-      const joined = deferred();
+      const joined = Promise.withResolvers<undefined>();
       const watching: AnswerFlights = {
         lead: (key) => flights.lead(key),
         running: (key) => {
           const flight = flights.running(key);
-          if (flight !== undefined) joined.resolve();
+          if (flight !== undefined) joined.resolve(undefined);
           return flight;
         },
         get size() {
@@ -3408,8 +3405,8 @@ describe("a query answer kept in memory", () => {
     const ask = (
       queries: ReturnType<typeof services>["queries"],
       principal: Principal,
-    ) =>
-      queries.queryDataset(principal, { dataset, aql: byCustomer, limit: 20 });
+      aql = byCustomer,
+    ) => queries.queryDataset(principal, { dataset, aql, limit: 20 });
     const answeringWith = (inner: SemanticEngine, flights: AnswerFlights) =>
       services(
         sha256,
@@ -3438,7 +3435,7 @@ describe("a query answer kept in memory", () => {
         await entered.promise;
         const second = ask(queries, follower);
         await joined.promise;
-        release.resolve();
+        release.resolve(undefined);
         const [a, b] = await Promise.all([first, second]);
         // One run for both readers.
         expect(asked).toEqual({ rows: 1, compiles: 1 });
@@ -3450,6 +3447,47 @@ describe("a query answer kept in memory", () => {
         expect(await audited(lead)).toEqual(["decided", "ok"]);
         expect(await audited(follower)).toEqual(["decided", "ok"]);
         expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("joins the warm-up's read for its shape, and is served under its own decision and masking", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights, joined } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const warm = warmPrincipal({ roles: ["viewer"], attributes: {} });
+        const person = viewer();
+        const first = ask(queries, warm);
+        await entered.promise;
+        const second = ask(queries, person);
+        await joined.promise;
+        release.resolve(undefined);
+        const [, answer] = await Promise.all([first, second]);
+        expect(asked.rows).toBe(1);
+        expect(hashed(answer.result.records)).toBe(true);
+        expect(await audited(person)).toEqual(["decided", "ok"]);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("never waits for a read its lane has not admitted yet", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held({ admitted: false });
+        const { flights } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const first = ask(queries, viewer());
+        await entered.promise;
+        // Answered while the first read is still queued: its own run.
+        const own = await ask(queries, viewer());
+        expect(hashed(own.result.records)).toBe(true);
+        expect(asked.rows).toBe(2);
+        release.resolve(undefined);
+        await first;
       } finally {
         await served.drop();
       }
@@ -3468,9 +3506,29 @@ describe("a query answer kept in memory", () => {
         const clear = await ask(queries, reader());
         expect(clearValues(clear.result.records)).toBe(true);
         expect(asked.rows).toBe(2);
-        release.resolve();
+        release.resolve(undefined);
         const masked = await first;
         expect(hashed(masked.result.records)).toBe(true);
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("never waits for a read whose answer cannot be kept", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        // A window of hours is never kept, so it leads no flight.
+        const hours = `explore { measures { n: count(${orders}.order_id) } filters { ${orders}.order_created_timestamp matches @(last 2 minutes) } }`;
+        const first = ask(queries, viewer(), hours);
+        await entered.promise;
+        await ask(queries, viewer(), hours);
+        expect(asked.rows).toBe(2);
+        release.resolve(undefined);
+        await first;
         expect(flights.size).toBe(0);
       } finally {
         await served.drop();
@@ -3480,14 +3538,14 @@ describe("a query answer kept in memory", () => {
     it("runs its own read when the read it joined fails", async () => {
       const served = await serveFlaggedRun(migrator);
       try {
-        const { inner, entered, release } = held(true);
+        const { inner, entered, release } = held({ fail: true });
         const { flights, joined } = watched();
         const { queries, asked } = answeringWith(inner, flights);
         const first = ask(queries, viewer());
         await entered.promise;
         const second = ask(queries, viewer());
         await joined.promise;
-        release.resolve();
+        release.resolve(undefined);
         await expect(first).rejects.toThrow();
         const answer = await second;
         expect(hashed(answer.result.records)).toBe(true);

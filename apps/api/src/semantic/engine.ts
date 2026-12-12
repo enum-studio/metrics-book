@@ -81,6 +81,8 @@ export interface SemanticEngine {
       verifyPlan?: (sql: string) => Promise<void>;
       /** Sees the stream's column header before any row is passed on. */
       onHeader?: (columns: QueryColumn[], fields: string[]) => Promise<void>;
+      /** Called once the query's turn at anfra comes, past its lane's queue. */
+      onAdmitted?: () => void;
     },
     onBatch: (
       rows: (string | boolean | null)[][],
@@ -239,6 +241,8 @@ export type EngineOptions = {
   logger?: Logger;
   /** Who sends the query, for the order queries reach anfra in. */
   admission?: QueryAdmissionInput;
+  /** Called once the query is admitted, before it is sent to anfra. */
+  onAdmitted?: () => void;
   /** The anfra process to send to while it is served; else the least busy. */
   process?: string;
 };
@@ -736,8 +740,10 @@ async function withAnfraResponse<T>(
   let retried = false;
   const delivery = { delivered: false };
   try {
-    if (operation === "/core.query")
+    if (operation === "/core.query") {
       release = await admitQuery(options, signal, streaming);
+      options.onAdmitted?.();
+    }
     // A process is chosen once the query is admitted, so the choice sees
     // the queries in flight when it is sent.
     lease = processes.take(options.process);
@@ -1330,6 +1336,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
         signal: input.signal,
         answerMaxBytes: input.maxBytes,
         admission: admissionOf(principal, input.place),
+        ...(input.onAdmitted && { onAdmitted: input.onAdmitted }),
       })(
         "/core.query",
         {

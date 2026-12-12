@@ -2768,12 +2768,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // so a deploy that changes only other datasets keeps it; the
               // kept answer above stays keyed by the whole source.
               const sqlDigest = compileDigest(catalog, dataset) ?? null;
-              const compileNow = () => {
-                flightLead?.start();
-                return engine
+              const compileNow = () =>
+                engine
                   .compile({ dataset, aql, input, signal: deadline })
                   .catch(withhold);
-              };
               const compile = async () =>
                 (
                   await (anfraGate
@@ -2797,21 +2795,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   ? null
                   : `${answerKey}:${accessVersion(principal)}`;
               const flight =
-                flightKey === null ||
-                answerKey === null ||
-                queryAnswers.header(answerKey) !== undefined
-                  ? undefined
-                  : flights.running(flightKey);
+                flightKey === null ? undefined : flights.running(flightKey);
               if (flight !== undefined) await joinFlight(flight, deadline);
               let keptAnswer =
                 answerKey === null
                   ? undefined
                   : (queryAnswers.header(answerKey) ??
                     (await keptStore?.header(answerKey)));
-              // No answer kept: this request reads it, and leads its key
-              // unless another read of it does.
-              if (keptAnswer === undefined && flightKey !== null)
-                flightLead = flights.lead(flightKey);
+
               // fixedDates: its SQL holds on every day, kept without the day.
               // dayDates: its SQL holds through this UTC day, which the kept
               // answer's key holds: a relative period of a day or coarser
@@ -2885,6 +2876,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 if (!executionVerified) throw notFound("not_found");
                 // Kept as anfra sent it; every reader's rows are masked below.
                 recorder?.add(received);
+                // Too large to keep: whoever waits runs its own now.
+                if (recorder?.over) flightLead?.end({ kept: false });
                 // Masked here, before the batch is kept, stored or paged.
                 const rows =
                   masking && !masked ? masking.mask(received) : received;
@@ -2956,11 +2949,29 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   };
                 }
               }
-              if (replayed === undefined && answerKey !== null)
+              if (replayed === undefined && answerKey !== null) {
                 recorder = answerRecorder();
-              const runRows = () => {
-                flightLead?.start();
-                return engine
+                // anfra runs it: this request leads its key, unless another
+                // read does or the answer cannot be kept, as a window of
+                // hours never is. Readers join it once anfra admits the run,
+                // and stop waiting when its deadline ends it.
+                if (
+                  flightKey !== null &&
+                  !(proved !== undefined && hasIntradayBound(proved.sql))
+                ) {
+                  flightLead = flights.lead(flightKey);
+                  const lead = flightLead;
+                  deadline.addEventListener(
+                    "abort",
+                    () => {
+                      lead?.end();
+                    },
+                    { once: true },
+                  );
+                }
+              }
+              const runRows = () =>
+                engine
                   .queryRows(
                     principal,
                     {
@@ -3010,11 +3021,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
                           },
                       onHeader,
                       maxBytes,
+                      // Its turn at anfra came: readers of its key may join.
+                      onAdmitted: () => flightLead?.start(),
                     },
                     onBatch,
                   )
                   .catch(withhold);
-              };
               const streamed =
                 replayed ??
                 (await (anfraGate ? anfraGate(runRows, deadline) : runRows()));
@@ -3022,6 +3034,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.
               const noTimestampBounds = !hasIntradayBound(streamed.sql);
+              // Whether this run's answer was kept for the readers after it.
+              let answerKept = false;
               if (
                 noTimestampBounds &&
                 (fixedDates ||
@@ -3146,7 +3160,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     limit: rowLimit,
                     maxBytes,
                   };
-                  queryAnswers.keep(answerKey, answer, parts);
+                  answerKept = queryAnswers.keep(answerKey, answer, parts);
                   // Kept across a restart too, masked for this mask set,
                   // only when it shows no tagged value in the clear.
                   if (
@@ -3171,8 +3185,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   }
                 }
               }
-              // Kept or not: whoever waits for this read looks it up now.
-              flightLead?.end();
+              // Whoever waits for this read looks it up now, or runs its own.
+              flightLead?.end({ kept: answerKept });
               deadline.throwIfAborted();
               const stored =
                 staged && !streamed.has_more

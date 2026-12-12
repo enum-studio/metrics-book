@@ -92,6 +92,10 @@ export function answerRecorder(budget = QUERY_ANSWER_BYTES) {
   let charge = 0;
   let over = false;
   return {
+    /** Whether the rows outgrew the budget, so nothing will be kept. */
+    get over() {
+      return over;
+    },
     add(rows: readonly AnswerRow[]) {
       if (over) return;
       charge += JSON.stringify(rows).length * 8;
@@ -211,17 +215,18 @@ export function queryAnswerCache(
     return entry;
   };
   // Keeps the entry, unless it alone takes more than an eighth of the budget;
-  // its key's characters are charged with it.
-  const put = (key: string, kept: Kept) => {
+  // its key's characters are charged with it. Whether it was kept.
+  const put = (key: string, kept: Kept): boolean => {
     drop(key);
     const charged = kept.charge + key.length * 2;
-    if (charged * 8 > budget) return;
+    if (charged * 8 > budget) return false;
     entries.set(key, { ...kept, at: now(), charged });
     held += charged;
     for (const oldest of entries.keys()) {
       if (entries.size <= limit && held <= budget) break;
       drop(oldest);
     }
+    return entries.has(key);
   };
   return {
     /** The header kept for a request's key. */
@@ -234,12 +239,15 @@ export function queryAnswerCache(
       const kept = get(`r:${keptRowsKey(parts)}`);
       return kept?.kind === "rows" ? kept.batches : undefined;
     },
-    /** Keeps an answer anfra sent, under the request's key and its mask set. */
+    /**
+     * Keeps an answer anfra sent, under the request's key and its mask set;
+     * whether its rows were kept.
+     */
     keep(
       key: string,
       answer: KeptAnswer,
       parts: { runs: string; utcDay: string; limit: number; maxBytes: number },
-    ) {
+    ): boolean {
       const { batches, charge, mask, ...header } = answer;
       const headerCharge =
         (answer.sql.length +
@@ -250,18 +258,16 @@ export function queryAnswerCache(
             answer.timings,
           ]).length) *
         2;
-      put(`r:${keptRowsKey({ ...parts, sql: answer.sql, mask })}`, {
-        kind: "rows",
-        runs: parts.runs,
-        batches,
-        charge,
-      });
+      const rowsKey = `r:${keptRowsKey({ ...parts, sql: answer.sql, mask })}`;
+      put(rowsKey, { kind: "rows", runs: parts.runs, batches, charge });
       put(`h:${key}`, {
         kind: "header",
         runs: parts.runs,
         header,
         charge: headerCharge,
       });
+      // The header's put can evict the rows: both are needed to replay.
+      return entries.has(rowsKey) && entries.has(`h:${key}`);
     },
     /** Forgets a request's header: its SQL no longer holds. */
     delete(key: string) {
