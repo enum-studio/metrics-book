@@ -1742,3 +1742,70 @@ test("resource admission stops JSON and streaming queries before HTTP", async ()
   expect(admitWarehouseQuery).toHaveBeenCalledTimes(2);
   expect(received.map((request) => request.url)).toEqual(["/api/core.status"]);
 });
+
+test("only the api sets a compile's reference time, as a UTC instant, and never on a query", async () => {
+  const engine = createSemanticEngine(options());
+  jsonResponse = (response) => {
+    response.writeHead(200, json).end(JSON.stringify({ sql: "select 1" }));
+  };
+  const at = "2026-12-13T00:00:30.000Z";
+  await engine.compile({ dataset: "ecommerce_sales", aql: "x" });
+  await engine.compile({
+    dataset: "ecommerce_sales",
+    aql: "x",
+    referenceTime: at,
+  });
+  expect(sent()).toEqual([
+    {
+      dataset: "ecommerce_sales",
+      query: "x",
+      lang: "aql",
+      input: { weekStartDay: "monday", timezone: "Etc/UTC" },
+    },
+    {
+      dataset: "ecommerce_sales",
+      query: "x",
+      lang: "aql",
+      input: {
+        weekStartDay: "monday",
+        timezone: "Etc/UTC",
+        seeds: { referenceTime: at },
+      },
+    },
+  ]);
+  received.length = 0;
+  // Anything but an ISO UTC instant to the millisecond is refused unsent.
+  for (const referenceTime of [
+    "2026-12-13",
+    "2026-12-13T00:00:30Z",
+    "2026-12-13T00:00:30.000+04:00",
+    "2026-02-30T00:00:30.000Z",
+    "now",
+  ])
+    expect(
+      await refusal(
+        engine.compile({ dataset: "ecommerce_sales", aql: "x", referenceTime }),
+      ),
+    ).toBe("operation");
+  // A caller's input cannot carry seeds, to a compile or a query.
+  const send = createAnfraSender(options());
+  const seeded = {
+    filters: [],
+    conditions: [],
+    sorts: [],
+    dateDrills: [],
+    seeds: { referenceTime: at },
+  };
+  for (const operation of ["/core.query", "/core.query.compile"] as const)
+    expect(
+      await refusal(
+        send(operation, {
+          dataset: "ecommerce_sales",
+          query: "x",
+          lang: "aql",
+          input: seeded,
+        }),
+      ),
+    ).toBe("operation");
+  expect(received).toEqual([]);
+});

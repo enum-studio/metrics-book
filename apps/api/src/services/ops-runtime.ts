@@ -13,6 +13,7 @@ import {
   type EngineProcessHealth,
   createSemanticEngine,
 } from "../semantic/engine.js";
+import type { AheadAdmission } from "./compile-ahead.js";
 import { deadlinedPool } from "./deadlined-pool.js";
 import { createOpsAction } from "./ops-action.js";
 import { createOpsBudgets } from "./ops-budgets.js";
@@ -42,6 +43,8 @@ export function createOpsRuntime(deps: {
   limiter: RateLimiter;
   catalog: DatasetCatalog;
   admitWarehouseQuery?: () => Promise<void>;
+  /** Readers' anfra admission, which compiles ahead wait behind. */
+  admission?: AheadAdmission;
   healthIntervalMs?: number;
   healthProbe?: () => Promise<{
     ok: boolean;
@@ -104,6 +107,8 @@ export function createOpsRuntime(deps: {
     memory: compiledSqlCache(),
     pool: compilePool,
     engine,
+    // Compiles ahead wait while readers' anfra queries wait.
+    ...(deps.admission && { admission: deps.admission }),
     catalog: deps.catalog,
     logger: deps.logger,
   });
@@ -262,7 +267,10 @@ export function createOpsRuntime(deps: {
      */
     async warmCompiledSql() {
       await warmPlanParser().catch(() => undefined);
-      return compiledSql.warm();
+      const report = await compiledSql.warm();
+      // Then each day's SQL is compiled before 00:00 UTC.
+      compiledSql.scheduleAhead();
+      return report;
     },
     /** Up to `limit` served datasets, those readers used most recently first. */
     recentDatasets: (limit: number) =>

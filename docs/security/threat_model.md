@@ -3790,10 +3790,13 @@ compile instead of two.
 
 - **What is kept.** SQL only: never a decision, a mask or a row. The key is a
   SHA-256 of the dataset, the AQL, the input with the row rules' filters
-  joined and the served semantic source digest. The UTC day is not in it:
-  only SQL no day changes is kept (fixed page dates, or no date literal), and
-  only from a source that qualifies for calendar replay (see "No clock read
-  is replayed on a later day" under kept answers).
+  joined and the served semantic source digest. SQL with no date literal is
+  keyed without the UTC day. SQL with a date bound is kept only from a source
+  that qualifies for calendar replay (see "No clock read is replayed on a
+  later day" under kept answers): with fixed page dates it is keyed without
+  the day, and when its query holds through one UTC day (a relative period
+  of a day or coarser, the check kept answers use) it is keyed with the day
+  and is neither read nor kept within 30 seconds of midnight UTC.
   The runs in force are not in it either: a publish changes which generation the marts views
   read, not the SQL, and each request proves the SQL by the runs now in
   force. It holds no principal: two readers with the same rule values send the
@@ -3810,6 +3813,8 @@ compile instead of two.
   `compiled_plan_changed`, no row is kept and the kept SQL is dropped. anfra
   starts the run as it announces the SQL, so such a mismatch costs one run on
   the warehouse before the stream's own proof refuses or admits its rows.
+  One exception: a day-keyed hit whose UTC day ended before anfra ran it is
+  handled as a fresh compile (below), logged, and its kept SQL dropped.
 - **A fresh compile is as before.** When anfra compiles the run differently
   from a fresh compile (a deploy or UTC midnight between the two calls, or a
   shape anfra compiles differently each time), the streamed SQL is proved
@@ -3829,12 +3834,37 @@ compile instead of two.
   at most 1,000 and 8 MiB of SQL. Then, without a principal and one at a
   time, it compiles one fixed probe per served dataset
   (`explore { measures { probe: 1 } }`, no field named; its SQL is discarded,
-  never kept or stored) and up to 200 stored requests a new definition or
-  anfra changed. It waits at most 15 seconds; the rest continue after it
-  serves. A stored request is a caller's text, anonymous callers' included,
-  so it is sent only if it passes the checks that precede a reader: a valid
-  input, well-formed AQL, no `mb_source_` name and no passthrough off the
-  list. It compiles only; no row is read and nothing is decided or audited.
+  never kept or stored) and up to 200 stored requests from the last 7 days
+  that a new definition or anfra changed, or that are keyed by an earlier
+  UTC day, one at a time (`compile-ahead.ts`). When anfra runs several
+  processes and the engine lists them (`processes()`), it compiles one per
+  process at a time and up to 200 per process, 2,000 at most. A row it
+  compiles again keeps the age of the read it was compiled for, so it never
+  outlives 7 days unread. It waits at most 20 seconds; the
+  rest continue after it serves, each starting only while no reader's query
+  waits for anfra and at least half of anfra's slots are free. A stored
+  request is a caller's text, anonymous callers' included, so it is sent only
+  if it passes the checks that precede a reader: a valid input, well-formed
+  AQL, no `mb_source_` name and no passthrough off the list. It compiles
+  only; no row is read and nothing is decided or audited. It keeps SQL by
+  the rules a run keeps it by.
+- **Before midnight UTC.** From 15 minutes before 00:00 UTC each api
+  process compiles the next day's SQL for the stored requests of the last 7
+  days whose SQL holds through one UTC day, under the same checks, budget
+  and yielding, stopping 30 seconds before midnight. It reads today's SQL
+  without marking it read, and the next day's row keeps the age of the read
+  it was compiled for, so compiling ahead never keeps a caller's request,
+  or its filter values, past 7 days unread. anfra compiles them
+  from the next day's start: the api adds `seeds.referenceTime` to the
+  compile's input after admission, a time it computes itself; the admitted
+  input has no `seeds` (its schema is strict), so no caller can set a
+  reference time, and no `/core.query` ever carries one. A next day's SQL
+  is stored only when a compile from the start of today gives exactly the
+  SQL kept for today, so a reference time that showed in the SQL as more
+  than its day keeps nothing. Its row is proved and compared like every
+  stored row: if anfra runs anything else the next day, the reader gets one
+  503 `compiled_plan_changed` and the row is dropped. Row-scoped requests
+  are not stored, so they are not compiled ahead.
 - **After anfra restarts.** The api's health check reads anfra's
   `instance_id` from `/core.status`, the allowlisted status call. When a
   healthy answer carries a new one, anfra restarted while the api kept

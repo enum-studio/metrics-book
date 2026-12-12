@@ -61,9 +61,9 @@ same request before.
   served semantic source digest, so a deploy changes every key. The runs in
   force are not in it: a publish or a rollback changes which generation the
   marts views read, never the SQL (A publish, below).
-  - The UTC calendar day is not in it (A new day, below). anfra compiles a
-    relative date such as `last 7 days` to that day's literal dates, but such
-    SQL is never kept.
+  - The UTC calendar day is in it only for SQL that holds through one UTC
+    day (A new day, below). anfra compiles a relative date such as
+    `last 7 days` to that day's literal dates.
   - The key does not hold the principal. Two readers with the same rule values
     send the same input and get the same SQL.
   - Verification is per request, as now, so a cache hit never skips a proof.
@@ -215,6 +215,25 @@ the kept answer's key keeps it. If anfra did compile a kept request
 differently on another day, the stream check refuses it once with 503, drops
 it and compiles afresh, as for a publish.
 
+Changed 12 December 2026. Nearly every page of a larger real project filters
+on a relative period, so none of its SQL was kept and a 28-block page compiled
+every block twice on every read. SQL whose query holds through one UTC day
+(the "one day" horizon, below) is now kept under a key that holds the UTC
+day, beside SQL that holds on every day, keyed without it. Sub-day windows,
+`now` and anything the check does not recognize still compile on every read.
+
+- Within 30 seconds of midnight UTC a day-keyed request neither reads nor
+  keeps SQL: anfra could compile its run on the next day.
+- A kept hit whose day ended while it waited to run is served as a fresh
+  compile: the SQL anfra streams is proved before any row is kept, and
+  nothing is kept. Any other mismatch still answers 503.
+- At boot the api compiles again, at most 200 per anfra process, what readers
+  asked for in the last 7 days under another definition or compiler, or under
+  an earlier day for SQL keyed by its day; before midnight it compiles the
+  next day's (Compiled ahead, below). It reads no row.
+- It never holds a decision, mask or row, and every request proves its SQL
+  before anfra runs it, as before.
+
 ## A page's filters and relative periods
 
 Changed 12 December 2026. "Fixed page dates" used to mean the page's AQL with
@@ -296,6 +315,31 @@ for a fresh Profit page.
   it passes the checks that precede a reader (valid input, well-formed AQL,
   no reserved name, no passthrough off the list). It waits at most 15 seconds
   and never refuses to start; the rest are compiled by their readers.
+- **Compiled ahead.** Built 12 December 2026 (`compile-ahead.ts`). A cold
+  read should compile nothing on its critical path, so the api compiles
+  before readers ask, and only compiles: no row, decision or mask.
+  - At boot, the stored requests to compile again go one per anfra process
+    at a time (`processes()`, from the process pool), never more at once than
+    one page read's gate (`PAGE_READ_ANFRA_LANES`), so a pass weighs on anfra
+    as one reader does. A compile names no process: the pool sends each to the
+    least busy one. Up to 200 per process and 2,000 in all. A row compiled again or ahead keeps the age of
+    the read it was compiled for, so nothing outlives 7 days unread. The boot waits at most 20 seconds, well
+    inside the healthcheck's minute; the rest go on after it serves, each
+    compile starting only while no reader's query waits for anfra and at
+    least half its slots are free.
+  - From 15 minutes before 00:00 UTC, the api compiles the next day's SQL
+    for every request of the last 7 days keyed by its day, from the next
+    day's start: anfra's `seeds.referenceTime`, set by the engine after
+    admission to 00:00:30 UTC of that day, inside the day and clear of its
+    midnight (readers read the day's key from 00:00:00). A request is kept for tomorrow only when a compile from
+    today's 00:00:30 gives exactly the SQL kept for today, so a reference
+    time that changes more than the dates keeps nothing. The probe's case
+    (c) pins that a compile from any time of a UTC day gives the same SQL.
+    It stops 30 seconds before midnight; what is left is compiled by its
+    readers, as before.
+  - It does not hold a page's planned queries that nobody read yet, nor a
+    row-scoped request, which is never stored. A page's default plan is
+    compiled ahead by the answer warm-up, per reader shape, once it lands.
 - **anfra restarts alone.** A restart by anfra's healthcheck leaves the api
   running and anfra with no dataset loaded. The api's 5-second health check
   reads anfra's `instance_id` from `/core.status`; when a healthy answer
