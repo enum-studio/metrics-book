@@ -298,8 +298,9 @@ queue, and the runs behind them wait until they end. For a measurement
 outside the test container, such as a live stack's own timing, pause the
 VM: `test-vm.sh pause --wait "REASON"` holds new runs, lets the running ones
 finish and returns once every slot is free. Queued runs print the reason.
-`test-vm.sh resume` lets them go on. Run both as the user that owns
-`/srv/checkouts`. The script works on the folder the installed test
+`test-vm.sh resume` lets them go on. Started as root, any command runs
+again as the user that owns the checkouts folder, with its `MB_TEST_*` and
+`MB_CHECK_*` settings: root's git would refuse that user's clones. The script works on the folder the installed test
 container uses, read from its environment, or with no container on the
 folder that holds the script's own checkout. A run, pause, resume, clean or
 migrate that names another folder with `MB_TEST_CHECKOUTS` is refused, and

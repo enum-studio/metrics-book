@@ -16,6 +16,7 @@
 #
 # A timing quoted in a pull request comes only from an --exclusive run, or,
 # for a timing taken outside the test container, from a paused host.
+# Started as root, every command runs as the owner of the checkouts folder.
 #
 # A run takes one of the host's slots first, or waits for one in the order the
 # runs asked, and holds it until it exits. The host's size sets the number:
@@ -103,7 +104,7 @@ die() {
 }
 
 usage() {
-  sed -n '6,18p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '6,19p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -1048,6 +1049,20 @@ resume() {
   rm -f "$checkouts/slots/paused"
   say "test runs in $checkouts go on"
 }
+
+# Started as root, the script runs again as the user who owns the checkouts
+# folder: root's git refuses that user's clones as of dubious ownership, and
+# what root wrote to the queue's folder would be root's. sudo drops the
+# environment, so the script's own settings go along by name.
+# GNU stat on a VM, BSD stat on a Mac.
+owner=$(stat -c %U "$checkouts" 2> /dev/null || stat -f %Su "$checkouts" 2> /dev/null) || owner=''
+if [ "$(id -u)" = 0 ] && [ -n "$owner" ] && [ "$owner" != root ]; then
+  settings=("MB_TEST_CHECKOUTS=$checkouts")
+  while IFS= read -r name; do
+    [ "$name" = MB_TEST_CHECKOUTS ] || settings+=("$name=${!name}")
+  done < <(compgen -e | grep -E '^MB_(TEST|CHECK)_' || true)
+  exec sudo -u "$owner" -- env "${settings[@]}" "$tools/stack/dev/test-vm.sh" "$@"
+fi
 
 exclusive=0
 if [[ ${1:-} =~ ^(proof|full)$ && ${2:-} = --exclusive ]]; then
