@@ -128,7 +128,7 @@ import {
   createReportPreviewPool,
 } from "./services/report-previews.js";
 import { createQueryResultStore } from "./services/query-results-store.js";
-import { createRateLimiter } from "./services/rate-limit.js";
+import { createRateLimiter, QUERY_RATE_LIMIT } from "./services/rate-limit.js";
 import { loadOpsBudgets } from "./ops/load-budgets.js";
 import { createEventLoopDelayWindow } from "./ops/event-loop-delay.js";
 import { createOpsBudgets } from "./services/ops-budgets.js";
@@ -289,7 +289,16 @@ const audit = timeMethods(createAuditLog(auditPool, limiterPool), "audit", [
   "record",
   "recordAll",
 ]);
-const limiter = timeService(createRateLimiter(limiterPool), "rate_limit");
+const limiter = timeService(
+  createRateLimiter(limiterPool, QUERY_RATE_LIMIT, {
+    onSweepError: (error) => {
+      logger.error("old query rate windows could not be swept", {
+        error: String(error),
+      });
+    },
+  }),
+  "rate_limit",
+);
 const monitoring = createMonitoringClient(config.victoriaMetricsUrl);
 const warehouse = resourceWarehouse(config.projectRoot);
 const ops = createOpsRuntime({

@@ -196,6 +196,11 @@ export function withTiming<T>(timing: RequestTiming, work: () => T): T {
   return storage.run(timing, work);
 }
 
+/** Runs `work` outside any request, as background work no reader waits on. */
+export function untimed<T>(work: () => T): T {
+  return storage.exit(work);
+}
+
 /** Runs `work` as a span of `stage` of the current request, if any. */
 export function timed<T>(stage: Stage, work: () => Promise<T>): Promise<T> {
   const timing = storage.getStore();

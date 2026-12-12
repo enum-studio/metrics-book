@@ -1048,8 +1048,13 @@ file and grants no read or write operation.
   (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
   `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
   dataset. So a signed-in principal pays one limiter token for each distinct
-  dataset a page read queries. An anonymous caller's limiter tokens are taken
-  by admission instead. No route or MCP tool imports them, and
+  dataset a page read queries. A page read takes its opening token while it
+  decides and plans the page, and runs nothing until the token clears; a read
+  refused while planning has still paid it, a hidden page and a missing one
+  alike, and answers with planning's own refusal. The delete of windows
+  older than a day runs off the request, once a minute at most per instance,
+  and changes no count of the current window. An anonymous caller's limiter
+  tokens are taken by admission instead. No route or MCP tool imports them, and
   `goals_security_test.ts` fails if any other file mentions them. Every query
   of either read still gets its Cerbos decision, row rules, masking and
   `audit_event`.
