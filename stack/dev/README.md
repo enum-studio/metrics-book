@@ -260,13 +260,25 @@ It runs `setup.sh` and the command in the container, and exits with the command'
 stops the run in the container too. Two runs of one commit do not overlap:
 the second refuses while `/srv/checkouts/$SHA.lock` is held.
 
-Runs share the VM through slots, one for every 5 CPUs and 20 GiB Docker has
-(the smaller count, at least one): a 16-core, 64 GB VM runs three at once.
+Runs share the VM through slots, one for every 5 CPUs and 15 GiB Docker has
+(the smaller count, at least one): a 16-core, 64 GB VM runs three at once,
+and a 12-core, 32 GB VM two. Three runs at once on the 64 GB VM used 25 GiB
+in all, about 8 GiB a run, so 15 GiB of host leaves room to spare.
 A run takes a free slot or waits for one in the order the runs asked, and
 prints its place in the queue while it waits. The slot is a lock in
 `/srv/checkouts/slots/`, so it goes when the run exits, however it exits; a
 run killed outright frees it once its `docker exec` has ended too.
 `MB_TEST_SLOTS` sets the number instead.
+
+A measurement needs the VM to itself. `proof --exclusive` and
+`full --exclusive` take every slot at once when they reach the head of the
+queue, and the runs behind them wait until they end. For a measurement
+outside the test container, such as a live stack's own timing, pause the
+VM: `test-vm.sh pause --wait "REASON"` holds new runs, lets the running ones
+finish and returns once every slot is free. Queued runs print the reason.
+`test-vm.sh resume` lets them go on. Run both as the user that owns
+`/srv/checkouts`. A pause holds test runs only: `clean` and `install` still
+run, so leave them for after the window.
 
 Before each run the script caps the test container at the host less a
 reserve for the host's other containers, and the slots share what is left.
