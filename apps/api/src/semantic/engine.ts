@@ -1453,11 +1453,11 @@ export function createEngineHealthProbe(options: EngineOptions): () => Promise<{
   instance?: string;
   processes?: EngineProcessHealth[];
 }> {
-  const ask = async (process?: string) => {
+  const ask = async (address?: string) => {
     const { server } = parseStatusResult(
       await createAnfraSender({
         ...options,
-        ...(process !== undefined && { process }),
+        ...(address !== undefined && { process: address }),
       })("/core.status", {}),
       "core.status",
     );

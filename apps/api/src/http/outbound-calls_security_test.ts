@@ -169,6 +169,10 @@ const FILE_IMPORTS = new Set(
     ["libpg-query", "semantic/plan-syntax.ts", "scan"],
     // node:v8 here sets tiering flags and reads the heap limit; no transport.
     ["node:v8", "semantic/engine.ts", "getHeapStatistics"],
+    // Resolves ANFRA_URL's own host, from config, to the anfra service's
+    // replica addresses (threat model B3); it sends no request of its own,
+    // and the anfra fetch only swaps the host for one of those addresses.
+    ["node:dns/promises", "semantic/engine.ts", "lookup"],
     ["node:v8", "semantic/wasm-tiering.ts", "setFlagsFromString"],
     // Decompresses the SPA's built copies in memory to check their bytes.
     ["node:zlib", "spa/spa.ts", "brotliDecompressSync"],

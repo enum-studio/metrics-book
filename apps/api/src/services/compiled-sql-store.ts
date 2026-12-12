@@ -118,7 +118,7 @@ export function sharedCompiledSql(options: {
    */
   takePreloaded(): string[];
   /** Loads every dataset again on this anfra process, or on any when none is named. */
-  reprobe(process?: string): Promise<void>;
+  reprobe(address?: string): Promise<void>;
   /**
    * Compiles the next UTC day's SQL for every request keyed by its day that
    * readers asked for in the last week, now.
@@ -254,9 +254,9 @@ export function sharedCompiledSql(options: {
   const asked = new Set<string | undefined>();
   let closed = false;
   const stopped = () => closed;
-  const reprobe = (process?: string): Promise<void> => {
+  const reprobe = (address?: string): Promise<void> => {
     if (closed) return Promise.resolve();
-    asked.add(process);
+    asked.add(address);
     if (reprobing !== undefined) return reprobing;
     reprobing = (async () => {
       while (asked.size > 0 && !stopped()) {
@@ -459,7 +459,7 @@ async function probeDatasets(
   datasets: readonly string[],
   stop: () => boolean = () => false,
   each: () => void = () => undefined,
-  process?: string,
+  address?: string,
 ): Promise<number> {
   let probed = 0;
   for (const dataset of datasets) {
@@ -468,7 +468,7 @@ async function probeDatasets(
       await engine.compile({
         dataset,
         aql: DATASET_PROBE,
-        ...(process !== undefined && { process }),
+        ...(address !== undefined && { process: address }),
       });
       probed += 1;
     } catch {
