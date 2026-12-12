@@ -162,8 +162,8 @@ async function assertPoolDeadlines() {
     .parse(
       JSON.parse(await docker("exec", api, "cat", "/tmp/recovery-pools.json")),
     );
-  expect(snapshots).toHaveLength(12);
-  expect(snapshots.filter((pool) => pool.connect === 2000)).toHaveLength(11);
+  expect(snapshots).toHaveLength(13);
+  expect(snapshots.filter((pool) => pool.connect === 2000)).toHaveLength(12);
   expect(snapshots.filter((pool) => pool.connect === 6000)).toHaveLength(1);
   expect(
     snapshots.filter((pool) => pool.statement === 2000 && pool.query === 2100),
@@ -175,7 +175,7 @@ async function assertPoolDeadlines() {
   ).toHaveLength(1);
   expect(
     snapshots.filter((pool) => pool.statement === 5000 && pool.query === 6000),
-  ).toHaveLength(10);
+  ).toHaveLength(11);
   const connected = snapshots.filter(
     (pool) => pool.server_statement !== undefined,
   );
@@ -234,6 +234,9 @@ pg.Pool = class extends OriginalPool {
     super(config);
     const snapshot = { connect: this.options.connectionTimeoutMillis, statement: this.options.statement_timeout, query: this.options.query_timeout };
     snapshots.push(snapshot);
+    // Written on every pool, not only on a connection, so a pool made after
+    // the last connection opened is still counted.
+    writeFileSync("/tmp/recovery-pools.json", JSON.stringify(snapshots));
     this.on("connect", (client) => {
       client.query("show statement_timeout", (error, result) => {
         if (error) {
