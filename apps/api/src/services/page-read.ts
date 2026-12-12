@@ -288,7 +288,7 @@ type Deps = {
   catalog: { forPrincipal(principal: Principal): PageReadCatalog };
   queries: Pick<
     QueryService,
-    "queryDataset" | "queryPageDataset" | "weekStarts"
+    "queryDataset" | "queryPageDataset" | "readAuditFailure" | "weekStarts"
   >;
   datasets: Pick<
     DatasetCatalog,
@@ -672,6 +672,17 @@ export function createPageRead(deps: Deps) {
       );
     // The query nearest the top of the page reaches anfra first.
     const gate = priorityGate(PAGE_READ_ANFRA_LANES);
+    // An answer whose result row is still being written waits here, not in
+    // its lane, and its parts go once the row commits. A failed insert of
+    // the read's rows, or a send that fails, stops the read: nothing more is
+    // sent, and it fails.
+    const sending: Promise<void>[] = [];
+    let failed: { error: unknown } | undefined;
+    let thrown: { error: unknown } | undefined;
+    const fail = (error: unknown) => {
+      failed ??= { error };
+      stopped.abort();
+    };
     const run = (query: PlannedQuery, index: number) => async () => {
       if (sent.overflow) return;
       signal.throwIfAborted();
@@ -679,7 +690,9 @@ export function createPageRead(deps: Deps) {
         await payPrepaidBatch(prepaid, principal, query.dataset);
         // Each answer's lease ends once its parts are sent.
         const child = new AbortController();
+        let handed = false;
         try {
+          let written: Promise<void> | undefined;
           const queryDataset = storesAnswer(query)
             ? deps.queries.queryDataset
             : (deps.queries.queryPageDataset ?? deps.queries.queryDataset);
@@ -698,6 +711,9 @@ export function createPageRead(deps: Deps) {
               requestId,
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
+              okWritten: (commit) => {
+                written = commit;
+              },
               anfraGate: gate(index, signal),
               place: { rank: index, read: requestId },
             },
@@ -709,23 +725,58 @@ export function createPageRead(deps: Deps) {
             timings: answer.timings,
           });
           // Split every part before sending any, so a part the answer cannot
-          // be split for refuses them all and none gets both.
-          const owns = query.parts.map(
-            (part) => [part, partAnswer(answer, part)] as const,
-          );
-          for (const [part, own] of owns) {
-            await send({
-              block: part.block,
-              part: part.part,
-              answer: part.tableLayout
-                ? { ...own, table_layout: part.tableLayout }
-                : own,
-            });
+          // be split for refuses them all and none gets both. A split that
+          // fails after the result row was handed on waits for that row
+          // first, so a failed insert still refuses the whole read.
+          let owns;
+          try {
+            owns = query.parts.map(
+              (part) => [part, partAnswer(answer, part)] as const,
+            );
+          } catch (error) {
+            if (written !== undefined) await written;
+            throw error;
+          }
+          const sendParts = async () => {
+            for (const [part, own] of owns) {
+              await send({
+                block: part.block,
+                part: part.part,
+                answer: part.tableLayout
+                  ? { ...own, table_layout: part.tableLayout }
+                  : own,
+              });
+            }
+          };
+          if (written === undefined) await sendParts();
+          else {
+            const commit = written;
+            handed = true;
+            sending.push(
+              (async () => {
+                try {
+                  // On record first (rule 5), then sent.
+                  await commit;
+                  if (failed === undefined) await sendParts();
+                } catch (error) {
+                  fail(error);
+                } finally {
+                  child.abort();
+                }
+              })(),
+            );
           }
         } finally {
-          child.abort();
+          if (!handed) child.abort();
         }
       } catch (error) {
+        // The read's rows go out together: one failed insert refuses the
+        // whole read, not only the queries whose rows it held.
+        const lost = deps.queries.readAuditFailure?.(prepaid);
+        if (lost !== undefined) {
+          fail(lost);
+          return;
+        }
         // A query the stop cut short has nothing left to send.
         if (stopped.signal.aborted) return;
         if (!(error instanceof ServiceError)) throw error;
@@ -808,9 +859,21 @@ export function createPageRead(deps: Deps) {
             : PAGE_READ_LANES,
           PAGE_READ_HEAD_START,
         );
+    } catch (error) {
+      // The stop a failure caused is not what the read reports.
+      thrown = { error };
     } finally {
+      // Every answer handed on settles before the read ends, on any path.
+      await Promise.all(sending);
       clearTimeout(deadline);
     }
+    // No done line over a row that never reached the record.
+    if (failed === undefined) {
+      const lost = deps.queries.readAuditFailure?.(prepaid);
+      if (lost !== undefined) failed = { error: lost };
+    }
+    if (failed !== undefined) throw failed.error;
+    if (thrown !== undefined) throw thrown.error;
     if (sent.late) await emit(deadlineLine(deadlineMs));
     if (sent.overflow) return;
     timings.sort((left, right) => left.query - right.query);
