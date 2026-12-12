@@ -91,6 +91,29 @@
       "queries": 4
     },
     {
+      "name": "a sparkline and its prior period's sparkline share a week, so they are two queries",
+      "compare": "prior_period",
+      "entity": false,
+      "sections": [
+        {
+          "blocks": [
+            {
+              "kpi_tiles": {
+                "metrics": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  }
+                ],
+                "sparkline": true
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 3
+    },
+    {
       "name": "without a comparison each line is one query",
       "compare": false,
       "entity": false,

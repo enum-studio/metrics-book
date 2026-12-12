@@ -843,7 +843,9 @@ def check_pages(
     def planner_facts() -> PlannerFacts:
         nonlocal facts
         if facts is None:
-            facts = PlannerFacts.read(root, home, metric_datasets, blocks)
+            facts = PlannerFacts.read(
+                root, home, shell.value if shell else None, metric_datasets, blocks
+            )
         return facts
 
     for document in documents:
@@ -1301,6 +1303,8 @@ class PlannerFacts:
 
     metric_datasets: dict[str, set[str]]
     values: dict[str, Any]
+    compare: str
+    period: str
     row_models: frozenset[str]
     keyed_rows: frozenset[str]
 
@@ -1309,6 +1313,7 @@ class PlannerFacts:
         cls,
         root: Path,
         home: Path,
+        shell: dict[str, Any] | None,
         metric_datasets: dict[str, set[str]],
         blocks: Sequence[AmlBlock],
     ) -> "PlannerFacts":
@@ -1320,6 +1325,16 @@ class PlannerFacts:
         # which would otherwise resolve a value the schema never allowed.
         if not Draft202012Validator(json.loads(SCHEMA.read_text())).is_valid(values):
             values = {}
+
+        # The read's own defaults when the shell names none or an unknown one
+        # (packages/charts/src/page-filters.ts, pageFilters).
+        def default(kind: str, allowed: tuple[str, ...], otherwise: str) -> str:
+            for entry in (shell or {}).get("filters", []):
+                if isinstance(entry, dict) and entry.get("kind") == kind:
+                    value = entry.get("default")
+                    return value if value in allowed else otherwise
+            return otherwise
+
         keyed: set[str] = set()
         for path in definition_inputs(home, "records"):
             try:
@@ -1331,6 +1346,8 @@ class PlannerFacts:
         return cls(
             metric_datasets,
             values,
+            default("compare", COMPARISONS, "prior_period"),
+            default("period", PERIODS, "month_to_date"),
             frozenset(
                 name
                 for block in blocks
@@ -1380,6 +1397,8 @@ def plan_problems(
         ref=facts.ref,
         date=facts.date,
         table_planned=facts.table_planned,
+        compare=facts.compare,
+        period=facts.period,
         entity=entity,
     )
     if len(planned) <= MAX_PAGE_QUERIES:

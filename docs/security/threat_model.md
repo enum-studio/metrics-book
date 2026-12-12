@@ -3752,9 +3752,11 @@ the route in `apps/api/src/rest/pages.ts`.
   a filter that is exactly their union. It names nothing its windows' own
   queries do not, so Cerbos decides the same dataset and the masking plan
   checks the same fields; a masked measure is masked in every window. Each
-  part gets only its own window's buckets (`partAnswer`). The merged result
-  holds both windows' rows, which the same reader may read in each window's
-  own query. Tests: `page-read_security_test.ts` (a merged series' masking
+  part's rows are only its own window's buckets (`partAnswer`), and an answer
+  the planner cannot split refuses those parts. The part keeps the merged
+  query's stored result, link and warnings, which hold both windows: the same
+  reader reads both windows on that page, and a stored result answers only
+  the reader it was made for. Tests: `page-read_security_test.ts` (a merged series' masking
   and refusals per window, a row-ruled series kept apart).
 - **A map is bounded and refuses a masked coordinate.** A map reads at most 5,000
   points (2,000 for an anonymous visitor), and a masked latitude or longitude

@@ -205,6 +205,14 @@ it("recognizes the planner's merged series windows only when every bound is a fi
   // A window of a day period holds through one UTC day only.
   const daily = series.replace("<= @2026-12-11)", "matches @today)");
   expect(fixedPageDates(daily, undefined)).toBe(false);
+  // Under a one day horizon a window may end today, and still never in hours.
+  const ending = (bound: string) =>
+    series.replaceAll("<= @2026-12-11)", `<= ${bound})`);
+  expect(fixedPageDates(ending("@today"), undefined, "one_day")).toBe(true);
+  expect(fixedPageDates(ending("@today"), undefined)).toBe(false);
+  expect(fixedPageDates(ending("@(last 2 hours)"), undefined, "one_day")).toBe(
+    false,
+  );
 });
 
 it("holds a relative period of a day or coarser for one UTC day, and never a window of hours", () => {

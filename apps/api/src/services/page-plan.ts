@@ -437,6 +437,19 @@ export function partAnswer<T extends PartAnswer>(
 }
 
 /**
+ * A merged series' answer the planner cannot split: the parts it answers are
+ * refused, and the page's other blocks still read.
+ */
+const unsplit = (rule: string) =>
+  new ServiceError(
+    502,
+    "engine_query_failed",
+    "The data source answered a merged series the page read cannot split into its windows.",
+    undefined,
+    { rule, suggestion: "Read the page again; report it if this repeats." },
+  );
+
+/**
  * One window's series from its merged query's answer, in the shape its
  * block's own query answers: the window's buckets, in order, with the
  * bucket and its measure as `value`.
@@ -452,17 +465,19 @@ function seriesPart<T extends PartAnswer>(
   const bucket = answer.columns.find((each) => each.name === "bucket");
   const value = answer.columns.find((each) => each.name === column);
   if (at < 0 || index < 0 || bucket === undefined || value === undefined)
-    throw new Error(`A planned series lacks its column ${String(column)}`);
+    throw unsplit(
+      "A merged series answers a bucket and each window's measure.",
+    );
   // The plan keeps a merged series within one page of rows: all are here.
   if (
     (answer.next_cursor ?? null) !== null ||
     (answer.total_rows !== undefined && answer.total_rows !== records.length)
   )
-    throw new Error("A planned series answered more rows than its page");
+    throw unsplit("A merged series answers all its rows in one page.");
   const own = records.filter((row) => {
     const day = typeof row[at] === "string" ? row[at].slice(0, 10) : "";
     if (!ISO_DAY.test(day))
-      throw new Error("A planned series answered a bucket without a date");
+      throw unsplit("A merged series answers each bucket as a date.");
     return (rows.after === null || day > rows.after) && day <= rows.through;
   });
   const masked = answer.masked_fields?.flatMap((each) =>

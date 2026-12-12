@@ -373,12 +373,21 @@ describe("partAnswer", () => {
       masked_fields: [{ field: "value", tag: "pii" }],
       total_rows: 1,
     });
-    expect(() =>
+    // An answer the plan cannot split refuses its parts, not the page read.
+    let refused: unknown;
+    try {
       partAnswer(
         { ...merged, total_rows: 4 },
         window("m0", null, "2025-12-02"),
-      ),
-    ).toThrow("more rows than its page");
+      );
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(ServiceError);
+    expect(refused).toMatchObject({
+      code: "engine_query_failed",
+      rule: "A merged series answers all its rows in one page.",
+    });
   });
 });
 
@@ -387,7 +396,8 @@ describe("the cases mb check counts alike", () => {
   // metrics_book.page_plan, so mb check refuses a page the read refuses.
   type PlanCase = {
     name: string;
-    compare: boolean;
+    /** true compares with a prior year, a text names the comparison. */
+    compare: boolean | "prior_period";
     entity: boolean;
     sections: PageReadContext["sections"];
     queries: number;
@@ -400,15 +410,23 @@ describe("the cases mb check counts alike", () => {
   for (const page of cases)
     it(page.name, async () => {
       const range = { start: "2026-10-01", end: "2026-10-31" };
-      const comparison = page.compare
-        ? { start: "2025-10-01", end: "2025-10-31" }
-        : null;
+      const comparison =
+        page.compare === "prior_period"
+          ? { start: "2026-09-01", end: "2026-09-30" }
+          : page.compare
+            ? { start: "2025-10-01", end: "2025-10-31" }
+            : null;
       const context: PageReadContext = {
         sections: page.sections,
         filters: {
           range,
           comparison,
-          compare: page.compare ? "prior_year" : "none",
+          compare:
+            page.compare === "prior_period"
+              ? "prior_period"
+              : page.compare
+                ? "prior_year"
+                : "none",
           input: { filters: [], conditions: [], sorts: [], dateDrills: [] },
           weekStarts: "monday",
         },
