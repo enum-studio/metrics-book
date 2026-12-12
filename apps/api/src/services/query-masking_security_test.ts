@@ -3678,18 +3678,26 @@ describe("a query answer kept across a restart", () => {
     }
   });
 
-  it("keeps nothing for a reader a row rule shapes", async () => {
+  it("shares no rows between readers a row rule scopes differently, nor after a reassignment", async () => {
     const served = await serveFlaggedRun(migrator);
     const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
-    const every = await services().queries.queryDataset(reader(), {
-      dataset,
-      aql: byCountry,
-      limit: 100,
-    });
-    const [one] = every.result.records
-      .map(([country]) => country)
-      .filter((country): country is string => typeof country === "string");
-    if (one === undefined) throw new Error("Expected a country");
+    const askByCountry = (
+      queries: ReturnType<typeof apiProcess>["queries"],
+      principal: Principal,
+    ) =>
+      queries.queryDataset(principal, { dataset, aql: byCountry, limit: 100 });
+    const countriesOf = (answer: { result: { records: unknown[][] } }) =>
+      answer.result.records.map(([country]) => country);
+    // Before any rule: an unscoped answer, kept at rest for this mask set.
+    const kept = store();
+    const every = await askByCountry(apiProcess(kept).queries, viewer());
+    await kept.flush();
+    expect(await restRows()).toHaveLength(1);
+    const [one, two] = countriesOf(every).filter(
+      (country): country is string => typeof country === "string",
+    );
+    if (one === undefined || two === undefined)
+      throw new Error("Expected two countries");
     await migrator.query(
       "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', true, 'semantic_source_digest', $2::text) where id = $1",
       [`dataset:${dataset}`, fixtureSemanticDigest()],
@@ -3701,34 +3709,59 @@ describe("a query answer kept across a restart", () => {
         table: `marts.${orders}`,
         column: "shipping_country_code",
       };
-      const kept = store();
-      const { queries, asked } = services(
-        sha256,
-        [],
-        false,
-        undefined,
-        engine,
-        queryAnswerCache(),
-        (name) => (name === dataset ? [rule] : []),
-        false,
-        undefined,
-        undefined,
-        kept,
-      );
-      const scoped: Principal = {
+      // Two api processes over the same store, each with its own memory.
+      const scopedProcess = () =>
+        services(
+          sha256,
+          [],
+          false,
+          undefined,
+          engine,
+          queryAnswerCache(),
+          (name) => (name === dataset ? [rule] : []),
+          false,
+          undefined,
+          undefined,
+          kept,
+        );
+      const first = scopedProcess();
+      const second = scopedProcess();
+      // The same mask set (both viewers), different scopes.
+      const ofOne: Principal = {
         ...viewer(),
         attributes: { countries: [one] },
       };
-      await queries.queryDataset(scoped, {
-        dataset,
-        aql: byCountry,
-        limit: 100,
-      });
+      const ofTwo: Principal = {
+        ...viewer(),
+        attributes: { countries: [two] },
+      };
+      expect(countriesOf(await askByCountry(first.queries, ofOne))).toEqual([
+        one,
+      ]);
+      expect(countriesOf(await askByCountry(second.queries, ofTwo))).toEqual([
+        two,
+      ]);
+      // Each scope ran anfra: neither found the unscoped answer at rest.
+      expect([first.asked.rows, second.asked.rows]).toEqual([1, 1]);
+      // A reassigned person, mid-generation: the process that answered their
+      // old scope from memory gives them only the new one.
+      const reassigned: Principal = {
+        ...ofOne,
+        attributes: { countries: [two] },
+      };
+      expect(
+        countriesOf(await askByCountry(first.queries, reassigned)),
+      ).toEqual([two]);
+      expect(countriesOf(await askByCountry(second.queries, ofOne))).toEqual([
+        one,
+      ]);
       await kept.flush();
-      expect(asked.rows).toBe(1);
-      expect((await migrator.query("select 1 from kept_answer")).rowCount).toBe(
-        0,
+      // Scoped answers never go to rest; only the unscoped one is there.
+      expect(await restRows()).toHaveLength(1);
+      const headers = await migrator.query(
+        "select 1 from kept_answer where kind = 'header'",
       );
+      expect(headers.rowCount).toBe(1);
     } finally {
       await migrator.query(
         "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",

@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
 import { z } from "zod";
 import type { Logger } from "../log.js";
@@ -35,6 +35,8 @@ const TOUCH_MS = 60 * 60_000;
 const PRUNE_EVERY = 50;
 /** A key this process dropped is not read back from Postgres for a while. */
 const DROPPED_MS = 60_000;
+/** Writes waiting at most; past this an answer is not kept here. */
+const PENDING_WRITES = 32;
 
 /** What finds one mask set's rows: keptRowsKey's parts. */
 export type StoredRowsParts = Parameters<typeof keptRowsKey>[0];
@@ -54,11 +56,20 @@ const header = z.object({
   timings: z.record(z.string(), z.unknown()),
 });
 
-/** The key a row's MAC is made under: derived from the masking key, never it. */
+/**
+ * The key a row's MAC is made under: expanded from the masking key by HKDF,
+ * never an HMAC of it over a value, which a sha256 mask shows readers.
+ */
 function macKeyOf(key: Buffer): Buffer {
-  return createHmac("sha256", key)
-    .update("metrics-book kept answer mac\0")
-    .digest();
+  return Buffer.from(
+    hkdfSync(
+      "sha256",
+      key,
+      Buffer.alloc(0),
+      "metrics-book kept answer mac",
+      32,
+    ),
+  );
 }
 
 /** The masking key's fingerprint: rows masked under another key never match. */
@@ -116,6 +127,7 @@ export function keptAnswerStore(options: {
           .digest("hex");
   const dropped = new Map<string, number>();
   let writes = 0;
+  let pending = 0;
   // Writes run one at a time, after the answer is sent: a page's queries
   // never hold more than one connection here between them.
   let queue: Promise<void> = Promise.resolve();
@@ -208,8 +220,9 @@ export function keptAnswerStore(options: {
     kept: KeptHeader,
     parts: StoredRowsParts,
     rows: AnswerRow[][],
+    compiled: Promise<string | null>,
   ) => {
-    const stamp = await compiler();
+    const stamp = await compiled;
     if (stamp === null || macKey === undefined) return;
     const body = JSON.stringify(rows);
     const bytes = Buffer.byteLength(body);
@@ -237,6 +250,8 @@ export function keptAnswerStore(options: {
     if (writes % PRUNE_EVERY === 0) await prune(parts.runs);
   };
   return {
+    /** False without a masking key: nothing is kept or read. */
+    enabled: macKey !== undefined,
     /** The header kept for a request's key under the compiler in use. */
     async header(key: string): Promise<KeptHeader | undefined> {
       const body = await read("header", key);
@@ -283,12 +298,23 @@ export function keptAnswerStore(options: {
       rows: AnswerRow[][],
     ) {
       dropped.delete(key);
+      if (macKey === undefined || pending >= PENDING_WRITES) return;
+      // The stamp the answer was compiled under, read now, not at write time:
+      // a stamp that changes while the write waits never labels this SQL.
+      const compiled = compiler();
+      pending += 1;
       queue = queue
-        .then(() => write(key, kept, parts, rows))
-        .catch(failed("write"));
+        .then(() => write(key, kept, parts, rows, compiled))
+        .catch(failed("write"))
+        .finally(() => {
+          pending -= 1;
+        });
     },
     /** Forgets a request's header: its SQL no longer holds. */
     delete(key: string) {
+      if (dropped.size >= 1024)
+        for (const [held, until] of dropped)
+          if (until <= now()) dropped.delete(held);
       dropped.set(key, now() + DROPPED_MS);
       void pool
         .query("delete from kept_answer where kind = 'header' and key = $1", [

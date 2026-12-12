@@ -20,4 +20,9 @@ GRANT SELECT, INSERT, DELETE ON TABLE public.kept_answer TO api_rw;
 --> statement-breakpoint
 GRANT UPDATE (used_at) ON TABLE public.kept_answer TO api_rw;
 --> statement-breakpoint
+-- backup_reader reads every table the migrator makes (stack/postgres/init).
+-- Backups leave the rows of both caches out, so pg_dump only locks them; and
+-- these hold warehouse answers and compiled SQL, which no backup reads.
+REVOKE SELECT ON TABLE public.kept_answer, public.compiled_sql FROM backup_reader;
+--> statement-breakpoint
 GRANT MAINTAIN ON TABLE public.kept_answer TO backup_reader;

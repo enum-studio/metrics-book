@@ -204,8 +204,9 @@ Kept answers are now also kept in Postgres (`kept_answer`, beside
   it is served.
 - Written after the answer, one at a time; read on a memory miss, one
   indexed lookup each for the header and the rows.
-- A row rule's requests stay in memory only. 24 hours, other runs and
-  256 MiB bound the table.
+- A row rule's requests stay in memory only. A row is served at most 24
+  hours after it was written; other runs and 256 MiB bound the table, and
+  at most 32 writes wait.
 
 Not `query_result`: its rows belong to one owner and its links check the
 owner, while a kept answer serves every reader of the same SQL and mask set.

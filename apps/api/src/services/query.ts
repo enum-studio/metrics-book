@@ -2769,7 +2769,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Answers a row rule shaped are kept in memory only, as their
               // compiled SQL is.
               const keptStore =
-                rowScope === null && answerKey !== null
+                rowScope === null &&
+                answerKey !== null &&
+                keptAnswers?.enabled === true
                   ? keptAnswers
                   : undefined;
               let keptAnswer =
@@ -2943,8 +2945,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                             // as before, and never kept.
                             if (!stream.matched && proved?.kept) {
                               if (proved.key) compiledSql.delete(proved.key);
-                              if (answerKey !== null)
+                              if (answerKey !== null) {
                                 queryAnswers.delete(answerKey);
+                                keptStore?.delete(answerKey);
+                              }
                               logger.warn(
                                 "anfra ran SQL other than the kept SQL proved for it",
                                 { dataset, reason: "compiled_plan_changed" },

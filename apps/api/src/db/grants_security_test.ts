@@ -2770,6 +2770,33 @@ it.each(["password_link", "password_credential"])(
   },
 );
 
+it.each(["kept_answer", "compiled_sql"])(
+  "pins every runtime privilege on %s: the api keeps and drops rows, and backups only lock it",
+  async (table) => {
+    await asRole("migrator", async (session) => {
+      expect(await syncTablePrivileges(session, table)).toEqual([
+        // UPDATE is granted on used_at alone.
+        ...["DELETE", "INSERT", "SELECT", "UPDATE"].map((privilege) => ({
+          role: "api_rw",
+          privilege,
+          grantable: false,
+        })),
+        // pg_dump locks the table but never reads a kept answer or its SQL.
+        { role: "backup_reader", privilege: "MAINTAIN", grantable: false },
+      ]);
+      const access = await session.query<{
+        select: boolean;
+        update: boolean;
+      }>(
+        `select has_table_privilege('backup_reader', $1, 'select') as select,
+           has_table_privilege('api_rw', $1, 'update') as update`,
+        [`public.${table}`],
+      );
+      expect(access.rows).toEqual([{ select: false, update: false }]);
+    });
+  },
+);
+
 it("gives access_owner nothing on rate_limit: password counts are keyed under the api's secret, which the database never holds", async () => {
   await asRole("migrator", async (session) => {
     const { rows } = await session.query<{

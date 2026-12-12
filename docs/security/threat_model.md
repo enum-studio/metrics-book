@@ -1833,7 +1833,8 @@ SQL and plan, literals included, on every inspection.
 
 Compiled SQL in compiled_sql is shared by every api process. api_rw reads,
 inserts and deletes rows and updates only sql and used_at; backup_reader holds
-MAINTAIN only, to lock it for a dump, and backups leave its rows out. A row holds SQL, AQL and
+MAINTAIN only, to lock it for a dump (until migration 0130 it also kept the
+SELECT it inherits on every table), and backups leave its rows out. A row holds SQL, AQL and
 input for a request no row rule shaped, so it names no principal and no rule
 value, but it can hold a caller's filter literals, like query_execution. Rows
 are never trusted with what runs: each request proves the stored SQL, and anfra
@@ -3719,20 +3720,29 @@ only the warehouse run is skipped.
   key and the compiler (anfra's version and week start); rows by the SQL the
   reader proved, the runs in force, the UTC day, the limits and the mask
   set. A request a row rule shaped neither writes nor reads it, as
-  `compiled_sql` keeps. Rows no longer read for 24 hours, rows of other
-  runs and the least recently used past 256 MiB are deleted. A row that
-  does not parse as written is a miss and is deleted.
+  `compiled_sql` keeps, so readers scoped differently never share rows, nor
+  does a person reassigned mid-generation get their old scope's rows
+  (`query-masking_security_test.ts`). A row is served for 24 hours after it
+  was written at most, whatever reads it; rows of other runs and the least
+  recently used past 256 MiB are deleted. A row that does not parse as
+  written is a miss and is deleted.
 - **Only the api can write a row it will serve.** Stored rows are sent
   without masking them again, so a row planted with clear values would
   reach a masked reader as they are. Each row therefore carries an
   HMAC-SHA256 over its kind, key, compiler, runs and body, under a key
-  derived from the masking key (so from `AUTH_SECRET`). A row whose MAC does
-  not match is a miss and is deleted; without a masking key nothing is kept
-  or read. A writer of the table without `AUTH_SECRET` can delete rows, so
-  cost a warehouse run, but cannot add or change one that is served.
+  HKDF expands from the masking key (so from `AUTH_SECRET`), never the
+  masking HMAC itself, whose outputs readers see. A row whose MAC does not
+  match is a miss and is deleted; without a masking key nothing is kept or
+  read. A writer of the table without `AUTH_SECRET` can delete rows, so cost
+  a warehouse run, and can put back a row the api wrote under the same key,
+  which holds the same answer: the runs and the UTC day are in every key. It
+  cannot add or change one that is served
+  (`kept-answer-store_security_test.ts`).
 - **Who reaches it.** api_rw reads, inserts and deletes rows, and updates
-  only `used_at`; backup_reader holds MAINTAIN only, and backups leave its
-  rows out.
+  only `used_at`. backup_reader holds MAINTAIN only: migration 0130 revokes
+  the SELECT it inherits on every table the migrator makes, on this table
+  and on `compiled_sql`, which kept it since 0127. Backups leave both
+  tables' rows out; `grants_security_test.ts` pins both.
 
 #### Answers warmed before readers ask, 11 December 2026
 
