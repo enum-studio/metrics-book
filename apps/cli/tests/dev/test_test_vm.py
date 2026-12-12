@@ -5,7 +5,6 @@ temporary checkouts folder, with every external command it calls recorded."""
 
 import fcntl
 import json
-import pwd
 import shutil
 import signal
 import subprocess
@@ -1296,25 +1295,38 @@ def test_with_no_folder_set_a_second_clone_follows_the_installed_container(
     assert not (checkouts / "slots").exists()
 
 
+def as_root(tmp_path: Path, owner_uid: str | None = None) -> None:
+    """Stand-ins for id (root) and sudo (logs each argument on a line); with
+    owner_uid, stat reports that uid as the folder's owner."""
+    bin_dir = tmp_path / "bin"
+    stand_ins = {
+        "id": '#!/bin/sh\n[ "$1" = -u ] && echo 0 && exit 0\nexec /usr/bin/id "$@"\n',
+        "sudo": '#!/bin/sh\nprintf \'sudo %s\\n\' "$@" >> "$STUB_LOG"\n',
+    }
+    if owner_uid is not None:
+        stand_ins["stat"] = f"#!/bin/sh\necho {owner_uid}\n"
+    for name, body in stand_ins.items():
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+
+
 def test_a_command_started_as_root_runs_again_as_the_checkouts_owner(
     repo_root: Path, tmp_path: Path
 ) -> None:
     """Root's git refuses the owner's clones as of dubious ownership, so a run
     started as root would fail only after its wait in the queue."""
     script, environment, checkouts, log = stand_in_vm(repo_root, tmp_path)
-    bin_dir = tmp_path / "bin"
-    for name, body in {
-        "id": '#!/bin/sh\n[ "$1" = -u ] && echo 0 && exit 0\nexec /usr/bin/id "$@"\n',
-        "sudo": '#!/bin/sh\nprintf \'sudo %s\\n\' "$*" >> "$STUB_LOG"\n',
-    }.items():
-        (bin_dir / name).write_text(body)
-        (bin_dir / name).chmod(0o755)
+    as_root(tmp_path)
     folder = checkouts.resolve()
-    owner = pwd.getpwuid(folder.stat().st_uid).pw_name
 
     result = plain_run(
         script,
-        {**environment, "MB_TEST_FREE_PERCENT": "15", "OTHER": "kept out"},
+        {
+            **environment,
+            "MB_TEST_CHECKOUTS": f"{folder}/",
+            "MB_TEST_FREE_PERCENT": "a b=c",
+            "OTHER": "kept out",
+        },
         "proof",
         "--exclusive",
         SHA,
@@ -1323,14 +1335,39 @@ def test_a_command_started_as_root_runs_again_as_the_checkouts_owner(
     )
 
     assert result.returncode == 0, result.stderr
-    [call] = [line for line in log.read_text().splitlines() if line.startswith("sudo ")]
-    assert call.startswith(f"sudo -u {owner} -- env MB_TEST_CHECKOUTS={folder} ")
-    assert " MB_TEST_FREE_PERCENT=15 " in call
-    assert "OTHER" not in call
-    assert call.endswith(
-        f" {folder}/main/stack/dev/test-vm.sh proof --exclusive {SHA} -- true"
-    )
+    arguments = [
+        line.removeprefix("sudo ")
+        for line in log.read_text().splitlines()
+        if line.startswith("sudo ")
+    ]
+    assert arguments[:4] == ["-u", f"#{folder.stat().st_uid}", "--", "env"]
+    assert set(arguments[4:-6]) >= {
+        f"MB_TEST_CHECKOUTS={folder}/",
+        "MB_TEST_FREE_PERCENT=a b=c",
+    }
+    assert not any(argument.startswith("OTHER") for argument in arguments)
+    assert arguments[-6:] == [
+        f"{folder}/main/stack/dev/test-vm.sh",
+        "proof",
+        "--exclusive",
+        SHA,
+        "--",
+        "true",
+    ]
     assert not (folder / "slots").exists()
+
+
+def test_a_command_started_as_root_in_a_folder_root_owns_runs_as_root(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, log = stand_in_vm(repo_root, tmp_path)
+    as_root(tmp_path, owner_uid="0")
+
+    result = plain_run(script, environment, "pause", "a window")
+
+    assert result.returncode == 0, result.stderr
+    assert "sudo" not in log.read_text()
+    assert (checkouts / "slots/paused").exists()
 
 
 def test_a_folder_named_with_a_trailing_slash_is_the_same_folder(

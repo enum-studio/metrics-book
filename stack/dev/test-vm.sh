@@ -1053,15 +1053,16 @@ resume() {
 # Started as root, the script runs again as the user who owns the checkouts
 # folder: root's git refuses that user's clones as of dubious ownership, and
 # what root wrote to the queue's folder would be root's. sudo drops the
-# environment, so the script's own settings go along by name.
-# GNU stat on a VM, BSD stat on a Mac.
-owner=$(stat -c %U "$checkouts" 2> /dev/null || stat -f %Su "$checkouts" 2> /dev/null) || owner=''
-if [ "$(id -u)" = 0 ] && [ -n "$owner" ] && [ "$owner" != root ]; then
-  settings=("MB_TEST_CHECKOUTS=$checkouts")
+# environment, so the caller's own MB_TEST_* and MB_CHECK_* settings go along
+# by name; the owner works out the folder again. By uid, so an owner with no
+# name, or a second name for root, still works. GNU stat on a VM, BSD on a Mac.
+owner=$(stat -c %u "$checkouts" 2> /dev/null || stat -f %u "$checkouts" 2> /dev/null) || owner=''
+if [ "$(id -u)" = 0 ] && [ -n "$owner" ] && [ "$owner" != 0 ]; then
+  settings=()
   while IFS= read -r name; do
-    [ "$name" = MB_TEST_CHECKOUTS ] || settings+=("$name=${!name}")
+    settings+=("$name=${!name}")
   done < <(compgen -e | grep -E '^MB_(TEST|CHECK)_' || true)
-  exec sudo -u "$owner" -- env "${settings[@]}" "$tools/stack/dev/test-vm.sh" "$@"
+  exec sudo -u "#$owner" -- env "${settings[@]}" "$tools/stack/dev/test-vm.sh" "$@"
 fi
 
 exclusive=0

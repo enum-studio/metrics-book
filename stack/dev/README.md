@@ -299,16 +299,17 @@ outside the test container, such as a live stack's own timing, pause the
 VM: `test-vm.sh pause --wait "REASON"` holds new runs, lets the running ones
 finish and returns once every slot is free. Queued runs print the reason.
 `test-vm.sh resume` lets them go on. Started as root, any command runs
-again as the user that owns the checkouts folder, with its `MB_TEST_*` and
-`MB_CHECK_*` settings: root's git would refuse that user's clones. The script works on the folder the installed test
-container uses, read from its environment, or with no container on the
-folder that holds the script's own checkout. A run, pause, resume, clean or
-migrate that names another folder with `MB_TEST_CHECKOUTS` is refused, and
-so is one when Docker cannot say which folder the container uses: that
-queue holds no run here. To move the container, set `MB_TEST_CHECKOUTS` to
-the new folder and run `install`.
-A pause holds test runs only: `clean` and `install` still
-run, so leave them for after the window.
+again as the user that owns the checkouts folder, since root's git would
+refuse that user's clones. Only the caller's `MB_TEST_*` and `MB_CHECK_*`
+settings go along; sudo drops the rest of the environment. The script works
+on the folder the installed test container uses, read from its environment,
+or with no container on the folder that holds the script's own checkout. A
+run, pause, resume, clean or migrate that names another folder with
+`MB_TEST_CHECKOUTS` is refused, and so is one when Docker cannot say which
+folder the container uses: that queue holds no run here. To move the
+container, set `MB_TEST_CHECKOUTS` to the new folder and run `install`. A
+pause holds test runs only: `clean` and `install` still run, so leave them
+for after the window.
 
 Before each run the script sets the test container's share of the host,
 and the slots share it. CPU: every CPU, at the lowest CPU weight
