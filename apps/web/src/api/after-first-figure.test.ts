@@ -26,7 +26,6 @@ it.each([
   ["GET", "/api/v1/usage/page/a"],
   ["GET", "/api/v1/questions/summary?x=1"],
   ["GET", "/api/v1/questions"],
-  ["GET", "/api/v1/records/annotation?narrow.x=1"],
   ["GET", "/api/v1/me/home"],
 ])("%s %s waits", (method, url) => {
   expect(waits(method, `http://localhost${url}`)).toBe(true);
@@ -39,6 +38,7 @@ it.each([
   ["POST", "/api/v1/pages/a/read"],
   ["GET", "/api/v1/cache"],
   ["GET", "/api/v1/records/order"],
+  ["GET", "/api/v1/records/annotation?narrow.x=1"],
   ["GET", "/api/v1/me/savedx"],
   ["POST", "/api/v1/me/saved"],
   ["GET", "/api/auth/impersonation/context"],

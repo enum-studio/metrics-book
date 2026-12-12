@@ -5,10 +5,11 @@ type Middleware = Parameters<Client<paths>["use"]>[0];
 /**
  * Calls that draw nothing a page's first figure needs wait for it, so a page
  * opened from its address has the API to its read alone: the inbox count,
- * saved state, views, recents, usage, questions, home and chart notes. They
- * go once the first figure has painted (`mb:first-figure`, page-timing.ts),
- * at the first navigation inside the app, or after WAIT_CAP_MS, whichever
- * comes first. Any other address, and an export render, which measures no
+ * saved state, views, recents, usage, questions and home. A chart's notes
+ * are part of its figure and are not held: arriving later, they would draw
+ * the chart again. The held calls go once the first figure has painted
+ * (`mb:first-figure`, page-timing.ts), at the first navigation inside the
+ * app, or after WAIT_CAP_MS, whichever comes first. Any other address, and an export render, which measures no
  * figure, sends them at once. A call waits; it is never dropped or changed.
  */
 const LATER: readonly (readonly [method: string, prefix: string])[] = [
@@ -19,7 +20,6 @@ const LATER: readonly (readonly [method: string, prefix: string])[] = [
   ["POST", "/api/v1/me/recents"],
   ["GET", "/api/v1/usage/"],
   ["GET", "/api/v1/questions"],
-  ["GET", "/api/v1/records/annotation"],
 ];
 
 export const WAIT_CAP_MS = 3_000;
