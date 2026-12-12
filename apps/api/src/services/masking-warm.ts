@@ -51,8 +51,10 @@ export function keepTagCatalogsWarm(
       // A report that fails must not stop the keeper or the process.
     }
   };
-  // Set by a notice while a read runs, which the read's loop cannot see.
+  // Set by a notice or stop() while a read or a connect awaits, which the
+  // awaiting code cannot see by narrowing.
   const pending = () => again && !stopped;
+  const halted = () => stopped;
   // One read at a time; a notice during a read makes one more read after it.
   const read = (datasets?: readonly string[]): Promise<void> => {
     if (stopped) return reading ?? Promise.resolve();
@@ -91,21 +93,40 @@ export function keepTagCatalogsWarm(
     drop(true);
     report(error);
   }
-  const listen = async () => {
+  // One attempt at a time, which stop() waits for. Whoever holds the client
+  // releases it: drop() once it is the listener, the attempt itself before.
+  let listening: Promise<void> | undefined;
+  const attempt = async () => {
     if (listener || stopped) return;
-    let client: TagKeeperListener | undefined;
+    let client: TagKeeperListener;
     try {
       client = await options.listener();
-      client.on("notification", notice);
-      client.on("error", lost);
-      listener = client;
+    } catch (error) {
+      report(error);
+      return;
+    }
+    // stop() may have come while the connection opened.
+    if (halted()) {
+      client.release();
+      return;
+    }
+    client.on("notification", notice);
+    client.on("error", lost);
+    listener = client;
+    try {
       await client.query(`listen ${CATALOG_CHANGE_CHANNEL}`);
     } catch (error) {
-      if (listener === client) drop(true);
-      else client?.release(true);
-      report(error);
+      // A lost connection may have dropped it already, with its own report.
+      if (listener === client) {
+        drop(true);
+        report(error);
+      }
     }
   };
+  const listen = (): Promise<void> =>
+    (listening ??= attempt().finally(() => {
+      listening = undefined;
+    }));
   const timer = setInterval(() => {
     void listen().then(() => read());
   }, options.safetyMs ?? TAG_KEEPER_SAFETY_MS);
@@ -117,6 +138,7 @@ export function keepTagCatalogsWarm(
       stopped = true;
       clearInterval(timer);
       await ready;
+      await listening;
       await reading;
       const client = listener;
       if (!client) return;

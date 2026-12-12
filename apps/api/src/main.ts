@@ -917,11 +917,23 @@ await graphKeeper.ready;
 // whole. Masking still decides every query; a failure is logged at most once
 // a minute and readers read them.
 let tagFailureLogged = 0;
+// The keeper's one listening connection has a pool of its own, so it takes
+// no slot from the requests'.
+const tagListenerPool = databasePool({
+  connectionString: config.databaseUrl,
+  max: 1,
+  connectionTimeoutMillis: 2_000,
+});
+tagListenerPool.on("error", (error) => {
+  logger.error("tag catalog listener connection failed", {
+    error: String(error),
+  });
+});
 const tagKeeper = keepTagCatalogsWarm(
   queries,
   await ops.recentDatasets(PLACEMENT_CACHE_CATALOGS),
   {
-    listener: () => pool.connect(),
+    listener: () => tagListenerPool.connect(),
     failed: (error) => {
       if (Date.now() - tagFailureLogged < 60_000) return;
       tagFailureLogged = Date.now();
@@ -967,6 +979,7 @@ function shutDown(signal: NodeJS.Signals): void {
         eventLoop.close();
         return Promise.all([
           pool.end(),
+          tagListenerPool.end(),
           queryResultPool.end(),
           auditPool.end(),
           limiterPool.end(),

@@ -11,17 +11,27 @@ import {
 
 const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A listener connection that records what the keeper sends it. */
-function fakeListener() {
+/**
+ * A listener connection that records what the keeper sends it. Like
+ * pg-pool's, a second release throws. `lose` fails the LISTEN as pg does on a
+ * dropped socket: the error event first, then the query's rejection.
+ */
+function fakeListener(lose = false) {
   const emitter = new EventEmitter();
   const sent: string[] = [];
   const released: (boolean | undefined)[] = [];
   const client: TagKeeperListener = Object.assign(emitter, {
     query: (sql: string) => {
       sent.push(sql);
-      return Promise.resolve();
+      if (!lose) return Promise.resolve();
+      emitter.emit("error", new Error("connection lost"));
+      return Promise.reject(new Error("Connection terminated unexpectedly"));
     },
     release: (broken?: boolean) => {
+      if (released.length > 0)
+        throw new Error(
+          "Release called on client which has already been released",
+        );
       released.push(broken);
     },
   });
@@ -132,6 +142,43 @@ describe("the tag catalog keeper", () => {
     second.emitter.emit("notification");
     await keeper.stop();
     expect(second.released).toEqual([false]);
+  });
+
+  it("releases a connection lost during LISTEN once, and reports it once", async () => {
+    const listener = fakeListener(true);
+    const { service, calls } = recordingService();
+    const reports: unknown[] = [];
+    const keeper = keepTagCatalogsWarm(service, ["orders"], {
+      listener: () => Promise.resolve(listener.client),
+      failed: (error) => reports.push(error),
+    });
+    await keeper.ready;
+    expect(listener.released).toEqual([true]);
+    expect(reports).toHaveLength(1);
+    expect(calls).toEqual([["orders"]]);
+    await keeper.stop();
+  });
+
+  it("releases a connection that opens after it stopped, and waits for it", async () => {
+    const late = fakeListener();
+    let connects = 0;
+    const keeper = keepTagCatalogsWarm(recordingService().service, [], {
+      listener: async () => {
+        connects += 1;
+        if (connects === 1) throw new Error("no connection");
+        await tick(40);
+        return late.client;
+      },
+      failed: () => undefined,
+      safetyMs: 10,
+    });
+    await keeper.ready;
+    // The tick is opening a connection when the keeper stops.
+    await tick(20);
+    expect(connects).toBe(2);
+    await keeper.stop();
+    expect(late.released).toEqual([undefined]);
+    expect(late.sent).toEqual([]);
   });
 
   it("serves without a listener when listening fails, reading on its tick", async () => {

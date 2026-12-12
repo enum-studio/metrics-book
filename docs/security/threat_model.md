@@ -3792,6 +3792,19 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   `session_replication_role`; `change-marks_security_test.ts` proves they
   are enabled on all five tables and that neither the API nor the jobs role
   can write, delete or fold the record.
+  So that a reader's first query rarely reads a catalog whole, the api reads
+  the catalogs of the datasets used most recently at start and again when
+  one may have changed (`masking-warm.ts`, migration 0129): statement
+  triggers on the same five tables and on `publish_intent`, and a row
+  trigger on a passed publish or rollback `run_step`, notify channel
+  `catalog_change` on commit, and the api listens on one api_rw connection
+  of its own, with a 60-second reread as the net for a lost notice. These
+  rereads go through the same cache and snapshot rules and decide nothing
+  per reader. Any app login can send a `catalog_change` NOTIFY. It is only a
+  hint: it starts one reread, rereads are coalesced one at a time, and every
+  query still checks the mark itself, so a forged or suppressed notice costs
+  speed, never a stale catalog. The trigger function runs as the writer,
+  is not a definer, and has no public EXECUTE; restore skips it.
   The same mark keeps one catalog graph per api process
   (`catalog-graph.ts`, `docs/decisions/catalog.md`): node ids, kinds, names,
   datasets, the hidden flag and freshness keys, and every edge, from which
