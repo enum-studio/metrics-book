@@ -215,7 +215,8 @@ _PROSE = frozenset({"description", "label"})
 
 def block_words(tokens: list[Token]) -> list[tuple[str, str, frozenset[str]]]:
     """Each top-level block of a file: its keyword, its name and every word in
-    its code, strings, SQL and AQL, but not in a description or label."""
+    its code, strings, SQL and AQL, casefolded, but not in a description or
+    label."""
     found: list[tuple[str, str, set[str]]] = []
     depth = 0
     for index, token in enumerate(tokens):
@@ -234,7 +235,9 @@ def block_words(tokens: list[Token]) -> list[tuple[str, str, frozenset[str]]]:
             and tokens[index - 2].text in _PROSE
         )
         if found and token.kind in ("word", "string", "heredoc") and not prose:
-            found[-1][2].update(re.findall(r"[A-Za-z_]\w*", token.text))
+            found[-1][2].update(
+                word.casefold() for word in re.findall(r"[A-Za-z_]\w*", token.text)
+            )
     return [(kind, name, frozenset(words)) for kind, name, words in found]
 
 
@@ -264,15 +267,19 @@ def dataset_digests(
             if kind == "Dataset":
                 own[name] = mentioned
             else:
-                declared[name].append((path, mentioned))
+                # In any case: a name anfra may match in another case reads it.
+                declared[name.casefold()].append((path, mentioned))
     result: list[tuple[str, str]] = []
     for block in blocks:
         if block.kind != "dataset" or block.name not in own:
             continue
         required = {
-            *block.models,
-            *(end for join in block.relationships for end in (join[0], join[2])),
-            *(detail.name for detail in block.join_details),
+            name.casefold()
+            for name in (
+                *block.models,
+                *(end for join in block.relationships for end in (join[0], join[2])),
+                *(detail.name for detail in block.join_details),
+            )
         }
         placed = all(len(declared.get(name, [])) == 1 for name in required)
         reads, seen = {block.path}, set(required)

@@ -93,28 +93,34 @@ def blocks(path: Path) -> list[tuple[str, str, set[str]]]:
 
 def closures(root: Path) -> dict[str, set[Path]]:
     """Per dataset, every .aml file its compile may read: the files of the
-    Model and Relationship blocks its block names, and of those they name,
-    to the end. Not another Dataset: the reader refuses `extend` and every
-    other form that reads one."""
-    declared = {
-        name: (path, words)
+    Model and Relationship blocks its block names, in any case, and of those
+    they name, to the end. Not another Dataset: the reader refuses `extend`
+    and every other form that reads one."""
+    found_blocks = [
+        (kind, name, path, {word.casefold() for word in words})
         for path in sorted(root.rglob("*.aml"))
-        for _, name, words in blocks(path)
-    }
-    kinds = {
-        name: kind
-        for path in sorted(root.rglob("*.aml"))
-        for kind, name, _ in blocks(path)
+        for kind, name, words in blocks(path)
+    ]
+    reachable = {
+        name.casefold(): (path, words)
+        for kind, name, path, words in found_blocks
+        if kind != "Dataset"
     }
     found: dict[str, set[Path]] = {}
-    for dataset in (name for name, kind in kinds.items() if kind == "Dataset"):
-        reads, frontier = {dataset}, [dataset]
+    for kind, dataset, path, words in found_blocks:
+        if kind != "Dataset":
+            continue
+        reads: set[Path] = {path}
+        seen, frontier = set(words), list(words)
         while frontier:
-            for word in declared[frontier.pop()][1]:
-                if kinds.get(word) in ("Model", "Relationship") and word not in reads:
-                    reads.add(word)
-                    frontier.append(word)
-        found[dataset] = {declared[name][0] for name in reads}
+            entry = reachable.get(frontier.pop())
+            if entry is None:
+                continue
+            reads.add(entry[0])
+            for word in entry[1] - seen:
+                seen.add(word)
+                frontier.append(word)
+        found[dataset] = reads
     return found
 
 
@@ -175,6 +181,24 @@ def test_a_change_to_a_model_a_query_model_reads_changes_its_datasets_digest(
     after = digests(root)
     assert after["derived_ids"] != before["derived_ids"]
     assert after["sales"] == before["sales"]
+
+
+def test_a_model_named_in_another_case_is_read_all_the_same(
+    tmp_path: Path,
+) -> None:
+    root = write(
+        _folder(tmp_path / "case"),
+        {
+            **STANDALONE,
+            "derived.model.aml": STANDALONE["derived.model.aml"]
+            .replace("[base]", "[BASE]")
+            .replace("#base", "#BASE"),
+        },
+    )
+    before = digests(root)
+    base = root / "base.model.aml"
+    base.write_text(base.read_text().replace("'base'", "'base_v2'"))
+    assert digests(root)["derived_ids"] != before["derived_ids"]
 
 
 def test_the_warehouse_and_its_settings_change_every_digest(
