@@ -437,13 +437,28 @@ describe("the access pages in Chromium", () => {
             "content-security-policy": `${CONTENT_SECURITY_POLICY}, ${shown.contentSecurityPolicy}`,
           },
         });
-      const answered = await app.fetch(request, env);
       const add = REFUSED[searchParams.get("add") ?? ""];
-      if (pathname !== "/sign-in" || add === undefined) return answered;
+      if (pathname !== "/sign-in" || add === undefined)
+        return app.fetch(request, env);
+      // The page is rewritten as text, so it is asked for uncompressed: a
+      // compressed page would reach Chromium with nothing planted in it and
+      // a body its content coding no longer describes.
+      const plain = new Headers(request.headers);
+      plain.delete("accept-encoding");
+      const answered = await app.fetch(
+        new Request(request, { headers: plain }),
+        env,
+      );
+      expect(answered.headers.get("content-encoding")).toBeNull();
       const headers = new Headers(answered.headers);
+      headers.delete("content-length");
       if (searchParams.has("no-policy"))
         headers.delete("content-security-policy");
-      return new Response(add(await answered.text()), { headers });
+      const original = await answered.text();
+      const planted = add(original);
+      // A rewrite that finds no </head> or <body would prove nothing.
+      expect(planted).not.toBe(original);
+      return new Response(planted, { headers });
     };
     browser = await chromium.launch();
   });
