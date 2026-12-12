@@ -1,3 +1,4 @@
+import { acceptedCodings } from "../http/compression.js";
 import { getCookie } from "hono/cookie";
 import { anonymousMayReach } from "../access/anonymous.js";
 import type { Pool } from "pg";
@@ -182,15 +183,7 @@ export function encodedBody(
   accept: string | undefined,
   file: SpaFile,
 ): { body: Uint8Array<ArrayBuffer>; encoding: Encoding | null } {
-  const accepted = new Set(
-    (accept ?? "").split(",").flatMap((entry) => {
-      const [coding = "", ...params] = entry.trim().toLowerCase().split(";");
-      const refused = params.some((param) =>
-        /^q=0(?:\.0{0,3})?$/.test(param.trim()),
-      );
-      return coding === "" || refused ? [] : [coding.trim()];
-    }),
-  );
+  const accepted = acceptedCodings(accept);
   if (file.br !== undefined && accepted.has("br"))
     return { body: file.br, encoding: "br" };
   if (
