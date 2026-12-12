@@ -96,6 +96,23 @@ def test_a_chain_refuses_a_selection_its_warehouse_cannot_serve_before_loading(
     assert steps(context.run_id) == []
 
 
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_chain_refuses_a_served_run_missing_from_marts_before_loading(
+    chained: Project, built_runs: Runs, warehouse: Warehouse
+) -> None:
+    # Fresh build and marts volumes beside an old anfra config volume: the
+    # served pointer names a run the marts volume does not hold.
+    run = served_run(warehouse)
+    shutil.rmtree(warehouse.marts / run)
+    context = built_runs.start("chain")
+    with pytest.raises(WarehouseRefusal) as refused:
+        chain.run(context)
+    assert refused.value.code == "publish.lake_refused"
+    assert (refused.value.field, refused.value.value) == ("served_generation", run)
+    assert "fresh volume" in refused.value.suggestion
+    assert steps(context.run_id) == []
+
+
 def test_a_chain_refuses_arguments_that_are_not_a_selection(
     context: JobContext,
 ) -> None:

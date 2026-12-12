@@ -1,0 +1,268 @@
+import { setTimeout as delay } from "node:timers/promises";
+import pg from "pg";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { roleUrl } from "../../test/database.js";
+import { createLogger } from "../log.js";
+import {
+  compiledSqlCache,
+  compiledSqlKey,
+  utcDayOf,
+  type SharedCompile,
+} from "./compiled-sql.js";
+import {
+  DATASET_PROBE,
+  PRELOADED_SQL_BYTES,
+  STORED_SQL_BYTES,
+  sharedCompiledSql,
+} from "./compiled-sql-store.js";
+
+// The compiled SQL store on real Postgres, as the api_rw role sees it. Every
+// "process" below is a store with a memory of its own over the same table.
+
+const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
+const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
+afterAll(async () => {
+  await pool.end();
+  await migrator.end();
+});
+beforeEach(async () => {
+  await migrator.query("delete from compiled_sql");
+});
+
+const DIGEST = "a".repeat(64);
+const SALES = "explore { measures { total_net_sales_excl_vat } }";
+const logs: string[] = [];
+const logger = createLogger("debug", (line) => logs.push(line));
+
+function compile(
+  aql: string,
+  semanticSourceDigest = DIGEST,
+): SharedCompile & { key: string } {
+  const request = {
+    dataset: "ecommerce_sales",
+    aql,
+    input: undefined,
+    semanticSourceDigest,
+    utcDay: utcDayOf(Date.now()),
+  };
+  return { ...request, key: compiledSqlKey(request) };
+}
+
+function apiProcess(
+  options: {
+    version?: string;
+    digest?: string;
+    compiled?: (aql: string) => string;
+    now?: () => number;
+    datasets?: string[];
+  } = {},
+) {
+  const compiles: string[] = [];
+  const store = sharedCompiledSql({
+    memory: compiledSqlCache(),
+    pool,
+    engine: {
+      weekStarts: "monday",
+      status: () =>
+        Promise.resolve({ ok: true, version: options.version ?? "0.25.1" }),
+      compile: ({ dataset, aql }) => {
+        compiles.push(aql === DATASET_PROBE ? `probe ${dataset}` : aql);
+        const sql = (options.compiled ?? ((text) => `select /* ${text} */ 1`))(
+          aql,
+        );
+        return Promise.resolve({ sql, sql_hash: "" });
+      },
+    },
+    catalog: {
+      semanticSourceDigest: options.digest ?? DIGEST,
+      fixedCalendarSource: true,
+      ...(options.datasets && { names: () => options.datasets ?? [] }),
+    },
+    logger,
+    now: options.now,
+  });
+  return { store, compiles };
+}
+
+async function rows() {
+  const { rows } = await migrator.query<{
+    key: string;
+    compiler: string;
+    sql: string;
+  }>("select key, compiler, sql from compiled_sql order by key");
+  return rows;
+}
+
+/** set() writes after it returns: wait for the row count to settle. */
+async function stored(count: number) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if ((await rows()).length === count) return rows();
+    await delay(20);
+  }
+  throw new Error(`expected ${String(count)} stored compiles`);
+}
+
+describe("compiled SQL shared across api processes", () => {
+  it("serves one process's compile to another, under the same compiler", async () => {
+    const sales = compile(SALES);
+    const first = apiProcess();
+    first.store.set(sales.key, "select 1", sales);
+    expect(await stored(1)).toEqual([
+      {
+        key: sales.key,
+        compiler: "anfra 0.25.1; week monday",
+        sql: "select 1",
+      },
+    ]);
+    expect(await apiProcess().store.get(sales.key)).toBe("select 1");
+    // Another anfra, or another week start, compiled nothing it may serve.
+    expect(
+      await apiProcess({ version: "0.26.0" }).store.get(sales.key),
+    ).toBeUndefined();
+  });
+
+  it("keeps a row-scoped compile in this process only", async () => {
+    const sales = compile(SALES);
+    const own = apiProcess();
+    own.store.set(sales.key, "select 1");
+    expect(await own.store.get(sales.key)).toBe("select 1");
+    await delay(100);
+    expect(await rows()).toEqual([]);
+    expect(await apiProcess().store.get(sales.key)).toBeUndefined();
+  });
+
+  it("drops a changed plan everywhere and does not read it back", async () => {
+    const sales = compile(SALES);
+    let clock = Date.now();
+    const own = apiProcess({ now: () => clock });
+    own.store.set(sales.key, "select 1", sales);
+    await stored(1);
+    // Another process stores it again before the drop has reached Postgres.
+    own.store.delete(sales.key);
+    await stored(0);
+    apiProcess().store.set(sales.key, "select 1", sales);
+    await stored(1);
+    expect(await own.store.get(sales.key)).toBeUndefined();
+    clock += 61_000;
+    expect(await own.store.get(sales.key)).toBe("select 1");
+  });
+
+  it("stores no SQL larger than the evidence table holds", async () => {
+    const sales = compile(SALES);
+    const own = apiProcess();
+    own.store.set(sales.key, "x".repeat(STORED_SQL_BYTES + 1), sales);
+    await delay(100);
+    expect(await rows()).toEqual([]);
+  });
+
+  it("reads back today's compiles at boot and compiles again what a new definition changed", async () => {
+    const before = apiProcess({ digest: "b".repeat(64) });
+    const sales = compile(SALES, "b".repeat(64));
+    const rolling = compile(
+      "explore { measures { total_net_sales_excl_vat } filters { orders.day matches @(last 7 days) } }",
+      "b".repeat(64),
+    );
+    before.store.set(sales.key, "select 'old sales'", sales);
+    before.store.set(rolling.key, "select 'old rolling'", rolling);
+    await stored(2);
+    const kept = compile("explore { measures { order_count } }");
+    apiProcess().store.set(kept.key, "select 'orders'", kept);
+    await stored(3);
+
+    const after = apiProcess({
+      compiled: (aql) =>
+        aql.includes("last 7 days")
+          ? "select 1 where day >= date '2026-12-04'"
+          : `select 'new' /* ${aql} */`,
+    });
+    const report = await after.store.warm();
+    expect(report).toMatchObject({ preloaded: 1, recompiled: 2, left: 0 });
+    expect(after.compiles.sort()).toEqual([SALES, rolling.aql].sort());
+    // Nothing on the request path waits on Postgres or anfra for these.
+    expect(await after.store.get(kept.key)).toBe("select 'orders'");
+    expect(await after.store.get(compile(SALES).key)).toBe(
+      `select 'new' /* ${SALES} */`,
+    );
+    // A compile with a calendar date in it is kept by no one: its next
+    // reader compiles it for their own day.
+    expect(await after.store.get(compile(rolling.aql).key)).toBeUndefined();
+    expect(logs.join("\n")).not.toContain("select");
+  });
+  it("loads every dataset into anfra at boot, the most recently used first, before compiling again", async () => {
+    const old = "b".repeat(64);
+    const before = apiProcess({ digest: old });
+    const sales = compile(SALES, old);
+    before.store.set(sales.key, "select 1", sales);
+    await stored(1);
+    const after = apiProcess({ datasets: ["a_dataset", "ecommerce_sales"] });
+    const report = await after.store.warm();
+    expect(report).toMatchObject({ probed: 2, recompiled: 1, left: 0 });
+    expect(after.compiles).toEqual([
+      "probe ecommerce_sales",
+      "probe a_dataset",
+      SALES,
+    ]);
+  });
+
+  it("loads every dataset again after anfra restarts, the most recently used first, once per overlapping restart, and never after close", async () => {
+    const sales = compile(SALES);
+    apiProcess().store.set(sales.key, "select 1", sales);
+    await stored(1);
+    const api = apiProcess({ datasets: ["a_dataset", "ecommerce_sales"] });
+    const first = api.store.reprobe();
+    const second = api.store.reprobe();
+    void api.store.reprobe();
+    expect(second).toBe(first);
+    await first;
+    expect(api.compiles).toEqual([
+      "probe ecommerce_sales",
+      "probe a_dataset",
+      "probe ecommerce_sales",
+      "probe a_dataset",
+    ]);
+    await api.store.close();
+    await api.store.reprobe();
+    expect(api.compiles).toHaveLength(4);
+  });
+
+  it("reads a row-scoped request from this process's memory only", async () => {
+    const sales = compile(SALES);
+    apiProcess().store.set(sales.key, "select 1", sales);
+    await stored(1);
+    expect(await apiProcess().store.get(sales.key, false)).toBeUndefined();
+  });
+
+  it("reads back at most its byte budget at boot", async () => {
+    const day = utcDayOf(Date.now());
+    const size = 250_000;
+    const rows = Math.ceil((PRELOADED_SQL_BYTES * 1.25) / size);
+    await migrator.query(
+      `insert into compiled_sql
+         (key, compiler, dataset, aql, semantic_source_digest, utc_day, sql, used_at)
+       select encode(sha256(convert_to('row ' || n, 'UTF8')), 'hex'),
+              'anfra 0.25.1; week monday', 'ecommerce_sales', 'explore { }',
+              $1, $2, repeat('x', $3), clock_timestamp() - make_interval(secs => n)
+         from generate_series(1, $4) n`,
+      [DIGEST, day, size, rows],
+    );
+    const report = await apiProcess().store.warm();
+    expect(report.preloaded).toBe(Math.floor(PRELOADED_SQL_BYTES / size));
+  });
+
+  it("sends anfra at boot no stored request a reader's own request would be refused for", async () => {
+    const old = "b".repeat(64);
+    const refused = [
+      "explore { measures { n: sql_number('strpos', sql_text('query_to_xml', 'select 1', false, true, ''), 'x') } }",
+      "explore { measures { mb_source_check: count(orders.order_id) } }",
+    ];
+    const before = apiProcess({ digest: old });
+    for (const aql of [...refused, SALES]) {
+      const request = compile(aql, old);
+      before.store.set(request.key, "select 1", request);
+    }
+    await stored(3);
+    const after = apiProcess();
+    await after.store.warm();
+    expect(after.compiles).toEqual([SALES]);
+  });
+});

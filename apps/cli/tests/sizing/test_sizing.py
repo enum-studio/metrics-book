@@ -14,10 +14,13 @@ from metrics_book.output import codes
 from metrics_book.sizing import Host, Neighbour, size
 
 GIB = 1024
-FIXED = 3488
+FIXED = 2976
+# The api takes a sixteenth of the budget, at most 2 GiB, before jobs and anfra
+# split the rest.
+API_800 = 2048
 
 
-def test_the_fixed_services_are_every_limit_but_jobs_and_anfra() -> None:
+def test_the_fixed_services_are_every_limit_but_jobs_anfra_and_the_api() -> None:
     assert sizing.fixed_services_mib() == FIXED
 
 
@@ -27,12 +30,16 @@ def test_the_fixed_services_are_every_limit_but_jobs_and_anfra() -> None:
         # The 8 GiB host keeps the floors; 2 cores share, jobs leaves one free.
         (Host(7900, 2, "t"), (2560, 1, sizing.CLAMPED), (2048, 2, sizing.CLAMPED)),
         # A 32 GB VM with 8 cores: share mode gives jobs and anfra every core.
-        (Host(32100, 8, "t"), (19955, 8, sizing.DEFAULT), (6651, 8, sizing.DEFAULT)),
+        (Host(32100, 8, "t"), (18929, 8, sizing.DEFAULT), (6309, 8, sizing.DEFAULT)),
         # An 800 GB box.
         (
             Host(800 * GIB, 96, "t"),
-            (int((800 * GIB - 800 * GIB // 16 - FIXED) * 3 / 4), 96, sizing.DEFAULT),
-            ((800 * GIB - 800 * GIB // 16 - FIXED) // 4, 96, sizing.DEFAULT),
+            (
+                int((800 * GIB - 800 * GIB // 16 - FIXED - API_800) * 3 / 4),
+                96,
+                sizing.DEFAULT,
+            ),
+            ((800 * GIB - 800 * GIB // 16 - FIXED - API_800) // 4, 96, sizing.DEFAULT),
         ),
     ],
 )
@@ -51,7 +58,7 @@ def test_a_dedicated_server_gives_jobs_and_anfra_what_the_rest_leaves(
 
 def test_api_cpu_limit_uses_the_effective_budget_and_honours_a_pin() -> None:
     host = Host(64 * GIB, 16, "test")
-    assert size(host).variables()["MB_HOST_API_CPUS"] == "2"
+    assert size(host).variables()["MB_HOST_API_CPUS"] == "4"
     assert size(host, {"MB_STACK_CPUS": "8"}).variables()["MB_HOST_API_CPUS"] == "2"
     shared = size(host, neighbours=[Neighbour("neighbour", 512, 10, "limit")])
     assert shared.variables()["MB_HOST_API_CPUS"] == "1"
@@ -61,6 +68,51 @@ def test_api_cpu_limit_uses_the_effective_budget_and_honours_a_pin() -> None:
     assert pinned.services["api"]["cpus"].source == sizing.OVERRIDE
     with pytest.raises(sizing.SizingError, match="MB_API_CPUS"):
         size(host, {"MB_STACK_CPUS": "4", "MB_API_CPUS": "5"})
+
+
+@pytest.mark.parametrize(
+    ("host", "api_memory", "slots", "postgres", "cerbos"),
+    [
+        # The smallest host keeps every old limit: two anfra queries at once.
+        (Host(7900, 2, "t"), "512m", "2", "1", "0.5"),
+        (Host(16000, 4, "t"), "936m", "5", "1", "1"),
+        (Host(32100, 8, "t"), "1880m", "6", "2", "2"),
+        (Host(64 * GIB, 16, "t"), "2048m", "6", "4", "2"),
+        (Host(800 * GIB, 96, "t"), "2048m", "6", "4", "2"),
+    ],
+)
+def test_serving_grows_with_the_host_and_the_smallest_keeps_its_limits(
+    host: Host, api_memory: str, slots: str, postgres: str, cerbos: str
+) -> None:
+    found = size(host).variables()
+    assert found["MB_HOST_API_MEMORY"] == api_memory
+    assert found["MB_HOST_API_QUERY_SLOTS"] == slots
+    assert found["MB_HOST_POSTGRES_CPUS"] == postgres
+    assert found["MB_HOST_CERBOS_CPUS"] == cerbos
+
+
+def test_query_slots_follow_what_the_api_heap_holds() -> None:
+    # Measured: Node gives V8 259 MiB of a 512 MiB container and 1,120 of 2 GiB;
+    # the api refuses more slots than (heap - 139 MiB) / 60 MiB.
+    for memory, heap in ((512, 259), (1024, 560), (1536, 864), (2048, 1120)):
+        assert sizing.api_query_slots(memory) <= max(2, (heap - 139) // 60)
+    pinned = size(Host(64 * GIB, 16, "t"), {"MB_API_MEMORY": "1g"})
+    assert pinned.services["api"]["memory_mib"].source == sizing.OVERRIDE
+    assert pinned.variables()["MB_HOST_API_QUERY_SLOTS"] == "6"
+    with pytest.raises(sizing.SizingError, match="MB_API_MEMORY") as refused:
+        size(Host(7900, 2, "t"), {"MB_API_MEMORY": "4g"})
+    assert refused.value.kind == "pins_exceed_budget"
+    with pytest.raises(sizing.SizingError, match="MB_API_MEMORY"):
+        size(Host(64 * GIB, 16, "t"), {"MB_API_MEMORY": "256m"})
+
+
+def test_postgres_and_cerbos_pins_win_and_fit_the_budget() -> None:
+    host = Host(64 * GIB, 16, "t")
+    pinned = size(host, {"MB_POSTGRES_CPUS": "6", "MB_CERBOS_CPUS": "0.5"})
+    assert pinned.variables()["MB_HOST_POSTGRES_CPUS"] == "6"
+    assert pinned.variables()["MB_HOST_CERBOS_CPUS"] == "0.5"
+    with pytest.raises(sizing.SizingError, match="MB_CERBOS_CPUS"):
+        size(host, {"MB_STACK_CPUS": "4", "MB_CERBOS_CPUS": "5"})
 
 
 def test_other_containers_shrink_the_budget_and_cap_cores() -> None:
@@ -75,9 +127,9 @@ def test_other_containers_shrink_the_budget_and_cap_cores() -> None:
     assert alone.budget_memory.value - shared.budget_memory.value == 4 * GIB + 300
     assert shared.budget_cpus.value == 6
     assert shared.cpu_mode == "cap"
-    # Cap mode splits the cores: jobs leaves two to serving, anfra a quarter.
+    # Cap mode splits the cores: jobs leaves two to serving, anfra takes half.
     assert shared.services["jobs"]["cpus"].value == 4
-    assert shared.services["anfra"]["cpus"].value == 2
+    assert shared.services["anfra"]["cpus"].value == 3
 
 
 def test_a_dev_stack_takes_half_the_docker_host_and_never_refuses_it() -> None:
@@ -107,7 +159,9 @@ def test_settings_set_the_budget_mode_and_pins() -> None:
     assert result.services["jobs"]["memory_mib"].value == 8 * GIB
     assert result.services["jobs"]["memory_mib"].source == sizing.OVERRIDE
     # The one service left unpinned takes all the rest.
-    assert result.services["anfra"]["memory_mib"].value == 16 * GIB - FIXED - 8 * GIB
+    assert (
+        result.services["anfra"]["memory_mib"].value == 16 * GIB - FIXED - GIB - 8 * GIB
+    )
     assert result.variables()["MB_HOST_ANFRA_CPUS"] == "1.5"
 
 
@@ -241,6 +295,16 @@ def test_show_reports_every_value_with_its_source_rule_and_bounds() -> None:
     assert {"min", "max", "setting"} <= jobs.keys()
     assert jobs["setting"] == "MB_JOBS_MEMORY"
     assert set(document["variables"]) == set(sizing.SIZED_VARIABLES)
+    # The load measures its scratch ceiling; show names the rule and override.
+    scratch = document["disk"]["load_scratch_ceiling_bytes"]
+    assert scratch["setting"] == "LOAD_SCRATCH_CEILING_BYTES"
+    assert scratch["min"] == 8 * 1024**3
+    assert "free space" in scratch["rule"]
+    # So does its DuckDB headroom, from the memory its process holds.
+    headroom = document["memory"]["load_duckdb_headroom_bytes"]
+    assert headroom["setting"] == "DUCKDB_HEADROOM_BYTES"
+    assert headroom["default"] == 1024**3
+    assert "peak memory" in headroom["rule"]
 
 
 def test_apply_writes_its_own_file_shows_a_diff_and_changes_nothing_twice(
@@ -318,3 +382,15 @@ def test_every_shipped_compose_puts_serving_ahead_of_builds() -> None:
     limits = services["jobs"]["deploy"]["resources"]["limits"]
     assert limits["memory"] == sizing.JOBS.memory_expression
     assert limits["cpus"] == sizing.JOBS.cpus_expression
+
+
+def test_a_shared_sixteen_core_host_serves_with_half_the_cores() -> None:
+    # A 64 GB, 16-core VM that also runs an app without CPU limits: cap mode.
+    shared = size(
+        Host(62 * GIB, 16, "t"), neighbours=[Neighbour("app", 6 * GIB, 0.0, "usage")]
+    )
+    found = shared.variables()
+    assert shared.cpu_mode == "cap"
+    assert (found["MB_HOST_ANFRA_CPUS"], found["MB_HOST_JOBS_CPUS"]) == ("8", "14")
+    assert (found["MB_HOST_API_CPUS"], found["MB_HOST_POSTGRES_CPUS"]) == ("4", "4")
+    assert found["MB_HOST_CERBOS_CPUS"] == "2"

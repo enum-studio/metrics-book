@@ -31,6 +31,9 @@ import type { RowRule } from "./row-scope.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { type QueryAnswerCache, queryAnswerCache } from "./query-answers.js";
 import { createRateLimiter } from "./rate-limit.js";
+import { compiledSqlCache, type CompiledSql } from "./compiled-sql.js";
+import { sharedCompiledSql } from "./compiled-sql-store.js";
+import { createLogger } from "../log.js";
 
 // Spec decisions 3, 4 and 6 on real Postgres, Cerbos and anfra: the caller
 // who may not unmask `pii` gets keyed hashes in every batch, page and CSV,
@@ -104,6 +107,8 @@ function services(
   // The reader's row rules, none unless a case is about them.
   rowRules: (dataset: string) => readonly RowRule[] = () => [],
   fixedCalendarSource = false,
+  // Compiled SQL, kept in this "process" only unless a case shares it.
+  compiledSql?: CompiledSql,
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
@@ -135,6 +140,7 @@ function services(
     publicBaseUrl: new URL(BASE),
     maskingKey: key,
     queryAnswers,
+    ...(compiledSql && { compiledSql }),
     ...(!catalog && {
       tagPolicies: () =>
         Promise.resolve(
@@ -221,7 +227,10 @@ describe("a note's narrow on a masked dimension", () => {
       );
     }
   };
-  const narrowOf = async (principal: Principal, value: string | null) => {
+  // A decision depends on the principal and the named fields, never on a
+  // value, so each principal is decided once and every value is masked
+  // through that one decision.
+  const narrowerFor = async (principal: Principal) => {
     const masking = await narrowMasking(
       {
         db: pool,
@@ -233,9 +242,8 @@ describe("a note's narrow on a masked dimension", () => {
       new Map([[field, [field]]]),
     );
     if (masking === null) throw new Error("Expected a masking decision");
-    return value === null
-      ? null
-      : masking.apply({ [field]: value }).narrow[field];
+    return (value: string | null) =>
+      value === null ? null : masking.apply({ [field]: value }).narrow[field];
   };
 
   it("masks every value as the query shows it under the same key", async () => {
@@ -244,14 +252,16 @@ describe("a note's narrow on a masked dimension", () => {
       const real = await everyRow(queries, reader(), byCustomer);
       const masked = await everyRow(queries, viewer(), byCustomer);
       expect(real.records.length).toBeGreaterThan(10);
-      const plain = viewer();
-      const narrowed = [];
-      for (const [value, count] of real.records)
-        narrowed.push([await narrowOf(plain, value as string | null), count]);
+      const plain = await narrowerFor(viewer());
+      const narrowed = real.records.map(([value, count]) => [
+        plain(value as string | null),
+        count,
+      ]);
       // Every customer a note could name reads as the chart's value.
       expect(sorted(narrowed)).toEqual(sorted(masked.records));
       const [first] = real.records;
-      expect(await narrowOf(reader(), first?.[0] as string)).toBe(first?.[0]);
+      const unmasked = await narrowerFor(reader());
+      expect(unmasked(first?.[0] as string)).toBe(first?.[0]);
     });
   });
 
@@ -469,6 +479,42 @@ describe("a query answer", () => {
         ]),
       ),
     );
+  });
+
+  // libpg-query cuts a name over 63 bytes and DuckDB keeps it whole: the
+  // answer is masked under the name the caller wrote.
+  it("masks a field named with more than 63 bytes", async () => {
+    const long = `customer_of_the_order_as_the_shop_recorded_it_when_the_order_was_placed`;
+    expect(Buffer.byteLength(long)).toBeGreaterThan(63);
+    const aql = `explore { dimensions { ${long}: ${orders}.customer_id } measures { n: count(${orders}.order_id) } }`;
+    const { queries } = services();
+    const real = await everyRow(queries, reader(), aql);
+    const masked = await everyRow(queries, viewer(), aql);
+    expect(real.first.masked_fields).toBeUndefined();
+    expect(masked.first.masked_fields).toEqual([
+      {
+        field: long,
+        tag: "pii",
+        mask: "sha256",
+        semantic_field: `${orders}.customer_id`,
+      },
+    ]);
+    expect(sorted(masked.records)).toEqual(
+      sorted(
+        real.records.map(([value, count]) => [
+          maskCell(value as string | null, sha256, "text", key),
+          count,
+        ]),
+      ),
+    );
+    // A count under count_only, as a metric of that length reads it.
+    const counted = await everyRow(
+      queries,
+      viewer(),
+      `explore { measures { ${long}: count(${orders}.customer_id) } }`,
+    );
+    expect(counted.first.masked_fields).toBeUndefined();
+    expect(counted.records).toHaveLength(1);
   });
 
   // anfra 0.24.0 describes an unaliased model field as a model field
@@ -998,6 +1044,27 @@ describe("a semantic tag decided before anfra runs the plan (R3a-H1)", () => {
         ).toMatchObject({
           status: 403,
           code: "masked_field_filter",
+          value: "fix3c_pay",
+        });
+        expect(asked.rows).toBe(0);
+        await expect(
+          queries.queryDataset(admin(), { dataset, aql }),
+        ).resolves.toBeDefined();
+      },
+    );
+  });
+  it("refuses a rank ordered by a masked measure, as it refuses a sort", async () => {
+    await withNodes(
+      [ordersModel({ total_order_value_incl_vat: ["fix3c_pay"] })],
+      [],
+      async () => {
+        const { queries, asked } = services(sha256, [pay]);
+        const aql = `explore { dimensions { k: ${orders}.shipping_country_code } measures { r: rank(order: ${total} | desc()) } }`;
+        expect(
+          await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+        ).toMatchObject({
+          status: 403,
+          code: "masked_field_use",
           value: "fix3c_pay",
         });
         expect(asked.rows).toBe(0);
@@ -2673,6 +2740,44 @@ describe("a governed query compiled once", () => {
     expect(asked).toEqual({ rows: 2, compiles: 2 });
   });
 
+  it("keeps a plan across a publish and proves it by the new run's record before anfra runs it", async () => {
+    // A publish changes which generation the marts views read, not the SQL
+    // anfra compiles over them, so the kept plan stays kept. Its proof is
+    // this request's own, by the runs now in force.
+    const FLAGGED = `dbt_column:${orders}.shipping_country_code`;
+    const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+    const DETAIL = {
+      pii: {
+        code: "policy_tags.lineage_untagged",
+        origin: "shop.customers.email",
+        suggestion: "mb tags apply pii shop.customers.email --downstream",
+      },
+    };
+    const before = await serveFlaggedRun(migrator);
+    try {
+      const { queries, asked } = services();
+      const ask = () =>
+        queries.queryDataset(admin(), { dataset, aql: byCountry, limit: 20 });
+      await ask();
+      expect(asked).toEqual({ rows: 1, compiles: 1 });
+      const flagged = await serveFlaggedRun(migrator, { [FLAGGED]: DETAIL });
+      try {
+        expect(await refusal(ask())).toMatchObject({
+          status: 403,
+          code: "policy_tags.lineage_untagged",
+        });
+        // The kept plan was proved and refused: anfra neither compiled nor ran.
+        expect(asked).toEqual({ rows: 1, compiles: 1 });
+      } finally {
+        await flagged.drop();
+      }
+      await ask();
+      expect(asked).toEqual({ rows: 2, compiles: 1 });
+    } finally {
+      await before.drop();
+    }
+  });
+
   it("answers 503 when anfra runs SQL other than the kept SQL, then compiles afresh", async () => {
     // anfra compiles the run differently from the kept SQL, as a deploy or
     // UTC midnight between the two would: here, another alias.
@@ -2704,6 +2809,137 @@ describe("a governed query compiled once", () => {
     expect(answer.masked_fields).toEqual([
       expect.objectContaining({ field: "c", mask: "sha256" }),
     ]);
+  });
+});
+
+// One api process's compiled SQL, kept in Postgres, read by another. The
+// stored SQL never runs: each reader proves it, and anfra must stream it.
+describe("a governed query compiled by another api process", () => {
+  const apiProcess = () =>
+    sharedCompiledSql({
+      memory: compiledSqlCache(),
+      pool,
+      engine,
+      catalog: { semanticSourceDigest: fixtureSemanticDigest() },
+      logger: createLogger("error", () => undefined),
+    });
+  const stored = async () =>
+    (
+      await migrator.query<{ sql: string }>(
+        "select sql from compiled_sql where dataset = $1",
+        [dataset],
+      )
+    ).rows;
+  const settled = async (count: number) => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if ((await stored()).length === count) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(`expected ${String(count)} stored compiles`);
+  };
+  const clear = () => migrator.query("delete from compiled_sql");
+  const shared = (store: CompiledSql, inner: SemanticEngine = engine) =>
+    services(
+      sha256,
+      [],
+      false,
+      undefined,
+      inner,
+      undefined,
+      undefined,
+      false,
+      store,
+    );
+
+  it("proves a stored plan again for each reader of another process, and refuses it before anfra runs it", async () => {
+    await clear();
+    const definition = `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { ${orders}.customer_id != 'c_0' } }`;
+    const defined: SemanticEngine = {
+      ...engine,
+      compile: (input) => engine.compile({ ...input, aql: definition }),
+      queryRows: (principal, input, onBatch) =>
+        engine.queryRows(principal, { ...input, aql: definition }, onBatch),
+    };
+    const first = shared(apiProcess(), defined);
+    await first.queries.queryDataset(reader(), {
+      dataset,
+      aql: byCustomer,
+      limit: 20,
+    });
+    await settled(1);
+    const second = shared(apiProcess(), defined);
+    expect(
+      await refusal(
+        second.queries.queryDataset(viewer(), { dataset, aql: byCustomer }),
+      ),
+    ).toMatchObject({ status: 403, code: "masked_field_filter" });
+    expect(second.asked).toEqual({ rows: 0, compiles: 0 });
+  });
+
+  it("refuses a stored plan anfra does not run, drops it, and compiles afresh", async () => {
+    await clear();
+    const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+    const ask = (queries: ReturnType<typeof services>["queries"]) =>
+      queries.queryDataset(viewer(), { dataset, aql: byCountry, limit: 20 });
+    const answer = await ask(shared(apiProcess()).queries);
+    await settled(1);
+    // Postgres is not trusted with what runs: a changed row is refused.
+    await migrator.query(
+      "update compiled_sql set sql = '/* changed */ ' || sql where dataset = $1",
+      [dataset],
+    );
+    const second = shared(apiProcess());
+    expect(await refusal(ask(second.queries))).toMatchObject({
+      status: 503,
+      code: "compiled_plan_changed",
+    });
+    await settled(0);
+    const again = await ask(second.queries);
+    expect(again.result.records).toEqual(answer.result.records);
+    expect(second.asked).toEqual({ rows: 2, compiles: 1 });
+    await settled(1);
+    expect((await stored())[0]?.sql.startsWith("/* changed */")).toBe(false);
+  });
+
+  it("stores no compile a row rule shaped, so no reader's values leave the process", async () => {
+    await clear();
+    await migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', true, 'semantic_source_digest', $2::text) where id = $1",
+      [`dataset:${dataset}`, fixtureSemanticDigest()],
+    );
+    try {
+      const rule: RowRule = {
+        field: `${orders}.shipping_country_code`,
+        attribute: "countries",
+        table: `marts.${orders}`,
+        column: "shipping_country_code",
+      };
+      const store = apiProcess();
+      const { queries } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        undefined,
+        (name) => (name === dataset ? [rule] : []),
+        false,
+        store,
+      );
+      const aql = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+      for (let i = 0; i < 2; i++)
+        await queries.queryDataset(
+          { ...viewer(), attributes: { countries: ["DK-only-reader"] } },
+          { dataset, aql },
+        );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(await stored()).toEqual([]);
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",
+        [`dataset:${dataset}`],
+      );
+    }
   });
 });
 

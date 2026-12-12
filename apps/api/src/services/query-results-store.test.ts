@@ -127,6 +127,136 @@ it("cuts pages and CSV chunks by cell bytes and resumes at each cut", async () =
   expect(rows).toBe(101);
 });
 
+it("cuts a page at two MiB of what Postgres sends, framing and metadata included", async () => {
+  const limit = 2 * 1024 * 1024;
+  const destination = new URL(roleUrl("api_rw"));
+  const upstreamPort = Number(destination.port);
+  let received = 0;
+  const sockets: Socket[] = [];
+  const proxy = createServer((socket) => {
+    const upstream = connect(upstreamPort, destination.hostname);
+    upstream.on("data", (chunk: Buffer) => {
+      received += chunk.byteLength;
+    });
+    sockets.push(socket, upstream);
+    socket.pipe(upstream).pipe(socket);
+  });
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  const address = proxy.address();
+  if (address === null || typeof address === "string")
+    throw new Error("Missing proxy port");
+  destination.port = String(address.port);
+  const dedicated = new pg.Pool({ connectionString: destination.href, max: 1 });
+  const isolated = createQueryResultStore(dedicated);
+  try {
+    // 200 rows of 20,000 x: about 4 MB stored, so the cut decides the page.
+    const writer = await create([{ name: "label", type: "string" }]);
+    await writer.append(
+      Array.from({ length: 200 }, () => ["x".repeat(20_000)]),
+    );
+    const { id } = await writer.finish("sql");
+    const [meta] = (
+      await admin.query<{ columns: number; bytes: number }>(
+        "select octet_length(columns::text) as columns, octet_length(bytes::float8::text) as bytes from query_result where id = $1",
+        [id],
+      )
+    ).rows;
+    if (!meta) throw new Error("Missing stored result");
+    // What Postgres sends for one extended-protocol read: ParseComplete and
+    // BindComplete (5 each), a RowDescription of 7 bytes plus each field's
+    // name, NUL and 18 bytes of type data, then CommandComplete with
+    // "SELECT n" and ReadyForQuery (6).
+    const read = (fields: string[], rows: number) =>
+      10 +
+      fields.reduce((bytes, name) => bytes + name.length + 19, 7) +
+      (5 + `SELECT ${String(rows)}`.length + 1) +
+      6;
+    // A DataRow is 7 bytes, then a 4-byte length and the text of each field.
+    const findRead =
+      read(["dataset", "columns", "total_rows", "bytes"], 1) +
+      (7 + 4 * 4 + "sales".length + meta.columns + "200".length + meta.bytes);
+    const pageFields = ["dataset", "total_rows", "cells", "ordinal", "more"];
+    // dataset, total_rows, ["x..."], ordinal and the one-byte more flag.
+    const row = (width: number, ordinal: number) =>
+      7 +
+      5 * 4 +
+      "sales".length +
+      "200".length +
+      (width + 4) +
+      1 +
+      String(ordinal).length;
+    const wire = (widths: number[], first = 0) =>
+      widths.reduce((bytes, width, n) => bytes + row(width, first + n), 0);
+    // 104 rows of 20,000, then a last row sized so the read is exactly 2 MiB.
+    const kept = Array.from({ length: 104 }, () => 20_000);
+    const fixed = findRead + read(pageFields, 105) + wire(kept);
+    const last = limit - fixed - row(0, 104);
+    expect(last).toBeGreaterThan(0);
+    expect(last).toBeLessThan(20_000);
+    const measure = async <T>(work: () => Promise<T>) => {
+      const start = received;
+      const value = await work();
+      return { value, bytes: received - start };
+    };
+    const resize = (width: number) =>
+      admin.query(
+        "update query_result_row set cells = $2 where result_id = $1 and ordinal = 104",
+        [id, JSON.stringify(["x".repeat(width)])],
+      );
+    await dedicated.query("select 1");
+
+    await resize(last);
+    const exact = await measure(() =>
+      isolated.page(id, owner, { pageSize: 200 }),
+    );
+    expect(exact.value?.rows).toHaveLength(105);
+    expect(exact.bytes).toBe(limit);
+    const cursor = exact.value?.nextCursor;
+    if (!cursor) throw new Error("Missing cursor");
+    // The cursor page also reads its anchor row's ordinal once.
+    const next = await measure(() =>
+      isolated.page(id, owner, { pageSize: 200, cursor }),
+    );
+    expect(next.value?.rows).toHaveLength(95);
+    expect(next.value?.nextCursor).toBeNull();
+    expect(next.bytes).toBe(
+      findRead +
+        read(["ordinal"], 1) +
+        (7 + 4 + "104".length) +
+        read(pageFields, 95) +
+        wire(
+          Array.from({ length: 95 }, () => 20_000),
+          105,
+        ),
+    );
+
+    // One byte more drops the last row, though its cells alone still fit:
+    // a cut by cell text would keep it and read 2 MiB and one byte.
+    await resize(last + 1);
+    const over = await measure(() =>
+      isolated.page(id, owner, { pageSize: 200 }),
+    );
+    const cellText = [...kept, last + 1].reduce(
+      (bytes, width) => bytes + width + 4,
+      0,
+    );
+    expect(cellText).toBeLessThan(limit);
+    expect(over.value?.rows).toHaveLength(104);
+    expect(over.bytes).toBe(findRead + read(pageFields, 104) + wire(kept));
+    expect(over.bytes).toBeLessThanOrEqual(limit);
+  } finally {
+    await dedicated.end();
+    for (const socket of sockets) socket.destroy();
+    await new Promise<void>((resolve, reject) =>
+      proxy.close((error) => {
+        if (error) reject(error);
+        else resolve();
+      }),
+    );
+  }
+});
+
 it.each(["fresh", "mixed", "retained", "vacuumed"])(
   "keeps CSV candidate reads near twice the rows sent plus its initial window (%s)",
   async (statistics) => {
@@ -1009,6 +1139,177 @@ it("evicts the owner's oldest at both caps, serializing concurrent finishes", as
   expect((await admin.query("select id from query_result")).rows).toEqual([
     { id: kept.id },
   ]);
+});
+
+it("publishes small answers beside each other and one inside the caps' margin alone", async () => {
+  const caps = "hashtext('metrics_book.query_result_caps')";
+  const gate = await admin.connect();
+  const waitingForCaps = async () =>
+    (
+      await gate.query<{ count: number }>(
+        `select count(*)::int from pg_locks where locktype = 'advisory' and objid::bigint = (${caps}::bigint & 4294967295) and database=(select oid from pg_database where datname=current_database()) and not granted`,
+      )
+    ).rows[0]?.count ?? 0;
+  try {
+    // Another publisher holds the lock's shared mode: a small answer far from
+    // both caps publishes beside it instead of waiting.
+    await gate.query(`select pg_advisory_lock_shared(${caps})`);
+    const small = await create();
+    await small.append([
+      ["1", "2026-01-01", "a", "2026-01-01T00:00:00Z", "true"],
+    ]);
+    const published = await Promise.race([
+      small.finish("sql"),
+      delay(5000).then(() => {
+        throw new Error("A small answer waited for the exclusive lock");
+      }),
+    ]);
+    expect(
+      (
+        await admin.query("select id from query_result where id = $1", [
+          published.id,
+        ])
+      ).rowCount,
+    ).toBe(1);
+    // An owner within one margin of the cap waits for the exclusive lock.
+    const margin =
+      Number(
+        (await gate.query<{ max_connections: string }>("show max_connections"))
+          .rows[0]?.max_connections,
+      ) *
+      256 *
+      1024;
+    await admin.query(
+      `insert into query_result (id, principal_kind, principal_id, dataset, aql_hash, sql_hash, columns, total_rows, bytes, created_at, expires_at) values ($1, 'person', $2, 'sales', 'aql', 'sql', '[]', 0, $3, now() - interval '100 seconds', now() - interval '100 seconds' + interval '1 day')`,
+      [randomUUID(), owner.id, 256 * 1024 * 1024 - margin],
+    );
+    const near = await create();
+    await near.append([
+      ["2", "2026-01-02", "b", "2026-01-02T00:00:00Z", "false"],
+    ]);
+    const finishing = near.finish("sql");
+    let waiting = 0;
+    for (let attempt = 0; attempt < 200 && waiting < 1; attempt++) {
+      waiting = await waitingForCaps();
+      if (waiting < 1) await delay(10);
+    }
+    expect(waiting).toBe(1);
+    // Rolling back to its savepoint gave up its shared hold before it asked
+    // for the exclusive one: the gate is the only holder.
+    expect(
+      (
+        await gate.query<{ count: number }>(
+          `select count(*)::int from pg_locks where locktype = 'advisory' and objid::bigint = (${caps}::bigint & 4294967295) and database=(select oid from pg_database where datname=current_database()) and granted and pid <> pg_backend_pid()`,
+        )
+      ).rows[0]?.count,
+    ).toBe(0);
+    await gate.query(`select pg_advisory_unlock_shared(${caps})`);
+    const kept = await finishing;
+    expect(
+      (
+        await admin.query("select id from query_result where id = $1", [
+          kept.id,
+        ])
+      ).rowCount,
+    ).toBe(1);
+  } finally {
+    await gate.query("select pg_advisory_unlock_all()");
+    gate.release();
+    await admin.query("delete from query_result");
+  }
+});
+
+const capsWaiters = async (client: pg.PoolClient) =>
+  (
+    await client.query<{ count: number }>(
+      `select count(*)::int from pg_locks where locktype = 'advisory' and objid::bigint = (hashtext('metrics_book.query_result_caps')::bigint & 4294967295) and database=(select oid from pg_database where datname=current_database()) and not granted`,
+    )
+  ).rows[0]?.count ?? 0;
+const untilCapsWaiter = async (client: pg.PoolClient) => {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if ((await capsWaiters(client)) >= 1) return 1;
+    await delay(10);
+  }
+  return 0;
+};
+
+it("publishes an anonymous answer only under the exclusive caps lock", async () => {
+  const visitor: Principal = {
+    kind: "anonymous",
+    id: "anonymous",
+    roles: [],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+  };
+  const gate = await admin.connect();
+  try {
+    await gate.query(
+      "select pg_advisory_lock_shared(hashtext('metrics_book.query_result_caps'))",
+    );
+    const writer = await store.create(visitor, {
+      dataset: "sales",
+      aqlHash: "aql",
+      columns,
+    });
+    await writer.append([
+      ["1", "2026-01-01", "a", "2026-01-01T00:00:00Z", "true"],
+    ]);
+    const finishing = writer.finish("sql");
+    expect(await untilCapsWaiter(gate)).toBe(1);
+    await gate.query(
+      "select pg_advisory_unlock_shared(hashtext('metrics_book.query_result_caps'))",
+    );
+    expect((await finishing).totalRows).toBe(1);
+  } finally {
+    await gate.query("select pg_advisory_unlock_all()");
+    gate.release();
+    await admin.query("delete from query_result");
+  }
+});
+
+it("hands off an MCP answer inside the caps' margin and publishes it under the exclusive lock", async () => {
+  const who = { ...owner, via: "mcp" as const };
+  const gate = await admin.connect();
+  try {
+    const margin =
+      Number(
+        (await gate.query<{ max_connections: string }>("show max_connections"))
+          .rows[0]?.max_connections,
+      ) *
+      256 *
+      1024;
+    await admin.query(
+      `insert into query_result (id, principal_kind, principal_id, dataset, aql_hash, sql_hash, columns, total_rows, bytes, created_at, expires_at) values ($1, 'person', $2, 'sales', 'aql', 'sql', '[]', 0, $3, now() - interval '100 seconds', now() - interval '100 seconds' + interval '1 day')`,
+      [randomUUID(), owner.id, 256 * 1024 * 1024 - margin],
+    );
+    await gate.query(
+      "select pg_advisory_lock_shared(hashtext('metrics_book.query_result_caps'))",
+    );
+    const writer = await store.create(who, {
+      dataset: "handoff",
+      columns: columns.slice(0, 1),
+      aqlHash: "a",
+      firstPageSize: 2,
+      allowHandoff: true,
+    });
+    await writer.append([["1"], ["2"], ["3"]]);
+    const handed = await writer.finish("sql", { pool, pageSize: 2 });
+    expect(handed.firstPage).toEqual([["1"], ["2"]]);
+    // Its shared attempt was undone, so it waits for the exclusive lock
+    // with its receipt still pending.
+    expect(await untilCapsWaiter(gate)).toBe(1);
+    await gate.query(
+      "select pg_advisory_unlock_shared(hashtext('metrics_book.query_result_caps'))",
+    );
+    await waitForPublication(pool, handed.id, who);
+    const csv = await store.csv(handed.id, who);
+    expect(csv).toBeDefined();
+  } finally {
+    await gate.query("select pg_advisory_unlock_all()");
+    gate.release();
+    await admin.query("delete from query_result");
+  }
 });
 
 it("returns authorization metadata before a lazy CSV and refuses an evicted body before its header", async () => {

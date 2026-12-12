@@ -509,7 +509,12 @@ the figure the marts design reconciles.
 ## Store one run, then page or download it
 
 Interactive website pages return complete results inline when they fit the page limits.
-Queries that need pagination or a CSV download store the result in Postgres.
+So does every service that reads its answer once and never hands out a
+result id: metric values, goals, the Book, metric explanations, row-scope
+checks, alerts, and the blocks of an MCP page read that print no CSV link.
+A stored answer costs about 10 ms of Postgres writes and a deployment-wide
+lock per query; an inline one costs nothing. Queries that need pagination or
+a CSV download store the result in Postgres, and so does every page export.
 MCP overlaps a small row insert with the next warehouse batch, with at most
 one 64 KiB insert in flight per writer. The first unsorted page comes from
 those same masked rows. A sorted first page uses the writer's transaction to
@@ -548,6 +553,23 @@ snapshots; those need a separate lifecycle and explicit versioned definitions.
 | 24 hours | Enough time to inspect and download a run; reads expire immediately and the hourly job deletes rows and links. Backups have their own retention. | A reviewed retention rule requires shorter storage or durable snapshots. |
 | 15 minutes per CSV link | A hosted MCP client can download without an API credential and retry a failed stream. | Client download times or the tolerated bearer exposure changes. |
 
+Both byte caps are checked when a result publishes, under one advisory lock.
+A result of at most 256 KiB, the size of nearly every page block, takes the
+lock's shared mode and publishes beside the others. It does so while both
+caps keep a margin of 256 KiB for every Postgres connection.
+Neither cap is exceeded: of the shared results live at any moment, the one
+whose check ran last saw every one committed before it, and the others held
+a connection and the lock at that check, so they fit the margin. That needs
+one result per transaction, the lock held to commit, the check after the
+lock, no prepared transactions, and no other write to the caps without the
+lock. A larger result, an anonymous one
+or one inside the margin takes the exclusive mode, checks the caps exactly
+and evicts as the table says. Under the exclusive lock alone, 13 small
+results from one owner took three times as long as with no lock, and four
+owners' bursts took five times as long.
+Stops being right when results are usually larger than 256 KiB, or
+`max_connections` grows so far that the margin swallows a cap.
+
 `csv_url` is a relative deployment path on REST and an absolute URL on MCP,
 built from the configured resource origin. Browser sessions download stored
 results through the authenticated result route until the result expires.
@@ -565,8 +587,11 @@ that cannot fit even one row refuses and deletes its newly stored result;
 an existing result survives a refused page read and remains downloadable.
 These differences need an explicit spec decision, not a claim of CSV recovery.
 
-REST store pages cap at 2 MiB of cells, CSV chunks at 4 MiB, and a stored row
-at 2 MiB. CSV admits one stream per principal and two per deployment with
+A REST store page reads at most 2 MiB from the store, serialized: every
+byte Postgres sends for the page, its metadata and cursor reads included.
+A page always returns one row, so a read can reach its metadata plus one
+stored row.
+CSV chunks cap at 4 MiB and a stored row at 2 MiB. CSV admits one stream per principal and two per deployment with
 backpressure. A four-connection result pool separates these reads and writes
 from auth and audit. Revisit these bounds when measured row widths, concurrent
 use or the database's memory change.

@@ -31,10 +31,21 @@ describe("compiledSqlKey", () => {
       { input: { ...input, filters: [{ ...filter, values: ["SE"] }] } },
       { semanticSourceDigest: "b".repeat(64) },
       { semanticSourceDigest: null },
-      { runs: "served:run_2@2026-12-02T09:00:00Z" },
-      { utcDay: "2026-12-03" },
     ] satisfies Partial<CompiledSqlRequest>[])
       expect(compiledSqlKey({ ...request, ...changed })).not.toBe(key);
+  });
+
+  it("stays the same across a publish, which changes the rows and not the SQL", () => {
+    const published: CompiledSqlRequest = {
+      ...request,
+      runs: "served:run_2@2026-12-02T09:00:00Z",
+    };
+    expect(compiledSqlKey(published)).toBe(compiledSqlKey(request));
+  });
+
+  it("stays the same across UTC days, since only SQL no day changes is kept", () => {
+    const tomorrow: CompiledSqlRequest = { ...request, utcDay: "2026-12-03" };
+    expect(compiledSqlKey(tomorrow)).toBe(compiledSqlKey(request));
   });
 
   it("reads the day in UTC", () => {
@@ -47,7 +58,14 @@ it("recognizes absolute page filters and falls back on structured, rolling and c
   const page =
     "explore { dimensions { bucket: orders.day | week() } measures { value: sales } filters { orders.day >= @2026-01-01, orders.day <= @2026-01-31 } sorts { bucket asc } }";
   expect(fixedPageDates(page, undefined)).toBe(true);
+  // An alert's period: its end date is exclusive, and still a fixed date.
+  const alert =
+    "explore { dimensions { group_0: orders.country } measures { value: sales, source_check: mb_source_0a1b } filters { orders.day >= @2026-01-05, orders.day < @2026-01-12 } }";
+  expect(fixedPageDates(alert, undefined)).toBe(true);
   for (const other of [
+    alert.replace("< @2026-01-12", "< @(last 2 hours)"),
+    alert.replace("orders.day <", "orders.other_day <"),
+    alert.replace("orders.day <", "orders.day >"),
     page.replace("@2026-01-31", "@(last 2 hours)"),
     page.replace("value: sales", "value: now()"),
     page.replace("sales", "today"),
@@ -77,9 +95,12 @@ it("recognizes the planner's grouped KPI dates only when every measure has fixed
         (_, n) => `m${String(n)}: sales | where(${range})`,
       ).join(", "),
     );
-  expect(fixedPageDates(grouped(4), undefined)).toBe(true);
-  expect(fixedPageDates(grouped(5), undefined)).toBe(false);
+  for (const count of [4, 5, 12])
+    expect(fixedPageDates(grouped(count), undefined)).toBe(true);
+  const wide = grouped(12);
   for (const other of [
+    wide.replace("m11: sales | where(", "m11: sales | where(now(), "),
+    wide.replace("m7: sales", "m7: today"),
     page.replace("m1: returns", "m1: today"),
     page.replace("returns | where(", "returns | where(now(), "),
     page.replace("m0: sales", "m0: sales + now()"),

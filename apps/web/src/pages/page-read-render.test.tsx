@@ -354,6 +354,53 @@ it("draws a block as soon as its parts land, while a block lower down still wait
   ]);
 });
 
+it("draws an alerts block from the read's alerts line, never asking on its own", async () => {
+  const page = await openPage({
+    blocks: [{ alerts: { rules: ["sales_down"] } }],
+    seed: (client) => {
+      client.setQueryDefaults(["pages", "alerts"], { enabled: true });
+    },
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  expect(
+    document.querySelector("[data-block=alerts] [data-loading]"),
+  ).not.toBeNull();
+  await page.write(
+    line({
+      block: "0.0",
+      part: "alerts",
+      alerts: [
+        {
+          rule: "sales_down",
+          severity: "warning",
+          when: { change: "-10%", against: "prior_period" },
+          format: "#,##0",
+          metric: SALES,
+          period: { start: "2026-11-16", end: "2026-11-23" },
+          groups: [
+            {
+              by: {},
+              value: "900",
+              compared: "1000",
+              change: -0.1,
+              triggered: true,
+            },
+          ],
+        },
+      ],
+    }) + line({ done: true, queries: 0, timings: [] }),
+  );
+  await vi.waitFor(() => {
+    expect(
+      document.querySelector('[data-alert-rule="sales_down"]')?.textContent,
+    ).toContain("900");
+  });
+  // The page's one read, and no GET /api/v1/alerts.
+  expect(page.requests.map(({ path }) => path)).toEqual([READ]);
+});
+
 it("fails the blocks still waiting with the read's stop, and keeps the blocks that landed", async () => {
   const page = await openPage();
   await vi.waitFor(() => {

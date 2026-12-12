@@ -62,6 +62,9 @@ services:
       SYNC_REPOSITORY:
       SYNC_BRANCH:
       ANFRA_URL: http://anfra:7878
+      # How many anfra queries the api runs at once: what mb sizing found its
+      # memory holds, else two (apps/api/src/semantic/engine.ts).
+      ANFRA_QUERIES_IN_FLIGHT: ${MB_HOST_API_QUERY_SLOTS:-}
       CERBOS_URL: http://cerbos:3592
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Where the api reads service-account declarations and anonymous policy,
@@ -121,7 +124,9 @@ services:
     cpu_shares: 2048
     deploy:
       resources:
-        limits: { memory: 512m, cpus: "${MB_API_CPUS:-${MB_HOST_API_CPUS:-1}}" }
+        limits:
+          memory: "${MB_API_MEMORY:-${MB_HOST_API_MEMORY:-512m}}"
+          cpus: "${MB_API_CPUS:-${MB_HOST_API_CPUS:-1}}"
         reservations: { memory: 256m }
 
   postgres:
@@ -215,7 +220,9 @@ services:
     cpu_shares: 2048
     deploy:
       resources:
-        limits: { memory: 1g, cpus: "1.0" }
+        limits:
+          memory: 1g
+          cpus: "${MB_POSTGRES_CPUS:-${MB_HOST_POSTGRES_CPUS:-1}}"
         reservations: { memory: 512m }
 
   anfra:
@@ -269,7 +276,24 @@ services:
         read_only: true
     healthcheck:
       # anfra checks the server and its sidecars and exits 1 unless they answer.
-      test: [CMD, anfra, status]
+      # anfra never starts a sidecar again once one has died, and the kernel's
+      # out-of-memory killer takes canal-query, its DuckDB worker, when a
+      # whole answer is wider than the container (docs/decisions/anfra.md,
+      # "A sidecar that died"). After anfra has answered once, four failed
+      # checks in a row (about a minute) stop it, and the restart policy
+      # starts it again. A failure before the first answer never stops it.
+      test:
+        - CMD-SHELL
+        - |
+          if anfra status > /dev/null 2>&1; then
+            : > /tmp/anfra_answered
+            rm -f /tmp/anfra_failures
+            exit 0
+          fi
+          [ -e /tmp/anfra_answered ] || exit 1
+          printf x >> /tmp/anfra_failures
+          [ "$$(wc -c < /tmp/anfra_failures)" -ge 4 ] && kill -TERM 1
+          exit 1
       interval: 15s
       timeout: 10s
       retries: 3
@@ -326,7 +350,9 @@ services:
     cpu_shares: 2048
     deploy:
       resources:
-        limits: { memory: 256m, cpus: "0.5" }
+        limits:
+          memory: 256m
+          cpus: "${MB_CERBOS_CPUS:-${MB_HOST_CERBOS_CPUS:-0.5}}"
 
   serve_init:
     ulimits:
@@ -404,7 +430,9 @@ services:
       # What a duckdb build's DuckDB leaves of this container's memory for dbt,
       # the worker and memory DuckDB does not count; its budget is the rest.
       DUCKDB_HEADROOM_BYTES: ${DUCKDB_HEADROOM_BYTES:-1073741824}
-      LOAD_SCRATCH_CEILING_BYTES: ${LOAD_SCRATCH_CEILING_BYTES:-8589934592}
+      # Unset, one pipeline's ceiling is half the scratch disk's free space
+      # above the floor when it starts, at least 8 GiB (mb sizing show).
+      LOAD_SCRATCH_CEILING_BYTES: ${LOAD_SCRATCH_CEILING_BYTES:-}
       # The lake's folder on the build volume, and the most bytes publish reads
       # from its catalog (docs/specs/2026-12-09-ducklake-marts.md, D14).
       LAKE_URI: ${LAKE_URI:-file:///data/build/lake}

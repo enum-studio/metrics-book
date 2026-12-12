@@ -9,6 +9,7 @@ import yaml
 from metrics_book.dbt_profile import (
     DEV_TARGET,
     DUCKDB_HEADROOM_SETTING,
+    HEADROOM_RULE,
     PROFILE_NAME,
     duckdb_budget,
     duckdb_memory_limit,
@@ -114,11 +115,12 @@ def test_an_operator_headroom_moves_the_budget_and_says_so(
         "duckdb_memory_limit_mib": {
             "value": 6144,
             "source": "cgroup",
-            "rule": "the container's limit less DUCKDB_HEADROOM_BYTES",
+            "rule": "the container's limit less the headroom",
         },
         "duckdb_headroom_mib": {
             "value": 2048,
             "source": "env:DUCKDB_HEADROOM_BYTES",
+            "rule": HEADROOM_RULE,
             "min": 512,
             "max": 7680,
         },

@@ -105,6 +105,9 @@ def main(configuration: list[str]) -> None:
     # DuckDB's C progress output bypasses redirect_stdout and must not enter JSON.
     with os.fdopen(os.dup(sys.stdout.fileno()), "wb") as replies, ExitStack() as stack:
         os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+        # Started: the parent's deadline for this session begins here.
+        replies.write(native.READY + b"\n")
+        replies.flush()
         connection = None
         while line := sys.stdin.buffer.readline(native.MAX_BYTES + 1):
             if len(line) > native.MAX_BYTES:

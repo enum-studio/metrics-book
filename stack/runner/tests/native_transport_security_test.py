@@ -84,6 +84,9 @@ import errno, json, os, sys, time
 from pathlib import Path
 
 def main(configuration):
+    if configuration == ['withhold-ready']:
+        time.sleep(3600)
+    print('{"ready":true}', flush=True)
     for line in sys.stdin:
         operation = json.loads(line)[0]
         if operation == 'identity':
@@ -184,6 +187,18 @@ except ProcessLookupError:
     results['descendant_reaped'] = True
 else:
     results['descendant_reaped'] = False
+# A child that never says it is ready is stopped at the session's start bound.
+from metrics_book_runner.context import BENCHMARK_DEADLINE
+token = BENCHMARK_DEADLINE.set(time.monotonic() + 2)
+try:
+    with native.session(['withhold-ready']) as child:
+        pass
+except native.WarehouseRefusalError as error:
+    results['withhold_ready'] = json.loads(str(error))
+else:
+    results['withhold_ready'] = None
+finally:
+    BENCHMARK_DEADLINE.reset(token)
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 warehouse = DuckdbWarehouse(build_path=Path('/tmp/build'), marts=Path('/data/marts'))
 try:
@@ -256,6 +271,7 @@ def test_compromised_native_child_has_only_the_steps_authority(
         ("surrogate", "warehouse_child_malformed"),
         ("schema", "warehouse_child_malformed"),
         ("fifo", "warehouse_child_timeout"),
+        ("withhold_ready", "warehouse_child_timeout"),
     ):
         assert report[operation]["code"] == code
         assert set(report[operation]) == {

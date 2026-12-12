@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { createCliDatabase, roleUrl } from "../../test/database.js";
 import { sha256 } from "../services/audit-name.js";
-import { createAuditLog } from "./audit-log.js";
+import {
+  type AuditEvent,
+  type AuditLog,
+  AuditUnavailable,
+  createAuditLog,
+  recordEach,
+  withLeading,
+} from "./audit-log.js";
 
 const writer = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const reader = new pg.Pool({ connectionString: roleUrl("migrator") });
@@ -295,4 +302,178 @@ it("keeps the policy tags of an impersonated data request in its impersonation r
     await Promise.all([owner.end(), api.end(), auditWriter.end()]);
     await isolated.close();
   }
+});
+
+// A query's link row and its decision row go in one statement
+// (withLeading, recordAll): the same rows record() writes, in the order
+// given, all of them or none.
+describe("rows written together", () => {
+  const principal = {
+    kind: "person" as const,
+    id: "audit-together",
+    roles: ["viewer"],
+    attributes: {},
+    via: "browser" as const,
+    client_id: null,
+    sid: "session-1",
+  };
+  const COLUMNS =
+    "principal_kind,principal_id,via,client_id,session_id,request_id,action,resource_kind,resource_id,decision,reason,dataset,metrics,aql_hash,sql_hash,rows,bytes,duration_ms,status,error,roles,preview_actor_id,after";
+  const rowsOf = async (ids: string[]) =>
+    (
+      await reader.query<Record<string, unknown>>(
+        `select ${COLUMNS} from audit_event where request_id=any($1::uuid[]) order by id`,
+        [ids],
+      )
+    ).rows;
+  const events = (parent: string, child: string): AuditEvent[] => [
+    {
+      principal,
+      requestId: parent,
+      action: "link_query",
+      resource: { kind: "query_request", id: child },
+      decision: "allow",
+      status: "linked",
+    },
+    {
+      principal,
+      requestId: child,
+      action: "query",
+      resource: { kind: "dataset", id: "ecommerce_sales" },
+      dataset: "ecommerce_sales",
+      decision: "allow",
+      status: "decided",
+      metrics: ["total_net_sales_excl_vat"],
+      masking: { unmasked: ["pii"], masked: [] },
+    },
+  ];
+
+  it("writes the rows record() writes, in order, in one statement", async () => {
+    const [oneParent, oneChild, allParent, allChild] = Array.from(
+      { length: 4 },
+      () => randomUUID(),
+    ) as [string, string, string, string];
+    requests.push(oneParent, oneChild, allParent, allChild);
+    for (const event of events(oneParent, oneChild)) await audit.record(event);
+    const statements: string[] = [];
+    const counting = createAuditLog(
+      new Proxy(writer, {
+        get(target, name, receiver) {
+          if (name !== "query")
+            return Reflect.get(target, name, receiver) as unknown;
+          return (text: string, values: unknown[]) => {
+            statements.push(text);
+            return target.query(text, values);
+          };
+        },
+      }),
+      accessPool,
+    );
+    const log = withLeading(counting, events(allParent, allChild)[0]);
+    const decided = events(allParent, allChild)[1];
+    if (decided === undefined) throw new Error("no decision event");
+    await log.record(decided);
+    await log.flush();
+    expect(statements).toHaveLength(1);
+    const swap = (row: Record<string, unknown>) => ({
+      ...row,
+      request_id:
+        row.request_id === allParent
+          ? oneParent
+          : row.request_id === allChild
+            ? oneChild
+            : row.request_id,
+      resource_id: row.resource_id === allChild ? oneChild : row.resource_id,
+    });
+    const one = await rowsOf([oneParent, oneChild]);
+    const together = (await rowsOf([allParent, allChild])).map(swap);
+    expect(one).toHaveLength(2);
+    expect(together).toEqual(one);
+  });
+
+  it("writes none of them when one row is refused", async () => {
+    const parent = randomUUID();
+    const child = randomUUID();
+    requests.push(parent, child);
+    const [link, decided] = events(parent, child);
+    if (link === undefined || decided === undefined)
+      throw new Error("no event");
+    const refused = withLeading(audit, link).record({
+      ...decided,
+      // The table's check constraint refuses any other decision.
+      decision: "maybe" as "allow",
+    });
+    await expect(refused).rejects.toBeInstanceOf(AuditUnavailable);
+    expect(await rowsOf([parent, child])).toEqual([]);
+  });
+
+  it("writes the leading row alone when nothing follows it, and only once", async () => {
+    const parent = randomUUID();
+    const child = randomUUID();
+    requests.push(parent, child);
+    const [link] = events(parent, child);
+    const log = withLeading(audit, link);
+    await log.flush();
+    await log.flush();
+    const rows = await rowsOf([parent, child]);
+    expect(rows.map((row) => row.action)).toEqual(["link_query"]);
+  });
+
+  it("writes a begun row before every later row, and written() waits for it", async () => {
+    const parent = randomUUID();
+    const child = randomUUID();
+    requests.push(parent, child);
+    const [link, decided] = events(parent, child);
+    if (link === undefined || decided === undefined)
+      throw new Error("no event");
+    // The begun write is held until released, so a later row cannot pass it.
+    const { promise: held, resolve: release } =
+      Promise.withResolvers<undefined>();
+    const slow: AuditLog = {
+      record: (event) => audit.record(event),
+      async recordAll(rows) {
+        await held;
+        await recordEach(audit, rows);
+      },
+    };
+    const log = withLeading(slow, link);
+    log.begin(decided);
+    let committed = false;
+    const waited = log.written().then(() => {
+      committed = true;
+    });
+    const later = log.record({
+      ...decided,
+      decision: "deny",
+      reason: "row_scope_unavailable",
+      status: "not_found",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(committed).toBe(false);
+    expect(await rowsOf([parent, child])).toEqual([]);
+    release(undefined);
+    await Promise.all([waited, later]);
+    const rows = await rowsOf([parent, child]);
+    expect(rows.map((row) => [row.action, row.status])).toEqual([
+      ["link_query", "linked"],
+      ["query", "decided"],
+      ["query", "not_found"],
+    ]);
+  });
+
+  it("fails written() and every later row when a begun row is refused, writing none of them", async () => {
+    const parent = randomUUID();
+    const child = randomUUID();
+    requests.push(parent, child);
+    const [link, decided] = events(parent, child);
+    if (link === undefined || decided === undefined)
+      throw new Error("no event");
+    const log = withLeading(audit, link);
+    log.begin({ ...decided, decision: "maybe" as "allow" });
+    await expect(log.written()).rejects.toBeInstanceOf(AuditUnavailable);
+    await expect(
+      log.record({ ...decided, decision: "deny", status: "not_found" }),
+    ).rejects.toBeInstanceOf(AuditUnavailable);
+    expect(await rowsOf([parent, child])).toEqual([]);
+  });
 });

@@ -2,6 +2,7 @@ import { isObject } from "../../api/src/semantic/parse.ts";
 import type { APIResponse } from "@playwright/test";
 import type { operations } from "../src/api/schema.ts";
 import { segmentDimension } from "../src/pages/blocks/table/aql.ts";
+import { SAMPLE_DAY } from "./sample-day.ts";
 
 export async function readSampleQuery(
   response: Pick<APIResponse, "ok" | "status" | "text" | "json">,
@@ -13,8 +14,7 @@ export async function readSampleQuery(
   return sampleResult(await response.json());
 }
 
-// dev_build.sh fixes the sample history's last day, so live dates can be empty.
-export const SAMPLE_DAY = "2026-10-24";
+export { SAMPLE_DAY };
 export const SAMPLE_RANGE = `dim_ecommerce_high_level__dates.calendar_date >= @2026-01-01, dim_ecommerce_high_level__dates.calendar_date <= @${SAMPLE_DAY}`;
 
 export function sampleOrderQuery() {

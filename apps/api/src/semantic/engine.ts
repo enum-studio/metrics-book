@@ -1,8 +1,20 @@
 import { createHash } from "node:crypto";
+import { getHeapStatistics } from "node:v8";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, type Logger } from "../log.js";
 import type { Principal } from "../access/principal.js";
-import { queryTransforms, type QueryTransforms } from "./query-input.js";
+import { wideAqlConstant, wideAqlTexts, type WideAql } from "./aql-literals.js";
+import {
+  inputAqlTexts,
+  queryTransforms,
+  type QueryTransforms,
+} from "./query-input.js";
+import {
+  createQueryAdmission,
+  laneOf,
+  QueryAdmissionWait,
+  type QueryLane,
+} from "./query-admission.js";
 import { engineDetail, type EngineDetail } from "./engine-errors.js";
 import type { ResultColumn } from "../services/query-results-store.js";
 import type { paths } from "@holistics/anfra-sdk/api";
@@ -46,6 +58,8 @@ export interface SemanticEngine {
       limit?: number;
       signal?: AbortSignal;
       answerMaxBytes: number;
+      /** The query's page position and page read, when a page asks for it. */
+      place?: { rank?: number; read?: string };
     },
   ): Promise<QueryResult>;
   queryRows(
@@ -57,6 +71,7 @@ export interface SemanticEngine {
       limit: number;
       signal: AbortSignal;
       maxBytes: number;
+      place?: { rank?: number; read?: string };
       verifyPlan?: (sql: string) => Promise<void>;
       /** Sees the stream's column header before any row is passed on. */
       onHeader?: (columns: QueryColumn[], fields: string[]) => Promise<void>;
@@ -89,8 +104,61 @@ export interface SemanticEngine {
 export const ROW_CAP = { default: 1000, max: 50000 } as const;
 // anfra 0.24.0 accepts at most 10,000 rows in a JSON page.
 const ANFRA_JSON_MAX = 10_000;
-// Two 8 MiB builds expanding about 7.5x fit the measured 259 MiB V8 heap.
-export const ANFRA_QUERIES_IN_FLIGHT = 2;
+const MIB = 1024 * 1024;
+// One query in flight may build an 8 MiB answer that expands about 7.5x on the
+// V8 heap, beside the 139 MiB the api holds without one: two fit the 259 MiB
+// heap measured at the api's 512 MiB floor.
+export const ANFRA_SLOT_HEAP_BYTES = 60 * MIB;
+export const ANFRA_BASE_HEAP_BYTES = 139 * MIB;
+const ANFRA_QUERIES_DEFAULT = 2;
+const ANFRA_QUERIES_MAX = 64;
+
+/**
+ * How many anfra queries this process runs at once: ANFRA_QUERIES_IN_FLIGHT,
+ * which mb sizing derives from the api's memory on a larger host, else two.
+ * A value the heap cannot hold stops start-up, naming the most that fits.
+ */
+export function anfraQuerySlots(
+  environment: Readonly<Record<string, string | undefined>>,
+  heapLimitBytes: number,
+): number {
+  const raw = environment.ANFRA_QUERIES_IN_FLIGHT;
+  if (raw === undefined || raw === "") return ANFRA_QUERIES_DEFAULT;
+  if (!/^[1-9][0-9]*$/u.test(raw) || Number(raw) > ANFRA_QUERIES_MAX)
+    throw new Error(
+      `ANFRA_QUERIES_IN_FLIGHT must be an integer from 1 to ${String(ANFRA_QUERIES_MAX)}`,
+    );
+  const slots = Number(raw);
+  if (!Number.isFinite(heapLimitBytes))
+    throw new Error("the V8 heap limit is not a number");
+  const fit = Math.max(
+    1,
+    Math.floor(
+      (heapLimitBytes - ANFRA_BASE_HEAP_BYTES) / ANFRA_SLOT_HEAP_BYTES,
+    ),
+  );
+  if (slots > fit)
+    throw new Error(
+      `ANFRA_QUERIES_IN_FLIGHT=${raw} needs ${String(Math.ceil((ANFRA_BASE_HEAP_BYTES + slots * ANFRA_SLOT_HEAP_BYTES) / MIB))} MiB of V8 heap; this process has ${String(Math.floor(heapLimitBytes / MIB))} MiB, which holds ${String(fit)}. Give the api more memory or set ANFRA_QUERIES_IN_FLIGHT=${String(fit)}`,
+    );
+  return slots;
+}
+
+/** anfra queries in flight across the process; the page read sizes its lanes from it. */
+export const ANFRA_QUERIES_IN_FLIGHT = anfraQuerySlots(
+  process.env,
+  getHeapStatistics().heap_size_limit,
+);
+// Answers in flight share the heap the api has beyond what it holds with no
+// answer being built; parsing expands an answer's wire bytes about 7.5 times.
+const ANSWER_HEAP_EXPANSION = 7.5;
+const admission = createQueryAdmission({
+  units: ANFRA_QUERIES_IN_FLIGHT,
+  heapBytes: Math.max(
+    ANFRA_SLOT_HEAP_BYTES,
+    getHeapStatistics().heap_size_limit - ANFRA_BASE_HEAP_BYTES,
+  ),
+});
 // Two 4 MiB pages charged twice need 16 MiB; the 50,000-row REST/MCP probe peaked at 253.2 MiB without OOM kills.
 export const QUERY_ANSWER_BYTES_HELD = 16 * 1024 * 1024;
 // Parsing expands short strings about 7.5x; REST/CLI keep two builds below the heap.
@@ -118,12 +186,40 @@ export type EngineOptions = {
   signal?: AbortSignal;
   answerMaxBytes?: number;
   logger?: Logger;
+  /** Who sends the query, for the order queries reach anfra in. */
+  admission?: QueryAdmissionInput;
 };
+
+/** Where a query stands in line: its reader, lane, page position and read. */
+export type QueryAdmissionInput = {
+  reader: string;
+  lane: QueryLane;
+  rank?: number;
+  read?: string;
+};
+
+export function admissionOf(
+  principal: Principal,
+  place: { rank?: number; read?: string } = {},
+): QueryAdmissionInput {
+  return {
+    reader: `${principal.kind}:${principal.id}`,
+    lane: laneOf(principal),
+    ...place,
+  };
+}
 
 export class SemanticRefusal extends Error {
   constructor(
     readonly reason: "operation" | "language" | "limit",
     message: string,
+    /** What a caller needs to fix the request, when the refusal measured it. */
+    readonly detail?: {
+      field: string;
+      value: number;
+      rule: string;
+      suggestion: string;
+    },
   ) {
     super(message);
     this.name = "SemanticRefusal";
@@ -152,8 +248,6 @@ export class AnfraQueueTimeout extends Error {
   }
 }
 
-let queriesInFlight = 0;
-const waitingQueries = new Set<() => void>();
 const RETRY_SHAPE_TTL_MS = 10 * 60 * 1000;
 const RETRY_SHAPE_MAX = 1024;
 const RETRY_BURST = 3;
@@ -189,39 +283,40 @@ function retriable(error: AnfraError): boolean {
   );
 }
 
-function releaseQuerySlot(): void {
-  queriesInFlight -= 1;
-  while (queriesInFlight < ANFRA_QUERIES_IN_FLIGHT) {
-    const next = waitingQueries.values().next();
-    if (next.done) break;
-    next.value();
+async function admitQuery(
+  options: EngineOptions,
+  signal: AbortSignal,
+  streaming: boolean,
+): Promise<() => void> {
+  const place = options.admission;
+  let release: () => void;
+  try {
+    release = await admission.admit({
+      reader: place?.reader ?? "unknown",
+      lane: place?.lane ?? "agent",
+      rank: place?.rank ?? 0,
+      ...(place?.read !== undefined && { read: place.read }),
+      // A stream hands its rows on batch by batch, and answers it keeps
+      // are charged to their own budget, so it holds what one slot was
+      // sized for; a JSON answer is built whole.
+      heapBytes: streaming
+        ? ANFRA_SLOT_HEAP_BYTES
+        : Math.ceil(
+            anfraResponseCap(options.answerMaxBytes) * ANSWER_HEAP_EXPANSION,
+          ),
+      signal,
+    });
+  } catch (error) {
+    if (error instanceof QueryAdmissionWait)
+      throw new AnfraQueueTimeout(signal);
+    throw error;
   }
-}
-
-function acquireQuerySlot(signal: AbortSignal): Promise<() => void> {
-  return new Promise((resolve, reject) => {
-    const expire = () => {
-      waitingQueries.delete(grant);
-      signal.removeEventListener("abort", expire);
-      reject(new AnfraQueueTimeout(signal));
-    };
-    const grant = () => {
-      waitingQueries.delete(grant);
-      signal.removeEventListener("abort", expire);
-      if (signal.aborted) {
-        reject(new AnfraQueueTimeout(signal));
-        return;
-      }
-      queriesInFlight += 1;
-      resolve(releaseQuerySlot);
-    };
-    if (signal.aborted) expire();
-    else if (queriesInFlight < ANFRA_QUERIES_IN_FLIGHT) grant();
-    else {
-      waitingQueries.add(grant);
-      signal.addEventListener("abort", expire, { once: true });
-    }
-  });
+  // Granted as its deadline passed: it sends nothing and frees its turn.
+  if (signal.aborted) {
+    release();
+    throw new AnfraQueueTimeout(signal);
+  }
+  return release;
 }
 
 /**
@@ -331,6 +426,16 @@ const BODY_KEYS: ReadonlyMap<string, readonly string[]> = new Map(
 );
 export const ANFRA_OPERATIONS: readonly string[] = [...BODY_KEYS.keys()];
 
+function wideRefusal(wide: WideAql): SemanticRefusal {
+  return new SemanticRefusal("limit", wide.message, {
+    field: wide.field,
+    value: wide.value,
+    rule: wide.rule,
+    suggestion:
+      "Filter on a column instead of a long constant, or send a shorter value.",
+  });
+}
+
 /** The body anfra may receive for operation, or a refusal. */
 function admit(
   operation: string,
@@ -359,17 +464,29 @@ function admit(
       `${operation} takes no ${unlisted} from the api`,
     );
   }
+  if (operation === "/core.query" && typeof body.query === "string") {
+    const wide = wideAqlConstant(body.query);
+    if (wide !== undefined) throw wideRefusal(wide);
+  }
   if (keys.includes("lang") && body.lang !== "aql") {
     throw new SemanticRefusal(
       "language",
       `${operation} takes AQL only, and this asks for ${String(body.lang)}`,
     );
   }
-  if (
-    body.input !== undefined &&
-    !queryTransforms.safeParse(body.input).success
-  )
-    throw new SemanticRefusal("operation", "query input has an invalid shape");
+  if (body.input !== undefined) {
+    const input = queryTransforms.safeParse(body.input);
+    if (!input.success)
+      throw new SemanticRefusal(
+        "operation",
+        "query input has an invalid shape",
+      );
+    // The input's conditions are raw AQL too: the same scan, one shared budget.
+    if (operation === "/core.query") {
+      const wide = wideAqlTexts(inputAqlTexts(input.data));
+      if (wide !== undefined) throw wideRefusal(wide);
+    }
+  }
   if (keys.includes("page_size"))
     checkRows(body.page_size, ANFRA_JSON_MAX, "page size");
   return body;
@@ -520,7 +637,8 @@ async function withAnfraResponse<T>(
   let retried = false;
   const delivery = { delivered: false };
   try {
-    if (operation === "/core.query") release = await acquireQuerySlot(signal);
+    if (operation === "/core.query")
+      release = await admitQuery(options, signal, streaming);
     for (;;) {
       let kind: "http" | "stream" = "http";
       let error: AnfraError;
@@ -1024,7 +1142,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
       }
       return result;
     },
-    async query(_principal, input) {
+    async query(principal, input) {
       const limit = input.limit ?? ROW_CAP.default;
       checkRows(limit, ROW_CAP.max, "row cap");
       const body = {
@@ -1037,6 +1155,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
         ...options,
         signal: input.signal,
         answerMaxBytes: input.answerMaxBytes,
+        admission: admissionOf(principal, input.place),
       };
       if (limit > ANFRA_JSON_MAX)
         return createAnfraStreamSender(queryOptions)(
@@ -1052,7 +1171,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
         "core.query",
       );
     },
-    async queryRows(_principal, input, onBatch) {
+    async queryRows(principal, input, onBatch) {
       if (!Number.isInteger(input.maxBytes) || input.maxBytes <= 0)
         throw new SemanticRefusal(
           "limit",
@@ -1063,6 +1182,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
         ...options,
         signal: input.signal,
         answerMaxBytes: input.maxBytes,
+        admission: admissionOf(principal, input.place),
       })(
         "/core.query",
         {
@@ -1133,14 +1253,22 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
   };
 }
 
-/** Public readiness uses only the allowlisted status call, never engine version. */
+/**
+ * Public readiness uses only the allowlisted status call, never engine version.
+ * instance is anfra's process id for this run: it changes when anfra restarts.
+ */
 export function createEngineHealthProbe(
   options: EngineOptions,
-): () => Promise<{ ok: boolean }> {
+): () => Promise<{ ok: boolean; instance?: string }> {
   const send = createAnfraSender(options);
-  return async () => ({
-    ok:
-      parseStatusResult(await send("/core.status", {}), "core.status").server
-        .state === "healthy",
-  });
+  return async () => {
+    const { server } = parseStatusResult(
+      await send("/core.status", {}),
+      "core.status",
+    );
+    return {
+      ok: server.state === "healthy",
+      ...(server.instance_id !== undefined && { instance: server.instance_id }),
+    };
+  };
 }

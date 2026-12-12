@@ -336,3 +336,86 @@ it.each(["timeout", "transport", "wrapped_timeout"])(
     }
   },
 );
+
+it("loads anfra's datasets again in the background when anfra restarts or comes up after the api, never on an unhealthy answer", async () => {
+  const compiled: string[] = [];
+  const anfra = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+    request.on("end", () => {
+      if (request.url?.includes("compile")) compiled.push(body);
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ sql: "select 1" }));
+    });
+  });
+  await new Promise<void>((resolve) => anfra.listen(0, "127.0.0.1", resolve));
+  const address = anfra.address();
+  if (!address || typeof address === "string") throw new Error("No test port");
+  await mkdir(STATE, { recursive: true });
+  const root = await mkdtemp(join(STATE, "restart-"));
+  const auditPool = deadlinedPool(roleUrl("audit_writer"));
+  const limiterPool = deadlinedPool(roleUrl("api_rw"));
+  // anfra is not listening yet when the api starts: the call is refused.
+  let answer: { ok: boolean; instance?: string } | Error = new TypeError(
+    "fetch failed",
+  );
+  const runtime = createOpsRuntime({
+    weekStarts: "monday",
+    externalCheckUrl: null,
+    databaseUrl: roleUrl("api_rw"),
+    anfraUrl: new URL(`http://127.0.0.1:${String(address.port)}`),
+    projectRoot: root,
+    gitSha: "a".repeat(40),
+    monitoring: UNCONFIGURED_MONITORING,
+    logger,
+    authorizer: createAuthorizer(cerbosUrl()),
+    audit: createAuditLog(auditPool, limiterPool),
+    limiter: createRateLimiter(limiterPool),
+    catalog: {
+      names: () => ["restart_probe_dataset"],
+      attributes: () => Promise.resolve(null),
+    },
+    healthIntervalMs: 3_600_000,
+    healthProbe: () =>
+      answer instanceof Error
+        ? Promise.reject(answer)
+        : Promise.resolve(answer),
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
+  try {
+    await runtime.healthReady;
+    answer = { ok: true, instance: "a" };
+    await runtime.refreshHealth();
+    await vi.waitFor(() => {
+      expect(compiled).toHaveLength(1);
+    });
+    expect(compiled[0]).toContain("restart_probe_dataset");
+    await runtime.refreshHealth();
+    answer = { ok: false, instance: "b" };
+    await runtime.refreshHealth();
+    await settle();
+    expect(compiled).toHaveLength(1);
+    answer = { ok: true, instance: "b" };
+    await runtime.refreshHealth();
+    await vi.waitFor(() => {
+      expect(compiled).toHaveLength(2);
+    });
+    await runtime.refreshHealth();
+    await settle();
+    expect(compiled).toHaveLength(2);
+  } finally {
+    anfra.closeAllConnections();
+    await runtime.close();
+    await new Promise<void>((resolve) =>
+      anfra.close(() => {
+        resolve();
+      }),
+    );
+    await Promise.all([
+      auditPool.end(),
+      limiterPool.end(),
+      rm(root, { recursive: true, force: true }),
+    ]);
+  }
+});

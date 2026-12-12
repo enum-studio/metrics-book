@@ -2,7 +2,11 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { roleUrl } from "../../test/database.js";
-import { DATA_FRESHNESS_STATEMENT } from "./catalog-data-freshness.js";
+import {
+  DATA_FRESHNESS_STATEMENT,
+  freshnessRows,
+} from "./catalog-data-freshness.js";
+import { catalogGraph, type CatalogGraph } from "./catalog-graph.js";
 
 // The statement as it was before it judged every node's datasets in one hash
 // join. It stays here as the reference: the rewrite must answer exactly as it
@@ -244,6 +248,26 @@ async function answers(statement: string, parameters: Parameters) {
   );
 }
 
+const asSets = (rows: Row[]) =>
+  rows.map((row) => ({ ...row, parents: [...row.parents].sort() }));
+function walked(
+  graph: CatalogGraph,
+  [allowed, reports, roots, unrestricted, limit, publication]: Parameters,
+) {
+  return asSets(
+    freshnessRows(
+      graph,
+      [allowed, reports],
+      roots,
+      unrestricted,
+      limit,
+      publication,
+    ),
+  ).sort((left, right) =>
+    left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+  );
+}
+
 beforeAll(async () => {
   client = await pool.connect();
 });
@@ -308,6 +332,7 @@ describe("the data freshness statement", () => {
     };
     const seen = { rows: 0, withheld: 0, parents: 0, empty: 0 };
     await withCatalog(datasets, 3, async () => {
+      const graph = await catalogGraph(client);
       for (const [viewer, [allowed, reports, unrestricted]] of Object.entries(
         viewers,
       )) {
@@ -326,6 +351,12 @@ describe("the data freshness statement", () => {
               await answers(DATA_FRESHNESS_STATEMENT, parameters),
               `${viewer}, ${target}, ${publication}`,
             ).toEqual(expected);
+            // The walk on the kept graph answers the same rows; parents
+            // compare as sets, as the caller reads them.
+            expect(
+              walked(graph, parameters),
+              `graph: ${viewer}, ${target}, ${publication}`,
+            ).toEqual(asSets(expected));
             seen.rows += expected.length;
             seen.withheld += expected.filter((row) => row.withheld).length;
             seen.parents += expected.filter((row) => row.parents.length).length;
@@ -345,6 +376,9 @@ describe("the data freshness statement", () => {
           (await answers(DATA_FRESHNESS_STATEMENT, limited)).length,
           `${viewer}, limited`,
         ).toBe((await answers(REFERENCE_STATEMENT, limited)).length);
+        expect(walked(graph, limited).length, `graph: ${viewer}, limited`).toBe(
+          (await answers(REFERENCE_STATEMENT, limited)).length,
+        );
       }
     });
     // The comparison covers answers with rows, withheld inputs, parents and
