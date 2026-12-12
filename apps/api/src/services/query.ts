@@ -80,6 +80,13 @@ import { NAME } from "../access/catalog.js";
 import { linkTo, type LinkTarget } from "./links.js";
 import type { Ui } from "./ui.js";
 import type { Principal } from "../access/principal.js";
+import { accessVersion } from "../access/reader-shape.js";
+import {
+  type AnswerFlightLead,
+  type AnswerFlights,
+  answerFlights,
+  joinFlight,
+} from "./answer-flights.js";
 import {
   type AuditEvent,
   type AuditLog,
@@ -193,6 +200,8 @@ export type QueryDeps = {
   compiledSql?: CompiledSql;
   /** Answers as anfra sent them, before masking; one per service by default. */
   queryAnswers?: QueryAnswerCache;
+  /** The reads of answers anfra is running, to join; one per service by default. */
+  answerFlights?: AnswerFlights;
   /**
    * Answers kept in Postgres across a restart, masked for a mask set that
    * unmasks no tag; none by default.
@@ -1274,6 +1283,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
   // under; each also names the mask set of the reader that filled it.
   const queryAnswers =
     deps.queryAnswers ?? queryAnswerCache({ bytes: ANSWER_CACHE_BYTES });
+  const flights = deps.answerFlights ?? answerFlights();
   const keptAnswers = deps.keptAnswers;
   const now = deps.now ?? Date.now;
   // Definitions change on redeploy: a successful read lives until a later
@@ -2402,6 +2412,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
           throw error;
         }
         let release: (() => void) | undefined;
+        // This request's read of an answer, which readers of its shape join.
+        let flightLead: AnswerFlightLead | undefined;
         let writer: ResultWriter | undefined;
         let staged: ReturnType<typeof stageInlinePage>;
         let storedId: string | undefined;
@@ -2756,10 +2768,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // so a deploy that changes only other datasets keeps it; the
               // kept answer above stays keyed by the whole source.
               const sqlDigest = compileDigest(catalog, dataset) ?? null;
-              const compileNow = () =>
-                engine
+              const compileNow = () => {
+                flightLead?.start();
+                return engine
                   .compile({ dataset, aql, input, signal: deadline })
                   .catch(withhold);
+              };
               const compile = async () =>
                 (
                   await (anfraGate
@@ -2774,11 +2788,30 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 keptAnswers?.enabled === true
                   ? keptAnswers
                   : undefined;
+              // A read of this answer for a reader of this shape that anfra is
+              // running, such as the warm-up's after a start: wait for it,
+              // then look up what it kept, through this reader's own proof
+              // and masking below. A reader of another shape never waits.
+              const flightKey =
+                answerKey === null
+                  ? null
+                  : `${answerKey}:${accessVersion(principal)}`;
+              const flight =
+                flightKey === null ||
+                answerKey === null ||
+                queryAnswers.header(answerKey) !== undefined
+                  ? undefined
+                  : flights.running(flightKey);
+              if (flight !== undefined) await joinFlight(flight, deadline);
               let keptAnswer =
                 answerKey === null
                   ? undefined
                   : (queryAnswers.header(answerKey) ??
                     (await keptStore?.header(answerKey)));
+              // No answer kept: this request reads it, and leads its key
+              // unless another read of it does.
+              if (keptAnswer === undefined && flightKey !== null)
+                flightLead = flights.lead(flightKey);
               // fixedDates: its SQL holds on every day, kept without the day.
               // dayDates: its SQL holds through this UTC day, which the kept
               // answer's key holds: a relative period of a day or coarser
@@ -2925,8 +2958,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
               }
               if (replayed === undefined && answerKey !== null)
                 recorder = answerRecorder();
-              const runRows = () =>
-                engine
+              const runRows = () => {
+                flightLead?.start();
+                return engine
                   .queryRows(
                     principal,
                     {
@@ -2980,6 +3014,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     onBatch,
                   )
                   .catch(withhold);
+              };
               const streamed =
                 replayed ??
                 (await (anfraGate ? anfraGate(runRows, deadline) : runRows()));
@@ -3136,6 +3171,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   }
                 }
               }
+              // Kept or not: whoever waits for this read looks it up now.
+              flightLead?.end();
               deadline.throwIfAborted();
               const stored =
                 staged && !streamed.has_more
@@ -3347,6 +3384,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             throw error.cause;
           throw error;
         } finally {
+          flightLead?.end();
           staged?.take();
           leave();
         }

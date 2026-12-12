@@ -24,6 +24,7 @@ import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
 import { createQueryService } from "./query.js";
+import { type AnswerFlights, answerFlights } from "./answer-flights.js";
 import { auditRequestOf, ServiceError } from "./service-error.js";
 import { readRunsInForce, RUNS_IN_FORCE } from "./lineage-flags.js";
 import { requestMasking } from "./query-masking.js";
@@ -120,6 +121,9 @@ function services(
   now?: () => number,
   // Kept answers in Postgres, across a restart: none unless a case is about them.
   keptAnswers?: KeptAnswerStore,
+  // The reads in flight that readers join; the service's own unless a case
+  // watches them.
+  flights?: AnswerFlights,
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
@@ -154,6 +158,7 @@ function services(
     ...(compiledSql && { compiledSql }),
     ...(now && { now }),
     ...(keptAnswers && { keptAnswers }),
+    ...(flights && { answerFlights: flights }),
     ...(!catalog && {
       tagPolicies: () =>
         Promise.resolve(
@@ -3352,6 +3357,146 @@ describe("a query answer kept in memory", () => {
     } finally {
       await served.drop();
     }
+  });
+
+  // A reader that asks while anfra runs the same read for its shape, as a
+  // reader just after a start does while the warm-up reads, waits for that
+  // read instead of running its own.
+  describe("asked while anfra runs it", () => {
+    const deferred = () => {
+      let resolve = () => {};
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      return { promise, resolve };
+    };
+    // The first read anfra runs waits for `release`, then answers or fails.
+    const held = (fail = false) => {
+      const entered = deferred();
+      const release = deferred();
+      let calls = 0;
+      const inner: SemanticEngine = {
+        ...engine,
+        queryRows: async (principal, input, onBatch) => {
+          if (calls++ === 0) {
+            entered.resolve();
+            await release.promise;
+            if (fail) throw new Error("anfra stopped");
+          }
+          return engine.queryRows(principal, input, onBatch);
+        },
+      };
+      return { inner, entered, release };
+    };
+    // The service's flights, telling the case when a reader waits on one.
+    const watched = () => {
+      const flights = answerFlights();
+      const joined = deferred();
+      const watching: AnswerFlights = {
+        lead: (key) => flights.lead(key),
+        running: (key) => {
+          const flight = flights.running(key);
+          if (flight !== undefined) joined.resolve();
+          return flight;
+        },
+        get size() {
+          return flights.size;
+        },
+      };
+      return { flights: watching, joined };
+    };
+    const ask = (
+      queries: ReturnType<typeof services>["queries"],
+      principal: Principal,
+    ) =>
+      queries.queryDataset(principal, { dataset, aql: byCustomer, limit: 20 });
+    const answeringWith = (inner: SemanticEngine, flights: AnswerFlights) =>
+      services(
+        sha256,
+        [],
+        false,
+        undefined,
+        inner,
+        queryAnswerCache(),
+        undefined,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        flights,
+      );
+
+    it("joins it, then decides, audits and masks the answer it kept as its own", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights, joined } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const lead = viewer();
+        const follower = viewer();
+        const first = ask(queries, lead);
+        await entered.promise;
+        const second = ask(queries, follower);
+        await joined.promise;
+        release.resolve();
+        const [a, b] = await Promise.all([first, second]);
+        // One run for both readers.
+        expect(asked).toEqual({ rows: 1, compiles: 1 });
+        expect(b.result.records).toEqual(a.result.records);
+        expect(hashed(b.result.records)).toBe(true);
+        expect(b.masked_fields).toEqual([
+          expect.objectContaining({ field: "c", tag: "pii", mask: "sha256" }),
+        ]);
+        expect(await audited(lead)).toEqual(["decided", "ok"]);
+        expect(await audited(follower)).toEqual(["decided", "ok"]);
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("never makes a reader of another shape wait for it", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const first = ask(queries, viewer());
+        await entered.promise;
+        // Answered while the viewer's read is still held: another shape,
+        // another mask set, its own run, in the clear.
+        const clear = await ask(queries, reader());
+        expect(clearValues(clear.result.records)).toBe(true);
+        expect(asked.rows).toBe(2);
+        release.resolve();
+        const masked = await first;
+        expect(hashed(masked.result.records)).toBe(true);
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("runs its own read when the read it joined fails", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held(true);
+        const { flights, joined } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const first = ask(queries, viewer());
+        await entered.promise;
+        const second = ask(queries, viewer());
+        await joined.promise;
+        release.resolve();
+        await expect(first).rejects.toThrow();
+        const answer = await second;
+        expect(hashed(answer.result.records)).toBe(true);
+        expect(asked.rows).toBe(2);
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
   });
 
   it("never gives a masked reader the answer a clear reader filled", async () => {
