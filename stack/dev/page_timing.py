@@ -17,11 +17,7 @@ numbers, so compare arms only as alternating pairs on the same stack.
         --rounds 6 --warm 3 --filter period=last_30_days --json
 
 --project names the compose project whose api container a cold round
-restarts; without it, every read is warm. With it, nothing is timed before
-the stack's catalog has passed its first sync (--catalog-wait seconds at
-most): until then the catalog names none of the project's metrics, a page's
-blocks fail and its read plans nothing, which times a stack still loading
-its sample data. `mb dev up --wait` waits for the same run.
+restarts; without it, every read is warm.
 
 --browser loads the page in headless Chromium instead and reads the web
 app's own marks (apps/web/src/pages/page-timing.ts): first figure, the
@@ -65,17 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--browser", action="store_true", help="load the page in headless Chromium"
     )
-    parser.add_argument(
-        "--catalog-wait",
-        type=float,
-        default=3600,
-        help="seconds to wait for the stack's first passed catalog sync",
-    )
     options = parser.parse_args(argv)
-    if options.project is not None:
-        waited = wait_for_catalog(options.project, options.url, options.catalog_wait)
-        if waited >= 1:
-            print(f"the catalog passed its sync after {waited:.0f} s", file=sys.stderr)
     if options.browser:
         return browser_main(options)
 
@@ -118,18 +104,13 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def sign_in(client: httpx.Client) -> None:
-    # The auth routes refuse a POST that names no origin, as a browser's does.
-    signed = client.post(
-        "/api/auth/dev/sign-in",
-        json={"email": DEV_ADMIN},
-        headers={"Origin": str(client.base_url).rstrip("/")},
-    )
+    signed = client.post("/api/auth/dev/sign-in", json={"email": DEV_ADMIN})
     if signed.status_code != 200:
         sys.exit(f"dev sign-in refused: {signed.status_code}; is this a dev stack?")
 
 
-def api_container(project: str, url: str) -> str:
-    """The api container of `project`, refusing one that does not serve `url`."""
+def restart_api(project: str, url: str, client: httpx.Client) -> None:
+    """Restarts the api container that serves `url`, and waits for it."""
     found = subprocess.run(
         [
             "docker",
@@ -153,49 +134,7 @@ def api_container(project: str, url: str) -> str:
     ).stdout
     if not any(line.rsplit(":", 1)[-1] == port for line in published.splitlines()):
         sys.exit(f"the api of {project} does not publish port {port} of --url")
-    return found[0]
-
-
-# Whether a catalog sync has passed: until one has, the catalog names none of
-# the project's metrics, so a page's blocks fail and its read plans nothing.
-CATALOG_READY = """
-import pg from 'pg';
-const client = new pg.Client({connectionString: process.env.DATABASE_URL});
-try {
-    await client.connect();
-    const { rows } = await client.query(
-        "select exists(select 1 from catalog_sync where status = 'passed') as ready");
-    console.log(JSON.stringify(rows[0].ready));
-} finally { await client.end(); }
-"""
-
-
-def wait_for_catalog(project: str, url: str, timeout: float) -> float:
-    """Waits until the stack's catalog has passed a sync; the seconds waited."""
-    container = api_container(project, url)
-    started = time.monotonic()
-    while True:
-        answered = subprocess.run(
-            ["docker", "exec", "-i", container, "node", "--input-type=module", "-"],
-            input=CATALOG_READY,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if answered.stdout.strip() == "true":
-            return time.monotonic() - started
-        if time.monotonic() - started > timeout:
-            sys.exit(
-                f"no catalog sync passed within {timeout:.0f} s; "
-                "is the sample data run still going? (mb dev logs jobs)"
-            )
-        time.sleep(5)
-
-
-def restart_api(project: str, url: str, client: httpx.Client) -> None:
-    """Restarts the api container that serves `url`, and waits for it."""
-    container = api_container(project, url)
-    subprocess.run(["docker", "restart", container], check=True, capture_output=True)
+    subprocess.run(["docker", "restart", found[0]], check=True, capture_output=True)
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         try:

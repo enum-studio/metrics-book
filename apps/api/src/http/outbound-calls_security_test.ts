@@ -155,7 +155,6 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableDataset"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableDatasetOrder"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableLabel"],
-    ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "pageReadRequest"],
     ["ajv/dist/2020.js", "db/delivery-configuration.ts", "Ajv2020"],
     ["ajv/dist/2020.js", "services/notification-settings.ts", "Ajv2020"],
     ["drizzle-orm/node-postgres", "auth/page-export-render.ts", "drizzle"],

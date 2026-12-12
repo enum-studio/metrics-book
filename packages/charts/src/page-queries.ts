@@ -15,39 +15,6 @@ import {
 // (docs/specs/2026-12-02-page-query-planner.md). One text in both places is
 // what lets a test prove the planned page gives every block the same number.
 
-/**
- * The body of a page's read, as one text: the browser sends it, and the api
- * builds the same text for the read the HTML of a page lets the browser start
- * at once (apps/api/src/spa/page-inline.ts). The browser's early read is taken
- * only when its body is this text byte for byte, so both build it here.
- */
-export function pageReadRequest({
-  viewer,
-  interactive,
-  filters,
-  parameter,
-  blocks,
-}: {
-  /** Who reads: `person:<id>`, `anonymous`, `preview:<id>`, or null before it is known. */
-  viewer: string | null;
-  /** The open page itself, not a renderer or a preview drawing it. */
-  interactive: boolean;
-  filters: Readonly<Record<string, unknown>>;
-  parameter: string | null;
-  /** Only these blocks, by place, as a block in a person's space reads. */
-  blocks?: readonly string[];
-}): string {
-  const person = viewer?.startsWith("person:") === true;
-  return JSON.stringify({
-    ...(interactive &&
-      (viewer === "anonymous" || person) && { inline_complete: true }),
-    ...(interactive && person && { defer_kpi_comparison_series: true }),
-    ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),
-    ...(parameter !== null && { parameter }),
-    ...(blocks !== undefined && { blocks: [...blocks] }),
-  });
-}
-
 export type Grain = "day" | "week" | "month";
 
 /** One metric over one range: the scalar a tile, notice or guide figure reads. */

@@ -328,11 +328,7 @@ describe("a browser without a session", () => {
 });
 
 describe("a credential that is not a live session", () => {
-  const STALE_PATHS = [
-    "/catalog",
-    "/pages/overview",
-    "/assets/index-a1b2c3d4.js",
-  ];
+  const STALE_PATHS = ["/catalog", "/assets/index-a1b2c3d4.js"];
 
   it("goes to sign-in from a screen, and is refused an asset, once its session is signed out", async () => {
     const old = await signInAs(EMAIL);
