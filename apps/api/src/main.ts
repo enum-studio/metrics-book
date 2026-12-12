@@ -19,7 +19,7 @@ import { createNotificationDelivery } from "./services/notification-delivery.js"
 import { createDeliveryReconciliation } from "./services/delivery-reconciliation.js";
 import { createMyMetrics } from "./services/my-metrics.js";
 import { createGoalsService } from "./services/goals.js";
-import { createPageRead } from "./services/page-read.js";
+import { createPageRead, PAGE_READ_LANES } from "./services/page-read.js";
 import { timeMethods, timeResults, timeService } from "./http/timing.js";
 import { createMetricValuesService } from "./services/metric-values.js";
 import {
@@ -84,7 +84,11 @@ import { ensureSigningKey } from "./http/signing-key.js";
 import { createLogger } from "./log.js";
 import { loadDocs, type DocsSite } from "./spa/docs.js";
 import { loadSpa, type Spa } from "./spa/spa.js";
-import { databasePool, deadlinedPool } from "./services/deadlined-pool.js";
+import {
+  databasePool,
+  deadlinedPool,
+  keepOpen,
+} from "./services/deadlined-pool.js";
 import {
   loadReportCatalog,
   type ReportCatalog,
@@ -216,6 +220,18 @@ function refuseToStart(error: unknown): never {
   process.exit(1);
 }
 await auditPool.query("select 1").catch(refuseToStart);
+// Every data request writes audit rows, counts its rate and reads the app
+// database, a page read for up to PAGE_READ_LANES queries at once. Those
+// pools keep that many connections open from now on, so the first read after
+// a start or a quiet spell does not wait for each to sign in. A failure here
+// leaves the pools as they were: requests open what they need.
+await Promise.all(
+  [auditPool, limiterPool, pool].map((each) => keepOpen(each, PAGE_READ_LANES)),
+).catch((error: unknown) => {
+  logger.warn("database connections could not be opened ahead", {
+    error: String(error),
+  });
+});
 
 // The one service layer: every data request is decided by Cerbos and audited
 // in it. The routes and tools Phase 5 adds are thin adapters over it. The

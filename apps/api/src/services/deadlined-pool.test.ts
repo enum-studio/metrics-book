@@ -4,6 +4,7 @@ import {
   databasePool,
   deadlinedPool,
   IDLE_CONNECTION_MS,
+  keepOpen,
 } from "./deadlined-pool.js";
 
 // The audit pool is on every data request's path: a reader's next page after
@@ -43,4 +44,36 @@ it("lets a pool set its own idle time", () => {
   });
   onTestFinished(() => pool.end());
   expect(pool.options.idleTimeoutMillis).toBe(1_000);
+});
+
+// The first read after a start, or after a quiet spell past the idle time,
+// finds its floor of connections already signed in.
+it("opens a floor of connections now and keeps them past the idle time", async () => {
+  const pool = deadlinedPool(roleUrl("audit_writer"));
+  onTestFinished(() => pool.end());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  await keepOpen(pool, 3);
+  expect([pool.totalCount, pool.idleCount]).toEqual([3, 3]);
+  // A burst opens more; the idle time closes what is above the floor only.
+  const burst = await Promise.all(
+    Array.from({ length: 5 }, () => pool.connect()),
+  );
+  expect(pool.totalCount).toBe(5);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  for (const client of burst) client.release();
+  vi.advanceTimersByTime(IDLE_CONNECTION_MS * 3);
+  expect([pool.totalCount, pool.idleCount]).toEqual([3, 3]);
+});
+
+it("never keeps more open than the pool may hold", async () => {
+  const pool = databasePool({
+    connectionString: roleUrl("audit_writer"),
+    max: 2,
+  });
+  onTestFinished(() => pool.end());
+  await keepOpen(pool, 3);
+  expect([pool.options.min, pool.totalCount]).toEqual([2, 2]);
 });

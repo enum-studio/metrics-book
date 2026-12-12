@@ -22,6 +22,23 @@ export const CLIENT_DEADLINE_MS = 6_000;
  */
 export const IDLE_CONNECTION_MS = 300_000;
 
+/**
+ * Keeps `count` of a pool's connections open however long they sit idle, and
+ * opens them now. The idle timeout above still closes the rest, so a pool
+ * holds `count` connections between reads and never more than its max. The
+ * first read after a start, or after a quiet spell longer than the idle
+ * timeout, then signs in to none of them. pg does not open a lost one again;
+ * the next statement that needs it does.
+ */
+export async function keepOpen(pool: pg.Pool, count: number): Promise<void> {
+  const floor = Math.min(count, pool.options.max);
+  pool.options.min = floor;
+  const clients = await Promise.all(
+    Array.from({ length: floor }, () => pool.connect()),
+  );
+  for (const client of clients) client.release();
+}
+
 /** pg handles idle errors; a checked-out client's socket can fail between statements too. */
 export function databasePool(config: pg.PoolConfig): BoundedPool {
   const pool = new BoundedPool({
