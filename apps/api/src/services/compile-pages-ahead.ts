@@ -73,18 +73,15 @@ export class NotThePlanner extends Error {
  * Any other principal throws, so no request can be decided here.
  */
 export function planningAuthorizer(): Authorizer {
-  const only = (principal: Principal) => {
-    if (!isCompileAheadPrincipal(principal)) throw new NotThePlanner();
-  };
+  // Refused as a rejected promise, as a decision that failed is.
+  const only = <T>(principal: Principal, answer: () => T): Promise<T> =>
+    isCompileAheadPrincipal(principal)
+      ? Promise.resolve(answer())
+      : Promise.reject(new NotThePlanner());
   return {
-    hasAdminPermission: (principal) => {
-      only(principal);
-      return Promise.resolve(false);
-    },
-    authorize: (principal, _action, resources) => {
-      only(principal);
-      return Promise.resolve(resources.map(() => true));
-    },
+    hasAdminPermission: (principal) => only(principal, () => false),
+    authorize: (principal, _action, resources) =>
+      only(principal, () => resources.map(() => true)),
   };
 }
 
@@ -95,10 +92,10 @@ export function planningAuthorizer(): Authorizer {
  */
 export function planningAudit(): AuditLog {
   return {
-    record: (event) => {
-      if (!isCompileAheadPrincipal(event.principal)) throw new NotThePlanner();
-      return Promise.resolve();
-    },
+    record: (event) =>
+      isCompileAheadPrincipal(event.principal)
+        ? Promise.resolve()
+        : Promise.reject(new NotThePlanner()),
   };
 }
 
