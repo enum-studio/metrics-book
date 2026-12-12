@@ -77,7 +77,7 @@
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/store_permissions.py
   line: "        os.chmod(name, 0o700, dir_fd=parent, follow_symlinks=False)"
-  reason: "chmod to 0o700, owner only, on a step's own folder after its inode and owner are checked, on macOS where only the unit tests run; it tightens permissions. Asked of Martin in the pull request that adds it."
+  reason: "chmod to 0o700, owner only, on a step's own folder by name, without following a link, before its inode is checked, and only on macOS where only the unit tests run; it tightens permissions. Asked of Martin in the pull request that adds it."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/store_permissions.py
   line: '            os.chmod(f"/proc/self/fd/{held}", 0o700)'

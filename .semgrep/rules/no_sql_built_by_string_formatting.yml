@@ -97,7 +97,8 @@ rules:
         # name in ALTER TABLE; the hostile text is the test's own constant.
         - "stack/runner/tests/warehouses/publish_security_test.py"
         # The agent eval harness builds the eval's marts in a local DuckDB
-        # during a test or an eval run; it ships in no image or wheel. It names
+        # during a test or an eval run; it ships in no stack image or wheel, only
+        # in the local agent-eval test image. It names
         # the tables the eval's dbt built, each through ddl.identifier, and
         # paths through ddl.string_literal.
         # apps/cli/tests/agent_evals/captured_sql_security_test.py guards it.
