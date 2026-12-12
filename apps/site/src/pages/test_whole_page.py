@@ -5,7 +5,7 @@ site build; conftest.py holds the wrapper."""
 import re
 
 import pytest
-from playwright.sync_api import Browser, Page
+from playwright.sync_api import Browser, Page, Route
 
 CSS = re.compile(r"/_astro/.*\.css$")
 
@@ -29,6 +29,14 @@ def test_a_failed_stylesheet_is_named(page: Page, site: str) -> None:
 
 
 def test_a_stylesheet_blocked_on_purpose_is_no_failure(page: Page, site: str) -> None:
-    page.route(CSS, lambda route: route.abort("blockedbyclient"))
+    blocked: list[str] = []
+
+    def block(route: Route) -> None:
+        blocked.append(route.request.url)
+        route.abort("blockedbyclient")
+
+    page.route(CSS, block)
 
     page.goto(f"{site}/")
+
+    assert blocked
