@@ -71,24 +71,52 @@ def test_api_cpu_limit_uses_the_effective_budget_and_honours_a_pin() -> None:
 
 
 @pytest.mark.parametrize(
-    ("host", "api_memory", "slots", "postgres", "cerbos"),
+    ("host", "api_memory", "slots", "processes", "postgres", "cerbos"),
     [
-        # The smallest host keeps every old limit: two anfra queries at once.
-        (Host(7900, 2, "t"), "512m", "2", "1", "0.5"),
-        (Host(16000, 4, "t"), "936m", "5", "1", "1"),
-        (Host(32100, 8, "t"), "1880m", "6", "2", "2"),
-        (Host(64 * GIB, 16, "t"), "2048m", "6", "4", "2"),
-        (Host(800 * GIB, 96, "t"), "2048m", "6", "4", "2"),
+        # The smallest host keeps every old limit: two anfra queries at once
+        # and one anfra.
+        (Host(7900, 2, "t"), "512m", "2", "1", "1", "0.5"),
+        (Host(16000, 4, "t"), "936m", "5", "1", "1", "1"),
+        (Host(32100, 8, "t"), "1880m", "8", "4", "2", "2"),
+        (Host(64 * GIB, 16, "t"), "2048m", "14", "8", "4", "2"),
+        (Host(800 * GIB, 96, "t"), "2048m", "14", "8", "4", "2"),
     ],
 )
 def test_serving_grows_with_the_host_and_the_smallest_keeps_its_limits(
-    host: Host, api_memory: str, slots: str, postgres: str, cerbos: str
+    host: Host,
+    api_memory: str,
+    slots: str,
+    processes: str,
+    postgres: str,
+    cerbos: str,
 ) -> None:
     found = size(host).variables()
     assert found["MB_HOST_API_MEMORY"] == api_memory
     assert found["MB_HOST_API_QUERY_SLOTS"] == slots
+    assert found["MB_HOST_ANFRA_PROCESSES"] == processes
     assert found["MB_HOST_POSTGRES_CPUS"] == postgres
     assert found["MB_HOST_CERBOS_CPUS"] == cerbos
+
+
+@pytest.mark.parametrize("mode", ["share", "cap"])
+def test_anfra_runs_a_process_per_core_within_its_memory(mode: str) -> None:
+    sized = size(Host(64 * GIB, 16, "t"), {"MB_STACK_CPU_MODE": mode})
+    found = sized.variables()
+    anfra = sized.services["anfra"]
+    processes = int(found["MB_HOST_ANFRA_PROCESSES"])
+    assert processes == min(sizing.ANFRA_PROCESSES_MAX, int(anfra["cpus"].value))
+    # compose limits each replica: together they keep anfra's memory.
+    per_process = sizing.memory_mib(found["MB_HOST_ANFRA_MEMORY"], field="m")
+    assert per_process >= sizing.ANFRA_PROCESS_MIN_MIB
+    assert per_process * processes <= anfra["memory_mib"].value
+    # A page reads one query per process at once; slots hold two readers.
+    assert int(found["MB_HOST_API_QUERY_SLOTS"]) <= 2 * processes
+
+
+def test_a_pinned_anfra_stays_one_process() -> None:
+    for pin in ({"MB_ANFRA_MEMORY": "8g"}, {"MB_ANFRA_CPUS": "8"}):
+        found = size(Host(64 * GIB, 16, "t"), pin).variables()
+        assert found["MB_HOST_ANFRA_PROCESSES"] == "1"
 
 
 def test_query_slots_follow_what_the_api_heap_holds() -> None:
@@ -391,6 +419,11 @@ def test_a_shared_sixteen_core_host_serves_with_half_the_cores() -> None:
     )
     found = shared.variables()
     assert shared.cpu_mode == "cap"
-    assert (found["MB_HOST_ANFRA_CPUS"], found["MB_HOST_JOBS_CPUS"]) == ("8", "14")
+    anfra = shared.services["anfra"]
+    assert (anfra["cpus"].value, found["MB_HOST_JOBS_CPUS"]) == (8, "14")
+    # Its processes split those eight cores, so the cap still holds.
+    processes = int(found["MB_HOST_ANFRA_PROCESSES"])
+    assert processes > 1
+    assert float(found["MB_HOST_ANFRA_CPUS"]) * processes <= 8
     assert (found["MB_HOST_API_CPUS"], found["MB_HOST_POSTGRES_CPUS"]) == ("4", "4")
     assert found["MB_HOST_CERBOS_CPUS"] == "2"

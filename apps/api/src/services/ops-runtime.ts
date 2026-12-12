@@ -9,6 +9,7 @@ import { loadOpsBudgets } from "../ops/load-budgets.js";
 import type { MonitoringClient } from "../ops/monitoring-client.js";
 import {
   createEngineHealthProbe,
+  type EngineProcessHealth,
   createSemanticEngine,
 } from "../semantic/engine.js";
 import { deadlinedPool } from "./deadlined-pool.js";
@@ -41,7 +42,11 @@ export function createOpsRuntime(deps: {
   catalog: DatasetCatalog;
   admitWarehouseQuery?: () => Promise<void>;
   healthIntervalMs?: number;
-  healthProbe?: () => Promise<{ ok: boolean; instance?: string }>;
+  healthProbe?: () => Promise<{
+    ok: boolean;
+    instance?: string;
+    processes?: EngineProcessHealth[];
+  }>;
   now?: () => number;
 }) {
   const credentialPool = deadlinedPool(deps.databaseUrl);
@@ -104,10 +109,11 @@ export function createOpsRuntime(deps: {
   let result: { databaseOk: boolean; at: number } | undefined;
   let lastHealthy: number | undefined;
   let engineUnhealthy = false;
-  // anfra's instance id as last seen healthy. A new one is a restarted anfra
-  // that has loaded no dataset, so its datasets are loaded again in the
-  // background, never on a reader's request.
-  let anfraInstance: string | undefined;
+  // Each anfra process's instance id as last seen healthy, by address. A new
+  // one is a restarted anfra, and an address first seen after the first
+  // answer a process added: neither has loaded a dataset, so its datasets are
+  // loaded again in the background, never on a reader's request.
+  const anfraInstances = new Map<string, string>();
   // anfra was down before its first healthy answer, so the boot warm-up's
   // probes failed and that answer's datasets are cold too.
   let downAtBoot = false;
@@ -122,20 +128,23 @@ export function createOpsRuntime(deps: {
         }
         engineUnhealthy = !answer.ok;
         if (answer.ok) lastHealthy = now();
-        if (!answer.ok && anfraInstance === undefined) downAtBoot = true;
-        if (answer.ok && answer.instance !== undefined) {
-          if (
-            anfraInstance === undefined
-              ? downAtBoot
-              : answer.instance !== anfraInstance
-          )
-            void compiledSql.reprobe();
-          anfraInstance = answer.instance;
+        if (!answer.ok && anfraInstances.size === 0) downAtBoot = true;
+        const processes = answer.processes ?? [
+          { address: "", ok: answer.ok, instance: answer.instance },
+        ];
+        const first = anfraInstances.size === 0;
+        for (const each of processes) {
+          if (!each.ok || each.instance === undefined) continue;
+          const seen = anfraInstances.get(each.address);
+          const fresh =
+            seen === undefined ? !first || downAtBoot : each.instance !== seen;
+          if (fresh) void compiledSql.reprobe(each.address || undefined);
+          anfraInstances.set(each.address, each.instance);
         }
       },
       async (reason: unknown) => {
         // Not listening yet (refused or timed out) counts as down too.
-        if (anfraInstance === undefined) downAtBoot = true;
+        if (anfraInstances.size === 0) downAtBoot = true;
         const timedOut =
           reason instanceof Error &&
           (reason.name === "TimeoutError" ||

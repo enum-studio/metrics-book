@@ -9,6 +9,7 @@ import {
   demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
+import { ANFRA_PROCESSES } from "../semantic/anfra-process-count.js";
 import { engineDetailShape } from "../semantic/engine-errors.js";
 import type { QueryTimings } from "../semantic/types.js";
 import type {
@@ -780,11 +781,14 @@ function alertsBlocks(
 }
 
 /**
- * Queries of one page read in flight at once. Fixed, not the api's anfra query
- * slots: those grow with the host to serve several readers, and one page sent
- * 15 queries to anfra at once ran slower than 3 (measured cold, paired).
+ * Queries of one page read in flight at once: three, or one for each anfra
+ * process where there are more. Not the api's anfra query slots: those grow
+ * with the host to serve several readers. anfra 0.25 compiles one query at a
+ * time in each process, so one page that sent 15 queries to a single anfra
+ * ran slower than 3 (measured cold, paired), while each added process
+ * compiles one more at once.
  */
-export const PAGE_READ_LANES = 3;
+export const PAGE_READ_LANES = Math.max(3, ANFRA_PROCESSES);
 
 /**
  * Runs work in its order on `size` lanes: each lane takes the next item as

@@ -5,6 +5,50 @@ digest is `sha256:772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d55
 Why 0.25.1, and what it changes: [upgrade_0_25_1.md](anfra/upgrade_0_25_1.md).
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
+## One anfra process per core, 12 December 2026
+
+anfra 0.25.1 compiles in one Node sidecar per process, one compile at a
+time: three compiles at once each take about twice as long
+(holistics/anfra#199). Every `/core.query` compiles in anfra, even when the
+api holds its SQL, because anfra takes AQL, never SQL (rule 4). So one anfra
+compiled a heavy page's queries one after another. On a 16-core host with
+one anfra, a warm read of a 56-query page spent 5.6 s of its 7.1 s in
+compile, with about 2.5 compiles in flight (the page read's 3 lanes waiting
+on one compiler) and anfra idle between reads.
+
+The stack now runs several anfra processes:
+- **Replicas of the one anfra service.** `mb sizing` sets
+  `MB_HOST_ANFRA_PROCESSES` to one per core of anfra's share, at most 8,
+  each with at least 1,536 MiB of anfra's memory. An 8 or 16 GB host keeps
+  one; a 64 GB, 16-core host runs 8. Compose limits each replica, so sizing
+  writes each one's share: anfra's memory split evenly, and its cores, every
+  one of them in share mode and split evenly in cap mode, so the cap holds.
+  A pin on anfra's memory or cores is one container's limit, as before, and
+  keeps one process.
+- **The api spreads its calls.** It resolves ANFRA_URL's host, which
+  Docker's DNS answers with one address per replica, again every 5 s, and
+  sends each call to the process with the fewest of its calls in flight,
+  taking turns among equals, so a lone request can use any free process
+  (`apps/api/src/semantic/anfra-processes.ts`). A process that refuses a
+  connection is passed over for 5 s, and the call goes once to another.
+- **A page read has a lane per process**, at least 3 (`PAGE_READ_LANES`),
+  and the api's query slots are two readers' worth of lanes within its heap.
+- **Every process loads every dataset.** Each loads a dataset on its own
+  first compile of it, so the boot warm-up probes every dataset on every
+  process at once, and the health check asks each process for its instance
+  id: a restarted or added process has its datasets loaded again in the
+  background.
+
+What does not change: one service, one image, the same hardening, networks
+and mounts, only the api on its `query` network, and the allowlist,
+admission, Cerbos and audit before a process is chosen.
+
+Each DuckDB query in cap mode runs on fewer threads, since its process holds
+fewer cores. A page's queries run side by side across processes instead.
+Stops being right when anfra compiles several queries at once in one
+process (its worker pool, holistics/anfra#199): then one process per host,
+sized by anfra itself, is simpler.
+
 ## Queries take turns for anfra, 11 December 2026
 
 Every query the api sends to anfra passes one admission point in

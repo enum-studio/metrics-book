@@ -3172,12 +3172,26 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   aborts as soon as that cap is reached. Truncated results set `has_more`
   and report elapsed time with no server timing steps.
 - At most `ANFRA_QUERIES_IN_FLIGHT` `/core.query` calls run in flight in the
-  process, shared by JSON and streams across engine instances. `mb sizing`
-  sets it from the api's memory: 2 at the 512 MiB floor, up to 6 on a large
-  host; unset it is 2. The api accepts 1 to 64 and refuses to start with a
-  count its V8 heap cannot hold (60 MiB a build beside 139 MiB), so the bound
-  stays within the api's memory limit. One page read sends at most 3 of its
-  queries at once whatever the count. A query past the count waits within its own
+  process, shared by JSON and streams across engine instances and across
+  anfra processes. `mb sizing` sets it from the api's memory and anfra's
+  processes: 2 at the 512 MiB floor, up to two page reads' lanes (14 on a
+  64 GB, 16-core host); unset it is 2. The api accepts 1 to 64 and refuses to
+  start with a count its V8 heap cannot hold (60 MiB a build beside 139 MiB),
+  so the bound stays within the api's memory limit. One page read sends at
+  most one query per anfra process at once, and at least 3 (`PAGE_READ_LANES`).
+- anfra runs as `MB_HOST_ANFRA_PROCESSES` replicas of the one anfra service
+  (one per core of its share, at most 8; `docs/decisions/anfra.md`, "One
+  anfra process per core"). Every replica has the same image, hardening,
+  networks and mounts, so the boundary is unchanged: only the api reaches
+  them, on the internal `query` network. The api resolves ANFRA_URL's host,
+  which Docker's DNS answers with one address per replica, and sends each
+  call to one of those addresses with ANFRA_URL's scheme, port and path
+  (`anfra-processes.ts`). A host given as an address or `localhost` is never
+  resolved. The address comes only from that resolver, never from a request;
+  the allowlist, admission, Cerbos and audit run before an address is chosen.
+  A connection one replica refuses reads nothing and is sent once to
+  another; a call meant for one replica (its health check, its dataset
+  load after a restart) is never moved. A query past the count waits within its own
   deadline; expiry before admission sends no request and answers 503
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or
