@@ -563,6 +563,7 @@ semantic.section_form
 semantic.section_generated
 semantic.section_link_unknown
 semantic.section_missing
+semantic.sql_not_kept
 semantic.tag_count
 semantic.tag_value
 semantic.unique_source_other_fact
