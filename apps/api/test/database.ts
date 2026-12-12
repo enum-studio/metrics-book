@@ -462,6 +462,35 @@ function testCerbosCpus(): string {
     throw new Error(
       `docker info gave no host size: ${info.stderr.slice(-500)}`,
     );
+  let shown = sizingShow(`${String(Math.floor(memory / 1024 ** 2))}m`, cpus);
+  // A Docker host smaller than any supported host, such as a small Docker
+  // Desktop VM, still runs the tests: its Cerbos gets what the smallest
+  // supported host's would, an 8 GiB VM with 2 CPUs.
+  if (
+    shown.refusal?.code === "sizing.host_too_small" &&
+    shown.cpus === undefined
+  )
+    shown = sizingShow("8192m", 2);
+  if (shown.cpus === undefined)
+    throw new Error(`mb sizing show gave no Cerbos CPUs: ${shown.output}`);
+  cerbosCpus = String(shown.cpus);
+  return cerbosCpus;
+}
+
+const SizingShown = z.union([
+  z.object({
+    services: z.object({
+      cerbos: z.object({ cpus: z.object({ value: z.number() }) }),
+    }),
+  }),
+  z.object({ refusals: z.array(z.object({ code: z.string() })).min(1) }),
+]);
+
+/** What `mb sizing show` gives a Cerbos on a host of this size, or its refusal. */
+function sizingShow(
+  memory: string,
+  cpus: number,
+): { cpus?: number; refusal?: { code: string }; output: string } {
   const shown = spawnSync(
     "uv",
     [
@@ -472,26 +501,25 @@ function testCerbosCpus(): string {
       "sizing",
       "show",
       "--host-memory",
-      `${String(Math.floor(memory / 1024 ** 2))}m`,
+      memory,
       "--host-cpus",
       String(cpus),
       "--json",
     ],
     { cwd: CHECKOUT_ROOT, encoding: "utf8" },
   );
-  const sized = z
-    .object({
-      services: z.object({
-        cerbos: z.object({ cpus: z.object({ value: z.number() }) }),
-      }),
-    })
-    .safeParse(JSON.parse(shown.stdout || "null"));
-  if (!sized.success)
-    throw new Error(
-      `mb sizing show gave no Cerbos CPUs (exit ${String(shown.status)}): ${shown.stdout.slice(-500)}${shown.stderr.slice(-500)}`,
-    );
-  cerbosCpus = String(sized.data.services.cerbos.cpus.value);
-  return cerbosCpus;
+  const output = `exit ${String(shown.status)}: ${shown.stdout.slice(-500)}${shown.stderr.slice(-500)}`;
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(shown.stdout || "null");
+  } catch {
+    return { output };
+  }
+  const sized = SizingShown.safeParse(parsed);
+  if (!sized.success) return { output };
+  return "services" in sized.data
+    ? { cpus: sized.data.services.cerbos.cpus.value, output }
+    : { refusal: sized.data.refusals[0], output };
 }
 
 function compose(stdio: "inherit" | "pipe", ...subcommand: string[]): string {
@@ -712,6 +740,25 @@ export function startDatabase(): void {
         );
       return name;
     });
+    // A running Cerbos sized for another host size, or for a size a run named
+    // in MB_API_TEST_CERBOS_CPUS, would be reused untouched or recreated under
+    // the other runs using it. Refuse instead, as for an older network.
+    if (ready.includes("cerbos")) {
+      const wanted = Math.round(Number(testCerbosCpus()) * 1e9);
+      const ids = compose("pipe", "ps", "--quiet", "cerbos", "cerbos_worker")
+        .split("\n")
+        .filter(Boolean);
+      const inspected = spawnSync(
+        "docker",
+        ["inspect", "--format", "{{.HostConfig.NanoCpus}}", ...ids],
+        { encoding: "utf8" },
+      );
+      const sizes = inspected.stdout.trim().split("\n").map(Number);
+      if (inspected.status !== 0 || sizes.some((each) => each !== wanted))
+        throw new Error(
+          `The running Cerbos in Compose project ${local.project} has ${sizes.map((each) => String(each / 1e9)).join(", ")} CPUs; this run wants ${testCerbosCpus()} (mb sizing for this host, or MB_API_TEST_CERBOS_CPUS). Stop that project after its test runs finish (pnpm --dir apps/api db:test:down), then retry.`,
+        );
+    }
     const replicas = ready.filter((name) => name === "cerbos_worker").length;
     const workers =
       server === undefined ? Math.max(replicas, workerCount() - 1) : 0;
