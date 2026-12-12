@@ -45,7 +45,7 @@ def write_shapes(built: Path, catalog: Path) -> None:
             [lake.SCHEMA],
         ).fetchall()
         # create() places a table in the default catalog, whatever it names.
-        connection.execute(f"use {lake.ALIAS}")
+        connection.execute("use lake")
         for (name,) in names:
             connection.table(f"built.{lake.SCHEMA}.{name}").limit(0).create(
                 f"{lake.SCHEMA}.{name}"
