@@ -1870,7 +1870,15 @@ describe("the Needs attention menu", () => {
     vi.unstubAllGlobals();
   });
 
-  const choose = async (option: string) => {
+  // Waits for the choice's save to answer rather than a fixed time, which a
+  // busy machine outruns.
+  const saved = (client: QueryClient) =>
+    act(() =>
+      vi.waitFor(() => {
+        expect(client.isMutating()).toBe(0);
+      }),
+    );
+  const choose = async (client: QueryClient, option: string) => {
     act(() => {
       document
         .querySelector<HTMLButtonElement>(
@@ -1882,10 +1890,10 @@ describe("the Needs attention menu", () => {
       ...document.querySelectorAll<HTMLButtonElement>("button.opt-row"),
     ].find((each) => each.textContent === option);
     expect(button, option).toBeDefined();
-    await act(async () => {
+    act(() => {
       button?.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    await saved(client);
     return button;
   };
 
@@ -1904,7 +1912,7 @@ describe("the Needs attention menu", () => {
       await held;
       return Response.json({ attention: body.attention });
     });
-    await open(
+    const client = await open(
       asPerson({
         attention: ["alerts", "data_health"],
         health: HEALTH.slice(0, 1),
@@ -1937,10 +1945,10 @@ describe("the Needs attention menu", () => {
     expect(document.activeElement).toBe(alerts);
     await press();
     expect(puts).toBe(1);
-    await act(async () => {
+    act(() => {
       release(null);
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    await saved(client);
     expect(alerts.getAttribute("aria-disabled")).toBeNull();
     expect(alerts.getAttribute("aria-pressed")).toBe("false");
     expect(document.activeElement).toBe(alerts);
@@ -1955,7 +1963,7 @@ describe("the Needs attention menu", () => {
       }),
     );
     expect(attentionRows()).toEqual(["data_health", "alerts"]);
-    const alerts = await choose("Alerts");
+    const alerts = await choose(client, "Alerts");
     expect(calls).toEqual([
       {
         method: "PUT",
@@ -1972,9 +1980,11 @@ describe("the Needs attention menu", () => {
   });
 
   it("turns data health back on from the quiet line", async () => {
-    await open(asPerson({ attention: ["alerts"], health: HEALTH.slice(0, 1) }));
+    const client = await open(
+      asPerson({ attention: ["alerts"], health: HEALTH.slice(0, 1) }),
+    );
     expect(document.querySelector("[data-attention-hidden]")).not.toBeNull();
-    await choose("Data health");
+    await choose(client, "Data health");
     expect(calls.map((call) => call.body)).toEqual([
       { attention: ["alerts", "data_health"] },
     ]);
@@ -1982,20 +1992,20 @@ describe("the Needs attention menu", () => {
   });
 
   it("stays open while the first kind turned back on brings the section back", async () => {
-    await open(
+    const client = await open(
       asPerson({ attention: [], health: HEALTH.slice(0, 1), unread: 2 }),
     );
     expect(document.querySelector("[data-attention-hidden]")).not.toBeNull();
-    await choose("Data health");
+    await choose(client, "Data health");
     expect(attentionRows()).toEqual(["data_health"]);
     const alerts = [
       ...document.querySelectorAll<HTMLButtonElement>("button.opt-row"),
     ].find((each) => each.textContent === "Alerts");
     expect(alerts?.getAttribute("aria-pressed")).toBe("false");
-    await act(async () => {
+    act(() => {
       alerts?.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    await saved(client);
     expect(calls.map((call) => call.body)).toEqual([
       { attention: ["data_health"] },
       { attention: ["data_health", "alerts"] },
