@@ -212,6 +212,35 @@ describe("an alerts block in the page read", () => {
     expect(page.calls).toEqual([]);
   });
 
+  it("leaves alerts out of a preview or export render, whose page asks GET /api/v1/alerts", async () => {
+    // The renderer checks each rule and its datasets on that request
+    // (stack/runner report_previews.py), so a render's read never carries them.
+    const preview = {
+      kind: "service_account",
+      id: "report_preview",
+      roles: ["viewer"],
+      via: "api",
+    } as unknown as Principal;
+    const exported = {
+      ...reader,
+      via: "api",
+      page_export: {
+        format: "pdf",
+        alert_rules: ["sales_down"],
+        query_datasets: ["sales"],
+        filters: [],
+        conditions: [],
+      },
+    } as unknown as Principal;
+    for (const principal of [preview, exported]) {
+      const page = read();
+      const { alerts, started } = await page.run(principal);
+      expect(alerts).toEqual([]);
+      expect(started.alerts).toEqual([]);
+      expect(page.calls).toEqual([]);
+    }
+  });
+
   it("reads only the blocks asked for, and only those a reader shows", async () => {
     const only = read();
     expect((await only.run(reader, { blocks: ["1.1"] })).alerts).toEqual([

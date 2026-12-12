@@ -12,6 +12,7 @@ import { pageFilters } from "./filters";
 import { PreviewIdentity } from "./preview-context";
 import { previewRoot } from "./preview-root";
 import { PageContent } from "./content";
+import { PageReadContext, pageReadQuery, startSnapshot } from "./page-read";
 import { usePageDefinition } from "./blocks/records/data";
 import { PAGE } from "./test-open";
 
@@ -61,9 +62,16 @@ it("provides the resolved page definition to blocks outside a page route", async
   ).toBe(true);
 });
 
-it.each(["person", "service_account"] as const)(
-  "draws alert catalog links in the %s preview without a session",
-  async (identity) => {
+it.each([
+  ["person", false],
+  ["service_account", false],
+  ["person", true],
+  ["service_account", true],
+] as const)(
+  "draws alert catalog links in the %s preview without a session (in a page read: %s)",
+  async (identity, inRead) => {
+    // Inside the render's page read too, the block asks GET /api/v1/alerts
+    // itself, so the renderer checks its rules and datasets; the read has none.
     const client = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity } },
     });
@@ -101,21 +109,39 @@ it.each(["person", "service_account"] as const)(
       },
     );
     const errors: unknown[] = [];
+    const content = (
+      <PageContent
+        page={{
+          ...PAGE,
+          sections: [{ blocks: [{ alerts: { rules: ["sales_down"] } }] }],
+        }}
+        blocks={{ alerts: Alerts }}
+        filters={pageFilters(
+          [],
+          {},
+          { today: "2026-11-24", weekStarts: "monday", shown: [] },
+        )}
+        theme="light"
+      />
+    );
+    const read = pageReadQuery(
+      "sales/overview",
+      {},
+      null,
+      `preview:${identity}`,
+      "renderer",
+    );
+    // The read's plan has landed, with no alerts line, as a render's read.
+    if (inRead) client.setQueryData(read.queryKey, startSnapshot());
     const preview = previewRoot(client, () => (
       <PreviewIdentity.Provider value={identity}>
-        <PageContent
-          page={{
-            ...PAGE,
-            sections: [{ blocks: [{ alerts: { rules: ["sales_down"] } }] }],
-          }}
-          blocks={{ alerts: Alerts }}
-          filters={pageFilters(
-            [],
-            {},
-            { today: "2026-11-24", weekStarts: "monday", shown: [] },
-          )}
-          theme="light"
-        />
+        {inRead ? (
+          <PageReadContext.Provider value={read}>
+            {content}
+          </PageReadContext.Provider>
+        ) : (
+          content
+        )}
       </PreviewIdentity.Provider>
     ));
     await act(async () => {
