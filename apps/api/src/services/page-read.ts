@@ -43,6 +43,7 @@ import {
 } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 import { ServiceError } from "./service-error.js";
+import { PAGE_READ_LANES } from "./page-read-lanes.js";
 
 // POST /api/v1/pages/{path}/read (docs/specs/2026-12-02-page-query-planner.md,
 // D1, D3, D4 and D7): one read per page. The page is decided as reading it is,
@@ -630,12 +631,7 @@ export function createPageRead(deps: Deps) {
 }
 export type PageRead = ReturnType<typeof createPageRead>;
 
-/**
- * Queries of one page read in flight at once. Fixed, not the api's anfra query
- * slots: those grow with the host to serve several readers, and one page sent
- * 15 queries to anfra at once ran slower than 3 (measured cold, paired).
- */
-export const PAGE_READ_LANES = 3;
+export { PAGE_READ_LANES };
 
 /**
  * Runs work in its order on `size` lanes: each lane takes the next item as

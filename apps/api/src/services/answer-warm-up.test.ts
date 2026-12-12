@@ -190,9 +190,15 @@ describe("a warm-up pass", () => {
   it("paces itself from the host's anfra slots", () => {
     expect(warmPacing(1)).toEqual({ pauseMs: 500, parallel: 1 });
     expect(warmPacing(2)).toEqual({ pauseMs: 250, parallel: 1 });
-    expect(warmPacing(8)).toEqual({ pauseMs: 63, parallel: 2 });
-    expect(warmPacing(16)).toEqual({ pauseMs: 31, parallel: 4 });
-    expect(warmPacing(64)).toEqual({ pauseMs: 8, parallel: 16 });
+    // A page read runs up to three queries: a quarter of the slots is one
+    // read below 12 slots.
+    expect(warmPacing(8)).toEqual({ pauseMs: 63, parallel: 1 });
+    expect(warmPacing(16)).toEqual({ pauseMs: 31, parallel: 1 });
+    expect(warmPacing(24)).toEqual({ pauseMs: 21, parallel: 2 });
+    expect(warmPacing(64)).toEqual({ pauseMs: 8, parallel: 5 });
+    // Not a slot count: one slot's pacing, never NaN.
+    for (const slots of [Number.NaN, 0, -3, Number.POSITIVE_INFINITY])
+      expect(warmPacing(slots)).toEqual({ pauseMs: 500, parallel: 1 });
   });
 
   it("starts no read while a live reader waits for anfra or half the slots are busy", async () => {
@@ -220,9 +226,10 @@ describe("a warm-up pass", () => {
 
   it.each([
     [2, 1],
-    [8, 2],
+    [8, 1],
+    [24, 2],
   ])(
-    "reads at most a quarter of %i slots' worth of shapes at once",
+    "reads at most a quarter of %i slots' worth of queries at once",
     async (slots, most) => {
       let inFlight = 0;
       let peak = 0;

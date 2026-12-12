@@ -7,6 +7,7 @@ import { utcDayOf } from "./compiled-sql.js";
 import type { Queryable } from "./freshness.js";
 import { readRunsInForce } from "./lineage-flags.js";
 import type { PageRead } from "./page-read.js";
+import { PAGE_READ_LANES } from "./page-read-lanes.js";
 import type { QueryInput, QueryService } from "./query.js";
 import { type QueryAnswerCache, servedGeneration } from "./query-answers.js";
 
@@ -42,19 +43,29 @@ export const WARM_BUSY_RETRY_MS = 100;
 
 /**
  * How a pass paces itself on a host with `slots` anfra queries in flight: the
- * pause after each read, and how many shapes read at once, a quarter of the
- * slots, so live readers always keep the rest.
+ * pause after each read, and how many page reads run at once. A page read
+ * runs up to PAGE_READ_LANES queries together, so the warm-up runs a quarter
+ * of the slots' worth of them: one read below 12 slots, two at 24. A live
+ * reader who arrives while a warm read runs waits for at most one of its
+ * queries, since the background lane hands each freed slot to the reader. A
+ * slot count that is not a number of at least 1 counts as 1.
  */
 export function warmPacing(slots: number): {
   pauseMs: number;
   parallel: number;
 } {
-  const units = Math.max(1, Math.floor(slots));
+  const units = whole(slots, 1);
   return {
     pauseMs: Math.round(WARM_PAUSE_SLOT_MS / units),
-    parallel: Math.max(1, Math.floor(units / 4)),
+    parallel: Math.max(1, Math.floor(units / (4 * PAGE_READ_LANES))),
   };
 }
+
+/** `value` rounded down when it is a finite number of at least 1, else `fallback`. */
+const whole = (value: number | undefined, fallback: number) =>
+  value !== undefined && Number.isFinite(value) && value >= 1
+    ? Math.floor(value)
+    : fallback;
 
 /** What the warm-up reads of the process's anfra admission (query-admission.ts). */
 export type WarmAdmission = {
@@ -151,15 +162,15 @@ export function createAnswerWarmUp(deps: {
   logger: Logger;
   /**
    * The anfra admission every query waits in. A read starts only while no
-   * query waits there and at least half its slots are free, so the warm-up
-   * never holds a slot a live reader queues for. Without it, two slots and
-   * no back-off.
+   * query waits there and at least half its slots are free. A reader who
+   * comes later waits behind at most one warm query (warmPacing). Without
+   * it, two slots and no back-off.
    */
   admission?: WarmAdmission;
   shapesMax?: number;
   pollMs?: number;
   pauseMs?: number;
-  /** Shapes read at once; by default a quarter of the admission's slots. */
+  /** Page reads at once; by default warmPacing's. */
   parallel?: number;
   busyRetryMs?: number;
   spacingMs?: number;
@@ -168,8 +179,8 @@ export function createAnswerWarmUp(deps: {
   const shapesMax = deps.shapesMax ?? WARM_SHAPES_MAX;
   const pacing = warmPacing(deps.admission?.slots ?? 2);
   const pauseMs = deps.pauseMs ?? pacing.pauseMs;
-  const parallel = Math.max(1, deps.parallel ?? pacing.parallel);
-  const busyRetryMs = deps.busyRetryMs ?? WARM_BUSY_RETRY_MS;
+  const parallel = whole(deps.parallel, pacing.parallel);
+  const busyRetryMs = whole(deps.busyRetryMs, WARM_BUSY_RETRY_MS);
   const spacingMs = deps.spacingMs ?? WARM_SPACING_MS;
   const now = deps.now ?? Date.now;
   // Most recently seen last: a Map keeps insertion order.
@@ -271,7 +282,7 @@ export function createAnswerWarmUp(deps: {
     while (!stopped) {
       const { freeUnits, waiting } = admission.state();
       if (waiting === 0 && freeUnits * 2 >= admission.slots) return;
-      await wait(Math.max(1, busyRetryMs));
+      await wait(busyRetryMs);
     }
   }
 
