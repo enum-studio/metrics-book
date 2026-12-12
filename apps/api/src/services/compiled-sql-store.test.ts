@@ -38,9 +38,10 @@ const logger = createLogger("debug", (line) => logs.push(line));
 function compile(
   aql: string,
   semanticSourceDigest = DIGEST,
+  dataset = "ecommerce_sales",
 ): SharedCompile & { key: string } {
   const request = {
-    dataset: "ecommerce_sales",
+    dataset,
     aql,
     input: undefined,
     semanticSourceDigest,
@@ -56,6 +57,8 @@ function apiProcess(
     compiled?: (aql: string, referenceTime?: string) => string;
     now?: () => number;
     datasets?: string[];
+    /** Each dataset's own compile digest, as the catalog gives it. */
+    own?: Record<string, string>;
   } = {},
 ) {
   const compiles: string[] = [];
@@ -85,6 +88,9 @@ function apiProcess(
       semanticSourceDigest: options.digest ?? DIGEST,
       fixedCalendarSource: true,
       ...(options.datasets && { names: () => options.datasets ?? [] }),
+      ...(options.own && {
+        datasetDigest: (dataset: string) => options.own?.[dataset],
+      }),
     },
     logger,
     now: options.now,
@@ -202,6 +208,48 @@ describe("compiled SQL shared across api processes", () => {
       await after.store.get(compiledSqlKey(compile(rolling.aql), today)),
     ).toBe("select 1 where day >= date '2026-12-04'");
     expect(logs.join("\n")).not.toContain("select");
+  });
+
+  it("compiles again at boot only the datasets whose compile reads what a deploy changed", async () => {
+    const [old, changed, kept] = [
+      "c".repeat(64),
+      "d".repeat(64),
+      "e".repeat(64),
+    ];
+    const datasets = ["ecommerce_sales", "ecommerce_returns", "ecommerce_site"];
+    const RETURNS = "explore { measures { return_count } }";
+    const VISITS = "explore { measures { session_count } }";
+    const before = apiProcess({
+      digest: "b".repeat(64),
+      datasets,
+      own: { ecommerce_sales: old, ecommerce_returns: kept },
+    });
+    const sales = compile(SALES, old);
+    const returns = compile(RETURNS, kept, "ecommerce_returns");
+    // ecommerce_site has no digest of its own: keyed by the whole source's.
+    const site = compile(VISITS, "b".repeat(64), "ecommerce_site");
+    for (const each of [sales, returns, site])
+      before.store.set(each.key, `select '${each.aql}'`, each);
+    await stored(3);
+
+    // The deploy changed what ecommerce_sales reads, and so the whole digest.
+    const after = apiProcess({
+      digest: "f".repeat(64),
+      datasets,
+      own: { ecommerce_sales: changed, ecommerce_returns: kept },
+    });
+    const report = await after.store.warm();
+    expect(report).toMatchObject({ preloaded: 1, recompiled: 2 });
+    expect(
+      after.compiles.filter((each) => !each.startsWith("probe ")).sort(),
+    ).toEqual([SALES, VISITS].sort());
+    expect(await after.store.get(returns.key)).toBe(`select '${RETURNS}'`);
+    expect(await after.store.get(compile(SALES, changed).key)).toBeDefined();
+    expect(
+      await after.store.get(
+        compile(VISITS, "f".repeat(64), "ecommerce_site").key,
+      ),
+    ).toBeDefined();
   });
 
   it("compiles again at boot what readers asked for on an earlier day this week", async () => {

@@ -200,6 +200,110 @@ class SemanticSource(NamedTuple):
     fixed_calendar_source: bool
     # The first reason the source is not fixed, None when it is.
     fixed_calendar_refusal: CalendarRefusal | None = None
+    # Each dataset's compile digest (dataset_digests), when one was asked for
+    # and every dataset's inputs could be placed; () otherwise.
+    dataset_digests: tuple[tuple[str, str], ...] = ()
+
+
+# Names what a dataset digest covers; a change to what it covers changes it.
+DATASET_DIGEST_FORMAT = b"metrics-book dataset compile digest 2"
+
+
+# Text anfra shows people and never compiles: a name in it reads nothing.
+_PROSE = frozenset({"description", "label"})
+
+
+def block_words(tokens: list[Token]) -> list[tuple[str, str, frozenset[str]]]:
+    """Each top-level block of a file: its keyword, its name and every word in
+    its code, strings, SQL and AQL, casefolded, but not in a description or
+    label."""
+    found: list[tuple[str, str, set[str]]] = []
+    depth = 0
+    for index, token in enumerate(tokens):
+        if (
+            depth == 0
+            and token.kind == "word"
+            and token.text in ("Model", "Dataset", "Relationship")
+            and index + 1 < len(tokens)
+        ):
+            found.append((token.text, tokens[index + 1].text, set()))
+        depth += token.kind == "{"
+        depth -= token.kind == "}"
+        prose = (
+            index >= 2
+            and tokens[index - 1].kind == ":"
+            and tokens[index - 2].text in _PROSE
+        )
+        if found and token.kind in ("word", "string", "heredoc") and not prose:
+            found[-1][2].update(
+                word.casefold() for word in re.findall(r"[A-Za-z_]\w*", token.text)
+            )
+    return [(kind, name, frozenset(words)) for kind, name, words in found]
+
+
+def dataset_digests(
+    blocks: tuple[AmlBlock, ...],
+    files: dict[Path, tuple[str, bytes]],
+    words: dict[Path, list[tuple[str, str, frozenset[str]]]],
+    context: bytes,
+) -> tuple[tuple[str, str], ...]:
+    """A digest per dataset of everything its compile reads, so compiled SQL
+    is kept across a deploy that changes only other datasets.
+
+    The catalog reads only plain Model, Dataset and Relationship blocks; any
+    other form is refused before this runs (AmlFormUnsupportedError), so a
+    dataset's compile reads no other Dataset. It reads its own block, and every
+    Model and Relationship block whose name that block's code, SQL or AQL
+    names, and every one those name in turn, to the end: a query model's
+    `{{ #base }}` reads base. Besides them, `context`: the warehouse anfra
+    compiles for. Each digest covers the whole files that hold them, and the
+    dataset's name, so no two datasets share one. A dataset that names a
+    model it does not find once, or reaches a name declared more than once,
+    gets none, and the api keys it by the whole source digest."""
+    declared: dict[str, list[tuple[Path, frozenset[str]]]] = defaultdict(list)
+    own: dict[str, frozenset[str]] = {}
+    for path, found in words.items():
+        for kind, name, mentioned in found:
+            if kind == "Dataset":
+                own[name] = mentioned
+            else:
+                # In any case: a name anfra may match in another case reads it.
+                declared[name.casefold()].append((path, mentioned))
+    result: list[tuple[str, str]] = []
+    for block in blocks:
+        if block.kind != "dataset" or block.name not in own:
+            continue
+        required = {
+            name.casefold()
+            for name in (
+                *block.models,
+                *(end for join in block.relationships for end in (join[0], join[2])),
+                *(detail.name for detail in block.join_details),
+            )
+        }
+        placed = all(len(declared.get(name, [])) == 1 for name in required)
+        reads, seen = {block.path}, set(required)
+        frontier = [*required, *own[block.name]]
+        while frontier and placed:
+            entries = declared.get(frontier.pop(), [])
+            if not entries:
+                continue
+            placed = len(entries) == 1
+            path, mentioned = entries[0]
+            reads.add(path)
+            for name in mentioned - seen:
+                seen.add(name)
+                frontier.append(name)
+        if not placed:
+            continue
+        digest = hashlib.sha256(DATASET_DIGEST_FORMAT)
+        for part in (block.name.encode(), context):
+            digest.update(len(part).to_bytes(8) + part)
+        for relative, data in sorted(files[each] for each in reads):
+            encoded = relative.encode()
+            digest.update(len(encoded).to_bytes(8) + encoded + data)
+        result.append((block.name, digest.hexdigest()))
+    return tuple(result)
 
 
 def read_semantic_source(
@@ -210,11 +314,21 @@ def read_semantic_source(
 
 
 def semantic_source_catalog(
-    root: Path, read_file: Callable[[Path], bytes] = _read
+    root: Path,
+    read_file: Callable[[Path], bytes] = _read,
+    *,
+    compile_context: bytes | None = None,
 ) -> SemanticSource:
+    """The served source's digest and blocks, and with `compile_context` (the
+    warehouse anfra compiles for) each dataset's compile digest."""
     digest = hashlib.sha256()
     files: list[Parsed] = []
     refusal: CalendarRefusal | None = None
+    hashed: dict[Path, tuple[str, bytes]] = {}
+    words: dict[Path, list[tuple[str, str, frozenset[str]]]] = {}
+    # A file anfra may serve that the reader does not read: no dataset's
+    # inputs can then be placed.
+    unread = False
     for path in files_under(root, missing_ok=True):
         parts = path.relative_to(root).parts
         if path.suffix.lower() != ".aml" or any(
@@ -226,7 +340,9 @@ def semantic_source_catalog(
         digest.update(
             len(relative).to_bytes(8) + relative + hashlib.sha256(data).digest()
         )
+        hashed[path] = ("/".join(parts), hashlib.sha256(data).digest())
         if path.suffix != ".aml":
+            unread = True
             refusal = refusal or CalendarRefusal(
                 "/".join(parts), 1, "file_not_read", path.suffix
             )
@@ -239,6 +355,7 @@ def semantic_source_catalog(
                 )
             continue
         tokens = tokenize(data.decode(), path)
+        words[path] = block_words(tokens)
         refusal = refusal or calendar_refusal(tokens, "/".join(parts))
         parsed = Parser(path, tokens).read()
         for name in (
@@ -252,8 +369,15 @@ def semantic_source_catalog(
                     "alert source checks. Rename it without that prefix."
                 )
         files.append(parsed)
+    blocks = resolve_files(files)
     return SemanticSource(
-        digest.hexdigest(), resolve_files(files), refusal is None, refusal
+        digest.hexdigest(),
+        blocks,
+        refusal is None,
+        refusal,
+        ()
+        if compile_context is None or unread
+        else dataset_digests(blocks, hashed, words, compile_context),
     )
 
 

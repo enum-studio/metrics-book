@@ -1836,12 +1836,12 @@ inserts and deletes rows and updates only sql and used_at; backup_reader holds
 MAINTAIN only, to lock it for a dump, and backups leave its rows out. A row holds SQL, AQL and
 input for a request no row rule shaped, so it names no principal and no rule
 value, but it can hold a caller's filter literals, like query_execution. Rows
-are never trusted with what runs: each request proves the stored SQL, and anfra
-must stream the same SQL or the request answers 503 and the row is deleted.
-A writer of the table can therefore refuse queries until the rows are deleted,
-and make the warehouse run a request's real compile once per planted row before
-its stream proof refuses it, but never change what a query reads ("Compile each
-governed query once", below).
+are never trusted with what runs: each request proves the stored SQL, and when
+anfra streams other SQL the row is deleted and the streamed SQL is proved
+before a row is read. A writer of the table can therefore refuse queries whose
+planted SQL fails the proof, and make the warehouse run a request's real
+compile once per planted row, but never change what a query reads ("Compile
+each governed query once", below).
 
 Request inspection rechecks query traces and model dataset permissions on every
 poll. Model checks first require a passed catalog_sync matching the API SHA.
@@ -3790,7 +3790,18 @@ compile instead of two.
 
 - **What is kept.** SQL only: never a decision, a mask or a row. The key is a
   SHA-256 of the dataset, the AQL, the input with the row rules' filters
-  joined and the served semantic source digest. SQL with no date literal is
+  joined and the dataset's compile digest. That digest, built with the
+  catalog (`dataset_digests`, `semantic_source.py`), covers the files of the
+  dataset's own block and of every Model and Relationship block its code,
+  SQL or AQL names, and every one those name, to the end (a query model's
+  `{{ #base }}` reads base), and the warehouse type and settings from
+  `stack.yml`, so a deploy that changes only other datasets keeps its SQL.
+  A dataset whose inputs cannot all be placed (a model declared twice, a
+  file the reader does not parse) has none, and is keyed by the whole served
+  semantic source digest, as is everything when the catalog has no
+  `dataset_digests`. A digest that missed an input would cost a compile and
+  one warehouse run of SQL proved only as it streams, never a wrong answer:
+  the next bullet but two. SQL with no date literal is
   keyed without the UTC day. SQL with a date bound is kept only from a source
   that qualifies for calendar replay (see "No clock read is replayed on a
   later day" under kept answers): with fixed page dates it is keyed without
@@ -3808,13 +3819,19 @@ compile instead of two.
 - **What may be kept.** SQL is kept only after a run that proved it and
   whose streamed `compiled` SQL equalled it. A plan a proof refused on its
   first compile is never kept.
-- **anfra runs the kept SQL.** On a hit, the streamed `compiled` SQL must
-  equal the kept SQL, or the answer is refused with 503
-  `compiled_plan_changed`, no row is kept and the kept SQL is dropped. anfra
-  starts the run as it announces the SQL, so such a mismatch costs one run on
-  the warehouse before the stream's own proof refuses or admits its rows.
-  One exception: a day-keyed hit whose UTC day ended before anfra ran it is
-  handled as a fresh compile (below), logged, and its kept SQL dropped.
+- **anfra runs the kept SQL.** On a hit, the streamed `compiled` SQL is
+  compared with the kept SQL. When it differs, the kept SQL and any kept
+  answer for the request are dropped, a warning with reason
+  `compiled_plan_changed` is logged, and the streamed SQL is proved for this
+  reader before its first row is read, as a fresh compile's is (below):
+  nothing of that run is kept, and a proof that refuses it refuses the
+  request. Until 12 December 2026 a mismatch answered 503 instead; the
+  reader now gets an answer in the same request, and the warning shows a
+  dataset digest that missed an input. anfra starts the run as it announces
+  the SQL, so such a mismatch costs one run on the warehouse before the
+  stream's own proof refuses or admits its rows: a function the proof
+  refuses has then run once. A day-keyed hit whose UTC day ended before
+  anfra ran it is handled the same way, logged at info.
 - **A fresh compile is as before.** When anfra compiles the run differently
   from a fresh compile (a deploy or UTC midnight between the two calls, or a
   shape anfra compiles differently each time), the streamed SQL is proved
@@ -3827,9 +3844,10 @@ compile instead of two.
   Postgres (`compiled_sql`, `compiled-sql-store.ts`), by key and anfra
   version: 5,000 rows, 256 KiB of SQL each, deleted after 7 days unread. A
   row-scoped request neither writes nor reads it. A stored row is proved and
-  compared like a kept one, so a writer of the table can refuse queries and,
-  once per planted row, make the warehouse run the request's real compile
-  before its stream proof; it can never change what a query reads.
+  compared like a kept one, so a writer of the table can refuse queries whose
+  planted SQL fails the proof and, once per planted row, make the warehouse
+  run the request's real compile, which the stream proof then proves; it can
+  never change what a query reads.
 - **At boot.** Before it serves, the api reads its rows back into memory,
   at most 1,000 and 8 MiB of SQL. Then, without a principal and one at a
   time, it compiles one fixed probe per served dataset
@@ -3862,8 +3880,8 @@ compile instead of two.
   is stored only when a compile from the start of today gives exactly the
   SQL kept for today, so a reference time that showed in the SQL as more
   than its day keeps nothing. Its row is proved and compared like every
-  stored row: if anfra runs anything else the next day, the reader gets one
-  503 `compiled_plan_changed` and the row is dropped. Row-scoped requests
+  stored row: if anfra runs anything else the next day, the row is dropped
+  and the reader's answer comes from the SQL anfra runs, proved. Row-scoped requests
   are not stored, so they are not compiled ahead.
 - **After anfra restarts.** The api's health check reads anfra's
   `instance_id` from `/core.status`, the allowlisted status call. When a

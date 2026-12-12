@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   COMPILED_SQL_ENTRIES,
   DAY_TURN_MS,
+  compileDigest,
   compiledSqlCache,
   compiledSqlDay,
   compiledSqlKey,
@@ -57,6 +58,23 @@ describe("compiledSqlKey", () => {
     expect(today).not.toBe(compiledSqlKey(request));
     expect(compiledSqlKey(request, "2026-12-03")).not.toBe(today);
     expect(compiledSqlKey({ ...request }, "2026-12-02")).toBe(today);
+  });
+
+  it("is keyed by the dataset's own compile digest, else the whole source's, else nothing", () => {
+    const own = "c".repeat(64);
+    const whole = "a".repeat(64);
+    const catalog = {
+      semanticSourceDigest: whole,
+      datasetDigest: (dataset: string) =>
+        dataset === "ecommerce_sales" ? own : undefined,
+    };
+    expect(compileDigest(catalog, "ecommerce_sales")).toBe(own);
+    expect(compileDigest(catalog, "ecommerce_site")).toBe(whole);
+    expect(compileDigest({ semanticSourceDigest: whole }, "x")).toBe(whole);
+    // Without the whole source's digest nothing is kept, own digest or not.
+    expect(
+      compileDigest({ datasetDigest: () => own }, "ecommerce_sales"),
+    ).toBeUndefined();
   });
 
   it("reads the day in UTC", () => {

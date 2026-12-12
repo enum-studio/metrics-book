@@ -131,6 +131,7 @@ import { describedMetricTexts, metricText } from "./metric-text.js";
 import { visibleDatasets } from "./visibility.js";
 import type { RateLimiter } from "./rate-limit.js";
 import {
+  compileDigest,
   compiledSqlCache,
   compiledSqlDay,
   compiledSqlHorizon,
@@ -154,6 +155,8 @@ export interface DatasetCatalog {
   /** Every dataset the api serves, in no particular order. */
   names(): string[];
   semanticSourceDigest?: string;
+  /** A dataset's own compile digest (compiled-sql.ts, compileDigest). */
+  datasetDigest?(dataset: string): string | undefined;
   fixedCalendarSource?: boolean;
   rowRules?(dataset: string): readonly RowRule[];
   rowJoins?(dataset: string): readonly RowJoin[];
@@ -403,20 +406,6 @@ const MAX_LINK = 2048;
 
 type DatasetAction =
   "describe" | "query" | "read_query_result" | "download_query_result";
-
-/** Kept SQL that anfra no longer compiles the same way: a retry compiles afresh. */
-const compiledPlanChanged = () =>
-  new ServiceError(
-    503,
-    "compiled_plan_changed",
-    "The query's definitions or published data changed while it ran. Retry in a few seconds.",
-    5,
-    {
-      field: "aql",
-      rule: "anfra runs the SQL proved for the query before it ran.",
-      suggestion: "Retry in a few seconds.",
-    },
-  );
 
 const auditError = (error: unknown) =>
   error instanceof AnfraQueueTimeout
@@ -2750,6 +2739,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       maxBytes,
                     })
                   : null;
+              // Compiled SQL is keyed by what this dataset's compile reads,
+              // so a deploy that changes only other datasets keeps it; the
+              // kept answer above stays keyed by the whole source.
+              const sqlDigest = compileDigest(catalog, dataset) ?? null;
               const compileNow = () =>
                 engine
                   .compile({ dataset, aql, input, signal: deadline })
@@ -2799,7 +2792,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 const key =
                   compiledRequest === undefined
                     ? null
-                    : compiledSqlKey(compiledRequest, sqlDay);
+                    : compiledSqlKey(
+                        { ...compiledRequest, semanticSourceDigest: sqlDigest },
+                        sqlDay,
+                      );
                 const kept =
                   freshSql === undefined
                     ? (keptAnswer?.sql ??
@@ -2905,12 +2901,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
                         : async (sql: string) => {
                             stream.matched = sql === proved?.sql;
                             // Kept SQL must be the SQL anfra runs. Otherwise the
-                            // answer is refused and the SQL dropped, so the next
-                            // ask compiles afresh: a deploy, a publish or UTC
-                            // midnight came between. A fresh compile that anfra
-                            // compiles differently to run is proved again below,
-                            // as before, and never kept. So is SQL kept for a
-                            // UTC day that ended while it waited to run.
+                            // kept SQL is dropped, and the SQL anfra runs is
+                            // proved here, before its first row is read, as a
+                            // fresh compile anfra compiles differently is: this
+                            // request's own proof, and nothing of it kept. A
+                            // deploy or UTC midnight came between, or a dataset
+                            // digest missed an input of its compile; the
+                            // warning shows the last. A proof that refuses the
+                            // SQL refuses the answer, as for any compile.
                             if (
                               !stream.matched &&
                               proved?.kept &&
@@ -2927,10 +2925,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                               if (answerKey !== null)
                                 queryAnswers.delete(answerKey);
                               logger.warn(
-                                "anfra ran SQL other than the kept SQL proved for it",
+                                "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
                                 { dataset, reason: "compiled_plan_changed" },
                               );
-                              throw compiledPlanChanged();
                             }
                             await proveFirst(sql);
                             executionVerified = true;
@@ -2963,13 +2960,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 compiledSql.set(
                   proved.key,
                   proved.sql,
-                  rowScope === null && compiledRequest?.semanticSourceDigest
+                  rowScope === null && compiledRequest && sqlDigest !== null
                     ? {
                         dataset,
                         aql,
                         input,
-                        semanticSourceDigest:
-                          compiledRequest.semanticSourceDigest,
+                        semanticSourceDigest: sqlDigest,
                         utcDay: compiledRequest.utcDay,
                       }
                     : undefined,

@@ -2816,9 +2816,10 @@ describe("a governed query compiled once", () => {
     }
   });
 
-  it("answers 503 when anfra runs SQL other than the kept SQL, then compiles afresh", async () => {
-    // anfra compiles the run differently from the kept SQL, as a deploy or
-    // UTC midnight between the two would: here, another alias.
+  it("proves the SQL anfra runs in the same request when it differs from the kept SQL, answers, and keeps nothing", async () => {
+    // anfra compiles the run differently from the kept SQL, as a deploy, UTC
+    // midnight or a dataset digest that missed an input would: here,
+    // another alias. The reader gets an answer, not a retry.
     let skew = false;
     const skewed: SemanticEngine = {
       ...engine,
@@ -2832,21 +2833,59 @@ describe("a governed query compiled once", () => {
     const { queries, asked } = services(sha256, [], false, undefined, skewed);
     const ask = () =>
       queries.queryDataset(viewer(), { dataset, aql: byCustomer, limit: 20 });
-    await ask();
+    const first = await ask();
     expect(asked).toEqual({ rows: 1, compiles: 1 });
     skew = true;
-    expect(await refusal(ask())).toMatchObject({
-      status: 503,
-      code: "compiled_plan_changed",
-    });
+    const changed = await ask();
     expect(asked).toEqual({ rows: 2, compiles: 1 });
-    // The kept SQL is gone: the next ask compiles again, and answers.
-    skew = false;
-    const answer = await ask();
-    expect(asked).toEqual({ rows: 3, compiles: 2 });
-    expect(answer.masked_fields).toEqual([
+    // Proved and masked for this reader as a fresh compile's run is.
+    expect(changed.masked_fields).toEqual([
       expect.objectContaining({ field: "c", mask: "sha256" }),
     ]);
+    expect(changed.result.records).toEqual(first.result.records);
+    // The kept SQL is gone, and the run's SQL was not kept in its place:
+    // the next ask compiles again, and that compile is kept.
+    skew = false;
+    await ask();
+    expect(asked).toEqual({ rows: 3, compiles: 2 });
+    await ask();
+    expect(asked).toEqual({ rows: 4, compiles: 2 });
+  });
+
+  it("refuses the SQL anfra runs before a row is read when it differs from the kept SQL and its proof refuses it", async () => {
+    // The kept SQL passes the viewer's proof; the SQL anfra runs filters on
+    // the masked customer, as a changed definition might.
+    const definition = `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { ${orders}.customer_id != 'c_0' } }`;
+    let skew = false;
+    let batches = 0;
+    const skewed: SemanticEngine = {
+      ...engine,
+      queryRows: (principal, input, onBatch) =>
+        engine.queryRows(
+          principal,
+          skew ? { ...input, aql: definition } : input,
+          (rows, signal) => {
+            batches++;
+            return onBatch(rows, signal);
+          },
+        ),
+    };
+    const { queries, asked } = services(sha256, [], false, undefined, skewed);
+    const ask = () =>
+      queries.queryDataset(viewer(), { dataset, aql: byCustomer, limit: 20 });
+    await ask();
+    expect(asked).toEqual({ rows: 1, compiles: 1 });
+    const read = batches;
+    skew = true;
+    expect(await refusal(ask())).toMatchObject({
+      status: 403,
+      code: "masked_field_filter",
+    });
+    expect(batches).toBe(read);
+    // The kept SQL was dropped all the same: the next ask compiles afresh.
+    skew = false;
+    await ask();
+    expect(asked).toEqual({ rows: 3, compiles: 2 });
   });
 });
 
@@ -2914,23 +2953,24 @@ describe("a governed query compiled by another api process", () => {
     expect(second.asked).toEqual({ rows: 0, compiles: 0 });
   });
 
-  it("refuses a stored plan anfra does not run, drops it, and compiles afresh", async () => {
+  it("drops a stored plan anfra does not run, and answers from the SQL anfra runs, proved", async () => {
     await clear();
     const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
     const ask = (queries: ReturnType<typeof services>["queries"]) =>
       queries.queryDataset(viewer(), { dataset, aql: byCountry, limit: 20 });
     const answer = await ask(shared(apiProcess()).queries);
     await settled(1);
-    // Postgres is not trusted with what runs: a changed row is refused.
+    // Postgres is not trusted with what runs: a changed row never changes what runs.
     await migrator.query(
       "update compiled_sql set sql = '/* changed */ ' || sql where dataset = $1",
       [dataset],
     );
     const second = shared(apiProcess());
-    expect(await refusal(ask(second.queries))).toMatchObject({
-      status: 503,
-      code: "compiled_plan_changed",
-    });
+    // The changed row is proved, then anfra streams other SQL: that SQL is
+    // proved in the same request, answers, and is not kept.
+    const changed = await ask(second.queries);
+    expect(changed.result.records).toEqual(answer.result.records);
+    expect(second.asked).toEqual({ rows: 1, compiles: 0 });
     await settled(0);
     const again = await ask(second.queries);
     expect(again.result.records).toEqual(answer.result.records);

@@ -19,7 +19,11 @@ export type CompiledSqlRequest = {
   aql: string;
   /** The input sent to anfra, with the row rules' filters joined. */
   input: QueryTransforms | undefined;
-  /** The served AML, as the catalog publisher recorded it. */
+  /**
+   * The served AML, as the catalog publisher recorded it: for compiled SQL,
+   * the digest of what the dataset's compile reads (compileDigest); for a
+   * kept answer, the whole source's.
+   */
   semanticSourceDigest: string | null;
   /**
    * The runs in force (RunsInForce.stamp): a publish or rollback changes it.
@@ -37,6 +41,29 @@ export type CompiledSqlRequest = {
    */
   utcDay: string;
 };
+
+/** What the api reads of the catalog to key a dataset's compiled SQL. */
+export type CompileDigests = {
+  semanticSourceDigest?: string;
+  /** The dataset's own compile digest, when the catalog has one for it. */
+  datasetDigest?(dataset: string): string | undefined;
+};
+
+/**
+ * The digest a dataset's compiled SQL is keyed and stored by: the digest of
+ * what its compile reads, its Dataset, the Models it lists or joins, the
+ * Relationships it names and the warehouse (semantic_source.dataset_digests),
+ * so a deploy that changes only other datasets keeps its SQL. The whole
+ * source's digest where the catalog has none for it, and nothing without
+ * that, so nothing is kept. Kept answers stay keyed by the whole source.
+ */
+export function compileDigest(
+  catalog: CompileDigests,
+  dataset: string,
+): string | undefined {
+  if (catalog.semanticSourceDigest === undefined) return undefined;
+  return catalog.datasetDigest?.(dataset) ?? catalog.semanticSourceDigest;
+}
 
 /**
  * The key of one request's SQL: a SHA-256 over all it is compiled from, the

@@ -3,8 +3,10 @@ import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import {
   DAY_TURN_MS,
+  compileDigest,
   compiledSqlDay,
   compiledSqlHorizon,
+  type CompileDigests,
   compiledSqlKey,
   hasCalendarBound,
   hasIntradayBound,
@@ -103,7 +105,7 @@ export type AheadDeps = {
     /** anfra's processes (anfra-processes.ts); one when absent. */
     processes?(): Promise<readonly string[]>;
   };
-  catalog: { semanticSourceDigest?: string; fixedCalendarSource?: boolean };
+  catalog: CompileDigests & { fixedCalendarSource?: boolean };
   /** The SQL kept for a key, memory first. */
   get(key: string): string | undefined | Promise<string | undefined>;
   /** Keeps a compile, for this process and the others. */
@@ -146,11 +148,12 @@ export async function compileAhead(
     stopped: false,
     ms: 0,
   };
-  const digest = deps.catalog.semanticSourceDigest;
-  if (digest === undefined) {
+  if (deps.catalog.semanticSourceDigest === undefined) {
     report.skipped = requests.length;
     return report;
   }
+  const digestOf = (request: AheadRequest): string =>
+    compileDigest(deps.catalog, request.dataset) ?? "";
   const stop = deps.stop ?? (() => false);
   const retry = deps.busyRetryMs ?? AHEAD_BUSY_RETRY_MS;
   const readersFirst = async () => {
@@ -177,7 +180,7 @@ export async function compileAhead(
     dataset: request.dataset,
     aql: request.aql,
     input: request.input,
-    semanticSourceDigest: digest,
+    semanticSourceDigest: digestOf(request),
     utcDay,
     ...(request.usedAt !== undefined && { usedAt: request.usedAt }),
   });
@@ -191,7 +194,7 @@ export async function compileAhead(
     );
     const day = compiledSqlDay(horizon, now());
     const key = compiledSqlKey(
-      { ...request, semanticSourceDigest: digest },
+      { ...request, semanticSourceDigest: digestOf(request) },
       day,
     );
     if ((await deps.get(key)) !== undefined) {
@@ -226,7 +229,7 @@ export async function compileAhead(
       report.skipped += 1;
       return false;
     }
-    const base = { ...request, semanticSourceDigest: digest };
+    const base = { ...request, semanticSourceDigest: digestOf(request) };
     const next = compiledSqlKey(base, tomorrow);
     if ((await deps.get(next)) !== undefined) {
       report.present += 1;
