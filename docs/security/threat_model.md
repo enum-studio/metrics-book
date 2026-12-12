@@ -9144,6 +9144,8 @@ and doctor gains no finding. Backups already exclude these reconstructible
 real-number PNGs, as the encrypted dump test proves.
 Explicitly disabled previews record no step or heartbeat, and monitoring omits
 their Gatus endpoint. Enabled previews without a key record `preview_key_missing`.
+Pages without a declared `report_preview` account record `preview_account_missing`
+with the file to change and a suggestion; nothing renders and no token is asked for.
 
 PostgreSQL has a 256 MiB shared-memory ceiling within its existing 1 GiB
 container memory limit. The template's parallel Profit queries exhausted
