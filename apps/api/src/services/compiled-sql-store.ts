@@ -16,6 +16,8 @@ import {
 } from "./compile-ahead.js";
 import {
   DAY_TURN_MS,
+  compileDigest,
+  type CompileDigests,
   compiledSqlDay,
   compiledSqlHorizon,
   compiledSqlKey,
@@ -100,8 +102,7 @@ export function sharedCompiledSql(options: {
   engine: Pick<SemanticEngine, "status" | "weekStarts"> & AheadEngine;
   /** Readers' anfra admission: compiles ahead wait while it is busy. */
   admission?: AheadAdmission;
-  catalog: {
-    semanticSourceDigest?: string;
+  catalog: CompileDigests & {
     fixedCalendarSource?: boolean;
     names?(): string[];
   };
@@ -495,8 +496,7 @@ async function warmCompiledSql(
     memory: CompiledSqlCache;
     pool: pg.Pool;
     engine: AheadEngine;
-    catalog: {
-      semanticSourceDigest?: string;
+    catalog: CompileDigests & {
       fixedCalendarSource?: boolean;
       names?(): string[];
     };
@@ -527,6 +527,9 @@ async function warmCompiledSql(
   const stamp = await own.compiler();
   if (digest === undefined || stamp === null) return report;
   const utcDay = utcDayOf(now());
+  // Each row is current while its digest is its dataset's compile digest now:
+  // the dataset's own, or the whole source's for a dataset without one.
+  const [named, digests] = datasetDigestColumns(catalog);
   try {
     await own.prune();
     // Bounded in bytes as well as rows: Postgres holds up to 256 KiB a row.
@@ -535,13 +538,13 @@ async function warmCompiledSql(
          select key, sql, used_at,
                 sum(octet_length(sql)) over (order by used_at desc, key) as bytes
            from compiled_sql
-          where compiler = $1 and semantic_source_digest = $2
+          where compiler = $1 and semantic_source_digest = ${CURRENT_DIGEST}
             and octet_length(sql) <= $3 / 8
           order by used_at desc, key
           limit $4) kept
         where bytes <= $3
         order by used_at desc, key`,
-      [stamp, digest, PRELOADED_SQL_BYTES, PRELOADED_COMPILES],
+      [stamp, digest, PRELOADED_SQL_BYTES, PRELOADED_COMPILES, named, digests],
     );
     for (const row of kept.rows.toReversed()) memory.set(row.key, row.sql);
     report.preloaded = kept.rows.length;
@@ -556,14 +559,24 @@ async function warmCompiledSql(
     }>(
       `select dataset, aql, input, changed, used_at from (
          select distinct on (dataset, aql, input) dataset, aql, input, used_at,
-                (compiler <> $1 or semantic_source_digest <> $2) as changed
+                (compiler <> $1
+                 or semantic_source_digest <> ${CURRENT_DIGEST_AT_7}) as changed
            from compiled_sql
           where used_at > clock_timestamp() - make_interval(days => $4)
-            and (compiler <> $1 or semantic_source_digest <> $2
+            and (compiler <> $1
+                 or semantic_source_digest <> ${CURRENT_DIGEST_AT_7}
                  or utc_day <> $5::date)
           order by dataset, aql, input, used_at desc) asked
         order by used_at desc limit $3`,
-      [stamp, digest, aheadBudget(processes), STORED_COMPILE_DAYS, utcDay],
+      [
+        stamp,
+        digest,
+        aheadBudget(processes),
+        STORED_COMPILE_DAYS,
+        utcDay,
+        named,
+        digests,
+      ],
     );
     const pending = asked.rows.flatMap((row) => {
       // A stored request is a caller's text: before anfra sees it again it
@@ -577,7 +590,11 @@ async function warmCompiledSql(
       );
       if (!row.changed && day === undefined) return [];
       const key = compiledSqlKey(
-        { ...request, semanticSourceDigest: digest },
+        {
+          ...request,
+          semanticSourceDigest:
+            compileDigest(catalog, request.dataset) ?? digest,
+        },
         day,
       );
       // Compiled again, it is as old as the read it was compiled for.
@@ -646,6 +663,36 @@ async function warmCompiledSql(
 }
 
 /**
+ * The datasets with their own compile digest, and the digests, as two
+ * columns of one `unnest`: CURRENT_DIGEST reads a row's dataset's from them.
+ */
+function datasetDigestColumns(
+  catalog: CompileDigests & { names?(): string[] },
+): [string[], string[]] {
+  const named: string[] = [];
+  const digests: string[] = [];
+  for (const name of catalog.names?.() ?? []) {
+    const own = catalog.datasetDigest?.(name);
+    if (own === undefined) continue;
+    named.push(name);
+    digests.push(own);
+  }
+  return [named, digests];
+}
+
+/**
+ * The compile digest a compiled_sql row's dataset has now (compileDigest), in
+ * SQL: its own from the arrays at $5 and $6 (CURRENT_DIGEST) or $6 and $7
+ * (CURRENT_DIGEST_AT_7), or the whole source's at $2.
+ */
+const CURRENT_DIGEST = `coalesce((select own.digest
+    from unnest($5::text[], $6::text[]) as own(dataset, digest)
+   where own.dataset = compiled_sql.dataset), $2)`;
+const CURRENT_DIGEST_AT_7 = `coalesce((select own.digest
+    from unnest($6::text[], $7::text[]) as own(dataset, digest)
+   where own.dataset = compiled_sql.dataset), $2)`;
+
+/**
  * Before 00:00 UTC: compiles the next day's SQL for every request keyed by
  * its day that readers asked for in the last week, the most recently used
  * first, so the new day's first readers find it kept. anfra compiles it from
@@ -657,7 +704,7 @@ async function compileNextDay(
   context: {
     pool: pg.Pool;
     engine: AheadEngine;
-    catalog: { semanticSourceDigest?: string; fixedCalendarSource?: boolean };
+    catalog: CompileDigests & { fixedCalendarSource?: boolean };
     admission?: AheadAdmission | undefined;
     now: () => number;
   },
