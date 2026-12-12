@@ -197,6 +197,9 @@ def repo(out: Path, variant: str, path: str) -> Path:
     (root / ".anfra/data_sources.yml").write_text(
         "data_sources:\n  serve:\n    type: duckdb\n    connection:\n"
         f"      path: {json.dumps(path)}\n"
+        # A second source for readiness, so the first query of `serve` is
+        # still the one that opens it.
+        '  ready:\n    type: duckdb\n    connection:\n      path: ":memory:"\n'
     )
     for item in [root, root / ".anfra", *root.rglob("*")]:
         item.chmod(0o755 if item.is_dir() else 0o644)
@@ -259,21 +262,20 @@ def start(name: str, root: Path, facts: dict) -> str:
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(f"{url}/api/core.status", timeout=5) as answer:
-                if answer.status == 200:
-                    return url
+            if "error" not in run_sql(url, "select 1", source="ready"):
+                return url
         except (urllib.error.URLError, ConnectionError, OSError):
             # Refused or reset until anfra listens: still starting, so retry.
             time.sleep(0.2)
             continue
         time.sleep(0.2)
     logs = sh("docker", "logs", "--tail", "30", name, check=False)
-    raise RuntimeError(f"{name} never answered core.status: {logs}")
+    raise RuntimeError(f"{name} never answered a query: {logs}")
 
 
-def run_sql(url: str, sql: str) -> dict:
+def run_sql(url: str, sql: str, source: str = "serve") -> dict:
     body = json.dumps(
-        {"lang": "sql", "data_source": "serve", "query": sql, "page_size": 1000}
+        {"lang": "sql", "data_source": source, "query": sql, "page_size": 1000}
     )
     request = urllib.request.Request(
         f"{url}/api/core.query",

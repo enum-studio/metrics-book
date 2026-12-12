@@ -38,5 +38,7 @@ for _ in $(seq 60); do
 done
 echo "probe start $(date -u +%H:%M:%S) load $(cut -d' ' -f1-3 /proc/loadavg)"
 uv run python "$here/probe.py" --project "$project" --url "$url" --out "$out" \
-  --rounds "${ROUNDS:-3}" --warm "${WARM:-3}" "${STEPS:-all}" || echo "probe failed"
+  --rounds "${ROUNDS:-3}" --warm "${WARM:-3}" \
+  --variants "${VARIANTS:-base,threads1,threads_half,no_insertion_order,file_cache_off}" \
+  "${STEPS:-all}" || echo "probe failed"
 echo "end $(date -u +%H:%M:%S) load $(cut -d' ' -f1-3 /proc/loadavg)"
