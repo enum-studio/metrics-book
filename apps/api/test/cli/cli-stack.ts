@@ -657,7 +657,8 @@ export async function startCliStack(
     createdRequests.unsubscribe(countAnfraRequest);
     pinnedCredentials.clear();
     pinnedRequests.clear();
-    // The sentinel reader ends on its own when its stdin closes.
+    // A closed stdin ends the reader inside the ops container too, where the
+    // kill below reaches only the docker client.
     sentinels?.end();
     await Promise.all(
       [...children].map(
@@ -1470,8 +1471,12 @@ export async function startCliStack(
         return { run_id, git_sha: seeded.gitSha };
       },
       async prepareOpsJobs(threeRuns = false) {
-        if (options.opsWarehouse !== "postgres")
-          opsFilesystem ??= await startLinuxOpsFilesystem(root);
+        if (options.opsWarehouse !== "postgres" && !opsFilesystem) {
+          opsFilesystem = await startLinuxOpsFilesystem(root);
+          // A reader started before this reads the host's marts.
+          sentinels?.end();
+          sentinels = undefined;
+        }
         await opsFixture(threeRuns ? "prepare_three" : "prepare");
         await migrator.query(
           "update catalog_node set attrs = attrs || $1::jsonb where id = $2",
@@ -1758,15 +1763,27 @@ export async function startCliStack(
       const stopped = finished(worker).then(() => {
         throw new Error("Ops sentinel reader stopped");
       });
-      stopped.catch(() => undefined);
       let last: Promise<unknown> = Promise.resolve();
-      return {
+      const reader = {
         read() {
           const next = last.then(async () => {
             stdin.write("sentinel\n");
-            const line = await Promise.race([lines.next(), stopped]);
-            if (line.done) throw new Error("Ops sentinel reader stopped");
-            return line.value;
+            // Each read keeps the 180 seconds a check had as its own process.
+            let timer: NodeJS.Timeout | undefined;
+            const expired = new Promise<never>((_, reject) => {
+              timer = setTimeout(() => {
+                worker.kill();
+                reject(new Error("Ops sentinel read took over 180 seconds"));
+              }, 180_000);
+            });
+            try {
+              const line = await Promise.race([lines.next(), stopped, expired]);
+              // Output ends before the process closes; its exit has the reason.
+              if (line.done) return await stopped;
+              return line.value;
+            } finally {
+              clearTimeout(timer);
+            }
           });
           last = next.catch(() => undefined);
           return next;
@@ -1775,6 +1792,12 @@ export async function startCliStack(
           stdin.end();
         },
       };
+      // A stopped reader is replaced at the next read, as each check once
+      // started its own process.
+      stopped.catch(() => {
+        if (sentinels === reader) sentinels = undefined;
+      });
+      return reader;
     }
     async function opsFixture(
       action: string,
