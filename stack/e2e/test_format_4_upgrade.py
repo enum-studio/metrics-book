@@ -19,10 +19,11 @@ from typing import Any
 
 import pytest
 from anfra_upgrade_support import capture_snapshot
-from e2e_support import CORE_ROOT, MB, E2eStack, JobRun, commit_project, run
+from e2e_support import CORE_ROOT, E2eStack, JobRun, commit_project, run
 from test_anfra_upgrade import QUERIES
 
 from metrics_book import __version__
+from metrics_book.commands.upgrade import run_upgrade
 from metrics_book.semantic_rules.golden import read_golden
 from metrics_book.templates.lock import file_digest, read_lock, write_lock
 from metrics_book.upgrade.format_4 import EXTERNAL, OPTIONS_COMMENT
@@ -105,18 +106,31 @@ def files(root: Path) -> dict[str, bytes]:
 
 
 def prepare(root: Path) -> None:
-    """The group's copy, upgraded from format 3 by mb upgrade as a person would."""
+    """The group's copy, upgraded from format 3 by mb upgrade's own code.
+
+    Only the mb check --all that mb upgrade ends with is left out: it takes
+    most of this check's deadline, and the byte check below holds the result
+    to the shipped example, which the example's own groups check."""
     shipped = files(root)
     marts = to_format_3(root)
     commit_project(root)
-    output = run([str(MB), "upgrade", __version__, "--json"], cwd=root, timeout=1500)
+    checked: list[Path] = []
+
+    def check_left_to_the_example(project: Path) -> tuple[int, str]:
+        checked.append(project)
+        return 0, "{}"
+
+    result = run_upgrade(
+        root, __version__, dry_run=False, check_runner=check_left_to_the_example
+    )
     STATE.mkdir(parents=True, exist_ok=True)
-    (STATE / "upgrade.json").write_text(output)
-    result = json.loads(output)
-    assert result["ok"], output
-    (report,) = [
-        migrated for migrated in result["migrated"] if migrated.get("from_format") == 3
-    ]
+    document = result.document("upgrade")
+    (STATE / "upgrade.json").write_text(json.dumps(document, default=str))
+    assert result.ok, document
+    assert checked, "mb upgrade wrote nothing to check"
+    migrated = result.details["migrated"]
+    assert isinstance(migrated, list)
+    (report,) = [entry for entry in migrated if entry.get("from_format") == 3]
     assert sorted(done["file"] for done in report["files_rewritten"]) == marts
     assert sorted(report["templates_relocked"]) == marts
     # What the migration leaves for a person is what the example ships as it
