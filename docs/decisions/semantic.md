@@ -1120,9 +1120,14 @@ warm-up reads for reader shapes it knows, so neither covered such a page.
   unchanged, so one compile serves every reader without a row rule.
 - **When.** At boot, inside the boot compile's 20 seconds and before the
   stored requests, and after each passed catalog sync or change of the runs
-  in force, looked at every 15 seconds, behind readers.
-- **On record.** One `audit_event` row a pass, action `compile_ahead`, which
-  no usage count reads.
+  in force, looked at every 15 seconds. It plans a page and starts a compile
+  only while no reader waits for anfra.
+- **What it keeps.** Each page query's SQL, stored as if read six days ago:
+  it never outranks what readers asked, and a page nobody reads leaves the
+  store after a day unless a pass compiles it again.
+- **On record.** One `audit_event` row a pass, action `compile_ahead`, written
+  when the pass settles, with `status` `error` if it stopped on one. No usage
+  count reads it.
 
 What it leaves: anfra still compiles each query inside `/core.query`, hit or
 miss, 42 to 611 ms a query on Profit. Only anfra can remove that, by running

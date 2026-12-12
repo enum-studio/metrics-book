@@ -13,7 +13,9 @@ import {
 } from "./compiled-sql.js";
 import {
   DATASET_PROBE,
+  PLANNED_COMPILE_DAYS,
   PRELOADED_SQL_BYTES,
+  STORED_COMPILE_DAYS,
   STORED_SQL_BYTES,
   sharedCompiledSql,
 } from "./compiled-sql-store.js";
@@ -481,13 +483,24 @@ describe("compiled SQL shared across api processes", () => {
     await stored(1);
     const after = apiProcess();
     const page = { dataset: "ecommerce_sales", aql: SALES, input: undefined };
-    const report = await after.store.warm(() =>
-      Promise.resolve([
-        page,
-        page,
-        { ...page, aql: `explore { measures { ${SOURCE_CHECK_PREFIX}x } }` },
-      ]),
-    );
+    const settled: unknown[] = [];
+    const report = await after.store.warm({
+      requests: () =>
+        Promise.resolve([
+          page,
+          page,
+          { ...page, aql: `explore { measures { ${SOURCE_CHECK_PREFIX}x } }` },
+        ]),
+      settled: (pass) => settled.push(pass),
+    });
+    expect(settled).toEqual([
+      {
+        planned: 1,
+        compiled: 1,
+        ms: expect.any(Number) as number,
+        failed: false,
+      },
+    ]);
     expect(report).toMatchObject({
       planned: 1,
       plannedCompiled: 1,
@@ -499,15 +512,59 @@ describe("compiled SQL shared across api processes", () => {
     expect(await apiProcess().store.get(compile(SALES).key)).toBe(
       `select /* ${SALES} */ 1`,
     );
+    // Stored as read a day short of deletion: it never outranks a reader's
+    // row, and leaves the table after a day unless a reader reads it.
+    const { rows: aged } = await migrator.query<{ days: number }>(
+      `select extract(epoch from clock_timestamp() - used_at) / 86400 as days
+         from compiled_sql where aql = $1`,
+      [SALES],
+    );
+    expect(Number(aged[0]?.days)).toBeGreaterThan(
+      STORED_COMPILE_DAYS - PLANNED_COMPILE_DAYS - 0.1,
+    );
+    expect(Number(aged[0]?.days)).toBeLessThan(
+      STORED_COMPILE_DAYS - PLANNED_COMPILE_DAYS + 0.1,
+    );
   });
 
-  it("serves at the end of its boot budget however long planning takes", async () => {
+  it("serves at the end of its boot budget however long planning takes, and says what the pass did once it settles", async () => {
     const started = Date.now();
-    const report = await apiProcess({ bootMs: 200 }).store.warm(
-      () => new Promise<never>(() => undefined),
-    );
-    expect(Date.now() - started).toBeLessThan(5_000);
-    expect(report.planned).toBe(0);
+    let plan: (
+      requests: { dataset: string; aql: string; input: undefined }[],
+    ) => void = () => undefined;
+    const settled = new Promise((resolve) => {
+      void apiProcess({ bootMs: 200 })
+        .store.warm({
+          requests: () => new Promise((give) => (plan = give)),
+          settled: resolve,
+        })
+        .then((report) => {
+          expect(Date.now() - started).toBeLessThan(5_000);
+          expect(report.planned).toBe(0);
+          plan([{ dataset: "ecommerce_sales", aql: SALES, input: undefined }]);
+        });
+    });
+    expect(await settled).toMatchObject({
+      planned: 1,
+      compiled: 1,
+      failed: false,
+    });
+  });
+
+  it("says a boot pass failed when planning throws", async () => {
+    const settled: unknown[] = [];
+    await apiProcess().store.warm({
+      requests: () => Promise.reject(new Error("no catalog")),
+      settled: (pass) => settled.push(pass),
+    });
+    expect(settled).toEqual([
+      {
+        planned: 0,
+        compiled: 0,
+        ms: expect.any(Number) as number,
+        failed: true,
+      },
+    ]);
   });
 
   it("compiles a later pass only while no reader waits for anfra", async () => {

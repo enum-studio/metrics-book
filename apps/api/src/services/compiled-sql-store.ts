@@ -39,6 +39,27 @@ import {
 export const STORED_COMPILES = 5000;
 /** A row nobody read for this long is deleted. */
 export const STORED_COMPILE_DAYS = 7;
+/**
+ * A page query's SQL compiled ahead (compile-pages-ahead.ts) is stored as if
+ * a reader had read it this many days short of deletion: it never outranks a
+ * reader's row for the boot's probes, read-back or recompiles, and a page
+ * nobody reads leaves the table after a day unless a pass compiles it again.
+ */
+export const PLANNED_COMPILE_DAYS = 1;
+const plannedUsedAt = (now: number): Date =>
+  new Date(now - (STORED_COMPILE_DAYS - PLANNED_COMPILE_DAYS) * 86_400_000);
+
+/** The pages' default reads, for the boot's compile (compile-pages-ahead.ts). */
+export type PlannedPages = {
+  requests(): Promise<readonly AheadRequest[]>;
+  /** Told once the boot's pass over them settles, inside its budget or after. */
+  settled(pass: {
+    planned: number;
+    compiled: number;
+    ms: number;
+    failed: boolean;
+  }): void;
+};
 /** What a boot reads back into memory, the most recently used first. */
 export const PRELOADED_COMPILES = 1000;
 /**
@@ -117,7 +138,7 @@ export function sharedCompiledSql(options: {
    * With `planned`, the queries every page's default read sends
    * (compile-pages-ahead.ts), compiled first, inside the same budget.
    */
-  warm(planned?: () => Promise<readonly AheadRequest[]>): Promise<WarmReport>;
+  warm(planned?: PlannedPages): Promise<WarmReport>;
   /**
    * Compiles the requests whose SQL is not kept yet, behind readers, and
    * keeps them as a run keeps them; the next pass's after a publish or a
@@ -397,7 +418,10 @@ export function sharedCompiledSql(options: {
           now,
           stop: stopped,
         },
-        admittedAll(requests),
+        admittedAll(requests).map((request) => ({
+          ...request,
+          usedAt: plannedUsedAt(now()),
+        })),
         "today",
       ),
     warm: (planned) =>
@@ -569,7 +593,7 @@ async function warmCompiledSql(
     /** Stops the compiles still running after it serves, at shutdown. */
     stop?: () => boolean;
     /** The pages' default reads' queries, compiled before what readers asked. */
-    planned?: () => Promise<readonly AheadRequest[]>;
+    planned?: PlannedPages;
   },
 ): Promise<WarmReport> {
   const { memory, pool, engine, catalog, logger, now } = context;
@@ -706,23 +730,34 @@ async function warmCompiledSql(
       // definition has no stored request, and its first reader would
       // compile each of its queries.
       if (own.planned !== undefined) {
-        const planned = admittedAll(
-          await own.planned().catch((error: unknown) => {
-            logger.warn("pages not planned ahead", {
-              error: error instanceof Error ? error.name : "unknown",
-            });
-            return [];
-          }),
-        );
-        report.planned = planned.length;
-        report.left += planned.length;
-        await compileAhead(
-          ahead((compiled) => {
-            if (compiled) report.plannedCompiled += 1;
-          }),
-          planned,
-          "today",
-        );
+        const pages = own.planned;
+        const begun = now();
+        let failed = false;
+        try {
+          const planned = admittedAll(await pages.requests()).map(
+            (request) => ({ ...request, usedAt: plannedUsedAt(begun) }),
+          );
+          report.planned = planned.length;
+          report.left += planned.length;
+          await compileAhead(
+            ahead((compiled) => {
+              if (compiled) report.plannedCompiled += 1;
+            }),
+            planned,
+            "today",
+          );
+        } catch (error) {
+          failed = true;
+          logger.warn("pages not planned ahead", {
+            error: error instanceof Error ? error.name : "unknown",
+          });
+        }
+        pages.settled({
+          planned: report.planned,
+          compiled: report.plannedCompiled,
+          ms: now() - begun,
+          failed,
+        });
       }
       await compileAhead(
         ahead((compiled) => {

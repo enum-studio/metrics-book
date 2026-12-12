@@ -23,7 +23,7 @@ import { createOpsQueries } from "./ops-queries.js";
 import { createOpsWork } from "./ops-work.js";
 import { warmPlanParser } from "../semantic/plan-syntax.js";
 import { compiledSqlCache } from "./compiled-sql.js";
-import { sharedCompiledSql } from "./compiled-sql-store.js";
+import { sharedCompiledSql, type PlannedPages } from "./compiled-sql-store.js";
 import { keptAnswerStore } from "./kept-answer-store.js";
 import { createQueryEvidence } from "./query-evidence.js";
 import { createQueryService, type DatasetCatalog } from "./query.js";
@@ -273,7 +273,7 @@ export function createOpsRuntime(deps: {
      * Before the api serves: loads the SQL parser every proof uses, then reads
      * back and compiles today's SQL.
      */
-    async warmCompiledSql(planned?: () => Promise<readonly AheadRequest[]>) {
+    async warmCompiledSql(planned?: PlannedPages) {
       await warmPlanParser().catch(() => undefined);
       const report = await compiledSql.warm(planned);
       // Then each day's SQL is compiled before 00:00 UTC.

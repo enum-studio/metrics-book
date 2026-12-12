@@ -3965,7 +3965,8 @@ compile instead of two.
     attributes, so no row rule and no mask set. Both project schemas refuse a
     declared service account of that name, and no credential resolves to it.
   - *Decided and audited apart.* It plans through report, model test,
-    catalog and page services of its own. They decide with
+    catalog and page services of its own, built by `createPagePlanner`, which
+    takes no query service and no audit log. They decide with
     `planningAuthorizer`, which allows every question the planner asks,
     holds no admin permission and throws for any other principal, and write
     to `planningAudit`, which keeps no row and throws for any other
@@ -3980,14 +3981,24 @@ compile instead of two.
   - *Compiles only.* Its page read plans (`plan: true`) and never runs; its
     query service rejects any call. Each request passes the checks a stored
     request passes, then `compile-ahead.ts` compiles it behind readers and
-    keeps it by a run's rules. No row is read and no answer is kept.
+    keeps it by a run's rules. No row is read and no answer is kept. Its
+    rows are stored as read six days ago, so they never outrank a reader's
+    row in the boot's probes, read-back or recompiles, and a page nobody
+    reads leaves the table after a day.
+  - *Behind readers.* It plans a page only while no reader's query waits for
+    anfra, and compiles under the same rule.
   - *One audit row a pass.* `audit_event` gets one row a pass, action
     `compile_ahead`, resource `compiled_sql` `pages:<boot|catalog|publish>`,
-    with the queries compiled in `rows`. Usage counts `describe`, `query`
-    and `view` rows, so the planner never shows as a reader.
+    with the queries compiled in `rows`, written when the pass settles (the
+    boot's may settle after the api serves). A pass that stops on an error
+    writes `status` `error`. Usage counts `describe`, `query` and `view`
+    rows, so the planner never shows as a reader.
     `compile-pages-ahead_security_test.ts` pins the principal, both refusals,
-    the plan-only read and the row; `compiled-sql-store.test.ts` pins the
-    boot order, the budget and the readers-first lane.
+    the planner's own services on a real page with no audit row and no
+    query, the trigger and the rows; `compiled-sql-store.test.ts` pins the
+    boot order, the budget, the rows' age and the readers-first lane. That a
+    row-ruled reader keys and proves its own SQL is pinned by
+    `query-masking_security_test.ts`.
 - **After anfra restarts.** The api's health check reads anfra's
   `instance_id` from `/core.status`, the allowlisted status call. When a
   healthy answer carries a new one, anfra restarted while the api kept

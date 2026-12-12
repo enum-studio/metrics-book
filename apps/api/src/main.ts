@@ -22,12 +22,11 @@ import { createGoalsService } from "./services/goals.js";
 import { createPageRead } from "./services/page-read.js";
 import {
   createCompilePagesAhead,
+  createPagePlanner,
   passTrigger,
-  plannedRequests,
-  planningAudit,
-  planningAuthorizer,
   recordPass,
 } from "./services/compile-pages-ahead.js";
+import { readersIdle } from "./services/compile-ahead.js";
 import { ANFRA_QUERIES_IN_FLIGHT } from "./semantic/engine.js";
 import { timeMethods, timeResults, timeService } from "./http/timing.js";
 import { createMetricValuesService } from "./services/metric-values.js";
@@ -721,30 +720,16 @@ const pageRead = createPageRead({
 });
 // The pages' planner (compile-pages-ahead.ts): catalog and page services of
 // its own, which decide for it alone and keep no audit row, and a page read
-// that plans and runs nothing.
-const planningBase = {
-  ...services,
-  authorizer: planningAuthorizer(),
-  audit: planningAudit(),
-};
-const planningCatalog = catalogServices(planningBase).catalogService;
-const plannedPages = plannedRequests({
-  pageRead: createPageRead({
-    pages: createPageService({
-      ...planningBase,
-      pages,
-      catalogService: planningCatalog,
-    }),
-    catalog: planningCatalog,
-    queries: {
-      weekStarts: queries.weekStarts,
-      queryDataset: () =>
-        Promise.reject(new Error("the pages' planner runs no query")),
-    },
-    datasets: catalog,
-    limiter,
-  }),
-  pagePaths: () => pages.pages.map((page) => page.path),
+// that plans and runs nothing. It plans a page only while no reader waits.
+const plannedPages = createPagePlanner({
+  pool: services.pool,
+  catalog,
+  pages,
+  catalogFor: (planning) =>
+    catalogServices({ ...services, ...planning }).catalogService,
+  weekStarts: queries.weekStarts,
+  limiter,
+  idle: () => readersIdle(anfraAdmission),
   logger,
 });
 // The shapes the access rules give: each assignment's roles and attributes,
@@ -1028,16 +1013,17 @@ await app.authenticate.ready.catch(refuseToStart);
 // UTC. Every page's default read is compiled first, so a page nobody read
 // under this definition is compiled too, and the pass is audited once. It
 // never refuses to start.
-const bootWarm = await ops.warmCompiledSql(plannedPages);
-await recordPass(audit, {
-  trigger: "boot",
-  planned: bootWarm.planned,
-  compiled: bootWarm.plannedCompiled,
-  ms: bootWarm.ms,
-}).catch((error: unknown) => {
-  logger.warn("compile ahead not audited", {
-    error: error instanceof Error ? error.name : "unknown",
-  });
+// The pass is recorded once it settles, even when that is after the api
+// serves.
+await ops.warmCompiledSql({
+  requests: plannedPages,
+  settled: (pass) => {
+    recordPass(audit, { trigger: "boot", ...pass }).catch((error: unknown) => {
+      logger.warn("compile ahead not audited", {
+        error: error instanceof Error ? error.name : "unknown",
+      });
+    });
+  },
 });
 // Then again after each catalog sync or publish, behind readers.
 const pagesAhead = createCompilePagesAhead({

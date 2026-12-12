@@ -6,7 +6,12 @@ import type pg from "pg";
 import type { Logger } from "../log.js";
 import type { AheadReport, AheadRequest } from "./compile-ahead.js";
 import { readRunsInForce } from "./lineage-flags.js";
-import type { createPageRead } from "./page-read.js";
+import type { PageCatalog } from "../access/page-catalog.js";
+import type { CatalogService } from "./catalog.js";
+import { createPageRead } from "./page-read.js";
+import { createPageService, type PageDeps } from "./pages.js";
+import type { DatasetCatalog } from "./query.js";
+import type { RateLimiter } from "./rate-limit.js";
 
 // Compiles every page's default read before anyone reads it, so the first
 // reader after a deploy, a catalog sync or a restart finds each query's SQL
@@ -108,6 +113,8 @@ export type PlanningRead = Pick<ReturnType<typeof createPageRead>, "start">;
 export function plannedRequests(deps: {
   pageRead: PlanningRead;
   pagePaths: () => readonly string[];
+  /** Waits while readers wait for anfra, before each page. */
+  idle?: () => Promise<void>;
   logger: Logger;
 }): () => Promise<AheadRequest[]> {
   return async () => {
@@ -115,6 +122,7 @@ export function plannedRequests(deps: {
     const requests: AheadRequest[] = [];
     let refused = 0;
     for (const path of deps.pagePaths()) {
+      await deps.idle?.();
       try {
         const started = await deps.pageRead.start(
           principal,
@@ -140,6 +148,64 @@ export function plannedRequests(deps: {
   };
 }
 
+/** The planner's run-free page read never sends a query. */
+function noQuery(): Promise<never> {
+  return Promise.reject(new Error("the pages' planner runs no query"));
+}
+
+/**
+ * The pages' planner as the api builds it: catalog and page services of its
+ * own over planningAuthorizer and planningAudit, and a page read whose query
+ * service runs nothing. It takes no query service and no audit log, so none
+ * can be wired in.
+ */
+export function createPagePlanner(deps: {
+  pool: PageDeps["pool"];
+  /** The served datasets. */
+  catalog: DatasetCatalog;
+  pages: PageCatalog;
+  /** The catalog service over the authorizer and audit log it is given. */
+  catalogFor(planning: {
+    authorizer: Authorizer;
+    audit: AuditLog;
+  }): Pick<
+    CatalogService,
+    | "forPrincipal"
+    | "catalogTree"
+    | "pageMetricDescriptors"
+    | "pageDataFreshness"
+  >;
+  weekStarts: string;
+  limiter: RateLimiter;
+  idle?: () => Promise<void>;
+  logger: Logger;
+}): () => Promise<AheadRequest[]> {
+  const planning = { authorizer: planningAuthorizer(), audit: planningAudit() };
+  const catalogService = deps.catalogFor(planning);
+  return plannedRequests({
+    pageRead: createPageRead({
+      pages: createPageService({
+        ...planning,
+        pool: deps.pool,
+        catalog: deps.catalog,
+        pages: deps.pages,
+        catalogService,
+      }),
+      catalog: catalogService,
+      queries: {
+        weekStarts: deps.weekStarts,
+        queryDataset: noQuery,
+        queryPageDataset: noQuery,
+      },
+      datasets: deps.catalog,
+      limiter: deps.limiter,
+    }),
+    pagePaths: () => deps.pages.pages.map((page) => page.path),
+    ...(deps.idle && { idle: deps.idle }),
+    logger: deps.logger,
+  });
+}
+
 /** The pass's own audit row: one a pass, with what it compiled. */
 export async function recordPass(
   audit: AuditLog,
@@ -148,6 +214,8 @@ export async function recordPass(
     planned: number;
     compiled: number;
     ms: number;
+    /** A pass that stopped on an error before it compiled every query. */
+    failed?: boolean;
   },
 ): Promise<void> {
   await audit.record({
@@ -158,7 +226,8 @@ export async function recordPass(
     decision: "allow",
     rows: pass.compiled,
     durationMs: Math.round(pass.ms),
-    status: "ok",
+    status: pass.failed === true ? "error" : "ok",
+    ...(pass.failed === true && { error: "pages_not_compiled_ahead" }),
     reason: `${String(pass.compiled)} of ${String(pass.planned)} page queries compiled ahead`,
   });
 }
@@ -218,14 +287,19 @@ export function createCompilePagesAhead(deps: {
 
   async function pass(trigger: "catalog" | "publish"): Promise<void> {
     const started = now();
-    const planned = await deps.planned();
-    const report = await deps.compile(planned);
-    await recordPass(deps.audit, {
-      trigger,
-      planned: report.asked,
-      compiled: report.kept,
-      ms: now() - started,
-    });
+    let report: AheadReport | undefined;
+    try {
+      report = await deps.compile(await deps.planned());
+    } finally {
+      // Recorded either way: a pass that stopped on an error says so.
+      await recordPass(deps.audit, {
+        trigger,
+        planned: report?.asked ?? 0,
+        compiled: report?.kept ?? 0,
+        ms: now() - started,
+        failed: report === undefined,
+      });
+    }
     deps.logger.info("pages compiled ahead", { trigger, ...report });
   }
 

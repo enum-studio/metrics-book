@@ -1,14 +1,21 @@
 import { readFileSync } from "node:fs";
 import pg from "pg";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { alertFixture, RULE } from "../../test/alerts-fixture.js";
 import { roleUrl } from "../../test/database.js";
+import { serveFlaggedRun } from "../../test/lineage-flags.js";
+import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createLogger } from "../log.js";
+import { createCatalogService } from "./catalog.js";
+import { createRateLimiter } from "./rate-limit.js";
 import {
   COMPILE_AHEAD_ACCOUNT,
   compileAheadPrincipal,
   createCompilePagesAhead,
+  createPagePlanner,
+  passTrigger,
   isCompileAheadPrincipal,
   NotThePlanner,
   plannedRequests,
@@ -25,10 +32,25 @@ import type { AheadReport } from "./compile-ahead.js";
 
 const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
+const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
+let fixture: Awaited<ReturnType<typeof alertFixture>>;
+beforeAll(async () => {
+  fixture = await alertFixture();
+}, 180_000);
 afterAll(async () => {
+  await fixture.close();
   await pool.end();
   await auditPool.end();
+  await migrator.end();
 });
+const auditRows = async () =>
+  Number(
+    (
+      await migrator.query<{ count: string }>(
+        "select count(*) from audit_event",
+      )
+    ).rows[0]?.count,
+  );
 const logger = createLogger("error");
 
 const person: Principal = {
@@ -231,5 +253,172 @@ describe("the pages' planner", () => {
     });
     // Usage counts describe, query and view rows (usage-report.ts, ops-usage.ts).
     expect(["describe", "query", "view"]).not.toContain(rows[0]?.action);
+  });
+
+  it("plans a page through services of its own: decided for the planner alone, no audit row, no query", async () => {
+    const pages: PageCatalog = {
+      shell: { groups: [], filters: [], exports: [], csv: false },
+      pages: [
+        {
+          path: "sales/overview",
+          title: "Sales",
+          subtitle: "",
+          parent: null,
+          subpages: [],
+          tab: "Sales",
+          kind: "dashboard",
+          audience: "everyone",
+          parameter: null,
+          dimension: null,
+          filters: [],
+          exports: [],
+          csv: false,
+          sections: [{ blocks: [{ kpi_tiles: { metrics: [RULE.metric] } }] }],
+        },
+      ],
+      actions: [],
+      record_types: [],
+      connections: [],
+      alert_rules: [],
+    };
+    const given: { authorizer?: unknown; audit?: unknown }[] = [];
+    const warned: string[] = [];
+    const before = await auditRows();
+    const plan = createPagePlanner({
+      pool,
+      catalog: fixture.datasets,
+      pages,
+      catalogFor: (planning) => {
+        given.push(planning);
+        return createCatalogService({
+          commit: "0000000000000000000000000000000000000000",
+          pool,
+          ...planning,
+          catalog: fixture.datasets,
+          reports: { visibleReportIds: () => Promise.resolve([]) },
+        });
+      },
+      weekStarts: "monday",
+      limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+      logger: createLogger("debug", (line) => warned.push(line)),
+    });
+    const requests = await plan();
+    // Every query of the page, planned: none was refused for want of a
+    // grant, and none ran, since the planner's query service rejects each.
+    expect(requests.length).toBeGreaterThan(0);
+    expect(
+      requests.every((request) => request.dataset === RULE.metric.dataset),
+    ).toBe(true);
+    expect(
+      requests.some((request) => request.aql.includes(RULE.metric.metric)),
+    ).toBe(true);
+    expect(warned.join("\n")).not.toContain("not planned ahead");
+    // Planning wrote no audit row, so no reader shows in usage.
+    expect(await auditRows()).toBe(before);
+    // The catalog it planned through decides and audits for the planner
+    // alone: a person's question throws.
+    expect(given).toHaveLength(1);
+    const [planning] = given as {
+      authorizer: ReturnType<typeof planningAuthorizer>;
+      audit: ReturnType<typeof planningAudit>;
+    }[];
+    await expect(
+      planning?.authorizer.hasAdminPermission(person, ["read"]),
+    ).rejects.toThrow(NotThePlanner);
+    await expect(
+      planning?.audit.record({
+        principal: person,
+        requestId: "r",
+        action: "view",
+        resource: { kind: "page", id: "page:sales/overview" },
+        decision: "allow",
+      }),
+    ).rejects.toThrow(NotThePlanner);
+  });
+
+  it("passes after each change of the runs in force or the newest passed catalog sync, and only then", async () => {
+    const seen: string[] = [];
+    let state = { runs: "a", catalog: "x" };
+    const looked: (() => void)[] = [];
+    const ahead = createCompilePagesAhead({
+      planned: () => Promise.resolve([REQUEST]),
+      compile: () =>
+        Promise.resolve({
+          asked: 1,
+          present: 0,
+          kept: 1,
+          skipped: 0,
+          moved: 0,
+          stopped: false,
+          ms: 1,
+        }),
+      trigger: () => {
+        const at = state;
+        for (const next of looked.splice(0)) next();
+        return Promise.resolve(at);
+      },
+      audit: {
+        record: (event) => {
+          seen.push(event.resource.id);
+          return Promise.resolve();
+        },
+      },
+      logger,
+      pollMs: 5,
+    });
+    const nextLook = () => new Promise<void>((resolve) => looked.push(resolve));
+    ahead.start();
+    await nextLook();
+    await nextLook();
+    state = { runs: "b", catalog: "x" };
+    await nextLook();
+    await nextLook();
+    state = { runs: "b", catalog: "y" };
+    await nextLook();
+    await nextLook();
+    await ahead.stop();
+    // The first look only remembers what boot compiled under.
+    expect(seen).toEqual(["pages:publish", "pages:catalog"]);
+  });
+
+  it("reads a publish and a passed catalog sync as the api's own role", async () => {
+    const first = await passTrigger(pool);
+    const served = await serveFlaggedRun(migrator);
+    const sync = await migrator.query<{ id: string }>(
+      `insert into catalog_sync (id, git_sha, status, finished_at)
+       values (gen_random_uuid(), 'compile-ahead-test', 'passed', clock_timestamp() + interval '1 minute')
+       returning id`,
+    );
+    try {
+      const second = await passTrigger(pool);
+      expect(second.runs).not.toBe(first.runs);
+      expect(second.catalog).not.toBe(first.catalog);
+      expect(second.catalog).toContain("compile-ahead-test");
+    } finally {
+      await served.drop();
+      await migrator.query("delete from catalog_sync where id = $1", [
+        sync.rows[0]?.id,
+      ]);
+    }
+  });
+
+  it("records a pass that stops on an error as one error row", async () => {
+    const rows: { status?: string; rows?: number; error?: string }[] = [];
+    const ahead = createCompilePagesAhead({
+      planned: () => Promise.reject(new Error("no catalog")),
+      compile: () => Promise.reject(new Error("unreached")),
+      trigger: () => Promise.resolve({ runs: "r", catalog: "c" }),
+      audit: {
+        record: (event) => {
+          rows.push(event);
+          return Promise.resolve();
+        },
+      },
+      logger,
+    });
+    await expect(ahead.pass("publish")).rejects.toThrow("no catalog");
+    expect(rows).toMatchObject([
+      { status: "error", rows: 0, error: "pages_not_compiled_ahead" },
+    ]);
   });
 });
