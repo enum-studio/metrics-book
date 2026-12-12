@@ -1171,6 +1171,54 @@ def test_quiet_jobs_leave_every_slot_open(
         vm.stop()
 
 
+def test_a_pause_with_no_folder_set_goes_to_the_folder_this_checkout_is_in(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, _ = stand_in_vm(repo_root, tmp_path)
+    del environment["MB_TEST_CHECKOUTS"]
+    bash = shutil.which("bash")
+    assert bash
+    result = subprocess.run(
+        [bash, str(script), "pause", "a window"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"new test runs in {checkouts} wait" in result.stderr
+    assert (checkouts / "slots/paused").read_text().startswith("a window by ")
+
+
+@pytest.mark.parametrize("command", [("pause", "a window"), ("resume",)])
+def test_a_pause_or_resume_for_another_folder_is_refused(
+    repo_root: Path, tmp_path: Path, command: tuple[str, ...]
+) -> None:
+    """A folder that does not hold this checkout is a queue no run here waits
+    on: a pause there would hold nothing, a resume there free nothing."""
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    script, environment, checkouts, _ = stand_in_vm(repo_root, tmp_path)
+    slots = checkouts / "slots"
+    slots.mkdir()
+    (slots / "paused").write_text("a window by someone\n")
+    bash = shutil.which("bash")
+    assert bash
+    result = subprocess.run(
+        [bash, str(script), *command],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**environment, "MB_TEST_CHECKOUTS": str(other)},
+    )
+
+    assert result.returncode == 1
+    assert f"must be under {other}" in result.stderr
+    assert not list(other.iterdir())
+    assert (slots / "paused").exists()
+
+
 @pytest.mark.parametrize(
     "arguments",
     [

@@ -36,7 +36,9 @@
 # MB_TEST_FREE_PERCENT free, the reaper removes stale test objects first.
 #
 # Settings, all optional:
-#   MB_TEST_CHECKOUTS     the clones' folder, mounted at the same path (/srv/checkouts)
+#   MB_TEST_CHECKOUTS     the clones' folder, mounted at the same path (the
+#                         folder that holds this script's checkout, such as
+#                         /srv/checkouts for /srv/checkouts/main)
 #   MB_TEST_SOURCE        the repository commits are cloned from (/srv/mb.git)
 #   MB_TEST_CONTAINER     the test container's name (metrics-book-test)
 #   MB_TEST_FREE_PERCENT  clean first below this much free disk (20)
@@ -54,13 +56,16 @@
 #                         run a full gate below the host's default budget
 set -euo pipefail
 
-checkouts=${MB_TEST_CHECKOUTS:-/srv/checkouts}
-source_repository=${MB_TEST_SOURCE:-/srv/mb.git}
-container=${MB_TEST_CONTAINER:-metrics-book-test}
-free_percent=${MB_TEST_FREE_PERCENT:-20}
 # The checkout this script is in. The container runs mb dev clean from it, so
 # it lives under the checkouts folder, where the container sees it.
 tools=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+# A pause or a run with another folder than the one the VM's runs use would
+# go to a queue nobody waits on, so the default is the folder this script's
+# checkout is in, not a fixed path.
+checkouts=${MB_TEST_CHECKOUTS:-$(dirname "$tools")}
+source_repository=${MB_TEST_SOURCE:-/srv/mb.git}
+container=${MB_TEST_CONTAINER:-metrics-book-test}
+free_percent=${MB_TEST_FREE_PERCENT:-20}
 
 # Never fails: a hung-up terminal must not stop the cleanup after a run.
 say() {
@@ -990,7 +995,7 @@ pause() {
   printf '%s by %s at %s\n' "${*:-paused}" "$(id -un)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$dir/paused.$$"
   mv -f "$dir/paused.$$" "$dir/paused"
   exec 6>&-
-  say "new test runs wait until test-vm.sh resume; runs already going finish"
+  say "new test runs in $checkouts wait until test-vm.sh resume; runs already going finish"
   [ "$wait" = 1 ] || return 0
   local slots
   slots=$(slot_count)
@@ -1005,7 +1010,7 @@ pause() {
 
 resume() {
   rm -f "$checkouts/slots/paused"
-  say "test runs go on"
+  say "test runs in $checkouts go on"
 }
 
 exclusive=0
@@ -1017,10 +1022,12 @@ fi
 case "${1:-}" in
   pause)
     shift
+    check_layout
     pause "$@"
     ;;
   resume)
     [ $# -eq 1 ] || usage
+    check_layout
     resume
     ;;
   install)
