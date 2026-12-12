@@ -14,8 +14,6 @@ ALLOWLIST = (
     "apps/cli/src/metrics_book/schemas/stack.schema.json",
     "apps/cli/src/metrics_book/secrets/core.yml",
     "apps/cli/src/metrics_book/project/warehouse_traits.yml",
-    # The dbt adapter facts mb check's dbt rules ask by trait.
-    "apps/cli/src/metrics_book/dbt_rules/adapter_traits.yml",
     "apps/cli/src/metrics_book/dbt_rules/dialect.py",
     "apps/cli/src/metrics_book/dbt_rules/dialect_functions/bigquery.txt",
     "apps/cli/src/metrics_book/dbt_rules/dialect_functions/snowflake.txt",
