@@ -724,6 +724,7 @@ const answerWarmUp = createAnswerWarmUp({
   queryAnswers,
   pagePaths: pages.pages.map((page) => page.path),
   assignedShapes,
+  engineHealthy: async () => (await ops.appDeps.engineHealth()).ok,
   logger,
   admission: anfraAdmission,
 });

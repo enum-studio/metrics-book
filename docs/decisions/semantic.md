@@ -1116,6 +1116,16 @@ default state ahead of time, once per reader shape, into the kept answers
   catalog sync or the UTC day changes, looked at every 15 seconds. A reader of
   a new shape has that shape alone warmed at the next look. A fresh deployment has no reading history, so
   its first publish warms every page for every shape the access rules give.
+- **When anfra fails.** A look while anfra fails its health check reads
+  nothing, so a start beside a restarting anfra waits for it. A page read whose
+  engine failed for any query (an error line of status 500 or more) kept no
+  answer for it, so that page is read again for that shape at a later look.
+  The first wait is one look, and each round that fails again doubles it, up
+  to 10 minutes, while the same generation, catalog and day are served. A
+  refusal (status under 500) is what a reader of that shape gets too, so it
+  is not read again. Until 12 December 2026 such a read counted as warm, and a
+  pass at start that ran before anfra answered left every page cold until the
+  next publish.
 - **How hard.** One read at a time, page by page with each page read for
   every shape, in the background admission lane, with a 250 ms pause between
   reads, and each shape waits 1.1 s per dataset it read before its next read,
