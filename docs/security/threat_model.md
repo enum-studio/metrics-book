@@ -4047,6 +4047,49 @@ compile instead of two.
   stored row: if anfra runs anything else the next day, the row is dropped
   and the reader's answer comes from the SQL anfra runs, proved. Row-scoped requests
   are not stored, so they are not compiled ahead.
+- **Every page's default read, planned ahead.** At boot, inside the same 20
+  seconds and before the stored requests, and again after each passed catalog
+  sync or change of the runs in force (looked at every 15 seconds), the api
+  plans every page's default read as a person's open page plans it and
+  compiles each query it sends, planned and deferred (`compile-pages-ahead.ts`).
+  - *As whom.* `compile_ahead`, a service account with no roles and no
+    attributes, so no row rule and no mask set. Both project schemas refuse a
+    declared service account of that name, and no credential resolves to it.
+  - *Decided and audited apart.* It plans through report, model test,
+    catalog and page services of its own, built by `createPagePlanner`, which
+    takes no query service and no audit log. They decide with
+    `planningAuthorizer`, which allows every question the planner asks,
+    holds no admin permission and throws for any other principal, and write
+    to `planningAudit`, which keeps no row and throws for any other
+    principal. So it plans a page as the page's widest reader would, and may
+    compile SQL of a page or metric a given reader may not see. That SQL is
+    the definitions' alone: no row rule is joined and the page's defaults
+    come from git. It is stored as a run's is, and a reader reaches it only
+    under the key its own decided and audited request makes, then proves it
+    before anfra runs it. Accepted: `compiled_sql` holds SQL of pages no
+    reader opened, which tells a reader of that table no more than the
+    definitions in git do.
+  - *Compiles only.* Its page read plans (`plan: true`) and never runs; its
+    query service rejects any call. Each request passes the checks a stored
+    request passes, then `compile-ahead.ts` compiles it behind readers and
+    keeps it by a run's rules. No row is read and no answer is kept. Its
+    rows are stored as read six days ago, so they never outrank a reader's
+    row in the boot's probes, read-back or recompiles, and a page nobody
+    reads leaves the table after a day.
+  - *Behind readers.* It plans a page only while no reader's query waits for
+    anfra, and compiles under the same rule.
+  - *One audit row a pass.* `audit_event` gets one row a pass, action
+    `compile_ahead`, resource `compiled_sql` `pages:<boot|catalog|publish>`,
+    with the queries compiled in `rows`, written when the pass settles (the
+    boot's may settle after the api serves). A pass that stops on an error
+    writes `status` `error`. Usage counts `describe`, `query` and `view`
+    rows, so the planner never shows as a reader.
+    `compile-pages-ahead_security_test.ts` pins the principal, both refusals,
+    the planner's own services on a real page with no audit row and no
+    query, the trigger and the rows; `compiled-sql-store.test.ts` pins the
+    boot order, the budget, the rows' age and the readers-first lane. That a
+    row-ruled reader keys and proves its own SQL is pinned by
+    `query-masking_security_test.ts`.
 - **After anfra restarts.** The api's health check reads anfra's
   `instance_id` from `/core.status`, the allowlisted status call. When a
   healthy answer carries a new one, anfra restarted while the api kept
