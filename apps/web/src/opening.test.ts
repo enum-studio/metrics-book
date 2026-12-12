@@ -5,6 +5,13 @@ import { preloadRenderers } from "./pages/blocks/renderers";
 
 vi.mock("./pages/blocks/renderers", () => ({ preloadRenderers: vi.fn() }));
 
+const kept = (path: string) => {
+  const client = new QueryClient();
+  client.setQueryData(["pages", "page", path], { sections: [] });
+  vi.mocked(preloadRenderers).mockResolvedValue(undefined);
+  return client;
+};
+
 afterEach(() => {
   vi.useRealTimers();
   vi.mocked(preloadRenderers).mockReset();
@@ -48,11 +55,14 @@ it("waits for the route's code and the kept page's renderers", async () => {
 
 it("renders after the wait however far the code still is", async () => {
   vi.useFakeTimers();
+  vi.mocked(preloadRenderers).mockReturnValue(new Promise(() => undefined));
+  const client = new QueryClient();
+  client.setQueryData(["pages", "page", "x"], { sections: [] });
   let done = false;
   const opening = loadOpening(
     { load: () => new Promise(() => undefined) },
-    new QueryClient(),
-    "/catalog",
+    client,
+    "/pages/x",
     150,
   ).then(() => {
     done = true;
@@ -64,11 +74,20 @@ it("renders after the wait however far the code still is", async () => {
   expect(done).toBe(true);
 });
 
+it("waits for nothing on a first visit, or on a screen that is not a page", async () => {
+  const load = vi.fn(() => new Promise<undefined>(() => undefined));
+  for (const pathname of ["/pages/management/overview", "/catalog"])
+    await expect(
+      loadOpening({ load }, new QueryClient(), pathname, 10_000),
+    ).resolves.toBeUndefined();
+  expect(load).not.toHaveBeenCalled();
+});
+
 it("never fails, as the screen reports its own", async () => {
   await expect(
     loadOpening(
       { load: () => Promise.reject(new Error("offline")) },
-      new QueryClient(),
+      kept("x"),
       "/pages/x",
     ),
   ).resolves.toBeUndefined();
