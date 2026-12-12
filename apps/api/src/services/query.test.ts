@@ -4,6 +4,10 @@ import { compiledReach } from "../../test/warning-decisions.js";
 import { rotationCases } from "../../test/test-rotation.js";
 import { seedTemplateCatalog } from "../../test/template-catalog.js";
 import { createQueryResultStore } from "./query-results-store.js";
+import {
+  resultWriterSlots,
+  type ResultWriterSlots,
+} from "./page-read-lanes.js";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
@@ -201,8 +205,13 @@ function engineAnswering(result: QueryResult): SemanticEngine {
     status: unused,
   };
 }
-const service = (engine: SemanticEngine, publicBaseUrl: URL = BASE) =>
+const service = (
+  engine: SemanticEngine,
+  publicBaseUrl: URL = BASE,
+  wholeAnswerBytes?: { each: number; together: number },
+) =>
   createQueryService({
+    ...(wholeAnswerBytes !== undefined && { wholeAnswerBytes }),
     ui: DEFAULT_UI,
     pool: api,
     results: createQueryResultStore(api),
@@ -554,6 +563,126 @@ describe("queryDataset's answer", () => {
       ),
     ).rejects.toThrow();
     expect(wholeAnswersHeld()).toBe(0);
+  });
+
+  const browserReader = () => ({
+    ...admin,
+    id: `${PREFIX}${randomUUID()}`,
+    via: "browser" as const,
+  });
+  const twoRows = { dataset: "open_sales", aql: "x", page_size: 1 };
+
+  it("pages a browser's answer past the whole-answer bound, storing every row and cutting none", async () => {
+    const browser = browserReader();
+    // One row of PLAIN fits 30 serialized bytes; both do not.
+    const queries = service(engineAnswering(PLAIN), BASE, {
+      each: 30,
+      together: 1024 * 1024,
+    });
+    const paged = await queries.queryPageDataset?.(browser, twoRows, {
+      publishInBackground: true,
+    });
+    if (!paged?.result_id || paged.next_cursor === null)
+      throw new Error("Missing paged answer");
+    expect(paged.result.records).toEqual([PLAIN.result.records[0]]);
+    expect(paged.total_rows).toBe(2);
+    // Its stored result is written after the answer leaves.
+    expect(paged.csv_status).toBe("pending");
+    const rest = await queries.readQueryPage(browser, paged.result_id, {
+      cursor: paged.next_cursor,
+      page_size: 1,
+    });
+    expect([...paged.result.records, ...rest.result.records]).toEqual(
+      PLAIN.result.records,
+    );
+    expect(rest.next_cursor).toBeNull();
+    expect(wholeAnswersHeld()).toBe(0);
+  });
+
+  it("pages a browser's answer while other whole answers hold the in-flight budget, and sends it whole once they leave", async () => {
+    // Each answer of PLAIN is about 40 serialized bytes: one fits, two do not.
+    const bounds = { each: 1024, together: 60 };
+    const gate = Promise.withResolvers<undefined>();
+    const held = Promise.withResolvers<undefined>();
+    const slow = engineAnswering(PLAIN);
+    const rows = engineAnswering(PLAIN);
+    slow.queryRows = (principal, input, onBatch) =>
+      rows.queryRows(principal, input, async (batch, signal) => {
+        await onBatch(batch, signal);
+        held.resolve(undefined);
+        await gate.promise;
+      });
+    const first = service(slow, BASE, bounds).queryPageDataset?.(
+      browserReader(),
+      twoRows,
+      { publishInBackground: true },
+    );
+    await held.promise;
+    expect(wholeAnswersHeld()).toBeGreaterThan(0);
+    const queries = service(engineAnswering(PLAIN), BASE, bounds);
+    const pressed = await queries.queryPageDataset?.(browserReader(), twoRows, {
+      publishInBackground: true,
+    });
+    expect(pressed?.result.records).toEqual([PLAIN.result.records[0]]);
+    expect(pressed?.total_rows).toBe(2);
+    expect(pressed?.next_cursor).toEqual(expect.any(String));
+    gate.resolve(undefined);
+    const whole = await first;
+    expect(whole?.result.records).toEqual(PLAIN.result.records);
+    expect(whole?.next_cursor).toBeNull();
+    expect(wholeAnswersHeld()).toBe(0);
+    const again = await queries.queryPageDataset?.(browserReader(), twoRows, {
+      publishInBackground: true,
+    });
+    expect(again?.result.records).toEqual(PLAIN.result.records);
+    expect(again?.next_cursor).toBeNull();
+  });
+
+  it("gives a page read's writer slot back once its writer holds no connection, whether the read succeeds or fails", async () => {
+    const one = resultWriterSlots(1);
+    const taken = { now: 0, most: 0 };
+    const slots: ResultWriterSlots = {
+      async acquire(signal) {
+        const release = await one.acquire(signal);
+        taken.now += 1;
+        taken.most = Math.max(taken.most, taken.now);
+        let held = true;
+        return () => {
+          if (held) taken.now -= 1;
+          held = false;
+          release();
+        };
+      },
+    };
+    const browser = browserReader();
+    const options = { publishInBackground: true, resultWriters: slots };
+    const queries = service(engineAnswering(PLAIN));
+    const stored = await queries.queryPageDataset?.(browser, twoRows, options);
+    if (!stored?.result_id) throw new Error("Missing stored result");
+    expect(taken.most).toBe(1);
+    // Reading it waits for its publication, which frees the slot.
+    await queries.readQueryPage(browser, stored.result_id, { page_size: 2 });
+    await vi.waitFor(() => {
+      expect(taken.now).toBe(0);
+    });
+    const failing = engineAnswering(PLAIN);
+    failing.queryRows = async (_principal, input, onBatch) => {
+      await onBatch(PLAIN.result.records as string[][], input.signal);
+      throw new AnfraError("core.query", 502, null, "req_probe", undefined);
+    };
+    await expect(
+      service(failing).queryPageDataset?.(browserReader(), twoRows, options),
+    ).rejects.toThrow();
+    await vi.waitFor(() => {
+      expect(taken.now).toBe(0);
+    });
+    // The only slot is free again: a further read stores without waiting.
+    const next = await queries.queryPageDataset?.(
+      browserReader(),
+      twoRows,
+      options,
+    );
+    expect(next?.result_id).toEqual(expect.any(String));
   });
 
   it("stores the whole run and returns only its first page", async () => {

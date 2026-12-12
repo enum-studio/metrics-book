@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { ResultWriterSlots } from "./page-read-lanes.js";
 import { CURRENT_CATALOG, authorizedAlertSource } from "./alert-source.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -36,6 +37,8 @@ export type AlertWindow = { rule: string; metric: string; period: string };
 export type AlertRead = {
   requestId: string;
   place: { rank: number; read: string };
+  /** The read's result writer slots, which its value queries share. */
+  resultWriters?: ResultWriterSlots;
 };
 
 /**
@@ -140,6 +143,9 @@ export function createAlertService({
           ...(read !== undefined && {
             requestId: read.requestId,
             place: read.place,
+            ...(read.resultWriters !== undefined && {
+              resultWriters: read.resultWriters,
+            }),
           }),
           // Only this exact source check carries no tag.
           sourceCheck,

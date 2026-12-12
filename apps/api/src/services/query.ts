@@ -202,6 +202,11 @@ export type QueryDeps = {
   keptAnswers?: KeptAnswerStore;
   /** The clock the compiled SQL's UTC day is read from. */
   now?: () => number;
+  /**
+   * Overrides a whole browser answer's bounds in serialized bytes, each and
+   * together; for tests that prove the fallback to pages.
+   */
+  wholeAnswerBytes?: { each: number; together: number };
 };
 
 export type QueryInput = {
@@ -526,11 +531,11 @@ type WholeCell = string | boolean | null;
 // from its stored result, since the browser reads every page of it at once
 // (decisions/semantic.md). Each at most what one principal's held-answer
 // share admits, in serialized bytes; together at most a quarter of the heap
-// the api's sizing gives kept answers. Past either, the answer is paged as
-// before.
+// the api's sizing gives kept answers, and never less than one. Past either,
+// the answer is paged as before.
 const WHOLE_ANSWER_MAX_BYTES = ANSWER_SHARE / 2;
 const WHOLE_ANSWERS_BYTES = Math.max(
-  QUERY_ANSWER_BYTES_HELD,
+  WHOLE_ANSWER_MAX_BYTES,
   // Rows take about ANSWER_HEAP_EXPANSION times their serialized bytes on
   // the heap, which is what the kept answers' sizing counts.
   Math.floor(ANSWER_CACHE_BYTES / 4 / ANSWER_HEAP_EXPANSION),
@@ -538,7 +543,9 @@ const WHOLE_ANSWERS_BYTES = Math.max(
 /** Serialized bytes of whole answers being gathered now, for tests. */
 export const wholeAnswersHeld = () => wholeAnswersBytes;
 let wholeAnswersBytes = 0;
-function wholeAnswer() {
+function wholeAnswer(
+  bounds = { each: WHOLE_ANSWER_MAX_BYTES, together: WHOLE_ANSWERS_BYTES },
+) {
   let rows: WholeCell[][] | undefined = [];
   let bytes = 0;
   const release = () => {
@@ -554,8 +561,8 @@ function wholeAnswer() {
       for (const row of batch)
         added += Buffer.byteLength(JSON.stringify(row)) + 1;
       if (
-        bytes + added > WHOLE_ANSWER_MAX_BYTES ||
-        wholeAnswersBytes + added > WHOLE_ANSWERS_BYTES
+        bytes + added > bounds.each ||
+        wholeAnswersBytes + added > bounds.together
       ) {
         release();
         return;
@@ -2780,7 +2787,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 principal.kind === "person" &&
                 principal.via === "browser"
               )
-                whole = wholeAnswer();
+                whole = wholeAnswer(deps.wholeAnswerBytes);
               const openWriter = async () => {
                 if (writer === undefined && writerSlot === undefined)
                   writerSlot = await resultWriters?.acquire(deadline);

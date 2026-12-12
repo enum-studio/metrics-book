@@ -60,7 +60,7 @@ function read(
     stored: boolean;
     aql: string;
     background?: boolean;
-    writers?: boolean;
+    writers?: unknown;
   }[] = [];
   // How many queries were in the query service at once.
   const lanes = { running: 0, most: 0 };
@@ -85,7 +85,7 @@ function read(
         stored: true,
         aql: input.aql,
         background: options?.publishInBackground,
-        writers: options?.resultWriters !== undefined,
+        writers: options?.resultWriters,
       });
       return held(answerTo(input.aql));
     },
@@ -246,9 +246,10 @@ describe("stores", () => {
     await reading.run();
     const stored = reading.sent.filter((query) => query.stored);
     expect(stored.length).toBeGreaterThan(0);
-    expect(
-      stored.every((query) => query.background === true && query.writers),
-    ).toBe(true);
+    expect(stored.every((query) => query.background === true)).toBe(true);
+    // One set of slots for the whole read, not one per query.
+    expect(stored[0]?.writers).toBeDefined();
+    expect(new Set(stored.map((query) => query.writers)).size).toBe(1);
   });
 
   it("stores every answer for a reader that names no stores", async () => {

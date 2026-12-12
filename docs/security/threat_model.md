@@ -2083,8 +2083,8 @@ Crossing: authorization questions, the api's reads and writes.
   owner, and every wait and read keeps the ownership and Cerbos checks above.
   Anonymous readers and page exports never hand off. A page read's writer
   holds at most 8 MiB of unanswered inserts (about twice that on the heap).
-  One page read holds at most three result writers at once, a writer still
-  publishing in the background included, so one reader leaves every other
+  One page read holds at most three result writers at once, its alert value
+  queries and a writer still publishing in the background included, so one reader leaves every other
   reader one of the four result connections; a fourth stored answer waits
   for a slot. A writer also hands off only while two result connections are
   free when it finishes. Several readers together can still fill the pool,

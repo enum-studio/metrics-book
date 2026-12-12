@@ -759,7 +759,11 @@ export function createPageRead(deps: Deps) {
           alerts: await deps.alerts.evaluateInRead(
             principal,
             alerts.rules,
-            { requestId, place: { rank, read: requestId } },
+            {
+              requestId,
+              place: { rank, read: requestId },
+              resultWriters: writers,
+            },
             signal,
           ),
         };

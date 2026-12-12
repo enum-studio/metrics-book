@@ -537,8 +537,8 @@ publishes the stored result in the background, under the same admission (one
 pending per owner, four in the deployment), and only while two of the four
 result connections are free when it finishes. Otherwise it publishes
 synchronously, its inserts still sent while the warehouse streams. One page
-read holds at most three result writers at once, a writer still publishing
-included, so one reader always leaves the others a result connection; a
+read holds at most three result writers at once, its alert queries and a
+writer still publishing included, so one reader always leaves the others a result connection; a
 further stored answer waits for one of its slots. A page or CSV request waits for the
 publication as an MCP reader's does: up to four seconds, or `result_pending`
 at once while the waiter caps (four per owner, 32 per process) are full.
@@ -550,7 +550,8 @@ result (a drawn pivot does) instead carries every row, past `page_size` too, wit
 a null `next_cursor`, when the rows come to at most 4 MiB of serialized JSON
 (half of one principal's held-answer share) and the process has room: whole
 answers being gathered share a quarter of the heap the sizing gives kept
-answers, counted at 7.5 heap bytes per serialized byte, and the answer must
+answers, counted at 7.5 heap bytes per serialized byte and never less than
+one whole answer, and the answer must
 still fit the held-answer budget. Past either,
 or when the budget is full, it arrives as its first page with a cursor, never
 cut short. Its `result_id` then serves the CSV link alone. The rows are the
