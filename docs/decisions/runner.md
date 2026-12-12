@@ -146,9 +146,11 @@ Supercronic has no secrets or capabilities. Its crontab is
 Provider files must be owned by uid 1001 with mode 0400 and mounted read-only.
 
 Build remains owned by uid 1000. The marts root belongs to 1001:1000 at mode
-3770: the 2770 Martin decided on 2026-11-18 plus the sticky bit. Steps retain
-group write access to create entries, and rename or remove only those they own,
-so a published folder cannot be moved away. They cannot change root controls.
+2750. It was 3770, the 2770 Martin decided on 2026-11-18 plus the sticky bit,
+until marts moved to DuckLake: now only the worker writes the root, and steps
+create, rename, unlink and link nothing there
+(`docs/specs/2026-12-09-ducklake-marts.md`, D5). A volume still at 3770 is
+upgraded when jobs starts. Steps cannot change root controls.
 The trusted serve_init bootstrap migrates a legacy root before prepare-serving,
 with CHOWN, SETUID, SETGID and SETPCAP dropped before its wrapper or command.
 Every root mbr, with_secrets.sh jobs or observer exec repeats this pinned setup.
