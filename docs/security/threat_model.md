@@ -4657,8 +4657,8 @@ DuckDB external access is not a sandbox against a malicious catalog.
   capability sets are then empty. no-new-privileges prevents later gains.
   The scheduler and maintenance children keep uid 1001 with no capabilities.
   Build belongs to uid 1000. The marts root belongs to uid 1001:1000 at mode
-  3770, setgid and sticky. Steps write through group 1000; the default ACL
-  governs new marts.
+  2750, setgid, with no group write: only the worker creates entries there,
+  and the default ACL governs them.
 - Runner and project jobs images strip setuid and setgid from regular files;
   only the shared build and marts directories retain setgid. Worker reads of
   step output use no-follow directory and file descriptors, bounded to 32 MiB
