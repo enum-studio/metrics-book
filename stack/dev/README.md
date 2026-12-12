@@ -64,7 +64,7 @@ own data was 0.4 GB. Nothing here needs a person to clean up:
   cap is 10% of the disk Docker keeps its data on, from 10 to 50 GB, the
   daemon's own limit above, and over it younger idle cache goes too, longest
   idle first, until the cache fits, but never cache used within the last
-  hour. BuildKit's own collection lets the cache run past its limit between
+  hour (or within `--older-than`, if that is shorter). BuildKit's own collection lets the cache run past its limit between
   rounds, and pruning only cache six hours idle left 79 GB on a busy 1 TB VM.
   On this daemon it also removes anonymous volumes, and untagged images an
   hour old, that nothing uses: the layers each rebuild leaves behind. An image
