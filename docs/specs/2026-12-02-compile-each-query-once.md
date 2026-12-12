@@ -360,23 +360,29 @@ that changed one definition compiled every page's queries again at boot.
 Compiled SQL is now keyed by the dataset's compile digest instead
 (`dataset_digests` in the catalog, `compileDigest` in `compiled-sql.ts`).
 
-- **What it covers.** The files holding the dataset's own block, every Model
-  it lists or joins, and every Relationship block it names, and the
-  warehouse type and settings from `stack.yml`, the dialect anfra compiles
-  for. The catalog reads only plain Model, Dataset and Relationship blocks,
-  so nothing else in the AML can feed a dataset's compile. anfra's version
+- **What it covers.** The files holding the dataset's own block and every
+  Model and Relationship block its code, SQL or AQL names, and every one
+  those name, to the end: a query model's `{{ #base }}` reads base. Names in
+  a description or label read nothing. Also the warehouse type and settings
+  from `stack.yml`, the dialect anfra compiles for. The catalog reads only
+  plain Model, Dataset and Relationship blocks and refuses `extend`, so no
+  other Dataset feeds a dataset's compile. anfra's version
   and the week's first day are in the compiler stamp; the timezone is UTC.
 - **What falls back.** A dataset naming a model declared twice, and every
   dataset when a file under `semantic/` is not read as AML, gets no digest
   and is keyed by the whole digest, as before.
 - **Kept answers stay on the whole digest.** Their rows follow the SQL, so a
   definition change that reached a dataset already changes them.
-- **A missed input costs a compile.** If a digest missed an input, the kept
-  SQL differs from what anfra runs. The mismatch drops it, logs a warning,
-  and proves anfra's SQL in the same request, so the reader gets an answer.
-  `semantic_source_dataset_digest_security_test.py` keeps misses out: a byte
-  changed in any file whose blocks a dataset's names reach, to the end,
-  changes that dataset's digest.
+- **A missed input costs a compile and one run.** If a digest missed an
+  input, the kept SQL differs from what anfra runs. anfra starts that run as
+  it announces its SQL, so it runs once on the warehouse before its proof;
+  the mismatch then drops the kept SQL, logs a warning, and proves anfra's
+  SQL before a row is read, so the reader gets an answer or the proof's
+  refusal. `semantic_source_dataset_digest_security_test.py` guards against
+  misses: a byte changed in any file whose Model or Relationship blocks a
+  dataset's names reach, to the end, must change that dataset's digest, on
+  the example project and on fixtures with standalone relationships and a
+  query model.
 - **Measured.** The example project: 9 datasets, 37 files; a one-file change
   leaves 81% of datasets' SQL in place. A larger real project: 6 datasets,
   61 files; 73%.

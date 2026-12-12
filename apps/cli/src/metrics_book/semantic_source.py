@@ -206,48 +206,87 @@ class SemanticSource(NamedTuple):
 
 
 # Names what a dataset digest covers; a change to what it covers changes it.
-DATASET_DIGEST_FORMAT = b"metrics-book dataset compile digest 1"
+DATASET_DIGEST_FORMAT = b"metrics-book dataset compile digest 2"
+
+
+# Text anfra shows people and never compiles: a name in it reads nothing.
+_PROSE = frozenset({"description", "label"})
+
+
+def block_words(tokens: list[Token]) -> list[tuple[str, str, frozenset[str]]]:
+    """Each top-level block of a file: its keyword, its name and every word in
+    its code, strings, SQL and AQL, but not in a description or label."""
+    found: list[tuple[str, str, set[str]]] = []
+    depth = 0
+    for index, token in enumerate(tokens):
+        if (
+            depth == 0
+            and token.kind == "word"
+            and token.text in ("Model", "Dataset", "Relationship")
+            and index + 1 < len(tokens)
+        ):
+            found.append((token.text, tokens[index + 1].text, set()))
+        depth += token.kind == "{"
+        depth -= token.kind == "}"
+        prose = (
+            index >= 2
+            and tokens[index - 1].kind == ":"
+            and tokens[index - 2].text in _PROSE
+        )
+        if found and token.kind in ("word", "string", "heredoc") and not prose:
+            found[-1][2].update(re.findall(r"[A-Za-z_]\w*", token.text))
+    return [(kind, name, frozenset(words)) for kind, name, words in found]
 
 
 def dataset_digests(
     blocks: tuple[AmlBlock, ...],
     files: dict[Path, tuple[str, bytes]],
-    standalone: dict[str, Path],
+    words: dict[Path, list[tuple[str, str, frozenset[str]]]],
     context: bytes,
 ) -> tuple[tuple[str, str], ...]:
     """A digest per dataset of everything its compile reads, so compiled SQL
     is kept across a deploy that changes only other datasets.
 
     The catalog reads only plain Model, Dataset and Relationship blocks; any
-    other form is refused before this runs (AmlFormUnsupportedError). So a
-    dataset's compile reads its own Dataset block, the Models it lists or
-    joins, and the Relationship blocks it names, besides `context`: the
-    warehouse anfra compiles for. Each digest covers the whole files that hold
-    them, and the dataset's name, so no two datasets share one. A dataset
-    whose inputs cannot all be placed gets none, and the api keys it by the
-    whole source digest."""
-    models: dict[str, list[Path]] = defaultdict(list)
+    other form is refused before this runs (AmlFormUnsupportedError), so a
+    dataset's compile reads no other Dataset. It reads its own block, and every
+    Model and Relationship block whose name that block's code, SQL or AQL
+    names, and every one those name in turn, to the end: a query model's
+    `{{ #base }}` reads base. Besides them, `context`: the warehouse anfra
+    compiles for. Each digest covers the whole files that hold them, and the
+    dataset's name, so no two datasets share one. A dataset that names a
+    model it does not find once, or reaches a name declared more than once,
+    gets none, and the api keys it by the whole source digest."""
+    declared: dict[str, list[tuple[Path, frozenset[str]]]] = defaultdict(list)
+    own: dict[str, frozenset[str]] = {}
+    for path, found in words.items():
+        for kind, name, mentioned in found:
+            if kind == "Dataset":
+                own[name] = mentioned
+            else:
+                declared[name].append((path, mentioned))
+    result: list[tuple[str, str]] = []
     for block in blocks:
-        if block.kind == "model":
-            models[block.name].append(block.path)
-    found: list[tuple[str, str]] = []
-    for block in blocks:
-        if block.kind != "dataset":
+        if block.kind != "dataset" or block.name not in own:
             continue
-        reads = {block.path}
-        named = {
+        required = {
             *block.models,
             *(end for join in block.relationships for end in (join[0], join[2])),
+            *(detail.name for detail in block.join_details),
         }
-        placed = True
-        for name in named:
-            paths = models.get(name, [])
-            placed = placed and len(paths) == 1
-            reads.update(paths)
-        for detail in block.join_details:
-            path = standalone.get(detail.name)
-            placed = placed and path is not None
-            reads.update([path] if path is not None else [])
+        placed = all(len(declared.get(name, [])) == 1 for name in required)
+        reads, seen = {block.path}, set(required)
+        frontier = [*required, *own[block.name]]
+        while frontier and placed:
+            entries = declared.get(frontier.pop(), [])
+            if not entries:
+                continue
+            placed = len(entries) == 1
+            path, mentioned = entries[0]
+            reads.add(path)
+            for name in mentioned - seen:
+                seen.add(name)
+                frontier.append(name)
         if not placed:
             continue
         digest = hashlib.sha256(DATASET_DIGEST_FORMAT)
@@ -256,8 +295,8 @@ def dataset_digests(
         for relative, data in sorted(files[each] for each in reads):
             encoded = relative.encode()
             digest.update(len(encoded).to_bytes(8) + encoded + data)
-        found.append((block.name, digest.hexdigest()))
-    return tuple(found)
+        result.append((block.name, digest.hexdigest()))
+    return tuple(result)
 
 
 def read_semantic_source(
@@ -279,6 +318,7 @@ def semantic_source_catalog(
     files: list[Parsed] = []
     refusal: CalendarRefusal | None = None
     hashed: dict[Path, tuple[str, bytes]] = {}
+    words: dict[Path, list[tuple[str, str, frozenset[str]]]] = {}
     # A file anfra may serve that the reader does not read: no dataset's
     # inputs can then be placed.
     unread = False
@@ -308,6 +348,7 @@ def semantic_source_catalog(
                 )
             continue
         tokens = tokenize(data.decode(), path)
+        words[path] = block_words(tokens)
         refusal = refusal or calendar_refusal(tokens, "/".join(parts))
         parsed = Parser(path, tokens).read()
         for name in (
@@ -322,11 +363,6 @@ def semantic_source_catalog(
                 )
         files.append(parsed)
     blocks = resolve_files(files)
-    standalone = {
-        name: relationship.path
-        for file in files
-        for name, relationship in file.relationships.items()
-    }
     return SemanticSource(
         digest.hexdigest(),
         blocks,
@@ -334,7 +370,7 @@ def semantic_source_catalog(
         refusal,
         ()
         if compile_context is None or unread
-        else dataset_digests(blocks, hashed, standalone, compile_context),
+        else dataset_digests(blocks, hashed, words, compile_context),
     )
 
 

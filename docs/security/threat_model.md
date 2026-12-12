@@ -3792,14 +3792,16 @@ compile instead of two.
   SHA-256 of the dataset, the AQL, the input with the row rules' filters
   joined and the dataset's compile digest. That digest, built with the
   catalog (`dataset_digests`, `semantic_source.py`), covers the files of the
-  dataset's own block, of every Model it lists or joins and of every
-  Relationship block it names, and the warehouse type and settings from
+  dataset's own block and of every Model and Relationship block its code,
+  SQL or AQL names, and every one those name, to the end (a query model's
+  `{{ #base }}` reads base), and the warehouse type and settings from
   `stack.yml`, so a deploy that changes only other datasets keeps its SQL.
   A dataset whose inputs cannot all be placed (a model declared twice, a
   file the reader does not parse) has none, and is keyed by the whole served
   semantic source digest, as is everything when the catalog has no
-  `dataset_digests`. A digest that misses an input is a slower read, never a
-  wrong one: the next bullet but two. SQL with no date literal is
+  `dataset_digests`. A digest that missed an input would cost a compile and
+  one warehouse run of SQL proved only as it streams, never a wrong answer:
+  the next bullet but two. SQL with no date literal is
   keyed without the UTC day. SQL with a date bound is kept only from a source
   that qualifies for calendar replay (see "No clock read is replayed on a
   later day" under kept answers): with fixed page dates it is keyed without
@@ -3825,8 +3827,11 @@ compile instead of two.
   nothing of that run is kept, and a proof that refuses it refuses the
   request. Until 12 December 2026 a mismatch answered 503 instead; the
   reader now gets an answer in the same request, and the warning shows a
-  dataset digest that missed an input. A day-keyed hit whose UTC day ended
-  before anfra ran it is handled the same way, logged at info.
+  dataset digest that missed an input. anfra starts the run as it announces
+  the SQL, so such a mismatch costs one run on the warehouse before the
+  stream's own proof refuses or admits its rows: a function the proof
+  refuses has then run once. A day-keyed hit whose UTC day ended before
+  anfra ran it is handled the same way, logged at info.
 - **A fresh compile is as before.** When anfra compiles the run differently
   from a fresh compile (a deploy or UTC midnight between the two calls, or a
   shape anfra compiles differently each time), the streamed SQL is proved

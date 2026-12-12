@@ -2960,7 +2960,7 @@ describe("a governed query compiled by another api process", () => {
       queries.queryDataset(viewer(), { dataset, aql: byCountry, limit: 20 });
     const answer = await ask(shared(apiProcess()).queries);
     await settled(1);
-    // Postgres is not trusted with what runs: a changed row is refused.
+    // Postgres is not trusted with what runs: a changed row never changes what runs.
     await migrator.query(
       "update compiled_sql set sql = '/* changed */ ' || sql where dataset = $1",
       [dataset],

@@ -50,6 +50,18 @@ Relationship order_rate {
     "sales.dataset.aml": "Dataset sales { models: [orders, rates] "
     "relationships: [relationship(order_rate, true)] }\n",
     "stock.dataset.aml": "Dataset stock_levels { models: [stock] }\n",
+    # A query model reads another model its dataset does not list.
+    "base.model.aml": "Model base { type: 'table' table_name: 'base' "
+    "dimension id { type: 'text' } }\n",
+    "derived.model.aml": """\
+Model derived {
+  type: 'query'
+  models: [base]
+  query: @sql select id from {{ #base }} ;;
+  dimension id { type: 'text' }
+}
+""",
+    "derived.dataset.aml": "Dataset derived_ids { models: [derived] }\n",
 }
 
 
@@ -151,6 +163,18 @@ def test_a_byte_changed_in_any_file_a_dataset_may_read_changes_its_digest(
 def _folder(path: Path) -> Path:
     path.mkdir()
     return path
+
+
+def test_a_change_to_a_model_a_query_model_reads_changes_its_datasets_digest(
+    tmp_path: Path,
+) -> None:
+    root = write(_folder(tmp_path / "query"), STANDALONE)
+    before = digests(root)
+    base = root / "base.model.aml"
+    base.write_text(base.read_text().replace("'base'", "'base_v2'"))
+    after = digests(root)
+    assert after["derived_ids"] != before["derived_ids"]
+    assert after["sales"] == before["sales"]
 
 
 def test_the_warehouse_and_its_settings_change_every_digest(
