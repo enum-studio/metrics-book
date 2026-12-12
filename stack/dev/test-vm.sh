@@ -274,6 +274,22 @@ slot_count() {
   echo $((slots < 1 ? 1 : slots))
 }
 
+# The slot locks that make up the whole host: 1 to slots, and any higher one
+# a run started under another slot count may still hold.
+slot_files() {
+  local dir=$1 slots=$2 slot file
+  for ((slot = 1; slot <= slots; slot++)); do
+    echo "$dir/slot-$slot.lock"
+  done
+  for file in "$dir"/slot-*.lock; do
+    [ -e "$file" ] || continue
+    slot=${file##*/slot-}
+    slot=${slot%.lock}
+    [[ $slot =~ ^[0-9]+$ ]] && [ "$slot" -gt "$slots" ] && echo "$file"
+  done
+  return 0
+}
+
 # Takes a free slot on fd 7, or with exclusive=1 every slot, held until the
 # script exits, however it exits: the kernel drops a lock with its last open
 # file, so a killed run frees its slot once the docker exec it started has
@@ -281,7 +297,8 @@ slot_count() {
 # only the first living ticket takes a slot, and a ticket whose run died
 # holds no lock and is dropped. An exclusive run at the head of the queue
 # takes all slots at once or none, so the runs behind it wait until the ones
-# running end. While the paused file exists, the head of the queue waits.
+# running end. While the paused file exists, whatever it holds, the head of
+# the queue waits; it checks the file under the queue lock, as pause writes it.
 take_slot() {
   local slots=$1 exclusive=$2 dir=$checkouts/slots
   mkdir -p "$dir/queue"
@@ -294,7 +311,7 @@ take_slot() {
   printf -v ticket '%s/queue/%012d' "$dir" "$number"
   exec 8> "$ticket"
   flock 8
-  local said='' ahead other slot fd held reason
+  local said='' ahead other slot fd held reason file files
   while :; do
     ahead=0
     for other in "$dir"/queue/*; do
@@ -306,18 +323,22 @@ take_slot() {
       fi
     done
     reason=
-    [ ! -e "$dir/paused" ] || reason=$(head -c 300 "$dir/paused" 2> /dev/null || true)
+    if [ -e "$dir/paused" ]; then
+      reason=$(head -c 300 "$dir/paused" 2> /dev/null || true)
+      reason=${reason:-paused}
+    fi
     if [ "$ahead" = 0 ] && [ -z "$reason" ] && [ "$exclusive" = 1 ]; then
       held=()
-      for ((slot = 1; slot <= slots; slot++)); do
-        exec {fd}> "$dir/slot-$slot.lock"
+      mapfile -t files < <(slot_files "$dir" "$slots")
+      for file in "${files[@]}"; do
+        exec {fd}> "$file"
         if ! flock --nonblock "$fd"; then
           exec {fd}>&-
           break
         fi
         held+=("$fd")
       done
-      if [ "${#held[@]}" = "$slots" ]; then
+      if [ "${#held[@]}" = "${#files[@]}" ]; then
         rm -f "$ticket"
         exec 8>&- 6>&-
         say "took all $slots test slots"
@@ -368,7 +389,7 @@ take_slot() {
 # goes on only under caps the container already has that fit the share, and
 # refuses when they are higher or unset, as on a recreated container.
 share_host() {
-  local slots=$1 cpus bytes
+  local slots=$1 exclusive=$2 cpus bytes
   read -r cpus bytes < <(docker info --format '{{.NCPU}} {{.MemTotal}}') ||
     die "docker cannot say how many CPUs and how much memory the host has"
   local gib=$((1024 * 1024 * 1024))
@@ -427,6 +448,10 @@ share_host() {
       [ "$held_bytes" -gt 0 ] && [ "$held_bytes" -le "$test_bytes" ] ||
       die "could not cap $container at its share of ${limits[1]} CPUs and $test_bytes bytes, and its current caps ($held_milli thousandths of a CPU, $held_bytes bytes; 0 is none) do not fit it; refusing the run"
     say "could not cap $container at its share; its current caps of $held_milli thousandths of a CPU and $held_bytes bytes fit it, so the run goes on under them"
+    return
+  fi
+  if [ "$exclusive" = 1 ]; then
+    say "the test container gets ${limits[1]} CPUs and $((test_bytes / gib)) GiB of $cpus CPUs and $((bytes / gib)) GiB, all of it for this exclusive run"
     return
   fi
   local each=$((test_milli / slots / 100))
@@ -663,7 +688,7 @@ run() {
   local slots
   slots=$(slot_count)
   take_slot "$slots" "$run_exclusive"
-  share_host "$slots"
+  share_host "$slots" "$run_exclusive"
 
   run_started=$(date +%s)
   results=$checkouts/results/$run_sha/$run_kind-$(date -u +%Y%m%dT%H%M%SZ)
@@ -805,18 +830,29 @@ utc() {
 # Holds new runs from taking a slot, with who paused and why, until resume.
 # With --wait it returns once every slot is free: the host then runs no test.
 pause() {
-  local wait=0 dir=$checkouts/slots slot slots
+  local wait=0 dir=$checkouts/slots each file files
   if [ "${1:-}" = --wait ]; then
     wait=1
     shift
   fi
+  for each in "$@"; do
+    [[ $each != --* ]] || usage
+  done
   mkdir -p "$dir"
-  printf '%s by %s at %s\n' "${*:-paused}" "$(id -un)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$dir/paused"
+  # Under the queue lock: a run that took a slot before this holds a slot
+  # lock --wait waits for, and every run after it sees the file.
+  exec 6> "$dir/queue.lock"
+  flock 6
+  printf '%s by %s at %s\n' "${*:-paused}" "$(id -un)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$dir/paused.$$"
+  mv -f "$dir/paused.$$" "$dir/paused"
+  exec 6>&-
   say "new test runs wait until test-vm.sh resume; runs already going finish"
   [ "$wait" = 1 ] || return 0
+  local slots
   slots=$(slot_count)
-  for ((slot = 1; slot <= slots; slot++)); do
-    exec 7> "$dir/slot-$slot.lock"
+  mapfile -t files < <(slot_files "$dir" "$slots")
+  for file in "${files[@]}"; do
+    exec 7> "$file"
     flock 7
     exec 7>&-
   done
