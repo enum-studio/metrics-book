@@ -9,6 +9,12 @@ required-version = ">=0.12.8"
 exclude-newer = "24 hours"
 # DuckDB 2.0 waits on dlt and dbt-duckdb (docs/specs/2026-10-25-open-data-stack.md, Versions).
 constraint-dependencies = ["duckdb<2"]
+# orjson 3.13.0, the latest release, carries PYSEC-2026-4403 to 4406 (key
+# substitution and a use-after-free in loads, two heap overflows in dumps) and
+# no release fixes them. dlt imports orjson only when it is installed and
+# otherwise uses its simplejson path, as on PyPy, so the lock and the jobs
+# constraints leave it out. Remove this when an orjson release fixes all four.
+exclude-dependencies = ["orjson"]
 
 [tool.uv.workspace]
 members = ["apps/cli", "stack/runner"]
