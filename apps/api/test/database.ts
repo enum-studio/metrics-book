@@ -438,6 +438,62 @@ export function cerbosUrl(): URL {
   return new URL(`http://${publishedCerbos}`);
 }
 
+let cerbosCpus: string | undefined;
+/**
+ * The CPUs each test Cerbos gets: what `mb sizing` gives a deployed Cerbos on
+ * a host the size of this Docker host, read once. The host is named, so other
+ * containers' limits (other test stacks) do not shrink it, and a test's Cerbos
+ * is sized like the deployment the machine would serve. A value in
+ * MB_API_TEST_CERBOS_CPUS is used as it is.
+ */
+function testCerbosCpus(): string {
+  if (cerbosCpus !== undefined) return cerbosCpus;
+  // A run that measures a given host size, such as the smallest supported
+  // host's 0.5, names it.
+  const named = process.env.MB_API_TEST_CERBOS_CPUS;
+  if (named) return (cerbosCpus = named);
+  const info = spawnSync(
+    "docker",
+    ["info", "--format", "{{.MemTotal}} {{.NCPU}}"],
+    { encoding: "utf8" },
+  );
+  const [memory, cpus] = info.stdout.trim().split(" ").map(Number);
+  if (info.status !== 0 || !memory || !cpus)
+    throw new Error(
+      `docker info gave no host size: ${info.stderr.slice(-500)}`,
+    );
+  const shown = spawnSync(
+    "uv",
+    [
+      "run",
+      "--frozen",
+      "--no-sync",
+      "mb",
+      "sizing",
+      "show",
+      "--host-memory",
+      `${String(Math.floor(memory / 1024 ** 2))}m`,
+      "--host-cpus",
+      String(cpus),
+      "--json",
+    ],
+    { cwd: CHECKOUT_ROOT, encoding: "utf8" },
+  );
+  const sized = z
+    .object({
+      services: z.object({
+        cerbos: z.object({ cpus: z.object({ value: z.number() }) }),
+      }),
+    })
+    .safeParse(JSON.parse(shown.stdout || "null"));
+  if (!sized.success)
+    throw new Error(
+      `mb sizing show gave no Cerbos CPUs (exit ${String(shown.status)}): ${shown.stdout.slice(-500)}${shown.stderr.slice(-500)}`,
+    );
+  cerbosCpus = String(sized.data.services.cerbos.cpus.value);
+  return cerbosCpus;
+}
+
 function compose(stdio: "inherit" | "pipe", ...subcommand: string[]): string {
   const run = spawnSync(
     "docker",
@@ -454,6 +510,7 @@ function compose(stdio: "inherit" | "pipe", ...subcommand: string[]): string {
         MB_API_TEST_DB_SUBNET: local.subnet,
         MB_API_TEST_PG_PORT: String(local.port),
         MB_API_TEST_CERBOS_PORT: String(local.port + 10_000),
+        MB_API_TEST_CERBOS_CPUS: testCerbosCpus(),
         MB_API_TEST_EXPORTER_PORT: String(local.port - 10000),
       },
     },

@@ -215,7 +215,11 @@ services:
       retries: 3
     deploy:
       resources:
-        limits: { memory: 256m, cpus: "0.5" }
+        # What mb sizing gives a deployed Cerbos on a host this size
+        # (testCerbosCpus in database.ts): 0.5 on the smallest supported host,
+        # a quarter of the cores up to 2 on a larger one. mb check plans at the
+        # 0.5 default, as it plans every sized stack at its floor.
+        limits: { memory: 256m, cpus: "${MB_API_TEST_CERBOS_CPUS:-0.5}" }
 
   cerbos_worker:
     <<: *cerbos
