@@ -66,6 +66,8 @@ it("reuses neutral metadata until committed lineage content changes", async () =
     const overbudget = await read();
     expect(overbudget.recorded?.columns.get("overbudget")?.size).toBe(4000);
     expect(await read()).not.toBe(overbudget);
+    // And left to its readers: the tag keeper does not read it whole each pass.
+    expect(placements.kept()).toEqual([]);
     await writer.query(
       "delete from policy_tag_lineage_column where run_id=$1",
       [run],
@@ -461,6 +463,10 @@ it("validates the tag catalog once per request, and again for the next request o
       placements("request_share", broken, page),
     ).rejects.toBeDefined();
     expect(statements.count).toBeGreaterThan(afterFailure);
+
+    // What the tag keeper re-reads: each dataset the cache keeps, once
+    // whatever generations it was read under, and never a failed read.
+    expect(placements.kept()).toEqual(["request_share"]);
   } finally {
     await reader.end();
     await drop();

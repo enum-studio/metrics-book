@@ -87,6 +87,8 @@ export function sharedCompiledSql(options: {
   now?: () => number;
 }): CompiledSql & {
   warm(): Promise<WarmReport>;
+  /** Up to `limit` served datasets, those readers used most recently first. */
+  recentDatasets(limit: number): Promise<string[]>;
   reprobe(): Promise<void>;
   /** Stops a re-probe between datasets and waits for it. */
   close(): Promise<void>;
@@ -245,6 +247,8 @@ export function sharedCompiledSql(options: {
       closed = true;
       await reprobing;
     },
+    recentDatasets: async (limit) =>
+      (await probeOrder(pool, catalog)).slice(0, limit),
     warm: () =>
       warmCompiledSql(
         { memory, pool, engine, catalog, logger, now },
