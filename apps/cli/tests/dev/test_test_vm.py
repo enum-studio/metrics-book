@@ -28,7 +28,12 @@ case "$1" in
   ps)
     [ -z "${STUB_CONTAINERS:-}" ] ||
       printf '%s\n' "$STUB_CONTAINERS" | cut -d' ' -f1 ;;
-  inspect) printf '%s\n' "$STUB_CONTAINERS" ;;
+  inspect)
+    case "$*" in
+      "inspect --format {{.HostConfig.Memory}} "*) echo "${STUB_HELD_MEMORY:-0}" ;;
+      *) printf '%s\n' "$STUB_CONTAINERS" ;;
+    esac ;;
+  update) exit "${STUB_UPDATE_STATUS:-0}" ;;
   exec)
     case "$*" in
       *"mb dev clean"*) echo '{"ok": true}' ;;
@@ -262,6 +267,8 @@ def stand_in_vm(
         "STUB_OLD_EAST": stamp(hours=30, style="offset", offset=1),
         # Five hours ago is young, though its local time reads ten hours ago.
         "STUB_FIVE_HOURS_WEST": stamp(hours=5, style="offset", offset=-5),
+        # What the test container holds that it cannot give back: 1 GiB.
+        "STUB_MEMORY_USED": str(1024**3),
         **(extra or {}),
     }
     return script, environment, checkouts.resolve(), log
@@ -573,10 +580,10 @@ TEST = f"/metrics-book-test 12000000000 0 0 {40 * GIB}"
             f"--cpus 12.000 --memory {56 * GIB} --memory-swap {56 * GIB}",
             "12.000 CPUs and 56 GiB",
         ),
-        # Using more than its share: the memory cap stays where it is.
+        # Holding more than its share: the memory cap stays where it is.
         (
             [f"/live-jobs 10000000000 0 0 {24 * GIB}"],
-            {"STUB_MEMORY_USED": str(50 * GIB)},
+            {"STUB_MEMORY_USED": str(50 * GIB), "STUB_HELD_MEMORY": str(56 * GIB)},
             "--cpus 8.000",
             "keeps its memory cap",
         ),
@@ -617,6 +624,10 @@ def test_the_test_container_gets_the_host_less_what_its_other_containers_may_use
         ),
         ({"MB_TEST_RESERVE_GIB": "63"}, "leaves the test container less than"),
         ({"MB_TEST_RESERVE_CPUS": "16"}, "leaves the test container less than"),
+        # Never uncapped: a failed update, or no memory cap to keep.
+        ({"STUB_UPDATE_STATUS": "1"}, "refusing to run uncapped"),
+        ({"STUB_MEMORY_USED": str(63 * GIB)}, "has no memory cap to keep"),
+        ({"STUB_MEMORY_USED": ""}, "has no memory cap to keep"),
     ],
 )
 def test_a_reserve_that_leaves_the_tests_nothing_is_refused(
@@ -634,7 +645,7 @@ def test_a_reserve_that_leaves_the_tests_nothing_is_refused(
 
     assert result.returncode == 1
     assert refusal in result.stderr
-    assert not any(call.startswith(("docker update", "docker exec")) for call in calls)
+    assert not any("bash -c" in call for call in calls)
 
 
 def test_runs_wait_for_a_slot_in_order_and_a_killed_run_frees_its_place(

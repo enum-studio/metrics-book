@@ -324,7 +324,9 @@ take_slot() {
 # still leaving the test container at least 1 CPU and 2 GiB. Memory goes down
 # only while what the container cannot give back, its anonymous and shared
 # memory, is below the new cap: the kernel drops page cache to fit, and no
-# running test is killed for it.
+# running test is killed for it. Above it the container keeps the memory cap
+# it has. A run never starts uncapped: if the caps cannot be set, or the
+# container has no memory cap to keep, it refuses.
 share_host() {
   local slots=$1 cpus bytes
   read -r cpus bytes < <(docker info --format '{{.NCPU}} {{.MemTotal}}') ||
@@ -360,20 +362,21 @@ share_host() {
   [ "$test_milli" -ge 1000 ] && [ "$test_bytes" -ge $((2 * gib)) ] ||
     die "a reserve of $((reserve_milli / 1000)) CPUs and $((reserve_bytes / gib)) GiB leaves the test container less than 1 CPU and 2 GiB of $cpus CPUs and $((bytes / gib)) GiB"
   local limits=(--cpus "$((test_milli / 1000)).$(printf '%03d' $((test_milli % 1000)))")
-  local used
+  local used held
   used=$(docker exec "$container" awk '$1 == "anon" || $1 == "shmem" { sum += $2 } END { printf "%.0f\n", sum }' \
     /sys/fs/cgroup/memory.stat 2> /dev/null) || used=
   if [[ $used =~ ^[0-9]+$ ]] && [ "$used" -lt "$test_bytes" ]; then
     limits+=(--memory "$test_bytes" --memory-swap "$test_bytes")
   else
-    say "the test container keeps its memory cap: it holds ${used:-an unknown amount of} bytes it cannot give back, not less than its share of $test_bytes"
+    held=$(docker inspect --format '{{.HostConfig.Memory}}' "$container") || held=
+    [[ $held =~ ^[1-9][0-9]*$ ]] ||
+      die "the test container holds ${used:-an unknown amount of} bytes it cannot give back, not less than its share of $test_bytes, and has no memory cap to keep; wait for its runs to end, then retry"
+    say "the test container keeps its memory cap of $held bytes: it holds ${used:-an unknown amount of} bytes it cannot give back, not less than its share of $test_bytes"
   fi
-  if docker update "${limits[@]}" "$container" > /dev/null; then
-    local each=$((test_milli / slots / 100))
-    say "the test container gets ${limits[1]} CPUs and $((test_bytes / gib)) GiB of $cpus CPUs and $((bytes / gib)) GiB: $((each / 10)).$((each % 10)) CPUs and $((test_bytes / slots / gib)) GiB for each of $slots slots"
-  else
-    say "could not cap the test container at its share; the run goes on under its current caps"
-  fi
+  docker update "${limits[@]}" "$container" > /dev/null ||
+    die "could not cap $container at its share of the host; refusing to run uncapped"
+  local each=$((test_milli / slots / 100))
+  say "the test container gets ${limits[1]} CPUs and $((test_bytes / gib)) GiB of $cpus CPUs and $((bytes / gib)) GiB: $((each / 10)).$((each % 10)) CPUs and $((test_bytes / slots / gib)) GiB for each of $slots slots"
 }
 
 # Once, on a VM set up before the test labels: test objects made then carry
