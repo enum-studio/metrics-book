@@ -45,6 +45,14 @@ it("runs implicit calendar conversions in range and array inputs for each reader
     "select (coalesce(nullif(array[timestamp '2020-01-01'], array[timestamp '2020-01-01']), '{now}'))[1]",
     `select coalesce(validity, '["YESTERDAY","tomorrow")') from marts.x`,
     String.raw`select coalesce(dates, '{"to\day"}') from marts.x`,
+    // Postgres reads the word beside an underscore, and joins two strings
+    // with only a line break between them, before any cast.
+    "select greatest(date '2001-02-03', '_now')",
+    "select 1 from marts.x where day >= 'today_'",
+    "select least(timestamptz '2091-02-03', 'Tomorrow_')",
+    "select 1 from marts.x where day >= 'yester'\n  'day'",
+    "select cast(U&'n!006Fw' UESCAPE '!' as timestamp)",
+    "select cast(('to') || ('day') as date)",
   ]) {
     expect(await planFunctionOffList(sql)).toBeUndefined();
     expect(await planFunctionOffList(sql, undefined, "replay")).toBeDefined();
