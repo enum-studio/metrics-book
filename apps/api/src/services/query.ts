@@ -1,4 +1,5 @@
 import { HTTPException } from "hono/http-exception";
+import { timed, untimed } from "../http/timing.js";
 import { waitForPublication } from "./query-publication.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import {
@@ -1637,7 +1638,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
           decision: "allow",
           status: "decided",
         };
-        if (begun) begun.begin(decided);
+        // A begun row is written while the masking reads run; the request
+        // spends audit time only once it waits on written().
+        if (begun)
+          untimed(() => {
+            begun.begin(decided);
+          });
         else await log.record(decided);
         return;
       }
@@ -2595,7 +2601,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               log,
             );
           // The decision row is written before anfra is called (rule 5).
-          await log.written();
+          await timed("audit", () => log.written());
           const answer = await engineCall(
             principal,
             requestId,
@@ -3207,7 +3213,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           release?.();
           // A decision row whose write failed answers the request, whatever
           // else stopped it before anfra: an audit failure is never hidden.
-          const unwritten = await log.written().then(
+          const unwritten = await timed("audit", () => log.written()).then(
             () => undefined,
             (failure: unknown) => failure,
           );

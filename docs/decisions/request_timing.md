@@ -40,6 +40,16 @@ Work shared between requests, such as a catalog snapshot one request starts
 and another waits on, is recorded in the request that started it; the other
 sees that wait as its enclosing stage or as `other`.
 
+Work a request starts and waits on only later is counted from the wait, not
+from the start (`untimed` in `timing.ts`). A query's decision row is written
+while its masking reads run, and the query waits for it to commit only
+before anfra is called. So `audit` is the time the request was blocked on an
+audit commit, not the time a write was running beside other work; before
+12 December 2026 it was the latter, which counted masking, catalog and
+database time as audit. No other stage starts work in a request that it
+waits on later: Cerbos, masking, rate-limit, store and catalog calls are
+awaited where they start.
+
 ## In the browser
 
 The web app marks where a page load's time goes as performance entries
