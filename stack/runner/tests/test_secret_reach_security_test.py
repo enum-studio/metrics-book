@@ -1429,8 +1429,12 @@ def attack_through_exec(name: str) -> subprocess.Popen[str]:
     )
 
 
-# The refusal's own budget: from the attacking step's start to the exec's exit.
-REFUSAL_SECONDS = 15
+# The refusal's own budget, from the attacking step's start to the exec's exit.
+# Its fixed waits are the step's 2-second cleanup and the 2-second targeted
+# pass, reapers and final reap in descendants.py; it took about 5 seconds at a
+# load of 17 on one CPU. The old 15 seconds for the whole exec left the refusal
+# about 12 on a quiet host, so it gets no more than that now.
+REFUSAL_SECONDS = 12
 
 
 def noop_run_seconds(name: str) -> float:
@@ -1447,19 +1451,25 @@ def refused_through_exec(
     """Waits for the exec and returns the seconds from the attacking step's start
     to its exit, and its stderr. The whole exec has the measured startup plus the
     refusal's budget, so a hang before the step fails too."""
-    assert attack.stderr is not None
-    stream = attack.stderr
+    assert attack.stdout is not None and attack.stderr is not None
+    stdout, stderr = attack.stdout, attack.stderr
     lines: list[tuple[float, str]] = []
 
     def read() -> None:
-        for line in stream:
+        for line in stderr:
             lines.append((time.monotonic(), line))
 
-    reader = threading.Thread(target=read, daemon=True)
-    reader.start()
+    # Drain stdout too, so a full pipe cannot block the exec.
+    readers = [
+        threading.Thread(target=read, daemon=True),
+        threading.Thread(target=stdout.read, daemon=True),
+    ]
+    for reader in readers:
+        reader.start()
     attack.wait(timeout=startup_seconds + REFUSAL_SECONDS)
     ended = time.monotonic()
-    reader.join(TEST_WAIT_SECONDS)
+    for reader in readers:
+        reader.join(TEST_WAIT_SECONDS)
     # The job prints this line just before it starts the attacking step.
     started = [at for at, line in lines if line.startswith("worker pid=")]
     assert len(started) == 1, lines
