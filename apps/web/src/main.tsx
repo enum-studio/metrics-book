@@ -35,8 +35,48 @@ const queryClient = new QueryClient({
 const leave = onSessionEnd(queryClient);
 const router = createAppRouter(queryClient);
 
-const root = document.getElementById("root");
-if (root === null) throw new Error("index.html has no #root element");
+// The app's script is async (vite.config.ts): it can run before the parser
+// has reached #root, and before the head's style sheets are in. It draws,
+// and its charts measure, once both are, as a deferred script would.
+const root = new Promise<HTMLElement>((resolve, reject) => {
+  const take = () => {
+    const element = document.getElementById("root");
+    if (element === null) reject(new Error("index.html has no #root element"));
+    else resolve(element);
+  };
+  if (
+    document.getElementById("root") === null &&
+    document.readyState === "loading"
+  )
+    document.addEventListener("DOMContentLoaded", take, { once: true });
+  else take();
+}).then(async (element) => {
+  await Promise.all(
+    [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')]
+      .filter((link) => link.sheet === null)
+      .map(
+        (link) =>
+          new Promise<void>((resolve) => {
+            // A sheet that fails to load does not hold the app back.
+            link.addEventListener(
+              "load",
+              () => {
+                resolve();
+              },
+              { once: true },
+            );
+            link.addEventListener(
+              "error",
+              () => {
+                resolve();
+              },
+              { once: true },
+            );
+          }),
+      ),
+  );
+  return element;
+});
 
 startTheme();
 // A reload shows the tab's last answers at once: inside the project's fresh
@@ -45,10 +85,10 @@ startTheme();
 void restoreKept(queryClient)
   // Whatever goes wrong putting answers back, the page still renders.
   .catch(() => null)
-  .then((version) => {
+  .then(async (version) => {
     watchVersion(queryClient, version);
     keepAnswers(queryClient);
-    createRoot(root).render(
+    createRoot(await root).render(
       <StrictMode>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />

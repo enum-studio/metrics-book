@@ -82,8 +82,31 @@ function bootFirst(): Plugin {
   };
 }
 
+/**
+ * Runs the app's own script as soon as it arrives, as the boot script does,
+ * not once the whole document has: a person's HTML ends with the page's
+ * definition (apps/api/src/spa/page-inline.ts), and a deferred script would
+ * wait for it even when the tab keeps the page's answers. The app waits for
+ * #root and for the definition itself (src/main.tsx, pages/page-inline.ts).
+ */
+function asyncEntry(): Plugin {
+  return {
+    name: "metrics-book:async-entry",
+    enforce: "post",
+    transformIndexHtml(html) {
+      const scripts = html.match(/<script type="module"[^>]*>/g) ?? [];
+      if (scripts.length === 0)
+        throw new Error("index.html has no module script to start the app.");
+      return html.replace(
+        /<script type="module"(?![^>]*\basync\b)/g,
+        '<script type="module" async',
+      );
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), bootFirst(), precompress()],
+  plugins: [react(), tailwindcss(), bootFirst(), asyncEntry(), precompress()],
   // No asset inlined as a data: URL, so the api's CSP needs nothing but 'self'.
   build: {
     assetsInlineLimit: 0,

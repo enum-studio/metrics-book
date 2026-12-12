@@ -445,9 +445,13 @@ file and grants no read or write operation.
   app, with the browser's own headers and connection and only `Accept` set to
   JSON. So the definition is authenticated, rate limited, decided by Cerbos
   and audited exactly as the SPA's own request, which the SPA then does not
-  send when it takes the block. The SPA reads the block once, at its first
-  ask, and takes it only for the page the browser is still at; any other
-  ask goes to the API as before. The in-process request carries the
+  send when it takes the block. The app's script is async, so it can run
+  while the HTML is still arriving; an ask for the open page then waits for
+  the document. The SPA reads the block once and takes it only as a
+  `type="application/json"` script that is a child of `<body>` itself,
+  where the parser puts it, never from inside what the app draws, and only
+  for the page the browser is still at; any other ask goes to the API as
+  before (`apps/web/src/pages/page-inline.test.ts`). The in-process request carries the
   browser's abort signal, and the HTML waits for it at most two seconds
   before it is sent without the block. A definition that arrives later is still
   decided and recorded; the SPA then asks for its own, a second row. The answer, a refusal included, goes in a `type="application/json"`
