@@ -109,6 +109,43 @@ def test_the_shooting_loop_renders_only_the_offered_modes(
     assert steps == ["report_preview:passed"] * len(shot)
 
 
+def test_pages_without_the_preview_account_are_refused_by_name(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from metrics_book_runner.jobs import report_previews
+
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "access").mkdir()
+    (tmp_path / "access/service_accounts.yml").write_text(
+        "- name: monitoring\n  owner: ops@example.com\n  roles: [monitoring]\n"
+        "  attributes: {}\n  credential_kinds: [api_key]\n"
+    )
+    steps: list[tuple[str, str, dict[str, object]]] = []
+    context = SimpleNamespace(
+        project=SimpleNamespace(
+            root=tmp_path, stack=SimpleNamespace(report_previews=True, brand={})
+        ),
+        run_id=1,
+        record_step=lambda name, kind, **detail: steps.append(
+            (name, detail["status"], detail["detail"])
+        ),
+    )
+    monkeypatch.setattr(report_previews, "report_catalog", lambda root: [])
+    monkeypatch.setattr(report_previews, "report", lambda *a: None)
+
+    report_previews.run(context)
+
+    [(name, status, detail)] = steps
+    assert (name, status) == ("report_previews", "failed")
+    assert detail["code"] == "preview_account_missing"
+    assert detail["field"] == "access/service_accounts.yml"
+    assert detail["value"] == "report_preview"
+    assert detail["rule"]
+    assert "Declare report_preview in access/service_accounts.yml" in str(
+        detail["suggestion"]
+    )
+
+
 def test_only_the_page_aborting_its_own_query_or_read_is_superseded(
     tmp_path: Path,
 ) -> None:
