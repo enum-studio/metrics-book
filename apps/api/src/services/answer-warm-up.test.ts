@@ -404,6 +404,100 @@ describe("a warm-up pass", () => {
     expect(reads).toHaveLength(6);
   });
 
+  /** A page read for the tests below: `lines(path)` are the error lines it sends. */
+  const failingRead =
+    (
+      reads: { path: string; at: number }[],
+      lines: (path: string) => { status: number }[],
+      datasets = 0,
+    ) =>
+    (_principal: Principal, path: string) => {
+      reads.push({ path, at: Date.now() });
+      return Promise.resolve({
+        plan: {
+          queries: Array.from({ length: datasets }, (_, at) => ({
+            dataset: `d${String(at)}`,
+          })),
+          refused: [],
+        },
+        run: async (emit: (line: unknown) => Promise<void>) => {
+          for (const { status } of lines(path))
+            await emit({ error: { status, code: "x", message: "x" } });
+        },
+      } as never);
+    };
+
+  it("spaces a shape's reads by the datasets a failed read paid for", async () => {
+    const reads: { path: string; at: number }[] = [];
+    const { warm } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [{ roles: ["viewer"], attributes: {} }],
+      undefined,
+      {
+        spacingMs: 20,
+        pageRead: { start: failingRead(reads, () => [{ status: 502 }], 3) },
+      },
+    );
+    expect(await warm.pass()).toMatchObject({ failed: 3 });
+    const [first, second] = reads;
+    expect((second?.at ?? 0) - (first?.at ?? 0)).toBeGreaterThanOrEqual(55);
+  });
+
+  it("reads again a page its own rate limit stopped, and gives up after six failures", async () => {
+    let clock = 0;
+    const reads: { path: string; at: number }[] = [];
+    const { warm } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [{ roles: ["viewer"], attributes: {} }],
+      () => clock,
+      {
+        pollMs: 1,
+        pageRead: {
+          start: failingRead(reads, (path) =>
+            path === "a" ? [{ status: 429 }] : [],
+          ),
+        },
+      },
+    );
+    expect(await warm.pass()).toMatchObject({ failed: 1, gave_up: 0 });
+    for (let round = 1; round < 6; round++) {
+      clock += 60_000;
+      expect(await warm.pass()).toMatchObject({ retried: 1, failed: 1 });
+    }
+    // The sixth failure in a row: not kept to read again.
+    expect(reads.filter(({ path }) => path === "a")).toHaveLength(6);
+    clock += 60_000;
+    expect(await warm.pass()).toBeUndefined();
+  });
+
+  it("stops a pass when anfra goes down, and reads the rest once it is back", async () => {
+    let clock = 0;
+    let checks = 0;
+    let downAfter = 2;
+    const reads: { path: string; at: number }[] = [];
+    const { warm } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [{ roles: ["viewer"], attributes: {} }],
+      () => clock,
+      {
+        pollMs: 1_000,
+        // Up for the look and the first read, then down.
+        engineHealthy: () => Promise.resolve(++checks <= downAfter),
+        pageRead: { start: failingRead(reads, () => []) },
+      },
+    );
+    expect(await warm.pass()).toMatchObject({
+      reads: 1,
+      failed: 0,
+      engine_down: true,
+    });
+    expect(reads.map(({ path }) => path)).toEqual(["a"]);
+    downAfter = Infinity;
+    clock = 1_000;
+    expect(await warm.pass()).toMatchObject({ reads: 2, retried: 2 });
+    expect(reads.map(({ path }) => path)).toEqual(["a", "b", "c"]);
+  });
+
   it("learns no shape from an export, an impersonation, an alert or anyone anonymous", async () => {
     const state = { stamp: "served:run_1@t1", viewed: [] };
     const { warm, reads } = harness(state);
