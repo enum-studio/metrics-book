@@ -545,7 +545,8 @@ at once while the waiter caps (four per owner, 32 per process) are full.
 
 A browser reads every page of a table, pivot or map straight after the first,
 so for a signed-in browser read the stored result was a detour on the way to
-the screen. Its answer instead carries every row, past `page_size` too, with
+the screen. With `inline_complete`, an answer whose part needs no stored
+result (a drawn pivot does) instead carries every row, past `page_size` too, with
 a null `next_cursor`, when the rows come to at most 4 MiB of serialized JSON
 (half of one principal's held-answer share) and the process has room: whole
 answers being gathered share a quarter of the heap the sizing gives kept

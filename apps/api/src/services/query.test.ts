@@ -498,6 +498,8 @@ describe("queryDataset's answer", () => {
     expect(whole.result.records).toEqual(PLAIN.result.records);
     expect(whole.total_rows).toBe(2);
     expect(whole.next_cursor).toBeNull();
+    // It was sent before its stored result was published.
+    expect(whole.csv_status).toBe("pending");
     // The CSV link's stored rows are the rows sent, once published.
     const persisted = await queries.readQueryPage(browser, whole.result_id, {
       page_size: 10,

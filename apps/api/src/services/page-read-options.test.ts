@@ -56,7 +56,12 @@ function read(
     fixedCalendarSource?: boolean;
   } = {},
 ) {
-  const sent: { stored: boolean; aql: string }[] = [];
+  const sent: {
+    stored: boolean;
+    aql: string;
+    background?: boolean;
+    writers?: boolean;
+  }[] = [];
   // How many queries were in the query service at once.
   const lanes = { running: 0, most: 0 };
   const held = async <T>(answer: T) => {
@@ -75,8 +80,13 @@ function read(
     "queryDataset" | "queryPageDataset" | "weekStarts"
   > = {
     weekStarts: "monday",
-    queryDataset: (_principal, input) => {
-      sent.push({ stored: true, aql: input.aql });
+    queryDataset: (_principal, input, options) => {
+      sent.push({
+        stored: true,
+        aql: input.aql,
+        background: options?.publishInBackground,
+        writers: options?.resultWriters !== undefined,
+      });
       return held(answerTo(input.aql));
     },
     queryPageDataset: (_principal, input) => {
@@ -229,6 +239,16 @@ describe("stores", () => {
     ).toBeGreaterThan(0);
     for (const query of reading.sent)
       expect(query.stored).toBe(kept.has(query.aql));
+  });
+
+  it("lets every stored answer publish in the background, within the read's writer slots", async () => {
+    const reading = read();
+    await reading.run();
+    const stored = reading.sent.filter((query) => query.stored);
+    expect(stored.length).toBeGreaterThan(0);
+    expect(
+      stored.every((query) => query.background === true && query.writers),
+    ).toBe(true);
   });
 
   it("stores every answer for a reader that names no stores", async () => {
