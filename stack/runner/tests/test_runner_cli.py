@@ -1267,12 +1267,24 @@ def fake_proc(tmp_path: Path, last_pid: str | None, forks: str | None) -> Path:
 
 @pytest.mark.parametrize(
     ("last_pid", "forks", "taken"),
-    [("4242\n", "99", 4242), (None, "99", 99), ("junk", "99", 99), (None, None, None)],
+    [
+        ("4242\n", "99", ("ns_last_pid", 4242)),
+        (None, "99", ("forks", 99)),
+        ("junk", "99", ("forks", 99)),
+        (None, None, None),
+    ],
 )
 def test_pids_taken_reads_the_namespace_then_the_hosts_forks(
-    tmp_path: Path, last_pid: str | None, forks: str | None, taken: int | None
+    tmp_path: Path,
+    last_pid: str | None,
+    forks: str | None,
+    taken: tuple[str, int] | None,
 ) -> None:
-    assert descendants.pids_taken(fake_proc(tmp_path, last_pid, forks)) == taken
+    proc = fake_proc(tmp_path, last_pid, forks)
+    assert descendants.pids_taken(proc) == taken
+    # A pinned source never falls back to the other counter.
+    if last_pid is None and forks is not None:
+        assert descendants.pids_taken(proc, "ns_last_pid") is None
 
 
 def test_an_empty_scan_counts_as_quiet_only_when_no_pid_was_taken_during_it(
@@ -1292,7 +1304,7 @@ def test_an_empty_scan_counts_as_quiet_only_when_no_pid_was_taken_during_it(
 
     monkeypatch.setattr(descendants, "lane_processes", chain_slips_past)
     assert descendants.lane_quiet("build", proc) is False
-    assert len(scans) == descendants.QUIET_SCANS
+    assert len(scans) == 2 * descendants.QUIET_SCANS
 
     # The chain is gone: the next scan sees no pid taken and the lane is quiet.
     monkeypatch.setattr(descendants, "lane_processes", lambda lane: set())
@@ -1309,7 +1321,18 @@ def test_an_empty_scan_counts_as_quiet_only_when_no_pid_was_taken_during_it(
 
     monkeypatch.setattr(descendants, "lane_processes", one_fork)
     assert descendants.lane_quiet("build", proc) is True
-    assert len(scans) == 2
+    assert len(scans) == 4
+
+    # The kernel takes a child's pid before /proc lists it: the counter is
+    # still while the first scan misses the child, and the second finds it.
+    scans.clear()
+
+    def listed_late(lane: str) -> set[int]:
+        scans.append(1)
+        return set() if len(scans) == 1 else {4322}
+
+    monkeypatch.setattr(descendants, "lane_processes", listed_late)
+    assert descendants.lane_quiet("build", proc) is False
 
     # A lane process found is busy at once, and an unreadable count never quiet.
     monkeypatch.setattr(descendants, "lane_processes", lambda lane: {4321})
