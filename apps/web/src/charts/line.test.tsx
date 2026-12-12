@@ -295,9 +295,12 @@ it("zooms on a mouse drag only and offers Reset zoom while zoomed", () => {
     expect.objectContaining({ dataZoomSelectActive: false }),
   );
   expect(document.querySelector("[data-zoom-reset]")).toBeNull();
-  chart.getOption.mockReturnValue({ dataZoom: [{ start: 20, end: 60 }] });
+  // A drag, as ECharts' toolbox sends it: the window's first and last point.
   act(() => {
-    handler("datazoom")({});
+    handler("datazoom")({
+      type: "datazoom",
+      batch: [{ dataZoomId: "toolbox", startValue: 1, endValue: 3 }],
+    });
   });
   const reset = document.querySelector("[data-zoom-reset]");
   if (!(reset instanceof HTMLButtonElement)) throw new Error("No Reset zoom");
@@ -310,9 +313,16 @@ it("zooms on a mouse drag only and offers Reset zoom while zoomed", () => {
     start: 0,
     end: 100,
   });
-  chart.getOption.mockReturnValue({ dataZoom: [{ start: 0, end: 100 }] });
   act(() => {
-    handler("datazoom")({});
+    handler("datazoom")({ type: "datazoom", start: 0, end: 100 });
+  });
+  expect(document.querySelector("[data-zoom-reset]")).toBeNull();
+  // A drag over every point is no zoom.
+  act(() => {
+    handler("datazoom")({
+      type: "datazoom",
+      batch: [{ startValue: 0, endValue: WEEKS.length - 1 }],
+    });
   });
   expect(document.querySelector("[data-zoom-reset]")).toBeNull();
 });

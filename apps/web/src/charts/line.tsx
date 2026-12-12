@@ -41,17 +41,32 @@ export type Line = {
 };
 /** A note pinned to a category of the first line. */
 export type Marker = { category: string; text: string };
-const zoomedIn = (option: unknown) => {
-  const zooms =
-    typeof option === "object" && option !== null && "dataZoom" in option
-      ? option.dataZoom
-      : [];
-  return (Array.isArray(zooms) ? (zooms as unknown[]) : []).some(
-    (zoom) =>
-      typeof zoom === "object" &&
-      zoom !== null &&
-      (("start" in zoom && typeof zoom.start === "number" && zoom.start > 0) ||
-        ("end" in zoom && typeof zoom.end === "number" && zoom.end < 100)),
+/**
+ * Whether a datazoom event leaves a chart of `points` categories zoomed in.
+ * A drag arrives as a batch naming the window's first and last point
+ * (startValue, endValue), and Reset zoom as percentages (start, end). The
+ * event is the one place that says it: ECharts' getOption leaves out the
+ * zoom the toolbox adds.
+ */
+const zoomedBy = (event: unknown, points: number): boolean => {
+  const batch: unknown =
+    typeof event === "object" && event !== null
+      ? Reflect.get(event, "batch")
+      : undefined;
+  return (Array.isArray(batch) ? (batch as unknown[]) : [event]).some(
+    (each) => {
+      if (typeof each !== "object" || each === null) return false;
+      const at = (key: string, otherwise: number) => {
+        const value: unknown = Reflect.get(each, key);
+        return typeof value === "number" ? value : otherwise;
+      };
+      return (
+        at("startValue", 0) > 0 ||
+        at("endValue", points - 1) < points - 1 ||
+        at("start", 0) > 0 ||
+        at("end", 100) < 100
+      );
+    },
   );
 };
 
@@ -359,8 +374,8 @@ export function LineView({
     if (zoomable) {
       element.addEventListener("pointerenter", enter);
       element.addEventListener("pointerdown", pointer, { capture: true });
-      chart.on("datazoom", () => {
-        setZoomed(zoomedIn(chart.getOption()));
+      chart.on("datazoom", (event) => {
+        setZoomed(zoomedBy(event, categories.length));
       });
     }
     let published = false;
