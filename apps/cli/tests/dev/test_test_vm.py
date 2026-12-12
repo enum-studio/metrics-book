@@ -36,6 +36,10 @@ case "$1" in
   inspect)
     case "$*" in
       *Config.Env*)
+        if [ -n "${STUB_INSPECT_ERROR:-}" ]; then
+          echo "$STUB_INSPECT_ERROR" >&2
+          exit 1
+        fi
         [ -z "${STUB_INSTALLED:-}" ] || echo "MB_TEST_CHECKOUTS=$STUB_INSTALLED" ;;
       "inspect --format {{.HostConfig.Memory}} "*) echo "${STUB_HELD_MEMORY:-0}" ;;
       "inspect --format {{.HostConfig.NanoCpus}} "*)
@@ -1210,7 +1214,13 @@ def plain_run(
 
 @pytest.mark.parametrize(
     "command",
-    [("pause", "a window"), ("resume",), ("proof", SHA, "--", "true"), ("clean",)],
+    [
+        ("pause", "a window"),
+        ("resume",),
+        ("proof", SHA, "--", "true"),
+        ("clean",),
+        ("migrate",),
+    ],
 )
 def test_a_folder_other_than_the_installed_containers_is_refused(
     repo_root: Path, tmp_path: Path, command: tuple[str, ...]
@@ -1232,6 +1242,37 @@ def test_a_folder_other_than_the_installed_containers_is_refused(
         "bash -c" in call or "dev clean" in call
         for call in log.read_text().splitlines()
     )
+
+
+@pytest.mark.parametrize(
+    ("settings", "lands"),
+    [
+        # The installed container's folder, which holds this checkout.
+        ({"STUB_INSTALLED": "checkouts"}, True),
+        # No container: the folder this checkout is in.
+        ({"STUB_INSPECT_ERROR": "Error: No such object: metrics-book-test"}, True),
+        # A daemon that cannot answer says nothing about the folder.
+        (
+            {"STUB_INSPECT_ERROR": "Cannot connect to the Docker daemon"},
+            False,
+        ),
+    ],
+)
+def test_with_no_folder_set_a_pause_goes_to_the_installed_containers_folder(
+    repo_root: Path, tmp_path: Path, settings: dict[str, str], lands: bool
+) -> None:
+    if settings.get("STUB_INSTALLED"):
+        settings = {"STUB_INSTALLED": str(tmp_path / "checkouts")}
+    script, environment, checkouts, _ = stand_in_vm(repo_root, tmp_path, extra=settings)
+    del environment["MB_TEST_CHECKOUTS"]
+
+    result = plain_run(script, environment, "pause", "a window")
+
+    assert (result.returncode == 0) is lands, result.stderr
+    assert (checkouts / "slots/paused").exists() is lands
+    if not lands:
+        assert "cannot read which folder the test container uses" in result.stderr
+        assert "Cannot connect to the Docker daemon" in result.stderr
 
 
 def test_with_no_folder_set_a_second_clone_follows_the_installed_container(

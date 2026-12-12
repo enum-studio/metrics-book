@@ -77,9 +77,18 @@ real_path() {
 # The folder the installed test container's runs use, from its environment;
 # empty when there is no container. A pause or a run with another folder
 # would go to a queue no run waits on, so this is the default, then the
-# folder this script's checkout is in.
-installed_checkouts=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \
-  "$container" 2> /dev/null | sed -n 's/^MB_TEST_CHECKOUTS=//p' | head -n 1) || installed_checkouts=
+# folder this script's checkout is in. Only Docker's "No such object" means
+# there is no container; any other failure is kept for check_queue to refuse.
+installed_checkouts='' installed_error=''
+if installed_env=$(docker inspect --type container \
+  --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" 2>&1); then
+  installed_checkouts=$(sed -n 's/^MB_TEST_CHECKOUTS=//p' <<< "$installed_env" | head -n 1)
+else
+  case "$installed_env" in
+    *[Nn]"o such object"* | *[Nn]"o such container"*) ;;
+    *) installed_error=${installed_env:-docker inspect failed} ;;
+  esac
+fi
 [ -z "$installed_checkouts" ] || installed_checkouts=$(real_path "$installed_checkouts")
 checkouts=$(real_path "${MB_TEST_CHECKOUTS:-${installed_checkouts:-$(dirname "$tools")}}")
 
@@ -109,6 +118,8 @@ check_layout() {
 # folder: its queue and its clones. Another folder holds no run here. Only
 # install may move the container to another folder.
 check_queue() {
+  [ -z "$installed_error" ] ||
+    die "cannot read which folder the test container uses, so nothing changed: $(head -c 300 <<< "$installed_error")"
   check_layout
   [ -z "$installed_checkouts" ] || [ "$installed_checkouts" = "$checkouts" ] ||
     die "the test container uses $installed_checkouts, not $checkouts; unset MB_TEST_CHECKOUTS or set it to $installed_checkouts, or move the container with test-vm.sh install"
