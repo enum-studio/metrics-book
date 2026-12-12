@@ -9,6 +9,23 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.5 (2026-12-12)
+
+0.5.4 was tagged but never published: its jobs image could not reach the
+CDN for the report preview's files. 0.5.5 ships everything in 0.5.4 with
+that fixed, and a page's first read after a restart is now warm. At every
+api start the warm-up reads the pages of everyone who read data in the last
+seven days, one pass per access shape, behind live readers, and reads again
+what anfra failed. A line chart sets up its zoom when a mouse first arrives,
+and Reset zoom shows after a drag.
+
+Project format 4. To upgrade: `mb upgrade 0.5.5`.
+
+- Fetch the image's preview assets from a jsDelivr mirror when the route fails ([#469](https://github.com/enum-studio/metrics-book/pull/469))
+- Back off a failing reader-shapes query instead of rerunning it every look ([#468](https://github.com/enum-studio/metrics-book/pull/468))
+- Add a line chart's zoom as a mouse arrives, and show Reset zoom after a drag ([#467](https://github.com/enum-studio/metrics-book/pull/467))
+- Warm last week's readers' pages at every api start, and read again what anfra failed ([#466](https://github.com/enum-studio/metrics-book/pull/466))
+
 ## 0.5.4 (2026-12-12)
 
 Pages come back sooner after a restart and on first open. Proved answers
