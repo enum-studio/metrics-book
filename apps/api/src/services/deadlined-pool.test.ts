@@ -77,3 +77,17 @@ it("never keeps more open than the pool may hold", async () => {
   await keepOpen(pool, 3);
   expect([pool.options.min, pool.totalCount]).toEqual([2, 2]);
 });
+
+it("gives back every connection it opened when one fails", async () => {
+  const pool = deadlinedPool(roleUrl("audit_writer"));
+  onTestFinished(() => pool.end());
+  const connect = pool.connect.bind(pool);
+  let calls = 0;
+  // The second of three sign-ins fails; the other two must go back.
+  pool.connect = (() => {
+    calls++;
+    return calls === 2 ? Promise.reject(new Error("refused")) : connect();
+  }) as typeof pool.connect;
+  await expect(keepOpen(pool, 3)).rejects.toThrow("refused");
+  expect([pool.totalCount, pool.idleCount]).toEqual([2, 2]);
+});

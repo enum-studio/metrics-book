@@ -33,16 +33,29 @@ export const IDLE_CONNECTION_MS = 300_000;
 export async function keepOpen(pool: pg.Pool, count: number): Promise<void> {
   const floor = Math.min(count, pool.options.max);
   pool.options.min = floor;
-  const clients = await Promise.all(
+  // Every connection that opened goes back, even when another failed: one
+  // left checked out would shrink the pool for the life of the process.
+  const opened = await Promise.allSettled(
     Array.from({ length: floor }, () => pool.connect()),
   );
-  for (const client of clients) client.release();
+  let failure: Error | undefined;
+  for (const each of opened)
+    if (each.status === "fulfilled") each.value.release();
+    else
+      failure ??=
+        each.reason instanceof Error
+          ? each.reason
+          : new Error(String(each.reason));
+  if (failure !== undefined) throw failure;
 }
 
 /** pg handles idle errors; a checked-out client's socket can fail between statements too. */
 export function databasePool(config: pg.PoolConfig): BoundedPool {
   const pool = new BoundedPool({
     idleTimeoutMillis: IDLE_CONNECTION_MS,
+    // A connection kept open across a network break is found dead by TCP,
+    // not by the first request's statement deadline.
+    keepAlive: true,
     ...config,
   });
   function checkedOutError(this: pg.PoolClient, error: Error): void {
