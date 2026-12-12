@@ -3774,7 +3774,22 @@ describe("a query answer kept across a restart", () => {
       const after = apiProcess(store());
       const clearAgain = await ask(after.queries, reader());
       expect(after.asked.rows).toBe(1);
-      expect(clearAgain.result.records).toEqual(clear.result.records);
+      // A limit with no sort lets anfra pick any 20 customers on each run,
+      // so the second answer is checked row by row against every real row:
+      // each is a clear value, none a hash and none from the masked rows.
+      const real = new Set(
+        (await everyRow(after.queries, reader(), byCustomer)).records.map(
+          (row) => JSON.stringify(row),
+        ),
+      );
+      expect(clearAgain.result.records).toHaveLength(
+        clear.result.records.length,
+      );
+      for (const row of clearAgain.result.records) {
+        expect(real.has(JSON.stringify(row))).toBe(true);
+        if (typeof row[0] === "string") expect(rest[0]).not.toContain(row[0]);
+      }
+      expect(hashedOnce(clearAgain.result.records)).toBe(false);
     } finally {
       await served.drop();
     }
