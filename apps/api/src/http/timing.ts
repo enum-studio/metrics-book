@@ -25,7 +25,10 @@ export const STAGES = [
   "compile",
   /** Cerbos decisions. */
   "cerbos",
-  /** audit_event writes. */
+  /**
+   * Waiting for audit_event writes: a write the request waits on, and a
+   * begun write from the moment the request waits for it to commit.
+   */
   "audit",
   /** Writing or reading stored query results in Postgres. */
   "store",
@@ -196,7 +199,12 @@ export function withTiming<T>(timing: RequestTiming, work: () => T): T {
   return storage.run(timing, work);
 }
 
-/** Runs `work` outside any request, as background work no reader waits on. */
+/**
+ * Runs `work` outside the current request's recorder: background work no
+ * reader waits on, or work the request starts and does not wait on yet, such
+ * as a query's decision row written while its masking reads run. Its spans
+ * are not time the request spent; a later wait on it is, through `timed`.
+ */
 export function untimed<T>(work: () => T): T {
   return storage.exit(work);
 }
