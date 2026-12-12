@@ -185,6 +185,20 @@ describe("the pages' planner", () => {
         logger,
       })(),
     ).rejects.toThrow(NotThePlanner);
+    // Wrapped as the page service wraps a failed decision (a 503 with
+    // the refusal as its cause), it still stops the pass.
+    await expect(
+      plannedRequests({
+        pageRead: {
+          start: () =>
+            Promise.reject(
+              new Error("unavailable", { cause: new NotThePlanner() }),
+            ),
+        },
+        pagePaths: () => ["management/profit"],
+        logger,
+      })(),
+    ).rejects.toThrow("unavailable");
   });
 
   it("refuses the reserved name for a project's service account", () => {

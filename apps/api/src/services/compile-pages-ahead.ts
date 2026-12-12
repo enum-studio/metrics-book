@@ -70,7 +70,8 @@ export class NotThePlanner extends Error {
  * would plan it, and no admin permission is held. Nothing the planner reads
  * leaves the api: it keeps compiled SQL of the definitions alone, which a
  * reader uses only under a key its own decided and audited request makes.
- * Any other principal throws, so no request can be decided here.
+ * Any other principal is refused with a rejected NotThePlanner, so no
+ * request can be decided here.
  */
 export function planningAuthorizer(): Authorizer {
   // Refused as a rejected promise, as a decision that failed is.
@@ -88,7 +89,7 @@ export function planningAuthorizer(): Authorizer {
 /**
  * The audit log the planner's services write to. It keeps no row, so
  * planning never shows as a reader in usage; the pass records itself once
- * (recordPass). Any other principal throws.
+ * (recordPass). Any other principal is refused with a rejected NotThePlanner.
  */
 export function planningAudit(): AuditLog {
   return {
@@ -135,7 +136,7 @@ export function plannedRequests(deps: {
         );
         requests.push(...started.requests);
       } catch (error) {
-        if (error instanceof NotThePlanner) throw error;
+        if (plannerRefused(error)) throw error;
         refused += 1;
       }
     }
@@ -143,6 +144,20 @@ export function plannedRequests(deps: {
       deps.logger.info("pages not planned ahead", { pages: refused });
     return requests;
   };
+}
+
+/**
+ * Whether a refusal of someone other than the planner is in this error,
+ * itself or as a cause: a service may wrap a failed decision, as the page
+ * service's 503 does.
+ */
+function plannerRefused(error: unknown): boolean {
+  for (let at = error, depth = 0; depth < 8; depth += 1) {
+    if (at instanceof NotThePlanner) return true;
+    if (!(at instanceof Error)) return false;
+    at = at.cause;
+  }
+  return false;
 }
 
 /** The planner's run-free page read never sends a query. */
