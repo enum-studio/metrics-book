@@ -250,7 +250,15 @@ Each clones the commit to `/srv/checkouts/$SHA` with `main` and no other
 ref, since `/srv/mb.git` may hold history `gitleaks_history` must not scan.
 It runs `setup.sh` and the command in the container, and exits with the command's exit code. Ctrl-C
 stops the run in the container too. Two runs of one commit do not overlap:
-the second refuses while `/srv/checkouts/$SHA.lock` is held. The results
+the second refuses while `/srv/checkouts/$SHA.lock` is held.
+
+Runs share the VM through slots, one for every 5 CPUs and 20 GiB Docker has
+(the smaller count, at least one): a 16-core, 64 GB VM runs three at once.
+A run takes a free slot or waits for one in the order the runs asked, and
+prints its place in the queue while it waits. The slot is a lock in
+`/srv/checkouts/slots/`, so it goes when the run exits, however it exits; a
+run killed outright frees it once its `docker exec` has ended too.
+`MB_TEST_SLOTS` sets the number instead. The results
 stay in `/srv/checkouts/results/$SHA/<kind>-<time>/`:
 
 - `summary.txt` and `summary.json`: the exit code, the duration, and the

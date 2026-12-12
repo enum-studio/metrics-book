@@ -9,6 +9,10 @@
 #   stack/dev/test-vm.sh clean [OPTIONS]      mb dev clean, e.g. --dry-run --json
 #   stack/dev/test-vm.sh migrate              once: remove pre-label test objects
 #
+# A run takes one of the host's slots first, or waits for one in the order the
+# runs asked, and holds it until it exits. The host's size sets the number:
+# one slot for every 5 CPUs and 20 GiB, so a 16-core, 64 GB VM runs three.
+#
 # Every run keeps results/<sha>/<kind>-<time>/ under the checkouts folder:
 # summary.json and summary.txt (exit code, duration, free disk before and
 # after), log.txt, check.json for a full run, and the reaper's clean-*.json.
@@ -21,6 +25,7 @@
 #   MB_TEST_SOURCE        the repository commits are cloned from (/srv/mb.git)
 #   MB_TEST_CONTAINER     the test container's name (metrics-book-test)
 #   MB_TEST_FREE_PERCENT  clean first below this much free disk (20)
+#   MB_TEST_SLOTS         how many runs may go at once (from the host's size)
 #   MB_CHECK_CPUS, MB_CHECK_CONTAINER_CPUS
 #                         passed on to mb check in the container when set, to
 #                         run a full gate below the host's default budget
@@ -233,6 +238,77 @@ refuse_while_running() {
     if ! flock --nonblock "$lock" true; then
       die "a run holds $lock; $1. Wait for it to end, then retry"
     fi
+  done
+}
+
+# One slot for every 5 CPUs and 20 GiB Docker has, the smaller of the two, at
+# least one: what one proof's test workers and stacks use with room to spare.
+# MB_TEST_SLOTS sets the number instead.
+slot_count() {
+  if [ -n "${MB_TEST_SLOTS:-}" ]; then
+    [[ $MB_TEST_SLOTS =~ ^[1-9][0-9]*$ ]] || die "MB_TEST_SLOTS must be a whole number from 1, not $MB_TEST_SLOTS"
+    echo "$MB_TEST_SLOTS"
+    return
+  fi
+  local cpus bytes
+  read -r cpus bytes < <(docker info --format '{{.NCPU}} {{.MemTotal}}') ||
+    die "docker cannot say how many CPUs and how much memory the host has; set MB_TEST_SLOTS"
+  [[ $cpus =~ ^[0-9]+$ && $bytes =~ ^[0-9]+$ ]] ||
+    die "docker reported $cpus CPUs and $bytes bytes; set MB_TEST_SLOTS"
+  local by_cpus=$((cpus / 5)) by_memory=$((bytes / (20 * 1024 * 1024 * 1024)))
+  local slots=$((by_cpus < by_memory ? by_cpus : by_memory))
+  echo $((slots < 1 ? 1 : slots))
+}
+
+# Takes a free slot on fd 7, held until the script exits, however it exits:
+# the kernel drops a lock with its last open file, so a killed run frees its
+# slot once the docker exec it started has ended too. Runs wait in the order
+# they asked: each holds a numbered ticket, only the first living ticket
+# takes a slot, and a ticket whose run died holds no lock and is dropped.
+take_slot() {
+  local dir=$checkouts/slots slots
+  slots=$(slot_count)
+  mkdir -p "$dir/queue"
+  exec 6> "$dir/queue.lock"
+  flock 6
+  local number ticket
+  number=$(cat "$dir/next" 2> /dev/null || echo 0)
+  [[ $number =~ ^[0-9]+$ ]] || number=0
+  echo $((number + 1)) > "$dir/next"
+  printf -v ticket '%s/queue/%012d' "$dir" "$number"
+  exec 8> "$ticket"
+  flock 8
+  local said='' ahead other slot
+  while :; do
+    ahead=0
+    for other in "$dir"/queue/*; do
+      [ "$other" = "$ticket" ] && break
+      if flock --nonblock "$other" true; then
+        rm -f "$other"
+      else
+        ahead=$((ahead + 1))
+      fi
+    done
+    if [ "$ahead" = 0 ]; then
+      for ((slot = 1; slot <= slots; slot++)); do
+        exec 7> "$dir/slot-$slot.lock"
+        if flock --nonblock 7; then
+          rm -f "$ticket"
+          exec 8>&- 6>&-
+          say "took test slot $slot of $slots"
+          return
+        fi
+        exec 7>&-
+      done
+    fi
+    exec 6>&-
+    if [ "$said" != "$ahead" ]; then
+      say "waiting for one of $slots test slots: number $((ahead + 1)) in the queue"
+      said=$ahead
+    fi
+    sleep 1
+    exec 6> "$dir/queue.lock"
+    flock 6
   done
 }
 
@@ -463,6 +539,7 @@ run() {
   local lock=$checkouts/$run_sha.lock
   exec 9> "$lock"
   flock --nonblock 9 || die "another run of $run_sha, or mb dev clean removing its clone, holds $lock"
+  take_slot
 
   run_started=$(date +%s)
   results=$checkouts/results/$run_sha/$run_kind-$(date -u +%Y%m%dT%H%M%SZ)
