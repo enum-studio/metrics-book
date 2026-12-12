@@ -206,10 +206,14 @@ def remote_refusal(
             details["api_error"] = _display_text(api_error)
         # Only the API refusal contract carries displayable metadata. OAuth and
         # unexpected failures can carry credential bytes in arbitrary fields.
+        # A 502 or 503 in that contract is the api's own coded refusal, such
+        # as a plan the masking check cannot bind: its field, rule and
+        # suggestion say what to change. An unhandled 500 never shows.
         if (
             (
                 status_code < 500
                 or (status_code == 501 and api_error == codes.PAGES_EXPORT_NOT_YET)
+                or (status_code in (502, 503) and api_error != "internal")
             )
             and api_error
             and "api_error" in details

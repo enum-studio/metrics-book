@@ -59,7 +59,19 @@ it("recognizes absolute page filters and falls back on structured, rolling and c
   const page =
     "explore { dimensions { bucket: orders.day | week() } measures { value: sales } filters { orders.day >= @2026-01-01, orders.day <= @2026-01-31 } sorts { bucket asc } }";
   expect(fixedPageDates(page, undefined)).toBe(true);
+  // An alert's period: its end date is exclusive, and still a fixed date.
+  const alert =
+    "explore { dimensions { group_0: orders.country } measures { value: sales, source_check: mb_source_0a1b } filters { orders.day >= @2026-01-05, orders.day < @2026-01-12 } }";
+  expect(fixedPageDates(alert, undefined)).toBe(true);
+  // Each filter is checked on its own: an absolute date on any field, with
+  // any comparison, is fixed whatever the other filters say.
+  for (const fixed of [
+    alert.replace("orders.day <", "orders.other_day <"),
+    alert.replace("orders.day <", "orders.day >"),
+  ])
+    expect(fixedPageDates(fixed, undefined)).toBe(true);
   for (const other of [
+    alert.replace("< @2026-01-12", "< @(last 2 hours)"),
     page.replace("@2026-01-31", "@(last 2 hours)"),
     page.replace("value: sales", "value: now()"),
     page.replace("sales", "today"),

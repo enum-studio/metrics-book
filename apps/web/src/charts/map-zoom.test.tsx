@@ -40,15 +40,15 @@ const theme = vi.hoisted(
   () =>
     ({
       roles: {
-        current: "#123456",
-        previous: "#654321",
-        surface: "#ffffff",
-        "surface-raised": "#eeeeee",
-        "chart-grid": "#cccccc",
-        "chart-axis": "#cdd3d7",
-        "chart-text": "#59636b",
+        current: "current-role",
+        previous: "previous-role",
+        surface: "surface-role",
+        "surface-raised": "surface-raised-role",
+        "chart-grid": "chart-grid-role",
+        "chart-axis": "chart-axis-role",
+        "chart-text": "chart-text-role",
       },
-      categorical: ["#111111"],
+      categorical: ["category-1-role"],
       echarts: {},
     }) as unknown as ChartTheme,
 );

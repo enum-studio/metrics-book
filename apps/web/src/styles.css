@@ -99,6 +99,12 @@
     --radius-text-field: var(--radius-field, var(--radius-control));
     --radius-nav-search: var(--radius-field, var(--radius-nav-item));
     --shadow-card: none;
+    /* A sticky column's 1px rule, drawn as a shadow so it stays with the
+       column where a border would scroll away. */
+    --shadow-rule-start: inset 1px 0 0 var(--mb-border);
+    --shadow-rule-end: inset -1px 0 0 var(--mb-border);
+    /* The solid end of a fade mask: a mask reads only alpha. */
+    --mask-opaque: #000;
     --font-display: var(--font-text);
     --font-numbers: var(--font-text);
     --font-labels: var(--font-text);
@@ -1428,8 +1434,8 @@
       mask-image: linear-gradient(
         to right,
         transparent,
-        #000 var(--edge-start),
-        #000 calc(100% - var(--edge-end)),
+        var(--mask-opaque) var(--edge-start),
+        var(--mask-opaque) calc(100% - var(--edge-end)),
         transparent
       );
       animation: edge-fade linear both;

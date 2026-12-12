@@ -99,10 +99,11 @@
 - question: How many of the customers who first ordered in January 2025 ordered in each of the following four months, and how much of their first month's sales did they bring?
   dataset: ecommerce_customers
   aql: >-
-    explore { dimensions { fct_ecommerce_high_level__cohort_months.months_since_first_order }
+    explore { dimensions { months_since: fct_ecommerce_high_level__cohort_months.months_since_first_order }
     measures { cohort_retention_rate, cohort_net_sales_retention_rate }
     filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2025-01-01,
-    fct_ecommerce_high_level__cohort_months.months_since_first_order <= 4 } }
+    fct_ecommerce_high_level__cohort_months.months_since_first_order <= 4 }
+    sorts { months_since asc } }
   expected:
     - ["0", "1", "1"]
     - ["1", "0.1791044776119403", "0.19441090284758877"]

@@ -8,6 +8,7 @@ import { periodLabel } from "../../../shell/dates";
 import { Loading } from "../../../shell/states";
 import { readable, sentence } from "../../../shell/text";
 import { BlockEmpty, BlockFailure } from "../state";
+import { useBlockRead } from "../../page-read";
 import { usePageViewer, type SignedInPageViewer } from "../../viewer";
 import type { BlockProps } from "../types";
 import { alertsQuery as alertsData } from "./data";
@@ -117,7 +118,16 @@ function Evaluated({
   rules: string[];
   viewer: SignedInPageViewer;
 }) {
-  const { data, error } = useQuery(alertsData(rules, viewer));
+  // Inside a page read, the read answers the block's rules; it waits for the
+  // read to start rather than asking on its own. A preview or export render
+  // asks GET /api/v1/alerts itself, so the renderer checks each rule and its
+  // datasets against what the render declared; its read leaves alerts out.
+  const inRead = useBlockRead();
+  const read = viewer.startsWith("preview:") ? undefined : inRead;
+  const query = alertsData(rules, viewer, read ?? undefined);
+  const { data, error } = useQuery(
+    read === null ? { ...query, enabled: false } : query,
+  );
   const { data: brand, error: brandError } = useQuery(brandQuery);
   if (error !== null) return <BlockFailure error={error} />;
   if (brandError !== null) return <BlockFailure error={brandError} />;

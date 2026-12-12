@@ -484,6 +484,42 @@ describe("a query answer", () => {
     );
   });
 
+  // libpg-query cuts a name over 63 bytes and DuckDB keeps it whole: the
+  // answer is masked under the name the caller wrote.
+  it("masks a field named with more than 63 bytes", async () => {
+    const long = `customer_of_the_order_as_the_shop_recorded_it_when_the_order_was_placed`;
+    expect(Buffer.byteLength(long)).toBeGreaterThan(63);
+    const aql = `explore { dimensions { ${long}: ${orders}.customer_id } measures { n: count(${orders}.order_id) } }`;
+    const { queries } = services();
+    const real = await everyRow(queries, reader(), aql);
+    const masked = await everyRow(queries, viewer(), aql);
+    expect(real.first.masked_fields).toBeUndefined();
+    expect(masked.first.masked_fields).toEqual([
+      {
+        field: long,
+        tag: "pii",
+        mask: "sha256",
+        semantic_field: `${orders}.customer_id`,
+      },
+    ]);
+    expect(sorted(masked.records)).toEqual(
+      sorted(
+        real.records.map(([value, count]) => [
+          maskCell(value as string | null, sha256, "text", key),
+          count,
+        ]),
+      ),
+    );
+    // A count under count_only, as a metric of that length reads it.
+    const counted = await everyRow(
+      queries,
+      viewer(),
+      `explore { measures { ${long}: count(${orders}.customer_id) } }`,
+    );
+    expect(counted.first.masked_fields).toBeUndefined();
+    expect(counted.records).toHaveLength(1);
+  });
+
   // anfra 0.24.0 describes an unaliased model field as a model field
   // (adhoc false, modelId set, bare fieldName); 0.22.0 called it ad hoc.
   // Every other case aliases its fields, so these guard the bare form.
@@ -1011,6 +1047,27 @@ describe("a semantic tag decided before anfra runs the plan (R3a-H1)", () => {
         ).toMatchObject({
           status: 403,
           code: "masked_field_filter",
+          value: "fix3c_pay",
+        });
+        expect(asked.rows).toBe(0);
+        await expect(
+          queries.queryDataset(admin(), { dataset, aql }),
+        ).resolves.toBeDefined();
+      },
+    );
+  });
+  it("refuses a rank ordered by a masked measure, as it refuses a sort", async () => {
+    await withNodes(
+      [ordersModel({ total_order_value_incl_vat: ["fix3c_pay"] })],
+      [],
+      async () => {
+        const { queries, asked } = services(sha256, [pay]);
+        const aql = `explore { dimensions { k: ${orders}.shipping_country_code } measures { r: rank(order: ${total} | desc()) } }`;
+        expect(
+          await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+        ).toMatchObject({
+          status: 403,
+          code: "masked_field_use",
           value: "fix3c_pay",
         });
         expect(asked.rows).toBe(0);

@@ -451,7 +451,8 @@ it("discards a client whose query timed out while Postgres was blocked", async (
 // second, the paused api also holds some 46 requests in the kernel that reach
 // node at once on unpause, against the 30 the rate limiter pool admits with
 // anonymous on (10 open, 20 waiting). Postgres pauses for seven seconds or, in
-// the other rotation, long enough to outlast pg's 10 second idle timeout too.
+// the other rotation, 11.5. The api keeps idle connections five minutes
+// (IDLE_CONNECTION_MS), so neither pause closes an idle one.
 const PAUSES = new Map([
   ["pause api", 7_000],
   ["pause Postgres briefly", 7_000],

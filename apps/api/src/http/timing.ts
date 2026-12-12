@@ -352,7 +352,10 @@ export function measuredAnswer<T extends object>(
  * one thing the caller names and may see, and refuses one it may not, so a
  * hidden thing never reaches a timed answer. A search or a list leaves out
  * what the caller may not see, and its timing would show that something was
- * left out, so no other route is named here.
+ * left out, so no other route is named here. A page read's alerts block
+ * leaves out the rules the reader may not see, named by a page definition
+ * the reader can already read (docs/security/threat_model.md, "Alerts
+ * evaluated as the viewer").
  */
 export const TIMED_ROUTES: ReadonlySet<string> = new Set([
   "/api/v1/pages/:path{.+}/read",
