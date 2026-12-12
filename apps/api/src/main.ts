@@ -93,8 +93,11 @@ import { createQueryEmbedder } from "./embedding/embedder.js";
 import { guardedFetch } from "./http/guarded-fetch.js";
 import { createCatalogService } from "./services/catalog.js";
 import { keepCatalogGraphWarm } from "./services/catalog-graph.js";
-import { keepTagCatalogsWarm } from "./services/masking-warm.js";
-import { PLACEMENT_CACHE_CATALOGS } from "./services/query-masking.js";
+import {
+  keepTagCatalogsWarm,
+  warmPlanProofs,
+} from "./services/masking-warm.js";
+import { placementCacheCatalogs } from "./services/query-masking.js";
 import { createSearchService } from "./services/search.js";
 import {
   createResourceUsage,
@@ -911,8 +914,8 @@ const graphKeeper = keepCatalogGraphWarm(pool, (error) => {
   });
 });
 await graphKeeper.ready;
-// The tag catalogs masking reads are read now for the datasets readers used
-// most recently, and again when a catalog sync or a publish notifies that
+// The tag catalogs masking reads are read now for every served dataset (up to
+// what the cache keeps, those readers used most recently first), and again when a catalog sync or a publish notifies that
 // they changed (migration 0129), so a reader's first query does not read one
 // whole. Masking still decides every query; a failure is logged at most once
 // a minute and readers read them.
@@ -934,7 +937,7 @@ tagListenerPool.on("error", (error) => {
 });
 const tagKeeper = keepTagCatalogsWarm(
   queries,
-  await ops.recentDatasets(PLACEMENT_CACHE_CATALOGS),
+  await ops.recentDatasets(placementCacheCatalogs(catalog.names().length)),
   {
     listener: () => tagListenerPool.connect(),
     failed: (error) => {
@@ -960,6 +963,10 @@ const server = serve(
   },
 );
 
+// Today's kept plans are parsed and proved once more after the api listens,
+// so its first readers find them parsed. It yields between plans.
+const proofWarm = warmPlanProofs(ops.takePreloadedSql());
+
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
   auth.anonymousLimits?.close();
@@ -974,6 +981,7 @@ function shutDown(signal: NodeJS.Signals): void {
     Promise.all([
       graphKeeper.stop(),
       tagKeeper.stop(),
+      proofWarm.stop(),
       alertChecks.stop(),
       deliveryReconciliation.stop(),
       notificationDelivery.stop(),

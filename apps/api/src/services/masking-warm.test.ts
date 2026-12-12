@@ -3,10 +3,12 @@ import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import { serveFlaggedRun } from "../../test/lineage-flags.js";
+import { forgetPlanSyntax, planSyntaxKept } from "../semantic/plan-syntax.js";
 import {
   CATALOG_CHANGE_CHANNEL,
   keepTagCatalogsWarm,
   type TagKeeperListener,
+  warmPlanProofs,
 } from "./masking-warm.js";
 
 const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -195,6 +197,27 @@ describe("the tag catalog keeper", () => {
     expect(calls.length).toBeGreaterThan(1);
     expect(reports.length).toBeGreaterThan(1);
     await keeper.stop();
+  });
+});
+
+describe("the plan proof warm-up", () => {
+  const plan = (n: number) =>
+    `select o.order_id, sum(o.amount) as amount_${String(n)} from marts.orders o group by 1`;
+
+  it("parses each kept plan once, up to its limit, and stops when asked", async () => {
+    forgetPlanSyntax();
+    const warm = warmPlanProofs([plan(1), plan(1), plan(2), plan(3)], 2);
+    expect(await warm.done).toBe(2);
+    expect(planSyntaxKept().plans).toBe(2);
+
+    forgetPlanSyntax();
+    const stopped = warmPlanProofs([plan(4), plan(5), plan(6)]);
+    await stopped.stop();
+    expect(await stopped.done).toBe(0);
+    // A plan a proof refuses is left to its reader's query.
+    expect(await warmPlanProofs(["select 1; select 2", "not sql"]).done).toBe(
+      2,
+    );
   });
 });
 

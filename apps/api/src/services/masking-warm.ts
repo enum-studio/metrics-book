@@ -1,3 +1,5 @@
+import { setImmediate as yieldToRequests } from "node:timers/promises";
+import { planFunctionOffList, planNames } from "../semantic/masked-plan.js";
 import type { QueryService } from "./query.js";
 
 /** The channel a write to the tag catalog or the runs in force notifies (0129). */
@@ -151,6 +153,46 @@ export function keepTagCatalogsWarm(
       } finally {
         drop(broken);
       }
+    },
+  };
+}
+
+/** How many of today's kept plans the api parses and proves ahead. */
+export const PROOF_WARM_PLANS = 200;
+
+/**
+ * Parses and walks today's kept compiled SQL, the most recently used first,
+ * as a reader's first query would: the plan's names and its function check
+ * fill the per-SQL parse cache, so a fresh api's first reads of those plans
+ * find them parsed (about 2-6 ms of a cold page's mask time, and the proofs'
+ * own cold cost). It runs after the api listens, one plan at a time, giving
+ * the event loop back between plans, so a request never waits behind it.
+ * It decides nothing: every query still proves its own plan. How many it read.
+ */
+export function warmPlanProofs(
+  sql: readonly string[],
+  plans = PROOF_WARM_PLANS,
+): { done: Promise<number>; stop(): Promise<void> } {
+  let stopped = false;
+  const halted = () => stopped;
+  const done = (async () => {
+    let read = 0;
+    for (const plan of new Set(sql)) {
+      if (read >= plans) break;
+      await yieldToRequests();
+      if (halted()) break;
+      // A plan a proof refuses is refused again on its reader's query.
+      await planNames(plan).catch(() => undefined);
+      await planFunctionOffList(plan).catch(() => undefined);
+      read += 1;
+    }
+    return read;
+  })();
+  return {
+    done,
+    async stop() {
+      stopped = true;
+      await done;
     },
   };
 }
