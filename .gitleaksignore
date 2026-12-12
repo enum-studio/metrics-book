@@ -11,3 +11,9 @@ apps/cli/src/metrics_book/assets/gitleaks_history_rules.toml:aws-amazon-bedrock-
 # published secret ("sync-masking-test-key-not-a-secret-..."), so a test can
 # prove they agree. Not a credential. Asked of Martin in the pull request that adds it.
 stack/tests/fixtures/sync_masking_vectors.json:generic-api-key:5
+
+# A made-up environment value (lowercase words and four digits) that a result
+# cache test planted to prove the store keeps no environment value. Not a
+# credential. The test now builds its value in code; this pins only the commit
+# that added the literal. Asked of Martin in the pull request that adds it.
+8f0df31687e7ef4a97dde450b103574b16813f32:apps/cli/tests/check/test_result_cache.py:generic-api-key:372

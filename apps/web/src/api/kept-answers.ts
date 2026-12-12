@@ -40,8 +40,8 @@ const IDLE_WAIT_MS = 2000;
 
 /**
  * Queries never kept: whom the tab views as and the version must always be
- * asked afresh, and the admin screens' people, access and audit are not
- * worth a reload's speed.
+ * asked afresh, and the admin screens' people, access, audit and team
+ * curation (`neverKept`) are not worth a reload's speed.
  */
 const NEVER_KEPT = new Set([
   "answer-cache",
@@ -151,8 +151,15 @@ export function decode(value: unknown, depth = 0): unknown {
 }
 
 function neverKept(key: readonly unknown[]) {
-  const head = key[0];
-  return typeof head === "string" && NEVER_KEPT.has(head);
+  const [head, part] = key;
+  return (
+    typeof head === "string" &&
+    (NEVER_KEPT.has(head) ||
+      // Under curation the person's own home is a reader's screen; the rest
+      // is the admin's editing of every team's, which must show what is
+      // stored now.
+      (head === "curation" && part !== "home"))
+  );
 }
 
 /**

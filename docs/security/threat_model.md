@@ -488,7 +488,8 @@ file and grants no read or write operation.
   filter values and reader included. They are the answers the api already
   decided, audited and masked for that account, as JSON (a page read's Maps
   as entry lists). Never kept: whom the tab views as, the admin screens'
-  people, access, service accounts, recipients and audit, a page read that
+  people, access, service accounts, recipients, audit and team
+  curation (the person's own home is kept), a page read that
   has not finished, and a query read as `staleTime: "static"`, which would
   not be asked again. A reload puts them back only after a fresh
   `/api/v1/me` names the same account, before anything renders; a different

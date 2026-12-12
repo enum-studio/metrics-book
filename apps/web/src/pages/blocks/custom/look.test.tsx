@@ -2,7 +2,6 @@ import { chromium, type Browser, type Page } from "@playwright/test";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { expect, it } from "vitest";
 import { startTestVite } from "../../../test-vite-server";
-import { loadDespiteNetworkChanges } from "../../../test-network";
 import emitted from "./look.emitted.json";
 import { KIT, token } from "./look.fixture";
 import { lookHead, parseLook } from "./look";
@@ -97,23 +96,14 @@ it("resolves a block's --mb- tokens to the project's values in light and dark in
   try {
     const launched = await chromium.launch();
     browser = launched;
-    const { page } = await loadDespiteNetworkChanges(
-      async () => {
-        const opened = await launched.newPage();
-        // Offline: the pinned font falls back to system-ui.
-        await opened.route("https://cdn.jsdelivr.net/**", (route) =>
-          route.abort(),
-        );
-        return opened;
-      },
-      async (opened) => {
-        await opened.goto(`${vite.origin}/custom-look-test`);
-        await opened
-          .frameLocator("iframe")
-          .locator('body[data-drawn="yes"]')
-          .waitFor();
-      },
-    );
+    const page = await launched.newPage();
+    // Offline: the pinned font falls back to system-ui.
+    await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+    await page.goto(`${vite.origin}/custom-look-test`);
+    await page
+      .frameLocator("iframe")
+      .locator('body[data-drawn="yes"]')
+      .waitFor();
     expect(await measure(page, "light")).toEqual({
       dark: false,
       radius: "6px",
