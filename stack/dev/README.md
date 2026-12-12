@@ -133,7 +133,11 @@ git clone /srv/mb.git /srv/checkouts/main && /srv/checkouts/main/stack/dev/test-
 container runs `mb dev clean` from its environment, so it lives under the
 mounted folder. To take a newer `main`, pull it and run `install` again,
 which also rebuilds the image after a pin changed. `install` refuses while a
-run holds its lock. It builds the image and starts the container with:
+run is in the container, and holds every slot until it ends, so the runs
+queued for a slot start on the new container, though with the copy of
+`test-vm.sh` they started with. On a busy host, `test-vm.sh pause --wait`
+first, then `install`, then `resume`. It builds the
+image and starts the container with:
 
 ```bash
 docker run --detach --init --privileged --restart unless-stopped \

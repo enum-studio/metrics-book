@@ -151,7 +151,9 @@ install() {
   [ "${1:-}" = --yes ] && confirmed=yes
   check_layout
   [ -d "$source_repository" ] || die "$source_repository does not exist: git clone --mirror the repository there (stack/dev/README.md)"
-  refuse_while_running "replacing the container would stop it"
+  # Every slot, held until install ends: a run in the container would stop
+  # with it, and the runs queued for a slot wait and start on the new one.
+  hold_slots
   local state running=no returning='' address='' pinned=''
   # Only Docker's "No such object" means there is no container; any other
   # failure, such as an unreachable daemon, stops install before it changes
@@ -203,8 +205,6 @@ install() {
   fi
   docker build --file "$tools/stack/dev/test.Dockerfile" --tag "$container" "$tools"
   if [ "$running" = yes ]; then
-    # The build can take minutes, and a run may have started meanwhile.
-    refuse_while_running "it started during the build, and replacing the container would stop it"
     returning=$(inner_restarting)
     stop_inner_daemon
     docker stop --time 60 "$container" > /dev/null
@@ -303,6 +303,22 @@ refuse_while_running() {
     if ! flock --nonblock "$lock" true; then
       die "a run holds $lock; $1. Wait for it to end, then retry"
     fi
+  done
+}
+
+# Takes every slot without waiting, or refuses: install replaces the container
+# only while no run is in it. A run queued for a slot is not in it yet, though
+# it holds its commit's lock, so a paused queue lets install go on.
+hold_slots() {
+  local dir=$checkouts/slots file fd files slots
+  mkdir -p "$dir"
+  # On a line of its own, so a count it cannot work out stops install.
+  slots=$(slot_count)
+  mapfile -t files < <(slot_files "$dir" "$slots")
+  for file in "${files[@]}"; do
+    exec {fd}> "$file"
+    flock --nonblock "$fd" ||
+      die "a run holds ${file##*/}; replacing the container would stop it. test-vm.sh pause --wait holds new runs until the running ones end; run install then, and resume"
   done
 }
 
