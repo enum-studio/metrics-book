@@ -31,8 +31,36 @@ export const WARM_SEEN_MAX = 200;
 export const WARM_REPEATS_MAX = 500;
 /** How often the publish, catalog and day are looked at. */
 export const WARM_POLL_MS = 15_000;
-/** The pause between two reads of a pass, so it never crowds out readers. */
-export const WARM_PAUSE_MS = 250;
+/**
+ * The pause after each read, divided by the host's anfra slots: 250 ms at the
+ * default two, shorter on a host sized for more (engine.ts,
+ * ANFRA_QUERIES_IN_FLIGHT, which mb sizing sets from the api's memory).
+ */
+export const WARM_PAUSE_SLOT_MS = 500;
+/** How often a read waiting for live readers to clear looks again. */
+export const WARM_BUSY_RETRY_MS = 100;
+
+/**
+ * How a pass paces itself on a host with `slots` anfra queries in flight: the
+ * pause after each read, and how many shapes read at once, a quarter of the
+ * slots, so live readers always keep the rest.
+ */
+export function warmPacing(slots: number): {
+  pauseMs: number;
+  parallel: number;
+} {
+  const units = Math.max(1, Math.floor(slots));
+  return {
+    pauseMs: Math.round(WARM_PAUSE_SLOT_MS / units),
+    parallel: Math.max(1, Math.floor(units / 4)),
+  };
+}
+
+/** What the warm-up reads of the process's anfra admission (query-admission.ts). */
+export type WarmAdmission = {
+  slots: number;
+  state: () => { freeUnits: number; waiting: number };
+};
 /**
  * The least time between two reads of one shape: each shape's account reads
  * well under the 60 a minute every principal may (QUERY_RATE_LIMIT).
@@ -121,14 +149,27 @@ export function createAnswerWarmUp(deps: {
   /** The shapes the access rules give, read at each pass. */
   assignedShapes: () => Promise<WarmShape[]>;
   logger: Logger;
+  /**
+   * The anfra admission every query waits in. A read starts only while no
+   * query waits there and at least half its slots are free, so the warm-up
+   * never holds a slot a live reader queues for. Without it, two slots and
+   * no back-off.
+   */
+  admission?: WarmAdmission;
   shapesMax?: number;
   pollMs?: number;
   pauseMs?: number;
+  /** Shapes read at once; by default a quarter of the admission's slots. */
+  parallel?: number;
+  busyRetryMs?: number;
   spacingMs?: number;
   now?: () => number;
 }) {
   const shapesMax = deps.shapesMax ?? WARM_SHAPES_MAX;
-  const pauseMs = deps.pauseMs ?? WARM_PAUSE_MS;
+  const pacing = warmPacing(deps.admission?.slots ?? 2);
+  const pauseMs = deps.pauseMs ?? pacing.pauseMs;
+  const parallel = Math.max(1, deps.parallel ?? pacing.parallel);
+  const busyRetryMs = deps.busyRetryMs ?? WARM_BUSY_RETRY_MS;
   const spacingMs = deps.spacingMs ?? WARM_SPACING_MS;
   const now = deps.now ?? Date.now;
   // Most recently seen last: a Map keeps insertion order.
@@ -223,6 +264,17 @@ export function createAnswerWarmUp(deps: {
       ? new Promise<void>((resolve) => setTimeout(resolve, ms).unref())
       : Promise.resolve();
 
+  /** Waits while a query waits for anfra or fewer than half its slots are free. */
+  async function readersFirst(): Promise<void> {
+    const admission = deps.admission;
+    if (admission === undefined) return;
+    while (!stopped) {
+      const { freeUnits, waiting } = admission.state();
+      if (waiting === 0 && freeUnits * 2 >= admission.slots) return;
+      await wait(Math.max(1, busyRetryMs));
+    }
+  }
+
   async function pass(force = false): Promise<WarmReport | undefined> {
     const started = now();
     const found = await trigger();
@@ -270,6 +322,8 @@ export function createAnswerWarmUp(deps: {
     ) => {
       const next = nextRead.get(principal.id);
       if (next !== undefined) await wait(next - now());
+      await readersFirst();
+      if (stopped) return;
       const at = now();
       let tokens = 1;
       try {
@@ -294,22 +348,28 @@ export function createAnswerWarmUp(deps: {
       }),
     ) as Record<string, unknown>;
     // Page by page, each for every shape: the most viewed page is warm for
-    // everyone first, and one shape's reads are spread out.
+    // everyone first, and one shape's reads are spread out. `parallel` shapes
+    // read at once, a quarter of the host's anfra slots.
     const principals = list.map(warmPrincipal);
     outer: for (const path of pages) {
-      for (const principal of principals) {
+      for (let at = 0; at < principals.length; at += parallel) {
         if (stopped) break outer;
-        await settle(principal, async () => {
-          const read = await deps.pageRead.start(
-            principal,
-            path,
-            body,
-            randomUUID(),
-            { interactive: true, stores: () => false },
-          );
-          await read.run(() => undefined);
-          return new Set(read.plan.queries.map((query) => query.dataset)).size;
-        });
+        await Promise.all(
+          principals.slice(at, at + parallel).map((principal) =>
+            settle(principal, async () => {
+              const read = await deps.pageRead.start(
+                principal,
+                path,
+                body,
+                randomUUID(),
+                { interactive: true, stores: () => false },
+              );
+              await read.run(() => undefined);
+              return new Set(read.plan.queries.map((query) => query.dataset))
+                .size;
+            }),
+          ),
+        );
       }
     }
     // Repeated reads: REST, MCP and CLI queries and reports asked at least

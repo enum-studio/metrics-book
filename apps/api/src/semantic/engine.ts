@@ -180,6 +180,15 @@ const admission = createQueryAdmission({
       (ANSWER_CACHE_BYTES - ANSWER_CACHE_FLOOR_BYTES),
   ),
 });
+/**
+ * The admission's size and how busy it is, for the answer warm-up
+ * (services/answer-warm-up.ts), which paces itself from the slots and starts
+ * a read only while no query waits.
+ */
+export const anfraAdmission = {
+  slots: ANFRA_QUERIES_IN_FLIGHT,
+  state: () => admission.state(),
+};
 // Two 4 MiB pages charged twice need 16 MiB; the 50,000-row REST/MCP probe peaked at 253.2 MiB without OOM kills.
 export const QUERY_ANSWER_BYTES_HELD = 16 * 1024 * 1024;
 // Parsing expands short strings about 7.5x; REST/CLI keep two builds below the heap.

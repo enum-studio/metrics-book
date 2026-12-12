@@ -5,6 +5,7 @@ import { laneOf } from "../semantic/query-admission.js";
 import {
   createAnswerWarmUp,
   shapeKey,
+  warmPacing,
   warmPrincipal,
   type WarmShape,
 } from "./answer-warm-up.js";
@@ -43,6 +44,7 @@ function harness(
   state: { stamp: string; viewed: string[] },
   shapes: WarmShape[] = [],
   now?: () => number,
+  extra: Partial<Parameters<typeof createAnswerWarmUp>[0]> = {},
 ) {
   const reads: { id: string; path: string; interactive?: boolean }[] = [];
   const dropped: string[] = [];
@@ -77,6 +79,7 @@ function harness(
     pauseMs: 0,
     spacingMs: 0,
     ...(now !== undefined && { now }),
+    ...extra,
   });
   return { warm, reads, dropped };
 }
@@ -183,6 +186,78 @@ describe("a warm-up pass", () => {
     expect(await warm.pass()).toBeUndefined();
     expect(reads).toHaveLength(12);
   });
+
+  it("paces itself from the host's anfra slots", () => {
+    expect(warmPacing(1)).toEqual({ pauseMs: 500, parallel: 1 });
+    expect(warmPacing(2)).toEqual({ pauseMs: 250, parallel: 1 });
+    expect(warmPacing(8)).toEqual({ pauseMs: 63, parallel: 2 });
+    expect(warmPacing(16)).toEqual({ pauseMs: 31, parallel: 4 });
+    expect(warmPacing(64)).toEqual({ pauseMs: 8, parallel: 16 });
+  });
+
+  it("starts no read while a live reader waits for anfra or half the slots are busy", async () => {
+    const admission = { freeUnits: 2, waiting: 1 };
+    const state = { stamp: "served:run_1@t1", viewed: [] };
+    const { warm, reads } = harness(
+      state,
+      [{ roles: ["viewer"], attributes: {} }],
+      undefined,
+      {
+        admission: { slots: 4, state: () => admission },
+        busyRetryMs: 1,
+      },
+    );
+    const pass = warm.pass();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(reads).toEqual([]);
+    // No one waits, but only one of four slots is free: still the readers'.
+    Object.assign(admission, { freeUnits: 1, waiting: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(reads).toEqual([]);
+    Object.assign(admission, { freeUnits: 2 });
+    expect(await pass).toMatchObject({ shapes: 1, reads: 3 });
+  });
+
+  it.each([
+    [2, 1],
+    [8, 2],
+  ])(
+    "reads at most a quarter of %i slots' worth of shapes at once",
+    async (slots, most) => {
+      let inFlight = 0;
+      let peak = 0;
+      const state = { stamp: "served:run_1@t1", viewed: [] };
+      const { warm } = harness(
+        state,
+        [
+          { roles: ["viewer"], attributes: {} },
+          { roles: ["editor"], attributes: {} },
+          { roles: ["admin"], attributes: {} },
+        ],
+        undefined,
+        {
+          admission: {
+            slots,
+            state: () => ({ freeUnits: slots, waiting: 0 }),
+          },
+          pageRead: {
+            start: () =>
+              Promise.resolve({
+                plan: { queries: [], refused: [] },
+                run: async () => {
+                  inFlight++;
+                  peak = Math.max(peak, inFlight);
+                  await new Promise((resolve) => setTimeout(resolve, 5));
+                  inFlight--;
+                },
+              } as never),
+          },
+        },
+      );
+      expect(await warm.pass()).toMatchObject({ shapes: 3, reads: 9 });
+      expect(peak).toBe(most);
+    },
+  );
 
   it("waits while a publish is switching", async () => {
     const state = { stamp: "pending:run_2@t2", viewed: [] };

@@ -137,7 +137,7 @@ import {
   type WarmShape,
 } from "./services/answer-warm-up.js";
 import { queryAnswerCache } from "./services/query-answers.js";
-import { ANSWER_CACHE_BYTES } from "./semantic/engine.js";
+import { ANSWER_CACHE_BYTES, anfraAdmission } from "./semantic/engine.js";
 
 /** A query that anfra has not answered in this long is given up on. */
 const ANFRA_TIMEOUT_MS = 30_000;
@@ -682,6 +682,7 @@ const answerWarmUp = createAnswerWarmUp({
   pagePaths: pages.pages.map((page) => page.path),
   assignedShapes,
   logger,
+  admission: anfraAdmission,
 });
 warmUpRef.current = answerWarmUp;
 const app = createApp({
