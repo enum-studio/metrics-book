@@ -1,34 +1,20 @@
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { Plus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, read } from "../api/client";
-import type { paths } from "../api/schema";
 import { Popover } from "../shell/popover";
 import { readable, sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
 import { useViewing } from "../shell/viewing";
 import "./views.css";
+import { type SavedView, viewsQuery } from "./views-query";
+
+export { type SavedView, viewsQuery } from "./views-query";
 
 const route = getRouteApi("/shell/wide/pages/$");
 
-type Listed =
-  paths["/api/v1/me/views"]["get"]["responses"][200]["content"]["application/json"];
-export type SavedView = Listed["views"][number];
 type FilterValues = Record<string, string | string[]>;
-
-/** The signed-in person's own views of one page, by its path. */
-export const viewsQuery = (page: string) =>
-  queryOptions({
-    queryKey: ["me", "views", page],
-    queryFn: () =>
-      read(api.GET("/api/v1/me/views", { params: { query: { page } } })),
-  });
 
 /**
  * Only the page's declared filters, each as text or a list of text. A stored

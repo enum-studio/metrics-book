@@ -27,6 +27,7 @@ import { treeQuery } from "./api/catalog";
 import { ErrorState, Loading } from "./shell/states";
 import { pageQuery, shellQuery } from "./pages/data";
 import { markNavigation } from "./pages/page-timing";
+import { preloadViews } from "./pages/views-query";
 import { brandQuery } from "./shell/brand";
 import { pathOn, uiOf } from "./shell/ui";
 import { SettingsPreviewOutlet } from "./settings/admin-preview";
@@ -289,6 +290,7 @@ const pageRoute = createRoute({
     void queryClient
       .query(pageQuery(params._splat ?? ""))
       .catch(() => undefined);
+    preloadViews(queryClient, params._splat ?? "");
   },
   component: lazyRouteComponent(() => import("./pages/page")),
 });
