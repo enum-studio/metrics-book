@@ -4,9 +4,11 @@
 
 For the heaviest page SQL it writes EXPLAIN ANALYZE as the serve file has it,
 then the same with the views redefined without the field-id schema map, and
-times the line-fact CTE with and without the order date filter on the lines.
-Then every page SQL through both, and at several thread counts. Answers are
-hashed per variant.
+with the map kept but each view told its row count (`explicit_cardinality`).
+With the map DuckDB reads no footer when it binds, so it estimates 0 rows and
+orders joins blind. It times the line-fact CTE with and without the order date
+filter on the lines. Then every page SQL through all three, and at several
+thread counts. Answers are hashed per variant.
 """
 
 from __future__ import annotations
@@ -65,6 +67,25 @@ def plain_views(con: duckdb.DuckDBPyConnection, serve: str) -> None:
         con.execute(f"create or replace view marts.{view} as {body}")
 
 
+def hinted_views(con: duckdb.DuckDBPyConnection, serve: str) -> None:
+    """The served views again, the map kept, each told its files' row count."""
+    con.execute(f"attach '{serve}' as served (read_only)")
+    con.execute("create schema if not exists marts")
+    for view, sql in con.execute(
+        "select view_name, sql from duckdb_views() "
+        "where database_name = 'served' and not internal"
+    ).fetchall():
+        paths = re.findall(r"'(/[^']+\.parquet)'", sql)
+        body = sql.split(" AS ", 1)[1].rstrip(";")
+        if paths:
+            rows = con.execute(
+                "select sum(num_rows) from parquet_file_metadata(?)", [paths]
+            ).fetchone()[0]
+            hint = f'(explicit_cardinality = {int(rows)}), ("schema" = '
+            body = body.replace('("schema" = ', hint, 1)
+        con.execute(f"create or replace view marts.{view} as {body}")
+
+
 def main() -> None:
     serve, sql_file, out_dir = sys.argv[1:4]
     out = Path(out_dir)
@@ -90,30 +111,43 @@ def main() -> None:
     plain_views(memory, serve)
     (out / "explain-plain.txt").write_text(explain(memory, heaviest["sql"]))
     report["line_cte_plain"] = timed(memory, LINE_CTE.format(extra=""))
+    hinted = duckdb.connect()
+    hinted_views(hinted, serve)
+    (out / "explain-hinted.txt").write_text(explain(hinted, heaviest["sql"]))
+    report["line_cte_hinted"] = timed(hinted, LINE_CTE.format(extra=""))
     # Every page SQL through views with and without the schema map.
     con = duckdb.connect(serve, read_only=True)
     compare = []
     for query in queries:
         served = timed(con, query["sql"], reps=3)
         plain = timed(memory, query["sql"], reps=3)
+        hint = timed(hinted, query["sql"], reps=3)
         entry = {
             "page": query["page"],
             "dataset": query["dataset"],
             "served": served,
             "plain": plain,
+            "hinted": hint,
         }
-        if served["hash"] != plain["hash"]:
+        if not served["hash"] == plain["hash"] == hint["hash"]:
             entry["served_rows"] = repr(con.execute(query["sql"]).fetchall())[:4000]
             entry["plain_rows"] = repr(memory.execute(query["sql"]).fetchall())[:4000]
+            entry["hinted_rows"] = repr(hinted.execute(query["sql"]).fetchall())[:4000]
         compare.append(entry)
     con.close()
     memory.close()
+    hinted.close()
     report["map_vs_plain"] = {
         "served_ms": sum(e["served"]["median"] for e in compare),
         "plain_ms": sum(e["plain"]["median"] for e in compare),
         "served_first_ms": sum(e["served"]["first"] for e in compare),
         "plain_first_ms": sum(e["plain"]["first"] for e in compare),
+        "hinted_ms": sum(e["hinted"]["median"] for e in compare),
+        "hinted_first_ms": sum(e["hinted"]["first"] for e in compare),
         "differing": sum(e["served"]["hash"] != e["plain"]["hash"] for e in compare),
+        "hinted_differing": sum(
+            e["served"]["hash"] != e["hinted"]["hash"] for e in compare
+        ),
     }
     (out / "map_vs_plain.json").write_text(json.dumps(compare, indent=1))
     print(json.dumps(report["map_vs_plain"]), flush=True)
