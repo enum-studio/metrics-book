@@ -1,0 +1,119 @@
+"""Why a page's SQL scans whole line facts, run inside the stack's jobs image.
+
+    python explain.py <serve file> <sql.json> <out folder>
+
+For the heaviest page SQL it writes EXPLAIN ANALYZE as the serve file has it,
+then the same with the views redefined without the field-id schema map, and
+times the line-fact CTE with and without the order date filter on the lines.
+Then every page SQL at several thread counts. Answers are hashed per variant.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import statistics
+import sys
+import time
+from pathlib import Path
+
+import duckdb
+
+LINE_CTE = """
+select sum(l.net_sales_excl_vat_eur), sum(l.refunds_excl_vat_eur)
+from marts.fct_orders_base__order_lines l
+join marts.fct_orders_base__orders o on l.order_id = o.order_id
+join marts.dim_ecommerce_high_level__dates d on o.order_created_date = d.calendar_date
+where d.calendar_date >= date '2026-01-01' and d.calendar_date <= date '2026-12-12'
+  and l.is_sold_item {extra}
+"""
+
+
+def timed(con: duckdb.DuckDBPyConnection, sql: str, reps: int = 5) -> dict:
+    runs = []
+    rows: list = []
+    for _ in range(reps):
+        started = time.perf_counter()
+        rows = con.execute(sql).fetchall()
+        runs.append((time.perf_counter() - started) * 1000)
+    digest = hashlib.sha256(repr(sorted(map(repr, rows))).encode()).hexdigest()[:16]
+    return {"first": runs[0], "median": statistics.median(runs[1:]), "hash": digest}
+
+
+def explain(con: duckdb.DuckDBPyConnection, sql: str) -> str:
+    return "\n".join(row[1] for row in con.execute("explain analyze " + sql).fetchall())
+
+
+def plain_views(con: duckdb.DuckDBPyConnection, serve: str) -> None:
+    """The serve file's views again in memory, reading the files without the map."""
+    con.execute(f"attach '{serve}' as served (read_only)")
+    con.execute("create schema if not exists marts")
+    for view, sql in con.execute(
+        "select view_name, sql from duckdb_views() "
+        "where database_name = 'served' and not internal"
+    ).fetchall():
+        paths = re.findall(r"'(/[^']+\.parquet)'", sql)
+        columns = sql.split(" AS SELECT ", 1)[1].split(" FROM ", 1)[0]
+        listed = ", ".join(f"'{p}'" for p in paths)
+        body = (
+            f"select {columns} from read_parquet([{listed}])"
+            if paths
+            else f"select * from served.marts.{view}"
+        )
+        con.execute(f"create or replace view marts.{view} as {body}")
+
+
+def main() -> None:
+    serve, sql_file, out_dir = sys.argv[1:4]
+    out = Path(out_dir)
+    queries = json.loads(Path(sql_file).read_text())
+    heaviest = max(
+        (q for q in queries if q["dataset"] == "ecommerce_profit"),
+        key=lambda q: len(q["sql"]),
+    )
+    report: dict = {}
+    con = duckdb.connect(serve, read_only=True)
+    (out / "explain-served.txt").write_text(explain(con, heaviest["sql"]))
+    report["line_cte_served"] = timed(con, LINE_CTE.format(extra=""))
+    report["line_cte_served_line_date"] = timed(
+        con,
+        LINE_CTE.format(
+            extra="and l.order_created_date between date '2026-01-01' "
+            "and date '2026-12-12'"
+        ),
+    )
+    (out / "explain-line-cte.txt").write_text(explain(con, LINE_CTE.format(extra="")))
+    con.close()
+    memory = duckdb.connect()
+    plain_views(memory, serve)
+    (out / "explain-plain.txt").write_text(explain(memory, heaviest["sql"]))
+    report["line_cte_plain"] = timed(memory, LINE_CTE.format(extra=""))
+    memory.close()
+    sweep = {}
+    for threads in (1, 2, 4, 6):
+        con = duckdb.connect(serve, read_only=True, config={"threads": threads})
+        per = [timed(con, q["sql"], reps=2) for q in queries]
+        sweep[threads] = {
+            "sum_median_ms": sum(p["median"] for p in per),
+            "sum_first_ms": sum(p["first"] for p in per),
+            "hashes": [p["hash"] for p in per],
+        }
+        con.close()
+        total = sweep[threads]["sum_median_ms"]
+        print(f"threads {threads}: {total:.0f} ms", flush=True)
+    base = sweep[1]["hashes"]
+    report["threads"] = {
+        k: {
+            "sum_median_ms": v["sum_median_ms"],
+            "sum_first_ms": v["sum_first_ms"],
+            "differing": sum(a != b for a, b in zip(v["hashes"], base, strict=True)),
+        }
+        for k, v in sweep.items()
+    }
+    (out / "explain.json").write_text(json.dumps(report, indent=1))
+    print(json.dumps(report, indent=1), flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -147,8 +147,9 @@ def duck(facts: dict, out: Path, *arguments: str) -> str:
         "--entrypoint",
         "/app/.venv/bin/python3",
         facts["jobs_image"],
-        "/probe/duck.py",
-        *arguments,
+        # explain.py takes the same volumes; its first argument names it.
+        "/probe/explain.py" if arguments[0] == "explain" else "/probe/duck.py",
+        *(arguments[1:] if arguments[0] == "explain" else arguments),
     )
 
 
@@ -483,6 +484,10 @@ def main() -> None:
                 arguments += ["--settings", settings]
             duck(facts, out, *arguments)
             print(f"profile {label} done, load {load()}", flush=True)
+    if "explain" in steps:
+        flat = [{"page": p, **item} for p, items in pages.items() for item in items]
+        (out / "sql.json").write_text(json.dumps(flat))
+        print(duck(facts, out, "explain", facts["serve_file"], "/out/sql.json", "/out"))
     if "anfra" in steps:
         anfra(
             facts, pages, out, options.rounds, options.warm, options.variants.split(",")

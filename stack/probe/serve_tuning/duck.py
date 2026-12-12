@@ -20,8 +20,6 @@ from pathlib import Path
 
 import duckdb
 
-FILES = re.compile(r"read_parquet\(\[(.*?)\],", re.S)
-
 
 def served_files(serve: str) -> dict[str, list[str]]:
     con = duckdb.connect(serve, read_only=True)
@@ -33,8 +31,7 @@ def served_files(serve: str) -> dict[str, list[str]]:
         con.close()
     out = {}
     for schema, view, sql in rows:
-        match = FILES.search(sql)
-        paths = re.findall(r"'((?:[^']|'')*)'", match.group(1)) if match else []
+        paths = re.findall(r"'(/[^']+\.parquet)'", sql)
         out[f"{schema}.{view}"] = paths
     return out
 
