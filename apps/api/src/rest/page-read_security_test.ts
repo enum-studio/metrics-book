@@ -804,7 +804,20 @@ describe("who may read a page's data", () => {
       plan: true,
     });
     expect(answer.status).toBe(200);
-    expect(await answer.json()).toEqual({ queries: [], refused: [] });
+    // The alerts fixture's catalog has no calendar replay version.
+    const plan = (await answer.json()) as {
+      dated_sql: { suggestion?: string };
+    };
+    expect(plan).toEqual({
+      queries: [],
+      refused: [],
+      dated_sql: {
+        kept: false,
+        code: "semantic.sql_not_kept",
+        suggestion: plan.dated_sql.suggestion,
+      },
+    });
+    expect(plan.dated_sql.suggestion).toContain("mb check");
   });
 
   it("refuses a read without a credential when the demo is off", async () => {
