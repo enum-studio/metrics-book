@@ -1772,6 +1772,8 @@ export async function startCliStack(
             let timer: NodeJS.Timeout | undefined;
             const expired = new Promise<never>((_, reject) => {
               timer = setTimeout(() => {
+                // The next read starts a fresh reader, not this one's exit.
+                if (sentinels === reader) sentinels = undefined;
                 worker.kill();
                 reject(new Error("Ops sentinel read took over 180 seconds"));
               }, 180_000);
