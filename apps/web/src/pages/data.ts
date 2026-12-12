@@ -65,7 +65,7 @@ export const pageQuery = (
     queryFn: async () => {
       // The definition the document's HTML carried, once, for the page it opened.
       const carried =
-        caller === "interactive" ? takeInlineDefinition(path) : undefined;
+        caller === "interactive" ? await takeInlineDefinition(path) : undefined;
       if (carried !== undefined && "error" in carried) throw carried.error;
       const page =
         carried !== undefined

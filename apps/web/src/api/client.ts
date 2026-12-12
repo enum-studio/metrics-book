@@ -44,7 +44,10 @@ export function failed(
 
 export { OPENED_HERE_HEADER, openedHere } from "./opened-here";
 
-/** The api's own origin, with the session cookie. */
+/**
+ * The api's own origin, with the session cookie. In the app, calls a page's
+ * first figure does not need wait for it (after-first-figure.ts, main.tsx).
+ */
 export const api = createApi({ baseUrl: "" });
 api.use({
   onRequest({ request }) {

@@ -445,9 +445,14 @@ file and grants no read or write operation.
   app, with the browser's own headers and connection and only `Accept` set to
   JSON. So the definition is authenticated, rate limited, decided by Cerbos
   and audited exactly as the SPA's own request, which the SPA then does not
-  send when it takes the block. The SPA reads the block once, at its first
-  ask, and takes it only for the page the browser is still at; any other
-  ask goes to the API as before. The in-process request carries the
+  send when it takes the block. The app's script is async, so it can run
+  while the HTML is still arriving; an ask for the open page then waits for
+  the document. The SPA reads the block once, leaving it for the boot
+  script, and takes it only as a
+  `type="application/json"` script that is a child of `<body>` itself,
+  where the parser puts it, never from inside what the app draws, and only
+  for the page the browser is still at; any other ask goes to the API as
+  before (`apps/web/src/pages/page-inline.test.ts`). The in-process request carries the
   browser's abort signal, and the HTML waits for it at most two seconds
   before it is sent without the block. A definition that arrives later is still
   decided and recorded; the SPA then asks for its own, a second row. The answer, a refusal included, goes in a `type="application/json"`
@@ -458,12 +463,26 @@ file and grants no read or write operation.
   and the HTML stays `no-store`. Beside a definition the API allowed, at an
   address without a query, the block holds the read body the SPA builds for
   that address (`pageReadRequest` in `@metrics-book/charts/page-queries`,
-  shared by both). The boot script sends it as the early read only when the
+  shared by both). The boot script takes the block by the same rule, a child
+  of `<body>` itself, and sends it as the early read only when the
   tab has no usable record for the address, keeps no answer for the page and holds
   no stored shared value of one of the page's filters. It is the browser's
   own read, decided and audited like any read, and the SPA takes it only on
   the same URL and body. Tests: `apps/api/src/spa/page-inline_security_test.ts`,
-  `apps/web/src/pages/early-read.test.ts`. The SPA keeps the answers it read in
+  `apps/web/src/pages/early-read.test.ts`. The HTML's head preloads
+  `/api/v1/me` and `/api/v1/shell` (`apps/web/index.html`): the browser's own
+  requests with its own cookie, through the same route, decision and audit as
+  the app's, sent as the head is read, and nothing is carried in the HTML.
+  Where the browser reuses the preload, the SPA's request takes its answer;
+  where it does not, the SPA asks again, a second decided and audited read.
+  Where reused, the answer is bound to the cookie when the head was read, as
+  the HTML's theme and page block are: a sign-in as another person from
+  another tab is caught at the next reload, a sign-out at the next 401. Calls a page's first figure does not need wait for
+  it or for the read to finish, at most three seconds
+  (`apps/web/src/api/after-first-figure.ts`): they
+  are delayed and never changed, and one still held when the page is left is
+  not sent. Holding them holds no other call's decision or audit, and not the
+  view-as banner; each is decided and audited when it is sent. The SPA keeps the answers it read in
   the tab's `sessionStorage` so a reload shows them at once
   (`apps/web/src/api/kept-answers.ts`), each keyed as its screen asked it,
   filter values and reader included. They are the answers the api already
@@ -730,7 +749,10 @@ file and grants no read or write operation.
   `same-origin` (`markOpenedHere`, `apps/api/src/spa/spa.ts`). A navigation
   carries no such header, and another site's script cannot send one with a
   cookie: CORS never allows credentials to it. A missed request of the app
-  goes uncompressed, never the other way. What an unmarked document stores is
+  goes uncompressed, never the other way. The head's preloads of
+  `/api/v1/me` and `/api/v1/shell` (`apps/web/index.html`) carry no
+  `X-Opened-Here`, so those two answers always go uncompressed, the app's
+  reuse of them included. What an unmarked document stores is
   kept out of a marked one: its shared filters carry `opened_elsewhere`, which
   a marked document does not read, and it records no early read
   (`apps/web/src/pages/shared-filters.ts`, `page-read.ts`). A residual risk
