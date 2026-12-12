@@ -14,6 +14,8 @@ ALLOWLIST = (
     "apps/cli/src/metrics_book/schemas/stack.schema.json",
     "apps/cli/src/metrics_book/secrets/core.yml",
     "apps/cli/src/metrics_book/project/warehouse_traits.yml",
+    # The dbt adapter facts mb check's dbt rules ask by trait.
+    "apps/cli/src/metrics_book/dbt_rules/adapter_traits.yml",
     "apps/cli/src/metrics_book/dbt_rules/dialect.py",
     "apps/cli/src/metrics_book/dbt_rules/dialect_functions/bigquery.txt",
     "apps/cli/src/metrics_book/dbt_rules/dialect_functions/snowflake.txt",
@@ -55,19 +57,10 @@ TYPE_COMPARISON_ALLOWLIST = {
     "apps/cli/src/metrics_book/agent_evals/grading.py": (
         'if stack.warehouse.type != "duckdb":',
     ),
-    # mb check's dbt rules read a project's dbt models for the adapter they are
-    # built with: on duckdb a mart is a DuckLake table, so `sorted_by` orders it,
-    # `partition_by` is not its key, and only `table` or `incremental` serve.
-    # The CLI holds no warehouse connection and cannot import the runner's
-    # warehouses package.
-    "apps/cli/src/metrics_book/dbt_rules/rules.py": (
-        'or (adapter == "duckdb" and node.get("config", {}).get("sorted_by"))',
-        'if adapter == "duckdb":',
-        'adapter != "duckdb"',
-    ),
-    # The format 3 to 4 migration rewrites a project's files: the first two
-    # lines are the exact format 3 template text it replaces, the third picks
-    # the DuckLake key rename for a project built on duckdb. The old text is
+    # The format 3 to 4 migration is frozen at the format it moves to, so it
+    # reads no live trait: the first two lines are the exact format 3 template
+    # text it replaces, the third picks the DuckLake key rename for a project
+    # built on duckdb. The old text is
     # spelled in pieces so test_external_marts_gone does not match this file.
     "apps/cli/src/metrics_book/upgrade/format_4.py": (
         "- rewrites the exact value `\"{{ 'external'"
