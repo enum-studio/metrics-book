@@ -519,6 +519,15 @@ it("refuses a stored page over the answer share with a passing page_size and no 
   expect(audited.rows).toEqual([
     { decision: "allow", status: "answer_over_share", error: "engine_error" },
   ]);
+  // The refusal keeps the stored result: a smaller page of it still serves.
+  const retry = await get(`${stored.result_id}?page_size=1`);
+  expect(retry.status).toBe(200);
+  expect(page.parse(await retry.json()).result.records).toHaveLength(1);
+  const served = await migrator.query(
+    "select status from audit_event where resource_id = $1 and action = 'read_query_result' and status = 'ok'",
+    [stored.result_id],
+  );
+  expect(served.rows).toHaveLength(1);
 });
 
 it("limits CSV streams per owner and releases admission even before a first pull", async () => {
