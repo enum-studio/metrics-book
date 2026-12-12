@@ -28,6 +28,7 @@ it.each(["kpi_tiles", "trend", "notice", "alerts"])(
       name: "Viewer",
       email: "viewer@example.test",
       may_admin: false,
+      access_version: "v1",
       theme: "light",
     });
     await expect(

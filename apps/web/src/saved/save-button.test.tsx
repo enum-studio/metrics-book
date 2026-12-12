@@ -98,6 +98,7 @@ it("shows nothing to anyone but a person", async () => {
       name: "",
       email: "",
       may_admin: false,
+      access_version: "v1",
       theme: "system",
     });
   });

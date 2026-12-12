@@ -45,6 +45,7 @@ import {
 import { ThemeChoice as ThemeChoiceControl } from "../settings/theme-choice";
 import { Select } from "./page";
 import { api, read } from "../api/client";
+import { takeProfile } from "../api/kept-answers";
 import { brandFile, type Brand } from "./brand";
 import {
   chooseTheme,
@@ -594,7 +595,7 @@ export function useThemeChoice({
         }),
       ),
     onSuccess: (person) => {
-      queryClient.setQueryData(meQuery.queryKey, person);
+      takeProfile(queryClient, person);
     },
     onError,
   });

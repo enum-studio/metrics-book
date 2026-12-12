@@ -748,6 +748,7 @@ it("draws both signed-in trend lines and removes the note when the viewer become
         name: "Public demo",
         email: "",
         may_admin: false,
+        access_version: "v1",
         theme: "system",
       });
     });
