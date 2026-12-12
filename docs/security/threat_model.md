@@ -447,7 +447,8 @@ file and grants no read or write operation.
   and audited exactly as the SPA's own request, which the SPA then does not
   send when it takes the block. The app's script is async, so it can run
   while the HTML is still arriving; an ask for the open page then waits for
-  the document. The SPA reads the block once and takes it only as a
+  the document. The SPA reads the block once, leaving it for the boot
+  script, and takes it only as a
   `type="application/json"` script that is a child of `<body>` itself,
   where the parser puts it, never from inside what the app draws, and only
   for the page the browser is still at; any other ask goes to the API as

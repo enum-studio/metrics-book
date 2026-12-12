@@ -17,15 +17,18 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/pages/sales/overview");
 });
 afterEach(() => {
-  document.getElementById(PAGE_INLINE_ID)?.remove();
+  for (const block of document.querySelectorAll(`#${PAGE_INLINE_ID}`))
+    block.remove();
   forgetInlineDefinition();
 });
 
 it("gives the carried definition out once, to the page the browser is at", async () => {
   carry({ path: "sales/overview", status: 200, answer: { title: "Sales" } });
   expect(await takeInlineDefinition("other/page")).toBeUndefined();
-  // Read out of the document at the first ask: nothing drawn later replaces it.
-  expect(document.getElementById(PAGE_INLINE_ID)).toBeNull();
+  // Read once at the first ask: nothing added later replaces it. The block
+  // stays for the boot script, which may read it second.
+  expect(document.getElementById(PAGE_INLINE_ID)).not.toBeNull();
+  document.getElementById(PAGE_INLINE_ID)?.remove();
   carry({ path: "sales/overview", status: 200, answer: { title: "Forged" } });
   expect(await takeInlineDefinition("sales/overview")).toEqual({
     answer: { title: "Sales" },

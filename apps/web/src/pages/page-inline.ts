@@ -3,9 +3,10 @@ import { failed } from "../api/client";
 /**
  * The page's definition the HTML carried (apps/api/src/spa/page-inline.ts):
  * the API's answer to the app's own request for it, asked for the person
- * while the HTML was sent. Read out of the document at the first ask, so no
- * element a page draws later can stand in for it, and given only to the page
- * the browser is still at, once: a later ask, or another page, asks the API.
+ * while the HTML was sent. Read once, so no element a page draws later can
+ * stand in for it, and given only to the page the browser is still at,
+ * once: a later ask, or another page, asks the API. The block stays in the
+ * document: the boot script reads it too, and may come second (boot.ts).
  *
  * The app's script is async (vite.config.ts), so it can run while the
  * document is still arriving: the block follows the app's scripts in the
@@ -34,7 +35,6 @@ function carriedBlock(): Element | null {
 function readCarried(): Carried | null {
   const block = carriedBlock();
   if (block === null) return null;
-  block.remove();
   try {
     const inline: unknown = JSON.parse(block.textContent);
     if (
