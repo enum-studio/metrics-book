@@ -33,6 +33,11 @@ PROJECT_CHECKS = {
     "cerbos_compile",
     "project_files",
     "monitoring_config",
+    # They read a project's stack.yml: a fixture of an older format would
+    # be refused as no project of this one.
+    "palettes",
+    "brand",
+    "preview_attributes",
 }
 
 
