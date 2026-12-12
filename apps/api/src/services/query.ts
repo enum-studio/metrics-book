@@ -358,6 +358,11 @@ export interface QueryService {
     input: QueryInput,
     options: QueryOptions,
   ): Promise<QueryAnswer<string | null>>;
+  /**
+   * Why an audit insert of this prepaid read failed, once one has. Its rows
+   * go out together, so one failed insert refuses the whole read.
+   */
+  readAuditFailure?(prepaid: PrepaidRead): Error | undefined;
   queryDataset(
     principal: Principal,
     input: QueryInput,
@@ -1288,9 +1293,20 @@ export function createQueryService(deps: QueryDeps): QueryService {
   const now = deps.now ?? Date.now;
   // One audit log per page or goals read: its queries' rows are written
   // together, a few inserts per read instead of one per row.
-  const readLogs = new WeakMap<PrepaidRead, AuditLog>();
-  const readLog = (prepaid: PrepaidRead | undefined): AuditLog => {
-    if (prepaid === undefined || !prepaidReads.has(prepaid)) return audit;
+  const readLogs = new WeakMap<
+    PrepaidRead,
+    ReturnType<typeof batchedAuditLog>
+  >();
+  const readLog = (
+    prepaid: PrepaidRead | undefined,
+    principal: Principal,
+  ): AuditLog => {
+    // Only the read's own receipt, for its own reader, shares its log.
+    if (
+      prepaid === undefined ||
+      prepaidReads.get(prepaid)?.principal !== principal
+    )
+      return audit;
     let log = readLogs.get(prepaid);
     if (log === undefined) {
       log = batchedAuditLog(audit);
@@ -1771,7 +1787,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
       durationMs: took(),
       status: "ok",
     });
-    if (resultRow?.handOff !== undefined) {
+    // Handed on only while the result is still wanted: an aborted call
+    // waits for its row here and throws below, as it always has.
+    if (resultRow?.handOff !== undefined && signal?.aborted !== true) {
       // The caller sends nothing of the result before this commits.
       void written.catch(() => undefined);
       resultRow.handOff(written);
@@ -2042,7 +2060,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
 
   const implementation: Omit<
     QueryService,
-    "queryDataset" | "queryPageDataset"
+    "queryDataset" | "queryPageDataset" | "readAuditFailure"
   > & {
     queryDataset(
       principal: Principal,
@@ -2413,7 +2431,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         // is written with the query's decision row, in one statement, before
         // anfra is called; a query refused before its decision writes it alone.
         // A page or goals read's rows go out together (batchedAuditLog).
-        const rowLog = readLog(prepaid);
+        const rowLog = readLog(prepaid, principal);
         const log = withLeading(
           rowLog,
           parentRequestId === undefined
@@ -3368,20 +3386,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
               ...(okWritten !== undefined &&
                 prepaid !== undefined && {
                   handOff: (written: Promise<void>) => {
-                    okWritten(
-                      written.catch(async (error: unknown) => {
-                        // Not on record, so never answered: nothing links
-                        // to the stored result, which goes as on any failure.
-                        if (storedId)
-                          await pool
-                            .query(
-                              "delete from query_result where id = $1 and principal_kind = $2 and principal_id = $3",
-                              [storedId, principal.kind, principal.id],
-                            )
-                            .catch(() => undefined);
-                        throw error;
-                      }),
-                    );
+                    const committed = written.catch(async (error: unknown) => {
+                      // Not on record, so never answered: nothing links
+                      // to the stored result, which goes as on any failure.
+                      if (storedId)
+                        await pool
+                          .query(
+                            "delete from query_result where id = $1 and principal_kind = $2 and principal_id = $3",
+                            [storedId, principal.kind, principal.id],
+                          )
+                          .catch(() => undefined);
+                      throw error;
+                    });
+                    // Handled here too: a query that throws after handing it
+                    // on leaves no one to wait on it, and an unhandled
+                    // rejection would end the process.
+                    void committed.catch(() => undefined);
+                    okWritten(committed);
                   },
                 }),
             },
@@ -3428,6 +3449,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     },
     queryPageDataset: (principal, input, options) =>
       implementation.queryDataset(principal, input, options, true),
+    readAuditFailure: (prepaid) => readLogs.get(prepaid)?.failure(),
   };
 }
 

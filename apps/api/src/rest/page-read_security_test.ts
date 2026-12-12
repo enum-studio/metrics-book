@@ -375,6 +375,24 @@ const ownQueries = () =>
  * each query's SQL. `before` may hold the engine's `n`th query (from 0) until
  * its promise settles or the query's signal aborts.
  */
+/** `engine`, each method call named in `calls` first when it is given. */
+function watchedEngine(
+  calls: string[] | undefined,
+  engine: SemanticEngine,
+): SemanticEngine {
+  if (calls === undefined) return engine;
+  return new Proxy(engine, {
+    get(target, name, receiver) {
+      const value = Reflect.get(target, name, receiver) as unknown;
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        calls.push(String(name));
+        return (value as (...each: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+}
+
 function services(
   rules: readonly RowRule[] = [],
   {
@@ -386,6 +404,7 @@ function services(
     alerts,
     limiter = createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     audit = fixture.audit,
+    engineCalls,
   }: {
     before?: (n: number) => Promise<unknown> | undefined;
     anonymousAnswerBytes?: number;
@@ -399,6 +418,8 @@ function services(
     limiter?: RateLimiter;
     /** Where the read's queries write their audit rows. */
     audit?: AuditLog;
+    /** Each engine method the read's queries call, by name, as called. */
+    engineCalls?: string[];
   } = {},
 ) {
   const datasets: DatasetCatalog = {
@@ -417,7 +438,7 @@ function services(
     catalog: datasets,
     authorizer,
     audit,
-    engine: {
+    engine: watchedEngine(engineCalls, {
       ...engine,
       queryRows: async (
         ...request: Parameters<SemanticEngine["queryRows"]>
@@ -442,7 +463,7 @@ function services(
         sql.push(answer.sql);
         return answer;
       },
-    },
+    }),
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     publicBaseUrl: new URL(BASE),
     maskingKey: maskingKey("4e".repeat(32)),
@@ -605,6 +626,64 @@ describe("a page read's audit rows", () => {
       }),
     ).rejects.toBeInstanceOf(AuditUnavailable);
     expect(parts(lines).filter((line) => "answer" in line)).toEqual([]);
+    expect(lines.some((line) => "done" in line)).toBe(false);
+  });
+
+  const decisionRow = (rows: readonly AuditEvent[]) =>
+    rows.some((row) => row.action === "query" && row.status === "decided");
+
+  it("reaches anfra for no query before its decision row commits", async () => {
+    const { promise: held, resolve: release } =
+      Promise.withResolvers<undefined>();
+    const { promise: seen, resolve: saw } = Promise.withResolvers<undefined>();
+    const { audit } = gated(async (rows) => {
+      if (!decisionRow(rows)) return;
+      saw(undefined);
+      await held;
+    });
+    const engineCalls: string[] = [];
+    const { pageRead } = services([], { audit, engineCalls });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    const ran = started.run((line) => {
+      lines.push(line);
+    });
+    await seen;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(engineCalls).toEqual([]);
+    release(undefined);
+    await ran;
+    // Released, the same read reaches anfra: the check above could fail.
+    expect(engineCalls.length).toBeGreaterThan(0);
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 2 });
+  });
+
+  it("refuses the whole read when an insert of its decision rows fails", async () => {
+    const { audit } = gated((rows) => {
+      if (decisionRow(rows))
+        throw new AuditUnavailable({ cause: new Error("the insert failed") });
+    });
+    const engineCalls: string[] = [];
+    const { pageRead } = services([], { audit, engineCalls });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await expect(
+      started.run((line) => {
+        lines.push(line);
+      }),
+    ).rejects.toBeInstanceOf(AuditUnavailable);
+    expect(engineCalls).toEqual([]);
+    expect(parts(lines)).toEqual([]);
     expect(lines.some((line) => "done" in line)).toBe(false);
   });
 });

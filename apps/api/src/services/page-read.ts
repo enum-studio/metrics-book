@@ -288,7 +288,7 @@ type Deps = {
   catalog: { forPrincipal(principal: Principal): PageReadCatalog };
   queries: Pick<
     QueryService,
-    "queryDataset" | "queryPageDataset" | "weekStarts"
+    "queryDataset" | "queryPageDataset" | "readAuditFailure" | "weekStarts"
   >;
   datasets: Pick<
     DatasetCatalog,
@@ -666,10 +666,16 @@ export function createPageRead(deps: Deps) {
     // The query nearest the top of the page reaches anfra first.
     const gate = priorityGate(PAGE_READ_ANFRA_LANES);
     // An answer whose result row is still being written waits here, not in
-    // its lane, and its parts go once the row commits. A row that fails, or
-    // a send that does, stops the read: nothing more is sent, and it fails.
+    // its lane, and its parts go once the row commits. A failed insert of
+    // the read's rows, or a send that fails, stops the read: nothing more is
+    // sent, and it fails.
     const sending: Promise<void>[] = [];
     let failed: { error: unknown } | undefined;
+    let thrown: { error: unknown } | undefined;
+    const fail = (error: unknown) => {
+      failed ??= { error };
+      stopped.abort();
+    };
     const run = (query: PlannedQuery, index: number) => async () => {
       if (sent.overflow) return;
       signal.throwIfAborted();
@@ -734,8 +740,7 @@ export function createPageRead(deps: Deps) {
                   await commit;
                   if (failed === undefined) await sendParts();
                 } catch (error) {
-                  failed ??= { error };
-                  stopped.abort();
+                  fail(error);
                 } finally {
                   child.abort();
                 }
@@ -746,6 +751,13 @@ export function createPageRead(deps: Deps) {
           if (!handed) child.abort();
         }
       } catch (error) {
+        // The read's rows go out together: one failed insert refuses the
+        // whole read, not only the queries whose rows it held.
+        const lost = deps.queries.readAuditFailure?.(prepaid);
+        if (lost !== undefined) {
+          fail(lost);
+          return;
+        }
         // A query the stop cut short has nothing left to send.
         if (stopped.signal.aborted) return;
         if (!(error instanceof ServiceError)) throw error;
@@ -828,12 +840,16 @@ export function createPageRead(deps: Deps) {
             : PAGE_READ_LANES,
           PAGE_READ_HEAD_START,
         );
+    } catch (error) {
+      // The stop a failure caused is not what the read reports.
+      thrown = { error };
     } finally {
       // Every answer handed on settles before the read ends, on any path.
       await Promise.all(sending);
       clearTimeout(deadline);
     }
     if (failed !== undefined) throw failed.error;
+    if (thrown !== undefined) throw thrown.error;
     if (sent.late) await emit(deadlineLine(deadlineMs));
     if (sent.overflow) return;
     timings.sort((left, right) => left.query - right.query);

@@ -522,9 +522,16 @@ describe("rows written together", () => {
       expect(statements).toEqual([4]);
       // Recorded while it is held: all in the next insert, in order.
       const next = [batched.recordAll?.(pair(4)), batched.recordAll?.(pair(6))];
+      let settled = 0;
+      for (const each of [...first, ...next])
+        void each?.finally(() => {
+          settled += 1;
+        });
       await new Promise((resolve) => setImmediate(resolve));
       expect(statements).toEqual([4]);
       expect(await rowsOf(ids)).toEqual([]);
+      // No caller is answered while the insert holding its rows is held.
+      expect(settled).toBe(0);
       release(undefined);
       await Promise.all([...first, ...next]);
       expect(statements).toEqual([4, 4]);

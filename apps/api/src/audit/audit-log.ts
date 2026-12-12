@@ -116,7 +116,10 @@ export const BATCHED_AUDIT_ROWS = 1000;
  * every caller in it is refused, and so is every row recorded after it: the
  * read answers nothing more.
  */
-export function batchedAuditLog(audit: AuditLog): AuditLog {
+export function batchedAuditLog(audit: AuditLog): AuditLog & {
+  /** Why an insert of this log failed, once one has; the read is then refused. */
+  failure(): AuditUnavailable | undefined;
+} {
   type Batch = {
     events: AuditEvent[];
     done: Promise<void>;
@@ -180,6 +183,7 @@ export function batchedAuditLog(audit: AuditLog): AuditLog {
   return {
     record: (event) => enqueue([event]),
     recordAll: (events) => enqueue(events),
+    failure: () => failed,
   };
 }
 
