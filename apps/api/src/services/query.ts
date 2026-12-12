@@ -80,6 +80,13 @@ import { NAME } from "../access/catalog.js";
 import { linkTo, type LinkTarget } from "./links.js";
 import type { Ui } from "./ui.js";
 import type { Principal } from "../access/principal.js";
+import { accessVersion } from "../access/reader-shape.js";
+import {
+  type AnswerFlightLead,
+  type AnswerFlights,
+  answerFlights,
+  joinFlight,
+} from "./answer-flights.js";
 import {
   type AuditEvent,
   type AuditLog,
@@ -193,6 +200,8 @@ export type QueryDeps = {
   compiledSql?: CompiledSql;
   /** Answers as anfra sent them, before masking; one per service by default. */
   queryAnswers?: QueryAnswerCache;
+  /** The reads of answers anfra is running, to join; one per service by default. */
+  answerFlights?: AnswerFlights;
   /**
    * Answers kept in Postgres across a restart, masked for a mask set that
    * unmasks no tag; none by default.
@@ -1274,6 +1283,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
   // under; each also names the mask set of the reader that filled it.
   const queryAnswers =
     deps.queryAnswers ?? queryAnswerCache({ bytes: ANSWER_CACHE_BYTES });
+  const flights = deps.answerFlights ?? answerFlights();
   const keptAnswers = deps.keptAnswers;
   const now = deps.now ?? Date.now;
   // Definitions change on redeploy: a successful read lives until a later
@@ -2402,6 +2412,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
           throw error;
         }
         let release: (() => void) | undefined;
+        // This request's read of an answer, which readers of its shape join,
+        // and the listener that ends it with the request's deadline.
+        let flightLead: AnswerFlightLead | undefined;
+        let unlistenFlight: (() => void) | undefined;
         let writer: ResultWriter | undefined;
         let staged: ReturnType<typeof stageInlinePage>;
         let storedId: string | undefined;
@@ -2774,11 +2788,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 keptAnswers?.enabled === true
                   ? keptAnswers
                   : undefined;
+              // A read of this answer for a reader of this shape that anfra is
+              // running, such as the warm-up's after a start: wait for it,
+              // then look up what it kept, through this reader's own proof
+              // and masking below. A reader of another shape never waits.
+              const flightKey =
+                answerKey === null
+                  ? null
+                  : `${answerKey}:${accessVersion(principal)}`;
+              const flight =
+                flightKey === null ? undefined : flights.running(flightKey);
+              if (flight !== undefined) await joinFlight(flight, deadline);
               let keptAnswer =
                 answerKey === null
                   ? undefined
                   : (queryAnswers.header(answerKey) ??
                     (await keptStore?.header(answerKey)));
+
               // fixedDates: its SQL holds on every day, kept without the day.
               // dayDates: its SQL holds through this UTC day, which the kept
               // answer's key holds: a relative period of a day or coarser
@@ -2852,6 +2878,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 if (!executionVerified) throw notFound("not_found");
                 // Kept as anfra sent it; every reader's rows are masked below.
                 recorder?.add(received);
+                // Too large to keep: whoever waits runs its own now.
+                if (recorder?.over) flightLead?.end({ kept: false });
                 // Masked here, before the batch is kept, stored or paged.
                 const rows =
                   masking && !masked ? masking.mask(received) : received;
@@ -2923,8 +2951,39 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   };
                 }
               }
-              if (replayed === undefined && answerKey !== null)
+              if (replayed === undefined && answerKey !== null) {
                 recorder = answerRecorder();
+                // anfra runs it: this request leads its key, unless another
+                // read does or the answer cannot be kept, as a window of
+                // hours never is. Readers join it once anfra admits the run,
+                // and stop waiting when its deadline ends it.
+                if (
+                  flightKey !== null &&
+                  !(proved !== undefined && hasIntradayBound(proved.sql))
+                ) {
+                  const lead = flights.lead(flightKey);
+                  if (lead !== undefined) {
+                    flightLead = lead;
+                    const end = () => {
+                      lead.end();
+                    };
+                    deadline.addEventListener("abort", end, { once: true });
+                    unlistenFlight = () => {
+                      deadline.removeEventListener("abort", end);
+                    };
+                  }
+                }
+              }
+              // The SQL anfra runs is known: an unproved read becomes joinable
+              // now, and a read bounded in hours keeps nothing, so whoever
+              // waits for it runs its own.
+              const planKnown =
+                (check: (sql: string) => Promise<void>) =>
+                async (sql: string) => {
+                  if (hasIntradayBound(sql)) flightLead?.end({ kept: false });
+                  else if (proved === undefined) flightLead?.start();
+                  await check(sql);
+                };
               const runRows = () =>
                 engine
                   .queryRows(
@@ -2936,46 +2995,54 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       limit: rowLimit,
                       signal: deadline,
                       ...(place !== undefined && { place }),
-                      verifyPlan: !proveFirst
-                        ? verifyFunctions
-                        : async (sql: string) => {
-                            stream.matched = sql === proved?.sql;
-                            // Kept SQL must be the SQL anfra runs. Otherwise the
-                            // kept SQL is dropped, and the SQL anfra runs is
-                            // proved here, before its first row is read, as a
-                            // fresh compile anfra compiles differently is: this
-                            // request's own proof, and nothing of it kept. A
-                            // deploy or UTC midnight came between, or a dataset
-                            // digest missed an input of its compile; the
-                            // warning shows the last. A proof that refuses the
-                            // SQL refuses the answer, as for any compile.
-                            if (
-                              !stream.matched &&
-                              proved?.kept &&
-                              sqlDay !== undefined &&
-                              utcDayOf(now()) !== sqlDay
-                            ) {
-                              if (proved.key) compiledSql.delete(proved.key);
-                              logger.info(
-                                "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
-                                { dataset, reason: "compiled_day_ended" },
-                              );
-                            } else if (!stream.matched && proved?.kept) {
-                              if (proved.key) compiledSql.delete(proved.key);
-                              if (answerKey !== null) {
-                                queryAnswers.delete(answerKey);
-                                keptStore?.delete(answerKey);
+                      verifyPlan: planKnown(
+                        !proveFirst
+                          ? verifyFunctions
+                          : async (sql: string) => {
+                              stream.matched = sql === proved?.sql;
+                              // Kept SQL must be the SQL anfra runs. Otherwise the
+                              // kept SQL is dropped, and the SQL anfra runs is
+                              // proved here, before its first row is read, as a
+                              // fresh compile anfra compiles differently is: this
+                              // request's own proof, and nothing of it kept. A
+                              // deploy or UTC midnight came between, or a dataset
+                              // digest missed an input of its compile; the
+                              // warning shows the last. A proof that refuses the
+                              // SQL refuses the answer, as for any compile.
+                              if (
+                                !stream.matched &&
+                                proved?.kept &&
+                                sqlDay !== undefined &&
+                                utcDayOf(now()) !== sqlDay
+                              ) {
+                                if (proved.key) compiledSql.delete(proved.key);
+                                logger.info(
+                                  "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
+                                  { dataset, reason: "compiled_day_ended" },
+                                );
+                              } else if (!stream.matched && proved?.kept) {
+                                if (proved.key) compiledSql.delete(proved.key);
+                                if (answerKey !== null) {
+                                  queryAnswers.delete(answerKey);
+                                  keptStore?.delete(answerKey);
+                                }
+                                logger.warn(
+                                  "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
+                                  { dataset, reason: "compiled_plan_changed" },
+                                );
                               }
-                              logger.warn(
-                                "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
-                                { dataset, reason: "compiled_plan_changed" },
-                              );
-                            }
-                            await proveFirst(sql);
-                            executionVerified = true;
-                          },
+                              await proveFirst(sql);
+                              executionVerified = true;
+                            },
+                      ),
                       onHeader,
                       maxBytes,
+                      // Its turn at anfra came: readers of its key may join
+                      // a read whose SQL was proved; an unproved one waits
+                      // for its SQL (planKnown).
+                      onAdmitted: () => {
+                        if (proved !== undefined) flightLead?.start();
+                      },
                     },
                     onBatch,
                   )
@@ -2987,6 +3054,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.
               const noTimestampBounds = !hasIntradayBound(streamed.sql);
+              // Whether this run's answer was kept for the readers after it.
+              let answerKept = false;
               if (
                 noTimestampBounds &&
                 (fixedDates ||
@@ -3111,7 +3180,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     limit: rowLimit,
                     maxBytes,
                   };
-                  queryAnswers.keep(answerKey, answer, parts);
+                  answerKept = queryAnswers.keep(answerKey, answer, parts);
                   // Kept across a restart too, masked for this mask set,
                   // only when it shows no tagged value in the clear.
                   if (
@@ -3136,6 +3205,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   }
                 }
               }
+              // Whoever waits for this read looks it up now, or runs its own.
+              flightLead?.end({ kept: answerKept });
               deadline.throwIfAborted();
               const stored =
                 staged && !streamed.has_more
@@ -3347,6 +3418,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
             throw error.cause;
           throw error;
         } finally {
+          unlistenFlight?.();
+          flightLead?.end();
           staged?.take();
           leave();
         }

@@ -1138,6 +1138,12 @@ default state ahead of time, once per reader shape, into the kept answers
   so it is not read again. Until 12 December 2026 a failed read counted as
   warm, and a pass at start that ran before anfra answered left every page
   cold until the next publish.
+- **A reader asking while it reads.** A reader whose answer a read of its
+  shape is computing at anfra waits for that read, then is served what it
+  kept, through its own proof and masking (`answer-flights.ts`). So a reader
+  just after a start is not one more run beside the warm-up's. It joins only a
+  run anfra admitted, never one still queued in the background lane, and
+  never a read whose answer cannot be kept.
 - **How hard.** One read at a time, page by page with each page read for
   every shape, in the background admission lane, with a 250 ms pause between
   reads, and each shape waits 1.1 s per dataset it read before its next read,

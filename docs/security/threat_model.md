@@ -3908,7 +3908,41 @@ nothing until someone reads.
   account waits 1.1 s per dataset it read before its next read, under the
   60 tokens a minute each principal has. A pass while a
   publish is switching waits for the switch; a new generation frees the old
-  one's entries (`dropOtherRuns`) before it reads.
+  one's entries (`dropOtherRuns`) before it reads. A reader of a warm read's
+  shape may wait for that read once anfra admitted it (below), never while
+  it waits in the background lane.
+
+#### Readers join a read in flight, 12 December 2026
+
+A request that finds no kept answer and runs anfra leads a flight
+(`apps/api/src/services/answer-flights.ts`), keyed by the kept answer's key
+and the reader's access version (`accessVersion`, its roles and attributes).
+Once anfra admits that run past its lane's queue, a reader with the same key
+waits for it instead of running the same query beside it, as a reader does
+while the warm-up reads after a start.
+
+- **Joining changes when, never what.** The flight carries no rows, header
+  or SQL. A joiner was decided by Cerbos, audited and had its masking
+  decided before it waits. Afterwards it looks up the kept answer like any
+  later reader: through its own proof of the kept SQL and the rows of its own
+  mask set, masked on the way out.
+- **A shape does not decide the mask set.** Cerbos sees a principal's kind
+  and id too, so the warm-up's account and a person of the same shape can
+  decide differently. Then the person finds no rows of its mask set and runs
+  its own read. The shape decides only who waits for whom.
+- **Bounded.** A joiner waits at most to its own deadline. The flight ends
+  when the leader keeps its answer, stops, fails, or reaches its own deadline.
+  A read whose answer cannot be kept is not joined: one proved before it runs
+  leads no flight when its SQL is bounded in hours, and one not proved becomes
+  joinable only once anfra sends the SQL it runs, ending its flight if that
+  SQL is bounded in hours; rows past the keep budget end it too. For 60 s
+  after a read that kept nothing, readers of its key run their own. A lead
+  whose run anfra has not admitted, such as a warm read queued behind live
+  readers, passes to the next read of the key. A joiner whose leader kept
+  nothing runs its own read with what is left of its deadline.
+- **Accepted: a reader can tell that a reader of its own shape, or the
+  warm-up, is running the same query now**, from how soon it is answered.
+  That is activity, never data, and extends "a hit is faster" above.
 
 #### One compile for a governed query, 2 December 2026
 
