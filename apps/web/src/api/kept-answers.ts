@@ -287,11 +287,6 @@ export async function restoreKept(
 }
 
 /**
- * Removes the tab's kept answers and keeps nothing more until the page goes
- * away. Called as the tab leaves its account: sign-out, an ended session, the
- * start or end of a view as someone else.
- */
-/**
  * Takes a fresh profile, as saving the theme answers it, into the tab's
  * account. The tab keeps the access version it started with, so whatever it
  * keeps stays under the access it was read with; a profile whose access has
@@ -313,6 +308,11 @@ export function takeProfile(
   );
 }
 
+/**
+ * Removes the tab's kept answers and keeps nothing more until the page goes
+ * away. Called as the tab leaves its account: sign-out, an ended session, the
+ * start or end of a view as someone else.
+ */
 export function forgetKept(storage: Storage = sessionStorage) {
   forgotten = true;
   storage.removeItem(KEPT_KEY);
