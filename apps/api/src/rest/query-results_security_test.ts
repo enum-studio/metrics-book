@@ -3,7 +3,11 @@ import { datasetAttributes } from "../../test/project-catalog.js";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { connect } from "node:net";
+import {
+  connect,
+  createServer as createTcpServer,
+  type Socket,
+} from "node:net";
 import { serve } from "@hono/node-server";
 import pg from "pg";
 import { z } from "zod";
@@ -21,9 +25,17 @@ import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
-import { createSemanticEngine } from "../semantic/engine.js";
+import {
+  createSemanticEngine,
+  QUERY_ANSWER_BYTES_HELD,
+} from "../semantic/engine.js";
 import { createQueryService } from "../services/query.js";
-import { createQueryResultStore } from "../services/query-results-store.js";
+import {
+  createQueryResultStore,
+  PAGE_MAX_BYTES,
+  type QueryResultStore,
+  type ResultPage,
+} from "../services/query-results-store.js";
 import { createRateLimiter } from "../services/rate-limit.js";
 
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -107,6 +119,10 @@ const upstream = createServer((request, response) => {
   ];
   response.end(events.map((event) => JSON.stringify(event)).join("\n") + "\n");
 });
+// Seams on the app's result store: read a page through another store, or
+// change the page the store hands back.
+let pageThrough: QueryResultStore | undefined;
+let pageAnswer: ((stored: ResultPage) => ResultPage) | undefined;
 let app: ReturnType<typeof createApp>;
 let cookie: string, otherCookie: string;
 beforeAll(async () => {
@@ -117,6 +133,15 @@ beforeAll(async () => {
     throw new Error("no listening port");
   cookie = await signIn(built, ["viewer"]);
   otherCookie = await signIn(built, ["viewer"]);
+  const store = createQueryResultStore(pool);
+  const results: QueryResultStore = {
+    create: (...input) => store.create(...input),
+    csv: (...input) => store.csv(...input),
+    async page(...input) {
+      const stored = await (pageThrough ?? store).page(...input);
+      return stored && pageAnswer ? pageAnswer(stored) : stored;
+    },
+  };
   app = createApp({
     pool,
     auth: built.auth,
@@ -125,7 +150,7 @@ beforeAll(async () => {
     queries: createQueryService({
       ui: DEFAULT_UI,
       pool,
-      results: createQueryResultStore(pool),
+      results,
       catalog: {
         names: () => [dataset],
         attributes: () =>
@@ -367,33 +392,132 @@ it("sorts the first POST page and binds its cursor to that sort", async () => {
   expect(calls.slice(before)).toEqual(expected);
 });
 
-it("refuses an oversized page with a passing page_size and no successful serve audit", async () => {
+it("serves an oversized-label page shorter, reads only its metadata and one row, and resumes every row", async () => {
   const originals = cells.map((row) => [...row]);
   const column = columns.find((column) => column.name === "label");
   if (!column) throw new Error("missing label column");
   const label = column.label;
+  // Count what Postgres sends the store, as the store's own cut test does.
+  const destination = new URL(roleUrl("api_rw"));
+  const upstreamPort = Number(destination.port);
+  let received = 0;
+  const sockets: Socket[] = [];
+  const proxy = createTcpServer((socket) => {
+    const upstream = connect(upstreamPort, destination.hostname);
+    upstream.on("data", (chunk: Buffer) => {
+      received += chunk.byteLength;
+    });
+    sockets.push(socket, upstream);
+    socket.pipe(upstream).pipe(socket);
+  });
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  const address = proxy.address();
+  if (address === null || typeof address === "string")
+    throw new Error("no proxy port");
+  destination.port = String(address.port);
+  const counted = new pg.Pool({
+    connectionString: destination.href,
+    max: 1,
+    idleTimeoutMillis: 0,
+  });
   try {
     column.label = "x".repeat(2500000);
     for (const row of cells) row[2] = "x".repeat(600000);
     const stored = page.parse(await (await run()).json());
-    const oversized = await get(`${stored.result_id}?page_size=3`);
+    // FIND's row as Postgres sends it, and the widest stored row.
+    const [sizes] = (
+      await migrator.query<{ find: number; row: number }>(
+        "select octet_length(parent.dataset) + octet_length(parent.columns::text) + octet_length(parent.total_rows::text) + octet_length(parent.bytes::float8::text) as find, (select max(octet_length(cells::text) + octet_length(ordinal::text)) from query_result_row where result_id = parent.id) as row from query_result parent where parent.id = $1",
+        [stored.result_id],
+      )
+    ).rows;
+    if (!sizes) throw new Error("missing stored result");
+    // The metadata alone is over the 2 MiB cut, so a page may read it and
+    // the one row a page always returns, and nothing more.
+    expect(sizes.find).toBeGreaterThan(PAGE_MAX_BYTES);
+    await counted.query("select 1");
+    pageThrough = createQueryResultStore(counted);
+    const records: (string | boolean | null)[][] = [];
+    let cursor: string | null = null;
+    do {
+      const start = received;
+      const response = await get(
+        `${stored.result_id}?page_size=3${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`,
+      );
+      const read = received - start;
+      expect(response.status).toBe(200);
+      const body = await response.text();
+      expect(Buffer.byteLength(body) * 2).toBeLessThanOrEqual(
+        QUERY_ANSWER_BYTES_HELD / 2,
+      );
+      const served = page.parse(JSON.parse(body));
+      expect(served.result.records.length).toBeLessThan(3);
+      expect(served.result.records).toHaveLength(1);
+      // FIND, the anchor read and one page row, with under 1 KiB of framing.
+      expect(read).toBeGreaterThan(sizes.find);
+      expect(read).toBeLessThanOrEqual(sizes.find + sizes.row + 1024);
+      records.push(...served.result.records);
+      cursor = served.next_cursor;
+    } while (cursor !== null);
+    expect(records).toEqual(cells);
+    const retry = await get(`${stored.result_id}?page_size=1`);
+    expect(retry.status).toBe(200);
+    expect(page.parse(await retry.json()).result.records).toHaveLength(1);
+    const audited = await migrator.query<{
+      status: string | null;
+      error: string | null;
+    }>(
+      "select status, error from audit_event where resource_id = $1 and action = 'read_query_result'",
+      [stored.result_id],
+    );
+    expect(
+      audited.rows.filter((row) => row.status !== "ok" || row.error !== null),
+    ).toEqual([]);
+    expect(audited.rows).toHaveLength(cells.length + 1);
+  } finally {
+    pageThrough = undefined;
+    column.label = label;
+    cells.splice(0, cells.length, ...originals);
+    await counted.end();
+    for (const socket of sockets) socket.destroy();
+    await new Promise<void>((resolve) =>
+      proxy.close(() => {
+        resolve();
+      }),
+    );
+  }
+});
+
+it("refuses a stored page over the answer share with a passing page_size and no successful serve audit", async () => {
+  const stored = page.parse(await (await run()).json());
+  // The store cuts every page read at 2 MiB, so only a seam hands the guard
+  // a page over the 4 MiB share: eight rows of 600,000 characters.
+  const wide = ["2", "2026-01-02", "x".repeat(600000)];
+  pageAnswer = (read) => ({
+    ...read,
+    rows: Array.from({ length: 8 }, () => [...wide]),
+    totalRows: 8,
+    nextCursor: null,
+  });
+  try {
+    const oversized = await get(`${stored.result_id}?page_size=8`);
     expect(oversized.status).toBe(400);
     const refusal = z
       .object({ error: z.literal("answer_over_share"), suggestion: z.string() })
       .parse(await oversized.json());
-    expect(refusal.suggestion).toContain("page_size");
-    const served = await migrator.query(
-      "select status from audit_event where resource_id = $1 and action = 'read_query_result' and status = 'ok'",
-      [stored.result_id],
-    );
-    expect(served.rows).toEqual([]);
-    const retry = await get(`${stored.result_id}?page_size=1`);
-    expect(retry.status).toBe(200);
-    expect(page.parse(await retry.json()).result.records).toHaveLength(1);
+    expect(refusal.suggestion).toMatch(/lower page_size to [1-7]\./);
   } finally {
-    column.label = label;
-    cells.splice(0, cells.length, ...originals);
+    pageAnswer = undefined;
   }
+  // The refusal's own row, and no successful serve.
+  const audited = await migrator.query(
+    "select decision, status, error from audit_event where resource_id = $1 and action = 'read_query_result'",
+    [stored.result_id],
+  );
+  expect(audited.rows).toEqual([
+    { decision: "allow", status: "answer_over_share", error: "engine_error" },
+  ]);
 });
 
 it("limits CSV streams per owner and releases admission even before a first pull", async () => {
