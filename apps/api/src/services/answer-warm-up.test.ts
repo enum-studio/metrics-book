@@ -42,6 +42,7 @@ function fakePool(state: { stamp: string; viewed: string[] }) {
 function harness(
   state: { stamp: string; viewed: string[] },
   shapes: WarmShape[] = [],
+  now?: () => number,
 ) {
   const reads: { id: string; path: string; interactive?: boolean }[] = [];
   const dropped: string[] = [];
@@ -75,6 +76,7 @@ function harness(
     logger: createLogger("error"),
     pauseMs: 0,
     spacingMs: 0,
+    ...(now !== undefined && { now }),
   });
   return { warm, reads, dropped };
 }
@@ -155,6 +157,30 @@ describe("a warm-up pass", () => {
     // A new generation: every shape again.
     state.stamp = "served:run_2@t2";
     expect(await warm.pass()).toMatchObject({ shapes: 2, reads: 6 });
+    expect(reads).toHaveLength(12);
+  });
+
+  it("reads every shape again once the UTC day turns, with no publish", async () => {
+    // Pages read as of the UTC date, so a new day gives every page new dates.
+    // The generation already warmed stays; only the clock crosses midnight.
+    const clock = { at: Date.UTC(2026, 11, 12, 23, 59, 50) };
+    const state = { stamp: "served:run_1@t1", viewed: [] };
+    const { warm, reads } = harness(
+      state,
+      [
+        { roles: ["viewer"], attributes: {} },
+        { roles: ["editor"], attributes: {} },
+      ],
+      () => clock.at,
+    );
+    expect(await warm.pass()).toMatchObject({ shapes: 2, reads: 6 });
+    clock.at = Date.UTC(2026, 11, 12, 23, 59, 59, 999);
+    expect(await warm.pass()).toBeUndefined();
+    clock.at = Date.UTC(2026, 11, 13, 0, 0, 5);
+    expect(await warm.pass()).toMatchObject({ shapes: 2, reads: 6 });
+    expect(reads).toHaveLength(12);
+    clock.at = Date.UTC(2026, 11, 13, 0, 0, 20);
+    expect(await warm.pass()).toBeUndefined();
     expect(reads).toHaveLength(12);
   });
 
