@@ -8,14 +8,20 @@ page file, so `mb check` refuses the page before it is deployed.
 
 It counts what it can be sure of, never more: each tile and notice number
 merges with others of its dataset and date field as the planner merges them
-(by first screen or not), each sparkline, trend line, table and statement
-label is its own query, a profit and loss statement's line totals merge like
-tile numbers and its columns are one query per dataset and date field, and
-guide figures are left out. A dataset with row
-rules merges only within one period on the server, so a page there can need
-more queries than counted here; `mb pages plan` against a running stack
-gives the exact plan. `apps/api/src/services/page-plan-cases.json` holds the
-cases both sides must count alike.
+(by first screen or not), each trend metric is one query (its comparison
+window merges into it when no bucket can hold dates of both), a sparkline is
+one query and its previous sparkline a second unless the page's default
+comparison is a prior year less than a year back (a week bucket never holds
+dates of both then), each table and statement label is its own query, a
+profit and loss statement's line totals merge like tile numbers and its
+columns are one query per dataset and date field, and guide figures are left
+out. A dataset with row rules merges only within one period on the server,
+a trend's comparison that shares a bucket with its period is its own query,
+and a year to date read in the last days of a year keeps its sparkline
+windows apart, so a page can need more queries than counted here;
+`mb pages plan` against a running stack gives the exact plan.
+`apps/api/src/services/page-plan-cases.json` holds the cases both sides must
+count alike.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -49,7 +55,8 @@ def plan_page(
     ref: Callable[[object], MetricRef | None],
     date: Callable[[MetricRef], str | None],
     table_planned: Callable[[Mapping[str, Any]], bool],
-    compare: bool,
+    compare: str,
+    period: str,
     entity: bool,
 ) -> list[PlannedQuery]:
     """The page's planned queries, top of the page first.
@@ -57,9 +64,10 @@ def plan_page(
     `ref` names a metric's dataset (None when it names none), `date` its
     values date field (None when it has none), `table_planned` whether the
     read plans a table (a dataset holds its rows and no record key changes
-    its query), `compare` whether the page compares with a period, and
-    `entity` whether the page is for one entity.
+    its query), `compare` and `period` the shell's default comparison and
+    period, and `entity` whether the page is for one entity.
     """
+    sparklines = sparkline_queries(compare, period)
     own: list[PlannedQuery] = []
     groups: dict[tuple[str, str, bool], list[tuple[int, str]]] = {}
 
@@ -87,8 +95,7 @@ def plan_page(
                         scalar(metric, field, at, block)
                         if inputs.get("sparkline") is True:
                             own.extend(
-                                PlannedQuery(at, (block,))
-                                for _ in range(2 if compare else 1)
+                                PlannedQuery(at, (block,)) for _ in range(sparklines)
                             )
                 elif kind == "trend":
                     for index, metric in enumerate(refs(inputs.get("metrics"))):
@@ -96,9 +103,7 @@ def plan_page(
                             continue
                         if date(metric) is None:
                             continue
-                        compared = compare and inputs.get("compare") is not False
-                        lines = 2 if compared else 1
-                        own.extend(PlannedQuery(at, (block,)) for _ in range(lines))
+                        own.append(PlannedQuery(at, (block,)))
                 elif kind == "notice":
                     noticed = ref(inputs.get("metric"))
                     field = None if noticed is None else date(noticed)
@@ -125,6 +130,18 @@ def plan_page(
         for asks in groups.values()
     ]
     return sorted([*own, *merged], key=lambda query: query.priority)
+
+
+def sparkline_queries(compare: str, period: str) -> int:
+    """How many queries a tile's sparkline and its previous sparkline take.
+
+    Both read at week grain. A prior period ends the day before the period
+    starts, so one week bucket can hold dates of both and the planner keeps
+    them apart; a prior year less than a year back leaves weeks between them.
+    """
+    if compare == "none":
+        return 1
+    return 1 if compare == "prior_year" and period != "last_year" else 2
 
 
 def statement_refs(
