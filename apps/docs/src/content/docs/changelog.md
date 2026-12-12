@@ -9,6 +9,39 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.3 (2026-12-12)
+
+A page's first read after a restart, a deploy or midnight compiles far less.
+The stack runs one anfra process per core of anfra's share, at most 8, and
+spreads each page's queries across them. Every page's queries are compiled
+at boot and again before midnight UTC, and compiled SQL is kept per dataset,
+so a deploy recompiles only the datasets whose definitions changed. `cast`,
+`date_trunc` and other pure functions no longer stop compiled SQL being kept,
+every clock string Postgres reads is refused, and `mb check` warns when one
+token stops the api keeping dated SQL. A page read runs its independent work
+together, the app starts as soon as its script arrives, and proved answers
+are warmed for the heaviest pages after each publish.
+
+Project format 4. To upgrade: `mb upgrade 0.5.3`.
+
+- Key compiled SQL by what each dataset's compile reads ([#448](https://github.com/enum-studio/metrics-book/pull/448))
+- Report a paused build lane once per pause, and count it empty only from scans no fork overlapped ([#447](https://github.com/enum-studio/metrics-book/pull/447))
+- Run one anfra process per core and spread each page's queries across them ([#446](https://github.com/enum-studio/metrics-book/pull/446))
+- Watch an ops job to its own end in the ops jobs security test ([#445](https://github.com/enum-studio/metrics-book/pull/445))
+- Allow cast and other pure functions in calendar replay, and refuse every clock string Postgres reads ([#444](https://github.com/enum-studio/metrics-book/pull/444))
+- Name to_date, not cast, as the refused call in the SQL reuse warning ([#443](https://github.com/enum-studio/metrics-book/pull/443))
+- Warn when an AML token stops the api reusing dated compiled SQL ([#442](https://github.com/enum-studio/metrics-book/pull/442))
+- Refuse a default stack memory budget other containers leave below the minimum ([#441](https://github.com/enum-studio/metrics-book/pull/441))
+- Compile every page's queries ahead of the reader: at boot and before midnight UTC ([#440](https://github.com/enum-studio/metrics-book/pull/440))
+- Load dlt only when a load uses it, and time the exec refusal from its step ([#439](https://github.com/enum-studio/metrics-book/pull/439))
+- Run two test slots on a 32 GB VM, and let a measurement take every slot ([#438](https://github.com/enum-studio/metrics-book/pull/438))
+- Log which step failed when the api refuses with a 500 or 503 ([#437](https://github.com/enum-studio/metrics-book/pull/437))
+- Keep proved answers per reader and warm the heaviest pages first after a publish ([#436](https://github.com/enum-studio/metrics-book/pull/436))
+- Settle a page of many charts sooner after its data arrives ([#435](https://github.com/enum-studio/metrics-book/pull/435))
+- Start the app when its script arrives, preload /me and /shell, and hold background calls until a page's figure or read ([#433](https://github.com/enum-studio/metrics-book/pull/433))
+- Run a page read's independent work together, top block first ([#365](https://github.com/enum-studio/metrics-book/pull/365))
+- Report a rollback past the lake as its refusal, and prove the format 3 to DuckLake upgrade end to end ([#362](https://github.com/enum-studio/metrics-book/pull/362))
+
 ## 0.5.2 (2026-12-12)
 
 Pages answer from what they already read without compiling again. A cached
