@@ -6,11 +6,13 @@ host and bounds:
 - The budget, MB_STACK_MEMORY and MB_STACK_CPUS: what the whole stack may use.
   On a server, the host less a reserve for the OS, Docker and the proxy, less
   what other containers on the same Docker daemon hold; when that leaves less
-  than the stack's minimum, the default refuses rather than size it below, and
-  a budget set by hand shares the host with them. Under `mb dev up`, half the
-  Docker host. MB_STACK_CPU_MODE says whether jobs and anfra share every
-  core of the budget, their CPU weights keeping serving ahead of builds
-  (share), or split them (cap); share unless other containers were found.
+  memory than the stack's minimum, the default refuses rather than size it
+  below, and a budget set by hand shares the host with them. CPU limits are
+  quotas, so the CPU default keeps its floor beside them instead. Under
+  `mb dev up`, half the Docker host. MB_STACK_CPU_MODE says whether jobs and
+  anfra share every core of the budget, their CPU weights keeping serving
+  ahead of builds (share), or split them (cap); share unless other containers
+  were found.
 - The split: every service but jobs, anfra and the api keeps its fixed compose
   memory limit. The api takes a sixteenth of the budget, up to 2 GiB, and runs
   as many anfra queries at once as its heap holds; anfra, which answers every
@@ -450,8 +452,10 @@ def _budget_memory(
     *,
     deployment: str,
     reserve: int,
-    neighbours_mib: int,
+    neighbours: tuple[Neighbour, ...],
+    project: str | None,
 ) -> Value:
+    neighbours_mib = sum(n.memory_mib for n in neighbours)
     if deployment == "dev":
         default = max(
             min(host.memory_mib, MIN_BUDGET_MIB), host.memory_mib * DEV_PERCENT // 100
@@ -471,12 +475,30 @@ def _budget_memory(
             # Other containers' limits are ceilings, not reservations: a budget
             # set by hand may share the host with them, but the default never
             # sizes the stack below what it needs to run.
+            largest = ", ".join(
+                f"{n.name} {n.memory_mib} MiB"
+                for n in sorted(neighbours, key=lambda n: -n.memory_mib)[:3]
+            )
+            if project is None:
+                # Without a project, the stack's own containers count as other
+                # containers; a smaller budget would shrink the stack for nothing.
+                advice = (
+                    "If they include this stack's own containers, name its "
+                    "compose project; otherwise stop or shrink them, or set "
+                    f"{STACK_MEMORY} to share the host with them"
+                )
+                suggestion = "--project-name <the stack's compose project>"
+            else:
+                advice = (
+                    "Stop or shrink them, or set "
+                    f"{STACK_MEMORY} to share the host with them"
+                )
+                suggestion = f"{STACK_MEMORY}={math.ceil(MIN_BUDGET_MIB / 1024)}g"
             raise SizingError(
                 f"the host's {host.memory_mib} MiB less {reserve} MiB for the OS "
                 f"and Docker and the {neighbours_mib} MiB other containers hold "
-                f"leaves the stack {default} MiB; it needs at least "
-                f"{MIN_BUDGET_MIB} MiB. Stop or shrink the other containers, or "
-                f"set {STACK_MEMORY} to share the host with them",
+                f"(largest: {largest}) leaves the stack {default} MiB; it needs "
+                f"at least {MIN_BUDGET_MIB} MiB. {advice}",
                 kind="budget_below_minimum",
                 field=STACK_MEMORY,
                 value=default,
@@ -484,7 +506,7 @@ def _budget_memory(
                     f"at least {MIN_BUDGET_MIB} MiB left after the reserve and "
                     "what other containers hold"
                 ),
-                suggestion=f"{STACK_MEMORY}={math.ceil(MIN_BUDGET_MIB / 1024)}g",
+                suggestion=suggestion,
             )
         return Value(default, DEFAULT, rule, MIN_BUDGET_MIB, top, STACK_MEMORY)
     share = percent(raw)
@@ -534,27 +556,28 @@ def _budget_cpus(
     neighbours_cpus: float,
 ) -> Value:
     floor = min(host.cpus, MIN_BUDGET_CPUS)
+    clamped = False
     if deployment == "dev":
         default: float = max(floor, host.cpus * DEV_PERCENT // 100)
         rule = f"{DEV_PERCENT}% of the Docker host's CPUs, at least {floor}"
     else:
-        default = host.cpus - math.ceil(neighbours_cpus)
+        left = host.cpus - math.ceil(neighbours_cpus)
+        default = max(floor, left)
         rule = "the host's CPUs less the CPU limits of other containers"
+        clamped = left < floor
+        if clamped:
+            # CPU limits are quotas: past the host they make processes wait,
+            # never kill them, so the stack keeps its floor beside them.
+            rule = (
+                f"the host's {host.cpus} CPUs less the "
+                f"{math.ceil(neighbours_cpus)} other containers' CPU limits "
+                f"claim, rounded up, is under the {floor} the stack needs, "
+                "so it keeps that floor and shares the cores"
+            )
     raw = settings.get(STACK_CPUS)
     if raw is None:
-        if deployment != "dev" and default < floor:
-            raise SizingError(
-                f"the host's {host.cpus} CPUs less the {cpus_text(neighbours_cpus)} "
-                f"CPUs other containers are limited to leaves the stack {default}; it "
-                f"needs at least {floor}. Stop or shrink the other containers, or "
-                f"set {STACK_CPUS} to share the host with them",
-                kind="budget_below_minimum",
-                field=STACK_CPUS,
-                value=default,
-                rule=f"at least {floor} CPUs left after other containers' limits",
-                suggestion=f"{STACK_CPUS}={floor}",
-            )
-        return Value(default, DEFAULT, rule, floor, host.cpus, STACK_CPUS)
+        source = CLAMPED if clamped else DEFAULT
+        return Value(default, source, rule, floor, host.cpus, STACK_CPUS)
     share = percent(raw)
     if share is not None and not 1 <= share <= 100:
         raise SizingError(
@@ -654,7 +677,8 @@ def size(
         settings,
         deployment=deployment,
         reserve=reserve,
-        neighbours_mib=sum(n.memory_mib for n in neighbours),
+        neighbours=neighbours,
+        project=project,
     )
     budget_cpus = _budget_cpus(
         host,
