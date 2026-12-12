@@ -289,6 +289,7 @@ FUNCTIONS = frozenset(
         "catalog_node_synced_at",
         "change_record_compact",
         "change_record_write",
+        "catalog_change_notify",
         "catalog_policy_tag_names",
         "catalog_policy_tag_maps",
         "catalog_policy_tag_keys",

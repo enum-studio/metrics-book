@@ -721,7 +721,51 @@ file and grants no read or write operation.
   is never reachable by its own name: after the session check, the copy the
   request's `Accept-Encoding` allows is sent with `Content-Encoding` and
   `Vary: Accept-Encoding`, and an SVG's policy applies to every coding.
-  `index.html` is not compressed. Screens are sent
+  Every other text answer of the api (JSON, NDJSON, HTML, CSV, Markdown and
+  plain text, screens' `index.html` included) is compressed on the way out
+  when the request accepts brotli or gzip and the answer is a success (2xx),
+  unless it declares a length under 1,024 bytes; a refusal or failure is sent
+  as it is (`apps/api/src/http/compression.ts`). Brotli runs at quality 4 with
+  a 256 KiB window. Each piece is flushed through as it is written, so a page
+  read's first line and a screen's head are never held back, and no body is
+  read before it is sent. A compression side channel (BREACH) needs an answer
+  that holds a secret, a token or a reader's data, beside text the attacker
+  chose, fetched with the victim's credential by a request the attacker can
+  start, whose size the attacker can watch. Better Auth's answers under
+  `/api/auth` hold session tokens beside what a sign-in form sends, so they
+  are never compressed. The session cookie is `SameSite=Lax`, so another
+  site's page can still make a signed-in browser send a top-level GET
+  navigation with it, to any GET route, data routes without their own
+  cross-site refusal included; and a screen another site opens reads its
+  filters from the address that site chose, then sends same-origin reads. So a
+  browser's request with the reader's cookie is compressed only when it cannot
+  have started on another site: a navigation whose `Sec-Fetch-Site` is
+  `same-origin`, or `none` on GET and HEAD (the rule of `isCrossSite`,
+  `apps/api/src/http/same-origin.ts`), or a request that carries
+  `X-Opened-Here: 1` and is not cross-site. The web app sends that header only
+  from a document whose `<html>` the api marked `data-opened-here`, which it
+  does only when the screen was requested with `Sec-Fetch-Site` `none` or
+  `same-origin` (`markOpenedHere`, `apps/api/src/spa/spa.ts`). A navigation
+  carries no such header, and another site's script cannot send one with a
+  cookie: CORS never allows credentials to it. A missed request of the app
+  goes uncompressed, never the other way. What an unmarked document stores is
+  kept out of a marked one: its shared filters carry `opened_elsewhere`, which
+  a marked document does not read, and it records no early read
+  (`apps/web/src/pages/shared-filters.ts`, `page-read.ts`). A residual risk
+  remains: a person who reloads, signs in again or follows an in-app link
+  inside a document another site opened makes a same-origin navigation to an
+  address that site chose, and that one answer is compressed. Each guess then
+  costs a person's action, where BREACH needs hundreds. The HTML holds no CSRF
+  token or other per-session secret. A bearer credential (the CLI, MCP, a
+  declared app, a render) is sent only by its own client, a request with no
+  cookie or an anonymous principal holds no reader's secret, and a request
+  with no `Sec-Fetch-Site`, as a client that is no browser sends, is
+  compressed; every browser the SPA supports sends the header. Tests:
+  `apps/api/src/http/compression_security_test.ts`,
+  `apps/api/src/spa/page-inline_security_test.ts`,
+  `apps/web/src/api/opened-here.test.ts`,
+  `apps/web/src/pages/shared-filters.test.ts`.
+  Screens are sent
   `Cache-Control: no-store`, and an SVG asset
   `default-src 'none'; sandbox`. Tests: `apps/api/src/spa/spa_security_test.ts`,
   `apps/api/src/http/public-paths_security_test.ts`,
@@ -3810,6 +3854,19 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   `session_replication_role`; `change-marks_security_test.ts` proves they
   are enabled on all five tables and that neither the API nor the jobs role
   can write, delete or fold the record.
+  So that a reader's first query rarely reads a catalog whole, the api reads
+  the catalogs of the datasets used most recently at start and again when
+  one may have changed (`masking-warm.ts`, migration 0129): statement
+  triggers on the same five tables and on `publish_intent`, and a row
+  trigger on a passed publish or rollback `run_step`, notify channel
+  `catalog_change` on commit, and the api listens on one api_rw connection
+  of its own, with a 60-second reread as the net for a lost notice. These
+  rereads go through the same cache and snapshot rules and decide nothing
+  per reader. Any app login can send a `catalog_change` NOTIFY. It is only a
+  hint: it starts one reread, rereads are coalesced one at a time, and every
+  query still checks the mark itself, so a forged or suppressed notice costs
+  speed, never a stale catalog. The trigger function runs as the writer,
+  is not a definer, and has no public EXECUTE; restore skips it.
   The same mark keeps one catalog graph per api process
   (`catalog-graph.ts`, `docs/decisions/catalog.md`): node ids, kinds, names,
   datasets, the hidden flag and freshness keys, and every edge, from which

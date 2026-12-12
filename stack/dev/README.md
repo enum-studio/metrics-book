@@ -250,7 +250,29 @@ Each clones the commit to `/srv/checkouts/$SHA` with `main` and no other
 ref, since `/srv/mb.git` may hold history `gitleaks_history` must not scan.
 It runs `setup.sh` and the command in the container, and exits with the command's exit code. Ctrl-C
 stops the run in the container too. Two runs of one commit do not overlap:
-the second refuses while `/srv/checkouts/$SHA.lock` is held. The results
+the second refuses while `/srv/checkouts/$SHA.lock` is held.
+
+Runs share the VM through slots, one for every 5 CPUs and 20 GiB Docker has
+(the smaller count, at least one): a 16-core, 64 GB VM runs three at once.
+A run takes a free slot or waits for one in the order the runs asked, and
+prints its place in the queue while it waits. The slot is a lock in
+`/srv/checkouts/slots/`, so it goes when the run exits, however it exits; a
+run killed outright frees it once its `docker exec` has ended too.
+`MB_TEST_SLOTS` sets the number instead.
+
+Before each run the script caps the test container at the host less a
+reserve for the host's other containers, and the slots share what is left.
+The reserve is those containers' own CPU and memory limits, bounded to half
+the host and at least 1 CPU and 2 GiB for the host itself. On a 16-core,
+64 GB VM whose live stack declares more than half, the tests get 8 CPUs and
+32 GiB, about 2.7 CPUs and 10 GiB a slot. A run alone may use the whole
+share. Memory goes down only while the container's anonymous and shared memory
+is below the new cap; the kernel drops page cache to fit. A run never starts
+above its share: if `docker update` fails, it goes on only under caps the
+container already has that fit the share, and refuses when they are higher or
+unset, as on a recreated container. It also refuses when the container holds
+more than its share and has no memory cap to keep.
+`MB_TEST_RESERVE_CPUS` and `MB_TEST_RESERVE_GIB` set the reserve instead. The results
 stay in `/srv/checkouts/results/$SHA/<kind>-<time>/`:
 
 - `summary.txt` and `summary.json`: the exit code, the duration, and the

@@ -9,6 +9,75 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.1 (2026-12-12)
+
+Pages, reports, REST, the CLI and MCP answer faster. The HTML carries a
+signed-in person's page definition and starts its first read, the api keeps
+the catalog graph, the masking tag catalogs and its database connections ready
+before the first reader asks, and each governed query compiles once per deploy,
+shared across api processes. Alerts blocks are answered inside the page read.
+anfra queries pass one fair admission point sized from the host, which also
+sizes the api's memory, Postgres and Cerbos CPUs. Every read is still decided
+by Cerbos, masked and audited as before.
+
+Project format 4. To upgrade: `mb upgrade 0.5.1`. The format is unchanged, and
+the API applies migrations 0126 through 0128 when it starts.
+
+- Read the tag catalogs masking needs before the first reader asks ([#416](https://github.com/enum-studio/metrics-book/pull/416))
+- Wait for on-demand renderers and saves in the web tests instead of luck ([#413](https://github.com/enum-studio/metrics-book/pull/413))
+- Keep a render's alerts on GET /api/v1/alerts, where the renderer checks them ([#411](https://github.com/enum-studio/metrics-book/pull/411))
+- Assert store setup removes a step's old marts entries in the published export test ([#410](https://github.com/enum-studio/metrics-book/pull/410))
+- Sort the January 2025 retention golden by months since first order ([#409](https://github.com/enum-studio/metrics-book/pull/409))
+- Prove a refused over-share page keeps its stored result ([#408](https://github.com/enum-studio/metrics-book/pull/408))
+- Build the memory test's wide rows inside the AQL guard and cut store pages at 2 MiB serialized ([#407](https://github.com/enum-studio/metrics-book/pull/407))
+- Draw the SPA's last literal looks from tokens ([#406](https://github.com/enum-studio/metrics-book/pull/406))
+- Fix three of main's test reds its CI does not run ([#405](https://github.com/enum-studio/metrics-book/pull/405))
+- Keep the api's database connections open between a reader's pages ([#404](https://github.com/enum-studio/metrics-book/pull/404))
+- Refuse a window ranked by a masked measure, as a sort is refused ([#403](https://github.com/enum-studio/metrics-book/pull/403))
+- Cut the browser's own long tasks on a page load ([#400](https://github.com/enum-studio/metrics-book/pull/400))
+- Read max_by, min_by and long-named metrics under masking ([#399](https://github.com/enum-studio/metrics-book/pull/399))
+- Let plain mb check run on main again ([#398](https://github.com/enum-studio/metrics-book/pull/398))
+- Start a native child's deadline when the child is ready, not when it is spawned ([#397](https://github.com/enum-studio/metrics-book/pull/397))
+- Keep the catalog graph loaded, so the first reader after a sync or restart does not read it whole ([#396](https://github.com/enum-studio/metrics-book/pull/396))
+- Size a large first load from the host and refuse a missing served run before loading ([#395](https://github.com/enum-studio/metrics-book/pull/395))
+- Leave change records out of backups and make recovery advance every change mark ([#394](https://github.com/enum-studio/metrics-book/pull/394))
+- Carry a page's definition in a person's HTML and start its first read from it ([#393](https://github.com/enum-studio/metrics-book/pull/393))
+- Answer alerts blocks inside the page read ([#392](https://github.com/enum-studio/metrics-book/pull/392))
+- Let the retry test own its deadline instead of waiting a real 500 ms ([#391](https://github.com/enum-studio/metrics-book/pull/391))
+- Bound the AQL constant scan to a step budget and scan the structured input too ([#390](https://github.com/enum-studio/metrics-book/pull/390))
+- Let each parser memory probe case wait as long as its hang guard ([#389](https://github.com/enum-studio/metrics-book/pull/389))
+- Consult the session hold only for a cookie whose signature verifies ([#388](https://github.com/enum-studio/metrics-book/pull/388))
+- List the two result publication refusals in the refusal code reference ([#387](https://github.com/enum-studio/metrics-book/pull/387))
+- Send anfra queries through one fair, host-sized admission point ([#386](https://github.com/enum-studio/metrics-book/pull/386))
+- Register the four transport-free imports main added, and keep pg out of the compiled SQL store ([#385](https://github.com/enum-studio/metrics-book/pull/385))
+- Refuse a wide AQL constant before anfra builds it, and restart anfra when its worker dies ([#383](https://github.com/enum-studio/metrics-book/pull/383))
+- Load anfra's datasets again when anfra restarts while the api runs ([#382](https://github.com/enum-studio/metrics-book/pull/382))
+- Time only the page read and /query, never a search or a list ([#381](https://github.com/enum-studio/metrics-book/pull/381))
+- Charge a REST answer for the CSV link its reader really gets ([#378](https://github.com/enum-studio/metrics-book/pull/378))
+- Answer warm catalog reads from a graph kept under the catalog's change mark ([#377](https://github.com/enum-studio/metrics-book/pull/377))
+- Match the timed catalog wiring in the Markdown export security test ([#376](https://github.com/enum-studio/metrics-book/pull/376))
+- Send a request's concurrent Cerbos questions in one check, and write a query's decision row during its masking reads ([#375](https://github.com/enum-studio/metrics-book/pull/375))
+- Size the oversized-hash restore case to what the sandbox holds without swap ([#374](https://github.com/enum-studio/metrics-book/pull/374))
+- Keep the tag catalog while no write it could not see has committed ([#373](https://github.com/enum-studio/metrics-book/pull/373))
+- Decide a note's narrow masking once per reader in its security test ([#372](https://github.com/enum-studio/metrics-book/pull/372))
+- Store small query answers beside each other under the caps lock's shared mode ([#371](https://github.com/enum-studio/metrics-book/pull/371))
+- Import the metric link pattern from its own module in the runner ([#370](https://github.com/enum-studio/metrics-book/pull/370))
+- Load a page's chart and Markdown code when its definition arrives ([#369](https://github.com/enum-studio/metrics-book/pull/369))
+- Hold a signed-in person's verified credential while nothing it was checked against changed ([#367](https://github.com/enum-studio/metrics-book/pull/367))
+- Answer a signed-in reader's Markdown page from the page read ([#364](https://github.com/enum-studio/metrics-book/pull/364))
+- Start an open page's read from the HTML ([#363](https://github.com/enum-studio/metrics-book/pull/363))
+- Size the api's memory, anfra query slots, Postgres and Cerbos CPUs from the host ([#360](https://github.com/enum-studio/metrics-book/pull/360))
+- Compile each governed query once per deploy, shared across api processes ([#359](https://github.com/enum-studio/metrics-book/pull/359))
+- Read a signed-in reader's Markdown page blocks side by side ([#358](https://github.com/enum-studio/metrics-book/pull/358))
+- Keep the graph layout library out of the startup script ([#357](https://github.com/enum-studio/metrics-book/pull/357))
+- Draw a planned linked table without describing its dataset ([#355](https://github.com/enum-studio/metrics-book/pull/355))
+- Start mb remote reads without loading httpx's command line ([#354](https://github.com/enum-studio/metrics-book/pull/354))
+- Parse each compiled plan once and validate the tag catalog once per page ([#353](https://github.com/enum-studio/metrics-book/pull/353))
+- Answer once-read service queries without storing their results ([#352](https://github.com/enum-studio/metrics-book/pull/352))
+- Record where each API request's time goes ([#351](https://github.com/enum-studio/metrics-book/pull/351))
+- Ask Cerbos each question once per request and write a query's link and decision rows together ([#349](https://github.com/enum-studio/metrics-book/pull/349))
+- Send the SPA's scripts and styles compressed ([#348](https://github.com/enum-studio/metrics-book/pull/348))
+
 ## 0.5.0 (2026-12-11)
 
 Marts are now tables in DuckLake, the stack sizes itself from the host it runs

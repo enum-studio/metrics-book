@@ -41,7 +41,13 @@ function send(path: string, body: string) {
   const controller = new AbortController();
   const response = fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      // As the app's client sends it (OPENED_HERE_HEADER, api/client.ts).
+      ...(document.documentElement.hasAttribute("data-opened-here")
+        ? { "x-opened-here": "1" }
+        : {}),
+    },
     body,
     credentials: "include",
     signal: controller.signal,
