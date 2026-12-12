@@ -1,5 +1,5 @@
 import { sha256 } from "../services/audit-name.js";
-import pg, { type Pool } from "pg";
+import { DatabaseError, type Pool } from "pg";
 import type { Principal } from "../access/principal.js";
 
 /** The audit row could not be written. Nothing is answered that is not on record. */
@@ -142,7 +142,7 @@ type Waiting = {
  */
 function refusedByPostgres(cause: unknown): boolean {
   return (
-    cause instanceof pg.DatabaseError &&
+    cause instanceof DatabaseError &&
     typeof cause.code === "string" &&
     !["08", "40", "53", "57", "58", "XX"].includes(cause.code.slice(0, 2))
   );
