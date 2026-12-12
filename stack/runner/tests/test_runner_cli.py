@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from signal import SIGINT, SIGTERM
 from types import SimpleNamespace
+from typing import cast
 
 import psycopg
 import pytest
@@ -1253,6 +1254,56 @@ def test_build_lane_quiet_reads_the_lane_on_linux(
 
     monkeypatch.setattr(cli, "lane_quiet", unreadable)
     assert build_lane_quiet() is False
+
+
+def test_a_pause_is_reported_once_across_the_quiet_moments_of_a_cleanup(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed run's cleanup runs one reaper per lane uid in turn, and the lane
+    is quiet for moments between them. The queue stays paused through those
+    moments; it is reported paused again only after the lane settled quiet, or
+    after a run was taken."""
+    monkeypatch.setattr(cli, "_reported_lane_pauses", set())
+    monkeypatch.setattr(cli, "_lane_quiet_since", {})
+    now = [100.0]
+    monkeypatch.setattr(cli.time, "monotonic", lambda: now[0])
+    queue: list[object] = []
+    monkeypatch.setattr(
+        cli.records, "take_request", lambda *a, **k: queue.pop() if queue else None
+    )
+    connection = cast(records.Connection, None)
+    project = cast(Project, None)
+
+    def poll(quiet: bool, at: float) -> None:
+        now[0] = at
+        monkeypatch.setattr(cli, "build_lane_quiet", lambda *, wait=0: quiet)
+        assert take_and_run(connection, project, GIT_SHA) is False
+
+    def reported() -> int:
+        return capsys.readouterr().err.count("queue paused")
+
+    # Busy, a moment's quiet between two reapers, busy again: one report.
+    for quiet, at in [(False, 100), (False, 102), (True, 102.01), (False, 102.02)]:
+        poll(quiet, at)
+    assert reported() == 1
+    # Quiet, but not yet for the settle time: still the same pause.
+    poll(True, 104)
+    poll(False, 104.5)
+    assert reported() == 0
+    # Settled quiet, then busy again: a new pause, reported.
+    poll(True, 110)
+    poll(True, 110 + cli.PAUSE_SETTLE_SECONDS)
+    poll(False, 120)
+    assert reported() == 1
+
+    # A run taken in a moment's quiet ends the pause at once. The request is a
+    # bare object, so taking it stops at its first use, after the note cleared.
+    poll(True, 121)
+    queue.append(object())
+    with pytest.raises(AttributeError):
+        take_and_run(connection, project, GIT_SHA)
+    poll(False, 121.1)
+    assert reported() == 1
 
 
 def fake_proc(tmp_path: Path, last_pid: str | None, forks: str | None) -> Path:

@@ -88,6 +88,11 @@ app = typer.Typer(
     no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False
 )
 _reported_lane_pauses: set[str] = set()
+# A pause ends once the lane has stayed quiet this long, or once a run is taken.
+# A failed run's cleanup runs one reaper per lane uid in turn, and the lane is
+# quiet for moments between them; the queue is no less paused for those.
+PAUSE_SETTLE_SECONDS = 5.0
+_lane_quiet_since: dict[str, float] = {}
 app.command("prepare-serving")(prepare_serving)
 app.command("write-data-source")(write_data_source)
 
@@ -660,6 +665,7 @@ def take_and_run(
 ) -> bool:
     """Runs the oldest request no one has taken; False when there is none."""
     if not build_lane_quiet():
+        _lane_quiet_since.pop("build", None)
         if "build" not in _reported_lane_pauses:
             _reported_lane_pauses.add("build")
             try:
@@ -667,10 +673,13 @@ def take_and_run(
             except OSError:
                 return False
         return False
-    _reported_lane_pauses.discard("build")
+    quiet_since = _lane_quiet_since.setdefault("build", time.monotonic())
+    if time.monotonic() - quiet_since >= PAUSE_SETTLE_SECONDS:
+        _reported_lane_pauses.discard("build")
     request = records.take_request(connection, git_sha, restore_only=restore_only)
     if request is None:
         return False
+    _reported_lane_pauses.discard("build")
     started_at = datetime.now(UTC)
     run = Run(connection, project, request.job, request.run_id, git_sha, started_at)
     wait = max_wait(project, request.job)
