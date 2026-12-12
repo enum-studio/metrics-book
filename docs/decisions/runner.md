@@ -465,7 +465,8 @@ The rule, in `metrics_book/sizing.py`:
 | CPU mode | `MB_STACK_CPU_MODE`, `share` or `cap` | `cap` when other containers were found, else `share` | |
 | fixed services | none | their compose memory limits, 2,976 MiB with the gateway overlay | |
 | API memory | `MB_API_MEMORY` pins it | a sixteenth of the budget, at most 2,048 MiB, within what pins on jobs and anfra leave | at least 512 MiB |
-| API anfra query slots | follows the API's memory, as `MB_HOST_API_QUERY_SLOTS` | what half the API's memory holds, 60 MiB a query beside 139 MiB | 2 to 6; the API refuses to start with more than its heap holds |
+| API anfra query slots | follows the API's memory and anfra's processes, as `MB_HOST_API_QUERY_SLOTS` | two page reads' lanes (one per anfra process, at least 3), within what half the API's memory holds, 60 MiB a query beside 139 MiB | 2 to 16; the API refuses to start with more than its heap holds |
+| anfra processes | follows anfra's cores and memory, as `MB_HOST_ANFRA_PROCESSES` | one per core of anfra's share, each with at least 1,536 MiB; one when anfra's memory or cores are pinned | 1 to 8; each replica gets an even share of anfra's memory, and of its cores in cap mode |
 | Postgres CPUs | `MB_POSTGRES_CPUS` pins it | a quarter of the budget's cores | 1 to 4 |
 | Cerbos CPUs | `MB_CERBOS_CPUS` pins it | a quarter of the budget's cores | 0.5 to 2 |
 | anfra memory | `MB_ANFRA_MEMORY` pins it | a quarter of what the fixed services and the API leave of the budget | at least 2,048 MiB |
@@ -614,7 +615,10 @@ Why each rule:
   a 512 MiB one (Profit, 13 queries: 854 ms to 541 to 605 ms), with
   byte-identical answers. It stops at 2 GiB: one event loop uses one core
   however much memory it has.
-- **The api's slots follow its heap, and stop at 6.** `ANFRA_QUERIES_IN_FLIGHT`
+- **The api's slots follow its heap and anfra's processes.** Until 12
+  December 2026 they stopped at 6; now at two page reads' lanes, a lane per
+  anfra process (`docs/decisions/anfra.md`, "One anfra process per core").
+  The history: `ANFRA_QUERIES_IN_FLIGHT`
   caps the anfra queries the api builds at once, because each holds about 60
   MiB of V8 heap while its result is parsed and checked; 2 was what the 259
   MiB heap held beside its 139 MiB base. The slots are computed from half the

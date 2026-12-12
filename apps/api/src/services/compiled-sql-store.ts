@@ -77,7 +77,10 @@ function sqlState(error: unknown): string | null {
 export function sharedCompiledSql(options: {
   memory: CompiledSqlCache;
   pool: pg.Pool;
-  engine: Pick<SemanticEngine, "status" | "weekStarts" | "compile">;
+  engine: Pick<
+    SemanticEngine,
+    "status" | "weekStarts" | "compile" | "processes"
+  >;
   catalog: {
     semanticSourceDigest?: string;
     fixedCalendarSource?: boolean;
@@ -94,7 +97,8 @@ export function sharedCompiledSql(options: {
    * the same strings memory keeps, for the plan proofs to parse ahead.
    */
   takePreloaded(): string[];
-  reprobe(): Promise<void>;
+  /** Loads every dataset again on this anfra process, or on any when none is named. */
+  reprobe(process?: string): Promise<void>;
   /** Stops a re-probe between datasets and waits for it. */
   close(): Promise<void>;
 } {
@@ -213,25 +217,32 @@ export function sharedCompiledSql(options: {
         .catch(failed("delete"));
     },
   };
-  // One re-probe at a time; a restart seen while one runs probes once more after it.
+  // One re-probe at a time, over every process that restarted; a restart
+  // seen while one runs probes once more after it.
   let reprobing: Promise<void> | undefined;
-  let asked = 0;
+  const asked = new Set<string | undefined>();
   let closed = false;
   const stopped = () => closed;
-  const reprobe = (): Promise<void> => {
-    asked += 1;
+  const reprobe = (process?: string): Promise<void> => {
     if (closed) return Promise.resolve();
+    asked.add(process);
     if (reprobing !== undefined) return reprobing;
     reprobing = (async () => {
-      for (let done = 0; done < asked && !stopped();) {
-        done = asked;
+      while (asked.size > 0 && !stopped()) {
+        const processes = [...asked];
+        asked.clear();
         const started = now();
         try {
           const datasets = await probeOrder(pool, catalog);
-          const probed = await probeDatasets(engine, datasets, stopped);
+          const probed = await Promise.all(
+            processes.map((each) =>
+              probeDatasets(engine, datasets, stopped, undefined, each),
+            ),
+          );
           logger.info("anfra datasets loaded again", {
-            probed,
+            probed: probed.reduce((sum, each) => sum + each, 0),
             datasets: datasets.length,
+            processes: processes.length,
             ms: now() - started,
           });
         } catch (error) {
@@ -315,12 +326,17 @@ async function probeDatasets(
   datasets: readonly string[],
   stop: () => boolean = () => false,
   each: () => void = () => undefined,
+  process?: string,
 ): Promise<number> {
   let probed = 0;
   for (const dataset of datasets) {
     if (stop()) break;
     try {
-      await engine.compile({ dataset, aql: DATASET_PROBE });
+      await engine.compile({
+        dataset,
+        aql: DATASET_PROBE,
+        ...(process !== undefined && { process }),
+      });
       probed += 1;
     } catch {
       // A dataset anfra cannot load is its first reader's refusal.
@@ -344,7 +360,7 @@ async function warmCompiledSql(
   context: {
     memory: CompiledSqlCache;
     pool: pg.Pool;
-    engine: Pick<SemanticEngine, "compile">;
+    engine: Pick<SemanticEngine, "compile" | "processes">;
     catalog: {
       semanticSourceDigest?: string;
       fixedCalendarSource?: boolean;
@@ -438,9 +454,25 @@ async function warmCompiledSql(
     const probes = await probeOrder(pool, catalog);
     report.left = probes.length + pending.length;
     const compileAll = async () => {
-      report.probed = await probeDatasets(engine, probes, undefined, () => {
-        report.left -= 1;
-      });
+      // Each anfra process loads a dataset on its own first compile of it,
+      // so every process is probed, side by side.
+      const processes = (await engine.processes?.().catch(() => [])) ?? [];
+      const probed = await Promise.all(
+        (processes.length > 1 ? processes : [undefined]).map((each, index) =>
+          probeDatasets(
+            engine,
+            probes,
+            undefined,
+            index === 0
+              ? () => {
+                  report.left -= 1;
+                }
+              : undefined,
+            each,
+          ),
+        ),
+      );
+      report.probed = probed[0] ?? 0;
       for (const request of pending) {
         try {
           const { sql } = await engine.compile({
