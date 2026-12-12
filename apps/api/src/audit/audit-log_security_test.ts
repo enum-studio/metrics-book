@@ -582,46 +582,80 @@ describe("rows written together", () => {
     ]);
   });
 
-  it("writes the rows recorded while an insert is under way in the next insert, each at the time it was recorded", async () => {
-    const ids = Array.from({ length: 4 }, () => randomUUID());
-    requests.push(...ids);
-    // The first insert's answer takes 300 ms to arrive.
+  // A pool whose first insert's answer takes `holdMs` to arrive.
+  const held = (pool: pg.Pool, holdMs: number) => {
     const statements: string[] = [];
     const log = createAuditLog(
-      new Proxy(writer, {
+      new Proxy(pool, {
         get(target, name, receiver) {
           if (name !== "query")
             return Reflect.get(target, name, receiver) as unknown;
           return async (text: string, values: unknown[]) => {
             statements.push(text);
+            const first = statements.length === 1;
             const answer = await target.query(text, values);
-            if (statements.length === 1)
-              await new Promise((resolve) => setTimeout(resolve, 300));
+            if (first)
+              await new Promise((resolve) => setTimeout(resolve, holdMs));
             return answer;
           };
         },
       }),
       accessPool,
     );
-    const first = recordEach(log, events(ids[0] ?? "", ids[1] ?? ""));
+    return { log, statements };
+  };
+
+  it("writes the rows recorded while every connection is writing in the next insert, each at the time it was recorded", async () => {
+    const ids = Array.from({ length: 6 }, () => randomUUID());
+    requests.push(...ids);
+    const one = new pg.Pool({
+      connectionString: roleUrl("audit_writer"),
+      max: 1,
+    });
+    try {
+      const { log, statements } = held(one, 300);
+      const first = recordEach(log, events(ids[0] ?? "", ids[1] ?? ""));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // Recorded while the pool's one connection is writing the first.
+      const second = recordEach(log, events(ids[2] ?? "", ids[3] ?? ""));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const third = recordEach(log, events(ids[4] ?? "", ids[5] ?? ""));
+      await Promise.all([first, second, third]);
+      expect(statements).toHaveLength(2);
+      const rows = (
+        await reader.query<{ request_id: string; at: Date }>(
+          "select request_id, at from audit_event where request_id=any($1::uuid[]) order by id",
+          [ids],
+        )
+      ).rows;
+      expect(rows.map((row) => row.request_id)).toEqual(ids);
+      const [firstRow, , secondRow] = rows;
+      // The second reader's rows keep the time they were recorded, about
+      // 20 ms after the first's, not the time their insert ran, 300 ms after.
+      const apart =
+        (secondRow?.at.getTime() ?? 0) - (firstRow?.at.getTime() ?? 0);
+      expect(apart).toBeGreaterThanOrEqual(0);
+      expect(apart).toBeLessThan(200);
+    } finally {
+      await one.end();
+    }
+  });
+
+  it("writes a reader's rows on a free connection while another insert is slow", async () => {
+    const ids = Array.from({ length: 4 }, () => randomUUID());
+    requests.push(...ids);
+    const { log, statements } = held(writer, 1_000);
+    let slowDone = false;
+    const slow = recordEach(log, events(ids[0] ?? "", ids[1] ?? "")).then(
+      () => {
+        slowDone = true;
+      },
+    );
     await new Promise((resolve) => setTimeout(resolve, 20));
-    // Recorded while the first insert is under way.
-    const second = recordEach(log, events(ids[2] ?? "", ids[3] ?? ""));
-    await Promise.all([first, second]);
+    await recordEach(log, events(ids[2] ?? "", ids[3] ?? ""));
+    // The second reader's commit did not wait for the first's.
+    expect(slowDone).toBe(false);
+    await slow;
     expect(statements).toHaveLength(2);
-    const rows = (
-      await reader.query<{ request_id: string; at: Date }>(
-        "select request_id, at from audit_event where request_id=any($1::uuid[]) order by id",
-        [ids],
-      )
-    ).rows;
-    expect(rows.map((row) => row.request_id)).toEqual(ids);
-    const [firstRow, , secondRow] = rows;
-    // The second reader's rows keep the time they were recorded, about
-    // 20 ms after the first's, not the time their insert ran, 300 ms after.
-    const apart =
-      (secondRow?.at.getTime() ?? 0) - (firstRow?.at.getTime() ?? 0);
-    expect(apart).toBeGreaterThanOrEqual(0);
-    expect(apart).toBeLessThan(200);
   });
 });

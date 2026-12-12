@@ -162,18 +162,22 @@ const RETRY_INSERTS = 32;
 const MAX_WAIT_US = 60_000_000;
 
 /**
- * Writes rows through `pool` as they are recorded, one insert at a time:
- * the rows recorded while an insert is being written go together in the
- * next, so under load one commit carries many readers' rows, and a lone row
- * is written at once. Every caller waits for the commit that holds its own
- * rows. Rows keep the order they were recorded in. When Postgres refuses an
+ * Writes rows through `pool` as they are recorded, one insert per connection
+ * the pool may open: a row is written as soon as a connection is free, and
+ * the rows recorded while every connection is writing go together in the
+ * next insert, so under load one commit carries many readers' rows and a
+ * lone row never waits. A slow insert holds only its own connection. Every
+ * caller waits for the commit that holds its own rows. Rows keep the order they were recorded in. When Postgres refuses an
  * insert of several callers' rows, they are written again in halves, in
  * order, so one caller's bad row refuses only that caller; when the
  * connection or the commit fails, every caller in the insert is refused.
  */
 function batchedInsert(pool: Pool): (rows: unknown[][]) => Promise<void> {
   const waiting: Waiting[] = [];
-  let writing = false;
+  // pg's own default when a pool names no size.
+  const { max } = (pool as { options?: { max?: number } }).options ?? {};
+  const lanes = Math.max(1, max ?? 10);
+  let writing = 0;
   let scheduled = false;
   const insert = async (batch: readonly Waiting[]) => {
     const now = performance.now();
@@ -222,8 +226,8 @@ function batchedInsert(pool: Pool): (rows: unknown[][]) => Promise<void> {
   };
   const write = async () => {
     scheduled = false;
-    if (writing || waiting.length === 0) return;
-    writing = true;
+    if (writing >= lanes || waiting.length === 0) return;
+    writing += 1;
     const batch: Waiting[] = [];
     let count = 0;
     for (
@@ -236,6 +240,8 @@ function batchedInsert(pool: Pool): (rows: unknown[][]) => Promise<void> {
       count += next.rows.length;
       waiting.shift();
     }
+    // More rows than one insert takes start on the next free connection.
+    if (waiting.length > 0 && writing < lanes) void write();
     try {
       await insert(batch);
       for (const each of batch) each.done();
@@ -244,7 +250,7 @@ function batchedInsert(pool: Pool): (rows: unknown[][]) => Promise<void> {
         for (const each of batch) each.done(new AuditUnavailable({ cause }));
       else await halves(batch, { left: RETRY_INSERTS });
     } finally {
-      writing = false;
+      writing -= 1;
       if (waiting.length > 0) void write();
     }
   };
@@ -258,11 +264,12 @@ function batchedInsert(pool: Pool): (rows: unknown[][]) => Promise<void> {
           else reject(error);
         },
       });
-      // The rows recorded in this turn of the event loop go together; a
-      // write already under way takes the next ones as soon as it ends.
-      if (!writing && !scheduled) {
+      // The rows recorded before the current code yields go together; when
+      // every connection is writing, the first to end takes the next ones.
+      // A microtask, not a timer: nothing waits on a clock, fake or real.
+      if (writing < lanes && !scheduled) {
         scheduled = true;
-        setImmediate(() => void write());
+        queueMicrotask(() => void write());
       }
     });
 }
