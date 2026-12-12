@@ -40,31 +40,43 @@ def _read(path: Path) -> bytes:
 # The compiler can expand clock expressions before emitting SQL. Only these
 # known functions in served AML qualify a page's fixed-date filters for replay
 # without compiling again. New functions take the comparison-compile path.
+# Each returns a value from its arguments alone and reads no clock. A string
+# one of them turns into a clock read, as cast('today' as date) does on
+# Postgres, holds a clock word that the checks below refuse; one built at run
+# time, as cast('to' || 'day' as date), keeps the same SQL, and the api never
+# keeps its answer (semantic_source_clock_security_test.py).
 _FIXED_CALLS = {
     "abs",
     "and",
     "average",
     "avg",
     "case",
+    "cast",
     "coalesce",
     "count",
     "count_distinct",
     "date_diff",
+    "date_trunc",
     "day",
     "dimensionalize",
+    "extract",
     "filter",
+    "greatest",
     "group",
     "keep_grains",
+    "least",
     "max",
     "max_by",
     "median",
     "min",
     "month",
+    "nullif",
     "of_all",
     "or",
     "percent_of_total",
     "r",
     "relationship",
+    "round",
     "running_total",
     "safe_divide",
     "select",
@@ -75,15 +87,60 @@ _FIXED_CALLS = {
     "with_relationships",
     "year",
 }
+_CLOCK_WORDS = (
+    r"matches|now|today|yesterday|tomorrow|ago|current_(?:date|time|timestamp)|"
+    r"localtime|localtimestamp|seconds?|minutes?|hours?"
+)
 _CLOCK = re.compile(
-    r"@(?![0-9]{4}-[0-9]{2}-[0-9]{2}(?=[,)}\s]|$))|\b(?:matches|now|today|yesterday|tomorrow|ago|current_(?:date|time|timestamp)|"
-    r"localtime|localtimestamp|seconds?|minutes?|hours?)\b",
+    r"@(?![0-9]{4}-[0-9]{2}-[0-9]{2}(?=[,)}\s]|$))|\b(?:" + _CLOCK_WORDS + r")\b",
     re.IGNORECASE | re.ASCII,
 )
+# Postgres reads 'now', 'today', 'tomorrow' and 'yesterday' in a date or time
+# string as the clock beside any character but a letter: '_now', 'today_' and
+# 'today10:00' too, which \b misses. DuckDB reads none of them. Read across a
+# whole heredoc, names and dollar quotes included, which only refuses more.
+_CLOCK_STRING = re.compile(
+    r"(?<![a-z])(?:now|today|tomorrow|yesterday)(?![a-z])",
+    re.IGNORECASE | re.ASCII,
+)
+# Postgres joins two strings with only whitespace and a line break between
+# them, and a carriage return alone is a line break: 'no'\n'w' and 'no'\r'w'
+# are 'now'. A string of whitespace and a line break matches too, which only
+# refuses more.
+_JOINED_STRINGS = re.compile(r"'[ \t\f\v]*[\r\n]\s*'")
+# AML properties whose strings name a table, a type or a format, or describe
+# a field, and never reach SQL as a string. Every other string, such as a
+# filter value or a function argument, is read like SQL.
+_NAMING_PROPERTIES = frozenset(
+    {"data_source_name", "description", "format", "label", "table_name", "type"}
+)
+# A Unicode escape string spells a letter without a backslash:
+# U&'n!006Fw' UESCAPE '!' is 'now'.
+_UNICODE_ESCAPE = re.compile(r"\bu&['\"]|\buescape\b", re.IGNORECASE | re.ASCII)
 _CALL = re.compile(r"\b(\w+)\s*\(", re.ASCII)
 
 
-def _fixed_calendar_source(tokens: list[Token]) -> bool:
+class CalendarRefusal(NamedTuple):
+    """Why a semantic source's SQL may hold a clock read, so a page's answer
+    is never replayed on a later day without a compile."""
+
+    path: str
+    line: int
+    rule: str
+    text: str
+
+
+def calendar_refusal(tokens: list[Token], path: str) -> CalendarRefusal | None:
+    """The first construct in one file that anfra may expand from the clock
+    when it compiles, so its SQL may differ on a later day.
+
+    A clock read the warehouse makes at run time, such as a string joined by
+    || and cast to a date, keeps the same SQL; the api never keeps that
+    answer (masked-plan.ts, planFunctionOffList with "replay")."""
+
+    def refused(token: Token, rule: str, text: str) -> CalendarRefusal:
+        return CalendarRefusal(path, token.line, rule, text)
+
     for index, token in enumerate(tokens):
         if token.kind == "tag":
             continue
@@ -93,29 +150,56 @@ def _fixed_calendar_source(tokens: list[Token]) -> bool:
                 opener.kind == "(" and prop.kind == "tag"
             ):
                 continue
-        if _CLOCK.search(token.text):
-            return False
-        if token.kind == "heredoc" and any(
-            marker in token.text for marker in ("/*", "//", "--", "\\")
+        if found := _CLOCK.search(token.text):
+            return refused(token, "clock", found[0])
+        if token.kind == "heredoc" and (
+            marker := next(
+                (m for m in ("/*", "//", "--", "\\") if m in token.text), None
+            )
         ):
-            return False
+            return refused(token, "comment_or_escape", marker)
         if (
             token.kind == "word"
             and tokens[index + 1].kind == "("
             and token.text.lower() not in _FIXED_CALLS
         ):
-            return False
-        if token.kind in {"heredoc", "string"} and any(
-            name.lower() not in _FIXED_CALLS for name in _CALL.findall(token.text)
+            return refused(token, "call", token.text)
+        if token.kind not in {"heredoc", "string"}:
+            continue
+        if name := next(
+            (n for n in _CALL.findall(token.text) if n.lower() not in _FIXED_CALLS),
+            None,
         ):
-            return False
-    return True
+            return refused(token, "call", name)
+        if token.kind == "string":
+            names = (
+                index >= 2
+                and tokens[index - 1].kind == ":"
+                and tokens[index - 2].text in _NAMING_PROPERTIES
+            )
+            if names:
+                continue
+            # Any other string is read like SQL.
+            if "\\" in token.text:
+                return refused(token, "comment_or_escape", "\\")
+        # ${name} puts another AML value into this SQL or AQL, unread here.
+        if "${" in token.text:
+            return refused(token, "interpolation", "${")
+        if found := _CLOCK_STRING.search(token.text):
+            return refused(token, "clock", found[0])
+        if found := _UNICODE_ESCAPE.search(token.text):
+            return refused(token, "unicode_escape", found[0])
+        if found := _JOINED_STRINGS.search(token.text):
+            return refused(token, "joined_strings", found[0])
+    return None
 
 
 class SemanticSource(NamedTuple):
     digest: str
     blocks: tuple[AmlBlock, ...]
     fixed_calendar_source: bool
+    # The first reason the source is not fixed, None when it is.
+    fixed_calendar_refusal: CalendarRefusal | None = None
 
 
 def read_semantic_source(
@@ -130,7 +214,7 @@ def semantic_source_catalog(
 ) -> SemanticSource:
     digest = hashlib.sha256()
     files: list[Parsed] = []
-    fixed = True
+    refusal: CalendarRefusal | None = None
     for path in files_under(root, missing_ok=True):
         parts = path.relative_to(root).parts
         if path.suffix.lower() != ".aml" or any(
@@ -143,7 +227,9 @@ def semantic_source_catalog(
             len(relative).to_bytes(8) + relative + hashlib.sha256(data).digest()
         )
         if path.suffix != ".aml":
-            fixed = False
+            refusal = refusal or CalendarRefusal(
+                "/".join(parts), 1, "file_not_read", path.suffix
+            )
             # anfra serves these files; the published catalog parses lowercase AML.
             # The API refuses a query naming the prefix anywhere, in any case,
             # so a name that only contains it could never be asked for.
@@ -153,7 +239,7 @@ def semantic_source_catalog(
                 )
             continue
         tokens = tokenize(data.decode(), path)
-        fixed = fixed and _fixed_calendar_source(tokens)
+        refusal = refusal or calendar_refusal(tokens, "/".join(parts))
         parsed = Parser(path, tokens).read()
         for name in (
             name
@@ -166,7 +252,15 @@ def semantic_source_catalog(
                     "alert source checks. Rename it without that prefix."
                 )
         files.append(parsed)
-    return SemanticSource(digest.hexdigest(), resolve_files(files), fixed)
+    return SemanticSource(
+        digest.hexdigest(), resolve_files(files), refusal is None, refusal
+    )
+
+
+def fixed_calendar_refusal(root: Path) -> CalendarRefusal | None:
+    """Why the semantic source under root may read the clock, or None when
+    its compiled SQL holds as long as its dates do."""
+    return semantic_source_catalog(root).fixed_calendar_refusal
 
 
 def prepare_serving_source(root: Path) -> str:

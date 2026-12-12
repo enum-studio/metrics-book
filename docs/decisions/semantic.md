@@ -635,6 +635,42 @@ rules, but nothing in the compiler reads them in 0.22 to 0.24 (upstream task
 T3). Masking should then move into anfra, and the API's two walls become a
 check on what anfra compiled.
 
+## Functions a fixed calendar allows, 2026-12-12
+
+A served semantic source qualifies for calendar replay
+(`calendar_replay_version`) only if no definition can read the clock. The
+api then replays an answer through its UTC day and keeps compiled SQL across
+days without a compile. One unknown call anywhere turns this off for the
+whole project, and every page read then pays a compile for each query.
+`apps/cli/src/metrics_book/semantic_source.py` lists the functions allowed.
+
+**Decision.** `cast`, `date_trunc`, `extract`, `greatest`, `least`, `nullif`
+and `round` join the list.
+- `cast` is the one real definitions need: 101 uses in 40 files of anfra's
+  public example projects, and a larger real project's
+  `cast({{ #SOURCE.x }} - 1 as date)`.
+- The other six unlock no project there today. They read no clock, so they
+  cost nothing to allow.
+
+**Why it is safe.** A cast reads the clock only through a string. Postgres
+reads 'now', 'today', 'tomorrow' and 'yesterday' in a date or time string
+next to any character but a letter: '_now', 'today_' and 'today10:00'.
+DuckDB 1.5 reads none of them. The check refuses those words anywhere in SQL
+or AQL and in any AML string but a name, type, format, label or description.
+It also refuses two strings a line break joins, a Unicode escape, and an
+interpolated AML value.
+A string built at run time with `||` keeps its SQL, and the api's replay
+plan check refuses to keep its answer.
+`apps/cli/tests/semantic_source_clock_security_test.py` runs every spelling
+through each function on both warehouses.
+
+**It stops being right when:**
+- a warehouse reads the clock from text in a way the test's spellings miss;
+- anfra folds a cast of a string into a date when it compiles;
+- one of these functions gains a clock-reading form.
+
+The security test then fails, or needs a new spelling.
+
 ## Field warnings, 2026-11-03
 
 The query service tells a caller when a filter or breakdown field does not do
