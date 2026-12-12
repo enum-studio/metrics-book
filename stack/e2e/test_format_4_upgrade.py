@@ -117,7 +117,10 @@ def prepare(root: Path) -> None:
     ]
     assert sorted(done["file"] for done in report["files_rewritten"]) == marts
     assert sorted(report["templates_relocked"]) == marts
-    assert report["materializations_left"] == []
+    # What the migration leaves for a person is what the example ships as it
+    # is: an incremental mart, which format 4 keeps (the byte check below).
+    left = report["materializations_left"]
+    assert all("'incremental'" in item["value"] for item in left), left
     assert report["schema_macro"]["status"] == "replaced"
     # mb upgrade refreshes compose.yml from the core: the shipped one, without
     # the container names this test gave the copy, which go back.
