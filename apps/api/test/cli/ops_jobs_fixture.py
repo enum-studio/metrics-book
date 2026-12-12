@@ -48,7 +48,8 @@ def main() -> None:
         # and process protection before reading the synthetic credentials.
         import_module("metrics_book_runner.entry")
     if action == "restore" or isolated:
-        settings = json.load(sys.stdin)
+        # One line: the sentinel reader keeps stdin open for its requests.
+        settings = json.loads(sys.stdin.readline())
         os.environ.update(settings)
     if isolated:
         action = sys.argv[2]
@@ -115,22 +116,30 @@ def main() -> None:
                         GENERATION_MODE,
                     )
                 records.finish_run(connection, run_id, "passed", None)
-    elif action == "sentinel":
+    elif action in {"sentinel", "sentinels"}:
         sys.path.insert(
             0, str(Path(__file__).resolve().parents[4] / "stack/runner/tests")
         )
         from jobs.jobs_support import served_net_sales
 
-        print(
-            json.dumps(
-                [
-                    str(value.normalize())
-                    for value in served_net_sales(
-                        load_warehouse(project.stack.warehouse)
-                    )
-                ]
+        def served() -> str:
+            # The project and warehouse load afresh for every read, as a
+            # process of its own would.
+            warehouse = load_warehouse(load_project(root).stack.warehouse)
+            return json.dumps(
+                [str(value.normalize()) for value in served_net_sales(warehouse)]
             )
-        )
+
+        if action == "sentinel":
+            print(served())
+        else:
+            # One process for a stack's whole life answers each "sentinel"
+            # line, so a check costs a read, not a Python start in the
+            # container. It ends when stdin closes.
+            for line in sys.stdin:
+                if line != "sentinel\n":
+                    raise ValueError("Unknown sentinel request")
+                print(served(), flush=True)
     elif isolated and action == "work":
         assert build_lane_quiet()
         with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:

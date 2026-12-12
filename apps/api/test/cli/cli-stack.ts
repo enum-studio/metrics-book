@@ -625,6 +625,7 @@ export async function startCliStack(
   let templateCatalog: string[] = [];
   let opsFilesystem:
     Awaited<ReturnType<typeof startLinuxOpsFilesystem>> | undefined;
+  let sentinels: { read(): Promise<string>; end(): void } | undefined;
   let anfra: AnfraFixture | undefined;
   const anfraRequests: string[] = [];
   let anfraOrigin: string | null = null;
@@ -656,6 +657,8 @@ export async function startCliStack(
     createdRequests.unsubscribe(countAnfraRequest);
     pinnedCredentials.clear();
     pinnedRequests.clear();
+    // The sentinel reader ends on its own when its stdin closes.
+    sentinels?.end();
     await Promise.all(
       [...children].map(
         (child) =>
@@ -1499,7 +1502,7 @@ export async function startCliStack(
       async opsSentinel() {
         return z
           .array(z.string())
-          .parse(JSON.parse(await opsFixture("sentinel")));
+          .parse(JSON.parse(await (sentinels ??= startSentinels()).read()));
       },
       async waitForOpsJob(job) {
         const deadline = Date.now() + 15_000;
@@ -1744,10 +1747,54 @@ export async function startCliStack(
         });
       });
     }
+    // Each check of the served marts is a read in one fixture process the
+    // stack keeps, not a Python start of its own: about 3 seconds less a check.
+    function startSentinels() {
+      const worker = spawnFixture("sentinels", [], "1800s", true);
+      const { stdin, stdout } = worker;
+      if (!stdin || !stdout)
+        throw new Error("Ops sentinel reader has no pipes");
+      const lines = createInterface({ input: stdout })[Symbol.asyncIterator]();
+      const stopped = finished(worker).then(() => {
+        throw new Error("Ops sentinel reader stopped");
+      });
+      stopped.catch(() => undefined);
+      let last: Promise<unknown> = Promise.resolve();
+      return {
+        read() {
+          const next = last.then(async () => {
+            stdin.write("sentinel\n");
+            const line = await Promise.race([lines.next(), stopped]);
+            if (line.done) throw new Error("Ops sentinel reader stopped");
+            return line.value;
+          });
+          last = next.catch(() => undefined);
+          return next;
+        },
+        end() {
+          stdin.end();
+        },
+      };
+    }
     async function opsFixture(
       action: string,
       ...arguments_: string[]
     ): Promise<string> {
+      const worker = spawnFixture(action, arguments_, "180s", false);
+      let output = "";
+      worker.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+        output += chunk;
+      });
+      await finished(worker);
+      return output.trim();
+    }
+    // A fixture process; a serving one keeps stdin open after its settings.
+    function spawnFixture(
+      action: string,
+      arguments_: string[],
+      timeout: string,
+      serving: boolean,
+    ): ChildProcess {
       const python = "/app/.venv/bin/python3";
       const worker = opsFilesystem
         ? spawn(
@@ -1765,7 +1812,7 @@ export async function startCliStack(
               "metrics_book_runner.identity",
               "/usr/bin/timeout",
               "--kill-after=10s",
-              "180s",
+              timeout,
               python,
               "-I",
               "/project/apps/api/test/cli/ops_jobs_fixture.py",
@@ -1791,32 +1838,27 @@ export async function startCliStack(
                 BUILD_ARTIFACTS_URI: pathToFileURL(join(root, "artifacts"))
                   .href,
               },
-              stdio: ["ignore", "pipe", "pipe"],
+              stdio: [serving ? "pipe" : "ignore", "pipe", "pipe"],
             },
           );
-      let output = "";
-      worker.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-        output += chunk;
-      });
-      const completion = finished(worker);
       if (opsFilesystem) {
-        worker.stdin?.end(
-          JSON.stringify({
-            DATABASE_URL: databasePeerUrl(databaseUrl("jobs_rw"), "postgres"),
-            GIT_SHA: seeded.gitSha,
-            ANFRA_CONFIG_URI: "file:///tmp/ops-anfra",
-            BUILD_ARTIFACTS_URI: "file:///data/build/artifacts",
-            ...Object.fromEntries(
-              Object.entries(warehouseEnvironment()).map(([name, value]) => [
-                name,
-                databasePeerUrl(value, "postgres"),
-              ]),
-            ),
-          }),
-        );
+        const settings = JSON.stringify({
+          DATABASE_URL: databasePeerUrl(databaseUrl("jobs_rw"), "postgres"),
+          GIT_SHA: seeded.gitSha,
+          ANFRA_CONFIG_URI: "file:///tmp/ops-anfra",
+          BUILD_ARTIFACTS_URI: "file:///data/build/artifacts",
+          ...Object.fromEntries(
+            Object.entries(warehouseEnvironment()).map(([name, value]) => [
+              name,
+              databasePeerUrl(value, "postgres"),
+            ]),
+          ),
+        });
+        // The settings are one line; a serving fixture reads requests after it.
+        if (serving) worker.stdin?.write(`${settings}\n`);
+        else worker.stdin?.end(settings);
       }
-      await completion;
-      return output.trim();
+      return worker;
     }
     async function deviceIdentity(
       role: CliRole | readonly string[],
