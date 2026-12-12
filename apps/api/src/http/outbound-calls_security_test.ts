@@ -170,6 +170,11 @@ const FILE_IMPORTS = new Set(
     // Decompresses the SPA's built copies in memory to check their bytes.
     ["node:zlib", "spa/spa.ts", "brotliDecompressSync"],
     ["node:zlib", "spa/spa.ts", "gunzipSync"],
+    // Compresses an answer's own body in memory on its way out; no transport.
+    ["node:stream", "http/compression.ts", "Duplex"],
+    ["node:zlib", "http/compression.ts", "constants"],
+    ["node:zlib", "http/compression.ts", "createBrotliCompress"],
+    ["node:zlib", "http/compression.ts", "createGzip"],
     ["node:events", "http/query-response.ts", "once"],
     ["node:http", "http/query-response.ts", "ServerResponse"],
     ["node:http", "http/report-preview-response.ts", "ServerResponse"],
