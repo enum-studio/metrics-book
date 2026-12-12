@@ -390,7 +390,7 @@ class DefaultCaster:
                     "autoinstall_known_extensions": False,
                 }
             )
-        sql = f"select cast(? as {ddl.column_type(mapped.lower())})"
+        sql = ddl.cast_parameter(mapped.lower())
         try:
             self.connection.execute(sql, [text])
         except duckdb.Error:
@@ -688,10 +688,7 @@ def prove_schema(
 ) -> str:
     """The literal for columns, once DuckDB says it equals the bound value."""
     literal = schema_literal(columns)
-    row = connection.execute(
-        f"select ({literal}) is not distinct from ?", [schema_value(columns)]
-    ).fetchone()
-    if row != (True,):
+    if not ddl.equals_bound(connection, literal, schema_value(columns)):
         raise lake_refused(
             "view.schema", None, "A view's schema map equals the validated columns."
         )

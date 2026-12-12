@@ -56,6 +56,10 @@ rules:
               # is caught on its way in.
               - pattern: $M.copy_to_parquet($C, $QUERY, ...)
               - pattern: $M.copy_to_parquet(..., query=$QUERY, ...)
+              - pattern: $M.create_view_as($C, $S, $V, $QUERY)
+              - pattern: $M.create_view_as(..., body=$QUERY, ...)
+              - pattern: $M.equals_bound($C, $QUERY, ...)
+              - pattern: $M.equals_bound(..., expression=$QUERY, ...)
           - focus-metavariable: $QUERY
     paths:
       exclude:
