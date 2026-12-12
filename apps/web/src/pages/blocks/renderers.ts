@@ -10,21 +10,26 @@ import type { Page } from "../data";
 export const loadLine = () => import("../../charts/line");
 export const loadMarkdown = () => import("../../catalog/markdown/markdown");
 
-type Block = Page["sections"][number]["blocks"][number];
+export type Renderer = "line" | "markdown" | "custom";
 
-/** Which deferred renderers a block draws with as the page opens. */
-export function renderersOf(block: Block): ("line" | "markdown")[] {
+/**
+ * Which first-use code a block, as its page definition gives it, draws
+ * with. boot.ts holds a copy, as it imports nothing: renderers.test.ts holds
+ * the two equal.
+ */
+export function renderersOf(block: object): Renderer[] {
   if ("trend" in block) return ["line"];
   if ("kpi_tiles" in block) {
-    const inputs = block.kpi_tiles;
+    const inputs: unknown = Reflect.get(block, "kpi_tiles");
     return typeof inputs === "object" &&
       inputs !== null &&
       !Array.isArray(inputs) &&
-      inputs.sparkline === true
+      Reflect.get(inputs, "sparkline") === true
       ? ["line"]
       : [];
   }
   if ("prose" in block || "metric_card" in block) return ["markdown"];
+  if ("custom" in block) return ["custom"];
   return [];
 }
 
@@ -43,8 +48,9 @@ export function preloadRenderers(
       page.sections.flatMap((section) => section.blocks.flatMap(renderersOf)),
     );
     for (const each of wanted)
-      // A failed preload is asked again when the block draws, which reports it.
-      void load[each]().catch(() => undefined);
+      // A custom block loads its own frame (blocks/registry.ts). A failed
+      // preload is asked again when the block draws, which reports it.
+      if (each !== "custom") void load[each]().catch(() => undefined);
   } catch {
     return;
   }
