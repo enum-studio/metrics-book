@@ -25,10 +25,15 @@ case "$1" in
       *NCPU*) echo "${STUB_CPUS:-16} ${STUB_MEMORY:-67430727680}" ;;
       *) echo "$STUB_DOCKER_ROOT" ;;
     esac ;;
+  ps)
+    [ -z "${STUB_CONTAINERS:-}" ] ||
+      printf '%s\n' "$STUB_CONTAINERS" | cut -d' ' -f1 ;;
+  inspect) printf '%s\n' "$STUB_CONTAINERS" ;;
   exec)
     case "$*" in
       *"mb dev clean"*) echo '{"ok": true}' ;;
       *"uv sync"*) ;;
+      *memory.stat*) echo "${STUB_MEMORY_USED-}" ;;
       *"kill -TERM"*) kill "$(cat "$STUB_RUN_PID")" ;;
       *"bash -c"*)
         echo ran
@@ -528,6 +533,108 @@ def test_a_slot_count_that_is_not_a_whole_number_is_refused(
     assert result.returncode != 0
     assert "MB_TEST_SLOTS must be a whole number from 1, not 0" in result.stderr
     assert not any("bash -c" in call for call in calls)
+
+
+GIB = 1024**3
+TEST = f"/metrics-book-test 12000000000 0 0 {40 * GIB}"
+
+
+@pytest.mark.parametrize(
+    ("others", "settings", "update", "said"),
+    [
+        # Limits above half the host: tests keep the other half.
+        (
+            [
+                f"/live-jobs 10000000000 0 0 {24 * GIB}",
+                f"/live-search 8000000000 0 0 {12 * GIB}",
+                "/edge 0 0 0 0",
+            ],
+            {},
+            f"--cpus 8.000 --memory {32 * GIB} --memory-swap {32 * GIB}",
+            "8.000 CPUs and 32 GiB of 16 CPUs and 64 GiB: 2.6 CPUs and 10 GiB",
+        ),
+        # A quota counts like --cpus; small limits are the reserve as they are.
+        (
+            [f"/live-db 0 150000 100000 {4 * GIB}"],
+            {},
+            f"--cpus 14.500 --memory {60 * GIB} --memory-swap {60 * GIB}",
+            "14.500 CPUs and 60 GiB",
+        ),
+        # Nothing else on the host: it still keeps 1 CPU and 2 GiB.
+        (
+            [],
+            {},
+            f"--cpus 15.000 --memory {62 * GIB} --memory-swap {62 * GIB}",
+            "15.000 CPUs and 62 GiB",
+        ),
+        (
+            [f"/live-jobs 10000000000 0 0 {24 * GIB}"],
+            {"MB_TEST_RESERVE_CPUS": "4", "MB_TEST_RESERVE_GIB": "8"},
+            f"--cpus 12.000 --memory {56 * GIB} --memory-swap {56 * GIB}",
+            "12.000 CPUs and 56 GiB",
+        ),
+        # Using more than its share: the memory cap stays where it is.
+        (
+            [f"/live-jobs 10000000000 0 0 {24 * GIB}"],
+            {"STUB_MEMORY_USED": str(50 * GIB)},
+            "--cpus 8.000",
+            "keeps its memory cap",
+        ),
+    ],
+)
+def test_the_test_container_gets_the_host_less_what_its_other_containers_may_use(
+    repo_root: Path,
+    tmp_path: Path,
+    others: list[str],
+    settings: dict[str, str],
+    update: str,
+    said: str,
+) -> None:
+    extra = {
+        "STUB_MEMORY": str(64 * GIB),
+        "STUB_CONTAINERS": "\n".join([TEST, *others]),
+        "STUB_MEMORY_USED": str(18 * GIB),
+        **settings,
+    }
+    result, _, calls = run_vm(
+        repo_root, tmp_path, "proof", SHA, "--", "true", extra=extra
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"docker update {update} metrics-book-test" in calls
+    assert said in result.stderr
+    # The cap is set before the run's command starts.
+    started = next(i for i, call in enumerate(calls) if "bash -c" in call)
+    assert calls.index(f"docker update {update} metrics-book-test") < started
+
+
+@pytest.mark.parametrize(
+    ("settings", "refusal"),
+    [
+        (
+            {"MB_TEST_RESERVE_CPUS": "2.5"},
+            "MB_TEST_RESERVE_CPUS must be a whole number",
+        ),
+        ({"MB_TEST_RESERVE_GIB": "63"}, "leaves the test container less than"),
+        ({"MB_TEST_RESERVE_CPUS": "16"}, "leaves the test container less than"),
+    ],
+)
+def test_a_reserve_that_leaves_the_tests_nothing_is_refused(
+    repo_root: Path, tmp_path: Path, settings: dict[str, str], refusal: str
+) -> None:
+    result, _, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        SHA,
+        "--",
+        "true",
+        extra={"STUB_MEMORY": str(64 * GIB), **settings},
+    )
+
+    assert result.returncode == 1
+    assert refusal in result.stderr
+    assert not any(call.startswith(("docker update", "docker exec")) for call in calls)
 
 
 def test_runs_wait_for_a_slot_in_order_and_a_killed_run_frees_its_place(
