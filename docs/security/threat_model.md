@@ -3635,14 +3635,18 @@ This is the first store of warehouse rows in the api's memory.
   with functions on a list that read no clock (`cast`, `date_trunc`,
   `extract`, `greatest`, `least`, `nullif` and `round` among them) and no
   string that Postgres reads as the clock: 'now', 'today', 'tomorrow' or
-  'yesterday' beside any character but a letter or a digit, two strings a
-  line break joins, a Unicode escape, or an interpolated AML value. A clock
+  'yesterday' beside any character but a letter ('_now', 'today10:00')
+  anywhere in SQL or AQL or in an AML string other than a name, type, format,
+  label or description, two strings a line break joins, a Unicode escape, or
+  an interpolated AML value. A clock
   read the warehouse makes at run time, such as a string joined with `||`
   and cast to a date, keeps its SQL, and the api never keeps its answer: the
   replay plan check refuses a cast to a date or time of anything but an
   absolute date and any such string (`planFunctionOffList`). DuckDB reads no
   spelled clock value. `semantic_source_clock_security_test.py` runs every
-  spelling through each function on both warehouses.
+  spelling through each function on both warehouses, and
+  `masked-plan-functions_security_test.ts` runs the same spellings through
+  the replay plan check.
 - **Bounds.** Per api process, in memory only, never on disk: 500 entries,
   32 MiB charged at eight bytes a character of the rows' JSON, and an hour
   from the run. No row is logged. The api's heap is the exposure: a process

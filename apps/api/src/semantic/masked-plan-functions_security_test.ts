@@ -62,6 +62,44 @@ it("runs implicit calendar conversions in range and array inputs for each reader
   ).toBeUndefined();
 });
 
+// Postgres ends a word at any character but a letter, so 'today10:00' and
+// '10:00today' read the clock as '_now' does (security review, 12 December
+// 2026). Every spelling the source check's security test runs on Postgres
+// (apps/cli/tests/semantic_source_clock_security_test.py), in an implicit
+// comparison and in greatest(), is refused here before an answer is kept.
+it("refuses every spelling of a clock word beside a character that is not a letter", async () => {
+  const letters = /^[A-Za-z]$/u;
+  const beside = [...Array(95).keys()]
+    .map((code) => String.fromCharCode(code + 32))
+    .concat(["\t", "\n", "\r", "\v", "\f"])
+    .filter((character) => !letters.test(character));
+  const spellings: string[] = [];
+  for (const word of ["now", "today", "tomorrow", "yesterday"]) {
+    const title = word.charAt(0).toUpperCase() + word.slice(1);
+    spellings.push(word, word.toUpperCase(), title);
+    for (const time of ["10:00", " 10:00", "1:00"]) {
+      spellings.push(word + time, time.trim() + word);
+    }
+    for (const character of beside) {
+      spellings.push(character + word, word + character);
+    }
+  }
+  const kept: string[] = [];
+  for (const spelling of spellings) {
+    const quoted = `'${spelling.replaceAll("'", "''")}'`;
+    for (const sql of [
+      `select 1 from marts.x where day >= ${quoted}`,
+      `select greatest(date '2001-02-03', ${quoted})`,
+    ]) {
+      if ((await planFunctionOffList(sql, undefined, "replay")) === undefined) {
+        kept.push(sql);
+      }
+    }
+  }
+  expect(spellings.length).toBeGreaterThan(400);
+  expect(kept).toEqual([]);
+});
+
 // The second wall on its own (security review, 6 December 2026): every
 // off-list case of the caller tests is stopped first by passthroughOffList,
 // so a broken planFunctionOffList would stay green there. Each branch is

@@ -7,11 +7,13 @@ without a compile. Postgres reads 'now', 'today', 'tomorrow' and 'yesterday'
 in a date or time string as the clock, so a cast or an implicit conversion of
 such a string in a definition gives a different answer on a later day from
 the same SQL. Each case here is a string written the ways a definition could
-write it: beside every ASCII punctuation character and whitespace, in any
-case, after a line break that joins two strings, or behind a Unicode escape.
+write it: beside every printable ASCII character but a letter (a digit, a
+time, punctuation or whitespace), in any case, after a line break that joins
+two strings, or behind a Unicode escape.
 Each is put through every allowed function that converts a string or passes
 one on, and run on both warehouses. Every one that reads the clock, decided by
-its value being within a day of the warehouse's own date, must be refused by
+its value being within a day of the warehouse's date in the same statement,
+so a run across midnight decides each case alike, must be refused by
 the source check in an SQL and an AQL definition alike.
 
 A string built at run time with || keeps its SQL; the api never keeps that
@@ -35,10 +37,17 @@ WORDS = ("now", "today", "tomorrow", "yesterday")
 TYPES = ("date", "timestamp", "timestamptz")
 
 
+# Postgres ends a word at any character but a letter: 'today10:00' is today.
+BESIDE = [c for c in string.printable if c not in string.ascii_letters]
+
+
 def spellings() -> Iterator[str]:
     for word in WORDS:
-        yield from (word, word.upper(), word.title(), f"{word} 10:00", f"10:00 {word}")
-        for character in string.punctuation + " \t\n":
+        yield from (word, word.upper(), word.title())
+        for time in ("10:00", " 10:00", "1:00"):
+            yield word + time
+            yield time.strip() + word
+        for character in BESIDE:
             yield character + word
             yield word + character
 
@@ -70,13 +79,14 @@ CASES = sorted(set(cases()))
 CONTROL = "current_date"
 
 
-def reads_clock(value: object, today: dt.date) -> bool:
-    return isinstance(value, dt.date) and abs((value - today).days) <= 1
-
-
-def first(row: tuple[object, ...] | None) -> object:
+def reads_clock(row: tuple[object, ...] | None) -> bool:
     assert row is not None
-    return row[0]
+    value, today = row
+    return (
+        isinstance(value, dt.date)
+        and isinstance(today, dt.date)
+        and abs((value - today).days) <= 1
+    )
 
 
 @pytest.fixture(scope="module")
@@ -84,13 +94,12 @@ def postgres_reads(testkit_postgres: Database) -> set[str]:
     found = set()
     with psycopg.connect(testkit_postgres.url("postgres"), autocommit=True) as db:
         db.execute("set timezone = 'UTC'")
-        today = first(db.execute("select current_date").fetchone())
         for case in [*CASES, CONTROL]:
             try:
-                value = first(db.execute(f"select ({case})::date").fetchone())
+                row = db.execute(f"select ({case})::date, current_date").fetchone()
             except psycopg.Error:
                 continue
-            if isinstance(today, dt.date) and reads_clock(value, today):
+            if reads_clock(row):
                 found.add(case)
     return found
 
@@ -100,13 +109,14 @@ def duckdb_reads() -> set[str]:
     found = set()
     with duckdb.connect() as db:
         db.execute("set TimeZone = 'UTC'")
-        today = first(db.execute("select current_date").fetchone())
         for case in [*CASES, CONTROL]:
             try:
-                value = first(db.execute(f"select cast(({case}) as date)").fetchone())
+                row = db.execute(
+                    f"select cast(({case}) as date), current_date"
+                ).fetchone()
             except duckdb.Error:
                 continue
-            if isinstance(today, dt.date) and reads_clock(value, today):
+            if reads_clock(row):
                 found.add(case)
     return found
 
@@ -131,6 +141,9 @@ def test_every_string_postgres_reads_as_the_clock_is_refused(
         "'now'::timestamptz",
         "'_today'::date",
         "cast('tomorrow_' as date)",
+        "'today10:00'::date",
+        "'10:00today'::timestamp",
+        "cast('tomorrow1:00' as date)",
         "greatest(date '2001-02-03', 'yesterday')",
         "cast('no'\n  'w' as timestamp)",
         "cast(U&'n!006Fw' UESCAPE '!' as timestamp)",

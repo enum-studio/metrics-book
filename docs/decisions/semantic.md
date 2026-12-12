@@ -654,9 +654,11 @@ and `round` join the list.
 
 **Why it is safe.** A cast reads the clock only through a string. Postgres
 reads 'now', 'today', 'tomorrow' and 'yesterday' in a date or time string
-next to any character but a letter or a digit. DuckDB 1.5 reads none of
-them. The check refuses those words in any quoted span of SQL or AQL, two
-strings a line break joins, a Unicode escape, and an interpolated AML value.
+next to any character but a letter: '_now', 'today_' and 'today10:00'.
+DuckDB 1.5 reads none of them. The check refuses those words anywhere in SQL
+or AQL and in any AML string but a name, type, format, label or description.
+It also refuses two strings a line break joins, a Unicode escape, and an
+interpolated AML value.
 A string built at run time with `||` keeps its SQL, and the api's replay
 plan check refuses to keep its answer.
 `apps/cli/tests/semantic_source_clock_security_test.py` runs every spelling

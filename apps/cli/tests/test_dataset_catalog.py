@@ -184,7 +184,10 @@ def test_a_table_named_for_today_keeps_calendar_replay(tmp_path: Path) -> None:
         ("cast($$Yesterday$$ as date)", "clock", "Yesterday"),
         ("cast('2026-01-01' as date) + 'tomorrow'::date", "clock", "tomorrow"),
         # Two strings with a line break between them are one: 'now'.
-        ("cast('no'\n  'w' as timestamp)", "joined_strings", "'no'\n  'w'"),
+        ("cast('no'\n  'w' as timestamp)", "joined_strings", "'\n  '"),
+        ("cast('today10:00' as date)", "clock", "today"),
+        ("greatest({{ #SOURCE.d }}, '10:00Tomorrow')", "clock", "Tomorrow"),
+        ("{{ #SOURCE.d }} >= x$$.d and y = '$$_now'", "clock", "now"),
         ("cast(U&'n!006Fw' UESCAPE '!' as timestamp)", "unicode_escape", "U&'"),
         ("cast(${cutoff} as date)", "interpolation", "${"),
         ("cast({{ #SOURCE.a }} as date) + to_date('x', 'y')", "call", "to_date"),

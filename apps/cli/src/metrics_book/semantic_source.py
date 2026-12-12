@@ -7,7 +7,6 @@ import stat
 import sys
 from collections import defaultdict
 from collections.abc import Callable
-from itertools import pairwise
 from pathlib import Path
 from typing import NamedTuple
 
@@ -97,17 +96,22 @@ _CLOCK = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 # Postgres reads 'now', 'today', 'tomorrow' and 'yesterday' in a date or time
-# string as the clock, beside any character but a letter or a digit: '_now'
-# and 'today_' too, which \b misses. DuckDB reads none of them.
-_CLOCK_QUOTED = re.compile(
-    r"(?<![a-z0-9])(?:now|today|tomorrow|yesterday)(?![a-z0-9])",
+# string as the clock beside any character but a letter: '_now', 'today_' and
+# 'today10:00' too, which \b misses. DuckDB reads none of them. Read across a
+# whole heredoc, names and dollar quotes included, which only refuses more.
+_CLOCK_STRING = re.compile(
+    r"(?<![a-z])(?:now|today|tomorrow|yesterday)(?![a-z])",
     re.IGNORECASE | re.ASCII,
 )
-# A quoted span of SQL or AQL: a string, a quoted name, or a dollar-quoted
-# string. Names are read as strings too, which only refuses more.
-_QUOTED = re.compile(
-    r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|\$(?P<tag>(?:[A-Za-z_]\w*)?)\$.*?\$(?P=tag)\$",
-    re.DOTALL | re.ASCII,
+# Postgres joins two strings with only whitespace and a line break between
+# them: 'no'\n'w' is 'now'. A string of whitespace and a line break matches
+# too, which only refuses more.
+_JOINED_STRINGS = re.compile(r"'[ \t\r\f\v]*\n\s*'")
+# AML properties whose strings name a table, a type or a format, or describe
+# a field, and never reach SQL as a string. Every other string, such as a
+# filter value or a function argument, is read like SQL.
+_NAMING_PROPERTIES = frozenset(
+    {"data_source_name", "description", "format", "label", "table_name", "type"}
 )
 # A Unicode escape string spells a letter without a backslash:
 # U&'n!006Fw' UESCAPE '!' is 'now'.
@@ -166,26 +170,24 @@ def calendar_refusal(tokens: list[Token], path: str) -> CalendarRefusal | None:
             None,
         ):
             return refused(token, "call", name)
-        # An AML string names a table, a type or a format and never reaches
-        # SQL as a string; only SQL and AQL reach the warehouse.
-        if token.kind != "heredoc":
+        if token.kind == "string":
+            names = (
+                index >= 2
+                and tokens[index - 1].kind == ":"
+                and tokens[index - 2].text in _NAMING_PROPERTIES
+            )
+            if not names and (found := _CLOCK_STRING.search(token.text)):
+                return refused(token, "clock", found[0])
             continue
         # ${name} puts another AML value into this SQL or AQL, unread here.
         if "${" in token.text:
             return refused(token, "interpolation", "${")
-        matches = list(_QUOTED.finditer(token.text))
-        for match in matches:
-            if found := _CLOCK_QUOTED.search(match[0]):
-                return refused(token, "clock", found[0])
+        if found := _CLOCK_STRING.search(token.text):
+            return refused(token, "clock", found[0])
         if found := _UNICODE_ESCAPE.search(token.text):
             return refused(token, "unicode_escape", found[0])
-        # Postgres joins two strings with only whitespace and a line break
-        # between them: 'no'\n'w' is 'now'.
-        for before, after in pairwise(matches):
-            if not token.text[before.end() : after.start()].strip():
-                return refused(
-                    token, "joined_strings", token.text[before.start() : after.end()]
-                )
+        if found := _JOINED_STRINGS.search(token.text):
+            return refused(token, "joined_strings", found[0])
     return None
 
 
