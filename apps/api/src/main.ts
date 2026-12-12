@@ -64,6 +64,7 @@ import { createBookService } from "./services/book.js";
 import { createConnections } from "./services/connections.js";
 import { createServiceAccountKeys } from "./services/service-account-keys.js";
 import { createAuthorizer } from "./access/authorize.js";
+import { decisionStoreAge } from "./access/policy-reads.js";
 import { assertRestrictedClosed } from "./access/restricted-probe.js";
 import { loadDatasetCatalog } from "./access/catalog.js";
 import { createAuditLog } from "./audit/audit-log.js";
@@ -261,7 +262,11 @@ try {
   refuseToStart(error);
 }
 const authorizer = timeMethods(
-  createAuthorizer(readCerbosUrl(process.env)),
+  createAuthorizer(readCerbosUrl(process.env), {
+    // An answer is kept across requests only while the image's policies read
+    // nothing but the question (access/policy-reads.ts).
+    sharedMaxAgeMs: decisionStoreAge(config.projectRoot, logger),
+  }),
   "cerbos",
   ["authorize", "hasAdminPermission", "decide"],
 );
