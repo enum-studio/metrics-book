@@ -40,22 +40,44 @@ DISPATCH_MACRO_DEFINITION = re.compile(
 # type-comparison scan still reads them, so their pinned lines below bite.
 NAME_SEARCH_ALLOWLIST = ("apps/cli/src/metrics_book/dbt_profile.py",)
 # Narrow exceptions for comparisons against "duckdb" or "postgres", each pinned
-# to the exact text of the one line it may match, so a new switch in the same
-# file is still caught. Each is a real rule 11 gap reported for follow-up.
+# to the exact text of the lines it may match, so a new switch in the same file
+# is still caught. Each is a real rule 11 gap reported for follow-up.
 TYPE_COMPARISON_ALLOWLIST = {
     # The dbt profile writer's own --warehouse choice picks which profile to write.
-    "apps/cli/src/metrics_book/dbt_profile.py": 'if arguments.warehouse == "duckdb":',
+    "apps/cli/src/metrics_book/dbt_profile.py": (
+        'if arguments.warehouse == "duckdb":',
+    ),
     # A dbt pre-hook macro that runs only where dbt's adapter is DuckDB.
     "apps/cli/src/metrics_book/assets/project/profiling.sql": (
-        '{%- if target.type == "duckdb"'
+        '{%- if target.type == "duckdb"',
     ),
     # The agent eval harness ships only a DuckDB fixture.
     "apps/cli/src/metrics_book/agent_evals/grading.py": (
-        'if stack.warehouse.type != "duckdb":'
+        'if stack.warehouse.type != "duckdb":',
+    ),
+    # mb check's dbt rules read a project's dbt models for the adapter they are
+    # built with: on duckdb a mart is a DuckLake table, so `sorted_by` orders it,
+    # `partition_by` is not its key, and only `table` or `incremental` serve.
+    # The CLI holds no warehouse connection and cannot import the runner's
+    # warehouses package.
+    "apps/cli/src/metrics_book/dbt_rules/rules.py": (
+        'or (adapter == "duckdb" and node.get("config", {}).get("sorted_by"))',
+        'if adapter == "duckdb":',
+        'adapter != "duckdb"',
+    ),
+    # The format 3 to 4 migration rewrites a project's files: the first two
+    # lines are the exact format 3 template text it replaces, the third picks
+    # the DuckLake key rename for a project built on duckdb. The old text is
+    # spelled in pieces so test_external_marts_gone does not match this file.
+    "apps/cli/src/metrics_book/upgrade/format_4.py": (
+        "- rewrites the exact value `\"{{ 'external'"
+        + " if target.type == 'duckdb' else",
+        "EXTERNAL = \"{{ 'external'" + " if target.type == 'duckdb' else 'table' }}\"",
+        'duckdb = _warehouse_type(root) == "duckdb"',
     ),
 }
 TYPE_COMPARISON = re.compile(
-    rb"""(?:type|warehouse|kind)\w*(?:\s*\(\s*\))?\s*(?:==|!=|\bnot\s+in\b|\bin\b)\s*[(\[{]?\s*["'](?:duckdb|postgres)["']"""
+    rb"""(?:type|warehouse|kind|adapter)\w*(?:\s*\([^()\n]*\))?\s*(?:==|!=|\bnot\s+in\b|\bin\b)\s*[(\[{]?\s*["'](?:duckdb|postgres)["']"""
     rb"""|["'](?:duckdb|postgres)["']\s*(?:==|!=|\bnot\s+in\b|\bin\b)""",
     re.IGNORECASE,
 )
@@ -184,7 +206,7 @@ def warehouse_name_hits(root: Path) -> list[str]:
             )
             if names_found or any(
                 line_of(content, match.start())
-                != TYPE_COMPARISON_ALLOWLIST.get(relative)
+                not in TYPE_COMPARISON_ALLOWLIST.get(relative, ())
                 for match in TYPE_COMPARISON.finditer(content)
             ):
                 hits.append(relative)
@@ -285,6 +307,9 @@ def test_generated_copy_is_exempt_only_while_equal_to_its_source(
         "if adapter.type() == 'postgres':",
         "if 'duckdb' in target.type:",
         "if 'postgres' not in target.type:",
+        'if adapter == "duckdb":',
+        'or (adapter != "postgres" and sorted_by)',
+        'duckdb = _warehouse_type(root) == "duckdb"',
     ],
 )
 def test_guard_finds_type_comparisons(tmp_path: Path, payload: str) -> None:
@@ -299,7 +324,7 @@ def test_an_exempt_file_is_exempt_only_on_its_pinned_line(tmp_path: Path) -> Non
     for area in ("stack/runner/src", "apps/api/src", "apps/web/src", "apps/cli/src"):
         (tmp_path / area).mkdir(parents=True)
     relative = "apps/cli/src/metrics_book/agent_evals/grading.py"
-    line = TYPE_COMPARISON_ALLOWLIST[relative]
+    (line,) = TYPE_COMPARISON_ALLOWLIST[relative]
     path = tmp_path / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"    {line}\n        pass\n")
@@ -310,8 +335,11 @@ def test_an_exempt_file_is_exempt_only_on_its_pinned_line(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize("relative", sorted(TYPE_COMPARISON_ALLOWLIST))
 def test_each_pinned_exemption_still_names_a_line_of_its_file(relative: str) -> None:
-    lines = (ROOT / relative).read_text().splitlines()
-    assert TYPE_COMPARISON_ALLOWLIST[relative] in (line.strip() for line in lines)
+    lines = {line.strip() for line in (ROOT / relative).read_text().splitlines()}
+    for pinned in TYPE_COMPARISON_ALLOWLIST[relative]:
+        # A pin that no longer names a comparison, or a line of its file, is dead.
+        assert pinned in lines
+        assert TYPE_COMPARISON.search(pinned.encode())
 
 
 def test_a_name_search_exempt_file_still_gets_the_type_comparison_scan(
@@ -320,7 +348,7 @@ def test_a_name_search_exempt_file_still_gets_the_type_comparison_scan(
     for area in ("stack/runner/src", "apps/api/src", "apps/web/src", "apps/cli/src"):
         (tmp_path / area).mkdir(parents=True)
     relative = NAME_SEARCH_ALLOWLIST[0]
-    line = TYPE_COMPARISON_ALLOWLIST[relative]
+    (line,) = TYPE_COMPARISON_ALLOWLIST[relative]
     path = tmp_path / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"    {line}\n    kind = 'bigquery'\n")

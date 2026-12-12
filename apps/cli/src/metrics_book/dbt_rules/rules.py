@@ -526,7 +526,7 @@ def _partition_failures(
     config = node.get("config", {})
     keys = ["partitioned_by"]
     if adapter == "duckdb":
-        # BigQuery and Snowflake read partition_by on any layer.
+        # Every other adapter reads partition_by on any layer.
         keys.append("partition_by")
     key = next((key for key in keys if config.get(key)), None)
     if key is None or model_layer(node["fqn"]) == "marts":
