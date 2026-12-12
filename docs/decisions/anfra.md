@@ -1381,8 +1381,8 @@ What the core does:
    Measured on the Linux test host on 12 December 2026, with the host at load
    5 to 14: a busy or starved anfra still passes the check. At 0.25 CPU,
    throttled in 95% of its periods, with six readers each asking for a
-   5 MB answer, `anfra status` answered in 2 to 4.5 seconds, and with 24
-   readers on 2 CPUs for 80 seconds in under a second. It failed only when
+   21 MB answer, `anfra status` answered in 2 to 4.5 seconds, and with 24
+   such readers on 2 CPUs for 80 seconds in under a second. It failed only when
    the worker was dead (`canal-query ... connection refused`), the case it
    exists for. The memory is what a busy anfra can run out of: 24 readers
    asking for 21 MB answers took the worker to 2.13 GB of its 2 GiB limit and
