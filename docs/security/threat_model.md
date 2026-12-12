@@ -5885,7 +5885,7 @@ guard in Phase 7.
   ahead.
   `run_id` references `run`. `jobs_rw` has SELECT, INSERT, UPDATE and DELETE
   to remove obsolete previews; `api_rw` has SELECT only. PUBLIC has no access.
-  `backup_reader` retains SELECT as it does for query results. The backup job
+  `backup_reader` holds MAINTAIN, not SELECT, as for query results. The backup job
   excludes `report_preview` data with `--exclude-table-data`; classification
   tests guard that exclusion. The renderer removes obsolete
   reports and roles after a complete passed batch and upserts one current row
