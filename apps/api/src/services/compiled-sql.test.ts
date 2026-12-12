@@ -264,10 +264,12 @@ it("refuses input values that could name a time, the reviewer's included", () =>
     expect(fixedPageDates(page, valued(value))).toBe(false);
     expect(fixedPageDates(page, valued(value), "one_day")).toBe(false);
   }
-  // A number that is not a whole ISO date or month could be a day of the
-  // current month or a day back from today: fixed for one day at most.
-  for (const value of ["15", "12/31", "-1", "12:30", "2026"])
+  // A number that is not a whole ISO date or month could count from now, by
+  // days or by hours: unknown, so neither horizon holds it.
+  for (const value of ["15", "12/31", "-1", "12:30", "2026"]) {
     expect(fixedPageDates(page, valued(value))).toBe(false);
+    expect(fixedPageDates(page, valued(value), "one_day")).toBe(false);
+  }
   // A calendar word holds through one UTC day, never across days.
   for (const value of ["ytd", "Q1", "Monday", "last month", "Jan"]) {
     expect(fixedPageDates(page, valued(value))).toBe(false);

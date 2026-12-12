@@ -228,11 +228,11 @@ So a kept answer replays without a compile when its query holds for one day:
   `month to date`), with `matches` or a comparison, and null checks;
 - structured input of `is` filters on plain fields, with no modifier or
   aggregation, whose values are booleans or text that names no time of day:
-  no `@`, no digit next to a letter (`2hours`, `PT2H`, `30m`), and no word such
-  as `now`, `hour`, `hrs`, `minute`, `noon` or `midnight`. For "any day", a
-  value that names a calendar period (`ytd`, `Monday`, `Jan`, `last month`)
-  is refused too, and so is a value with a digit that is not a whole ISO date
-  or month (`15`, `12/31`, `-1`), which could count from the current day;
+  no `@`, no digit next to a letter (`2hours`, `PT2H`, `30m`), no digit
+  outside a whole ISO date or month (`15`, `12/31`, `-1`, `12:30` could count
+  from now), and no word such as `now`, `hour`, `hrs`, `minute`, `noon` or
+  `midnight`. For "any day", a value that names a calendar period (`ytd`,
+  `Monday`, `Jan`, `last month`) is refused too;
 - sorts on plain fields, and date drills to a day, week, month, quarter or
   year.
 

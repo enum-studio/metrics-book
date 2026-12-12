@@ -177,10 +177,10 @@ function fixedKpiMeasures(text: string, horizon: DateHorizon): boolean {
 // plain fields with literal values. anfra compares those values as data, but
 // on a date field it may read text such as "today", "in 2 hrs" or "2hours" as
 // a time, so a value that could name one is not recognized: a digit next to a
-// letter, `@`, a word of a sub-day time and, for "any_day", a word of a
-// calendar period. For "any_day" a value with a digit must also be a whole
-// ISO date or month: "15", "12/31" or "-1" could name a day of the current month or a
-// day back from today. Absolute dates and names are recognized. A value that
+// letter, `@`, a word of a sub-day time, a digit outside a whole ISO date or
+// month ("15", "12/31", "-1" or "12:30" could count from now, by days or by
+// hours) and, for "any_day", a word of a calendar period. Absolute dates and
+// names are recognized. A value that
 // is only refused costs a compile.
 const MIXED = /@|\d\s*\p{L}|\p{L}\s*\d/u;
 const ISO_DATE = /^\d{4}-\d{2}(?:-\d{2})?$/u;
@@ -193,8 +193,8 @@ const fixedValue = (value: string | boolean, horizon: DateHorizon) =>
   typeof value === "boolean" ||
   (!MIXED.test(value) &&
     !SUB_DAY_WORD.test(value) &&
-    (horizon === "one_day" ||
-      (!DAY_WORD.test(value) && (!/\d/u.test(value) || ISO_DATE.test(value)))));
+    (!/\d/u.test(value) || ISO_DATE.test(value)) &&
+    (horizon === "one_day" || !DAY_WORD.test(value)));
 
 /** Whether a query's structured input adds no period the horizon cannot hold. */
 function fixedInput(input: QueryTransforms, horizon: DateHorizon): boolean {
