@@ -953,15 +953,19 @@ describe("a read's opening token", () => {
       status: 429,
       code: "rate_limited",
     });
-    // Planning's own refusal answers, and the read is counted all the same.
-    await expect(
-      pageRead.start(reader, "finance/costs", {}, randomUUID()),
-    ).rejects.toHaveProperty("status");
-    await expect(
-      pageRead.start(reader, "finance/costs", {}, randomUUID()),
-    ).rejects.not.toMatchObject({ code: "rate_limited" });
+    // Planning's own refusal answers, and the read is counted all the same:
+    // a hidden page and a missing one alike, so the count tells them apart
+    // no more than the answer does.
+    for (const [path, count] of [
+      ["finance/costs", 3],
+      ["finance/no-such-page", 4],
+    ] as const) {
+      await expect(
+        pageRead.start(reader, path, {}, randomUUID()),
+      ).rejects.toMatchObject({ status: 404, code: "page_not_found" });
+      expect(await counted(reader)).toBe(count);
+    }
     expect(sql).toHaveLength(1);
-    expect(await counted(reader)).toBe(4);
     // A plan-only read takes no token.
     await pageRead.start(
       reader,
