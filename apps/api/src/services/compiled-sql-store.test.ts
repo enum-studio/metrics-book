@@ -186,10 +186,38 @@ describe("compiled SQL shared across api processes", () => {
     expect(await after.store.get(compile(SALES).key)).toBe(
       `select 'new' /* ${SALES} */`,
     );
-    // A compile with a calendar date in it is kept by no one: its next
-    // reader compiles it for their own day.
+    // A relative period of a day or coarser is kept for this UTC day only,
+    // under a key that holds the day.
     expect(await after.store.get(compile(rolling.aql).key)).toBeUndefined();
+    const today = utcDayOf(Date.now());
+    expect(
+      await after.store.get(compiledSqlKey(compile(rolling.aql), today)),
+    ).toBe("select 1 where day >= date '2026-12-04'");
     expect(logs.join("\n")).not.toContain("select");
+  });
+
+  it("compiles again at boot what readers asked for on an earlier day this week", async () => {
+    const yesterday = Date.now() - 86_400_000;
+    const rolling = {
+      ...compile(
+        "explore { measures { order_count } filters { orders.day matches @(last month) } }",
+      ),
+      utcDay: utcDayOf(yesterday),
+    };
+    const key = compiledSqlKey(rolling, rolling.utcDay);
+    const before = apiProcess({ now: () => yesterday }).store;
+    before.set(key, "select 'yesterday'", rolling);
+    // SQL no day changes is not compiled again for a new day.
+    const sales = { ...compile(SALES), utcDay: rolling.utcDay };
+    before.set(sales.key, "select 'sales'", sales);
+    await stored(2);
+    const after = apiProcess();
+    const report = await after.store.warm();
+    expect(report).toMatchObject({ recompiled: 1, left: 0 });
+    expect(after.compiles).toEqual([rolling.aql]);
+    expect(
+      await after.store.get(compiledSqlKey(rolling, utcDayOf(Date.now()))),
+    ).toBe(`select /* ${rolling.aql} */ 1`);
   });
   it("loads every dataset into anfra at boot, the most recently used first, before compiling again", async () => {
     const old = "b".repeat(64);

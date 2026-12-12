@@ -3647,8 +3647,11 @@ compile instead of two.
 
 - **What is kept.** SQL only: never a decision, a mask or a row. The key is a
   SHA-256 of the dataset, the AQL, the input with the row rules' filters
-  joined and the served semantic source digest. The UTC day is not in it:
-  only SQL no day changes is kept (fixed page dates, or no date literal).
+  joined and the served semantic source digest. SQL no day changes (fixed
+  page dates, or no date literal) is keyed without the UTC day. SQL whose
+  query holds through one UTC day (a relative period of a day or coarser,
+  the check kept answers use) is keyed with it, and is neither read nor kept
+  within 30 seconds of midnight UTC.
   The runs in force are not in it either: a publish changes which generation the marts views
   read, not the SQL, and each request proves the SQL by the runs now in
   force. It holds no principal: two readers with the same rule values send the
@@ -3665,6 +3668,8 @@ compile instead of two.
   `compiled_plan_changed`, no row is kept and the kept SQL is dropped. anfra
   starts the run as it announces the SQL, so such a mismatch costs one run on
   the warehouse before the stream's own proof refuses or admits its rows.
+  One exception: a day-keyed hit whose UTC day ended before anfra ran it is
+  handled as a fresh compile (below), logged, and its kept SQL dropped.
 - **A fresh compile is as before.** When anfra compiles the run differently
   from a fresh compile (a deploy or UTC midnight between the two calls, or a
   shape anfra compiles differently each time), the streamed SQL is proved
@@ -3684,8 +3689,9 @@ compile instead of two.
   at most 1,000 and 8 MiB of SQL. Then, without a principal and one at a
   time, it compiles one fixed probe per served dataset
   (`explore { measures { probe: 1 } }`, no field named; its SQL is discarded,
-  never kept or stored) and up to 200 stored requests a new definition or
-  anfra changed. It waits at most 15 seconds; the rest continue after it
+  never kept or stored) and up to 200 stored requests from the last 7 days
+  that a new definition or anfra changed, or that are keyed by an earlier
+  UTC day. It waits at most 15 seconds; the rest continue after it
   serves. A stored request is a caller's text, anonymous callers' included,
   so it is sent only if it passes the checks that precede a reader: a valid
   input, well-formed AQL, no `mb_source_` name and no passthrough off the

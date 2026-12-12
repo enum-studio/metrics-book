@@ -61,9 +61,9 @@ same request before.
   served semantic source digest, so a deploy changes every key. The runs in
   force are not in it: a publish or a rollback changes which generation the
   marts views read, never the SQL (A publish, below).
-  - The UTC calendar day is not in it (A new day, below). anfra compiles a
-    relative date such as `last 7 days` to that day's literal dates, but such
-    SQL is never kept.
+  - The UTC calendar day is in it only for SQL that holds through one UTC
+    day (A new day, below). anfra compiles a relative date such as
+    `last 7 days` to that day's literal dates.
   - The key does not hold the principal. Two readers with the same rule values
     send the same input and get the same SQL.
   - Verification is per request, as now, so a cache hit never skips a proof.
@@ -204,6 +204,24 @@ literal dates, so its SQL is never kept. The compiled SQL key drops the day;
 the kept answer's key keeps it. If anfra did compile a kept request
 differently on another day, the stream check refuses it once with 503, drops
 it and compiles afresh, as for a publish.
+
+Changed 12 December 2026. Nearly every page of a larger real project filters
+on a relative period, so none of its SQL was kept and a 28-block page compiled
+every block twice on every read. SQL whose query holds through one UTC day
+(the "one day" horizon, below) is now kept under a key that holds the UTC
+day, beside SQL that holds on every day, keyed without it. Sub-day windows,
+`now` and anything the check does not recognize still compile on every read.
+
+- Within 30 seconds of midnight UTC a day-keyed request neither reads nor
+  keeps SQL: anfra could compile its run on the next day.
+- A kept hit whose day ended while it waited to run is served as a fresh
+  compile: the SQL anfra streams is proved before any row is kept, and
+  nothing is kept. Any other mismatch still answers 503.
+- At boot the api compiles again, at most 200, what readers asked for in the
+  last 7 days under another definition or compiler, or under an earlier day
+  for SQL keyed by its day. It reads no row.
+- It never holds a decision, mask or row, and every request proves its SQL
+  before anfra runs it, as before.
 
 ## A page's filters and relative periods
 
