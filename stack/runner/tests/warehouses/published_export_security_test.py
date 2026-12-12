@@ -3864,17 +3864,23 @@ for name in STEP_ENTRIES:
     assert not os.path.lexists(Path('/tmp/published')/name), name
 # A step entry setup could not remove stays the step's and open, with an
 # exhausted ACL: the step child's own close must still shut it by mode.
+# Only the root's owner (1001) may create in it; root here has CAP_CHOWN alone,
+# and searches the root through its group (1000) to hand the entry to the step.
 leftover = Path('/tmp/published/leftover_builder')
-leftover.mkdir(mode=0o775)
-(leftover/'private.parquet').write_bytes(b'private')
-for path in (leftover, leftover/'private.parquet'):
-    os.chown(path, 1000, 1000)
-leftover.chmod(0o775)
-(leftover/'private.parquet').chmod(0o664)
+step("from pathlib import Path; p=Path('/tmp/published/leftover_builder'); "
+     "p.mkdir(); (p/'private.parquet').write_bytes(b'private')", uid=1001)
+os.setegid(1000)
+try:
+    for path in (leftover, leftover/'private.parquet'):
+        os.chown(path, 1000, 1000)
+finally:
+    os.setegid(0)
 exhaust = r"""
 import os, struct, errno
 from pathlib import Path
 target = Path('/tmp/published/leftover_builder')
+target.chmod(0o775)
+(target/'private.parquet').chmod(0o664)
 undefined = 0xffffffff
 def fill(count):
     entries = [(1,7,undefined), *[(2,4,20000+i) for i in range(count)],
@@ -3897,7 +3903,11 @@ while high-low > 1:
 assert low and fill(low)
 """
 step(exhaust)
-assert leftover.stat().st_mode & 0o077
+os.setegid(1000)
+try:
+    assert leftover.stat().st_mode & 0o077 and leftover.stat().st_uid == 1000
+finally:
+    os.setegid(0)
 creator = r"""
 import json, os, struct
 from pathlib import Path
