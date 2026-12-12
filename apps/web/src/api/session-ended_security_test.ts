@@ -73,6 +73,7 @@ const person = {
   name: "Alex",
   email: "alex@example.com",
   may_admin: false,
+  access_version: "v1",
   theme: "light",
 } as const;
 const unauthorized = new ApiError(401, "unauthorized", "Sign in again.");

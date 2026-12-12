@@ -77,6 +77,7 @@ const ME = {
   name: "Viewer",
   email: "Viewer@Example.test",
   may_admin: false,
+  access_version: "v1",
   theme: "system" as const,
 };
 const DEMO = {
@@ -85,6 +86,7 @@ const DEMO = {
   email: "",
   name: "Public demo",
   may_admin: false,
+  access_version: "v1",
   theme: "system" as const,
 };
 

@@ -25,6 +25,7 @@ const ada: Account = {
   name: "Ada",
   theme: "system",
   may_admin: false,
+  access_version: "v1",
 };
 const bo: Account = { ...ada, id: "person-bo", email: "bo@example.com" };
 
@@ -77,6 +78,14 @@ it("never shows one account's answers to another", async () => {
   expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
 });
 
+it("drops the answers once the account's access has changed", async () => {
+  keptBy(ada);
+  const client = reloadedAs({ ...ada, access_version: "v2" });
+  await restoreKept(client);
+  expect(client.getQueryData(["values", "net_sales"])).toBeUndefined();
+  expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
+});
+
 it("drops the answers when the account cannot be confirmed", async () => {
   keptBy(ada);
   // No account in the cache, and the test has no api: /api/v1/me fails.
@@ -107,7 +116,7 @@ it("never keeps whom the tab views as, or data JSON cannot carry", () => {
     owner: string;
     state: { queries: { queryKey: string[] }[] };
   };
-  expect(kept.owner).toBe("person:person-ada");
+  expect(kept.owner).toBe("person:person-ada:v1");
   expect(kept.state.queries.map((query) => query.queryKey[0]).sort()).toEqual([
     "catalog",
     "me",

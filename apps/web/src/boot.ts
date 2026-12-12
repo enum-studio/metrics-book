@@ -165,13 +165,16 @@ try {
 
 /**
  * Paints the page as this tab last drew it, for the account that drew it,
- * once a fresh `/api/v1/me` names that account (`pages/last-view.ts`). The
- * app removes the layer once its own page has settled; if it never does, it
- * goes here.
+ * once a fresh `/api/v1/me` names that account with the same access version
+ * (`pages/last-view.ts`). Any other answer removes every kept screen. The
+ * layer says it is updating. The app removes it once its own page has
+ * settled; if it never does, it goes here.
  */
 const LAST_VIEW_KEY = "mb-last-view";
 const LAST_VIEW_LAYER = "mb-last-view";
 const LAST_VIEW_ENDED = "data-mb-last-view-ended";
+const LAST_VIEW_MARK = "data-mb-last-view-mark";
+const LAST_VIEW_MARK_TEXT = "Updating…";
 const KEPT_FOR_MS = 60 * 60 * 1000;
 const LAYER_MOST_MS = 10_000;
 const UNSAFE_ELEMENTS =
@@ -238,7 +241,8 @@ async function paintLastView() {
     Date.now() - at > KEPT_FOR_MS
   )
     return;
-  // The rule kept answers follow: only for the account that kept them.
+  // The rule kept answers follow: only for the account that kept them, with
+  // the access it had then (`ownerOf`).
   const response = await fetch("/api/v1/me", { credentials: "include" });
   // An ended session or a failed check drops it, as it drops kept answers.
   if (!response.ok) {
@@ -249,8 +253,14 @@ async function paintLastView() {
   if (
     typeof me !== "object" ||
     me === null ||
-    `${String(Reflect.get(me, "kind"))}:${String(Reflect.get(me, "id"))}` !==
-      owner
+    typeof Reflect.get(me, "access_version") !== "string" ||
+    [
+      Reflect.get(me, "kind"),
+      Reflect.get(me, "id"),
+      Reflect.get(me, "access_version"),
+    ]
+      .map(String)
+      .join(":") !== owner
   ) {
     sessionStorage.removeItem(LAST_VIEW_KEY);
     return;
@@ -283,6 +293,13 @@ async function paintLastView() {
   layer.inert = true;
   layer.setAttribute("aria-hidden", "true");
   layer.append(template.content);
+  // Says these are the numbers from before, until the app's own page is up.
+  const mark = document.createElement("div");
+  mark.setAttribute(LAST_VIEW_MARK, "");
+  mark.textContent = LAST_VIEW_MARK_TEXT;
+  mark.style.cssText =
+    "position:absolute;top:var(--space-3);right:var(--space-4);z-index:1;padding:var(--space-1) var(--space-3);border:1px solid var(--mb-border);border-radius:var(--radius-pill);background:var(--mb-surface-raised);color:var(--mb-ink-secondary);box-shadow:var(--shadow);font:500 12px/16px var(--font-text)";
+  layer.append(mark);
   document.body.prepend(layer);
   setTimeout(() => {
     layer.remove();

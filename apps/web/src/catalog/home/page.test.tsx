@@ -265,6 +265,7 @@ it("asks the demo's visitor's catalog for no usage counts, which only a person m
       email: "",
       name: "Public demo",
       may_admin: false,
+      access_version: "v1",
       theme: "system",
     });
     const router = createRouter({

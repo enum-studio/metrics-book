@@ -12345,6 +12345,7 @@ export interface operations {
         };
         content: {
           "application/json": {
+            access_version: string;
             email: string;
             id: string;
             /** @enum {string} */
@@ -15431,6 +15432,7 @@ export interface operations {
         };
         content: {
           "application/json": {
+            access_version: string;
             email: string;
             id: string;
             /** @enum {string} */

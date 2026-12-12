@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { AuthorizerUnavailable } from "../access/authorize.js";
+import { shapeKey } from "../access/reader-shape.js";
 import { afterAll, expect, it } from "vitest";
 import {
   BASE,
@@ -70,8 +71,30 @@ it("returns only the person's profile with system default and Cerbos's admin dec
       name: session.user.name,
       theme: "system",
       may_admin,
+      // The reader's shape, as the answer warm-up keys it.
+      access_version: shapeKey({
+        roles: roles.length === 0 ? ["no_permissions"] : [...roles],
+        attributes: {},
+      }),
     });
   }
+});
+
+it("reports an access version that changes with the roles and the attributes row rules and masking read", async () => {
+  const version = async (
+    roles: string[],
+    attributes?: Record<string, string[]>,
+  ) =>
+    (await body(await request(await signIn(built, roles, attributes))))
+      .access_version;
+  const viewer = await version(["viewer"], { region: ["eu"] });
+  expect(viewer).toMatch(/^[0-9a-f]{16}$/);
+  // Another person of the same shape shares it, so it names no one.
+  expect(await version(["viewer"], { region: ["eu"] })).toBe(viewer);
+  expect(await version(["viewer"], { region: ["us"] })).not.toBe(viewer);
+  expect(await version(["viewer", "admin"], { region: ["eu"] })).not.toBe(
+    viewer,
+  );
 });
 
 it("persists every theme on the caller's row only, including a person whose only role grants nothing", async () => {

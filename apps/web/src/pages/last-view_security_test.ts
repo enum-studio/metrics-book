@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import bootSource from "../boot.ts?raw";
 import { meQuery } from "../api/account";
 import type { Account } from "../api/account-reference";
-import { forgetKept, KEPT_FOR_MS } from "../api/kept-answers";
+import { KEPT_FOR_MS } from "../api/kept-answers";
+import { finishSignOut } from "../settings/connections";
 import {
   DROPPED_ATTRIBUTES,
   endLastView,
@@ -22,7 +23,7 @@ import {
  * can load or run, whatever storage holds.
  */
 const ADDRESS = "/pages/sales/overview?period=last_30_days";
-const ME = { kind: "person", id: "p-1" } as Account;
+const ME = { kind: "person", id: "p-1", access_version: "v1" } as Account;
 const HEAD =
   '<script type="module" src="/assets/boot-a.js"></script><script type="module" src="/assets/index-a.js"></script>';
 
@@ -136,7 +137,8 @@ it("strips what storage holds again, as storage is not trusted", async () => {
   expect(painted?.textContent).toContain("x");
   expect(
     painted?.querySelector(
-      "script,meta,base,iframe,form,button,video,link,animate,[onclick],[style],[href],[srcset],[formaction],[action],[poster]",
+      // The mark the boot script adds is styled through CSSOM too.
+      "script,meta,base,iframe,form,button,video,link,animate,[onclick],[style]:not([data-mb-last-view-mark]),[href],[srcset],[formaction],[action],[poster]",
     ),
   ).toBeNull();
   for (const element of painted?.querySelectorAll("*") ?? [])
@@ -150,6 +152,46 @@ it("paints nothing for another account and forgets what was kept", async () => {
 
   await boot({ kind: "person", id: "p-2" });
 
+  expect(layer()).toBeNull();
+  expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
+});
+
+it("says on the layer that it is updating, in the project's look", async () => {
+  kept("<p>Kept</p>");
+
+  await boot();
+
+  const mark = layer()?.querySelector<HTMLElement>("[data-mb-last-view-mark]");
+  expect(mark?.textContent).toBe("Updating…");
+  // Inside the inert, hidden layer, so it goes when the app takes over.
+  expect(mark?.closest("[aria-hidden=true]")).toBe(layer());
+  // Light and dark come from the tokens the theme sets, never fixed colours.
+  for (const token of [
+    "--mb-surface-raised",
+    "--mb-ink-secondary",
+    "--mb-border",
+  ])
+    expect(mark?.style.cssText).toContain(`var(${token})`);
+  expect(mark?.style.cssText).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);
+
+  endLastView();
+  expect(document.querySelector("[data-mb-last-view-mark]")).toBeNull();
+});
+
+it("paints nothing once the account's access has changed, and forgets every kept page", async () => {
+  kept("<p>Kept</p>");
+  window.history.replaceState(null, "", "/pages/other");
+  kept("<p>Other</p>");
+  window.history.replaceState(null, "", ADDRESS);
+
+  await boot({ ...ME, access_version: "v2" });
+
+  expect(layer()).toBeNull();
+  expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
+
+  // An answer with no version cannot show the access is unchanged.
+  kept("<p>Kept</p>");
+  await boot({ kind: "person", id: "p-1" });
   expect(layer()).toBeNull();
   expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
 });
@@ -230,14 +272,14 @@ it("keeps a few pages, all of them under the storage limit", () => {
 });
 
 // Last: it leaves the module keeping nothing until the page goes away.
-it("goes with the kept answers as the tab leaves its account, and stays gone", () => {
+it("goes with the kept answers at sign-out, and stays gone", () => {
   kept("<p>Kept</p>");
   document.body.insertAdjacentHTML(
     "afterbegin",
     `<div id="${LAST_VIEW_LAYER}"></div>`,
   );
 
-  forgetKept();
+  finishSignOut(signedIn(), () => undefined);
   drawn("<p>Later</p>");
   keepLastView(signedIn(), ADDRESS);
 

@@ -535,11 +535,21 @@ file and grants no read or write operation.
   Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of
   up to three pages as it drew them when each settled, all three under 1.5
   million characters, for the account and build that drew them and for an
-  hour (`apps/web/src/pages/last-view.ts`). On a reload of one of those
+  hour (`apps/web/src/pages/last-view.ts`). The account is kept with its
+  access version: `/api/v1/me` reports `access_version`, the digest of the
+  reader's roles and the attributes row rules and masking read
+  (`apps/api/src/access/reader-shape.ts`, the key the answer warm-up reads
+  by), and the kept answers carry the same owner. On a reload of one of those
   addresses the boot script (`apps/web/src/boot.ts`) asks `/api/v1/me`, and
-  only when it names the same account paints that HTML into an inert,
-  `aria-hidden` layer over the app; a different account, an ended session
-  or a failed check removes the entry. The HTML is the app's own drawing of
+  only when it names the same account with the same access version paints
+  that HTML into an inert, `aria-hidden` layer over the app, marked
+  "Updating…" until the app's own page replaces it; a different account, a
+  changed access version, an answer without one, an ended session (401) or a
+  failed check removes every kept page, and the kept answers go at the app's
+  own check. The access version is a 16-character digest shared by every
+  reader of the same shape and returned only to that reader. It names no
+  one; a reader could confirm a guess of their own roles and attributes
+  against it, and learns nothing about anyone else's. The HTML is the app's own drawing of
   answers the tab keeps anyway, so it shows nothing a reload of kept
   answers would not, and it carries the person's name from the shell the
   same way. It is parsed in a `<template>`, so nothing in it runs or loads

@@ -109,6 +109,7 @@ it("keeps anonymous table rows and links without private notes, history or actio
       name: "Public demo",
       email: "",
       may_admin: false,
+      access_version: "v1",
       theme: "system",
     });
     client.setQueryData(pageQuery(PAGE.path).queryKey, {

@@ -70,9 +70,12 @@ type Kept = {
   state: DehydratedState;
 };
 
-/** The account a kept answer belongs to. */
+/**
+ * The account a kept answer belongs to, with the access it had: a new access
+ * version drops what was kept for the old one (`boot.ts` reads the same).
+ */
 export function ownerOf(me: Account) {
-  return `${me.kind}:${me.id}`;
+  return `${me.kind}:${me.id}:${me.access_version}`;
 }
 
 /**

@@ -96,6 +96,7 @@ async function open(
     name: "Public demo",
     theme: "system",
     may_admin: false,
+    access_version: "v1",
   });
   client.setQueryData(
     brandQuery.queryKey,
@@ -361,6 +362,7 @@ it("opens an explicitly empty public search and fetches results after a query", 
           name: "Public demo",
           email: "",
           may_admin: false,
+          access_version: "v1",
           theme: "system",
         }),
       );

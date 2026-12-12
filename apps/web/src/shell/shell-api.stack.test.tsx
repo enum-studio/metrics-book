@@ -86,6 +86,7 @@ async function open(
       email: "",
       id: "anonymous",
       may_admin: false,
+      access_version: "v1",
       name: "Demo",
       theme: "system",
     });

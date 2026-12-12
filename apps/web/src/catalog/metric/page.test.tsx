@@ -992,6 +992,7 @@ it("leaves out usage, followers and any Not documented row", async () => {
       name: "Reader",
       theme: "system",
       may_admin: false,
+      access_version: "v1",
     });
     seeded.setQueryData(ownersQuery("shop.net_sales").queryKey, {
       owner_team: "commercial",
