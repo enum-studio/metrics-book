@@ -44,11 +44,14 @@ export const WARM_BUSY_RETRY_MS = 100;
 /**
  * How a pass paces itself on a host with `slots` anfra queries in flight: the
  * pause after each read, and how many page reads run at once. A page read
- * sends up to PAGE_READ_ANFRA_LANES queries to anfra together, so the warm-up runs a quarter
- * of the slots' worth of them: one read below 12 slots, two at 24. A live
- * reader who arrives while a warm read runs waits for at most one of its
- * queries, since the background lane hands each freed slot to the reader. A
- * slot count that is not a number of at least 1 counts as 1.
+ * sends up to PAGE_READ_ANFRA_LANES queries to anfra together, and the
+ * warm-up runs one read per four gates' worth of slots, never fewer than one:
+ * with the gate at 3, one read below 24 slots and two at 24. One read can
+ * still fill its whole gate, more than a quarter of the slots on a small host
+ * or where the gate grows with anfra's processes. A live reader who arrives
+ * while a warm read runs waits for at most one of its queries, since the
+ * background lane hands each freed slot to the reader. A slot count that is
+ * not a number of at least 1 counts as 1.
  */
 export function warmPacing(slots: number): {
   pauseMs: number;
