@@ -114,10 +114,14 @@ class LakeColumn:
 
 @dataclass(frozen=True)
 class LakeFile:
-    """A file of one mart's snapshot: its path below the lake's data root."""
+    """A file of one mart's snapshot: its path below the lake's data root.
+
+    `rows` is the row count the catalog records, or None in a record written
+    before publish kept it. It only tells the planner how big a view is."""
 
     path: str
     size: int
+    rows: int | None = None
 
 
 @dataclass(frozen=True)
@@ -581,7 +585,7 @@ def validate_files(
 ) -> dict[int, list[LakeFile]]:
     result: dict[int, list[LakeFile]] = {table_id: [] for table_id in tables}
     seen: set[str] = set()
-    for row in rows(catalog, "files", 8):
+    for row in rows(catalog, "files", 9):
         (
             table_id,
             file_id,
@@ -591,6 +595,7 @@ def validate_files(
             mapping_id,
             encryption_key,
             file_format,
+            record_count,
         ) = row
         if table_id not in tables:
             continue
@@ -616,7 +621,14 @@ def validate_files(
             raise lake_refused(field + ".path", full, "A file is named once.")
         seen.add(full)
         result[table_id].append(
-            LakeFile(full, integer(field + ".size", size, high=2**62))
+            LakeFile(
+                full,
+                integer(field + ".size", size, high=2**62),
+                # A count only sizes the plan, so a file without one still serves.
+                None
+                if record_count is None
+                else integer(field + ".record_count", record_count, high=2**62),
+            )
         )
     return result
 
@@ -710,13 +722,26 @@ def view_sql(
         )
     paths = ", ".join(ddl.string_literal(path) for path in files)
     schema = prove_schema(connection, mart.columns)
-    return f"select {names} from read_parquet([{paths}], schema = {schema})"
+    # With an explicit schema DuckDB reads no footer when it binds the view, so
+    # without a count it plans the scan as 0 rows. Its join order then puts big
+    # facts on the build side, where no join filter prunes their row groups.
+    counts = [item.rows for item in mart.files if item.rows is not None]
+    cardinality = (
+        f", explicit_cardinality = {int(sum(counts))}"
+        if len(counts) == len(mart.files)
+        else ""
+    )
+    return (
+        f"select {names} from read_parquet([{paths}], schema = {schema}{cardinality})"
+    )
 
 
 ALLOWED_TYPES = frozenset(SCALAR_TYPES.values())
 DECIMAL_TYPE = re.compile(r"DECIMAL\(([1-9][0-9]?),([0-9]{1,2})\)", re.ASCII)
 RECORD_COLUMN_KEYS = {"field_id", "name", "type", "default"}
 RECORD_FILE_KEYS = {"path", "file", "size", "sha256"}
+# A record written before publish kept row counts has no "rows".
+RECORD_FILE_KEYS_WITH_ROWS = RECORD_FILE_KEYS | {"rows"}
 
 
 def record_type_ok(text: object) -> bool:
@@ -773,7 +798,7 @@ def record_files(field: str, items: object) -> tuple[LakeFile, ...]:
     for index, item in enumerate(items):
         if (
             not isinstance(item, dict)
-            or set(item) != RECORD_FILE_KEYS
+            or set(item) not in (RECORD_FILE_KEYS, RECORD_FILE_KEYS_WITH_ROWS)
             or item["file"] != f"{index}.parquet"
             or not isinstance(item["path"], str)
             or not all(segment_ok(part) for part in item["path"].split("/"))
@@ -781,7 +806,13 @@ def record_files(field: str, items: object) -> tuple[LakeFile, ...]:
         ):
             raise lake_refused(field, index, "A record's file is one publish placed.")
         files.append(
-            LakeFile(item["path"], integer(field + ".size", item["size"], high=2**62))
+            LakeFile(
+                item["path"],
+                integer(field + ".size", item["size"], high=2**62),
+                integer(field + ".rows", item["rows"], high=2**62)
+                if "rows" in item
+                else None,
+            )
         )
     return tuple(files)
 
@@ -826,6 +857,7 @@ def record_of(
                     "file": f"{index}.parquet",
                     "size": item.size,
                     "sha256": digests[name][index],
+                    **({} if item.rows is None else {"rows": item.rows}),
                 }
                 for index, item in enumerate(mart.files)
             ]
