@@ -51,7 +51,7 @@ import {
 import { createPageService } from "../services/pages.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createQueryService, type DatasetCatalog } from "../services/query.js";
-import { createRateLimiter } from "../services/rate-limit.js";
+import { createRateLimiter, type RateLimiter } from "../services/rate-limit.js";
 import type { RowJoin, RowRule } from "../services/row-scope.js";
 
 // Each page read's send rule as its route hands it over, read once the
@@ -378,6 +378,7 @@ function services(
     log = logger,
     failEmit,
     alerts,
+    limiter = createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
   }: {
     before?: (n: number) => Promise<unknown> | undefined;
     anonymousAnswerBytes?: number;
@@ -387,6 +388,8 @@ function services(
     failEmit?: Error;
     /** Answers the page's alerts blocks inside the read. */
     alerts?: Pick<AlertService, "evaluateInRead">;
+    /** Counts the read's own tokens. */
+    limiter?: RateLimiter;
   } = {},
 ) {
   const datasets: DatasetCatalog = {
@@ -449,7 +452,7 @@ function services(
     catalog: fixture.catalog,
     queries,
     datasets,
-    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    limiter,
     now: () => NOW,
     ...(alerts !== undefined && { alerts }),
     ...(anonymousAnswerBytes !== undefined && { anonymousAnswerBytes }),
@@ -867,6 +870,106 @@ describe("who may read a page's data", () => {
     await expect(
       readLines(visitor, "finance/no-such-page"),
     ).rejects.toMatchObject({ status: 404, code: "page_not_found" });
+  });
+});
+
+describe("a read's opening token", () => {
+  const counted = async (who: Principal) =>
+    Number(
+      (
+        await pool.query<{ count: number }>(
+          "select coalesce(sum(count),0)::int as count from query_rate where principal_kind=$1 and principal_id=$2 and bucket='query'",
+          [who.kind, who.id],
+        )
+      ).rows[0]?.count,
+    );
+
+  it("is counted while the page plans, and no query runs before it clears", async () => {
+    const counting = createRateLimiter(pool, {
+      limit: 1000,
+      windowSeconds: 86400,
+    });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let takes = 0;
+    const { pageRead, sql } = services([], {
+      limiter: {
+        peek: (...args) => counting.peek(...args),
+        async take(...args) {
+          takes += 1;
+          const taken = await counting.take(...args);
+          await held;
+          return taken;
+        },
+      },
+    });
+    const reader = person(["viewer"]);
+    let started = false;
+    const starting = pageRead
+      .start(reader, "sales/overview", {}, randomUUID())
+      .then((answer) => {
+        started = true;
+        return answer;
+      });
+    await vi.waitFor(async () => {
+      expect(await counted(reader)).toBe(1);
+    });
+    // The token is counted and the plan may be done, but the read waits.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(started).toBe(false);
+    expect(sql).toEqual([]);
+    release();
+    const lines: PageReadLine[] = [];
+    await (
+      await starting
+    ).run((line) => {
+      lines.push(line);
+    });
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 1 });
+    expect(sql).toHaveLength(1);
+    expect(takes).toBe(1);
+    expect(await counted(reader)).toBe(1);
+  });
+
+  it("refuses at the limit before any query, and a read refused while planning still counts", async () => {
+    const { pageRead, sql } = services([], {
+      limiter: createRateLimiter(pool, { limit: 1, windowSeconds: 86400 }),
+    });
+    const reader = person(["viewer"]);
+    const read = async () => {
+      const started = await pageRead.start(
+        reader,
+        "sales/overview",
+        {},
+        randomUUID(),
+      );
+      await started.run(() => undefined);
+    };
+    await read();
+    expect(sql).toHaveLength(1);
+    await expect(read()).rejects.toMatchObject({
+      status: 429,
+      code: "rate_limited",
+    });
+    // Planning's own refusal answers, and the read is counted all the same.
+    await expect(
+      pageRead.start(reader, "finance/costs", {}, randomUUID()),
+    ).rejects.toHaveProperty("status");
+    await expect(
+      pageRead.start(reader, "finance/costs", {}, randomUUID()),
+    ).rejects.not.toMatchObject({ code: "rate_limited" });
+    expect(sql).toHaveLength(1);
+    expect(await counted(reader)).toBe(4);
+    // A plan-only read takes no token.
+    await pageRead.start(
+      reader,
+      "sales/overview",
+      { plan: true },
+      randomUUID(),
+    );
+    expect(await counted(reader)).toBe(4);
   });
 });
 
