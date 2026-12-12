@@ -1109,13 +1109,18 @@ default state ahead of time, once per reader shape, into the kept answers
   days first (`recent_visit`), planned as a person's open page. Then each read
   that REST, MCP, the CLI or a report asked at least twice since start, the
   most repeated first. Pages are read whole, so their queries are not repeated one by one.
-- **For whom.** One service account per reader shape, the roles and
-  attributes that decide row rules and masking. Shapes come from the access
-  rules and from readers seen since start. At most 50 a pass.
+- **For whom.** One service account per reader shape, the roles and attributes
+  that decide row rules and masking. Shapes come from readers seen since
+  start, then from the people and service accounts who read data in the last 7
+  days (`recentReaderShapes`): a person's roles and attributes as the access
+  rules resolve them now, a service account's as declared. At most 50 a pass.
 - **When.** At start, then whenever the runs in force, the newest passed
   catalog sync or the UTC day changes, looked at every 15 seconds. A reader of
-  a new shape has that shape alone warmed at the next look. A fresh deployment has no reading history, so
-  its first publish warms every page for every shape the access rules give.
+  a new shape has that shape alone warmed at the next look. A fresh deployment
+  has no reading history, so its first pass warms nothing until someone reads.
+  Until 12 December 2026 the shapes came from `access_assignment` behind a
+  setting nothing set, so every start warmed no shape at all, and a restart
+  left pages cold for each reader until they read once.
 - **When anfra fails.** A look while anfra fails its health check reads
   nothing, so a start beside a restarting anfra waits for it, and a pass stops
   when the check fails, leaving the rest, repeated reads included, to be read

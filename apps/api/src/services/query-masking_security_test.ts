@@ -3531,7 +3531,7 @@ describe("a query answer kept in memory", () => {
         queries,
         queryAnswers: cache,
         pagePaths: [],
-        assignedShapes: () => Promise.resolve([]),
+        readerShapes: () => Promise.resolve([]),
         logger: createLogger("error"),
         pauseMs: 0,
         spacingMs: 0,

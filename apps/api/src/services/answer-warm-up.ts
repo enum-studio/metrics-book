@@ -233,6 +233,79 @@ export async function warmPageOrder(
   return [...order, ...pagePaths.filter((path) => !order.has(path))];
 }
 
+/** At most this many recent readers give their shapes to a pass, the most recent first. */
+export const WARM_READERS_MAX = 500;
+
+/** A service account's declared roles and attributes (access/service_accounts.yml). */
+type DeclaredAccount = Pick<WarmShape, "roles" | "attributes">;
+
+/**
+ * The shapes of the people and service accounts who read data in the last 7
+ * days, the most recent first, so a pass at start reads for them before any
+ * of them reads again. A person's shape is their roles and attributes as the
+ * access rules resolve them now (public.access_person, as their sign-in
+ * does); a person no rule admits any more gives none. A service account's is
+ * what access/service_accounts.yml declares; one removed from it gives none.
+ * The warm-up's own accounts are left out.
+ */
+export async function recentReaderShapes(
+  pool: Queryable,
+  serviceAccounts: ReadonlyMap<string, DeclaredAccount>,
+): Promise<WarmShape[]> {
+  const { rows } = await pool.query<{
+    kind: string;
+    id: string;
+    grant: { roles?: unknown; attributes?: unknown } | null;
+  }>(
+    `with readers as (
+       select principal_kind as kind, principal_id as id, max(at) as last
+         from audit_event
+        where at > now() - interval '7 days'
+          and resource_kind = 'dataset' and decision = 'allow'
+          and principal_kind in ('person', 'service_account')
+          and principal_id not like $1
+        group by principal_kind, principal_id
+        order by last desc
+        limit $2
+     )
+     select kind, id,
+            case when kind = 'person' then public.access_person(id) end as grant
+       from readers
+      order by last desc`,
+    [`${WARM_ACCOUNT_PREFIX.replaceAll("_", "\\_")}%`, WARM_READERS_MAX],
+  );
+  const shapes: WarmShape[] = [];
+  for (const { kind, id, grant } of rows) {
+    if (kind === "service_account") {
+      const declared = serviceAccounts.get(id);
+      if (declared !== undefined)
+        shapes.push({
+          roles: [...declared.roles],
+          attributes: declared.attributes,
+        });
+      continue;
+    }
+    const roles = Array.isArray(grant?.roles)
+      ? grant.roles.filter((role): role is string => typeof role === "string")
+      : [];
+    if (roles.length === 0) continue;
+    const attributes = Object.fromEntries(
+      Object.entries(
+        typeof grant?.attributes === "object" && grant.attributes !== null
+          ? grant.attributes
+          : {},
+      ).map(([name, values]) => [
+        name,
+        Array.isArray(values)
+          ? values.filter((value): value is string => typeof value === "string")
+          : [],
+      ]),
+    );
+    shapes.push({ roles, attributes });
+  }
+  return shapes;
+}
+
 export function createAnswerWarmUp(deps: {
   pool: Queryable;
   pageRead: Pick<PageRead, "start">;
@@ -240,8 +313,8 @@ export function createAnswerWarmUp(deps: {
   queryAnswers: QueryAnswerCache;
   /** Every page's path, as the catalog lists them. */
   pagePaths: readonly string[];
-  /** The shapes the access rules give, read at each pass. */
-  assignedShapes: () => Promise<WarmShape[]>;
+  /** The shapes of recent readers (recentReaderShapes), read at each full pass. */
+  readerShapes: () => Promise<WarmShape[]>;
   /**
    * Whether anfra answers its health check: a look while it does not reads
    * nothing, so a pass at start never runs before anfra is up, and a pass
@@ -336,9 +409,10 @@ export function createAnswerWarmUp(deps: {
 
   async function shapes(): Promise<{ list: WarmShape[]; skipped: number }> {
     const all = new Map<string, WarmShape>();
-    // Seen first, the most recent at the front; then what the rules assign.
+    // Seen since start first, the most recent at the front; then the recent
+    // readers before it, which a start has not seen yet.
     for (const [key, shape] of [...seen].reverse()) all.set(key, shape);
-    for (const shape of await deps.assignedShapes()) {
+    for (const shape of await deps.readerShapes()) {
       const key = shapeKey(shape);
       if (!all.has(key)) all.set(key, sorted(shape));
     }

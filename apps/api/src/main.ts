@@ -145,8 +145,8 @@ import {
 import {
   type AnswerWarmUp,
   createAnswerWarmUp,
+  recentReaderShapes,
   observing,
-  type WarmShape,
 } from "./services/answer-warm-up.js";
 import { queryAnswerCache } from "./services/query-answers.js";
 import { ANSWER_CACHE_BYTES, anfraAdmission } from "./semantic/engine.js";
@@ -702,28 +702,14 @@ const pageRead = createPageRead({
   alerts: alertService,
   limiter,
 });
-// The shapes the access rules give: each assignment's roles and attributes,
-// from the database when people are managed there, else access files.
-const assignedShapes = async (): Promise<WarmShape[]> => {
-  const declared = config.access.assignments.map((rule) => ({
-    roles: [...rule.roles],
-    attributes: rule.attributes ?? {},
-  }));
-  if (config.access.peopleSource !== "database") return declared;
-  const { rows } = await limiterPool.query<WarmShape>(
-    `select distinct roles, attributes
-       from access_assignment
-      where state = 'active' and (expires_at is null or expires_at > now())`,
-  );
-  return [...declared, ...rows];
-};
 const answerWarmUp = createAnswerWarmUp({
   pool: limiterPool,
   pageRead,
   queries,
   queryAnswers,
   pagePaths: pages.pages.map((page) => page.path),
-  assignedShapes,
+  readerShapes: () =>
+    recentReaderShapes(limiterPool, config.access.serviceAccounts),
   engineHealthy: async () => (await ops.appDeps.engineHealth()).ok,
   logger,
   admission: anfraAdmission,
