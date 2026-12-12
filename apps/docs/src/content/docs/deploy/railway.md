@@ -52,7 +52,8 @@ Keep anonymous mode off with this separate Postgres volume: its disk is outside 
 Postgres needs root to prepare Railway's root-owned empty volume.
 Without the override, uid 999 exits with `mkdir: cannot create directory '/var/lib/postgresql/18': Permission denied`.
 Jobs has no shared marts volume. Its local marts root is owned by 1001:1000
-at mode 3770 after the trusted root bootstrap; steps write through group 1000.
+at mode 2750 after the trusted root bootstrap: group 1000 reads it, and only the
+worker writes it.
 The bootstrap needs transient CHOWN and drops it before the worker or steps.
 Railway capability handling remains a runtime verification item below. Set `BUILD_ARTIFACTS_URI=file:///tmp/build/artifacts`.
 Backups, the restore test and the monitoring profile do not run here.

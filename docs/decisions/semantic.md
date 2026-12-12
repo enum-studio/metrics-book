@@ -1061,3 +1061,32 @@ The generated lists below name every silent unchanged pair. Brace notation
 | `ecommerce_site` | `store_conversion_rate` | filter | `counterfactual_moved` | both | `fct_orders_base__orders.{fulfillment_status, has_discount_code, is_ad_order, is_cancelled_order, is_delivered_on_time, is_delivered_order, is_failed_delivery, is_online_shop_order, order_created_timestamp, shipping_price_excl_vat_eur, shipping_refunds_excl_vat_eur, shipping_revenue_excl_vat_eur}` |
 
 <!-- filter-oracle:end -->
+
+## Answers warmed before readers ask, 11 December 2026
+
+The first read after a publish, a catalog sync, a new UTC day or a restart used
+to wait on anfra for every query of the page. The api now reads every page's
+default state ahead of time, once per reader shape, into the kept answers
+(`apps/api/src/services/answer-warm-up.ts`).
+
+- **What it reads.** Every page in the catalog, the most viewed in the last 7
+  days first (`recent_visit`), planned as a person's open page. Then each read
+  that REST, MCP, the CLI or a report asked at least twice since start, the
+  most repeated first. Pages are read whole, so their queries are not repeated one by one.
+- **For whom.** One service account per reader shape, the roles and
+  attributes that decide row rules and masking. Shapes come from the access
+  rules and from readers seen since start. At most 50 a pass.
+- **When.** At start, then whenever the runs in force, the newest passed
+  catalog sync or the UTC day changes, looked at every 15 seconds. A reader of
+  a new shape has that shape alone warmed at the next look. A fresh deployment has no reading history, so
+  its first publish warms every page for every shape the access rules give.
+- **How hard.** One read at a time, page by page with each page read for
+  every shape, in the background admission lane, with a 250 ms pause between
+  reads, and each shape waits 1.1 s per dataset it read before its next read,
+  under the 60 tokens a minute each principal has. Each read is decided, audited and rate
+  limited as its own service account.
+
+When this stops being right: when the shapes outgrow 50, when a pass takes
+longer than the time between publishes, or when anfra keeps results of its
+own across a publish (check its roadmap first), the warm-up should read fewer
+shapes or hand the job to anfra.

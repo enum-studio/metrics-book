@@ -146,9 +146,11 @@ Supercronic has no secrets or capabilities. Its crontab is
 Provider files must be owned by uid 1001 with mode 0400 and mounted read-only.
 
 Build remains owned by uid 1000. The marts root belongs to 1001:1000 at mode
-3770: the 2770 Martin decided on 2026-11-18 plus the sticky bit. Steps retain
-group write access to create entries, and rename or remove only those they own,
-so a published folder cannot be moved away. They cannot change root controls.
+2750. It was 3770, the 2770 Martin decided on 2026-11-18 plus the sticky bit,
+until marts moved to DuckLake: now only the worker writes the root, and steps
+create, rename, unlink and link nothing there
+(`docs/specs/2026-12-09-ducklake-marts.md`, D5). A volume still at 3770 is
+upgraded when jobs starts. Steps cannot change root controls.
 The trusted serve_init bootstrap migrates a legacy root before prepare-serving,
 with CHOWN, SETUID, SETGID and SETPCAP dropped before its wrapper or command.
 Every root mbr, with_secrets.sh jobs or observer exec repeats this pinned setup.
@@ -458,8 +460,8 @@ The rule, in `metrics_book/sizing.py`:
 | layer | setting | default | bounds |
 |---|---|---|---|
 | host | none | `docker info`'s `MemTotal` and `NCPU` | at least 7,168 MiB and 2 CPUs on a server (`sizing.host_too_small`) |
-| budget memory | `MB_STACK_MEMORY`, `24g` or `50%` | server: the host less a sixteenth (at least 1,024 MiB) less what other containers on the daemon hold; `mb dev up`: half the Docker host | 6,144 MiB (an 8 GiB host's) to the host less its reserve |
-| budget CPUs | `MB_STACK_CPUS`, `6` or `50%` | server: the host's cores less other containers' CPU limits; `mb dev up`: half | 2 to the host's cores |
+| budget memory | `MB_STACK_MEMORY`, `24g` or `50%` | server: the host less a sixteenth (at least 1,024 MiB) less what other containers on the daemon hold, refused when that is under the minimum; `mb dev up`: half the Docker host | 6,144 MiB (an 8 GiB host's) to the host less its reserve |
+| budget CPUs | `MB_STACK_CPUS`, `6` or `50%` | server: the host's cores less other containers' CPU limits, clamped to the minimum when that is under it, since CPU limits make processes wait rather than fail; `mb dev up`: half | 2 to the host's cores |
 | CPU mode | `MB_STACK_CPU_MODE`, `share` or `cap` | `cap` when other containers were found, else `share` | |
 | fixed services | none | their compose memory limits, 2,976 MiB with the gateway overlay | |
 | API memory | `MB_API_MEMORY` pins it | a sixteenth of the budget, at most 2,048 MiB, within what pins on jobs and anfra leave | at least 512 MiB |

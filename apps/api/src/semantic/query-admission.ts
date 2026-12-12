@@ -37,8 +37,16 @@ export class QueryAdmissionWait extends Error {
   }
 }
 
+/** The warm-up's service accounts (services/answer-warm-up.ts): read last. */
+export const WARM_ACCOUNT_PREFIX = "answer_warm_up_";
+
 export function laneOf(principal: Principal): QueryLane {
   if (principal.page_export !== undefined) return "background";
+  if (
+    principal.kind === "service_account" &&
+    principal.id.startsWith(WARM_ACCOUNT_PREFIX)
+  )
+    return "background";
   if (principal.via === "alert_check") return "background";
   if (principal.via === "browser") return "interactive";
   return "agent";

@@ -3205,7 +3205,8 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   page read sends at most 3 of its planned queries to anfra at once, or one
   per anfra process where there are more (`PAGE_READ_ANFRA_LANES`, its
   gate). Up to 8, or that gate where larger, run their own checks meanwhile
-  (`PAGE_READ_LANES`) when the read stores none of its answers; a read that
+  (`PAGE_READ_LANES`) when the read stores none of its answers, 3 of them
+  until its first query settles (`PAGE_READ_HEAD_START`); a read that
   stores any keeps to 3 in all (`PAGE_READ_STORING_LANES`), because a stored
   answer holds one of the 4 `QUERY_RESULT_CONNECTIONS` until it finishes and
   a kept answer replays outside the gate. A query waits at the gate within
@@ -3664,6 +3665,101 @@ This is the first store of warehouse rows in the api's memory.
   run's recording (at most an eighth of it) are not counted in the answer
   bytes held for answers in flight; together they stay within the api's
   memory limit, which the memory probe measures.
+
+#### Kept answers by proved SQL and mask set, 11 December 2026
+
+The kept answers above change in four ways. Every request is still decided by
+Cerbos, written to `audit_event`, proved on the kept SQL and masked for its
+reader before a row leaves; only anfra is skipped.
+
+- **Rows are found through the proved SQL.** A request's key finds only a
+  header: the SQL anfra ran and its columns. The reader's row-plan and
+  masking proofs run on that SQL and its masking is decided on that header.
+  Only then does a second key find rows: a SHA-256 over the proved SQL's
+  hash, the runs in force, the UTC day, the row limit, the byte cap and the
+  reader's mask set. A reader's row rules are compiled into its SQL, so
+  another reader's rows are under another SQL and another key;
+  `query-masking_security_test.ts` proves two readers with different row
+  rule values each get only their own rows, on a run and on a hit. The rows
+  key names no dataset or catalog: equal SQL reads equal rows because every
+  dataset is read through the one warehouse connection anfra serves
+  (rule 11). A second connection would put its identity in the key.
+- **Each mask set keeps its own rows.** A reader whose mask set differs
+  from an entry's no longer replaces it; the two are kept side by side, each
+  under its own key. Rows are still kept unmasked and masked for each reader
+  on the way out, so a fault in the mask set key would still mask what the
+  reader's own decisions mask.
+- **A day at most; a publish frees the old generation.** Every part of both
+  keys changes with what changes the rows or the SQL: a publish or rollback
+  (the runs in force), a catalog sync (the semantic source digest and the
+  mask set's tag catalog), a new UTC day, a deploy (the process), and a
+  reader's roles or attributes (its row filters and mask set). The hour
+  becomes a day: it bounds how long unmasked rows of a generation nobody
+  reads again sit in memory, for example after a publish that erased rows.
+  `dropOtherRuns` frees an old generation's entries at once; the warm-up
+  that follows this change calls it when a publish lands. Every entry is
+  counted in the byte budget with its key, so nothing the cache holds sits
+  outside it.
+- **The budget grows with the api.** A third of the V8 heap left after the
+  api's base and its anfra slots, never less than the 32 MiB kept before
+  (`answerCacheBytes` in `engine.ts`); the anfra admission budget gives up
+  what the cache grew past 32 MiB, so every slot's answer still fits. The
+  api's memory comes from `mb sizing`. The memory probe measures the 512 MiB
+  api, where the budget stays at 32 MiB.
+
+#### Answers warmed before readers ask, 11 December 2026
+
+`answer-warm-up.ts` fills the kept answers above before people ask. It reads
+every page's default state, and each read REST, MCP, the CLI or a report
+asked at least twice, once for each reader shape: a set of roles and attributes, which
+decides a reader's row rules and mask set. It reads again when a publish,
+rollback, catalog sync or new UTC day changes the runs, catalog or day; a
+reader of a shape not yet warmed has that shape alone warmed. It starts at boot, so a fresh
+deployment's first publish warms every page with no reading history.
+
+- **Every warm read is a governed read.** It goes through the same page read
+  and query service a reader's request takes: Cerbos decides it, `audit_event`
+  records it before and after anfra, the row plan and masking proofs run on
+  its SQL, and its rate limits apply. Its principal is a service account named
+  `answer_warm_up_<shape digest>` with that shape's roles and attributes and
+  no other grant. Both project schemas refuse a declared service account
+  named with that prefix, so no project account shares its rate counters,
+  results or audit rows. Cerbos sees `principal_kind: service_account`, so a
+  policy that tests the kind or the id can decide differently for it than for
+  a person of the shape: that only refuses the warm read, or fills an entry
+  under another mask set or SQL that no such person finds. A refused read is
+  counted and skipped.
+- **Nothing it reads leaves the process.** It answers no request and sends
+  nothing. Its page reads keep no part in the result store (`stores` is
+  false); a query that must be stored, such as a sorted table, is stored under
+  its own principal, which no request reads. The rows go only into the
+  kept answers, under the keys above.
+- **A reader takes only what its own SQL and mask set find.** A warm read
+  fills an entry exactly as that shape's reader would. A later reader finds
+  rows only through the SQL its own proofs ran on and its own mask set, so a
+  warm read for one shape gives no other shape anything;
+  `query-masking_security_test.ts` proves a warmed row-ruled read is found by
+  a reader of the same shape and by no reader of another, and that the warm
+  reads are decided and audited as the warm-up's own account.
+- **The shapes it learns are bounded and hold no identity.** Shapes come from
+  the access rules (`access/assignments.yml`, or live rows of
+  `access_assignment` when people are managed in the database) and from
+  readers seen since start: people and service accounts reading as
+  themselves, never an export, an impersonation, an alert check or an
+  anonymous reader. Only roles and attributes are kept, at most 200 shapes and
+  500 repeated reads of at most 16 KiB of input each, and a pass reads for at
+  most 50 shapes, the most recently seen first.
+- **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
+  read's rows in `audit_event`: about pages times shapes times one plus two
+  per query each pass, a pass after each publish, catalog sync and UTC day.
+  The ops query latency budget leaves the warm-up's account out; the usage
+  rollup still counts it as an agent until its own change.
+- **It never crowds out readers.** Its reads take the background admission
+  lane, behind every reader's, with a pause between reads, and each shape's
+  account waits 1.1 s per dataset it read before its next read, under the
+  60 tokens a minute each principal has. A pass while a
+  publish is switching waits for the switch; a new generation frees the old
+  one's entries (`dropOtherRuns`) before it reads.
 
 #### One compile for a governed query, 2 December 2026
 
@@ -4678,8 +4774,8 @@ DuckDB external access is not a sandbox against a malicious catalog.
   capability sets are then empty. no-new-privileges prevents later gains.
   The scheduler and maintenance children keep uid 1001 with no capabilities.
   Build belongs to uid 1000. The marts root belongs to uid 1001:1000 at mode
-  3770, setgid and sticky. Steps write through group 1000; the default ACL
-  governs new marts.
+  2750, setgid, with no group write: only the worker creates entries there,
+  and the default ACL governs them.
 - Runner and project jobs images strip setuid and setgid from regular files;
   only the shared build and marts directories retain setgid. Worker reads of
   step output use no-follow directory and file descriptors, bounded to 32 MiB
@@ -10840,3 +10936,45 @@ HKDF with its own label, so they never equal a sync's masks.
   source's own temporary files sit on the build volume under the same ceiling
   and removal, not in the in-memory `/tmp`. DuckDB reads no `TMPDIR`; the
   standard tells a source's own DuckDB to put its `temp_directory` there.
+
+## The api's own failures in its log, 12 December 2026
+
+A refusal of 500 or more is the api's failure, not the caller's, and a person
+reading the log must be able to tell which step made it. The api's REST
+answer (`answer` in `apps/api/src/admin/routes.ts`) and MCP tool results now
+write one `refused` line for each: its status, code and field, where it was
+thrown, and each cause by its class name, code and constraint with where it
+was thrown. The line carries the request's own id, which the caller sees as
+`X-Request-Id`, and the request id of the audit row the query service wrote,
+so the two sides join: for a refusal before anfra, one inside it, and a
+stored result's or download's.
+
+- What a refusal's message, value, rule or suggestion says is never logged,
+  nor any cause's message: each can quote the caller's AQL, a filter literal,
+  a row, a masked value, a connection string or a database user. Postgres's
+  own message is left out too, unlike `describeError`, because a connection
+  failure's names the database user.
+- A stack's frames are read only after the error's message ends, the
+  header's first line is always dropped, and a line counts only in a frame's
+  exact form, a code name and a location with its line and column, and only
+  when that location is in the api's own folder (the checkout, or `/app` in
+  the image) or one of node's modules. A message that runs over lines shaped
+  like frames adds none, and neither does one changed after the stack was
+  formatted, unless its text spells the api's own folder; a cleared message
+  whose header still holds one gives no frames. No code in the api changes a
+  message or stack after an error is made.
+- Names, codes and constraints are kept by shape, so a lowercase snake_case
+  name can appear: a relation or column name from a 5xx such as
+  `column_unrecorded`, or a schema's constraint name. Neither is a row value.
+- Reading a cause that throws (a getter on its code, say) logs the refusal's
+  status and code with `cause: unreadable`, and the answer is unchanged.
+- A code or constraint is logged only in a shape no value takes: a SQLSTATE,
+  a Node or undici code, or a lowercase snake_case name. A hyphen, dot or at
+  sign never passes, so no host, address or value such as `DK-7731` does.
+- A field is logged only if it is shaped like a name.
+- Refusals under 500 are the caller's, are answered in full, and are not
+  logged.
+
+`apps/api/src/http/refusal-log_security_test.ts` feeds a refusal whose
+message, value, rule and causes quote a filter literal and a connection
+string, and proves neither reaches any log line, over REST and MCP.

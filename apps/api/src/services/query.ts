@@ -94,6 +94,7 @@ import {
   ROW_CAP,
   QUERY_MCP_MAX_BYTES,
   AnfraQueueTimeout,
+  ANSWER_CACHE_BYTES,
   QUERY_ANSWER_BYTES_HELD,
   type SemanticEngine,
   SemanticRefusal,
@@ -104,7 +105,12 @@ import type {
   ShowDataset,
 } from "../semantic/types.js";
 import type { ServiceCode } from "./codes.js";
-import { ServiceError, notFound, unavailable } from "./service-error.js";
+import {
+  ServiceError,
+  auditedAs,
+  notFound,
+  unavailable,
+} from "./service-error.js";
 export {
   ServiceError,
   notFound,
@@ -1269,7 +1275,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
   const compiledSql = deps.compiledSql ?? compiledSqlCache();
   // Answers too, keyed as compiled SQL is and by the limits they were read
   // under; each also names the mask set of the reader that filled it.
-  const queryAnswers = deps.queryAnswers ?? queryAnswerCache();
+  const queryAnswers =
+    deps.queryAnswers ?? queryAnswerCache({ bytes: ANSWER_CACHE_BYTES });
   const now = deps.now ?? Date.now;
   // Definitions change on redeploy: a successful read lives until a later
   // passed catalog sync (governedMetricNames).
@@ -1571,7 +1578,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       status: answer.code,
       ...(answer.cause !== undefined && { error: auditError(answer.cause) }),
     });
-    throw answer;
+    throw auditedAs(answer, requestId);
   }
 
   async function takeRate(
@@ -1713,7 +1720,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         answer.code === "engine_unavailable"
       )
         throw error;
-      throw answer;
+      throw auditedAs(answer, requestId);
     }
     const summary = describeResult(result.value);
     const discard = () => {
@@ -1759,7 +1766,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           reason,
           status: error.code,
         });
-        throw error;
+        throw auditedAs(error, requestId);
       });
     const metadata =
       resourceId === id
@@ -1816,7 +1823,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         bytes: 0,
         status: error instanceof ServiceError ? error.code : "unavailable",
       });
-      throw error;
+      throw error instanceof ServiceError ? auditedAs(error, requestId) : error;
     }
     // The stored answer's tags, decided again for this reader. A tag it shows
     // in the clear that is masked for the reader now refuses the read; the
@@ -1850,7 +1857,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           masking: error.audit,
         }),
       });
-      throw refused;
+      throw auditedAs(refused, requestId);
     }
     return { ...metadata, masking };
   }
@@ -2152,7 +2159,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             rows: 0,
             bytes: 0,
           });
-          throw engineFailure(error);
+          throw auditedAs(engineFailure(error), requestId);
         }
         let rows = 0,
           bytes = 0,
@@ -2753,7 +2760,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     : compileNow())
                 ).sql;
               let keptAnswer =
-                answerKey === null ? undefined : queryAnswers.get(answerKey);
+                answerKey === null ? undefined : queryAnswers.header(answerKey);
               // Its SQL holds on every day: kept without the day.
               const fixedDates =
                 catalog.semanticSourceDigest !== undefined &&
@@ -2841,19 +2848,28 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 }
               };
               // A kept answer serves this reader only after the reader's own
-              // proof passed on the kept SQL (above), its own masking was
-              // decided on the kept header, and its mask set is the one the
-              // answer was read under. Its rows are masked for this reader on
-              // the way out, as a run's are. Otherwise anfra runs the query.
+              // proof passed on the kept SQL (above) and its own masking was
+              // decided on the kept header. Its rows are found by the SQL it
+              // proved and its mask set, so they are rows read for this SQL
+              // under this mask set. They are masked for this reader on the
+              // way out, as a run's are. Otherwise anfra runs the query.
               let replayed:
                 Awaited<ReturnType<typeof engine.queryRows>> | undefined;
-              if (keptAnswer !== undefined) {
+              if (keptAnswer !== undefined && compiledRequest !== undefined) {
                 await onHeader(structuredClone(keptAnswer.queryColumns), [
                   ...keptAnswer.fields,
                 ]);
-                if (maskSetOf(masking?.stored() ?? null) === keptAnswer.mask) {
+                const keptRows = queryAnswers.rows({
+                  sql: proved?.sql ?? keptAnswer.sql,
+                  runs: compiledRequest.runs,
+                  utcDay: compiledRequest.utcDay,
+                  limit: rowLimit,
+                  maxBytes,
+                  mask: maskSetOf(masking?.stored() ?? null),
+                });
+                if (keptRows !== undefined) {
                   executionVerified = true;
-                  for (const rows of keptAnswer.batches) {
+                  for (const rows of keptRows) {
                     deadline.throwIfAborted();
                     await onBatch(
                       rows.map((row) => [...row]),
@@ -3035,7 +3051,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   has_more: streamed.has_more,
                   timings: structuredClone(streamed.timings),
                 });
-                if (answer !== undefined) queryAnswers.set(answerKey, answer);
+                if (answer !== undefined && compiledRequest !== undefined)
+                  queryAnswers.keep(answerKey, answer, {
+                    runs: compiledRequest.runs,
+                    utcDay: compiledRequest.utcDay,
+                    limit: rowLimit,
+                    maxBytes,
+                  });
               }
               deadline.throwIfAborted();
               const stored =
@@ -3517,7 +3539,8 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
   if (error instanceof ServiceError) return error;
   if (error instanceof QueryEvidenceUnavailable) {
     if (error.code === "query_evidence_too_large") return sqlTooLarge();
-    return unavailable();
+    // The cause is logged by its name, code and frames, never its message.
+    return unavailable(error);
   }
   if (error instanceof AnswerBudgetFull)
     return new ServiceError(

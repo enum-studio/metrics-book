@@ -9,7 +9,6 @@ import {
   demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
-import { ANFRA_PROCESSES } from "../semantic/anfra-process-count.js";
 import { engineDetailShape } from "../semantic/engine-errors.js";
 import type { QueryTimings } from "../semantic/types.js";
 import type {
@@ -47,49 +46,26 @@ import {
 } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 import { ServiceError } from "./service-error.js";
+import {
+  PAGE_READ_ANFRA_LANES,
+  PAGE_READ_HEAD_START,
+  PAGE_READ_LANES,
+  PAGE_READ_STORING_LANES,
+} from "./page-read-lanes.js";
 
 export { ALERTS_PART };
+export {
+  PAGE_READ_ANFRA_LANES,
+  PAGE_READ_HEAD_START,
+  PAGE_READ_LANES,
+  PAGE_READ_STORING_LANES,
+};
 
 // POST /api/v1/pages/{path}/read (docs/specs/2026-12-02-page-query-planner.md,
 // D1, D3, D4 and D7): one read per page. The page is decided as reading it is,
 // its blocks become asks, the planner merges them, and each planned query runs
 // through queryDataset, so Cerbos decides it, the audit records it linked to
 // this read, and it is masked for each reader like every other query.
-
-/**
- * How many of one read's queries anfra works on at once, top of the page
- * first: three, or one for each anfra process where there are more. Not
- * ANFRA_QUERIES_IN_FLIGHT + 1: that cap is shared by every reader. anfra
- * 0.25 compiles one query at a time in each process, so one read sending
- * more than three to a single anfra made a wide page slower, while each
- * added process compiles one more at once (cold Profit, 1 to 4 processes on
- * the same CPUs: 3.05 to 1.93 s).
- */
-export const PAGE_READ_ANFRA_LANES = Math.max(3, ANFRA_PROCESSES);
-
-/**
- * How many of a read's queries start before its first settles, so the top
- * of the page arrives first.
- */
-export const PAGE_READ_HEAD_START = 3;
-
-/**
- * The lanes of a read that stores any answer: a stored answer holds one of
- * the 4 QUERY_RESULT_CONNECTIONS until it finishes, and a kept answer
- * replays outside the gate.
- */
-export const PAGE_READ_STORING_LANES = 3;
-
-/**
- * How many of a person's planned queries run at once. Most of a warm
- * query's time is its own checks (Cerbos, masking, the runs in force, the
- * audit), which need not wait for anfra; anfra itself works on at most
- * PAGE_READ_ANFRA_LANES of them at a time, through the read's gate. Until
- * the first query settles only PAGE_READ_HEAD_START run, so the top of the
- * page arrives as soon as it did with fewer lanes (measured paired: eight
- * lanes from the start cut the whole read but delayed the first block).
- */
-export const PAGE_READ_LANES = Math.max(8, PAGE_READ_ANFRA_LANES);
 
 export const pageReadInput = z.strictObject({
   /** The page's filter bar, as the page's address holds it. */
@@ -319,6 +295,12 @@ export type PageReadOptions = {
    * A query none of whose parts is kept is answered without storing it.
    */
   stores?: (part: { block: string; part: string }) => boolean;
+  /**
+   * Plans the read as a person's open page plans it, for the answer warm-up
+   * (answer-warm-up.ts), which reads as a service account for each reader
+   * shape and must plan the queries that shape's people send.
+   */
+  interactive?: boolean;
   /** Which alerts blocks the read answers, for a reader that shows some. */
   alerts?: (block: string) => boolean;
 };
@@ -384,7 +366,7 @@ export function createPageRead(deps: Deps) {
       : found;
     const deferKpiComparisons =
       input.defer_kpi_comparison_series === true &&
-      principal.kind === "person" &&
+      (principal.kind === "person" || options.interactive === true) &&
       principal.page_export === undefined;
     const plan = planPage(asks, {
       deferKpiComparisons,
@@ -755,8 +737,8 @@ export function createPageRead(deps: Deps) {
       if (anonymous) await anonymousLanes(principal, work);
       // A stored answer holds a result connection until it finishes, and a
       // kept answer replays outside the gate, so a read that stores any
-      // answer keeps to PAGE_READ_STORING_LANES and never holds more than
-      // that many of QUERY_RESULT_CONNECTIONS.
+      // answer never holds more than PAGE_READ_STORING_LANES of
+      // QUERY_RESULT_CONNECTIONS.
       else
         await inPool(
           work,

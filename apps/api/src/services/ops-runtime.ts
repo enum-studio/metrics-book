@@ -1,3 +1,4 @@
+import type { QueryAnswerCache } from "./query-answers.js";
 import type { Ui } from "./ui.js";
 import { timeEngine, timeMethods } from "../http/timing.js";
 import { setTimeout as delay } from "node:timers/promises";
@@ -237,8 +238,10 @@ export function createOpsRuntime(deps: {
       publicBaseUrl: URL,
       maskingKey: Buffer | undefined,
       ui: Ui,
+      queryAnswers?: QueryAnswerCache,
     ) =>
       createQueryService({
+        ...(queryAnswers && { queryAnswers }),
         ...(maskingKey && { maskingKey }),
         pool: evidencePool,
         logger: deps.logger,

@@ -243,8 +243,9 @@ describe("lanes", () => {
     expect(stored.sent.length).toBe(inline.sent.length);
     expect(stored.sent.length).toBeGreaterThan(PAGE_READ_STORING_LANES);
     expect(stored.lanes.most).toBe(PAGE_READ_STORING_LANES);
-    // The head start until the first query settles, then up to
-    // PAGE_READ_LANES; how many overlap after it depends on when each settles.
+    // PAGE_READ_HEAD_START until the first query settles, then up to
+    // PAGE_READ_LANES; how many overlap after the head start depends on when
+    // each settles.
     expect(inline.lanes.most).toBeGreaterThan(PAGE_READ_HEAD_START);
     expect(inline.lanes.most).toBeLessThanOrEqual(PAGE_READ_LANES);
   });

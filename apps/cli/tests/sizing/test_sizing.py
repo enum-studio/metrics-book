@@ -160,6 +160,90 @@ def test_other_containers_shrink_the_budget_and_cap_cores() -> None:
     assert shared.services["anfra"]["cpus"].value == 3
 
 
+def neighbours_holding(memory_mib: int, cpus: float = 0.0) -> tuple[Neighbour, ...]:
+    return (
+        Neighbour("tests", memory_mib - 300, cpus, "limit"),
+        Neighbour("cache", 300, 0.0, "usage"),
+    )
+
+
+# A 64 GiB, 16-CPU server keeps a sixteenth, 4 GiB, for the OS and Docker.
+SERVER = Host(64 * GIB, 16, "t")
+LEFT = 60 * GIB
+
+
+def test_a_default_memory_budget_other_containers_leave_too_small_refuses() -> None:
+    """Test containers whose limits add up to more than the host: the default
+    once came out at minus 12 GiB and was used as it was."""
+    others = neighbours_holding(72 * GIB)
+    with pytest.raises(sizing.SizingError) as raised:
+        size(SERVER, neighbours=others, project="acme_metrics")
+    error = raised.value
+    assert (error.kind, error.field, error.value) == (
+        "budget_below_minimum",
+        "MB_STACK_MEMORY",
+        LEFT - 72 * GIB,
+    )
+    assert error.rule
+    # The message names what they hold, measured, and the largest of them.
+    assert f"{72 * GIB} MiB other containers hold" in str(error)
+    assert f"tests {72 * GIB - 300} MiB" in str(error)
+    # A budget set by hand shares the host with them, as the suggestion says.
+    assert error.suggestion == "MB_STACK_MEMORY=6g"
+    assert size(
+        SERVER, {"MB_STACK_MEMORY": "6g"}, neighbours=others, project="acme_metrics"
+    )
+
+
+def test_without_a_project_the_refusal_asks_for_it_rather_than_a_smaller_stack() -> (
+    None
+):
+    """Unnamed, the stack's own containers count as other containers: a smaller
+    budget would shrink a running stack for nothing."""
+    with pytest.raises(sizing.SizingError) as raised:
+        size(SERVER, neighbours=neighbours_holding(72 * GIB))
+    error = raised.value
+    assert (error.kind, error.field, error.value) == (
+        "budget_below_minimum",
+        "MB_STACK_MEMORY",
+        LEFT - 72 * GIB,
+    )
+    assert error.suggestion.startswith("--project-name ")
+    assert "compose project" in str(error)
+    assert "set MB_STACK_MEMORY" in str(error)
+
+
+@pytest.mark.parametrize(
+    ("held", "refused"), [(LEFT - 6 * GIB, False), (LEFT - 6 * GIB + 1, True)]
+)
+def test_the_default_memory_budget_refuses_just_under_the_minimum(
+    held: int, refused: bool
+) -> None:
+    if refused:
+        with pytest.raises(sizing.SizingError, match="needs at least"):
+            size(SERVER, neighbours=neighbours_holding(held), project="acme_metrics")
+    else:
+        result = size(
+            SERVER, neighbours=neighbours_holding(held), project="acme_metrics"
+        )
+        assert result.budget_memory.value == sizing.MIN_BUDGET_MIB
+
+
+@pytest.mark.parametrize(
+    ("claimed", "cpus", "source"),
+    [(14.0, 2, sizing.DEFAULT), (14.5, 2, sizing.CLAMPED), (40.0, 2, sizing.CLAMPED)],
+)
+def test_the_default_cpu_budget_keeps_its_floor_beside_cpu_limits(
+    claimed: float, cpus: int, source: str
+) -> None:
+    """CPU limits are quotas: past the host they make processes wait, never
+    kill them, so neighbours that claim every core leave the stack its floor."""
+    budget = size(SERVER, neighbours=neighbours_holding(GIB, claimed)).budget_cpus
+    assert (budget.value, budget.source) == (cpus, source)
+    if source == sizing.CLAMPED:
+        assert "rounded up, leaves" in budget.rule
+
+
 def test_a_dev_stack_takes_half_the_docker_host_and_never_refuses_it() -> None:
     result = size(Host(16 * GIB, 8, "t"), deployment="dev")
     assert result.budget_memory.value == 8 * GIB
