@@ -2,7 +2,10 @@ import { segmentDimension } from "@metrics-book/charts/page-queries";
 import { describe, expect, it } from "vitest";
 import {
   COMPILED_SQL_ENTRIES,
+  DAY_TURN_MS,
+  compileDigest,
   compiledSqlCache,
+  compiledSqlDay,
   compiledSqlKey,
   fixedPageDates,
   type CompiledSqlRequest,
@@ -45,9 +48,33 @@ describe("compiledSqlKey", () => {
     expect(compiledSqlKey(published)).toBe(compiledSqlKey(request));
   });
 
-  it("stays the same across UTC days, since only SQL no day changes is kept", () => {
+  it("stays the same across UTC days for SQL no day changes", () => {
     const tomorrow: CompiledSqlRequest = { ...request, utcDay: "2026-12-03" };
     expect(compiledSqlKey(tomorrow)).toBe(compiledSqlKey(request));
+  });
+
+  it("holds the day for SQL that holds through one UTC day only", () => {
+    const today = compiledSqlKey(request, "2026-12-02");
+    expect(today).not.toBe(compiledSqlKey(request));
+    expect(compiledSqlKey(request, "2026-12-03")).not.toBe(today);
+    expect(compiledSqlKey({ ...request }, "2026-12-02")).toBe(today);
+  });
+
+  it("is keyed by the dataset's own compile digest, else the whole source's, else nothing", () => {
+    const own = "c".repeat(64);
+    const whole = "a".repeat(64);
+    const catalog = {
+      semanticSourceDigest: whole,
+      datasetDigest: (dataset: string) =>
+        dataset === "ecommerce_sales" ? own : undefined,
+    };
+    expect(compileDigest(catalog, "ecommerce_sales")).toBe(own);
+    expect(compileDigest(catalog, "ecommerce_site")).toBe(whole);
+    expect(compileDigest({ semanticSourceDigest: whole }, "x")).toBe(whole);
+    // Without the whole source's digest nothing is kept, own digest or not.
+    expect(
+      compileDigest({ datasetDigest: () => own }, "ecommerce_sales"),
+    ).toBeUndefined();
   });
 
   it("reads the day in UTC", () => {
@@ -278,6 +305,26 @@ it("refuses input values that could name a time, the reviewer's included", () =>
       !/\d/u.test(value),
     );
   }
+});
+
+it("keys a relative period by its UTC day, and nothing near midnight", () => {
+  const noon = Date.UTC(2026, 11, 12, 12);
+  const oneDay = { anyDay: false, oneDay: true };
+  expect(compiledSqlDay(oneDay, noon)).toBe("2026-12-12");
+  // SQL that holds on every day, or fits neither horizon, has no day.
+  expect(compiledSqlDay({ anyDay: true, oneDay: true }, noon)).toBeUndefined();
+  expect(
+    compiledSqlDay({ anyDay: false, oneDay: false }, noon),
+  ).toBeUndefined();
+  // anfra could compile the run after midnight: no day-keyed read or write.
+  const midnight = Date.UTC(2026, 11, 13);
+  expect(compiledSqlDay(oneDay, midnight - DAY_TURN_MS)).toBe("2026-12-12");
+  expect(compiledSqlDay(oneDay, midnight - DAY_TURN_MS + 1)).toBeUndefined();
+  expect(compiledSqlDay(oneDay, midnight)).toBe("2026-12-13");
+  // A month's last day turns into the next month and year.
+  expect(
+    compiledSqlDay(oneDay, Date.UTC(2026, 11, 31, 23, 59, 45)),
+  ).toBeUndefined();
 });
 
 it("never serves a key from 23:59 UTC at 00:00", () => {

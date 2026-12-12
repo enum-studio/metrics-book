@@ -128,7 +128,7 @@ import {
   createReportPreviewPool,
 } from "./services/report-previews.js";
 import { createQueryResultStore } from "./services/query-results-store.js";
-import { createRateLimiter } from "./services/rate-limit.js";
+import { createRateLimiter, QUERY_RATE_LIMIT } from "./services/rate-limit.js";
 import { loadOpsBudgets } from "./ops/load-budgets.js";
 import { createEventLoopDelayWindow } from "./ops/event-loop-delay.js";
 import { createOpsBudgets } from "./services/ops-budgets.js";
@@ -289,11 +289,21 @@ const audit = timeMethods(createAuditLog(auditPool, limiterPool), "audit", [
   "record",
   "recordAll",
 ]);
-const limiter = timeService(createRateLimiter(limiterPool), "rate_limit");
+const limiter = timeService(
+  createRateLimiter(limiterPool, QUERY_RATE_LIMIT, {
+    onSweepError: (error) => {
+      logger.error("old query rate windows could not be swept", {
+        error: String(error),
+      });
+    },
+  }),
+  "rate_limit",
+);
 const monitoring = createMonitoringClient(config.victoriaMetricsUrl);
 const warehouse = resourceWarehouse(config.projectRoot);
 const ops = createOpsRuntime({
   admitWarehouseQuery: cloudQueryAdmission(warehouse, pool),
+  admission: anfraAdmission,
   databaseUrl: config.databaseUrl,
   anfraUrl: readAnfraUrl(process.env),
   weekStarts: brand.weekStarts,
@@ -945,9 +955,11 @@ const app = createApp({
 // Every interface: inside a container the proxy reaches the api from outside.
 await auth.anonymousLimits?.ready.catch(refuseToStart);
 await app.authenticate.ready.catch(refuseToStart);
-// Today's compiled SQL is read back, and what a new definition or anfra
-// changed is compiled again, for at most 15 s, so the first readers after a
-// deploy do not each wait on anfra. It never refuses to start.
+// Today's compiled SQL is read back, and what a new definition, anfra or
+// day changed is compiled again across anfra's processes, for at most 20 s,
+// so the first readers after a deploy do not each wait on anfra; the rest
+// go on behind readers. Each next day's SQL is then compiled before 00:00
+// UTC. It never refuses to start.
 await ops.warmCompiledSql();
 // The catalog graph is read now and about 2 s after each catalog change,
 // such as a catalog sync, so a person's request rarely reads it whole. A

@@ -1048,8 +1048,13 @@ file and grants no read or write operation.
   (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
   `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
   dataset. So a signed-in principal pays one limiter token for each distinct
-  dataset a page read queries. An anonymous caller's limiter tokens are taken
-  by admission instead. No route or MCP tool imports them, and
+  dataset a page read queries. A page read takes its opening token while it
+  decides and plans the page, and runs nothing until the token clears; a read
+  refused while planning has still paid it, a hidden page and a missing one
+  alike, and answers with planning's own refusal. The delete of windows
+  older than a day runs off the request, once a minute at most per instance,
+  and changes no count of the current window. An anonymous caller's limiter
+  tokens are taken by admission instead. No route or MCP tool imports them, and
   `goals_security_test.ts` fails if any other file mentions them. Every query
   of either read still gets its Cerbos decision, row rules, masking and
   `audit_event`.
@@ -1837,12 +1842,12 @@ MAINTAIN only, to lock it for a dump (until migration 0130 it also kept the
 SELECT it inherits on every table), and backups leave its rows out. A row holds SQL, AQL and
 input for a request no row rule shaped, so it names no principal and no rule
 value, but it can hold a caller's filter literals, like query_execution. Rows
-are never trusted with what runs: each request proves the stored SQL, and anfra
-must stream the same SQL or the request answers 503 and the row is deleted.
-A writer of the table can therefore refuse queries until the rows are deleted,
-and make the warehouse run a request's real compile once per planted row before
-its stream proof refuses it, but never change what a query reads ("Compile each
-governed query once", below).
+are never trusted with what runs: each request proves the stored SQL, and when
+anfra streams other SQL the row is deleted and the streamed SQL is proved
+before a row is read. A writer of the table can therefore refuse queries whose
+planted SQL fails the proof, and make the warehouse run a request's real
+compile once per planted row, but never change what a query reads ("Compile
+each governed query once", below).
 
 Kept answers in kept_answer are shared by every api process too, under the
 same grants as compiled_sql. A row holds an answer's header, or its rows
@@ -3203,20 +3208,41 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   aborts as soon as that cap is reached. Truncated results set `has_more`
   and report elapsed time with no server timing steps.
 - At most `ANFRA_QUERIES_IN_FLIGHT` `/core.query` calls run in flight in the
-  process, shared by JSON and streams across engine instances. `mb sizing`
-  sets it from the api's memory: 2 at the 512 MiB floor, up to 6 on a large
-  host; unset it is 2. The api accepts 1 to 64 and refuses to start with a
-  count its V8 heap cannot hold (60 MiB a build beside 139 MiB), so the bound
-  stays within the api's memory limit. One page read sends at most 3 of its
-  planned queries to anfra at once whatever the count
-  (`PAGE_READ_ANFRA_LANES`, its gate). Up to 8 run their own checks
-  meanwhile (`PAGE_READ_LANES`) when the read stores none of its answers, 3
-  of them until its first query settles (`PAGE_READ_HEAD_START`); a read that
-  stores any keeps to 3 in all (`PAGE_READ_STORING_LANES`), because a stored answer holds one of
-  the 4 `QUERY_RESULT_CONNECTIONS` until it finishes and a kept answer
-  replays outside the gate. A query waits at the gate within its own deadline
-  and the read's. An alerts block's value queries are not gated: they pass
-  admission like any query. A query past the count waits within its own
+  process, shared by JSON and streams across engine instances and across
+  anfra processes. `mb sizing` sets it from the api's memory and anfra's
+  processes: 2 at the 512 MiB floor, up to two page reads' anfra lanes (14
+  on a 64 GB, 16-core host); unset it is 2. The api accepts 1 to 64 and
+  refuses to start with a count its V8 heap cannot hold (60 MiB a build
+  beside 139 MiB), so the bound stays within the api's memory limit. One
+  page read sends at most 3 of its planned queries to anfra at once, or one
+  per anfra process where there are more (`PAGE_READ_ANFRA_LANES`, its
+  gate). Up to 8, or that gate where larger, run their own checks meanwhile
+  (`PAGE_READ_LANES`) when the read stores none of its answers, 3 of them
+  until its first query settles (`PAGE_READ_HEAD_START`); a read that
+  stores any keeps to 3 in all (`PAGE_READ_STORING_LANES`), because a stored
+  answer holds one of the 4 `QUERY_RESULT_CONNECTIONS` until it finishes and
+  a kept answer replays outside the gate. A query waits at the gate within
+  its own deadline and the read's. An alerts block's value queries are not
+  gated: they pass admission like any query.
+- anfra runs as `MB_HOST_ANFRA_PROCESSES` replicas of the one anfra service
+  (one per core of its share, at most 8; `docs/decisions/anfra.md`, "One
+  anfra process per core"). Every replica has the same image, hardening,
+  networks and mounts, so the boundary is unchanged: only the api reaches
+  them, on the internal `query` network. The api resolves ANFRA_URL's host,
+  which Docker's DNS answers with one address per replica, and sends each
+  call to one of those addresses with ANFRA_URL's scheme, port and path
+  (`anfra-processes.ts`). A host given as an address or `localhost` is never
+  resolved. The address comes only from that resolver, never from a request;
+  the allowlist, admission, Cerbos and audit run before an address is chosen.
+  A target names a replica only from that answer; any other falls back to
+  one of its addresses. A call goes to a second replica only when the first
+  refused the connection (ECONNREFUSED before any answer), so it read no
+  byte, and only once; no warehouse ran it, so the retry budget below does
+  not count it. A dropped connection, a broken answer or any failure after
+  anfra may have read the call is never sent again by this path, and a call
+  meant for one replica (its health check, its dataset load after a
+  restart) is never moved (`anfra-processes_security_test.ts`).
+  A query past the count waits within its own
   deadline; expiry before admission sends no request and answers 503
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or
@@ -3636,6 +3662,25 @@ This is the first store of warehouse rows in the api's memory.
 - **What may be kept.** Only a run's answer, after its streamed SQL was
   proved and, for a governed query, equalled the SQL proved before it ran;
   and only one under an eighth of the budget, whole.
+- **No clock read is replayed on a later day.** An answer replays without a
+  compile through its UTC day, and compiled SQL is kept across days, only
+  when the served semantic source qualifies (`calendar_replay_version`,
+  `apps/cli/src/metrics_book/semantic_source.py`). The source qualifies only
+  with functions on a list that read no clock (`cast`, `date_trunc`,
+  `extract`, `greatest`, `least`, `nullif` and `round` among them) and no
+  string that Postgres reads as the clock: 'now', 'today', 'tomorrow' or
+  'yesterday' beside any character but a letter ('_now', 'today10:00')
+  anywhere in SQL or AQL or in an AML string other than a name, type, format,
+  label or description, two strings a line break joins, a Unicode escape, or
+  an interpolated AML value. A clock
+  read the warehouse makes at run time, such as a string joined with `||`
+  and cast to a date, keeps its SQL, and the api never keeps its answer: the
+  replay plan check refuses a cast to a date or time of anything but an
+  absolute date and any such string (`planFunctionOffList`). DuckDB reads no
+  spelled clock value. `semantic_source_clock_security_test.py` runs every
+  spelling through each function on both warehouses, and
+  `masked-plan-functions_security_test.ts` runs the same spellings through
+  the replay plan check.
 - **Bounds.** Per api process, in memory only, never on disk: 500 entries,
   32 MiB charged at eight bytes a character of the rows' JSON, and an hour
   from the run. No row is logged. The api's heap is the exposure: a process
@@ -3808,8 +3853,24 @@ compile instead of two.
 
 - **What is kept.** SQL only: never a decision, a mask or a row. The key is a
   SHA-256 of the dataset, the AQL, the input with the row rules' filters
-  joined and the served semantic source digest. The UTC day is not in it:
-  only SQL no day changes is kept (fixed page dates, or no date literal).
+  joined and the dataset's compile digest. That digest, built with the
+  catalog (`dataset_digests`, `semantic_source.py`), covers the files of the
+  dataset's own block and of every Model and Relationship block its code,
+  SQL or AQL names, and every one those name, to the end (a query model's
+  `{{ #base }}` reads base), and the warehouse type and settings from
+  `stack.yml`, so a deploy that changes only other datasets keeps its SQL.
+  A dataset whose inputs cannot all be placed (a model declared twice, a
+  file the reader does not parse) has none, and is keyed by the whole served
+  semantic source digest, as is everything when the catalog has no
+  `dataset_digests`. A digest that missed an input would cost a compile and
+  one warehouse run of SQL proved only as it streams, never a wrong answer:
+  the next bullet but two. SQL with no date literal is
+  keyed without the UTC day. SQL with a date bound is kept only from a source
+  that qualifies for calendar replay (see "No clock read is replayed on a
+  later day" under kept answers): with fixed page dates it is keyed without
+  the day, and when its query holds through one UTC day (a relative period
+  of a day or coarser, the check kept answers use) it is keyed with the day
+  and is neither read nor kept within 30 seconds of midnight UTC.
   The runs in force are not in it either: a publish changes which generation the marts views
   read, not the SQL, and each request proves the SQL by the runs now in
   force. It holds no principal: two readers with the same rule values send the
@@ -3821,11 +3882,19 @@ compile instead of two.
 - **What may be kept.** SQL is kept only after a run that proved it and
   whose streamed `compiled` SQL equalled it. A plan a proof refused on its
   first compile is never kept.
-- **anfra runs the kept SQL.** On a hit, the streamed `compiled` SQL must
-  equal the kept SQL, or the answer is refused with 503
-  `compiled_plan_changed`, no row is kept and the kept SQL is dropped. anfra
-  starts the run as it announces the SQL, so such a mismatch costs one run on
-  the warehouse before the stream's own proof refuses or admits its rows.
+- **anfra runs the kept SQL.** On a hit, the streamed `compiled` SQL is
+  compared with the kept SQL. When it differs, the kept SQL and any kept
+  answer for the request are dropped, a warning with reason
+  `compiled_plan_changed` is logged, and the streamed SQL is proved for this
+  reader before its first row is read, as a fresh compile's is (below):
+  nothing of that run is kept, and a proof that refuses it refuses the
+  request. Until 12 December 2026 a mismatch answered 503 instead; the
+  reader now gets an answer in the same request, and the warning shows a
+  dataset digest that missed an input. anfra starts the run as it announces
+  the SQL, so such a mismatch costs one run on the warehouse before the
+  stream's own proof refuses or admits its rows: a function the proof
+  refuses has then run once. A day-keyed hit whose UTC day ended before
+  anfra ran it is handled the same way, logged at info.
 - **A fresh compile is as before.** When anfra compiles the run differently
   from a fresh compile (a deploy or UTC midnight between the two calls, or a
   shape anfra compiles differently each time), the streamed SQL is proved
@@ -3838,19 +3907,45 @@ compile instead of two.
   Postgres (`compiled_sql`, `compiled-sql-store.ts`), by key and anfra
   version: 5,000 rows, 256 KiB of SQL each, deleted after 7 days unread. A
   row-scoped request neither writes nor reads it. A stored row is proved and
-  compared like a kept one, so a writer of the table can refuse queries and,
-  once per planted row, make the warehouse run the request's real compile
-  before its stream proof; it can never change what a query reads.
+  compared like a kept one, so a writer of the table can refuse queries whose
+  planted SQL fails the proof and, once per planted row, make the warehouse
+  run the request's real compile, which the stream proof then proves; it can
+  never change what a query reads.
 - **At boot.** Before it serves, the api reads its rows back into memory,
   at most 1,000 and 8 MiB of SQL. Then, without a principal and one at a
   time, it compiles one fixed probe per served dataset
   (`explore { measures { probe: 1 } }`, no field named; its SQL is discarded,
-  never kept or stored) and up to 200 stored requests a new definition or
-  anfra changed. It waits at most 15 seconds; the rest continue after it
-  serves. A stored request is a caller's text, anonymous callers' included,
-  so it is sent only if it passes the checks that precede a reader: a valid
-  input, well-formed AQL, no `mb_source_` name and no passthrough off the
-  list. It compiles only; no row is read and nothing is decided or audited.
+  never kept or stored) and up to 200 stored requests from the last 7 days
+  that a new definition or anfra changed, or that are keyed by an earlier
+  UTC day, one at a time (`compile-ahead.ts`). When anfra runs several
+  processes and the engine lists them (`processes()`), it compiles one per
+  process at a time and up to 200 per process, 2,000 at most. A row it
+  compiles again keeps the age of the read it was compiled for, so it never
+  outlives 7 days unread. It waits at most 20 seconds; the
+  rest continue after it serves, each starting only while no reader's query
+  waits for anfra and at least half of anfra's slots are free. A stored
+  request is a caller's text, anonymous callers' included, so it is sent only
+  if it passes the checks that precede a reader: a valid input, well-formed
+  AQL, no `mb_source_` name and no passthrough off the list. It compiles
+  only; no row is read and nothing is decided or audited. It keeps SQL by
+  the rules a run keeps it by.
+- **Before midnight UTC.** From 15 minutes before 00:00 UTC each api
+  process compiles the next day's SQL for the stored requests of the last 7
+  days whose SQL holds through one UTC day, under the same checks, budget
+  and yielding, stopping 30 seconds before midnight. It reads today's SQL
+  without marking it read, and the next day's row keeps the age of the read
+  it was compiled for, so compiling ahead never keeps a caller's request,
+  or its filter values, past 7 days unread. anfra compiles them
+  from the next day's start: the api adds `seeds.referenceTime` to the
+  compile's input after admission, a time it computes itself; the admitted
+  input has no `seeds` (its schema is strict), so no caller can set a
+  reference time, and no `/core.query` ever carries one. A next day's SQL
+  is stored only when a compile from the start of today gives exactly the
+  SQL kept for today, so a reference time that showed in the SQL as more
+  than its day keeps nothing. Its row is proved and compared like every
+  stored row: if anfra runs anything else the next day, the row is dropped
+  and the reader's answer comes from the SQL anfra runs, proved. Row-scoped requests
+  are not stored, so they are not compiled ahead.
 - **After anfra restarts.** The api's health check reads anfra's
   `instance_id` from `/core.status`, the allowlisted status call. When a
   healthy answer carries a new one, anfra restarted while the api kept
@@ -5227,6 +5322,12 @@ sealed copies of its files. The boundary moved in five places
   bound value by DuckDB before it is used. A step-written type or default that reached the
   views would be SQL anfra runs with file access, which reads anything anfra can,
   its credential tmpfs included.
+  Each view also states its row count as `explicit_cardinality`, the sum of the
+  catalog's `record_count` for its files. The supervisor accepts each file's
+  count only as a whole number from 0 to 2^62 (or none, and the view then
+  states none) and writes the sum, capped at 2^62, as an integer it formatted,
+  never step text. A false count can only mislead
+  DuckDB's join order, which costs time, never rows or access.
 - **A build never increments on what a step left.** `lake_prepare` replaces the
   catalog with the served generation's sealed copy, so a catalog a step edited, or
   a build that was never published, changes nothing served or built on later.

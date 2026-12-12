@@ -1733,9 +1733,13 @@ export async function planFunctionOffList(
         if (
           literal !== undefined &&
           // A range or array input can implicitly convert any element to a
-          // date. Its own parser also interprets backslash escapes.
+          // date. Its own parser also interprets backslash escapes. Postgres
+          // reads the word beside any character but a letter: '_now',
+          // 'today_' and 'today10:00' too.
           (literal.includes("\\") ||
-            /\b(?:now|today|tomorrow|yesterday)\b/u.test(literal))
+            /(?<![a-z])(?:now|today|tomorrow|yesterday)(?![a-z])/u.test(
+              literal,
+            ))
         ) {
           offending = "a relative date or time";
           return;

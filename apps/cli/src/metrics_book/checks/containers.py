@@ -85,7 +85,8 @@ def compose_cpus(
                 continue
             raise ValueError(f"{path}: service {name} declares no CPU limit")
         replicas = deploy.get("replicas", 1)
-        total += cpus_value(cpus) * int(str(replicas))
+        # Read at its innermost default too: one anfra unless sized.
+        total += cpus_value(cpus) * int(cpus_value(replicas))
     return total
 
 

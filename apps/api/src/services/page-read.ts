@@ -486,6 +486,16 @@ export function createPageRead(deps: Deps) {
       requestId: string,
       options: PageReadOptions = {},
     ) {
+      // The opening token is counted while the page is decided and planned,
+      // so its round trip is off the read's path. Nothing runs before it
+      // clears, and a read refused while planning has still been counted.
+      const parsed = pageReadInput.safeParse(raw);
+      const opening =
+        parsed.success && !parsed.data.plan
+          ? openPrepaidRead(deps.limiter, principal)
+          : undefined;
+      // Planning's own refusal answers first; this one is then not needed.
+      opening?.catch(() => undefined);
       const { input, asks, planned, refused, deferred, alerts } = await prepare(
         principal,
         path,
@@ -515,7 +525,7 @@ export function createPageRead(deps: Deps) {
       // dataset draws one more, as a goals read does. A plan runs nothing.
       const prepaid = input.plan
         ? undefined
-        : await openPrepaidRead(deps.limiter, principal);
+        : await (opening ?? openPrepaidRead(deps.limiter, principal));
       return {
         plan,
         /** The asks the plan answers, each with the query its block runs on its own. */

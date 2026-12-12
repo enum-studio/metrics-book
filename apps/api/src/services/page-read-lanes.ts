@@ -1,14 +1,18 @@
 // How one page read spreads its queries. Its own module, so the answer
 // warm-up can count them without loading page-read.
 
+import { ANFRA_PROCESSES } from "../semantic/anfra-process-count.js";
+
 /**
  * How many of one read's queries anfra works on at once, top of the page
- * first: the read's gate. Fixed, not ANFRA_QUERIES_IN_FLIGHT + 1: that cap is
- * shared by every reader and grows with the host, and one read sending more
- * than three at once to a single anfra process made a wide page slower
- * (anfra's compile thread thrashed).
+ * first: three, or one for each anfra process where there are more. Not
+ * ANFRA_QUERIES_IN_FLIGHT + 1: that cap is shared by every reader. anfra
+ * 0.25 compiles one query at a time in each process, so one read sending
+ * more than three to a single anfra made a wide page slower (its compile
+ * thread thrashed), while each added process compiles one more at once
+ * (cold Profit, 1 to 4 processes on the same CPUs: 3.05 to 1.93 s).
  */
-export const PAGE_READ_ANFRA_LANES = 3;
+export const PAGE_READ_ANFRA_LANES = Math.max(3, ANFRA_PROCESSES);
 
 /**
  * How many of a read's queries start before the first one settles, so the top
@@ -29,6 +33,6 @@ export const PAGE_READ_STORING_LANES = 3;
  * none of its answers. Most of a warm query's time is its own checks (Cerbos,
  * masking, the runs in force, the audit), which need not wait for anfra;
  * anfra itself works on at most PAGE_READ_ANFRA_LANES of them, through the
- * read's gate.
+ * read's gate, so there are never fewer lanes than that gate.
  */
-export const PAGE_READ_LANES = 8;
+export const PAGE_READ_LANES = Math.max(8, PAGE_READ_ANFRA_LANES);
