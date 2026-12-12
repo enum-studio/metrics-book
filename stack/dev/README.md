@@ -60,8 +60,15 @@ own data was 0.4 GB. Nothing here needs a person to clean up:
   interrupt, and `mb check` removes a checkout's older test images.
 - `mb dev clean` removes what a run could not: test objects older than six
   hours that nothing uses, every object of a finished clone, the clone, and
-  build cache idle that long once the cache is over 50 GB. On this daemon it
-  also removes anonymous volumes nothing uses. It never touches an object
+  build cache over its cap. The cap is 10% of the disk Docker keeps its data
+  on, from 10 to 50 GB, the daemon's own limit above; over it, cache idle six
+  hours goes first, then younger idle cache, longest idle first, until the
+  cache fits, but never cache used within the last hour. BuildKit's own
+  collection lets the cache run past its limit between rounds, and pruning
+  only cache six hours idle left 79 GB on a busy 1 TB VM. On this daemon it
+  also removes anonymous volumes, and untagged images an hour old, that nothing
+  uses: the
+  layers each rebuild leaves behind. It never touches an object
   without the label, one labelled `docker-stack-reaper.keep`, a pulled base
   image such as anfra's pins, or a running container whose owner and
   checkout still exist. `--dry-run --json` lists each object, why and its

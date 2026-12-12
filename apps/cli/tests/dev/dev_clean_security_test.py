@@ -76,6 +76,10 @@ class FakeDocker:
             "volume": self.volumes,
             "image": self.images,
         }[kind]
+        if verb == "ls" and "--filter=dangling=true" in rest:
+            return "\n".join(
+                key for key, value in store.items() if not value["RepoTags"]
+            )
         if verb == "ls":
             wanted = [a.removeprefix("--filter=label=") for a in rest if "label=" in a]
             if not wanted:
@@ -329,6 +333,110 @@ def test_build_cache_over_the_cap_prunes_only_what_has_been_idle(
     ]
     assert outcome.build_cache_bytes == 116 * clean.GB
     assert clean.plan(settings(build_cache_cap_bytes=200 * clean.GB)).items == ()
+
+
+def idle_for(hours: float) -> str:
+    """A cache record's LastUsedAt, in the Go format docker system df prints."""
+    return (NOW - timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S +0000 UTC")
+
+
+@pytest.mark.parametrize(
+    ("disk", "cap"),
+    [
+        (1000 * clean.GB, 50 * clean.GB),
+        (300 * clean.GB, 30 * clean.GB),
+        (50 * clean.GB, 10 * clean.GB),
+        (None, 50 * clean.GB),
+    ],
+)
+def test_the_build_cache_cap_is_a_share_of_dockers_disk(
+    docker: FakeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    disk: int | None,
+    cap: int,
+) -> None:
+    if disk is None:
+        docker.root.rmdir()
+    else:
+        monkeypatch.setattr(
+            clean,
+            "free_disk",
+            lambda path: clean.FreeDisk(str(path), disk, disk, 100.0),
+        )
+
+    outcome = clean.plan(settings(build_cache_cap_bytes=None))
+
+    assert outcome.build_cache_cap_bytes == cap
+    assert outcome.document(dry_run=True)["build_cache_cap_bytes"] == cap
+
+
+def test_build_cache_over_the_cap_prunes_younger_idle_cache_until_it_fits(
+    docker: FakeDocker,
+) -> None:
+    docker.cache = "146GB"
+    docker.cache_records = [
+        {"InUse": "false", "Size": "61GB", "LastUsedAt": idle_for(30)},
+        {"InUse": "false", "Size": "20GB", "LastUsedAt": idle_for(3.5)},
+        {"InUse": "false", "Size": "15GB", "LastUsedAt": idle_for(2.5)},
+        {"InUse": "false", "Size": "10GB", "LastUsedAt": idle_for(0.5)},
+        {"InUse": "true", "Size": "40GB", "LastUsedAt": ""},
+    ]
+
+    outcome = clean.plan(settings(), now=NOW)
+
+    # 146 - 61 - 20 - 15 = 50: the record idle for 2.5 hours is the last to go.
+    assert [(i.kind, i.id, i.bytes) for i in outcome.items] == [
+        ("build_cache", "until=150m", 96 * clean.GB)
+    ]
+
+
+def test_build_cache_used_within_the_hour_stays_over_the_cap(
+    docker: FakeDocker,
+) -> None:
+    docker.cache = "30GB"
+    docker.cache_records = [
+        {"InUse": "false", "Size": "10GB", "LastUsedAt": idle_for(1.5)},
+        {"InUse": "false", "Size": "20GB", "LastUsedAt": idle_for(0.5)},
+    ]
+
+    outcome = clean.plan(settings(build_cache_cap_bytes=5 * clean.GB), now=NOW)
+
+    # Still 20 GB over: the record used half an hour ago stays.
+    assert [(i.kind, i.id, i.bytes) for i in outcome.items] == [
+        ("build_cache", "until=90m", 10 * clean.GB)
+    ]
+
+
+def test_untagged_images_go_only_on_a_test_host_and_never_kept_or_used(
+    docker: FakeDocker,
+) -> None:
+    just_untagged = (NOW - timedelta(minutes=10)).isoformat()
+    for name, extra, created in [
+        ("left", {}, OLD),
+        ("kept", {clean.KEEP: ""}, OLD),
+        ("used", {}, OLD),
+        # Its tag went to a rebuild minutes ago; a run may still start it by id.
+        ("fresh", {}, just_untagged),
+    ]:
+        docker.images[name] = {
+            "Id": name,
+            "RepoTags": [],
+            "Created": created,
+            "Labels": extra,
+        }
+    docker.images["tagged"] = {
+        "Id": "tagged",
+        "RepoTags": ["example/base:1"],
+        "Created": OLD,
+        "Labels": {},
+    }
+    docker.container("runs", "used", OLD, Running=True)
+
+    assert planned(docker) == {}
+    docker.test_host = True
+    assert planned(docker) == {"left": "dangling"}
+    clean.clean(settings(), dry_run=False)
+    assert set(docker.images) == {"kept", "used", "fresh", "tagged"}
 
 
 def test_finished_clones_go_with_every_object_labelled_with_them(

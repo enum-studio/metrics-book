@@ -385,13 +385,17 @@ def clean(
         ),
     ] = None,
     build_cache_cap: Annotated[
-        int,
+        int | None,
         typer.Option(
             "--build-cache-cap",
             min=0,
-            help="GB of build cache to allow before cache idle that long is pruned.",
+            help=(
+                "GB of build cache to allow. Default: 10% of the disk Docker keeps "
+                "its data on, from 10 to 50, or 50 where that disk is not on this "
+                "machine."
+            ),
         ),
-    ] = 50,
+    ] = None,
     if_free_below: Annotated[
         float | None,
         typer.Option(
@@ -416,13 +420,16 @@ def clean(
 
     It removes test containers, networks, volumes and images older than
     --older-than hours that no remaining container uses, clones in --checkouts
-    whose results are written, and build cache idle that long once the cache
-    is over --build-cache-cap GB. A test object carries the label
-    org.metrics-book.test-checkout or metrics-book.api-run; anything else stays,
+    whose results are written, and build cache over --build-cache-cap: cache
+    idle that long first, then younger idle cache, longest idle first, until
+    the cache fits, never cache used within the last hour. A test object
+    carries the label org.metrics-book.test-checkout or metrics-book.api-run;
+    anything else stays,
     as does anything labelled docker-stack-reaper.keep, pulled base images such
     as anfra's pins, and a running container unless its owner process or its
     checkout is gone. On a daemon labelled org.metrics-book.test-host=true
-    (the test image's), anonymous volumes no container uses go too.
+    (the test image's), anonymous volumes and untagged images no container
+    uses go too, unless labelled docker-stack-reaper.keep.
 
     The JSON lists each object with its kind, id, bytes, age and reason, the
     totals by kind, the build cache's size and the free disk before and after.
@@ -432,7 +439,9 @@ def clean(
     """
     settings = clean_module.Settings(
         older_than_hours=older_than,
-        build_cache_cap_bytes=build_cache_cap * clean_module.GB,
+        build_cache_cap_bytes=(
+            None if build_cache_cap is None else build_cache_cap * clean_module.GB
+        ),
         checkouts=checkouts.resolve() if checkouts else None,
         if_free_below_percent=if_free_below,
     )
@@ -450,7 +459,6 @@ def clean(
         raise stack_refused(error) from error
     details = outcome.document(dry_run=dry_run) | {
         "older_than_hours": older_than,
-        "build_cache_cap_bytes": settings.build_cache_cap_bytes,
     }
     refusals = tuple(
         Refusal(
