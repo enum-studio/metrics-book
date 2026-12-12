@@ -9,14 +9,16 @@ page file, so `mb check` refuses the page before it is deployed.
 It counts what it can be sure of, never more: each tile and notice number
 merges with others of its dataset and date field as the planner merges them
 (by first screen or not), each trend metric is one query (its comparison
-window merges into it when no bucket can hold dates of both), a sparkline is
-one query and its previous sparkline a second unless the page's default
-comparison is a prior year less than a year back (a week bucket never holds
-dates of both then), each table and statement label is its own query, a
+window merges into it when no bucket holds dates of both, or every bucket
+that does lies wholly inside both), a sparkline is one query and its
+previous sparkline a second unless the page's default comparison is a prior
+year less than a year back (a week bucket never holds dates of both then),
+each table and statement label is its own query, a
 profit and loss statement's line totals merge like tile numbers and its
 columns are one query per dataset and date field, and guide figures are left
 out. A dataset with row rules merges only within one period on the server,
-a trend's comparison that shares a bucket with its period is its own query,
+a trend's comparison that shares part of a bucket with its period is its
+own query,
 and a year to date read in the last days of a year keeps its sparkline
 windows apart, so a page can need more queries than counted here;
 `mb pages plan` against a running stack gives the exact plan.

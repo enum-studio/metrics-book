@@ -160,7 +160,7 @@ describe("planPage", () => {
     });
   });
 
-  it("merges a series' windows when no bucket can hold dates of both", () => {
+  it("merges a series' windows when no bucket holds dates of both", () => {
     const plan = planPage(
       [trend("current", current), trend("comparison", prior)],
       open,
@@ -174,12 +174,12 @@ describe("planPage", () => {
       expect.objectContaining({
         part: "comparison",
         column: "m0",
-        rows: { after: null, through: "2025-12-02" },
+        rows: { from: "2025-01-01", through: "2025-12-02" },
       }),
       expect.objectContaining({
         part: "current",
         column: "m1",
-        rows: { after: "2025-12-02", through: "2026-12-02" },
+        rows: { from: "2026-01-01", through: "2026-12-02" },
       }),
     ]);
   });
@@ -209,6 +209,64 @@ describe("planPage", () => {
         open,
       ),
     ).toHaveLength(1);
+  });
+
+  it("merges overlapping windows when every bucket they share lies wholly inside both", () => {
+    // A month trend of 13 months against a year earlier shares November 2025.
+    const thirteen = { start: "2025-11-01", end: "2026-11-30" };
+    const before = { start: "2024-11-01", end: "2025-11-30" };
+    const plan = planPage(
+      [trend("current", thirteen), trend("comparison", before)],
+      open,
+    );
+    expect(plan).toHaveLength(1);
+    expect(plan[0]?.parts.map((part) => [part.part, part.rows])).toEqual([
+      ["comparison", { from: "2024-11-01", through: "2025-11-30" }],
+      ["current", { from: "2025-11-01", through: "2026-11-30" }],
+    ]);
+    // Days are whole buckets, so any overlap is exact.
+    expect(
+      planPage(
+        [
+          trend("current", { start: "2026-10-01", end: "2026-11-09" }, "day"),
+          trend(
+            "comparison",
+            { start: "2026-09-01", end: "2026-10-10" },
+            "day",
+          ),
+        ],
+        open,
+      ),
+    ).toHaveLength(1);
+    // A window holding its other's shared month only in part stays apart:
+    // that month's bucket could have rows in one window and none in the other.
+    for (const [later, earlier] of [
+      [
+        { start: "2025-12-01", end: "2026-12-12" },
+        { start: "2024-12-01", end: "2025-12-12" },
+      ],
+      [
+        { start: "2025-11-15", end: "2026-11-30" },
+        { start: "2024-11-01", end: "2025-11-30" },
+      ],
+    ] as const)
+      expect(
+        planPage([trend("current", later), trend("comparison", earlier)], open),
+      ).toHaveLength(2);
+    // A week's start is not known here, so overlapping weeks stay apart.
+    expect(
+      planPage(
+        [
+          trend("current", { start: "2026-10-05", end: "2026-11-29" }, "week"),
+          trend(
+            "comparison",
+            { start: "2026-09-07", end: "2026-10-11" },
+            "week",
+          ),
+        ],
+        open,
+      ),
+    ).toHaveLength(2);
   });
 
   it("keeps a series' windows apart past the rows one page holds", () => {
@@ -346,11 +404,13 @@ describe("partAnswer", () => {
       total_rows: 3,
       next_cursor: null,
     };
-    const window = (column: string, after: string | null, through: string) => ({
+    const window = (column: string, from: string, through: string) => ({
       ...part(column),
-      rows: { after, through },
+      rows: { from, through },
     });
-    expect(partAnswer(merged, window("m0", null, "2025-12-02"))).toEqual({
+    expect(
+      partAnswer(merged, window("m0", "2025-01-01", "2025-12-02")),
+    ).toEqual({
       result: {
         fields: ["bucket", "value"],
         records: [
@@ -367,18 +427,28 @@ describe("partAnswer", () => {
       next_cursor: null,
     });
     expect(
-      partAnswer(merged, window("m1", "2025-12-02", "2026-12-02")),
+      partAnswer(merged, window("m1", "2026-01-01", "2026-12-02")),
     ).toMatchObject({
       result: { records: [["2026-01-01T00:00:00Z", "h_0123"]] },
       masked_fields: [{ field: "value", tag: "pii" }],
       total_rows: 1,
+    });
+    // A bucket two overlapping windows share goes to each, with its own measure.
+    expect(
+      partAnswer(merged, window("m1", "2025-12-01", "2026-12-02")).result,
+    ).toEqual({
+      fields: ["bucket", "value"],
+      records: [
+        ["2025-12-01T00:00:00Z", null],
+        ["2026-01-01T00:00:00Z", "h_0123"],
+      ],
     });
     // An answer the plan cannot split refuses its parts, not the page read.
     let refused: unknown;
     try {
       partAnswer(
         { ...merged, total_rows: 4 },
-        window("m0", null, "2025-12-02"),
+        window("m0", "2025-01-01", "2025-12-02"),
       );
     } catch (error) {
       refused = error;

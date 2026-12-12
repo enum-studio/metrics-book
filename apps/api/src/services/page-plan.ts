@@ -74,10 +74,10 @@ export type PlannedPart = AskOrigin & {
   column: string | null;
   /**
    * The rows of a merged series that are this part's: those whose bucket
-   * starts after `after` (the earlier window's last day), when set, and on
-   * or before `through` (this window's last day).
+   * starts on or after `from` (the earliest start of a bucket holding the
+   * window's first day) and on or before `through` (its last day).
    */
-  rows?: { after: string | null; through: string };
+  rows?: { from: string; through: string };
   tableLayout?: TableLayout;
 };
 
@@ -265,6 +265,31 @@ function earliestBucketStart(day: string, grain: Grain): string {
   return day;
 }
 
+/** True when `day` is the last day of its bucket: a day, or a month's last day. */
+function bucketEnd(day: string, grain: Grain): boolean {
+  if (grain === "day") return true;
+  if (grain === "week") return false;
+  return dayText(dayNumber(day) + 1).endsWith("-01");
+}
+
+/**
+ * Whether two windows of a series merge exactly, `earlier` starting first:
+ * no bucket holds dates of both, or every bucket that does lies wholly
+ * inside both. Then each bucket groups the same rows as in its window's own
+ * query, and a window's buckets are those from the bucket of its first day
+ * to its last day. A week's start is not known here, so weeks merge only
+ * apart.
+ */
+function windowsMerge(earlier: Range, later: Range, grain: Grain): boolean {
+  if (earliestBucketStart(later.start, grain) > earlier.end) return true;
+  if (grain === "week") return false;
+  const shared = earlier.end < later.end ? earlier.end : later.end;
+  return (
+    earliestBucketStart(later.start, grain) === later.start &&
+    bucketEnd(shared, grain)
+  );
+}
+
 /** The most buckets a window can touch at its grain. */
 function bucketsAtMost(range: Range, grain: Grain): number {
   const days = dayNumber(range.end) - dayNumber(range.start) + 1;
@@ -276,12 +301,12 @@ function bucketsAtMost(range: Range, grain: Grain): number {
 }
 
 /**
- * A block's asks of one series shape: each window once, and windows that no
- * bucket can share merged into one query, each a measure filtered to its
- * window under a filter that is exactly their union. So every bucket holds
- * rows of one window only, with the same rows its window's own query
- * groups, and the part takes the rows of its own window's buckets. Windows
- * a bucket could share, or more rows than the query's page holds, stay apart.
+ * A block's asks of one series shape: each window once, and windows that
+ * merge exactly (`windowsMerge`) merged into one query, each a measure
+ * filtered to its window under a filter that is exactly their union. So
+ * every bucket groups the same rows its windows' own queries group, and the
+ * part takes the rows of its own window's buckets with its own measure.
+ * Other windows, or more rows than the query's page holds, stay apart.
  */
 function seriesQueries(group: readonly SeriesAsk[]): PlannedQuery[] {
   const [first] = group;
@@ -313,7 +338,7 @@ function seriesQueries(group: readonly SeriesAsk[]): PlannedQuery[] {
       last !== undefined &&
       valid(last.range) &&
       valid(window.range) &&
-      earliestBucketStart(window.range.start, grain) > last.range.end &&
+      run.every((each) => windowsMerge(each.range, window.range, grain)) &&
       [...run, window].reduce(
         (rows, each) => rows + bucketsAtMost(each.range, grain),
         0,
@@ -363,7 +388,7 @@ function seriesQueries(group: readonly SeriesAsk[]): PlannedQuery[] {
           ...origin(ask),
           column: `m${String(index)}`,
           rows: {
-            after: run[index - 1]?.range.end ?? null,
+            from: earliestBucketStart(range.start, grain),
             through: range.end,
           },
         })),
@@ -478,7 +503,7 @@ function seriesPart<T extends PartAnswer>(
     const day = typeof row[at] === "string" ? row[at].slice(0, 10) : "";
     if (!ISO_DAY.test(day))
       throw unsplit("A merged series answers each bucket as a date.");
-    return (rows.after === null || day > rows.after) && day <= rows.through;
+    return day >= rows.from && day <= rows.through;
   });
   const masked = answer.masked_fields?.flatMap((each) =>
     each.field === "bucket"
