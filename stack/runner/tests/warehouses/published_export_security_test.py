@@ -2233,8 +2233,10 @@ def test_publish_never_takes_read_lease_lock(
     with warehouse.read_published(source, grant) as reader:
         rows = tuple(row for batch in reader.batches() for row in batch.rows)
         # Hold the coordination lock while the other lane publishes. A publish
-        # that accidentally joins lease coordination would fail or deadlock, so
-        # one publish under the lock proves it; the rest only retire the source.
+        # that accidentally joins lease coordination would fail or deadlock. All
+        # three run under the lock, the third retiring the leased source from
+        # service; each has its own bound, so a loaded host waits for one
+        # publish at a time, never for all three in one wait.
         with (
             psycopg.connect(database.url("jobs_rw"), autocommit=True) as jobs,
             jobs.transaction(),
@@ -2243,8 +2245,8 @@ def test_publish_never_takes_read_lease_lock(
                 "select sync_generation_leased(%s)", (source.run_id,)
             ).fetchone() == (True,)
             with ThreadPoolExecutor(max_workers=1) as pool:
-                pool.submit(rotate, warehouse, source, 1).result(timeout=30)
-        rotate(warehouse, source, 2)
+                for _ in range(3):
+                    pool.submit(rotate, warehouse, source, 1).result(timeout=30)
         assert reader.handoff(rows) == rows
         assert rows[0][1] == Decimal("1.2345")
     assert source.run_id in warehouse.prune_published().removed
