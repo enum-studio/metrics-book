@@ -14,14 +14,19 @@
 #   stack/dev/test-vm.sh resume               let held runs go on
 #   stack/dev/test-vm.sh migrate              once: remove pre-label test objects
 #
+# A timing quoted in a pull request comes only from an --exclusive run, or,
+# for a timing taken outside the test container, from a paused host.
+#
 # A run takes one of the host's slots first, or waits for one in the order the
 # runs asked, and holds it until it exits. The host's size sets the number:
 # one slot for every 5 CPUs and 15 GiB, so a 16-core, 64 GB VM runs three and
-# a 12-core, 32 GB VM two. --exclusive takes every slot, for a measurement
-# that must have the host to itself. The test container gets the host less a
-# reserve for its other containers, and the slots share that. While the host
-# is paused, as for a measurement outside the test container, runs already
-# going finish and new ones wait in order until it resumes.
+# a 12-core, 32 GB VM two. While a stack's jobs on the host are running, new
+# runs get MB_TEST_BUSY_SLOTS of them. --exclusive takes every slot, for a
+# measurement that must have the host to itself. The test container may use
+# every CPU at the lowest CPU weight, so the host's other containers come
+# first, and the host's memory less a reserve for them; the slots share that.
+# While the host is paused, as for a measurement outside the test container,
+# runs already going finish and new ones wait in order until it resumes.
 #
 # Every run keeps results/<sha>/<kind>-<time>/ under the checkouts folder:
 # summary.json and summary.txt (exit code, duration, free disk before and
@@ -36,9 +41,14 @@
 #   MB_TEST_CONTAINER     the test container's name (metrics-book-test)
 #   MB_TEST_FREE_PERCENT  clean first below this much free disk (20)
 #   MB_TEST_SLOTS         how many runs may go at once (from the host's size)
-#   MB_TEST_RESERVE_CPUS, MB_TEST_RESERVE_GIB
-#                         what the test container leaves the host (from the
-#                         host's other containers)
+#   MB_TEST_BUSY_SLOTS    how many runs may go at once while a stack's jobs
+#                         run on the host (1)
+#   MB_TEST_BUSY_CPUS     the CPUs the host's jobs containers use, together,
+#                         that count as their jobs running (1)
+#   MB_TEST_CGROUP_ROOT   where the host's cgroups are (/sys/fs/cgroup)
+#   MB_TEST_RESERVE_GIB   the memory the test container leaves the host (from
+#                         the host's other containers)
+#   MB_TEST_RESERVE_CPUS  CPUs the test container may not use at all (none)
 #   MB_CHECK_CPUS, MB_CHECK_CONTAINER_CPUS
 #                         passed on to mb check in the container when set, to
 #                         run a full gate below the host's default budget
@@ -63,7 +73,7 @@ die() {
 }
 
 usage() {
-  sed -n '6,17p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '6,18p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -290,6 +300,77 @@ slot_files() {
   return 0
 }
 
+# The CPU time every jobs container of a Compose stack on the host has used,
+# one "id microseconds" line each, read from its cgroup. The test container's
+# own stacks run in its inner daemon and are not listed here.
+jobs_cpu() {
+  local root=${MB_TEST_CGROUP_ROOT:-/sys/fs/cgroup} ids id file usage
+  ids=$(docker ps --no-trunc --quiet --filter label=com.docker.compose.service=jobs) ||
+    return 0
+  for id in $ids; do
+    for file in "$root/system.slice/docker-$id.scope/cpu.stat" "$root/docker/$id/cpu.stat"; do
+      [ -r "$file" ] || continue
+      usage=$(awk '$1 == "usage_usec" { print $2 }' "$file")
+      [[ $usage =~ ^[0-9]+$ ]] && echo "$id $usage"
+      break
+    done
+  done
+  return 0
+}
+
+# Whether a stack's jobs on the host are running: its jobs containers used
+# MB_TEST_BUSY_CPUS or more between two samples at least 5 seconds apart, or
+# did within the last 10 minutes, which bridges the quiet moments between a
+# chain's jobs. The last sample and the busy mark live in the slots folder;
+# the caller holds the queue lock. A sample older than a minute says nothing
+# about now, so a new one is taken 5 seconds after a fresh first one, when
+# the host has a jobs container to sample.
+host_busy() {
+  local dir=$1 busy_milli=$((${MB_TEST_BUSY_CPUS:-1} * 1000))
+  local now taken=0 id usage delta=0 until
+  local -A before=()
+  now=$(date +%s)
+  if [ -f "$dir/jobs-cpu" ]; then
+    {
+      read -r taken || true
+      while read -r id usage; do before[$id]=$usage; done
+    } < "$dir/jobs-cpu"
+    [[ $taken =~ ^[0-9]+$ ]] || taken=0
+  fi
+  if [ $((now - taken)) -gt 60 ]; then
+    jobs_cpu > "$dir/jobs-cpu.new"
+    before=()
+    while read -r id usage; do before[$id]=$usage; done < "$dir/jobs-cpu.new"
+    taken=$now
+    if [ "${#before[@]}" -gt 0 ]; then
+      sleep 5
+      now=$(date +%s)
+    else
+      # No jobs container to sample: only an earlier mark can say busy.
+      {
+        echo "$now"
+        cat "$dir/jobs-cpu.new"
+      } > "$dir/jobs-cpu"
+      rm -f "$dir/jobs-cpu.new"
+    fi
+  fi
+  if [ $((now - taken)) -ge 5 ]; then
+    {
+      echo "$now"
+      jobs_cpu
+    } > "$dir/jobs-cpu.new"
+    while read -r id usage; do
+      [ -n "${before[$id]:-}" ] && [ "$usage" -ge "${before[$id]}" ] &&
+        delta=$((delta + usage - before[$id]))
+    done < <(tail -n +2 "$dir/jobs-cpu.new")
+    mv "$dir/jobs-cpu.new" "$dir/jobs-cpu"
+    [ $((delta / 1000 / (now - taken))) -ge "$busy_milli" ] &&
+      echo $((now + 600)) > "$dir/jobs-busy"
+  fi
+  until=$(cat "$dir/jobs-busy" 2> /dev/null || echo 0)
+  [[ $until =~ ^[0-9]+$ ]] && [ "$now" -lt "$until" ]
+}
+
 # Takes a free slot on fd 7, or with exclusive=1 every slot, held until the
 # script exits, however it exits: the kernel drops a lock with its last open
 # file, so a killed run frees its slot once the docker exec it started has
@@ -299,8 +380,12 @@ slot_files() {
 # takes all slots at once or none, so the runs behind it wait until the ones
 # running end. While the paused file exists, whatever it holds, the head of
 # the queue waits; it checks the file under the queue lock, as pause writes it.
+# While a stack's jobs on the host are running (host_busy), the head of the
+# queue takes one of the first MB_TEST_BUSY_SLOTS slots only; runs already
+# going keep theirs. An exclusive run is not held back by it.
 take_slot() {
   local slots=$1 exclusive=$2 dir=$checkouts/slots
+  local busy_slots=${MB_TEST_BUSY_SLOTS:-1} open busy
   mkdir -p "$dir/queue"
   exec 6> "$dir/queue.lock"
   flock 6
@@ -312,6 +397,9 @@ take_slot() {
   exec 8> "$ticket"
   flock 8
   local said='' ahead other slot fd held reason file files
+  [[ $busy_slots =~ ^[1-9][0-9]*$ ]] || die "MB_TEST_BUSY_SLOTS must be a whole number from 1, not $busy_slots"
+  [[ ${MB_TEST_BUSY_CPUS:-1} =~ ^[1-9][0-9]*$ ]] ||
+    die "MB_TEST_BUSY_CPUS must be a whole number from 1, not $MB_TEST_BUSY_CPUS"
   while :; do
     ahead=0
     for other in "$dir"/queue/*; do
@@ -322,7 +410,7 @@ take_slot() {
         ahead=$((ahead + 1))
       fi
     done
-    reason=
+    reason='' busy=''
     if [ -e "$dir/paused" ]; then
       reason=$(head -c 300 "$dir/paused" 2> /dev/null || true)
       reason=${reason:-paused}
@@ -348,27 +436,37 @@ take_slot() {
         exec {fd}>&-
       done
     elif [ "$ahead" = 0 ] && [ -z "$reason" ]; then
-      for ((slot = 1; slot <= slots; slot++)); do
+      open=$slots busy=
+      if [ "$busy_slots" -lt "$slots" ] && host_busy "$dir"; then
+        open=$busy_slots busy=1
+      fi
+      for ((slot = 1; slot <= open; slot++)); do
         exec 7> "$dir/slot-$slot.lock"
         if flock --nonblock 7; then
           rm -f "$ticket"
           exec 8>&- 6>&-
-          say "took test slot $slot of $slots"
+          if [ -n "$busy" ]; then
+            say "took test slot $slot of $slots; the host's jobs are running, so $open may run at once"
+          else
+            say "took test slot $slot of $slots"
+          fi
           return
         fi
         exec 7>&-
       done
     fi
     exec 6>&-
-    if [ "$said" != "$ahead:$reason" ]; then
+    if [ "$said" != "$ahead:$reason:${busy:-}" ]; then
       if [ -n "$reason" ]; then
         say "test runs are paused ($reason) until test-vm.sh resume: number $((ahead + 1)) in the queue"
       elif [ "$exclusive" = 1 ] && [ "$ahead" = 0 ]; then
         say "waiting for all $slots test slots to be free: first in the queue"
+      elif [ -n "${busy:-}" ] && [ "$ahead" = 0 ]; then
+        say "the host's jobs are running, so $open of $slots test slots may be used until 10 minutes after they end: first in the queue"
       else
         say "waiting for one of $slots test slots: number $((ahead + 1)) in the queue"
       fi
-      said=$ahead:$reason
+      said=$ahead:$reason:${busy:-}
     fi
     sleep 1
     exec 6> "$dir/queue.lock"
@@ -376,38 +474,36 @@ take_slot() {
   done
 }
 
-# Caps the test container at the host less a reserve for the host's other
-# containers, before each run, so the runs in its slots share what is left.
-# The reserve is those containers' own CPU and memory limits, bounded to half
-# the host so tests keep the other half, and at least 1 CPU and 2 GiB for the
-# host itself. MB_TEST_RESERVE_CPUS and MB_TEST_RESERVE_GIB set it instead,
-# still leaving the test container at least 1 CPU and 2 GiB. Memory goes down
+# Sets the test container's share of the host before each run, so the runs in
+# its slots share it. CPU: every CPU, at the lowest CPU weight (--cpu-shares 2
+# is cpu.weight 1), so the host's other containers get the CPU they ask for
+# first and the tests the rest. A hard cap of 8 of 16 CPUs cost readers of a
+# live stack beside a full load as much as this does, and gave the tests half
+# the CPU. MB_TEST_RESERVE_CPUS keeps that many CPUs from the tests outright.
+# Memory: the host less a reserve for its other containers, their own memory
+# limits bounded to half the host, and at least 2 GiB for the host itself;
+# MB_TEST_RESERVE_GIB sets it instead, still leaving the test container 2 GiB.
+# Memory goes down
 # only while what the container cannot give back, its anonymous and shared
 # memory, is below the new cap: the kernel drops page cache to fit, and no
 # running test is killed for it. Above it the container keeps the memory cap
 # it has. A run never starts above its share: if the caps cannot be set, it
 # goes on only under caps the container already has that fit the share, and
-# refuses when they are higher or unset, as on a recreated container.
+# refuses when they are higher or unset, or without the lowest CPU weight, as
+# on a recreated container.
 share_host() {
   local slots=$1 exclusive=$2 cpus bytes
   read -r cpus bytes < <(docker info --format '{{.NCPU}} {{.MemTotal}}') ||
     die "docker cannot say how many CPUs and how much memory the host has"
   local gib=$((1024 * 1024 * 1024))
   local host_milli=$((cpus * 1000)) reserve_milli=0 reserve_bytes=0
-  local ids name nano quota period memory
+  local ids name memory
   ids=$(docker ps --quiet)
   # shellcheck disable=SC2086 # one argument per container id
-  while read -r name nano quota period memory; do
+  while read -r name memory; do
     [ "$name" = "/$container" ] && continue
-    if [ "$nano" -gt 0 ]; then
-      reserve_milli=$((reserve_milli + nano / 1000000))
-    elif [ "$quota" -gt 0 ] && [ "$period" -gt 0 ]; then
-      reserve_milli=$((reserve_milli + quota * 1000 / period))
-    fi
     reserve_bytes=$((reserve_bytes + memory))
-  done < <([ -z "$ids" ] || docker inspect --format \
-    '{{.Name}} {{.HostConfig.NanoCpus}} {{.HostConfig.CpuQuota}} {{.HostConfig.CpuPeriod}} {{.HostConfig.Memory}}' $ids)
-  reserve_milli=$((reserve_milli > host_milli / 2 ? host_milli / 2 : reserve_milli))
+  done < <([ -z "$ids" ] || docker inspect --format '{{.Name}} {{.HostConfig.Memory}}' $ids)
   reserve_bytes=$((reserve_bytes > bytes / 2 ? bytes / 2 : reserve_bytes))
   if [ -n "${MB_TEST_RESERVE_CPUS:-}" ]; then
     [[ $MB_TEST_RESERVE_CPUS =~ ^[0-9]+$ ]] || die "MB_TEST_RESERVE_CPUS must be a whole number, not $MB_TEST_RESERVE_CPUS"
@@ -417,12 +513,11 @@ share_host() {
     [[ $MB_TEST_RESERVE_GIB =~ ^[0-9]+$ ]] || die "MB_TEST_RESERVE_GIB must be a whole number, not $MB_TEST_RESERVE_GIB"
     reserve_bytes=$((MB_TEST_RESERVE_GIB * gib))
   fi
-  reserve_milli=$((reserve_milli < 1000 ? 1000 : reserve_milli))
   reserve_bytes=$((reserve_bytes < 2 * gib ? 2 * gib : reserve_bytes))
   local test_milli=$((host_milli - reserve_milli)) test_bytes=$((bytes - reserve_bytes))
   [ "$test_milli" -ge 1000 ] && [ "$test_bytes" -ge $((2 * gib)) ] ||
     die "a reserve of $((reserve_milli / 1000)) CPUs and $((reserve_bytes / gib)) GiB leaves the test container less than 1 CPU and 2 GiB of $cpus CPUs and $((bytes / gib)) GiB"
-  local limits=(--cpus "$((test_milli / 1000)).$(printf '%03d' $((test_milli % 1000)))")
+  local limits=(--cpus "$((test_milli / 1000)).$(printf '%03d' $((test_milli % 1000)))" --cpu-shares 2)
   local used held
   used=$(docker exec "$container" awk '$1 == "anon" || $1 == "shmem" { sum += $2 } END { printf "%.0f\n", sum }' \
     /sys/fs/cgroup/memory.stat 2> /dev/null) || used=
@@ -435,9 +530,9 @@ share_host() {
     say "the test container keeps its memory cap of $held bytes: it holds ${used:-an unknown amount of} bytes it cannot give back, not less than its share of $test_bytes"
   fi
   if ! docker update "${limits[@]}" "$container" > /dev/null; then
-    local held_nano held_quota held_period held_bytes held_milli=0
-    read -r held_nano held_quota held_period held_bytes < <(docker inspect --format \
-      '{{.HostConfig.NanoCpus}} {{.HostConfig.CpuQuota}} {{.HostConfig.CpuPeriod}} {{.HostConfig.Memory}}' \
+    local held_nano held_quota held_period held_bytes held_shares held_milli=0
+    read -r held_nano held_quota held_period held_bytes held_shares < <(docker inspect --format \
+      '{{.HostConfig.NanoCpus}} {{.HostConfig.CpuQuota}} {{.HostConfig.CpuPeriod}} {{.HostConfig.Memory}} {{.HostConfig.CpuShares}}' \
       "$container") || die "could not cap $container at its share of the host, nor read its caps; refusing to run uncapped"
     if [ "$held_nano" -gt 0 ]; then
       held_milli=$((held_nano / 1000000))
@@ -445,17 +540,17 @@ share_host() {
       held_milli=$((held_quota * 1000 / held_period))
     fi
     [ "$held_milli" -gt 0 ] && [ "$held_milli" -le "$test_milli" ] &&
-      [ "$held_bytes" -gt 0 ] && [ "$held_bytes" -le "$test_bytes" ] ||
-      die "could not cap $container at its share of ${limits[1]} CPUs and $test_bytes bytes, and its current caps ($held_milli thousandths of a CPU, $held_bytes bytes; 0 is none) do not fit it; refusing the run"
-    say "could not cap $container at its share; its current caps of $held_milli thousandths of a CPU and $held_bytes bytes fit it, so the run goes on under them"
+      [ "$held_bytes" -gt 0 ] && [ "$held_bytes" -le "$test_bytes" ] &&
+      [ "${held_shares:-0}" = 2 ] ||
+      die "could not cap $container at its share of ${limits[1]} CPUs at CPU shares 2 and $test_bytes bytes, and its current caps ($held_milli thousandths of a CPU at CPU shares ${held_shares:-0}, $held_bytes bytes; 0 is none) do not fit it; refusing the run"
+    say "could not cap $container at its share; its current caps of $held_milli thousandths of a CPU at CPU shares 2 and $held_bytes bytes fit it, so the run goes on under them"
     return
   fi
   if [ "$exclusive" = 1 ]; then
-    say "the test container gets ${limits[1]} CPUs and $((test_bytes / gib)) GiB of $cpus CPUs and $((bytes / gib)) GiB, all of it for this exclusive run"
+    say "the test container gets ${limits[1]} of $cpus CPUs at the lowest CPU weight, behind the host's other containers, and $((test_bytes / gib)) GiB of $((bytes / gib)) GiB, all of it for this exclusive run"
     return
   fi
-  local each=$((test_milli / slots / 100))
-  say "the test container gets ${limits[1]} CPUs and $((test_bytes / gib)) GiB of $cpus CPUs and $((bytes / gib)) GiB: $((each / 10)).$((each % 10)) CPUs and $((test_bytes / slots / gib)) GiB for each of $slots slots"
+  say "the test container gets ${limits[1]} of $cpus CPUs at the lowest CPU weight, behind the host's other containers, and $((test_bytes / gib)) GiB of $((bytes / gib)) GiB: $((test_bytes / slots / gib)) GiB for each of $slots slots"
 }
 
 # Once, on a VM set up before the test labels: test objects made then carry

@@ -270,7 +270,19 @@ prints its place in the queue while it waits. The slot is a lock in
 run killed outright frees it once its `docker exec` has ended too.
 `MB_TEST_SLOTS` sets the number instead.
 
-A measurement needs the VM to itself. `proof --exclusive` and
+While a stack's jobs on the host are running, new runs get fewer slots:
+`MB_TEST_BUSY_SLOTS`, 1 unless set. The jobs count as running when the
+host's Compose `jobs` containers used `MB_TEST_BUSY_CPUS` CPUs or more, 1
+unless set, between two samples of their cgroups' CPU time, and for 10
+minutes after, which bridges the quiet moments between a chain's jobs.
+Runs already going keep their slots, and an exclusive run is not held back.
+Fewer runs is what helps the live stack here: its readers paid about a
+quarter more beside a full test load, under a hard CPU cap as much as
+without one.
+
+A timing quoted in a pull request comes only from an `--exclusive` run, or,
+for a timing taken outside the test container, from a paused VM. A
+measurement needs the VM to itself. `proof --exclusive` and
 `full --exclusive` take every slot at once when they reach the head of the
 queue, and the runs behind them wait until they end. For a measurement
 outside the test container, such as a live stack's own timing, pause the
@@ -280,19 +292,22 @@ finish and returns once every slot is free. Queued runs print the reason.
 `/srv/checkouts`. A pause holds test runs only: `clean` and `install` still
 run, so leave them for after the window.
 
-Before each run the script caps the test container at the host less a
-reserve for the host's other containers, and the slots share what is left.
-The reserve is those containers' own CPU and memory limits, bounded to half
-the host and at least 1 CPU and 2 GiB for the host itself. On a 16-core,
-64 GB VM whose live stack declares more than half, the tests get 8 CPUs and
-32 GiB, about 2.7 CPUs and 10 GiB a slot. A run alone may use the whole
-share. Memory goes down only while the container's anonymous and shared memory
+Before each run the script sets the test container's share of the host,
+and the slots share it. CPU: every CPU, at the lowest CPU weight
+(`--cpu-shares 2`, cpu.weight 1), so the host's other containers get the CPU
+they ask for first and the tests use the rest. On a 16-core, 64 GB VM
+beside a live stack under a full test load, a hard cap of 8 CPUs cost the
+live stack's readers as much as this does and gave the tests half the CPU.
+`MB_TEST_RESERVE_CPUS` keeps that many CPUs from the tests outright. Memory:
+the host less a reserve, the other containers' own memory limits, bounded
+to half the host and at least 2 GiB for the host itself; on that VM, 32 GiB,
+about 10 GiB a slot. `MB_TEST_RESERVE_GIB` sets the memory reserve instead.
+Memory goes down only while the container's anonymous and shared memory
 is below the new cap; the kernel drops page cache to fit. A run never starts
 above its share: if `docker update` fails, it goes on only under caps the
-container already has that fit the share, and refuses when they are higher or
-unset, as on a recreated container. It also refuses when the container holds
-more than its share and has no memory cap to keep.
-`MB_TEST_RESERVE_CPUS` and `MB_TEST_RESERVE_GIB` set the reserve instead. The results
+container already has that fit the share, at the lowest CPU weight, and
+refuses otherwise, as on a recreated container. It also refuses when the
+container holds more than its share and has no memory cap to keep. The results
 stay in `/srv/checkouts/results/$SHA/<kind>-<time>/`:
 
 - `summary.txt` and `summary.json`: the exit code, the duration, and the
