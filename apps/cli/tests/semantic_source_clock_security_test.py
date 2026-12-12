@@ -69,7 +69,8 @@ def cases() -> Iterator[str]:
             yield f"date_trunc('day', cast({quoted} as {kind}))"
     for word in WORDS:
         head, tail = word[:2], word[2:]
-        yield f"cast('{head}'\n  '{tail}' as timestamp)"
+        for line_break in ("\n", "\r", "\r\n"):
+            yield f"cast('{head}'{line_break}  '{tail}' as timestamp)"
         escaped = "".join(f"!{ord(c):04X}" if c == "o" else c for c in word)
         yield f"cast(U&'{escaped}' UESCAPE '!' as timestamp)"
 
@@ -122,10 +123,13 @@ def duckdb_reads() -> set[str]:
 
 
 def refused(case: str) -> bool:
-    for heredoc in ("@sql", "@aql"):
+    """Refused in an SQL and an AQL definition, and in a plain AML string
+    that is not a name, type, format, label or description."""
+    quoted = '"' + case.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    for definition in (f"@sql {case} ;;", f"@aql {case} ;;", f"{quoted}"):
         aml = (
             "Model m {\n  table_name: 'marts.orders'\n"
-            f"  dimension d {{ type: 'date' definition: {heredoc} {case} ;; }}\n}}\n"
+            f"  dimension d {{ type: 'date' value: {definition} }}\n}}\n"
         )
         if calendar_refusal(tokenize(aml, Path("m.model.aml")), "m.model.aml") is None:
             return False
@@ -146,6 +150,7 @@ def test_every_string_postgres_reads_as_the_clock_is_refused(
         "cast('tomorrow1:00' as date)",
         "greatest(date '2001-02-03', 'yesterday')",
         "cast('no'\n  'w' as timestamp)",
+        "cast('no'\r  'w' as timestamp)",
         "cast(U&'n!006Fw' UESCAPE '!' as timestamp)",
     } <= postgres_reads
     assert [

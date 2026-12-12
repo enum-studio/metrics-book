@@ -104,9 +104,10 @@ _CLOCK_STRING = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 # Postgres joins two strings with only whitespace and a line break between
-# them: 'no'\n'w' is 'now'. A string of whitespace and a line break matches
-# too, which only refuses more.
-_JOINED_STRINGS = re.compile(r"'[ \t\r\f\v]*\n\s*'")
+# them, and a carriage return alone is a line break: 'no'\n'w' and 'no'\r'w'
+# are 'now'. A string of whitespace and a line break matches too, which only
+# refuses more.
+_JOINED_STRINGS = re.compile(r"'[ \t\f\v]*[\r\n]\s*'")
 # AML properties whose strings name a table, a type or a format, or describe
 # a field, and never reach SQL as a string. Every other string, such as a
 # filter value or a function argument, is read like SQL.
@@ -176,9 +177,11 @@ def calendar_refusal(tokens: list[Token], path: str) -> CalendarRefusal | None:
                 and tokens[index - 1].kind == ":"
                 and tokens[index - 2].text in _NAMING_PROPERTIES
             )
-            if not names and (found := _CLOCK_STRING.search(token.text)):
-                return refused(token, "clock", found[0])
-            continue
+            if names:
+                continue
+            # Any other string is read like SQL.
+            if "\\" in token.text:
+                return refused(token, "comment_or_escape", "\\")
         # ${name} puts another AML value into this SQL or AQL, unread here.
         if "${" in token.text:
             return refused(token, "interpolation", "${")
