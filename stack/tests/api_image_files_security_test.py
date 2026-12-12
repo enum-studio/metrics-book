@@ -56,6 +56,10 @@ def planted_project(tmp_path: Path, name: str | None, shape: str) -> Path:
         code_owner="@test-operator",
         own_repository=True,
     )
+    # access/apps.yml is a project file the api image copies when the project
+    # has one (#252). Declaring no app still gives the image the file, so every
+    # case proves it lands root-owned and 0644 like the other access files.
+    (root / "access/apps.yml").write_text("apps: []\n")
     # Named contexts come from fixed folders, written before any input is
     # planted, so no malformed input is read before COPY sees it.
     (root / ".metrics_book/state/empty-blocks").mkdir(parents=True)
