@@ -93,8 +93,11 @@ import { createQueryEmbedder } from "./embedding/embedder.js";
 import { guardedFetch } from "./http/guarded-fetch.js";
 import { createCatalogService } from "./services/catalog.js";
 import { keepCatalogGraphWarm } from "./services/catalog-graph.js";
-import { keepTagCatalogsWarm } from "./services/masking-warm.js";
-import { PLACEMENT_CACHE_CATALOGS } from "./services/query-masking.js";
+import {
+  keepTagCatalogsWarm,
+  warmPlanProofs,
+} from "./services/masking-warm.js";
+import { placementCacheCatalogs } from "./services/query-masking.js";
 import { createSearchService } from "./services/search.js";
 import {
   createResourceUsage,
@@ -911,20 +914,40 @@ const graphKeeper = keepCatalogGraphWarm(pool, (error) => {
   });
 });
 await graphKeeper.ready;
-// The tag catalogs masking reads are read now for the datasets readers used
-// most recently, and kept current after each catalog change or publish, so a
-// reader's first query does not read one whole. Masking still decides every
-// query; a failure is logged at most once a minute and readers read them.
+// The tag catalogs masking reads are read now for every served dataset (up to
+// what the cache keeps, those readers used most recently first), and again when a catalog sync or a publish notifies that
+// they changed (migration 0129), so a reader's first query does not read one
+// whole. Masking still decides every query; a failure is logged at most once
+// a minute and readers read them.
 let tagFailureLogged = 0;
+// The keeper's one listening connection has a pool of its own, so it takes
+// no slot from the requests'. Its LISTEN and UNLISTEN have the main pool's
+// deadlines, so a stalled server cannot hold the keeper or shutdown.
+const tagListenerPool = databasePool({
+  connectionString: config.databaseUrl,
+  max: 1,
+  connectionTimeoutMillis: 2_000,
+  statement_timeout: 2_000,
+  query_timeout: 2_100,
+});
+tagListenerPool.on("error", (error) => {
+  logger.error("tag catalog listener connection failed", {
+    error: String(error),
+  });
+});
 const tagKeeper = keepTagCatalogsWarm(
   queries,
-  await ops.recentDatasets(PLACEMENT_CACHE_CATALOGS),
-  (error) => {
-    if (Date.now() - tagFailureLogged < 60_000) return;
-    tagFailureLogged = Date.now();
-    logger.warn("the tag catalogs could not be read ahead; readers read them", {
-      error: String(error),
-    });
+  await ops.recentDatasets(placementCacheCatalogs(catalog.names().length)),
+  {
+    listener: () => tagListenerPool.connect(),
+    failed: (error) => {
+      if (Date.now() - tagFailureLogged < 60_000) return;
+      tagFailureLogged = Date.now();
+      logger.warn(
+        "the tag catalogs could not be read ahead; readers read them",
+        { error: String(error) },
+      );
+    },
   },
 );
 await tagKeeper.ready;
@@ -940,6 +963,10 @@ const server = serve(
   },
 );
 
+// Today's kept plans are parsed and proved once more after the api listens,
+// so its first readers find them parsed. It yields between plans.
+const proofWarm = warmPlanProofs(ops.takePreloadedSql());
+
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
   auth.anonymousLimits?.close();
@@ -954,6 +981,7 @@ function shutDown(signal: NodeJS.Signals): void {
     Promise.all([
       graphKeeper.stop(),
       tagKeeper.stop(),
+      proofWarm.stop(),
       alertChecks.stop(),
       deliveryReconciliation.stop(),
       notificationDelivery.stop(),
@@ -962,6 +990,7 @@ function shutDown(signal: NodeJS.Signals): void {
         eventLoop.close();
         return Promise.all([
           pool.end(),
+          tagListenerPool.end(),
           queryResultPool.end(),
           auditPool.end(),
           limiterPool.end(),

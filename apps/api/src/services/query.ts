@@ -7,6 +7,7 @@ import {
   type QueryMasking,
   recheckStoredMasking,
   createPlacementReader,
+  placementCacheCatalogs,
   requestMasking,
   SOURCE_CHECK_PREFIX,
   STORED_RESULT_REFUSAL,
@@ -1243,7 +1244,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
     maskingKey,
   } = deps;
   const { ui } = deps;
-  const placements = createPlacementReader(pool);
+  // One kept tag catalog per served dataset, so each first reader finds one.
+  const placements = createPlacementReader(
+    pool,
+    placementCacheCatalogs(catalog.names().length),
+  );
   const tagPolicies = deps.tagPolicies ?? catalogTagPolicies(pool);
   const logger = deps.logger ?? createLogger("warn");
   // Compiled SQL lives with the service, as definitions do; its key also
