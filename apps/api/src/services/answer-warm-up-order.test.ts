@@ -91,11 +91,10 @@ it("gives the shapes of the people and service accounts who read data in the las
          values ($1,'Warm shape',$2,'oidc',true,now())`,
       [person(name), email(name)],
     );
-  // A person's shape is every rule that admits them, merged.
+  // A person's shape is what the rules that admit them give, resolved now.
   await migrator.query(
     `insert into access_assignment(email,provider,roles,attributes,created_by,accepted_user_id,accepted_at)
-       values ($1,'oidc','{viewer}',$2,'warm-shape-test',$3,now()),
-              ($1,'oidc','{editor}','{}','warm-shape-test',$3,now()),
+       values ($1,'oidc','{viewer,editor}',$2,'warm-shape-test',$3,now()),
               ($4,'oidc','{viewer}',$5,'warm-shape-test',$6,now()),
               ($7,'oidc','{viewer}',$8,'warm-shape-test',$9,now())`,
     [
