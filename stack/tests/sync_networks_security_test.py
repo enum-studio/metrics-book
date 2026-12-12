@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 from testkit.compose_memory import API_CPUS, API_MEMORY
 
-from metrics_book.sizing import API, API_MEMORY_MAX_MIB
+from metrics_book.sizing import API, API_MAX_CPUS, API_MEMORY_MAX_MIB
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -33,7 +33,8 @@ def test_sync_reuses_exact_networks_and_api_limits() -> None:
     }
     assert API_MEMORY == "${MB_API_MEMORY:-${MB_HOST_API_MEMORY:-512m}}"
     assert API_CPUS == "${MB_API_CPUS:-${MB_HOST_API_CPUS:-1}}"
-    assert (API.floor_memory_mib, API.floor_cpus, API_MEMORY_MAX_MIB) == (512, 1, 2048)
+    assert (API.floor_memory_mib, API.floor_cpus) == (512, 1)
+    assert (API_MEMORY_MAX_MIB, API_MAX_CPUS) == (2048, 4)
     assert services["jobs"]["cap_add"] == [
         "CHOWN",
         "SETUID",
