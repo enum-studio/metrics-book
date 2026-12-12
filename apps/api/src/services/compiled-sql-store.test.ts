@@ -313,6 +313,61 @@ describe("compiled SQL shared across api processes", () => {
     expect(logs.join("\n")).not.toContain("select");
   });
 
+  it("never keeps a request past 7 days unread by compiling it ahead", async () => {
+    const today = utcDayOf(Date.now());
+    const tomorrow = nextUtcDayOf(Date.now());
+    const late = Date.parse(`${today}T23:50:00.000Z`);
+    const compiled = (_aql: string, referenceTime?: string) =>
+      `select 1 where day >= date '${(referenceTime ?? new Date(late).toISOString()).slice(0, 10)}'`;
+    const recent = compile(
+      "explore { measures { order_count } filters { orders.day matches @(last month) } }",
+    );
+    const stale = compile(
+      "explore { measures { order_count } filters { orders.day matches @(last 30 days) } }",
+    );
+    const api = apiProcess({ now: () => late, compiled });
+    for (const [request, days] of [
+      [recent, 6],
+      [stale, 8],
+    ] as const) {
+      api.store.set(compiledSqlKey(request, today), compiled(request.aql), {
+        ...request,
+        utcDay: today,
+      });
+      await delay(50);
+      await migrator.query(
+        "update compiled_sql set used_at = clock_timestamp() - make_interval(days => $2) where aql = $1",
+        [request.aql, days],
+      );
+    }
+    await stored(2);
+    const ages = async () =>
+      (
+        await migrator.query<{ aql: string; day: string; days: number }>(
+          `select aql, to_char(utc_day, 'YYYY-MM-DD') as day,
+                  round(extract(epoch from clock_timestamp() - used_at) / 86400)::int as days
+             from compiled_sql order by aql, utc_day`,
+        )
+      ).rows;
+    expect(await api.store.aheadOfMidnight()).toMatchObject({ kept: 1 });
+    // Only the request read in the last 7 days, and its row compiled ahead is
+    // as old as that read; reading today's SQL to check it marks nothing read.
+    expect(await ages()).toEqual([
+      { aql: stale.aql, day: today, days: 8 },
+      { aql: recent.aql, day: today, days: 6 },
+      { aql: recent.aql, day: tomorrow, days: 6 },
+    ]);
+    // A boot recompile under a new definition keeps the read's age too, and
+    // never takes up the request unread for 8 days.
+    await migrator.query("delete from compiled_sql where utc_day = $1", [
+      tomorrow,
+    ]);
+    const old = apiProcess({ digest: "b".repeat(64), compiled });
+    await old.store.warm();
+    expect(old.compiles).toEqual([recent.aql]);
+    expect((await ages()).map((row) => row.days)).toEqual([8, 6, 6]);
+  });
+
   it("reads a row-scoped request from this process's memory only", async () => {
     const sales = compile(SALES);
     apiProcess().store.set(sales.key, "select 1", sales);

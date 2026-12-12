@@ -167,9 +167,9 @@ const admission = createQueryAdmission({
   ),
 });
 /**
- * The admission's size and how busy it is, for the answer warm-up
- * (services/answer-warm-up.ts), which paces itself from the slots and starts
- * a read only while no query waits.
+ * The admission's size and how busy it is, for work done ahead of readers
+ * (services/compile-ahead.ts), which starts only while no query waits and
+ * at least half the slots are free.
  */
 export const anfraAdmission = Object.freeze({
   slots: ANFRA_QUERIES_IN_FLIGHT,

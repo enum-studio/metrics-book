@@ -166,12 +166,15 @@ export function sharedCompiledSql(options: {
   const store = async (key: string, sql: string, shared: SharedCompile) => {
     const stamp = await compiler();
     if (stamp === null || Buffer.byteLength(sql) > STORED_SQL_BYTES) return;
+    // A row compiled ahead keeps its read's age, never a later one.
     await pool.query(
       `insert into compiled_sql
-         (key, compiler, dataset, aql, input, semantic_source_digest, utc_day, sql)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)
+         (key, compiler, dataset, aql, input, semantic_source_digest, utc_day, sql, used_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8,
+               least(coalesce($9::timestamptz, clock_timestamp()), clock_timestamp()))
        on conflict (key, compiler) do update
-         set sql = excluded.sql, used_at = clock_timestamp()`,
+         set sql = excluded.sql,
+             used_at = greatest(compiled_sql.used_at, excluded.used_at)`,
       [
         key,
         stamp,
@@ -181,6 +184,7 @@ export function sharedCompiledSql(options: {
         shared.semanticSourceDigest,
         shared.utcDay,
         sql,
+        shared.usedAt ?? null,
       ],
     );
     inserts += 1;
@@ -287,7 +291,19 @@ export function sharedCompiledSql(options: {
           { pool, engine, catalog, admission: options.admission, now },
           {
             compiler,
-            get: (key) => shared.get(key),
+            // Reads what is kept without marking it read: compiling ahead
+            // is not a reader.
+            get: async (key) => {
+              const kept = memory.get(key);
+              if (kept !== undefined) return kept;
+              const stamp = await compiler();
+              if (stamp === null) return undefined;
+              const { rows } = await pool.query<{ sql: string }>(
+                "select sql from compiled_sql where key = $1 and compiler = $2",
+                [key, stamp],
+              );
+              return rows[0]?.sql;
+            },
             store,
             // Stops at the day's turn: what is left is the new day's, which
             // its readers compile.
@@ -359,6 +375,7 @@ export function sharedCompiledSql(options: {
           keep: (sql) => {
             preloaded = sql;
           },
+          stop: stopped,
         },
       ),
   };
@@ -479,6 +496,8 @@ async function warmCompiledSql(
     prune: () => Promise<unknown>;
     /** Gets the SQL read back, the most recently used first. */
     keep?: (sql: string[]) => void;
+    /** Stops the compiles still running after it serves, at shutdown. */
+    stop?: () => boolean;
   },
 ): Promise<WarmReport> {
   const { memory, pool, engine, catalog, logger, now } = context;
@@ -520,8 +539,9 @@ async function warmCompiledSql(
       aql: string;
       input: unknown;
       changed: boolean;
+      used_at: Date;
     }>(
-      `select dataset, aql, input, changed from (
+      `select dataset, aql, input, changed, used_at from (
          select distinct on (dataset, aql, input) dataset, aql, input, used_at,
                 (compiler <> $1 or semantic_source_digest <> $2) as changed
            from compiled_sql
@@ -547,7 +567,10 @@ async function warmCompiledSql(
         { ...request, semanticSourceDigest: digest },
         day,
       );
-      return memory.get(key) === undefined ? [request] : [];
+      // Compiled again, it is as old as the read it was compiled for.
+      return memory.get(key) === undefined
+        ? [{ ...request, usedAt: row.used_at }]
+        : [];
     });
     const probes = await probeOrder(pool, catalog);
     report.left = probes.length + pending.length;
@@ -567,6 +590,7 @@ async function warmCompiledSql(
             await own.store(key, sql, shared);
           },
           ...(context.admission && { admission: context.admission }),
+          ...(own.stop && { stop: own.stop }),
           now,
           each: (compiled) => {
             if (compiled) report.recompiled += 1;
@@ -624,8 +648,9 @@ async function compileNextDay(
     dataset: string;
     aql: string;
     input: unknown;
+    used_at: Date;
   }>(
-    `select dataset, aql, input from (
+    `select dataset, aql, input, used_at from (
        select distinct on (dataset, aql, input) dataset, aql, input, used_at
          from compiled_sql
         where used_at > clock_timestamp() - make_interval(days => $2)
@@ -638,7 +663,10 @@ async function compileNextDay(
       const request = admittedRequest(row);
       if (request === undefined) return [];
       const horizon = compiledSqlHorizon(catalog, request.aql, request.input);
-      return horizon.oneDay && !horizon.anyDay ? [request] : [];
+      // The next day's row is as old as the read it is compiled for.
+      return horizon.oneDay && !horizon.anyDay
+        ? [{ ...request, usedAt: row.used_at }]
+        : [];
     })
     .slice(0, aheadBudget(processes));
   return compileAhead(

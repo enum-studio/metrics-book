@@ -25,6 +25,8 @@ export type AheadRequest = {
   dataset: string;
   aql: string;
   input: QueryTransforms | undefined;
+  /** When readers last asked for it; what it keeps is no newer. */
+  usedAt?: Date;
 };
 
 /** Requests compiled ahead in one pass for each anfra process. */
@@ -154,6 +156,7 @@ export async function compileAhead(
     input: request.input,
     semanticSourceDigest: digest,
     utcDay,
+    ...(request.usedAt !== undefined && { usedAt: request.usedAt }),
   });
 
   // Each answers whether anfra compiled for the request.

@@ -308,9 +308,11 @@ for a fresh Profit page.
 - **Compiled ahead.** Built 12 December 2026 (`compile-ahead.ts`). A cold
   read should compile nothing on its critical path, so the api compiles
   before readers ask, and only compiles: no row, decision or mask.
-  - At boot, the stored requests to compile again go side by side, one per
-    anfra process (`engine.processes()`, one without the pool): up to 200
-    per process and 2,000 in all. The boot waits at most 20 seconds, well
+  - At boot, the stored requests to compile again go one at a time, up to
+    200. When the engine lists several anfra processes (`processes()`, from
+    the process pool), they go one per process at a time, up to 200 per
+    process and 2,000 in all. A row compiled again or ahead keeps the age of
+    the read it was compiled for, so nothing outlives 7 days unread. The boot waits at most 20 seconds, well
     inside the healthcheck's minute; the rest go on after it serves, each
     compile starting only while no reader's query waits for anfra and at
     least half its slots are free.

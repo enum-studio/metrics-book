@@ -344,6 +344,12 @@ export type SharedCompile = {
   input: QueryTransforms | undefined;
   semanticSourceDigest: string;
   utcDay: string;
+  /**
+   * When readers last asked for it, for SQL compiled ahead of them: a row
+   * compiled ahead is as old as the read it was compiled for, so compiling
+   * ahead never keeps a request past the store's 7 days unread.
+   */
+  usedAt?: Date;
 };
 
 /** Where a governed query's compiled SQL is kept: memory, or memory and Postgres. */

@@ -3696,10 +3696,13 @@ compile instead of two.
   at most 1,000 and 8 MiB of SQL. Then, without a principal and one at a
   time, it compiles one fixed probe per served dataset
   (`explore { measures { probe: 1 } }`, no field named; its SQL is discarded,
-  never kept or stored) and up to 200 stored requests per anfra process
-  (2,000 at most) from the last 7 days that a new definition or anfra
-  changed, or that are keyed by an earlier UTC day, one compile per anfra
-  process at a time (`compile-ahead.ts`). It waits at most 20 seconds; the
+  never kept or stored) and up to 200 stored requests from the last 7 days
+  that a new definition or anfra changed, or that are keyed by an earlier
+  UTC day, one at a time (`compile-ahead.ts`). When anfra runs several
+  processes and the engine lists them (`processes()`), it compiles one per
+  process at a time and up to 200 per process, 2,000 at most. A row it
+  compiles again keeps the age of the read it was compiled for, so it never
+  outlives 7 days unread. It waits at most 20 seconds; the
   rest continue after it serves, each starting only while no reader's query
   waits for anfra and at least half of anfra's slots are free. A stored
   request is a caller's text, anonymous callers' included, so it is sent only
@@ -3710,7 +3713,10 @@ compile instead of two.
 - **Before midnight UTC.** From 15 minutes before 00:00 UTC each api
   process compiles the next day's SQL for the stored requests of the last 7
   days whose SQL holds through one UTC day, under the same checks, budget
-  and yielding, stopping 30 seconds before midnight. anfra compiles them
+  and yielding, stopping 30 seconds before midnight. It reads today's SQL
+  without marking it read, and the next day's row keeps the age of the read
+  it was compiled for, so compiling ahead never keeps a caller's request,
+  or its filter values, past 7 days unread. anfra compiles them
   from the next day's start: the api adds `seeds.referenceTime` to the
   compile's input after admission, a time it computes itself; the admitted
   input has no `seeds` (its schema is strict), so no caller can set a
