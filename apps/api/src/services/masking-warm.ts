@@ -1,58 +1,134 @@
-import { GRAPH_KEEPER_BACKOFF_MS, GRAPH_KEEPER_MS } from "./catalog-graph.js";
 import type { QueryService } from "./query.js";
+
+/** The channel a write to the tag catalog or the runs in force notifies (0129). */
+export const CATALOG_CHANGE_CHANNEL = "catalog_change";
+/** How often the keeper reads again without a notice: a missed one's net. */
+export const TAG_KEEPER_SAFETY_MS = 60_000;
+
+/** The one connection the keeper listens on, held until it stops. */
+export type TagKeeperListener = {
+  query(sql: string): Promise<unknown>;
+  on(event: "notification", listener: () => void): unknown;
+  on(event: "error", listener: (error: Error) => void): unknown;
+  removeListener(event: "notification", listener: () => void): unknown;
+  removeListener(event: "error", listener: (error: Error) => void): unknown;
+  release(broken?: boolean): void;
+};
 
 /**
  * Keeps the tag catalogs masking reads loaded, so a reader's first query in
  * a fresh process, or after a catalog sync or a publish, does not read one
  * whole (about 30 ms a dataset on a catalog of 7,000 nodes, against 0.5 ms
- * kept). At start it reads the catalogs of `first`, the datasets readers used
- * most recently; then, every GRAPH_KEEPER_MS, those of the datasets the cache
- * keeps, under the runs in force at that moment. Each read goes through the
- * same cache and the same snapshot rules as a reader's, and decides nothing
- * about any reader: masking, Cerbos and the plan proofs still run on every
- * query. While nothing changed a check is one change mark per dataset. A
- * failed check is reported, and the wait before the next doubles, up to
- * GRAPH_KEEPER_BACKOFF_MS; readers read the catalogs themselves meanwhile.
+ * kept). It listens on CATALOG_CHANGE_CHANNEL first, then reads the catalogs
+ * of `first`, the datasets readers used most recently, so no change commits
+ * unseen between the two. Each notice reads the catalogs the cache keeps
+ * again, under the runs then in force; notices that arrive during a read
+ * make one more read. Every TAG_KEEPER_SAFETY_MS it reads them again anyway,
+ * and listens again if its connection was lost.
+ *
+ * Each read goes through the same cache and snapshot rules as a reader's and
+ * decides nothing about any reader: every query still checks the change
+ * mark, and masking, Cerbos and the plan proofs still run on it. A failure is
+ * reported; readers read the catalogs themselves meanwhile.
  */
 export function keepTagCatalogsWarm(
   service: Pick<QueryService, "warmTagCatalogs">,
   first: readonly string[],
-  failed: (error: unknown) => void,
-  everyMs = GRAPH_KEEPER_MS,
+  options: {
+    listener: () => Promise<TagKeeperListener>;
+    failed: (error: unknown) => void;
+    safetyMs?: number;
+  },
 ): { ready: Promise<void>; stop(): Promise<void> } {
   let stopped = false;
-  let wait = everyMs;
-  let timer: NodeJS.Timeout | undefined;
-  const once = async (datasets?: readonly string[]): Promise<boolean> => {
+  let listener: TagKeeperListener | undefined;
+  let reading: Promise<void> | undefined;
+  let again = false;
+  const report = (error: unknown) => {
     try {
-      await service.warmTagCatalogs?.(datasets);
-      return true;
-    } catch (error) {
-      try {
-        failed(error);
-      } catch {
-        // A report that fails must not stop the keeper or the process.
-      }
-      return false;
+      options.failed(error);
+    } catch {
+      // A report that fails must not stop the keeper or the process.
     }
   };
-  // One check at a time: the next is scheduled only once this one ends.
-  let running = Promise.resolve();
-  const check = (datasets?: readonly string[]) => {
-    running = once(datasets).then((passed) => {
-      wait = passed ? everyMs : Math.min(wait * 2, GRAPH_KEEPER_BACKOFF_MS);
-      if (stopped) return;
-      timer = setTimeout(check, wait);
-      timer.unref();
+  // Set by a notice while a read runs, which the read's loop cannot see.
+  const pending = () => again && !stopped;
+  // One read at a time; a notice during a read makes one more read after it.
+  const read = (datasets?: readonly string[]): Promise<void> => {
+    if (stopped) return reading ?? Promise.resolve();
+    if (reading) {
+      again = true;
+      return reading;
+    }
+    reading = (async () => {
+      let next = datasets;
+      do {
+        again = false;
+        try {
+          await service.warmTagCatalogs?.(next);
+        } catch (error) {
+          report(error);
+        }
+        next = undefined;
+      } while (pending());
+    })().finally(() => {
+      reading = undefined;
     });
+    return reading;
   };
-  check(first);
+  const notice = () => {
+    void read();
+  };
+  const drop = (broken: boolean) => {
+    const client = listener;
+    listener = undefined;
+    if (!client) return;
+    client.removeListener("notification", notice);
+    client.removeListener("error", lost);
+    client.release(broken);
+  };
+  function lost(error: Error) {
+    drop(true);
+    report(error);
+  }
+  const listen = async () => {
+    if (listener || stopped) return;
+    let client: TagKeeperListener | undefined;
+    try {
+      client = await options.listener();
+      client.on("notification", notice);
+      client.on("error", lost);
+      listener = client;
+      await client.query(`listen ${CATALOG_CHANGE_CHANNEL}`);
+    } catch (error) {
+      if (listener === client) drop(true);
+      else client?.release(true);
+      report(error);
+    }
+  };
+  const timer = setInterval(() => {
+    void listen().then(() => read());
+  }, options.safetyMs ?? TAG_KEEPER_SAFETY_MS);
+  timer.unref();
+  const ready = listen().then(() => read(first));
   return {
-    ready: running,
+    ready,
     async stop() {
       stopped = true;
-      clearTimeout(timer);
-      await running;
+      clearInterval(timer);
+      await ready;
+      await reading;
+      const client = listener;
+      if (!client) return;
+      let broken = true;
+      try {
+        await client.query(`unlisten ${CATALOG_CHANGE_CHANNEL}`);
+        broken = false;
+      } catch {
+        // Released as broken: the pool closes it.
+      } finally {
+        drop(broken);
+      }
     },
   };
 }

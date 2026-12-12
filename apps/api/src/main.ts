@@ -912,19 +912,24 @@ const graphKeeper = keepCatalogGraphWarm(pool, (error) => {
 });
 await graphKeeper.ready;
 // The tag catalogs masking reads are read now for the datasets readers used
-// most recently, and kept current after each catalog change or publish, so a
-// reader's first query does not read one whole. Masking still decides every
-// query; a failure is logged at most once a minute and readers read them.
+// most recently, and again when a catalog sync or a publish notifies that
+// they changed (migration 0129), so a reader's first query does not read one
+// whole. Masking still decides every query; a failure is logged at most once
+// a minute and readers read them.
 let tagFailureLogged = 0;
 const tagKeeper = keepTagCatalogsWarm(
   queries,
   await ops.recentDatasets(PLACEMENT_CACHE_CATALOGS),
-  (error) => {
-    if (Date.now() - tagFailureLogged < 60_000) return;
-    tagFailureLogged = Date.now();
-    logger.warn("the tag catalogs could not be read ahead; readers read them", {
-      error: String(error),
-    });
+  {
+    listener: () => pool.connect(),
+    failed: (error) => {
+      if (Date.now() - tagFailureLogged < 60_000) return;
+      tagFailureLogged = Date.now();
+      logger.warn(
+        "the tag catalogs could not be read ahead; readers read them",
+        { error: String(error) },
+      );
+    },
   },
 );
 await tagKeeper.ready;
