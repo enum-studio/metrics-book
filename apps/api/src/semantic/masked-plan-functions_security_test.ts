@@ -89,6 +89,14 @@ it("replays anfra's week grain and runs every other column cast to a date each t
     "select interval '1 day' as w",
     "select interval 'now' as w",
     "select cast('1' || '' as interval) as w",
+    // Beside the week grain's EXTRACT, a clock still never replays: the
+    // clock itself, a clock word cast to a date, or a text column cast to a
+    // timestamp.
+    `select ${week("current_date", '"d"."day"')} as w from marts.d as "d"`,
+    `select ${week("'now'", '"d"."day"')} as w from marts.d as "d"`,
+    `select ${week("now()", '"d"."day"')} as w from marts.d as "d"`,
+    `select cast(current_timestamp as date) + extract(dow from "d"."day") as w from marts.d as "d"`,
+    `select cast("d"."label" as timestamp) + ((-mod(cast(extract(dow from "d"."label") as integer) - 1 + 7, 7)) * interval '1' day) as w from marts.d as "d"`,
   ])
     expect(await planFunctionOffList(sql, undefined, "replay")).toBeDefined();
 });
@@ -531,7 +539,10 @@ async function everyPlanPasses(engine: SemanticEngine) {
     aql: `explore { dimensions { w: ${order}.order_created_date | week() } measures { ${metrics[0] ?? ""} } }`,
   });
   expect(week).toMatch(/extract\s*\(\s*dow/iu);
-  expect(await planFunctionOffList(week, undefined, "replay")).toBeUndefined();
+  expect(
+    await planFunctionOffList(week, undefined, "replay"),
+    week,
+  ).toBeUndefined();
 }
 
 describe("every plan anfra compiles for the template passes", () => {
