@@ -349,6 +349,9 @@ describe("the access pages in Chromium", () => {
   let browser: Browser;
   let server: ServerType;
   let base: string;
+  // The server answers a failed check with an empty 500, so each case reads
+  // the page server's own failures here.
+  const servedFailures: unknown[] = [];
 
   beforeAll(async () => {
     let answer: (
@@ -437,13 +440,33 @@ describe("the access pages in Chromium", () => {
             "content-security-policy": `${CONTENT_SECURITY_POLICY}, ${shown.contentSecurityPolicy}`,
           },
         });
-      const answered = await app.fetch(request, env);
       const add = REFUSED[searchParams.get("add") ?? ""];
-      if (pathname !== "/sign-in" || add === undefined) return answered;
-      const headers = new Headers(answered.headers);
-      if (searchParams.has("no-policy"))
-        headers.delete("content-security-policy");
-      return new Response(add(await answered.text()), { headers });
+      if (pathname !== "/sign-in" || add === undefined)
+        return app.fetch(request, env);
+      // The page is rewritten as text, so it is asked for uncompressed: a
+      // compressed page would reach Chromium with nothing planted in it and
+      // a body its content coding no longer describes.
+      const plain = new Headers(request.headers);
+      plain.delete("accept-encoding");
+      try {
+        const answered = await app.fetch(
+          new Request(request, { headers: plain }),
+          env,
+        );
+        expect(answered.headers.get("content-encoding")).toBeNull();
+        const headers = new Headers(answered.headers);
+        headers.delete("content-length");
+        if (searchParams.has("no-policy"))
+          headers.delete("content-security-policy");
+        const original = await answered.text();
+        const planted = add(original);
+        // A rewrite that finds no </head> or <body would prove nothing.
+        expect(planted).not.toBe(original);
+        return new Response(planted, { headers });
+      } catch (error) {
+        servedFailures.push(error);
+        throw error;
+      }
     };
     browser = await chromium.launch();
   });
@@ -509,9 +532,32 @@ describe("the access pages in Chromium", () => {
     },
   );
 
+  // The refusals below plant into an uncompressed page; a browser gets it
+  // compressed, under the same policy.
+  it("sends /sign-in's policy compressed as it sends it plain", async () => {
+    const policy = async (coding: string) => {
+      const answer = await fetch(`${base}/sign-in`, {
+        headers: { "accept-encoding": coding },
+      });
+      expect(answer.status).toBe(200);
+      await answer.body?.cancel();
+      return {
+        coding: answer.headers.get("content-encoding"),
+        policy: answer.headers.get("content-security-policy"),
+      };
+    };
+    const compressed = await policy("br");
+    const plain = await policy("identity");
+    expect(compressed.coding).toBe("br");
+    expect(plain.coding).toBeNull();
+    expect(plain.policy).toContain("style-src");
+    expect(compressed.policy).toBe(plain.policy);
+  });
+
   it.each(Object.keys(REFUSED))("refuses %s", async (what) => {
     const address = `/sign-in?add=${encodeURIComponent(what)}`;
     const refused = await open(address);
+    expect(servedFailures).toEqual([]);
     const seen = await styled(refused.page);
     expect(seen.outline).not.toBe(REFUSED_COLOUR);
     expect(refused.errors.join("\n")).toContain("Content Security Policy");
