@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import bootSource from "../boot.ts?raw";
 import { forgetKept, KEPT_KEY } from "../api/kept-answers";
 import {
@@ -398,6 +398,19 @@ it.each([
     () => {
       document.getElementById(PAGE_INLINE_ID)?.remove();
       carry({ read: undefined, status: 404 });
+    },
+  ],
+  [
+    "a block inside what the app drew",
+    () => {
+      const block = document.getElementById(PAGE_INLINE_ID);
+      const drawn = document.createElement("div");
+      document.getElementById(PAGE_INLINE_ID)?.remove();
+      if (block !== null) drawn.append(block);
+      document.body.append(drawn);
+      onTestFinished(() => {
+        drawn.remove();
+      });
     },
   ],
   [

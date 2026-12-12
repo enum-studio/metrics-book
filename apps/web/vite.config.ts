@@ -87,7 +87,8 @@ function bootFirst(): Plugin {
  * not once the whole document has: a person's HTML ends with the page's
  * definition (apps/api/src/spa/page-inline.ts), and a deferred script would
  * wait for it even when the tab keeps the page's answers. The app waits for
- * #root and for the definition itself (src/main.tsx, pages/page-inline.ts).
+ * #root, the style sheets and the definition itself (src/app-ready.ts,
+ * pages/page-inline.ts).
  */
 function asyncEntry(): Plugin {
   return {
@@ -97,8 +98,10 @@ function asyncEntry(): Plugin {
       const scripts = html.match(/<script type="module"[^>]*>/g) ?? [];
       if (scripts.length === 0)
         throw new Error("index.html has no module script to start the app.");
+      // Only scripts with a src: an inline module, such as the dev server's
+      // React preamble, keeps running before the app.
       return html.replace(
-        /<script type="module"(?![^>]*\basync\b)/g,
+        /<script type="module"(?=[^>]*\ssrc=)(?![^>]*\sasync[\s>=])/g,
         '<script type="module" async',
       );
     },

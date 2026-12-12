@@ -462,7 +462,8 @@ file and grants no read or write operation.
   and the HTML stays `no-store`. Beside a definition the API allowed, at an
   address without a query, the block holds the read body the SPA builds for
   that address (`pageReadRequest` in `@metrics-book/charts/page-queries`,
-  shared by both). The boot script sends it as the early read only when the
+  shared by both). The boot script takes the block by the same rule, a child
+  of `<body>` itself, and sends it as the early read only when the
   tab has no usable record for the address, keeps no answer for the page and holds
   no stored shared value of one of the page's filters. It is the browser's
   own read, decided and audited like any read, and the SPA takes it only on
