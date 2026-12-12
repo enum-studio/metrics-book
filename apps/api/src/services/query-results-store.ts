@@ -384,6 +384,12 @@ export function createQueryResultStore(
       },
     };
   }
+  // A handed-off writer keeps its connection after its answer leaves, while
+  // its reader goes on to the next query: only while two more stay free, one
+  // for that next stored answer and one for every other reader's.
+  const sparesTwo = () =>
+    pool.waitingCount === 0 &&
+    pool.idleCount + pool.options.max - pool.totalCount >= 2;
   async function read<Row extends QueryResultRow>(
     text: string,
     values: unknown[],
@@ -590,7 +596,12 @@ export function createQueryResultStore(
              values ($1,$2,$3,$4,$5,$6,$7,$8,$9,case when $14::xid8 is null then now() + make_interval(secs => $10) else '-infinity'::timestamptz end,$11,$12,$13,$14)`;
             let reserved = false;
             let ordinals: number[] | undefined;
-            if (handoff && xid && (firstPage !== undefined || handoff.sort)) {
+            if (
+              handoff &&
+              xid &&
+              (firstPage !== undefined || handoff.sort) &&
+              sparesTwo()
+            ) {
               if (handoff.sort) {
                 await drain();
                 active();

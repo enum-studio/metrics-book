@@ -8,6 +8,7 @@ import {
 } from "@metrics-book/charts/page-queries";
 import { queryOptions } from "@tanstack/react-query";
 import { api, read } from "../../../api/client";
+import { resultPage } from "../../../api/result-page";
 import type { MapPoint } from "../../../charts/map-layout";
 import {
   metricDefinition,
@@ -182,14 +183,11 @@ export const mapQuery = (
           cursor !== null &&
           rows.length <= cap
         ) {
-          const next = await read(
-            api.GET("/api/v1/query-results/{id}", {
-              signal,
-              params: {
-                path: { id: answer.result_id },
-                query: { cursor, page_size: built.page_size },
-              },
-            }),
+          const next = await resultPage(
+            answer.result_id,
+            cursor,
+            built.page_size,
+            signal,
           );
           rows.push(...next.result.records);
           cursor = next.next_cursor;

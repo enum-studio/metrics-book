@@ -512,6 +512,53 @@ export async function payPrepaidBatch(
 export const QUERY_SEND_GRACE_MS = 5000;
 export const QUERY_MINIMUM_SEND_BYTES_PER_SECOND = 256 * 1024;
 const ANSWER_SHARE = QUERY_ANSWER_BYTES_HELD / 2;
+
+type WholeCell = string | boolean | null;
+// A signed-in browser read's whole answer is sent in the read, not paged
+// from its stored result, since the browser reads every page of it at once
+// (decisions/semantic.md). Each at most what one principal's held-answer
+// share admits, in serialized bytes; together at most what the api's heap
+// sizing gives kept answers, a quarter of it. Past either, the answer is
+// paged as before.
+const WHOLE_ANSWER_MAX_BYTES = ANSWER_SHARE / 2;
+const WHOLE_ANSWERS_BYTES = Math.max(
+  QUERY_ANSWER_BYTES_HELD,
+  Math.floor(ANSWER_CACHE_BYTES / 4),
+);
+let wholeAnswersBytes = 0;
+function wholeAnswer() {
+  let rows: WholeCell[][] | undefined = [];
+  let bytes = 0;
+  const release = () => {
+    wholeAnswersBytes -= bytes;
+    bytes = 0;
+    rows = undefined;
+  };
+  return {
+    /** Keeps the batch, or gives the whole answer up past either bound. */
+    add(batch: readonly (readonly WholeCell[])[]) {
+      if (rows === undefined) return;
+      let added = 0;
+      for (const row of batch)
+        added += Buffer.byteLength(JSON.stringify(row)) + 1;
+      if (
+        bytes + added > WHOLE_ANSWER_MAX_BYTES ||
+        wholeAnswersBytes + added > WHOLE_ANSWERS_BYTES
+      ) {
+        release();
+        return;
+      }
+      wholeAnswersBytes += added;
+      bytes += added;
+      for (const row of batch) rows.push([...row]);
+    },
+    /** Every row, or undefined once given up or released. */
+    get rows(): WholeCell[][] | undefined {
+      return rows;
+    },
+    release,
+  };
+}
 export const QUERY_BUDGET_RETRY_SECONDS = Math.ceil(
   QUERY_SEND_GRACE_MS / 1000 +
     ANSWER_SHARE / 2 / QUERY_MINIMUM_SEND_BYTES_PER_SECOND,
@@ -2414,6 +2461,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         let release: (() => void) | undefined;
         let writer: ResultWriter | undefined;
         let staged: ReturnType<typeof stageInlinePage>;
+        let whole: ReturnType<typeof wholeAnswer> | undefined;
         let storedId: string | undefined;
         let storedRows = 0,
           storedBytes = 0;
@@ -2708,6 +2756,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 (publishInBackground &&
                   principal.kind !== "anonymous" &&
                   principal.page_export === undefined);
+              // A browser that asked for a complete answer gets every row of
+              // it, masked as the stored rows are, while those publish.
+              if (
+                inline &&
+                handoff &&
+                !sort &&
+                principal.kind === "person" &&
+                principal.via === "browser"
+              )
+                whole = wholeAnswer();
               const openWriter = async () => {
                 const active = (writer ??= await results.create(principal, {
                   dataset,
@@ -2872,6 +2930,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   masking && !masked ? masking.mask(received) : received;
                 signal.throwIfAborted();
                 lease.signal.throwIfAborted();
+                whole?.add(rows);
                 if (!staged?.append(rows)) {
                   const active = await openWriter();
                   if (signal.aborted || lease.signal.aborted) {
@@ -3193,9 +3252,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   isMeasure: column.isMeasure || metrics.has(column.fieldName),
                 }));
               }
+              // Every stored row, when the read kept them all.
+              let wholeRows =
+                stored.id !== null && whole?.rows?.length === stored.totalRows
+                  ? whole.rows
+                  : undefined;
               const firstPage = (size = page_size ?? 100) => {
+                if (wholeRows !== undefined) size = wholeRows.length;
                 const held =
-                  stored.id === null ? stored.completePage : stored.firstPage;
+                  stored.id === null
+                    ? stored.completePage
+                    : (wholeRows ?? stored.firstPage);
                 if (held === undefined) {
                   if (stored.id === null)
                     throw new Error("Missing inline rows");
@@ -3296,35 +3363,58 @@ export function createQueryService(deps: QueryDeps): QueryService {
               )
                 throw new AnswerTooLarge(pageBytes(), answerMaxBytes);
               const sqlHash = answer.sql_hash;
-              const rows = answer.result.records.length;
-              answers.set(answer, {
-                sizing: new WeakRef(answer),
-                mcp: answerMaxBytes === QUERY_MCP_MAX_BYTES,
-                principal: `${principal.kind}:${principal.id}`,
-                dropped: (code) =>
-                  audit.record({
-                    principal,
-                    requestId,
-                    action: "query",
-                    resource: { kind: "dataset", id: dataset },
-                    dataset,
-                    aqlHash: requestedHash,
-                    ...(rowScope === null && { sqlHash }),
-                    rows,
-                    decision: "allow",
-                    status: code,
-                  }),
-              });
+              const register = (sent: typeof answer) => {
+                const rows = sent.result.records.length;
+                answers.set(sent, {
+                  sizing: new WeakRef(sent),
+                  mcp: answerMaxBytes === QUERY_MCP_MAX_BYTES,
+                  principal: `${principal.kind}:${principal.id}`,
+                  dropped: (code) =>
+                    audit.record({
+                      principal,
+                      requestId,
+                      action: "query",
+                      resource: { kind: "dataset", id: dataset },
+                      dataset,
+                      aqlHash: requestedHash,
+                      ...(rowScope === null && { sqlHash }),
+                      rows,
+                      decision: "allow",
+                      status: code,
+                    }),
+                });
+              };
+              register(answer);
               if (prepareAnswer) {
                 requireStoredAnswer(answer);
                 release = await prepareAnswer(answer, lease.signal);
               } else {
-                release = bufferQueryAnswer(
-                  answer,
-                  Buffer.byteLength(JSON.stringify(answer)),
-                  lease.signal,
-                );
+                try {
+                  release = bufferQueryAnswer(
+                    answer,
+                    Buffer.byteLength(JSON.stringify(answer)),
+                    lease.signal,
+                  );
+                } catch (error) {
+                  // A whole answer the held budget cannot take now is paged.
+                  if (
+                    !(error instanceof AnswerBudgetFull) ||
+                    wholeRows === undefined
+                  )
+                    throw error;
+                  wholeRows = undefined;
+                  whole?.release();
+                  first = await firstPage();
+                  answer = build();
+                  register(answer);
+                  release = bufferQueryAnswer(
+                    answer,
+                    Buffer.byteLength(JSON.stringify(answer)),
+                    lease.signal,
+                  );
+                }
               }
+              whole?.release();
               return answer;
             },
             (result) => ({
@@ -3363,6 +3453,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           throw error;
         } finally {
           staged?.take();
+          whole?.release();
           leave();
         }
       }),

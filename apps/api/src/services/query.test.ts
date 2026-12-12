@@ -477,6 +477,43 @@ describe("queryDataset's answer", () => {
     },
   );
 
+  it("sends a browser's page read every row, publishing the stored answer after, and pages any other reader", async () => {
+    const browser = {
+      ...admin,
+      id: `${PREFIX}${randomUUID()}`,
+      via: "browser" as const,
+    };
+    const cli = {
+      ...admin,
+      id: `${PREFIX}${randomUUID()}`,
+      via: "cli" as const,
+    };
+    const request = { dataset: "open_sales", aql: "x", page_size: 1 };
+    const queries = service(engineAnswering(PLAIN));
+    const whole = await queries.queryPageDataset?.(browser, request, {
+      publishInBackground: true,
+    });
+    if (!whole?.result_id) throw new Error("Missing stored result");
+    expect(whole.result.records).toEqual(PLAIN.result.records);
+    expect(whole.total_rows).toBe(2);
+    expect(whole.next_cursor).toBeNull();
+    // The CSV link's stored rows are the rows sent, once published.
+    const persisted = await queries.readQueryPage(browser, whole.result_id, {
+      page_size: 10,
+    });
+    expect(persisted.result.records).toEqual(whole.result.records);
+    const paged = await queries.queryPageDataset?.(cli, request, {
+      publishInBackground: true,
+    });
+    expect(paged?.result.records).toEqual([PLAIN.result.records[0]]);
+    expect(paged?.next_cursor).toEqual(expect.any(String));
+    const audited = await api.query<{ rows: number }>(
+      "select rows from audit_event where principal_id = any($1) and action = 'query' and status = 'ok' order by id",
+      [[browser.id, cli.id]],
+    );
+    expect(audited.rows).toEqual([{ rows: 2 }, { rows: 2 }]);
+  });
+
   it("stores the whole run and returns only its first page", async () => {
     const engine = engineAnswering(PLAIN);
     const unusedQuery = vi.spyOn(engine, "query");

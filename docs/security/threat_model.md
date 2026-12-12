@@ -2069,17 +2069,22 @@ Crossing: authorization questions, the api's reads and writes.
   per principal per minute with the production limiter; over quota mints none.
   REST keeps `csv_url` relative. MCP makes it absolute from its configured
   resource origin, never the request's Host.
-- A signed-in reader's page read, like an MCP query, sends a stored answer's
-  first page before the stored result is published (decisions/semantic.md).
-  The first page leaves only after the query's own Cerbos decision, audit,
-  proof and masking, as before; it is the same masked rows the writer
-  inserts. Until the writer's transaction commits, the result is a receipt
-  that `page`, `csv` and older replicas serve no row of: a page or CSV request
-  waits for the publication up to four seconds, then gets `result_pending`, or
-  `result_publication_failed` if the writer rolled back. The receipt names the
+- A signed-in reader's page read, like an MCP query, sends a stored answer
+  before the stored result is published (decisions/semantic.md). It leaves
+  only after the query's own Cerbos decision, audit, proof and masking, as
+  before, and holds the same masked rows the writer inserts: its first page,
+  or for a signed-in browser read every row when they fit 4 MiB and the
+  process has room, the audit recording the whole answer either way. Until
+  the writer's transaction commits, the result is a receipt that `page`,
+  `csv` and older replicas serve no row of: a page or CSV request waits for
+  the publication up to four seconds, then gets `result_pending` (at once
+  while the waiter caps are full), or `result_publication_failed` if the
+  writer rolled back, a failed queued insert included. The receipt names the
   owner, and every wait and read keeps the ownership and Cerbos checks above.
   Anonymous readers and page exports never hand off. A page read's writer
-  holds at most 8 MiB of unanswered inserts, and the receipt admission (one
+  holds at most 8 MiB of unanswered inserts (about twice that on the heap),
+  and hands off only while two of the four result connections stay free, so
+  one reader cannot hold every result connection. The receipt admission (one
   pending per owner, four and 512 MiB per deployment) bounds the background
   writers.
 - Cursors are unsigned and bound to a result and sort. Forging one can skip
