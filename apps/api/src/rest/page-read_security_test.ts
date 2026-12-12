@@ -12,7 +12,7 @@ import {
   it,
   vi,
 } from "vitest";
-import { alertFixture, NOW } from "../../test/alerts-fixture.js";
+import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
 import {
   fixtureSemanticDigest,
   warmAnfraFixture,
@@ -41,7 +41,9 @@ import type { SemanticEngine } from "../semantic/engine.js";
 import { scalarAql } from "@metrics-book/charts/page-queries";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
+import type { AlertService } from "../services/alerts.js";
 import {
+  ALERTS_PART,
   createPageRead,
   type PagePartLine,
   type PageReadLine,
@@ -186,6 +188,7 @@ const pages: PageCatalog = {
           "sales/pivot",
           "sales/pivot_customers",
           "sales/pivot_by_customer",
+          "sales/alerts",
         ],
       },
       { name: "Finance", pages: ["finance/costs"] },
@@ -272,6 +275,13 @@ const pages: PageCatalog = {
   connections: [],
   alert_rules: [],
 };
+// An alerts block alone: the net sales rule everyone's datasets carry, the
+// restricted rule on finance's, and a rule no project declares.
+const ALERT_RULES = [RULE.name, "restricted", "no_such_rule"];
+pages.pages.push({
+  ...page("sales/alerts", "everyone", []),
+  sections: [{ blocks: [{ alerts: { rules: ALERT_RULES } }] }],
+});
 const COUNTRY: RowRule = {
   field: COUNTRY_FIELD,
   attribute: "markets",
@@ -367,6 +377,7 @@ function services(
     anonymousDeadlineMs,
     log = logger,
     failEmit,
+    alerts,
   }: {
     before?: (n: number) => Promise<unknown> | undefined;
     anonymousAnswerBytes?: number;
@@ -374,6 +385,8 @@ function services(
     log?: Logger;
     /** Throws this from the route's sink after the first line it sends. */
     failEmit?: Error;
+    /** Answers the page's alerts blocks inside the read. */
+    alerts?: Pick<AlertService, "evaluateInRead">;
   } = {},
 ) {
   const datasets: DatasetCatalog = {
@@ -438,6 +451,7 @@ function services(
     datasets,
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     now: () => NOW,
+    ...(alerts !== undefined && { alerts }),
     ...(anonymousAnswerBytes !== undefined && { anonymousAnswerBytes }),
     ...(anonymousDeadlineMs !== undefined && { anonymousDeadlineMs }),
   });
@@ -912,6 +926,114 @@ describe("the route around the stream", () => {
     const text = lines.join("\n");
     expect(text).not.toContain(secret);
     expect(text).not.toContain("tile:0:current");
+  });
+});
+
+describe("an alerts block", () => {
+  it("answers each reader's rules in the read as GET /api/v1/alerts does, decided and audited alike", async () => {
+    const { pageRead } = services([], { alerts: fixture.service });
+    const columns =
+      "action, resource_kind, resource_id, decision, reason, dataset, metrics, aql_hash, sql_hash, rows, status, error";
+    /** The audit rows written while `work` runs, without request ids. */
+    async function audited(work: () => Promise<unknown>) {
+      const before = await migrator.query<{ id: string }>(
+        "select coalesce(max(id), 0)::text as id from audit_event",
+      );
+      const answer = await work();
+      const rows = await migrator.query<Record<string, unknown>>(
+        `select ${columns}, request_id::text as request from audit_event where id > $1 order by id`,
+        [before.rows[0]?.id ?? "0"],
+      );
+      return { answer, rows: rows.rows };
+    }
+    const shape = (rows: readonly Record<string, unknown>[]) =>
+      rows
+        .map((row) =>
+          JSON.stringify(
+            Object.entries(row).filter(([column]) => column !== "request"),
+          ),
+        )
+        .sort();
+    for (const roles of [["viewer"], ["admin"]]) {
+      const reader: Principal = { ...person(roles), via: "browser" };
+      // The route's own call: GET /api/v1/alerts?rules=... for this reader.
+      const own = await audited(() =>
+        fixture.service.evaluate(reader, ALERT_RULES),
+      );
+      const requestId = randomUUID();
+      const lines: PageReadLine[] = [];
+      const read = await audited(async () => {
+        const started = await pageRead.start(
+          reader,
+          "sales/alerts",
+          { inline_complete: true },
+          requestId,
+        );
+        expect(started.alerts).toEqual([{ block: "0.0", rules: ALERT_RULES }]);
+        await started.run((line) => {
+          lines.push(line);
+        });
+      });
+      const line = lines.find(
+        (each) => "block" in each && each.part === ALERTS_PART,
+      );
+      expect(line).toEqual({
+        block: "0.0",
+        part: ALERTS_PART,
+        alerts: own.answer,
+      });
+      // A rule hidden from the reader and one never declared answer alike:
+      // neither is in the line, as neither is in the route's answer.
+      expect(
+        (own.answer as { rule: string }[]).map(({ rule }) => rule),
+      ).toEqual(roles[0] === "admin" ? [RULE.name, "restricted"] : [RULE.name]);
+      // The same decisions and rows, plus the page's own view and a link
+      // from the read to each value query; the rules' rows are the read's.
+      const links = read.rows.filter((row) => row.action === "link_query");
+      const pageView = read.rows.filter((row) => row.resource_kind === "page");
+      expect(pageView).toHaveLength(1);
+      expect(
+        shape(
+          read.rows.filter(
+            (row) =>
+              row.action !== "link_query" && row.resource_kind !== "page",
+          ),
+        ),
+      ).toEqual(shape(own.rows));
+      // Each value query writes its decided and ok rows; the read links each.
+      const queries = own.rows.filter(
+        (row) =>
+          row.action === "query" &&
+          row.resource_kind === "dataset" &&
+          row.status === "decided",
+      );
+      expect(queries.length).toBeGreaterThan(0);
+      expect(links).toHaveLength(queries.length);
+      for (const { resource_id } of links) {
+        const linked = await migrator.query<{ status: string }>(
+          "select status from audit_event where request_id::text=$1 and action='query' order by at",
+          [resource_id],
+        );
+        expect(linked.rows.map((row) => row.status)).toEqual(["decided", "ok"]);
+      }
+      for (const row of [...links, ...pageView])
+        expect(row.request).toBe(requestId);
+      for (const row of read.rows.filter(
+        (each) => each.resource_kind === "alert_rule",
+      ))
+        expect(row.request).toBe(requestId);
+    }
+  });
+
+  it("reads no alerts for an anonymous visitor", async () => {
+    const { pageRead } = services([], { alerts: fixture.service });
+    const started = await pageRead.start(
+      anonymousPrincipal({ version: 1, roles: ["viewer"] }, "api"),
+      "sales/alerts",
+      {},
+      randomUUID(),
+    );
+    expect(started.alerts).toEqual([]);
   });
 });
 

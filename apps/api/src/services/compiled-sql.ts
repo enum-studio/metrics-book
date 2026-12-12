@@ -76,13 +76,14 @@ export const hasCalendarBound = (sql: string): boolean =>
   /\d{4}-\d{2}-\d{2}/u.test(sql);
 
 // A page emits simple field projections, optional date grains and a pair of
-// inclusive absolute dates. Recognize only those shapes. An arbitrary query
+// absolute dates; an alert's period ends before its end date, a page's on it.
+// Recognize only those shapes. An arbitrary query
 // or structured transform can expand calendar periods in other ways.
 const SORT = /^([a-z_]\w*(?:\.[a-z_]\w*)?)\s+(?:asc|desc)$/iu;
 const PROJECTION =
   /^(?:[a-z_]\w*\s*:\s*)?([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s*\|\s*(?:day|week|month|quarter|year)\(\))?$/iu;
 const DATES =
-  /^([a-z_]\w*\.[a-z_]\w*)\s*>=\s*@\d{4}-\d{2}-\d{2}\s*,\s*\1\s*<=\s*@\d{4}-\d{2}-\d{2}$/iu;
+  /^([a-z_]\w*\.[a-z_]\w*)\s*>=\s*@\d{4}-\d{2}-\d{2}\s*,\s*\1\s*<=?\s*@\d{4}-\d{2}-\d{2}$/iu;
 const CLOCK_FIELD =
   /(?:^|\.)(?:now|today|yesterday|tomorrow|current_(?:date|time|timestamp)|localtime|localtimestamp)$/iu;
 

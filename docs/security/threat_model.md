@@ -3681,8 +3681,10 @@ the route in `apps/api/src/rest/pages.ts`.
   more with `page.too_many_queries` before any query runs. It pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
   dataset and each further dataset draws one more, as a goals read does.
-  `"plan": true` runs nothing and draws no limiter token for a signed-in
-  caller. An anonymous caller's plan is still a page read to admission: it
+  An alerts block's value queries are outside both: each pays its own
+  token, as through `GET /api/v1/alerts` (B3, "Alerts evaluated as the
+  viewer"). `"plan": true` runs nothing and draws no limiter token for a
+  signed-in caller. An anonymous caller's plan is still a page read to admission: it
   takes the address's query token like any other read of the route.
 - **Admission is held for the stream's life.** An anonymous read's queries run
   on its admission lanes (`anonymousLanes`), one query a lane under the
@@ -4171,6 +4173,26 @@ row is read for either. An undeclared expected range refuses before any query.
 An incomplete breakdown refuses rather than hiding remaining groups.
 The service has no HTTP dependency, so notifications can use the same path
 as each recipient. Notifications and follow-up writes are separate work.
+
+A page's alerts block is answered inside the page read
+(`POST /api/v1/pages/{path}/read`), not by a second request: the read calls
+the same evaluation (`evaluateInRead`) with the rule names the page
+definition gives, checked by the route's own schema (`alertRuleNames`), and
+streams them as one `{block, part: "alerts", alerts}` line. Every check,
+decision and omission above is the route's. The rules' view rows and the
+value queries are filed under the read's request id, with a `link_query`
+row for each query. The read's rate-limit receipt never reaches the alert
+service: each value query pays its own limiter token in `decide`, as through
+the route, so the read's 40-query bound and per-dataset batches do not cover
+alert queries. An anonymous reader's read answers no alerts. A page export's
+read evaluates with the export's pinned rules, sources, receipts and
+reference date, as its renderer's route call did. The read's done line
+carries a signed-in caller's timing, so its stage counts can tell a rule
+whose primary dataset the caller may describe but whose source check fails
+from a hidden or undeclared one. The names come from a page definition the
+caller can already read, so the counts reveal no more than that such a rule
+is declared and its primary dataset visible.
+Tests: `page-read_security_test.ts` ("an alerts block").
 
 ### B4: jobs, serve_init and Postgres (`data`)
 
