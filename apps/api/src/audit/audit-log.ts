@@ -114,7 +114,9 @@ const WIDTH = 24;
 /**
  * One insert of `count` rows, each row's values in column order. A row's
  * `at` is Postgres's clock less the time the row waited in the batch, so it
- * is when the row was recorded, on the same clock as every other row.
+ * is when the row was recorded, on the same clock as every other row. An
+ * insert that first opens a connection is stamped once it has signed in;
+ * the api opens its audit connections at start.
  */
 const insertOf = (count: number) =>
   COLUMNS +

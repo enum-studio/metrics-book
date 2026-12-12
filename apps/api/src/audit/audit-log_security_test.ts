@@ -613,6 +613,9 @@ describe("rows written together", () => {
       max: 1,
     });
     try {
+      // Open the connection first, as the api does at start: a first insert
+      // that has to sign in is stamped when it has signed in.
+      await one.query("select 1");
       const { log, statements } = held(one, 300);
       const first = recordEach(log, events(ids[0] ?? "", ids[1] ?? ""));
       await new Promise((resolve) => setTimeout(resolve, 20));
