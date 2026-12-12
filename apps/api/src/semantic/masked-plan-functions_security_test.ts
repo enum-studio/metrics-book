@@ -75,6 +75,7 @@ it("replays anfra's week grain and runs every other column cast to a date each t
     `select ${week('"aql__1"."day"', '"aql__1"."day"')} as w from "aql__1"`,
     `select ((-mod(cast(extract(dow from "d"."day") as integer) - 1 + 7, 7)) * interval '1' day) + cast("d"."day" as date) as w from marts.d as "d"`,
     "select interval '7' day as w",
+    "select interval '1 day' as w, interval '2 weeks' as v",
   ])
     expect(await planFunctionOffList(sql, undefined, "replay")).toBeUndefined();
   for (const sql of [
@@ -86,7 +87,9 @@ it("replays anfra's week grain and runs every other column cast to a date each t
     `select cast("d"."day" as date) + (select extract(dow from "d"."day") from marts.e limit 1) * interval '1' day as w from marts.d as "d"`,
     `select cast("d"."day" as date[]) + extract(dow from "d"."day") as w from marts.d as "d"`,
     `select cast(custom."day" as custom.date) + extract(dow from custom."day") as w from custom`,
-    "select interval '1 day' as w",
+    "select interval '1 day 2 hours' as w",
+    "select interval '1 fortnight' as w",
+    "select interval '1day' as w",
     "select interval 'now' as w",
     "select cast('1' || '' as interval) as w",
     // Beside the week grain's EXTRACT, a clock still never replays: the

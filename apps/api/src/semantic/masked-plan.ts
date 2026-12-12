@@ -1630,12 +1630,15 @@ const absoluteDate = (node: unknown) =>
   /^\d{4}-\d{2}-\d{2}(?:[t ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:z|[+-]\d{2}(?::?\d{2})?)?)?$/iu.test(
     constant(node) ?? "",
   );
-// A whole count of interval units, as INTERVAL '1' day: interval input never
-// reads the clock.
+// A whole count of interval units: INTERVAL '1' day as DuckDB writes it, or
+// INTERVAL '1 day' as Postgres does. Interval input never reads the clock on
+// either warehouse; anything but a count and one named unit still runs.
 const intervalCount = (node: unknown) =>
   node !== undefined &&
   node !== null &&
-  /^\d{1,9}$/u.test(constant(node) ?? "");
+  /^\d{1,9}(?: (?:microsecond|millisecond|second|minute|hour|day|week|month|year)s?)?$/u.test(
+    constant(node) ?? "",
+  );
 
 // anfra's week grain: CAST(c AS date) + (-MOD(EXTRACT(DOW FROM c) ...) days.
 // A column cast to date replays only beside an EXTRACT of the same column in
