@@ -358,14 +358,17 @@ describe("compiled SQL shared across api processes", () => {
       { aql: recent.aql, day: tomorrow, days: 6 },
     ]);
     // A boot recompile under a new definition keeps the read's age too, and
-    // never takes up the request unread for 8 days.
+    // never takes up the request unread for 8 days: the boot drops its row
+    // before it compiles.
     await migrator.query("delete from compiled_sql where utc_day = $1", [
       tomorrow,
     ]);
     const old = apiProcess({ digest: "b".repeat(64), compiled });
     await old.store.warm();
     expect(old.compiles).toEqual([recent.aql]);
-    expect((await ages()).map((row) => row.days)).toEqual([8, 6, 6]);
+    const after = await ages();
+    expect(after.map((row) => row.aql)).not.toContain(stale.aql);
+    expect(after.map((row) => row.days)).toEqual([6, 6]);
   });
 
   it("reads a row-scoped request from this process's memory only", async () => {
