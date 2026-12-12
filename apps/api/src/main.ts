@@ -918,11 +918,14 @@ await graphKeeper.ready;
 // a minute and readers read them.
 let tagFailureLogged = 0;
 // The keeper's one listening connection has a pool of its own, so it takes
-// no slot from the requests'.
+// no slot from the requests'. Its LISTEN and UNLISTEN have the main pool's
+// deadlines, so a stalled server cannot hold the keeper or shutdown.
 const tagListenerPool = databasePool({
   connectionString: config.databaseUrl,
   max: 1,
   connectionTimeoutMillis: 2_000,
+  statement_timeout: 2_000,
+  query_timeout: 2_100,
 });
 tagListenerPool.on("error", (error) => {
   logger.error("tag catalog listener connection failed", {
