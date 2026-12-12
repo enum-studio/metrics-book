@@ -3,6 +3,7 @@
 The script runs on a test VM's host; here it runs from a copy placed under a
 temporary checkouts folder, with every external command it calls recorded."""
 
+import fcntl
 import json
 import shutil
 import signal
@@ -512,7 +513,14 @@ sys.exit(subprocess.call(command) if command else 0)
 
 @pytest.mark.parametrize(
     ("cpus", "gib", "slots"),
-    [(16, 62.8, 3), (8, 64, 1), (64, 256, 12), (2, 4, 1), (32, 32, 1)],
+    [
+        (16, 62.8, 3),
+        (12, 31.3, 2),
+        (8, 64, 1),
+        (64, 256, 12),
+        (2, 4, 1),
+        (32, 16, 1),
+    ],
 )
 def test_the_slot_count_follows_the_hosts_cpus_and_memory(
     repo_root: Path, tmp_path: Path, cpus: int, gib: float, slots: int
@@ -752,6 +760,179 @@ def test_runs_wait_for_a_slot_in_order_and_a_killed_run_frees_its_place(
 
     assert "took test slot 1 of 1" in (tmp_path / "C.err").read_text()
     assert not list((checkouts / "slots/queue").iterdir())
+
+
+class Runs:
+    """Stand-in runs of test-vm.sh against real locks, each with its stderr
+    and the pid its command writes once it runs."""
+
+    def __init__(self, repo_root: Path, tmp_path: Path, slots: str) -> None:
+        self.tmp_path = tmp_path
+        self.script, self.environment, self.checkouts, _ = stand_in_vm(
+            repo_root,
+            tmp_path,
+            flock=REAL_FLOCK.format(python=sys.executable),
+            extra={"MB_TEST_SLOTS": slots},
+        )
+        bash = shutil.which("bash")
+        assert bash
+        self.bash = bash
+        self.runs: dict[str, subprocess.Popen[str]] = {}
+
+    def start(self, name: str, *arguments: str, sleep: str = "30") -> None:
+        self.runs[name] = subprocess.Popen(
+            [self.bash, str(self.script), *arguments],
+            stderr=(self.tmp_path / f"{name}.err").open("w"),
+            text=True,
+            env={
+                **self.environment,
+                "STUB_SLEEP": sleep,
+                "STUB_RUN_PID": str(self.tmp_path / f"{name}.pid"),
+            },
+        )
+
+    def proof(self, name: str, *options: str, sleep: str = "30") -> None:
+        self.start(
+            name, "proof", *options, name.lower() * 40, "--", "true", sleep=sleep
+        )
+
+    def err(self, name: str) -> str:
+        return (self.tmp_path / f"{name}.err").read_text()
+
+    def until(self, check: Callable[[], bool]) -> None:
+        deadline = time.monotonic() + 20
+        while not check():
+            assert time.monotonic() < deadline, {
+                name: self.err(name) for name in self.runs
+            }
+            time.sleep(0.05)
+
+    def said(self, name: str, text: str) -> Callable[[], bool]:
+        return lambda: text in self.err(name)
+
+    def running(self, name: str) -> Callable[[], bool]:
+        return (self.tmp_path / f"{name}.pid").exists
+
+    def slot_free(self, slot: int) -> bool:
+        with (self.checkouts / f"slots/slot-{slot}.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            return True
+
+    def stop(self) -> None:
+        for run in self.runs.values():
+            run.kill()
+            run.wait(timeout=20)
+
+
+def test_an_exclusive_run_waits_for_every_slot_and_runs_behind_it_wait_too(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Two slots: A holds one, E asks for the host to itself, B queues behind
+    E though a slot is free; E runs once A ends, and B once E ends."""
+    vm = Runs(repo_root, tmp_path, "2")
+    try:
+        vm.proof("A")
+        vm.until(vm.running("A"))
+        vm.proof("E", "--exclusive")
+        vm.until(vm.said("E", "waiting for all 2 test slots to be free"))
+        vm.proof("B")
+        vm.until(vm.said("B", "number 2 in the queue"))
+        assert not vm.running("B")()
+
+        vm.runs["A"].terminate()
+        vm.until(vm.running("E"))
+        assert "took all 2 test slots" in vm.err("E")
+        assert "all of it for this exclusive run" in vm.err("E")
+        # E holds every slot while it runs, past B's next look at them.
+        time.sleep(1.5)
+        assert not vm.slot_free(1)
+        assert not vm.slot_free(2)
+        assert not vm.running("B")()
+        vm.runs["E"].terminate()
+        vm.until(vm.running("B"))
+    finally:
+        vm.stop()
+
+
+def test_a_paused_host_holds_new_runs_and_waits_for_running_ones(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """A runs; a pause with --wait returns only once A ends; B, started while
+    paused, waits with the reason and runs once the host resumes."""
+    vm = Runs(repo_root, tmp_path, "2")
+    try:
+        vm.proof("A")
+        vm.until(vm.running("A"))
+        vm.start("P", "pause", "--wait", "a measurement window")
+        vm.until(vm.said("P", "runs already going finish"))
+        vm.proof("B", sleep="")
+        vm.until(vm.said("B", "test runs are paused (a measurement window by "))
+        assert vm.runs["P"].poll() is None
+
+        vm.runs["A"].terminate()
+        assert vm.runs["P"].wait(timeout=20) == 0
+        assert "every test slot is free" in vm.err("P")
+        assert vm.runs["B"].poll() is None
+        assert not vm.running("B")()
+
+        vm.start("R", "resume")
+        assert vm.runs["R"].wait(timeout=20) == 0
+        assert vm.runs["B"].wait(timeout=20) == 0
+        assert "took test slot 1 of 2" in vm.err("B")
+        assert not (vm.checkouts / "slots/paused").exists()
+    finally:
+        vm.stop()
+
+
+def test_an_exclusive_run_waits_out_a_pause_and_a_slot_held_under_another_count(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Two slots, but a run started under three still holds slot 3: E waits
+    for it as for the pause, and runs only once both are gone."""
+    vm = Runs(repo_root, tmp_path, "2")
+    slots = vm.checkouts / "slots"
+    slots.mkdir(parents=True, exist_ok=True)
+    (slots / "paused").touch()  # empty, as a hand touch leaves it
+    stray = (slots / "slot-3.lock").open("a")
+    fcntl.flock(stray, fcntl.LOCK_EX)
+    try:
+        vm.proof("E", "--exclusive", sleep="")
+        vm.until(vm.said("E", "test runs are paused (paused)"))
+        (slots / "paused").unlink()
+        vm.until(vm.said("E", "waiting for all 2 test slots to be free"))
+        time.sleep(1.5)
+        assert vm.runs["E"].poll() is None
+
+        fcntl.flock(stray, fcntl.LOCK_UN)
+        assert vm.runs["E"].wait(timeout=20) == 0
+        assert "took all 2 test slots" in vm.err("E")
+    finally:
+        stray.close()
+        vm.stop()
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("proof", SHA, "--exclusive", "--", "true"),
+        ("full", SHA, "--exclusive"),
+        ("pause", "a window", "--wait"),
+        ("pause", "--wiat"),
+        ("resume", "now"),
+    ],
+)
+def test_options_out_of_place_are_refused(
+    repo_root: Path, tmp_path: Path, arguments: tuple[str, ...]
+) -> None:
+    result, checkouts, calls = run_vm(repo_root, tmp_path, *arguments)
+
+    assert result.returncode == 2, result.stderr
+    assert not (checkouts / "slots/paused").exists()
+    assert not any("bash -c" in call for call in calls)
 
 
 def test_install_stops_the_inner_stacks_cleanly_and_waits_for_them_to_return(

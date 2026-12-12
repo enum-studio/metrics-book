@@ -1,3 +1,4 @@
+import { ANFRA_PROCESSES } from "../semantic/anfra-process-count.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import {
@@ -11,6 +12,7 @@ import {
   utcDayOf,
   type SharedCompile,
 } from "./compiled-sql.js";
+import { PAGE_READ_ANFRA_LANES } from "./page-read-lanes.js";
 
 // Compiles governed queries' SQL before a reader asks for it, so a cold read
 // finds it kept (docs/specs/2026-12-02-compile-each-query-once.md, "Compiled
@@ -44,6 +46,27 @@ export function aheadBudget(processes: number): number {
     Number.isFinite(processes) && processes >= 1 ? Math.floor(processes) : 1;
   return Math.min(AHEAD_MAX, AHEAD_PER_PROCESS * count);
 }
+
+/**
+ * How many anfra processes the pool spreads a pass's compiles over: the
+ * addresses it resolves at ANFRA_URL's host (anfra-processes.ts), or
+ * ANFRA_PROCESSES when it resolves none.
+ */
+export async function aheadProcesses(engine: {
+  processes?(): Promise<readonly string[]>;
+}): Promise<number> {
+  const resolved = (await engine.processes?.().catch(() => undefined))?.length;
+  return resolved !== undefined && resolved >= 1 ? resolved : ANFRA_PROCESSES;
+}
+
+/**
+ * How many compiles one pass sends to anfra at once: one per process, never
+ * more than one page read's gate (PAGE_READ_ANFRA_LANES), so a pass weighs on
+ * anfra as one reader does. A compile names no process: the pool sends each
+ * to the least busy one.
+ */
+export const aheadLanes = (processes: number): number =>
+  Math.max(1, Math.min(Math.floor(processes) || 1, PAGE_READ_ANFRA_LANES));
 
 /**
  * The instant a day's SQL is compiled at ahead of the day: DAY_TURN_MS past
@@ -235,8 +258,7 @@ export async function compileAhead(
   };
 
   const one = target === "today" ? forToday : forTomorrow;
-  const processes =
-    (await deps.engine.processes?.().catch(() => undefined))?.length ?? 1;
+  const lanes = aheadLanes(await aheadProcesses(deps.engine));
   let at = 0;
   const worker = async () => {
     for (;;) {
@@ -261,7 +283,7 @@ export async function compileAhead(
   };
   await Promise.all(
     Array.from(
-      { length: Math.max(1, Math.min(processes, requests.length)) },
+      { length: Math.max(1, Math.min(lanes, requests.length)) },
       worker,
     ),
   );

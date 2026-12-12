@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { getHeapStatistics } from "node:v8";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, type Logger } from "../log.js";
@@ -16,6 +17,11 @@ import {
   type QueryLane,
 } from "./query-admission.js";
 import { engineDetail, type EngineDetail } from "./engine-errors.js";
+import {
+  createAnfraProcesses,
+  type AnfraLease,
+  type AnfraProcesses,
+} from "./anfra-processes.js";
 import type { ResultColumn } from "../services/query-results-store.js";
 import type { paths } from "@holistics/anfra-sdk/api";
 import {
@@ -100,7 +106,11 @@ export interface SemanticEngine {
      * caller's, and a query never carries it.
      */
     referenceTime?: string;
+    /** The anfra process to compile on, to load a dataset in each one. */
+    process?: string;
   }): Promise<{ sql: string; sql_hash: string }>;
+  /** The address of every anfra process the api sends to. */
+  processes?(): Promise<readonly string[]>;
   lineage(target: { dataset: string; field: string }): Promise<LineageResult>;
   search(words: string): Promise<EngineSearchHit[]>;
   validate(): Promise<ValidateResult>;
@@ -156,20 +166,43 @@ export const ANFRA_QUERIES_IN_FLIGHT = anfraQuerySlots(
   process.env,
   getHeapStatistics().heap_size_limit,
 );
+const ANSWER_CACHE_FLOOR_BYTES = 32 * MIB;
+/**
+ * The kept answers' budget (services/query-answers.ts): a third of the heap
+ * left after the base and every anfra slot, never less than the 32 MiB kept
+ * since 2 December, which the 512 MiB api's slots already leave room for.
+ */
+export function answerCacheBytes(
+  heapLimitBytes: number,
+  slots: number,
+): number {
+  const spare =
+    heapLimitBytes - ANFRA_BASE_HEAP_BYTES - slots * ANFRA_SLOT_HEAP_BYTES;
+  return Math.max(ANSWER_CACHE_FLOOR_BYTES, Math.floor(spare / 3));
+}
+export const ANSWER_CACHE_BYTES = answerCacheBytes(
+  getHeapStatistics().heap_size_limit,
+  ANFRA_QUERIES_IN_FLIGHT,
+);
 // Answers in flight share the heap the api has beyond what it holds with no
-// answer being built; parsing expands an answer's wire bytes about 7.5 times.
+// answer being built and what the kept answers grew past their floor; parsing
+// expands an answer's wire bytes about 7.5 times.
 const ANSWER_HEAP_EXPANSION = 7.5;
 const admission = createQueryAdmission({
   units: ANFRA_QUERIES_IN_FLIGHT,
   heapBytes: Math.max(
     ANFRA_SLOT_HEAP_BYTES,
-    getHeapStatistics().heap_size_limit - ANFRA_BASE_HEAP_BYTES,
+    getHeapStatistics().heap_size_limit -
+      ANFRA_BASE_HEAP_BYTES -
+      (ANSWER_CACHE_BYTES - ANSWER_CACHE_FLOOR_BYTES),
   ),
 });
 /**
- * The admission's size and how busy it is, for work done ahead of readers
- * (services/compile-ahead.ts), which starts only while no query waits and
- * at least half the slots are free.
+ * The admission's size and how busy it is, for work done ahead of readers:
+ * the answer warm-up (services/answer-warm-up.ts), which paces itself from
+ * the slots, and the compile ahead (services/compile-ahead.ts). Each starts
+ * only while no query waits, and the compile ahead only while at least half
+ * the slots are free.
  */
 export const anfraAdmission = Object.freeze({
   slots: ANFRA_QUERIES_IN_FLIGHT,
@@ -206,7 +239,34 @@ export type EngineOptions = {
   logger?: Logger;
   /** Who sends the query, for the order queries reach anfra in. */
   admission?: QueryAdmissionInput;
+  /** The anfra process to send to while it is served; else the least busy. */
+  process?: string;
 };
+
+// One pool per ANFRA_URL in this api process, so every engine and probe
+// counts the same queries in flight.
+const processPools = new Map<string, AnfraProcesses>();
+
+/**
+ * The anfra processes behind ANFRA_URL, shared across this api process. The
+ * first call for a URL decides how its host is resolved: the system resolver,
+ * which in compose is Docker's DNS.
+ */
+export function anfraProcesses(
+  anfraUrl: URL,
+  resolve: (host: string) => Promise<readonly string[]> = resolveEvery,
+): AnfraProcesses {
+  let pool = processPools.get(anfraUrl.href);
+  if (pool === undefined) {
+    pool = createAnfraProcesses(anfraUrl, { resolve });
+    processPools.set(anfraUrl.href, pool);
+  }
+  return pool;
+}
+
+async function resolveEvery(host: string): Promise<readonly string[]> {
+  return (await lookup(host, { all: true })).map((each) => each.address);
+}
 
 /** Where a query stands in line: its reader, lane, page position and read. */
 export type QueryAdmissionInput = {
@@ -576,13 +636,13 @@ function admittedJson(
 }
 
 function anfraRequest(
-  options: EngineOptions,
+  lease: AnfraLease,
   operation: string,
   body: string,
   signal: AbortSignal,
   streaming: boolean,
 ): Request {
-  return new Request(new URL(`/api${operation}`, options.anfraUrl), {
+  return new Request(new URL(`/api${operation}`, lease.url), {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -667,35 +727,77 @@ async function withAnfraResponse<T>(
   const shape = createHash("sha256")
     .update(`${operation}\n${admitted}`)
     .digest("hex");
+  const processes = anfraProcesses(options.anfraUrl);
   // Each attempt has its own abort, so a failed attempt's connection closes
   // before the retry instead of when the whole call ends.
   let attempt = new AbortController();
-  let request = anfraRequest(
-    options,
-    operation,
-    admitted,
-    AbortSignal.any([signal, attempt.signal]),
-    streaming,
-  );
+  let lease: AnfraLease | undefined;
   let release: (() => void) | undefined;
   let retried = false;
   const delivery = { delivered: false };
   try {
     if (operation === "/core.query")
       release = await admitQuery(options, signal, streaming);
+    // A process is chosen once the query is admitted, so the choice sees
+    // the queries in flight when it is sent.
+    lease = processes.take(options.process);
+    let request = anfraRequest(
+      lease,
+      operation,
+      admitted,
+      AbortSignal.any([signal, attempt.signal]),
+      streaming,
+    );
     for (;;) {
       let kind: "http" | "stream" = "http";
       let error: AnfraError;
+      // Whether this attempt's process refused the connection: it read
+      // nothing, so the request may go to another process.
+      const sent = { refused: false };
       try {
         if (operation === "/core.query") await options.admitWarehouseQuery?.();
-        // anfra uses HTTP on private query, which guarded fetch refuses; ANFRA_URL plus one allowlisted operation (AGENTS.md rule 4; threat model B3).
-        // nosemgrep: no-fetch-outside-guarded-fetcher
-        const response = await fetch(request);
+        let response: Response;
+        try {
+          // anfra uses HTTP on private query, which guarded fetch refuses; ANFRA_URL's scheme, port and path at one of its service's addresses, plus one allowlisted operation (AGENTS.md rule 4; threat model B3).
+          // nosemgrep: no-fetch-outside-guarded-fetcher
+          response = await fetch(request);
+        } catch (cause) {
+          sent.refused = connectionRefused(cause);
+          throw cause;
+        }
         if (response.ok && streaming) kind = "stream";
         return await consume(response, signal, () => {
           delivery.delivered = true;
         });
       } catch (cause) {
+        // A process that refused the connection read nothing: send once
+        // to another, while there is one, unless this one was asked for.
+        // Any other failure, a dropped connection or a broken answer
+        // included, may come after anfra ran the query, and is never resent
+        // here.
+        if (
+          sent.refused &&
+          options.process === undefined &&
+          !retried &&
+          !signal.aborted &&
+          processes.count() > 1
+        ) {
+          attempt.abort();
+          lease.down();
+          const refused = lease.address;
+          lease.release();
+          lease = processes.take(undefined, refused);
+          attempt = new AbortController();
+          request = anfraRequest(
+            lease,
+            operation,
+            admitted,
+            AbortSignal.any([signal, attempt.signal]),
+            streaming,
+          );
+          retried = true;
+          continue;
+        }
         if (!(cause instanceof AnfraError)) throw cause;
         error = cause;
       }
@@ -726,7 +828,7 @@ async function withAnfraResponse<T>(
       });
       attempt = new AbortController();
       request = anfraRequest(
-        options,
+        lease,
         operation,
         admitted,
         AbortSignal.any([signal, attempt.signal]),
@@ -757,6 +859,7 @@ async function withAnfraResponse<T>(
     throw cause;
   } finally {
     controller.abort();
+    lease?.release();
     release?.();
   }
 }
@@ -1262,11 +1365,14 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
         ...(input.input && { input: input.input }),
       };
       const sender =
-        input.referenceTime === undefined
+        input.referenceTime === undefined && input.process === undefined
           ? scopedSender(input.signal)
           : createAnfraSender({
               ...options,
-              referenceTime: input.referenceTime,
+              ...(input.referenceTime !== undefined && {
+                referenceTime: input.referenceTime,
+              }),
+              ...(input.process !== undefined && { process: input.process }),
               ...(input.signal && {
                 signal: AbortSignal.any([
                   input.signal,
@@ -1280,6 +1386,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
       );
       return { sql, sql_hash: createHash("sha256").update(sql).digest("hex") };
     },
+    processes: () => anfraProcesses(options.anfraUrl).addresses(),
     async lineage(target) {
       const body = {
         targets: [{ parent: target.dataset, child: target.field }],
@@ -1310,22 +1417,68 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
   };
 }
 
+/** One anfra process's health: its address and its run's instance id. */
+/**
+ * Whether a fetch failed because the process refused the connection, so it
+ * read no byte of the request: ECONNREFUSED in the cause chain, or in every
+ * address a connection attempt tried.
+ */
+export function connectionRefused(cause: unknown): boolean {
+  for (let at = cause, depth = 0; at instanceof Error && depth < 4; depth++) {
+    if ((at as Error & { code?: unknown }).code === "ECONNREFUSED") return true;
+    if (at instanceof AggregateError)
+      return (
+        at.errors.length > 0 &&
+        at.errors.every((each: unknown) => connectionRefused(each))
+      );
+    at = at.cause;
+  }
+  return false;
+}
+
+export type EngineProcessHealth = {
+  address: string;
+  ok: boolean;
+  instance?: string;
+};
+
 /**
  * Public readiness uses only the allowlisted status call, never engine version.
  * instance is anfra's process id for this run: it changes when anfra restarts.
+ * With several anfra processes, each is asked; anfra is ready while one is,
+ * and `processes` says which answered and with which instance.
  */
-export function createEngineHealthProbe(
-  options: EngineOptions,
-): () => Promise<{ ok: boolean; instance?: string }> {
-  const send = createAnfraSender(options);
-  return async () => {
+export function createEngineHealthProbe(options: EngineOptions): () => Promise<{
+  ok: boolean;
+  instance?: string;
+  processes?: EngineProcessHealth[];
+}> {
+  const ask = async (process?: string) => {
     const { server } = parseStatusResult(
-      await send("/core.status", {}),
+      await createAnfraSender({
+        ...options,
+        ...(process !== undefined && { process }),
+      })("/core.status", {}),
       "core.status",
     );
     return {
       ok: server.state === "healthy",
       ...(server.instance_id !== undefined && { instance: server.instance_id }),
     };
+  };
+  return async () => {
+    const addresses = await anfraProcesses(options.anfraUrl).addresses();
+    if (addresses.length < 2) return ask();
+    const answers = await Promise.allSettled(
+      addresses.map((each) => ask(each)),
+    );
+    const first = answers.find((each) => each.status === "rejected");
+    if (answers.every((each) => each.status === "rejected"))
+      throw first?.reason;
+    const processes = answers.map((each, index) => ({
+      address: addresses[index] as string,
+      ...(each.status === "fulfilled" ? each.value : { ok: false }),
+    }));
+    return { ok: processes.some((each) => each.ok), processes };
   };
 }

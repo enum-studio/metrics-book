@@ -5,7 +5,6 @@ import {
   resourceWarehouse,
 } from "./services/warehouse-resources.js";
 import { cloudQueryAdmission } from "./services/cloud-query-admission.js";
-import { anfraAdmission } from "./semantic/engine.js";
 import { createModelSqlService } from "./services/model-sql.js";
 import {
   createModelTestsService,
@@ -138,6 +137,14 @@ import {
   createOpsMetrics,
   createOpsMetricsPool,
 } from "./services/ops-metrics.js";
+import {
+  type AnswerWarmUp,
+  createAnswerWarmUp,
+  observing,
+  type WarmShape,
+} from "./services/answer-warm-up.js";
+import { queryAnswerCache } from "./services/query-answers.js";
+import { ANSWER_CACHE_BYTES, anfraAdmission } from "./semantic/engine.js";
 
 /** A query that anfra has not answered in this long is given up on. */
 const ANFRA_TIMEOUT_MS = 30_000;
@@ -402,11 +409,20 @@ const usageVisibility = createUsageVisibility({
   reports: reportService,
   pages,
 });
-const queries = ops.queryService(
-  queryResults,
-  config.publicBaseUrl,
-  maskingKey(config.authSecret),
-  ui,
+// Kept answers, sized from the api's heap, and the warm-up that fills them
+// before readers ask; every read teaches it the reader's shape.
+const queryAnswers = queryAnswerCache({ bytes: ANSWER_CACHE_BYTES });
+// Set once the page read exists; reads before that teach the warm-up nothing.
+const warmUpRef: { current?: AnswerWarmUp } = {};
+const queries = observing(
+  ops.queryService(
+    queryResults,
+    config.publicBaseUrl,
+    maskingKey(config.authSecret),
+    ui,
+    queryAnswers,
+  ),
+  () => warmUpRef.current,
 );
 const actionService = createActionService({
   queries,
@@ -656,6 +672,32 @@ const pageRead = createPageRead({
   alerts: alertService,
   limiter,
 });
+// The shapes the access rules give: each assignment's roles and attributes,
+// from the database when people are managed there, else access files.
+const assignedShapes = async (): Promise<WarmShape[]> => {
+  const declared = config.access.assignments.map((rule) => ({
+    roles: [...rule.roles],
+    attributes: rule.attributes ?? {},
+  }));
+  if (config.access.peopleSource !== "database") return declared;
+  const { rows } = await limiterPool.query<WarmShape>(
+    `select distinct roles, attributes
+       from access_assignment
+      where state = 'active' and (expires_at is null or expires_at > now())`,
+  );
+  return [...declared, ...rows];
+};
+const answerWarmUp = createAnswerWarmUp({
+  pool: limiterPool,
+  pageRead,
+  queries,
+  queryAnswers,
+  pagePaths: pages.pages.map((page) => page.path),
+  assignedShapes,
+  logger,
+  admission: anfraAdmission,
+});
+warmUpRef.current = answerWarmUp;
 const app = createApp({
   pageRead,
   goals: createGoalsService({
@@ -971,6 +1013,9 @@ const server = serve(
     logger.info("listening", { port: info.port, git_sha: config.gitSha });
   },
 );
+// Warms every page for every reader shape now, then again whenever a publish,
+// a catalog sync or a new UTC day changes what the kept answers hold.
+answerWarmUp.start();
 
 // Today's kept plans are parsed and proved once more after the api listens,
 // so its first readers find them parsed. It yields between plans.
@@ -978,6 +1023,8 @@ const proofWarm = warmPlanProofs(ops.takePreloadedSql());
 
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
+  // Stops starting warm reads now; the one in flight ends with the requests.
+  const warmUpStopped = answerWarmUp.stop();
   auth.anonymousLimits?.close();
   app.authenticate.close();
   // Stops taking connections and waits for the requests in flight, then
@@ -988,6 +1035,7 @@ function shutDown(signal: NodeJS.Signals): void {
       process.exitCode = 1;
     }
     Promise.all([
+      warmUpStopped,
       graphKeeper.stop(),
       tagKeeper.stop(),
       proofWarm.stop(),

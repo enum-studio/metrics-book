@@ -18,6 +18,7 @@ import {
   refusal,
   uriTooLongRefusal,
 } from "../rest/validation.js";
+import { loggedRefusal } from "../http/refusal-log.js";
 import { ServiceError } from "../services/query.js";
 import type { ServiceAccountKeys } from "../services/service-account-keys.js";
 import {
@@ -61,6 +62,7 @@ export async function answer<Path extends string, Data extends Input>(
     return await work();
   } catch (error) {
     if (!(error instanceof ServiceError)) throw error;
+    if (loggedRefusal(error)) c.set("refusal", error);
     if (error.retryAfter !== undefined)
       c.header("Retry-After", String(error.retryAfter));
     return c.json(

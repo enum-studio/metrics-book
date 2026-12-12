@@ -1839,6 +1839,12 @@ GROUPS = {
         record_notes=True,
         only_warehouses=("duckdb",),
     ),
+    # A copy that starts at format 3 and is upgraded by mb upgrade (prepare).
+    "format_upgrade": Group(
+        ("test_format_4_upgrade",),
+        "test_format_4_upgrade",
+        only_warehouses=("duckdb",),
+    ),
     "scale_1": Group(
         (
             "test_dbt_memory_bound",
@@ -1891,6 +1897,7 @@ FIXTURES = {
     "policy_tags_security_test": "stack",
     "full_template_previews_security_test": "stack",
     "test_anfra_upgrade": "stack",
+    "test_format_4_upgrade": "stack",
     "test_phase_eight_screens": "screens",
     "test_phase_7": "phase_7",
 }

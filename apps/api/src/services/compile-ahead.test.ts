@@ -3,6 +3,7 @@ import {
   AHEAD_MAX,
   AHEAD_OF_MIDNIGHT_MS,
   aheadBudget,
+  aheadLanes,
   aheadOfMidnightAt,
   compileAhead,
   dayReference,
@@ -14,6 +15,7 @@ import {
   compiledSqlKey,
   type SharedCompile,
 } from "./compiled-sql.js";
+import { PAGE_READ_ANFRA_LANES } from "./page-read-lanes.js";
 
 const digest = "d".repeat(64);
 const catalog = { semanticSourceDigest: digest, fixedCalendarSource: true };
@@ -254,6 +256,24 @@ describe("compileAhead for today", () => {
     );
     expect(anfra.calls).toHaveLength(9);
     expect(anfra.most()).toBe(3);
+  });
+
+  it("never sends more at once than one page read's gate", async () => {
+    const anfra = fakeAnfra({ processes: PAGE_READ_ANFRA_LANES + 5 });
+    const requests = Array.from({ length: 30 }, (_, i) =>
+      page(
+        `fct_orders.order_placed_date matches @(last ${String(i + 2)} days)`,
+      ),
+    );
+    await compileAhead(
+      { engine: anfra.engine, catalog, ...storeOf(), now: anfra.now },
+      requests,
+      "today",
+    );
+    expect(anfra.calls).toHaveLength(30);
+    expect(anfra.most()).toBe(PAGE_READ_ANFRA_LANES);
+    expect(aheadLanes(1)).toBe(1);
+    for (const odd of [0, -1, Number.NaN]) expect(aheadLanes(odd)).toBe(1);
   });
 
   it("waits while readers' queries wait for anfra", async () => {

@@ -589,7 +589,7 @@ Set `MB_TEXTFILES_PATH=/var/lib/metrics-book/textfiles/NAME` when starting produ
 An agent reads the units, commands, paths and diff with `mb host-metrics install --project-name NAME --textfiles /var/lib/metrics-book/textfiles/NAME --dry-run --json`.
 
 Sizing is automatic: the stack takes the host it runs on. `mb dev up` sizes its stack on every start; at every deploy and upgrade the operator runs `mb sizing apply --to /etc/metrics-book/NAME.sizing.env --env-file /etc/metrics-book/NAME.env --project-name NAME --json`, and compose reads that file after the stack env.
-See it with `mb sizing show --env-file /etc/metrics-book/NAME.env --json`: the host, the budget, and each limit with its source, rule and bounds. Change it with `mb sizing set NAME VALUE --env-file ... --dry-run`: `MB_STACK_MEMORY` and `MB_STACK_CPUS` (`24g`, `50%`), `MB_STACK_CPU_MODE` (`share` or `cap`), or a pin such as `MB_JOBS_MEMORY`. A value out of bounds refuses with the value that passes.
+See it with `mb sizing show --env-file /etc/metrics-book/NAME.env --project-name NAME --json`: the host, the budget, and each limit with its source, rule and bounds. Change it with `mb sizing set NAME VALUE --env-file ... --dry-run`: `MB_STACK_MEMORY` and `MB_STACK_CPUS` (`24g`, `50%`), `MB_STACK_CPU_MODE` (`share` or `cap`), or a pin such as `MB_JOBS_MEMORY`. A value out of bounds refuses with the value that passes.
 `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS`, `MB_API_MEMORY`, `MB_API_CPUS`, `MB_POSTGRES_CPUS` and `MB_CERBOS_CPUS` in the host env file override it; `mb dev up` sizes its own stack on every start.
 
 A person runs `mb secrets provision --host-env /etc/metrics-book/NAME.env` once for a new deployment; under `env` it also takes `--compose-override /etc/metrics-book/NAME.override.yml`.
@@ -1058,6 +1058,12 @@ use `--parameter P-1` as for export. A page over 40 queries is refused with
 `mb check` counts the same plan from the page file and refuses such a page before
 it is deployed; it counts only the queries it is sure of (guide figures and row
 rules can add more), so `mb pages plan` stays the exact answer.
+The api reuses a query's compiled SQL with a date bound only while every
+AML token is a fixed calendar: one call outside the allowed functions (such as
+`to_date(` in an `@sql` dimension), a clock word or a comment in a heredoc turns
+that off for the whole project, and every page read then compiles each query
+again. `mb check` warns with `semantic.sql_not_kept` and names the token;
+compute the expression in the dbt mart and point the dimension at the column.
 
 Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its shared data with
 `blocks/step_chart.js`. Use `custom: {script: step_chart, datasets: [sales]}`

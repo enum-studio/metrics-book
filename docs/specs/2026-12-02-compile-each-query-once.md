@@ -177,6 +177,16 @@ the compile, so a hit still compiles; it saves only the run.
   rows' JSON, an hour each. The hour bounds memory, not freshness: the key
   already changes with a publish, a deploy and the UTC day.
 
+### Kept answers by proved SQL and mask set, 11 December 2026
+
+A request's key now finds a header (the SQL anfra ran and its columns); rows
+are found by a second key over the proved SQL, the runs in force, the limits
+the UTC day and the reader's mask set, so mask sets keep rows side by side.
+An entry lives a day at most, since the keys already change with everything
+that changes rows or SQL, and a byte budget sized from the api's heap
+(`answerCacheBytes`, at least 32 MiB) bounds memory. Threat model: "Kept answers by proved SQL and
+mask set".
+
 ## A publish
 
 Changed 11 December 2026. A publish switches the marts views to a new
@@ -308,10 +318,11 @@ for a fresh Profit page.
 - **Compiled ahead.** Built 12 December 2026 (`compile-ahead.ts`). A cold
   read should compile nothing on its critical path, so the api compiles
   before readers ask, and only compiles: no row, decision or mask.
-  - At boot, the stored requests to compile again go one at a time, up to
-    200. When the engine lists several anfra processes (`processes()`, from
-    the process pool), they go one per process at a time, up to 200 per
-    process and 2,000 in all. A row compiled again or ahead keeps the age of
+  - At boot, the stored requests to compile again go one per anfra process
+    at a time (`processes()`, from the process pool), never more at once than
+    one page read's gate (`PAGE_READ_ANFRA_LANES`), so a pass weighs on anfra
+    as one reader does. A compile names no process: the pool sends each to the
+    least busy one. Up to 200 per process and 2,000 in all. A row compiled again or ahead keeps the age of
     the read it was compiled for, so nothing outlives 7 days unread. The boot waits at most 20 seconds, well
     inside the healthcheck's minute; the rest go on after it serves, each
     compile starting only while no reader's query waits for anfra and at
