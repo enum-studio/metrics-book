@@ -4,16 +4,24 @@
 # and remove what the run left. stack/dev/README.md says how to set a VM up.
 #
 #   stack/dev/test-vm.sh install [--yes]      build the test image, start it
-#   stack/dev/test-vm.sh proof SHA -- CMD...  run CMD in a clone of SHA
-#   stack/dev/test-vm.sh full SHA             mb check --all --e2e --json
+#   stack/dev/test-vm.sh proof [--exclusive] SHA -- CMD...
+#                                             run CMD in a clone of SHA
+#   stack/dev/test-vm.sh full [--exclusive] SHA
+#                                             mb check --all --e2e --json
 #   stack/dev/test-vm.sh clean [OPTIONS]      mb dev clean, e.g. --dry-run --json
+#   stack/dev/test-vm.sh pause [--wait] [REASON]
+#                                             hold new runs; --wait for the running ones
+#   stack/dev/test-vm.sh resume               let held runs go on
 #   stack/dev/test-vm.sh migrate              once: remove pre-label test objects
 #
 # A run takes one of the host's slots first, or waits for one in the order the
 # runs asked, and holds it until it exits. The host's size sets the number:
-# one slot for every 5 CPUs and 20 GiB, so a 16-core, 64 GB VM runs three.
-# The test container gets the host less a reserve for its other containers,
-# and the slots share that.
+# one slot for every 5 CPUs and 15 GiB, so a 16-core, 64 GB VM runs three and
+# a 12-core, 32 GB VM two. --exclusive takes every slot, for a measurement
+# that must have the host to itself. The test container gets the host less a
+# reserve for its other containers, and the slots share that. While the host
+# is paused, as for a measurement outside the test container, runs already
+# going finish and new ones wait in order until it resumes.
 #
 # Every run keeps results/<sha>/<kind>-<time>/ under the checkouts folder:
 # summary.json and summary.txt (exit code, duration, free disk before and
@@ -55,7 +63,7 @@ die() {
 }
 
 usage() {
-  sed -n '6,10p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '6,17p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -246,8 +254,9 @@ refuse_while_running() {
   done
 }
 
-# One slot for every 5 CPUs and 20 GiB Docker has, the smaller of the two, at
+# One slot for every 5 CPUs and 15 GiB Docker has, the smaller of the two, at
 # least one: what one proof's test workers and stacks use with room to spare.
+# Three runs at once on a 64 GB VM used 25 GiB in all, about 8 a run.
 # MB_TEST_SLOTS sets the number instead.
 slot_count() {
   if [ -n "${MB_TEST_SLOTS:-}" ]; then
@@ -260,18 +269,21 @@ slot_count() {
     die "docker cannot say how many CPUs and how much memory the host has; set MB_TEST_SLOTS"
   [[ $cpus =~ ^[0-9]+$ && $bytes =~ ^[0-9]+$ ]] ||
     die "docker reported $cpus CPUs and $bytes bytes; set MB_TEST_SLOTS"
-  local by_cpus=$((cpus / 5)) by_memory=$((bytes / (20 * 1024 * 1024 * 1024)))
+  local by_cpus=$((cpus / 5)) by_memory=$((bytes / (15 * 1024 * 1024 * 1024)))
   local slots=$((by_cpus < by_memory ? by_cpus : by_memory))
   echo $((slots < 1 ? 1 : slots))
 }
 
-# Takes a free slot on fd 7, held until the script exits, however it exits:
-# the kernel drops a lock with its last open file, so a killed run frees its
-# slot once the docker exec it started has ended too. Runs wait in the order
-# they asked: each holds a numbered ticket, only the first living ticket
-# takes a slot, and a ticket whose run died holds no lock and is dropped.
+# Takes a free slot on fd 7, or with exclusive=1 every slot, held until the
+# script exits, however it exits: the kernel drops a lock with its last open
+# file, so a killed run frees its slot once the docker exec it started has
+# ended too. Runs wait in the order they asked: each holds a numbered ticket,
+# only the first living ticket takes a slot, and a ticket whose run died
+# holds no lock and is dropped. An exclusive run at the head of the queue
+# takes all slots at once or none, so the runs behind it wait until the ones
+# running end. While the paused file exists, the head of the queue waits.
 take_slot() {
-  local slots=$1 dir=$checkouts/slots
+  local slots=$1 exclusive=$2 dir=$checkouts/slots
   mkdir -p "$dir/queue"
   exec 6> "$dir/queue.lock"
   flock 6
@@ -282,7 +294,7 @@ take_slot() {
   printf -v ticket '%s/queue/%012d' "$dir" "$number"
   exec 8> "$ticket"
   flock 8
-  local said='' ahead other slot
+  local said='' ahead other slot fd held reason
   while :; do
     ahead=0
     for other in "$dir"/queue/*; do
@@ -293,7 +305,28 @@ take_slot() {
         ahead=$((ahead + 1))
       fi
     done
-    if [ "$ahead" = 0 ]; then
+    reason=
+    [ ! -e "$dir/paused" ] || reason=$(head -c 300 "$dir/paused" 2> /dev/null || true)
+    if [ "$ahead" = 0 ] && [ -z "$reason" ] && [ "$exclusive" = 1 ]; then
+      held=()
+      for ((slot = 1; slot <= slots; slot++)); do
+        exec {fd}> "$dir/slot-$slot.lock"
+        if ! flock --nonblock "$fd"; then
+          exec {fd}>&-
+          break
+        fi
+        held+=("$fd")
+      done
+      if [ "${#held[@]}" = "$slots" ]; then
+        rm -f "$ticket"
+        exec 8>&- 6>&-
+        say "took all $slots test slots"
+        return
+      fi
+      for fd in "${held[@]}"; do
+        exec {fd}>&-
+      done
+    elif [ "$ahead" = 0 ] && [ -z "$reason" ]; then
       for ((slot = 1; slot <= slots; slot++)); do
         exec 7> "$dir/slot-$slot.lock"
         if flock --nonblock 7; then
@@ -306,9 +339,15 @@ take_slot() {
       done
     fi
     exec 6>&-
-    if [ "$said" != "$ahead" ]; then
-      say "waiting for one of $slots test slots: number $((ahead + 1)) in the queue"
-      said=$ahead
+    if [ "$said" != "$ahead:$reason" ]; then
+      if [ -n "$reason" ]; then
+        say "test runs are paused ($reason) until test-vm.sh resume: number $((ahead + 1)) in the queue"
+      elif [ "$exclusive" = 1 ] && [ "$ahead" = 0 ]; then
+        say "waiting for all $slots test slots to be free: first in the queue"
+      else
+        say "waiting for one of $slots test slots: number $((ahead + 1)) in the queue"
+      fi
+      said=$ahead:$reason
     fi
     sleep 1
     exec 6> "$dir/queue.lock"
@@ -609,11 +648,11 @@ json_string() {
   printf '"%s"' "$text"
 }
 
-# run KIND SHA COMMAND...: the run's stdout goes to check.json for a full run
-# and to log.txt otherwise; its stderr goes to log.txt.
+# run KIND EXCLUSIVE SHA COMMAND...: the run's stdout goes to check.json for
+# a full run and to log.txt otherwise; its stderr goes to log.txt.
 run() {
-  run_kind=$1 run_sha=$2
-  shift 2
+  run_kind=$1 run_exclusive=$2 run_sha=$3
+  shift 3
   run_command="$*"
   check_layout
   [[ $run_sha =~ ^[0-9a-f]{40}$ ]] || die "$run_sha is not a full 40-character commit"
@@ -623,7 +662,7 @@ run() {
   flock --nonblock 9 || die "another run of $run_sha, or mb dev clean removing its clone, holds $lock"
   local slots
   slots=$(slot_count)
-  take_slot "$slots"
+  take_slot "$slots" "$run_exclusive"
   share_host "$slots"
 
   run_started=$(date +%s)
@@ -763,7 +802,47 @@ utc() {
   date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ
 }
 
+# Holds new runs from taking a slot, with who paused and why, until resume.
+# With --wait it returns once every slot is free: the host then runs no test.
+pause() {
+  local wait=0 dir=$checkouts/slots slot slots
+  if [ "${1:-}" = --wait ]; then
+    wait=1
+    shift
+  fi
+  mkdir -p "$dir"
+  printf '%s by %s at %s\n' "${*:-paused}" "$(id -un)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$dir/paused"
+  say "new test runs wait until test-vm.sh resume; runs already going finish"
+  [ "$wait" = 1 ] || return 0
+  slots=$(slot_count)
+  for ((slot = 1; slot <= slots; slot++)); do
+    exec 7> "$dir/slot-$slot.lock"
+    flock 7
+    exec 7>&-
+  done
+  say "every test slot is free"
+}
+
+resume() {
+  rm -f "$checkouts/slots/paused"
+  say "test runs go on"
+}
+
+exclusive=0
+if [[ ${1:-} =~ ^(proof|full)$ && ${2:-} = --exclusive ]]; then
+  exclusive=1
+  set -- "$1" "${@:3}"
+fi
+
 case "${1:-}" in
+  pause)
+    shift
+    pause "$@"
+    ;;
+  resume)
+    [ $# -eq 1 ] || usage
+    resume
+    ;;
   install)
     case "$#:${2:-}" in
       1: | 2:--yes) ;;
@@ -779,11 +858,11 @@ case "${1:-}" in
     [ $# -ge 4 ] && [ "$3" = -- ] || usage
     sha=$2
     shift 3
-    run proof "$sha" "$@"
+    run proof "$exclusive" "$sha" "$@"
     ;;
   full)
     [ $# -eq 2 ] || usage
-    run full "$2" uv run mb check --all --e2e --json
+    run full "$exclusive" "$2" uv run mb check --all --e2e --json
     ;;
   clean)
     shift
