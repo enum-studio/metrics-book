@@ -369,7 +369,8 @@ def test_an_entry_is_written_whole_or_not_at_all(
 def test_the_store_holds_no_value_of_the_environment(
     repo: Repository, store: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    secret = "correct-horse-battery-staple-0451"
+    # Built in code, so no literal in the file reads as a key (gitleaks).
+    secret = "-".join(("planted", "infisical", "token", "not", "a", "secret"))
     monkeypatch.setenv("INFISICAL_TOKEN", secret)
     planned = [invocation("check_a", MB_API_KEY=secret)]
     run_green(repo.root, store, planned)
