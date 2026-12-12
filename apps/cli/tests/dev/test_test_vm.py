@@ -944,15 +944,22 @@ def test_an_exclusive_run_waits_out_a_pause_and_a_slot_held_under_another_count(
 
 
 JOBS = "f" * 64
+SCOPES = {
+    "systemd": f"system.slice/docker-{JOBS}.scope",
+    "cgroupfs": f"docker/{JOBS}",
+}
 
 
-def jobs_cgroup(tmp_path: Path, used_usec: int) -> dict[str, str]:
+def jobs_cgroup(
+    tmp_path: Path, used_usec: int | None, layout: str = "systemd"
+) -> dict[str, str]:
     """A cgroup tree holding one jobs container that has used this much CPU,
-    and the settings that point test-vm.sh at it."""
+    None for none readable, and the settings that point test-vm.sh at it."""
     root = tmp_path / "cgroup"
-    scope = root / f"system.slice/docker-{JOBS}.scope"
+    scope = root / SCOPES[layout]
     scope.mkdir(parents=True)
-    (scope / "cpu.stat").write_text(f"usage_usec {used_usec}\nuser_usec 1\n")
+    if used_usec is not None:
+        (scope / "cpu.stat").write_text(f"usage_usec {used_usec}\nuser_usec 1\n")
     return {"MB_TEST_CGROUP_ROOT": str(root), "STUB_JOBS": JOBS}
 
 
@@ -964,19 +971,35 @@ def sampled(checkouts: Path, seconds_ago: int, used_usec: int) -> None:
     (slots / "jobs-cpu").write_text(f"{then}\n{JOBS} {used_usec}\n")
 
 
+def marked_busy(checkouts: Path) -> Path:
+    """A busy mark from earlier jobs, an hour from expiring."""
+    slots = checkouts / "slots"
+    slots.mkdir(parents=True, exist_ok=True)
+    mark = slots / "jobs-busy"
+    mark.write_text(f"{int(time.time()) + 3600}\n")
+    return mark
+
+
+def run_summary(checkouts: Path, sha: str) -> dict[str, object]:
+    [found] = (checkouts / "results" / sha).glob("proof-*/summary.json")
+    document: dict[str, object] = json.loads(found.read_text())
+    return document
+
+
+@pytest.mark.parametrize("layout", ["systemd", "cgroupfs"])
 def test_while_the_hosts_jobs_run_new_runs_get_the_busy_slots_only(
-    repo_root: Path, tmp_path: Path
+    repo_root: Path, tmp_path: Path, layout: str
 ) -> None:
     """Three slots, and the jobs container used 2 CPUs over the last 10 s: A
     takes slot 1, B waits though two slots are free, and runs once A ends."""
-    vm = Runs(repo_root, tmp_path, "3", jobs_cgroup(tmp_path, 40_000_000))
+    vm = Runs(repo_root, tmp_path, "3", jobs_cgroup(tmp_path, 40_000_000, layout))
     sampled(vm.checkouts, seconds_ago=10, used_usec=20_000_000)
     try:
         vm.proof("A")
         vm.until(vm.running("A"))
         assert "the host's jobs are running, so 1 may run at once" in vm.err("A")
-        busy_until = int((vm.checkouts / "slots/jobs-busy").read_text())
-        assert busy_until >= time.time() + 590
+        taken = int((vm.checkouts / "slots/jobs-cpu").read_text().split()[0])
+        assert int((vm.checkouts / "slots/jobs-busy").read_text()) == taken + 600
         vm.proof("B")
         vm.until(vm.said("B", "1 of 3 test slots may be used until 10 minutes"))
         time.sleep(1.5)
@@ -984,10 +1007,75 @@ def test_while_the_hosts_jobs_run_new_runs_get_the_busy_slots_only(
         assert vm.slot_free(2)
 
         vm.runs["A"].terminate()
+        vm.runs["A"].wait(timeout=20)
         vm.until(vm.running("B"))
         assert "took test slot 1 of 3" in vm.err("B")
+        summary = run_summary(vm.checkouts, "a" * 40)
+        assert summary["exclusive"] is False
+        assert summary["jobs_running_at_start"] is True
     finally:
         vm.stop()
+
+
+def test_the_busy_slots_count_runs_held_in_any_slot(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """An earlier mark and no jobs container to sample: a run already in slot
+    2 keeps A waiting though slot 1 is free, until it ends."""
+    vm = Runs(repo_root, tmp_path, "3")
+    marked_busy(vm.checkouts)
+    slots = vm.checkouts / "slots"
+    other = (slots / "slot-2.lock").open("a")
+    fcntl.flock(other, fcntl.LOCK_EX)
+    try:
+        vm.proof("A", sleep="")
+        vm.until(vm.said("A", "1 of 3 test slots may be used"))
+        time.sleep(1.5)
+        assert vm.runs["A"].poll() is None
+        fcntl.flock(other, fcntl.LOCK_UN)
+        assert vm.runs["A"].wait(timeout=20) == 0
+        assert "so 1 may run at once" in vm.err("A")
+    finally:
+        other.close()
+        vm.stop()
+
+
+def test_an_exclusive_run_waits_for_the_hosts_jobs_to_end(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    vm = Runs(repo_root, tmp_path, "3")
+    mark = marked_busy(vm.checkouts)
+    try:
+        vm.proof("E", "--exclusive", sleep="")
+        vm.until(vm.said("E", "this exclusive run waits until 10 minutes after"))
+        time.sleep(1.5)
+        assert vm.runs["E"].poll() is None
+        mark.unlink()
+        assert vm.runs["E"].wait(timeout=20) == 0
+        assert "took all 3 test slots" in vm.err("E")
+        summary = run_summary(vm.checkouts, "e" * 40)
+        assert summary["exclusive"] is True
+        assert summary["jobs_running_at_start"] is False
+    finally:
+        vm.stop()
+
+
+def test_a_jobs_container_whose_cpu_cannot_be_read_is_said(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, _ = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        SHA,
+        "--",
+        "true",
+        extra=jobs_cgroup(tmp_path, None),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"jobs container {JOBS} has no readable usage_usec" in result.stderr
+    assert "took test slot 1 of 3" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -1009,15 +1097,27 @@ def test_busy_settings_that_are_not_whole_numbers_are_refused(
     assert not any("bash -c" in call for call in calls)
 
 
-@pytest.mark.parametrize("stale", [False, True])
+@pytest.mark.parametrize(
+    ("seconds_ago", "used_usec"),
+    [
+        # Under a CPU over the last 10 s.
+        (10, 39_000_000),
+        # No sample within the last minute, and none used over the 5 s the
+        # script then waits.
+        (None, None),
+        # A sample from a clock since set back: as stale.
+        (-3600, 39_000_000),
+        # A restarted container: its CPU time starts again below the sample.
+        (10, 90_000_000),
+    ],
+)
 def test_quiet_jobs_leave_every_slot_open(
-    repo_root: Path, tmp_path: Path, stale: bool
+    repo_root: Path, tmp_path: Path, seconds_ago: int | None, used_usec: int | None
 ) -> None:
-    """Under a CPU over the last 10 s, or no sample within the last minute and
-    no CPU used over the 5 s the script then waits: two runs go at once."""
+    """Two runs go at once."""
     vm = Runs(repo_root, tmp_path, "3", jobs_cgroup(tmp_path, 40_000_000))
-    if not stale:
-        sampled(vm.checkouts, seconds_ago=10, used_usec=39_000_000)
+    if seconds_ago is not None and used_usec is not None:
+        sampled(vm.checkouts, seconds_ago=seconds_ago, used_usec=used_usec)
     try:
         vm.proof("A")
         vm.until(vm.running("A"))

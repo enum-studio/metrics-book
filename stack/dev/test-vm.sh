@@ -301,19 +301,31 @@ slot_files() {
 }
 
 # The CPU time every jobs container of a Compose stack on the host has used,
-# one "id microseconds" line each, read from its cgroup. The test container's
-# own stacks run in its inner daemon and are not listed here.
+# one "id microseconds" line each, read from its cgroup v2 under the systemd
+# or the cgroupfs driver. The test container's own stacks, the demo's too,
+# run in its inner daemon and are not listed here. A jobs container whose
+# CPU time cannot be read, or a listing that fails, is said once a run: the
+# host then counts as quiet unless an earlier mark says otherwise.
+jobs_unread=
 jobs_cpu() {
-  local root=${MB_TEST_CGROUP_ROOT:-/sys/fs/cgroup} ids id file usage
-  ids=$(docker ps --no-trunc --quiet --filter label=com.docker.compose.service=jobs) ||
+  local root=${MB_TEST_CGROUP_ROOT:-/sys/fs/cgroup} ids id file usage found
+  if ! ids=$(docker ps --no-trunc --quiet --filter label=com.docker.compose.service=jobs); then
+    [ -n "$jobs_unread" ] || say "docker could not list the host's jobs containers, so their jobs count as not running"
+    jobs_unread=1
     return 0
+  fi
   for id in $ids; do
+    found=
     for file in "$root/system.slice/docker-$id.scope/cpu.stat" "$root/docker/$id/cpu.stat"; do
       [ -r "$file" ] || continue
       usage=$(awk '$1 == "usage_usec" { print $2 }' "$file")
-      [[ $usage =~ ^[0-9]+$ ]] && echo "$id $usage"
+      [[ $usage =~ ^[0-9]+$ ]] && echo "$id $usage" && found=1
       break
     done
+    if [ -z "$found" ] && [ -z "$jobs_unread" ]; then
+      say "jobs container $id has no readable usage_usec in a cgroup v2 cpu.stat under $root, so its jobs count as not running"
+      jobs_unread=1
+    fi
   done
   return 0
 }
@@ -322,9 +334,10 @@ jobs_cpu() {
 # MB_TEST_BUSY_CPUS or more between two samples at least 5 seconds apart, or
 # did within the last 10 minutes, which bridges the quiet moments between a
 # chain's jobs. The last sample and the busy mark live in the slots folder;
-# the caller holds the queue lock. A sample older than a minute says nothing
-# about now, so a new one is taken 5 seconds after a fresh first one, when
-# the host has a jobs container to sample.
+# the caller holds the queue lock, so a pause or a new run waits on it while
+# a sample is taken. A sample older than a minute, or from a clock now set
+# back, says nothing about now, so a new one is taken 5 seconds after a
+# fresh first one, when the host has a jobs container to sample.
 host_busy() {
   local dir=$1 busy_milli=$((${MB_TEST_BUSY_CPUS:-1} * 1000))
   local now taken=0 id usage delta=0 until
@@ -337,7 +350,7 @@ host_busy() {
     } < "$dir/jobs-cpu"
     [[ $taken =~ ^[0-9]+$ ]] || taken=0
   fi
-  if [ $((now - taken)) -gt 60 ]; then
+  if [ $((now - taken)) -gt 60 ] || [ "$now" -lt "$taken" ]; then
     jobs_cpu > "$dir/jobs-cpu.new"
     before=()
     while read -r id usage; do before[$id]=$usage; done < "$dir/jobs-cpu.new"
@@ -381,11 +394,12 @@ host_busy() {
 # running end. While the paused file exists, whatever it holds, the head of
 # the queue waits; it checks the file under the queue lock, as pause writes it.
 # While a stack's jobs on the host are running (host_busy), the head of the
-# queue takes one of the first MB_TEST_BUSY_SLOTS slots only; runs already
-# going keep theirs. An exclusive run is not held back by it.
+# queue takes a slot only while fewer than MB_TEST_BUSY_SLOTS are held; runs
+# already going keep theirs. An exclusive run waits for the jobs to end, as
+# a timing taken beside them would read their load.
 take_slot() {
   local slots=$1 exclusive=$2 dir=$checkouts/slots
-  local busy_slots=${MB_TEST_BUSY_SLOTS:-1} open busy
+  local busy_slots=${MB_TEST_BUSY_SLOTS:-1} open busy limit held_count
   mkdir -p "$dir/queue"
   exec 6> "$dir/queue.lock"
   flock 6
@@ -415,7 +429,9 @@ take_slot() {
       reason=$(head -c 300 "$dir/paused" 2> /dev/null || true)
       reason=${reason:-paused}
     fi
-    if [ "$ahead" = 0 ] && [ -z "$reason" ] && [ "$exclusive" = 1 ]; then
+    if [ "$ahead" = 0 ] && [ -z "$reason" ] && [ "$exclusive" = 1 ] && host_busy "$dir"; then
+      busy=1
+    elif [ "$ahead" = 0 ] && [ -z "$reason" ] && [ "$exclusive" = 1 ]; then
       held=()
       mapfile -t files < <(slot_files "$dir" "$slots")
       for file in "${files[@]}"; do
@@ -436,16 +452,23 @@ take_slot() {
         exec {fd}>&-
       done
     elif [ "$ahead" = 0 ] && [ -z "$reason" ]; then
-      open=$slots busy=
+      open=$slots busy='' limit=$slots
       if [ "$busy_slots" -lt "$slots" ] && host_busy "$dir"; then
-        open=$busy_slots busy=1
+        open=$busy_slots busy=1 held_count=0
+        mapfile -t files < <(slot_files "$dir" "$slots")
+        for file in "${files[@]}"; do
+          [ ! -e "$file" ] || flock --nonblock "$file" true ||
+            held_count=$((held_count + 1))
+        done
+        [ "$held_count" -lt "$open" ] || limit=0
       fi
-      for ((slot = 1; slot <= open; slot++)); do
+      for ((slot = 1; slot <= limit; slot++)); do
         exec 7> "$dir/slot-$slot.lock"
         if flock --nonblock 7; then
           rm -f "$ticket"
           exec 8>&- 6>&-
           if [ -n "$busy" ]; then
+            run_jobs_busy=true
             say "took test slot $slot of $slots; the host's jobs are running, so $open may run at once"
           else
             say "took test slot $slot of $slots"
@@ -459,6 +482,8 @@ take_slot() {
     if [ "$said" != "$ahead:$reason:${busy:-}" ]; then
       if [ -n "$reason" ]; then
         say "test runs are paused ($reason) until test-vm.sh resume: number $((ahead + 1)) in the queue"
+      elif [ "$exclusive" = 1 ] && [ "$ahead" = 0 ] && [ -n "${busy:-}" ]; then
+        say "the host's jobs are running, so this exclusive run waits until 10 minutes after they end: first in the queue"
       elif [ "$exclusive" = 1 ] && [ "$ahead" = 0 ]; then
         say "waiting for all $slots test slots to be free: first in the queue"
       elif [ -n "${busy:-}" ] && [ "$ahead" = 0 ]; then
@@ -771,7 +796,7 @@ json_string() {
 # run KIND EXCLUSIVE SHA COMMAND...: the run's stdout goes to check.json for
 # a full run and to log.txt otherwise; its stderr goes to log.txt.
 run() {
-  run_kind=$1 run_exclusive=$2 run_sha=$3
+  run_kind=$1 run_exclusive=$2 run_sha=$3 run_jobs_busy=false
   shift 3
   run_command="$*"
   check_layout
@@ -903,6 +928,8 @@ write_summary() {
     printf '  "exit_code": %d,\n  "started": "%s",\n  "finished": "%s",\n' \
       "$run_status" "$(utc "$run_started")" "$(utc "$run_finished")"
     printf '  "duration_seconds": %d,\n  "results": "%s",\n' "$seconds" "$results"
+    printf '  "exclusive": %s,\n  "jobs_running_at_start": %s,\n' \
+      "$([ "$run_exclusive" = 1 ] && echo true || echo false)" "$run_jobs_busy"
     printf '  "free_disk_before": {"total_bytes": %d, "free_bytes": %d, "free_percent": %d},\n' \
       "$total_before" "$free_before" "$percent_before"
     printf '  "free_disk_after": {"total_bytes": %d, "free_bytes": %d, "free_percent": %d}\n' \

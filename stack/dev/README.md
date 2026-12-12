@@ -140,7 +140,9 @@ docker run --detach --init --privileged --restart unless-stopped \
 a worktree: a worktree's `.git` points outside the mount.
 
 A stack can run on the container's own daemon beside the tests, as the
-public demo does. Replacing the container keeps it: the inner daemon's images,
+public demo does. It shares the test container's lowest CPU weight, behind
+every container on the host, and its jobs do not count as the host's jobs
+running. Replacing the container keeps it: the inner daemon's images,
 containers and volumes live on the `metrics-book-test-docker` volume, which
 the new container mounts again. Before it stops anything, `install` refuses
 when the container, running or stopped, keeps its data elsewhere, since
@@ -275,7 +277,12 @@ While a stack's jobs on the host are running, new runs get fewer slots:
 host's Compose `jobs` containers used `MB_TEST_BUSY_CPUS` CPUs or more, 1
 unless set, between two samples of their cgroups' CPU time, and for 10
 minutes after, which bridges the quiet moments between a chain's jobs.
-Runs already going keep their slots, and an exclusive run is not held back.
+A run takes a slot only while fewer than that many are held; runs already
+going keep theirs. An exclusive run waits until the jobs have ended, since
+a timing beside them would read their load, and every run's `summary.json`
+says whether it was exclusive and whether the jobs were running when it
+started. A jobs container whose cgroup CPU time cannot be read, or a failed
+listing, is said in the run's output: the jobs then count as not running.
 Fewer runs is what helps the live stack here: its readers paid about a
 quarter more beside a full test load, under a hard CPU cap as much as
 without one.
