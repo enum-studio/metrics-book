@@ -47,11 +47,13 @@ import {
   createPageRead,
   type PagePartLine,
   type PageReadLine,
+  refusalOf,
 } from "../services/page-read.js";
 import { createPageService } from "../services/pages.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createQueryService, type DatasetCatalog } from "../services/query.js";
 import { createRateLimiter } from "../services/rate-limit.js";
+import { ServiceError } from "../services/service-error.js";
 import type { RowJoin, RowRule } from "../services/row-scope.js";
 
 // Each page read's send rule as its route hands it over, read once the
@@ -1307,13 +1309,15 @@ describe("each planned query", () => {
 
   it("masks each window of a merged series per reader exactly as the window's own query", async () => {
     // A trend's period and prior year run as one query of filtered measures;
-    // each window must match its own query's answer, masked_fields included.
+    // each window must match its own query's answer, masked_fields included,
+    // or be refused exactly as its own query is refused.
     await migrator.query(
       `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
       [METRIC],
     );
     const queries = ownQueries();
     let rows = 0;
+    let refused = 0;
     for (const reader of [
       person(["viewer"]),
       person(["viewer", "fin_reader"]),
@@ -1335,15 +1339,37 @@ describe("each planned query", () => {
       expect(parts(lines)).toHaveLength(2);
       for (const ask of started.asks) {
         if (ask.kind !== "own") throw new Error("Expected series asks");
-        const own = await queries.queryDataset(reader, {
-          dataset: ask.dataset,
-          aql: ask.aql,
-          input: ask.input,
-          ...(ask.limit !== undefined && { limit: ask.limit }),
-          ...(ask.page_size !== undefined && { page_size: ask.page_size }),
-        });
+        const own = await queries
+          .queryDataset(reader, {
+            dataset: ask.dataset,
+            aql: ask.aql,
+            input: ask.input,
+            ...(ask.limit !== undefined && { limit: ask.limit }),
+            ...(ask.page_size !== undefined && { page_size: ask.page_size }),
+          })
+          .catch((error: unknown) => {
+            if (!(error instanceof ServiceError)) throw error;
+            return error;
+          });
         const line = parts(lines).find((each) => each.part === ask.part);
-        if (line === undefined || !("answer" in line))
+        if (line === undefined) throw new Error(`${ask.part} has no line`);
+        if (own instanceof ServiceError) {
+          refused += 1;
+          if (!("error" in line))
+            throw new Error(
+              `${ask.part} answered where its own query is refused`,
+            );
+          const { status, code, message, field, value } = refusalOf(own);
+          expect(line.error).toMatchObject({
+            status,
+            code,
+            message,
+            ...(field !== undefined && { field }),
+            ...(value !== undefined && { value }),
+          });
+          continue;
+        }
+        if (!("answer" in line))
           throw new Error(`${ask.part} was not answered`);
         expect(line.answer.result).toEqual(own.result);
         expect(line.answer.total_rows).toBe(own.total_rows);
@@ -1352,6 +1378,8 @@ describe("each planned query", () => {
       }
     }
     expect(rows).toBeGreaterThan(0);
+    // The viewer's own window queries are refused: the date carries fin.
+    expect(refused).toBe(2);
   });
 
   it("refuses each window of a merged series as its own query is refused when its mask forbids the sum", async () => {
@@ -1858,7 +1886,12 @@ describe("a signed-in read", () => {
         },
       ],
     });
-    expect(eager.plan.queries.length - deferred.plan.queries.length).toBe(1);
+    // The comparison may share its sparkline's query, so count the parts.
+    const planned = (plan: typeof eager.plan) =>
+      plan.queries.flatMap((query) => query.parts.map((part) => part.part));
+    expect(planned(eager.plan)).toContain(prior.part);
+    expect(planned(deferred.plan)).not.toContain(prior.part);
+    expect(planned(eager.plan).length - planned(deferred.plan).length).toBe(1);
     expect(parts(lines).map((part) => part.part)).not.toContain(prior.part);
     expect(lines.at(-1)).toMatchObject({
       done: true,
