@@ -165,16 +165,35 @@ describe("the kept answer store", () => {
     expect(await keyless.header(KEY)).toBeUndefined();
   });
 
+  it("keeps no more than 32 waiting writes", async () => {
+    const busy = apiProcess();
+    for (let index = 0; index < 40; index++)
+      busy.keep(
+        index.toString(16).padStart(64, "e"),
+        HEADER,
+        { ...PARTS, sql: `select ${String(index)}` },
+        [[[String(index)]]],
+      );
+    await busy.flush();
+    const { rows } = await migrator.query<{ n: string }>(
+      "select count(*)::text as n from kept_answer where kind = 'header'",
+    );
+    expect(Number(rows[0]?.n)).toBe(32);
+  });
+
   it("drops other runs' answers and the least recently used past its byte bound", async () => {
     const first = apiProcess({ totalBytes: 2000 });
     first.keep("c".repeat(64), HEADER, { ...PARTS, runs: "run-0" }, [[["0"]]]);
-    for (let index = 0; index < 49; index++)
+    // Flushed as it goes: at most 32 writes wait, and one prune runs per 50.
+    for (let index = 0; index < 49; index++) {
       first.keep(
         index.toString(16).padStart(64, "d"),
         HEADER,
         { ...PARTS, sql: `select ${String(index)}` },
         [[[String(index)]]],
       );
+      if (index % 16 === 15) await first.flush();
+    }
     await first.flush();
     const { rows } = await migrator.query<{
       runs: string;
