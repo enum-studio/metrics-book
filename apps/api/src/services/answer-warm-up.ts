@@ -154,8 +154,10 @@ export type AnswerWarmUp = ReturnType<typeof createAnswerWarmUp>;
  * The heaviest pages first, so the reads that cost most cold are warm
  * soonest after a publish; then the pages most read in the last 7 days;
  * then every other page. A page's weight is the 90th percentile, over
- * its reads in the last 7 days, of the engine time its queries took
- * (compile and warehouse, from each query's audit row in that read).
+ * people's and agents' reads in the last 7 days, of the time its queries
+ * spent in the engine call (admission, compile and warehouse, from each
+ * query's audit row in that read). The warm-up's own reads, which wait
+ * behind everyone, are left out.
  */
 export async function warmPageOrder(
   pool: Queryable,
@@ -164,16 +166,18 @@ export async function warmPageOrder(
   const [heavy, viewed] = await Promise.all([
     pool.query<{ target: string }>(
       `with reads as (
-         select request_id, substr(resource_id, 6) as target
+         select distinct request_id, substr(resource_id, 6) as target
            from audit_event
           where at > now() - interval '7 days'
             and resource_kind = 'page' and action = 'view'
             and decision = 'allow' and resource_id like 'page:%'
+            and principal_id not like $1
        ), costs as (
          select reads.target, reads.request_id, sum(query.duration_ms) as ms
            from reads
            join audit_event query on query.request_id = reads.request_id
-          where query.resource_kind = 'dataset'
+          where query.at > now() - interval '7 days 1 hour'
+            and query.resource_kind = 'dataset'
             and query.duration_ms is not null
           group by reads.target, reads.request_id
        )
@@ -182,6 +186,7 @@ export async function warmPageOrder(
         group by target
         order by percentile_cont(0.9) within group (order by ms) desc, target
         limit 1000`,
+      [`${WARM_ACCOUNT_PREFIX.replaceAll("_", "\\_")}%`],
     ),
     pool.query<{ target: string }>(
       `select target
