@@ -27,14 +27,19 @@ case "$1" in
       *) echo "$STUB_DOCKER_ROOT" ;;
     esac ;;
   ps)
-    [ -z "${STUB_CONTAINERS:-}" ] ||
-      printf '%s\n' "$STUB_CONTAINERS" | cut -d' ' -f1 ;;
+    case "$*" in
+      *service=jobs*) [ -z "${STUB_JOBS:-}" ] || printf '%s\n' $STUB_JOBS ;;
+      *)
+        [ -z "${STUB_CONTAINERS:-}" ] ||
+          printf '%s\n' "$STUB_CONTAINERS" | cut -d' ' -f1 ;;
+    esac ;;
   inspect)
     case "$*" in
       "inspect --format {{.HostConfig.Memory}} "*) echo "${STUB_HELD_MEMORY:-0}" ;;
       "inspect --format {{.HostConfig.NanoCpus}} "*)
-        echo "${STUB_HELD_CAPS:-0 0 0 0}" ;;
-      *) printf '%s\n' "$STUB_CONTAINERS" ;;
+        echo "${STUB_HELD_CAPS:-0 0 0 0 0}" ;;
+      # The name and the memory limit of each "name nano quota period memory".
+      *) printf '%s\n' "$STUB_CONTAINERS" | cut -d' ' -f1,5 ;;
     esac ;;
   update) exit "${STUB_UPDATE_STATUS:-0}" ;;
   exec)
@@ -553,13 +558,23 @@ def test_a_slot_count_that_is_not_a_whole_number_is_refused(
 
 
 GIB = 1024**3
+LAST = "of 16 CPUs at the lowest CPU weight, behind the host's other containers, and"
+
+
+def caps(cpus: int, gib: int) -> str:
+    """docker update's arguments for every CPU it may use and a memory cap."""
+    memory = gib * GIB
+    return f"--cpus {cpus}.000 --cpu-shares 2 --memory {memory} --memory-swap {memory}"
+
+
 TEST = f"/metrics-book-test 12000000000 0 0 {40 * GIB}"
 
 
 @pytest.mark.parametrize(
     ("others", "settings", "update", "said"),
     [
-        # Limits above half the host: tests keep the other half.
+        # Memory limits above half the host: tests keep the other half. CPU
+        # limits reserve nothing: the tests get every CPU, behind the others.
         (
             [
                 f"/live-jobs 10000000000 0 0 {24 * GIB}",
@@ -567,39 +582,39 @@ TEST = f"/metrics-book-test 12000000000 0 0 {40 * GIB}"
                 "/edge 0 0 0 0",
             ],
             {},
-            f"--cpus 8.000 --memory {32 * GIB} --memory-swap {32 * GIB}",
-            "8.000 CPUs and 32 GiB of 16 CPUs and 64 GiB: 2.6 CPUs and 10 GiB",
+            caps(16, 32),
+            f"16.000 {LAST} 32 GiB of 64 GiB: 10 GiB for each of 3 slots",
         ),
-        # A quota counts like --cpus; small limits are the reserve as they are.
+        # Small memory limits are the reserve as they are.
         (
             [f"/live-db 0 150000 100000 {4 * GIB}"],
             {},
-            f"--cpus 14.500 --memory {60 * GIB} --memory-swap {60 * GIB}",
-            "14.500 CPUs and 60 GiB",
+            caps(16, 60),
+            f"16.000 {LAST} 60 GiB of 64 GiB",
         ),
-        # Nothing else on the host: it still keeps 1 CPU and 2 GiB.
+        # Nothing else on the host: it still keeps 2 GiB.
         (
             [],
             {},
-            f"--cpus 15.000 --memory {62 * GIB} --memory-swap {62 * GIB}",
-            "15.000 CPUs and 62 GiB",
+            caps(16, 62),
+            f"16.000 {LAST} 62 GiB of 64 GiB",
         ),
         (
             [f"/live-jobs 10000000000 0 0 {24 * GIB}"],
             {"MB_TEST_RESERVE_CPUS": "4", "MB_TEST_RESERVE_GIB": "8"},
-            f"--cpus 12.000 --memory {56 * GIB} --memory-swap {56 * GIB}",
-            "12.000 CPUs and 56 GiB",
+            caps(12, 56),
+            f"12.000 {LAST} 56 GiB of 64 GiB",
         ),
         # Holding more than its share: the memory cap stays where it is.
         (
             [f"/live-jobs 10000000000 0 0 {24 * GIB}"],
             {"STUB_MEMORY_USED": str(50 * GIB), "STUB_HELD_MEMORY": str(56 * GIB)},
-            "--cpus 8.000",
+            "--cpus 16.000 --cpu-shares 2",
             "keeps its memory cap",
         ),
     ],
 )
-def test_the_test_container_gets_the_host_less_what_its_other_containers_may_use(
+def test_the_test_container_gets_every_cpu_last_and_the_memory_the_others_leave(
     repo_root: Path,
     tmp_path: Path,
     others: list[str],
@@ -634,18 +649,25 @@ def test_the_test_container_gets_the_host_less_what_its_other_containers_may_use
         ),
         ({"MB_TEST_RESERVE_GIB": "63"}, "leaves the test container less than"),
         ({"MB_TEST_RESERVE_CPUS": "16"}, "leaves the test container less than"),
-        # Never above the share: a failed update with no caps, or caps above
-        # it, or no memory cap to keep.
+        # Never above the share: a failed update with no caps, or memory above
+        # it, or CPU at more than the lowest weight, or no memory cap to keep.
         ({"STUB_UPDATE_STATUS": "1"}, "do not fit it; refusing the run"),
         (
             {
                 "STUB_UPDATE_STATUS": "1",
-                "STUB_HELD_CAPS": f"16000000000 0 0 {40 * GIB}",
+                "STUB_HELD_CAPS": f"16000000000 0 0 {63 * GIB} 2",
             },
             "do not fit it; refusing the run",
         ),
         (
-            {"STUB_UPDATE_STATUS": "1", "STUB_HELD_CAPS": "8000000000 0 0 0"},
+            {
+                "STUB_UPDATE_STATUS": "1",
+                "STUB_HELD_CAPS": f"8000000000 0 0 {40 * GIB} 0",
+            },
+            "at CPU shares 0, ",
+        ),
+        (
+            {"STUB_UPDATE_STATUS": "1", "STUB_HELD_CAPS": "8000000000 0 0 0 2"},
             "do not fit it; refusing the run",
         ),
         ({"STUB_MEMORY_USED": str(63 * GIB)}, "has no memory cap to keep"),
@@ -672,7 +694,7 @@ def test_a_reserve_that_leaves_the_tests_nothing_is_refused(
 
 @pytest.mark.parametrize(
     "held",
-    [f"8000000000 0 0 {30 * GIB}", f"0 400000 100000 {8 * GIB}"],
+    [f"8000000000 0 0 {30 * GIB} 2", f"0 400000 100000 {8 * GIB} 2"],
 )
 def test_a_run_goes_on_under_caps_it_already_has_when_they_fit_its_share(
     repo_root: Path, tmp_path: Path, held: str
@@ -766,13 +788,19 @@ class Runs:
     """Stand-in runs of test-vm.sh against real locks, each with its stderr
     and the pid its command writes once it runs."""
 
-    def __init__(self, repo_root: Path, tmp_path: Path, slots: str) -> None:
+    def __init__(
+        self,
+        repo_root: Path,
+        tmp_path: Path,
+        slots: str,
+        extra: dict[str, str] | None = None,
+    ) -> None:
         self.tmp_path = tmp_path
         self.script, self.environment, self.checkouts, _ = stand_in_vm(
             repo_root,
             tmp_path,
             flock=REAL_FLOCK.format(python=sys.executable),
-            extra={"MB_TEST_SLOTS": slots},
+            extra={"MB_TEST_SLOTS": slots, **(extra or {})},
         )
         bash = shutil.which("bash")
         assert bash
@@ -912,6 +940,234 @@ def test_an_exclusive_run_waits_out_a_pause_and_a_slot_held_under_another_count(
         assert "took all 2 test slots" in vm.err("E")
     finally:
         stray.close()
+        vm.stop()
+
+
+JOBS = "f" * 64
+SCOPES = {
+    "systemd": f"system.slice/docker-{JOBS}.scope",
+    "cgroupfs": f"docker/{JOBS}",
+}
+
+
+def jobs_cgroup(
+    tmp_path: Path, used_usec: int | None, layout: str = "systemd"
+) -> dict[str, str]:
+    """A cgroup tree holding one jobs container that has used this much CPU,
+    None for none readable, and the settings that point test-vm.sh at it."""
+    root = tmp_path / "cgroup"
+    scope = root / SCOPES[layout]
+    scope.mkdir(parents=True)
+    if used_usec is not None:
+        (scope / "cpu.stat").write_text(f"usage_usec {used_usec}\nuser_usec 1\n")
+    return {"MB_TEST_CGROUP_ROOT": str(root), "STUB_JOBS": JOBS}
+
+
+def sampled(checkouts: Path, seconds_ago: int, used_usec: int) -> None:
+    """An earlier sample of the jobs container's CPU, as host_busy keeps it."""
+    slots = checkouts / "slots"
+    slots.mkdir(parents=True, exist_ok=True)
+    then = int(time.time()) - seconds_ago
+    (slots / "jobs-cpu").write_text(f"{then}\n{JOBS} {used_usec}\n")
+
+
+def marked_busy(checkouts: Path, ahead: int = 590) -> Path:
+    """A busy mark from earlier jobs, this many seconds from expiring."""
+    slots = checkouts / "slots"
+    slots.mkdir(parents=True, exist_ok=True)
+    mark = slots / "jobs-busy"
+    mark.write_text(f"{int(time.time()) + ahead}\n")
+    return mark
+
+
+def run_summary(checkouts: Path, sha: str) -> dict[str, object]:
+    [found] = (checkouts / "results" / sha).glob("proof-*/summary.json")
+    document: dict[str, object] = json.loads(found.read_text())
+    return document
+
+
+@pytest.mark.parametrize("layout", ["systemd", "cgroupfs"])
+def test_while_the_hosts_jobs_run_new_runs_get_the_busy_slots_only(
+    repo_root: Path, tmp_path: Path, layout: str
+) -> None:
+    """Three slots, and the jobs container used 2 CPUs over the last 10 s: A
+    takes slot 1, B waits though two slots are free, and runs once A ends."""
+    vm = Runs(repo_root, tmp_path, "3", jobs_cgroup(tmp_path, 40_000_000, layout))
+    sampled(vm.checkouts, seconds_ago=10, used_usec=20_000_000)
+    try:
+        vm.proof("A")
+        vm.until(vm.running("A"))
+        assert "the host's jobs are running, so 1 may run at once" in vm.err("A")
+        taken = int((vm.checkouts / "slots/jobs-cpu").read_text().split()[0])
+        assert int((vm.checkouts / "slots/jobs-busy").read_text()) == taken + 600
+        # 30 CPU seconds of jobs while A runs.
+        stat = tmp_path / "cgroup" / SCOPES[layout] / "cpu.stat"
+        stat.write_text("usage_usec 70000000\nuser_usec 1\n")
+        vm.proof("B")
+        vm.until(vm.said("B", "1 of 3 test slots may be used until 10 minutes"))
+        time.sleep(1.5)
+        assert not vm.running("B")()
+        assert vm.slot_free(2)
+
+        vm.runs["A"].terminate()
+        vm.runs["A"].wait(timeout=20)
+        vm.until(vm.running("B"))
+        assert "took test slot 1 of 3" in vm.err("B")
+        summary = run_summary(vm.checkouts, "a" * 40)
+        assert summary["exclusive"] is False
+        assert summary["jobs_running_at_start"] is True
+        # 30 CPU seconds over the run's whole seconds, cut to tenths.
+        seconds = summary["duration_seconds"]
+        assert isinstance(seconds, int)
+        assert seconds > 0
+        expected = int(300 / seconds) / 10
+        assert summary["jobs_cpus_during"] == pytest.approx(expected, abs=0.11)
+    finally:
+        vm.stop()
+
+
+def test_the_busy_slots_count_runs_held_in_any_slot(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """An earlier mark and no jobs container to sample: a run already in slot
+    2 keeps A waiting though slot 1 is free, until it ends."""
+    vm = Runs(repo_root, tmp_path, "3")
+    marked_busy(vm.checkouts)
+    slots = vm.checkouts / "slots"
+    other = (slots / "slot-2.lock").open("a")
+    fcntl.flock(other, fcntl.LOCK_EX)
+    try:
+        vm.proof("A", sleep="")
+        vm.until(vm.said("A", "1 of 3 test slots may be used"))
+        time.sleep(1.5)
+        assert vm.runs["A"].poll() is None
+        fcntl.flock(other, fcntl.LOCK_UN)
+        assert vm.runs["A"].wait(timeout=20) == 0
+        assert "so 1 may run at once" in vm.err("A")
+    finally:
+        other.close()
+        vm.stop()
+
+
+def test_an_exclusive_run_waits_for_the_hosts_jobs_to_end(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    vm = Runs(repo_root, tmp_path, "3")
+    mark = marked_busy(vm.checkouts)
+    try:
+        vm.proof("E", "--exclusive", sleep="")
+        vm.until(vm.said("E", "this exclusive run waits until 10 minutes after"))
+        time.sleep(1.5)
+        assert vm.runs["E"].poll() is None
+        mark.unlink()
+        assert vm.runs["E"].wait(timeout=20) == 0
+        assert "took all 3 test slots" in vm.err("E")
+        summary = run_summary(vm.checkouts, "e" * 40)
+        assert summary["exclusive"] is True
+        assert summary["jobs_running_at_start"] is False
+        # No jobs container to sample.
+        assert summary["jobs_cpus_during"] is None
+    finally:
+        vm.stop()
+
+
+@pytest.mark.parametrize(
+    ("slots", "ahead", "running"), [("1", 590, True), ("3", 3600, False)]
+)
+def test_the_summary_says_whether_the_jobs_were_running(
+    repo_root: Path, tmp_path: Path, slots: str, ahead: int, running: bool
+) -> None:
+    """On a one-slot host, where no slot is held back, the jobs are still
+    recorded; a mark further ahead than 10 minutes, from a clock since set
+    back, counts for nothing."""
+    script, environment, checkouts, _ = stand_in_vm(
+        repo_root, tmp_path, extra={"MB_TEST_SLOTS": slots}
+    )
+    marked_busy(checkouts, ahead)
+    bash = shutil.which("bash")
+    assert bash
+    result = subprocess.run(
+        [bash, str(script), "proof", SHA, "--", "true"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert summary(checkouts, "proof")["jobs_running_at_start"] is running
+    assert ("jobs are running" in result.stderr) is (running and slots != "1")
+
+
+def test_a_jobs_container_whose_cpu_cannot_be_read_is_said(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, _ = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        SHA,
+        "--",
+        "true",
+        extra=jobs_cgroup(tmp_path, None),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"jobs container {JOBS} has no readable usage_usec" in result.stderr
+    assert "took test slot 1 of 3" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("settings", "refusal"),
+    [
+        ({"MB_TEST_BUSY_SLOTS": "0"}, "MB_TEST_BUSY_SLOTS must be a whole number"),
+        ({"MB_TEST_BUSY_CPUS": "0.5"}, "MB_TEST_BUSY_CPUS must be a whole number"),
+    ],
+)
+def test_busy_settings_that_are_not_whole_numbers_are_refused(
+    repo_root: Path, tmp_path: Path, settings: dict[str, str], refusal: str
+) -> None:
+    result, _, calls = run_vm(
+        repo_root, tmp_path, "proof", SHA, "--", "true", extra=settings
+    )
+
+    assert result.returncode == 1
+    assert refusal in result.stderr
+    assert not any("bash -c" in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    ("seconds_ago", "used_usec"),
+    [
+        # Under a CPU over the last 10 s.
+        (10, 39_000_000),
+        # No sample within the last minute, and none used over the 5 s the
+        # script then waits.
+        (None, None),
+        # A sample from a clock since set back: as stale.
+        (-3600, 39_000_000),
+        # A restarted container: its CPU time starts again below the sample.
+        (10, 90_000_000),
+    ],
+)
+def test_quiet_jobs_leave_every_slot_open(
+    repo_root: Path, tmp_path: Path, seconds_ago: int | None, used_usec: int | None
+) -> None:
+    """Two runs go at once."""
+    vm = Runs(repo_root, tmp_path, "3", jobs_cgroup(tmp_path, 40_000_000))
+    if seconds_ago is not None and used_usec is not None:
+        sampled(vm.checkouts, seconds_ago=seconds_ago, used_usec=used_usec)
+    try:
+        vm.proof("A")
+        vm.until(vm.running("A"))
+        vm.proof("B")
+        vm.until(vm.running("B"))
+        assert "took test slot 2 of 3" in vm.err("B")
+        assert "jobs are running" not in vm.err("A") + vm.err("B")
+        assert not (vm.checkouts / "slots/jobs-busy").exists()
+        sample = (vm.checkouts / "slots/jobs-cpu").read_text().splitlines()
+        assert sample[1:] == [f"{JOBS} 40000000"]
+    finally:
         vm.stop()
 
 
