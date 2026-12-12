@@ -94,7 +94,7 @@ const SORT =
 const PROJECTION =
   /^(?:[a-z_]\w*\s*:\s*)?([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s*\|\s*(?:day|week|month|quarter|year)\(\))?$/iu;
 const CLOCK_FIELD =
-  /(?:^|\.)(?:now|today|yesterday|tomorrow|current_(?:date|time|timestamp)|localtime|localtimestamp)$/iu;
+  /(?:^|\.)(?:now|today|yesterday|tomorrow|current_(?:date|time|timestamp|user|role)|session_user|localtime|localtimestamp)$/iu;
 const FIELD = /^[a-z_]\w*(?:\.[a-z_]\w*)?$/iu;
 const GRAIN = /^(?:day|week|month|quarter|year)$/iu;
 const ABSOLUTE_DATE = /^@\d{4}-\d{2}-\d{2}$/u;
@@ -136,6 +136,22 @@ function items(text: string): string[] {
   }
   found.push(text.slice(from).trim());
   return depth === 0 ? found : [];
+}
+
+// segmentDimension's declaration: an ad hoc dimension that is one plain
+// field with its nulls as the empty string. Nothing else ahead of an explore
+// is recognized.
+const SEGMENT =
+  /^\s*dimension\s+([a-z_]\w*(?:\.[a-z_]\w*)?)\s*=\s*coalesce\(\s*([a-z_]\w*(?:\.[a-z_]\w*)?)\s*,\s*''\s*\)\s*;\s*$/iu;
+
+/** Whether a declaration line is a segment of one plain field. */
+function fixedSegment(line: string): boolean {
+  const found = SEGMENT.exec(line);
+  return (
+    found !== null &&
+    /(?:^|\.)page_segment_\w+$/iu.test(found[1] ?? "") &&
+    plainField(found[2] ?? "")
+  );
 }
 
 /** Whether every filter item is a date bound, a day period or a null check. */
@@ -225,7 +241,13 @@ export function fixedPageDates(
   horizon: DateHorizon = "any_day",
 ): boolean {
   if (input && !fixedInput(input, horizon)) return false;
-  const body = /^\s*explore\s*\{([^]*)\}\s*$/iu.exec(aql)?.[1];
+  const lines = aql.trimStart().split("\n");
+  // A table's segment column: a declaration line per segment ahead of the
+  // explore, exactly as page-queries.ts segmentDimension writes it.
+  while (lines.length > 1 && /^\s*dimension\b/iu.test(lines[0] ?? "")) {
+    if (!fixedSegment(lines.shift() ?? "")) return false;
+  }
+  const body = /^\s*explore\s*\{([^]*)\}\s*$/iu.exec(lines.join("\n"))?.[1];
   if (body === undefined) return false;
   const clauses = /\s*(dimensions|measures|filters|sorts)\s*\{([^{}]*)\}/giuy;
   let end = 0;

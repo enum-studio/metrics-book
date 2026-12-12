@@ -24,6 +24,24 @@
       sizes="180x180"
       href="/brand/apple-touch-icon.png"
     />
+    <!--
+      Every screen asks for these two before it draws, so the browser asks as
+      the head is read, with its own cookie, instead of once the app runs; the
+      app's request for each takes the answer (api/account.ts, pages/data.ts).
+      The same request, decision and audit row as the app's own.
+    -->
+    <link
+      rel="preload"
+      href="/api/v1/me"
+      as="fetch"
+      crossorigin="use-credentials"
+    />
+    <link
+      rel="preload"
+      href="/api/v1/shell"
+      as="fetch"
+      crossorigin="use-credentials"
+    />
     <link rel="stylesheet" href="/brand/palette.css" />
     <link rel="stylesheet" href="/brand/look.css" />
     <title>Metrics Book</title>

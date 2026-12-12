@@ -244,7 +244,10 @@ So a kept answer replays without a compile when its query holds for one day:
   `midnight`. For "any day", a value that names a calendar period (`ytd`,
   `Monday`, `Jan`, `last month`) is refused too;
 - sorts on plain fields, and date drills to a day, week, month, quarter or
-  year.
+  year;
+- a table's segment columns: before the explore, one line per segment exactly
+  as `segmentDimension` writes it, `dimension <model>.page_segment_<alias> =
+  coalesce(<plain field>, '');`. No other text ahead of an explore counts.
 
 A window of hours or minutes, `now`, a condition, a filter through a function
 (`| month() == ...`), and anything else this check does not recognize count

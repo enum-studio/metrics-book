@@ -7,7 +7,7 @@ import { utcDayOf } from "./compiled-sql.js";
 import type { Queryable } from "./freshness.js";
 import { readRunsInForce } from "./lineage-flags.js";
 import type { PageRead } from "./page-read.js";
-import { PAGE_READ_LANES } from "./page-read-lanes.js";
+import { PAGE_READ_ANFRA_LANES } from "./page-read-lanes.js";
 import type { QueryInput, QueryService } from "./query.js";
 import { type QueryAnswerCache, servedGeneration } from "./query-answers.js";
 
@@ -44,7 +44,7 @@ export const WARM_BUSY_RETRY_MS = 100;
 /**
  * How a pass paces itself on a host with `slots` anfra queries in flight: the
  * pause after each read, and how many page reads run at once. A page read
- * runs up to PAGE_READ_LANES queries together, so the warm-up runs a quarter
+ * sends up to PAGE_READ_ANFRA_LANES queries to anfra together, so the warm-up runs a quarter
  * of the slots' worth of them: one read below 12 slots, two at 24. A live
  * reader who arrives while a warm read runs waits for at most one of its
  * queries, since the background lane hands each freed slot to the reader. A
@@ -57,7 +57,7 @@ export function warmPacing(slots: number): {
   const units = whole(slots, 1);
   return {
     pauseMs: Math.round(WARM_PAUSE_SLOT_MS / units),
-    parallel: Math.max(1, Math.floor(units / (4 * PAGE_READ_LANES))),
+    parallel: Math.max(1, Math.floor(units / (4 * PAGE_READ_ANFRA_LANES))),
   };
 }
 
