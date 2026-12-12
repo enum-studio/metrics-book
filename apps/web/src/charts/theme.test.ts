@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { type ChartTheme, readChartTheme } from "./theme";
+import { describe, expect, it, vi } from "vitest";
+import { type ChartTheme, readChartTheme, sharedChartTheme } from "./theme";
 
 const ROLES: readonly (keyof ChartTheme["roles"])[] = [
   "chart-text",
@@ -94,6 +94,24 @@ describe("the chart theme", () => {
         textStyle: { color: "value-of-surface" },
       },
     });
+  });
+
+  it("is read once for every chart, and again when the root changes", () => {
+    const element = painted();
+    document.body.append(element);
+    const looked = vi.spyOn(window, "getComputedStyle");
+    try {
+      const first = sharedChartTheme(element);
+      for (let chart = 0; chart < 20; chart++)
+        expect(sharedChartTheme(element)).toBe(first);
+      expect(looked).toHaveBeenCalledTimes(1);
+      element.setAttribute("data-theme", "dark");
+      expect(sharedChartTheme(element)).not.toBe(first);
+      expect(looked).toHaveBeenCalledTimes(2);
+    } finally {
+      looked.mockRestore();
+      element.remove();
+    }
   });
 
   it("refuses to draw when the palette did not load, naming the missing property", () => {

@@ -37,6 +37,7 @@ import {
   statementParts,
 } from "@metrics-book/charts/profit-and-loss";
 import type { OwnAsk, PageAsk, ScalarAsk } from "./page-plan.js";
+import { priorityGate } from "./priority-gate.js";
 import { ServiceError } from "./service-error.js";
 
 // A page's blocks as the asks the planner merges
@@ -116,6 +117,13 @@ const tag = (metric: ListedMetric, family: string) =>
 const buildingBlock = (metric: ListedMetric) =>
   tag(metric, "role") === "building_block";
 
+/**
+ * How many of one plan's catalog reads (a metric's latest date, a table's
+ * schema) run at once: as many as four block lanes held before the plan
+ * looked ahead, so the catalog's shared snapshot slots stay free for others.
+ */
+export const PAGE_ASK_LOOKUPS = 4;
+
 /** The dimension filters with the page's entity as one more, as `scopedInput` builds them in the browser. */
 export function scopedInput(
   input: QueryInput,
@@ -146,12 +154,17 @@ export async function pageAsks(
 ): Promise<{ asks: PageAsk[]; refused: RefusedPart[] }> {
   const input = scopedInput(context.filters.input, context.parameter);
   const { range, comparison } = context.filters;
+  // The plan's date and schema reads share PAGE_ASK_LOOKUPS places, in the
+  // order they are asked, so one page holds no more of the catalog's shared
+  // snapshot slots however many blocks or terms it has.
+  const lookup = priorityGate(PAGE_ASK_LOOKUPS);
+  let asked = 0;
   const dates = new Map<string, Promise<string | null>>();
   const dateOf = (ref: MetricRef) => {
     const key = `${ref.dataset}.${ref.metric}`;
     let date = dates.get(key);
     if (date === undefined) {
-      date = lookups.date(ref);
+      date = lookup(asked++)(() => lookups.date(ref));
       dates.set(key, date);
     }
     return date;
@@ -161,13 +174,21 @@ export async function pageAsks(
   const schemaOf = (dataset: string) => {
     let schema = schemas.get(dataset);
     if (schema === undefined) {
-      schema = lookups.schema(dataset);
+      schema = lookup(asked++)(() => lookups.schema(dataset));
       schemas.set(dataset, schema);
     }
     return schema;
   };
   let listed: Promise<ListedMetric[]> | undefined;
   const listedMetrics = () => (listed ??= lookups.metrics());
+  /**
+   * Starts the date lookups a loop then awaits one by one, so each metric's
+   * catalog read overlaps the others rather than waiting for the last. A
+   * failed lookup is the loop's to refuse, in its order.
+   */
+  const lookAhead = async (refs: readonly MetricRef[]) => {
+    await Promise.allSettled(refs.map(dateOf));
+  };
 
   const blocks = context.sections
     .flatMap((section, sectionIndex) =>
@@ -179,30 +200,45 @@ export async function pageAsks(
     .map((block, priority) => ({ ...block, priority }))
     .filter(({ block }) => only === undefined || only.has(block));
   const result = { asks: [] as PageAsk[], refused: [] as RefusedPart[] };
-  // Bound simultaneous catalog reads. Merge each block's output in page order,
-  // even when a lower block's lookup finishes first.
-  const width = 4;
-  for (let start = 0; start < blocks.length; start += width) {
-    const group = await Promise.allSettled(
-      blocks.slice(start, start + width).map(async ({ entry, ...at }) => {
-        const asks: PageAsk[] = [];
-        const refused: RefusedPart[] = [];
-        for (const [kind, inputs] of Object.entries(entry)) {
-          try {
-            await blockAsks(kind, inputs, at, asks, refused);
-          } catch (error) {
-            if (!(error instanceof RefusedAsk)) throw error;
-            refused.push({ ...at, part: error.part, error: error.cause });
-          }
-        }
-        return { asks, refused };
-      }),
-    );
-    for (const block of group) {
-      if (block.status === "rejected") throw block.reason;
-      result.asks.push(...block.value.asks);
-      result.refused.push(...block.value.refused);
+  const planBlock = async ({ entry, ...at }: (typeof blocks)[number]) => {
+    const asks: PageAsk[] = [];
+    const refused: RefusedPart[] = [];
+    for (const [kind, inputs] of Object.entries(entry)) {
+      try {
+        await blockAsks(kind, inputs, at, asks, refused);
+      } catch (error) {
+        if (!(error instanceof RefusedAsk)) throw error;
+        refused.push({ ...at, part: error.part, error: error.cause });
+      }
     }
+    return { asks, refused };
+  };
+  // Bound simultaneous catalog reads: at most `width` blocks plan at once,
+  // and a lane takes the next block as soon as its last one settles, so a
+  // slow lookup holds back only its own lane. Each block's output is merged
+  // in page order, even when a lower block's lookup finishes first.
+  const width = 4;
+  const settled: PromiseSettledResult<Awaited<ReturnType<typeof planBlock>>>[] =
+    [];
+  let next = 0;
+  const lane = async () => {
+    while (next < blocks.length) {
+      const at = next++;
+      const block = blocks[at];
+      if (block === undefined) return;
+      settled[at] = await planBlock(block).then(
+        (value) => ({ status: "fulfilled", value }) as const,
+        (reason: unknown) => ({ status: "rejected", reason }) as const,
+      );
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(width, blocks.length) }, () => lane()),
+  );
+  for (const block of settled) {
+    if (block.status === "rejected") throw block.reason;
+    result.asks.push(...block.value.asks);
+    result.refused.push(...block.value.refused);
   }
   return result;
 
@@ -284,6 +320,7 @@ export async function pageAsks(
      */
     async function statementAsks() {
       const lines = statementLines(inputs);
+      await lookAhead(lines.flatMap((line) => line.ref ?? []));
       const dates: (string | null)[] = [];
       for (const line of lines) {
         dates[line.index] = null;
@@ -464,6 +501,7 @@ export async function pageAsks(
         partNames.period(partNames.figure(root), "current"),
         lookups.terms(root),
       );
+      await lookAhead([...terms, root]);
       for (const ref of [...terms, root]) await figure(ref);
     } else if (kind === "areas") {
       const metrics = (
@@ -475,25 +513,29 @@ export async function pageAsks(
       const selected = names.filter(
         (name) => !Array.isArray(inputs.areas) || inputs.areas.includes(name),
       );
-      for (const name of selected)
-        for (const metric of metrics)
-          if (
+      const shown = selected.flatMap((name) =>
+        metrics.filter(
+          (metric) =>
             metric.area === name &&
             metric.tier === "north_star" &&
-            tag(metric, "importance") === "critical"
-          )
-            await figure(metric);
+            tag(metric, "importance") === "critical",
+        ),
+      );
+      await lookAhead(shown);
+      for (const metric of shown) await figure(metric);
     } else if (kind === "metrics") {
       // Every metric the block may show, also those behind "Show all": they
       // merge into the same scalar queries, so the click reads nothing.
-      const metrics = await refusing(partNames.figures, listedMetrics());
-      for (const metric of metrics)
-        if (
+      const metrics = (
+        await refusing(partNames.figures, listedMetrics())
+      ).filter(
+        (metric) =>
           metric.area === inputs.area &&
           !buildingBlock(metric) &&
-          !metric.metric.startsWith("plan_")
-        )
-          await figure(metric);
+          !metric.metric.startsWith("plan_"),
+      );
+      await lookAhead(metrics);
+      for (const metric of metrics) await figure(metric);
     }
   }
 

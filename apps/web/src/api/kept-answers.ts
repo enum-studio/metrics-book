@@ -33,6 +33,9 @@ export const KEPT_FOR_MS = 60 * 60 * 1000;
 
 /** Writes wait this long after a change, so a burst of answers writes once. */
 const WRITE_AFTER_MS = 1000;
+// After that, the write waits for a quiet moment, no longer than this: a
+// page of many charts is still drawing a second after its answers land.
+const IDLE_WAIT_MS = 2000;
 
 /**
  * Queries never kept: whom the tab views as and the version must always be
@@ -351,13 +354,21 @@ export function keepAnswers(
 ) {
   forgotten = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let idle: number | undefined;
   // Whether the client holds anything not yet written since keeping began.
   let unwritten = true;
   const flush = () => {
     clearTimeout(timer);
+    if (idle !== undefined) cancelIdleCallback(idle);
     timer = undefined;
+    idle = undefined;
     unwritten = false;
     write(client, storage, Date.now());
+  };
+  const soon = () => {
+    if (typeof requestIdleCallback === "function")
+      idle = requestIdleCallback(flush, { timeout: IDLE_WAIT_MS });
+    else flush();
   };
   // As the page goes away, only what is not yet written: writing the same
   // answers again would hold up the next page's start, a reload's above all.
@@ -367,12 +378,13 @@ export function keepAnswers(
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" && event.type !== "removed") return;
     unwritten = true;
-    timer ??= setTimeout(flush, WRITE_AFTER_MS);
+    timer ??= setTimeout(soon, WRITE_AFTER_MS);
   });
   window.addEventListener("pagehide", leave);
   return () => {
     unsubscribe();
     clearTimeout(timer);
+    if (idle !== undefined) cancelIdleCallback(idle);
     window.removeEventListener("pagehide", leave);
   };
 }

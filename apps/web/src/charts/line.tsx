@@ -344,11 +344,13 @@ export function LineView({
     const pointer = (event: PointerEvent) => {
       selecting(event.pointerType === "mouse");
     };
+    // Armed as a mouse arrives, not as the chart draws: on a page of many
+    // charts, arming each one redraws it in the load's busiest moment.
+    const enter = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") selecting(true);
+    };
     if (zoomable) {
-      selecting(
-        typeof window.matchMedia === "function" &&
-          window.matchMedia("(hover: hover) and (pointer: fine)").matches,
-      );
+      element.addEventListener("pointerenter", enter);
       element.addEventListener("pointerdown", pointer, { capture: true });
       chart.on("datazoom", () => {
         setZoomed(zoomedIn(chart.getOption()));
@@ -373,6 +375,7 @@ export function LineView({
     const observer = redrawOnResize(chart, element);
     return () => {
       observer.disconnect();
+      element.removeEventListener("pointerenter", enter);
       element.removeEventListener("pointerdown", pointer, { capture: true });
       if (published) publishHover(null);
       chartRef.current = null;
