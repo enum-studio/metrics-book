@@ -80,12 +80,28 @@ rules:
         # takes no SQL from a caller; files are parameters.
         # apps/cli/tests/marts/marts_sql_security_test.py guards this exception.
         - "apps/cli/src/metrics_book/marts/sql.py"
-        # Two tests whose DuckDB SQL names what DuckDB cannot bind: a COPY
-        # target and fixed row-group size (test_marts.py), and columns read from
-        # information_schema for a fixture table (test_portable_sql.py). Test
-        # code only, with no input from outside the test; never copy it.
-        - "apps/cli/tests/marts/test_marts.py"
-        - "apps/cli/tests/templates/test_portable_sql.py"
+        # Test code takes no input from outside the test: its SQL names the
+        # test's own fixtures, temporary paths and constants, often where
+        # DuckDB binds nothing, such as a COPY target or an ATTACH path. Never
+        # copy it into code that ships. Security tests are not in these
+        # patterns: each is listed by name below, with its reason.
+        - "**/tests/**/test_*.py"
+        - "**/tests/**/*_support.py"
+        - "**/tests/**/*_probe.py"
+        # This security test runs hostile SQL expressions, its own constant
+        # cases, through Postgres and DuckDB to find which read the clock. SQL
+        # text is the point of the test; no input comes from outside it.
+        - "apps/cli/tests/semantic_source_clock_security_test.py"
+        # This security test renames a fixture table to a hostile name, quoted
+        # with its quotes doubled, to prove publish refuses it. DuckDB binds no
+        # name in ALTER TABLE; the hostile text is the test's own constant.
+        - "stack/runner/tests/warehouses/publish_security_test.py"
+        # The agent eval harness builds the eval's marts in a local DuckDB
+        # during a test or an eval run; it ships in no image or wheel. It names
+        # the tables the eval's dbt built, each through ddl.identifier, and
+        # paths through ddl.string_literal.
+        # apps/cli/tests/agent_evals/captured_sql_security_test.py guards it.
+        - "stack/agent_evals/execute.py"
     metadata:
       spec: "docs/specs/2026-10-25-open-data-stack.md, Security: Checks that run"
 
@@ -124,6 +140,12 @@ rules:
         # lists, and the test's random suffix, in SQL text. Postgres binds no
         # identifier. Test code only, with no input from outside the test.
         - "apps/api/src/db/saved-usage-questions_security_test.ts"
+        # Test code takes no input from outside the test: its SQL names the
+        # test's own fixtures and constants, or SQL a migration printed back.
+        # Never copy it into code that ships. Security tests are not in these
+        # patterns: each is listed by name, with its reason.
+        - "**/*.test.ts"
+        - "**/*.test.tsx"
         # The Drizzle schema runs no query and takes no input: drizzle-kit and
         # the migration checker read it. Its jsonpath CHECK constraints are
         # composed from module constants in sql.raw, since Postgres binds no
