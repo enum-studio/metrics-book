@@ -126,6 +126,7 @@ import { visibleDatasets } from "./visibility.js";
 import type { RateLimiter } from "./rate-limit.js";
 import {
   compiledSqlCache,
+  compiledSqlDay,
   compiledSqlKey,
   fixedPageDates,
   hasCalendarBound,
@@ -2749,6 +2750,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 (catalog.semanticSourceDigest !== undefined &&
                   catalog.fixedCalendarSource === true &&
                   fixedPageDates(aql, input, "one_day"));
+              // SQL that holds through this UTC day only is keyed with it,
+              // and is neither read nor kept close to midnight.
+              const sqlDay = compiledSqlDay(
+                { anyDay: fixedDates, oneDay: dayDates },
+                now(),
+              );
               let freshSql: string | undefined;
               if (
                 keptAnswer !== undefined &&
@@ -2773,7 +2780,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 const key =
                   compiledRequest === undefined
                     ? null
-                    : compiledSqlKey(compiledRequest);
+                    : compiledSqlKey(compiledRequest, sqlDay);
                 const kept =
                   freshSql === undefined
                     ? (keptAnswer?.sql ??
@@ -2875,8 +2882,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
                             // ask compiles afresh: a deploy, a publish or UTC
                             // midnight came between. A fresh compile that anfra
                             // compiles differently to run is proved again below,
-                            // as before, and never kept.
-                            if (!stream.matched && proved?.kept) {
+                            // as before, and never kept. So is SQL kept for a
+                            // UTC day that ended while it waited to run.
+                            if (
+                              !stream.matched &&
+                              proved?.kept &&
+                              sqlDay !== undefined &&
+                              utcDayOf(now()) !== sqlDay
+                            ) {
+                              if (proved.key) compiledSql.delete(proved.key);
+                            } else if (!stream.matched && proved?.kept) {
                               if (proved.key) compiledSql.delete(proved.key);
                               if (answerKey !== null)
                                 queryAnswers.delete(answerKey);
@@ -2901,7 +2916,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
               const noTimestampBounds = !hasIntradayBound(streamed.sql);
               if (
                 noTimestampBounds &&
-                (fixedDates || !hasCalendarBound(streamed.sql)) &&
+                (fixedDates ||
+                  sqlDay !== undefined ||
+                  !hasCalendarBound(streamed.sql)) &&
                 executionVerified &&
                 stream.matched &&
                 proved?.key &&

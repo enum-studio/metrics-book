@@ -30,10 +30,10 @@ export type CompiledSqlRequest = {
   runs: string;
   /**
    * anfra compiles a relative date to the dates of its UTC day. A kept
-   * answer's key holds it. Compiled SQL's does not: only SQL that no day
-   * changes is kept, with fixed page dates or no date literal at all, and
-   * anfra must stream the kept SQL to run it (compile-each-query-once.md,
-   * "A new day").
+   * answer's key holds it. Compiled SQL's holds it only for SQL that holds
+   * through one UTC day and not every day (a relative period of a day or
+   * coarser); SQL that no day changes is keyed without it, and anfra must
+   * stream the kept SQL to run it (compile-each-query-once.md, "A new day").
    */
   utcDay: string;
 };
@@ -45,6 +45,8 @@ export type CompiledSqlRequest = {
  */
 export function compiledSqlKey(
   request: Omit<CompiledSqlRequest, "runs" | "utcDay">,
+  /** The UTC day, for SQL that holds through that day only. */
+  day?: string,
 ): string {
   return createHash("sha256")
     .update(
@@ -53,9 +55,34 @@ export function compiledSqlKey(
         request.aql,
         request.input ?? null,
         request.semanticSourceDigest,
+        ...(day === undefined ? [] : [day]),
       ]),
     )
     .digest("hex");
+}
+
+/** How close to UTC midnight a day-keyed SQL is neither read nor kept. */
+export const DAY_TURN_MS = 30_000;
+
+/**
+ * The UTC day a request's SQL is keyed under, for SQL that holds through that
+ * day only: a relative period of a day or coarser. None for SQL that holds on
+ * every day, for a request that fits neither horizon (only SQL with no date
+ * literal is kept for it, as before), and within DAY_TURN_MS of midnight,
+ * when anfra could compile the run on the next day.
+ */
+export function compiledSqlDay(
+  horizon: { anyDay: boolean; oneDay: boolean },
+  at: number,
+): string | undefined {
+  if (horizon.anyDay || !horizon.oneDay) return undefined;
+  const day = new Date(at);
+  const next = Date.UTC(
+    day.getUTCFullYear(),
+    day.getUTCMonth(),
+    day.getUTCDate() + 1,
+  );
+  return next - at < DAY_TURN_MS ? undefined : utcDayOf(at);
 }
 
 /** The UTC calendar day of `at`, as YYYY-MM-DD. */

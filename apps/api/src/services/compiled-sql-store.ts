@@ -8,6 +8,7 @@ import {
 import { SOURCE_CHECK_PREFIX } from "./query-masking.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import {
+  compiledSqlDay,
   compiledSqlKey,
   fixedPageDates,
   hasCalendarBound,
@@ -36,7 +37,11 @@ export const PRELOADED_COMPILES = 1000;
  * bytes a character, so a boot never holds more than the cache would.
  */
 export const PRELOADED_SQL_BYTES = 8 * 1024 * 1024;
-/** What a boot compiles again for a new definition or compiler, at most. */
+/**
+ * What a boot compiles again, at most: what readers asked for in the last
+ * week under another definition or compiler, or on another UTC day for SQL
+ * keyed by its day.
+ */
 export const RECOMPILED_AT_BOOT = 200;
 /** How long a boot waits for those compiles before it serves anyway. */
 export const BOOT_COMPILE_MS = 15_000;
@@ -397,15 +402,18 @@ async function warmCompiledSql(
       dataset: string;
       aql: string;
       input: QueryTransforms | null;
+      changed: boolean;
     }>(
-      `select dataset, aql, input from (
-         select distinct on (dataset, aql, input) dataset, aql, input, used_at
+      `select dataset, aql, input, changed from (
+         select distinct on (dataset, aql, input) dataset, aql, input, used_at,
+                (compiler <> $1 or semantic_source_digest <> $2) as changed
            from compiled_sql
-          where used_at > clock_timestamp() - interval '1 day'
-            and (compiler <> $1 or semantic_source_digest <> $2)
+          where used_at > clock_timestamp() - make_interval(days => $4)
+            and (compiler <> $1 or semantic_source_digest <> $2
+                 or utc_day <> $5::date)
           order by dataset, aql, input, used_at desc) asked
         order by used_at desc limit $3`,
-      [stamp, digest, RECOMPILED_AT_BOOT],
+      [stamp, digest, RECOMPILED_AT_BOOT, STORED_COMPILE_DAYS, utcDay],
     );
     const pending = asked.rows
       .flatMap((row) => {
@@ -426,13 +434,31 @@ async function warmCompiledSql(
           passthroughOffList(row.aql, input) !== undefined
         )
           return [];
-        const key = compiledSqlKey({
-          dataset: row.dataset,
-          aql: row.aql,
-          input,
-          semanticSourceDigest: digest,
-        });
-        return [{ key, dataset: row.dataset, aql: row.aql, input }];
+        // Keyed as a run keys it (query.ts): with the day for SQL that
+        // holds through this UTC day only.
+        const fixed = catalog.fixedCalendarSource === true;
+        const anyDay = fixed && fixedPageDates(row.aql, input);
+        const day = compiledSqlDay(
+          {
+            anyDay,
+            oneDay: fixed && fixedPageDates(row.aql, input, "one_day"),
+          },
+          now(),
+        );
+        const key = compiledSqlKey(
+          {
+            dataset: row.dataset,
+            aql: row.aql,
+            input,
+            semanticSourceDigest: digest,
+          },
+          day,
+        );
+        // Another day changes only SQL keyed by its day.
+        if (!row.changed && day === undefined) return [];
+        return [
+          { key, anyDay, day, dataset: row.dataset, aql: row.aql, input },
+        ];
       })
       .filter((request) => memory.get(request.key) === undefined);
     const probes = await probeOrder(pool, catalog);
@@ -449,11 +475,12 @@ async function warmCompiledSql(
             input: request.input,
           });
           // Kept as a run keeps it (query.ts): no timestamp bounds, and
-          // either fixed page dates or no date literal at all.
+          // fixed page dates, dates of this UTC day only, or no date
+          // literal at all. A compile that crossed midnight is not kept.
           if (
             !hasIntradayBound(sql) &&
-            ((catalog.fixedCalendarSource === true &&
-              fixedPageDates(request.aql, request.input)) ||
+            (request.anyDay ||
+              (request.day !== undefined && request.day === utcDayOf(now())) ||
               !hasCalendarBound(sql))
           ) {
             memory.set(request.key, sql);
