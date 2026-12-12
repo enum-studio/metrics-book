@@ -78,6 +78,7 @@ import type { OpsJobs } from "./services/ops-jobs.js";
 import { createQueryResultLinks } from "./services/query-result-links.js";
 import { downloadRoutes } from "./rest/downloads.js";
 import type { Principal } from "./access/principal.js";
+import { ANSWERED_FOR_HEADER, readerOf } from "./access/reader-shape.js";
 import { type Context, Hono } from "hono";
 import { routePath } from "hono/route";
 import { getIP } from "better-auth/api";
@@ -310,6 +311,8 @@ export type AppEnv = {
     auditPrincipal: Principal;
     previewAudited: boolean;
     impersonationPrincipal?: Principal;
+    /** Whom this request's answer was read for (access/reader-shape.ts). */
+    answeredFor?: string;
     /** A refusal of 500 or more this request answered, which the request log explains. */
     refusal?: ServiceError;
   };
@@ -347,9 +350,13 @@ export function createApp(
     ),
   );
   // Resolving a credential is the request's auth time (http/timing.ts).
+  // Every answer names whom it was read for, the principal a route resolved.
   const authenticate = Object.assign(
-    (...input: Parameters<typeof credentials>) =>
-      timed("auth", () => credentials(...input)),
+    async (...input: Parameters<typeof credentials>) => {
+      const principal = await timed("auth", () => credentials(...input));
+      input[0].set("answeredFor", readerOf(principal));
+      return principal;
+    },
     { ready: credentials.ready, close: credentials.close },
   );
   const catalog =
@@ -432,6 +439,13 @@ export function createApp(
     )
       c.header("cache-control", "no-store");
     await next();
+  });
+  // Whom an /api/v1 answer was read for, once its route has resolved that: a
+  // browser tab keeps answers for one reader only (access/reader-shape.ts).
+  app.use("/api/v1/*", async (c, next) => {
+    await next();
+    const reader = c.var.answeredFor;
+    if (reader !== undefined) c.header(ANSWERED_FOR_HEADER, reader);
   });
   const observe = deps.opsMetrics?.observe;
   app.use(

@@ -25,6 +25,7 @@ import { logger } from "../../test/log-sink.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createApp } from "../app.js";
+import { ANSWERED_FOR_HEADER } from "../access/reader-shape.js";
 import { createPreferences } from "../services/preferences.js";
 import { createAuth, sessionCookieName, type AuthDeps } from "./auth.js";
 import { createLogger } from "../log.js";
@@ -226,6 +227,40 @@ it("creates a hard-limited adapter session and exposes only the target with both
       }),
     ]),
   );
+});
+it("names on every answer whom it was read for: the person viewed as, then the admin again after Return", async () => {
+  const readerOn = async (path: string, cookie: string) => {
+    const response = await request(path, cookie);
+    expect(response.status, path).toBe(200);
+    return response.headers.get(ANSWERED_FOR_HEADER);
+  };
+  const profileOf = async (cookie: string) => {
+    const body = (await (await request("/api/v1/me", cookie)).json()) as {
+      kind: string;
+      id: string;
+      access_version: string;
+    };
+    // As the web app names the account it keeps answers for.
+    return `${body.kind}:${body.id}:${body.access_version}`;
+  };
+  const admin = await profileOf(actorCookie);
+  expect(admin).toMatch(new RegExp(`^person:${actor}:[0-9a-f]{16}$`));
+  expect(await readerOn("/api/v1/me", actorCookie)).toBe(admin);
+  expect(await readerOn("/api/v1/catalog/tree", actorCookie)).toBe(admin);
+  const cookie = await enter();
+  const viewed = await profileOf(cookie);
+  expect(viewed).toMatch(new RegExp(`^person:${target}:[0-9a-f]{16}$`));
+  expect(viewed).not.toBe(admin);
+  expect(await readerOn("/api/v1/me", cookie)).toBe(viewed);
+  expect(await readerOn("/api/v1/catalog/tree", cookie)).toBe(viewed);
+  const stopped = await request(
+    "/api/auth/impersonation/stop",
+    cookie,
+    "POST",
+    {},
+  );
+  expect(stopped.status).toBe(200);
+  expect(await readerOn("/api/v1/me", cookies(stopped, cookie))).toBe(admin);
 });
 it("refuses nesting, self, missing, suspended, unassigned and policy-admin targets uniformly", async () => {
   expect((await start(actor)).status).toBe(404);

@@ -6,6 +6,7 @@ import {
   type Wording,
 } from "@metrics-book/client";
 import { OPENED_HERE_HEADER, openedHere } from "./opened-here";
+import { noteReader } from "./reader";
 
 // The client, its types and its errors are @metrics-book/client, the package
 // a custom frontend installs from npm; only the instance and the words are
@@ -53,5 +54,11 @@ api.use({
   onRequest({ request }) {
     if (openedHere()) request.headers.set(OPENED_HERE_HEADER, "1");
     return request;
+  },
+  // Whom each answer was read for, before it reaches a screen or the
+  // answers the tab keeps (kept-answers.ts).
+  onResponse({ response }) {
+    noteReader(response);
+    return response;
   },
 });

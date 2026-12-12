@@ -524,14 +524,24 @@ file and grants no read or write operation.
   Showing an answer again inside the fresh window without a new decision
   was asked for by Martin the same day: a revocation is bounded by the
   minute's version check, not by the window. A second tab of the same
-  browser shares the session cookie: when that tab signs in as someone else or starts a view, this tab
-  can read the new account's answers into memory before its own `/me` is
-  asked again, and keep them under the old account's name. That mix existed
-  in memory before. Kept answers carry it across a reload, and when the
-  first account signs in again within the window before this tab's next
-  version check, the version matches and the mixed answers show as fresh
-  until the window ends. This tab's next check, on focus or within a
-  minute, sees the other account's version and asks every answer again.
+  browser shares the session cookie: when that tab signs in as someone else
+  or starts or ends a view, this tab reads the new account's answers into
+  memory before its own `/me` is asked again. Every `/api/v1` answer names
+  whom it was read for in `x-answered-for` (`apps/api/src/app.ts`,
+  `readerOf` in `apps/api/src/access/reader-shape.ts`): the kind, id and
+  access version of the principal the route resolved, the person viewed as
+  during a view. The header is the reader's own name as `/api/v1/me` gives
+  it; it reaches only that reader's browser and names no one else. The tab
+  keeps answers for one reader only (`apps/web/src/api/kept-answers.ts`): a
+  second reader, or one its account is not, makes it forget every kept
+  answer and page and keep nothing more until the page goes away, before
+  that answer reaches a screen. So answers read during a view are kept only
+  under the viewed person's name and version, never under the admin's, and
+  an admin reloading after a view ends gets none of them back. An answer
+  without the header, as a route refused before it resolves a principal
+  sends, says nothing and carries no data. Tests:
+  `apps/web/src/pages/last-view_security_test.ts`,
+  `apps/api/src/auth/impersonation_security_test.ts`.
   Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of
   up to three pages as it drew them when each settled, all three under 1.5
   million characters, for the account and build that drew them and for an

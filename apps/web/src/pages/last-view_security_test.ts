@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import bootSource from "../boot.ts?raw";
 import { meQuery } from "../api/account";
 import type { Account } from "../api/account-reference";
-import { KEPT_FOR_MS } from "../api/kept-answers";
+import { KEPT_FOR_MS, KEPT_KEY } from "../api/kept-answers";
+import { ANSWERED_FOR_HEADER } from "../api/reader";
 import { finishSignOut } from "../settings/connections";
 import {
   DROPPED_ATTRIBUTES,
@@ -291,4 +292,118 @@ it("goes with the kept answers at sign-out, and stays gone", () => {
 
   expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
   expect(layer()).toBeNull();
+});
+
+const ADMIN = {
+  kind: "person",
+  id: "p-admin",
+  access_version: "va",
+} as Account;
+const VIEWED = { kind: "person", id: "p-bo", access_version: "vb" } as Account;
+const nameOf = (me: Account) => `${me.kind}:${me.id}:${me.access_version}`;
+
+/**
+ * A freshly loaded tab of the app whose api answers, through the app's own
+ * client, as read for whomever `reader` names at the time.
+ */
+async function tab(reader: () => Account) {
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      new Response(JSON.stringify(reader()), {
+        headers: {
+          "Content-Type": "application/json",
+          [ANSWERED_FOR_HEADER]: nameOf(reader()),
+        },
+      }),
+    ),
+  );
+  vi.resetModules();
+  const [{ api }, kept, lastView] = await Promise.all([
+    import("../api/client"),
+    import("../api/kept-answers"),
+    import("./last-view"),
+  ]);
+  const ask = () => api.GET("/api/v1/me", { baseUrl: location.origin });
+  return { ask, kept, lastView };
+}
+
+/** The tab's page settles showing the viewed person's number, then goes away. */
+function settlesWithTheirNumber(
+  client: QueryClient,
+  keepLastViewIn: typeof keepLastView,
+) {
+  client.setQueryData(["values", "net_sales"], { rows: [[9_876]] });
+  drawn("<p>Net sales <b>9 876</b></p>");
+  keepLastViewIn(client, location.pathname + location.search, sessionStorage);
+  window.dispatchEvent(new Event("pagehide"));
+}
+
+/** The admin reloads the tab: what the boot script paints and the app puts back. */
+async function adminReloads(
+  restore: (client: QueryClient) => Promise<unknown>,
+) {
+  document.body.innerHTML = '<div id="root"></div>';
+  await boot(ADMIN);
+  const client = signedIn(ADMIN);
+  await restore(client).catch(() => null);
+  return {
+    painted: layer(),
+    answer: client.getQueryData(["values", "net_sales"]),
+  };
+}
+
+it("keeps a view's answers under the person viewed as, and paints none of them to the admin once it ends", async () => {
+  const { ask, kept, lastView } = await tab(() => VIEWED);
+  const client = signedIn(VIEWED);
+  const stop = kept.keepAnswers(client);
+  await ask();
+  settlesWithTheirNumber(client, lastView.keepLastView);
+  stop();
+  expect(JSON.parse(sessionStorage.getItem(KEPT_KEY) ?? "{}")).toMatchObject({
+    owner: nameOf(VIEWED),
+  });
+  expect(
+    JSON.parse(sessionStorage.getItem(LAST_VIEW_KEY) ?? "{}"),
+  ).toMatchObject({
+    owner: nameOf(VIEWED),
+  });
+
+  // The view runs out without Return; the admin reloads the same tab.
+  const { painted, answer } = await adminReloads((c) => kept.restoreKept(c));
+  expect(painted).toBeNull();
+  expect(answer).toBeUndefined();
+  expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
+  expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
+});
+
+it("keeps nothing a view started in another tab read here, so the admin's reload paints none of it", async () => {
+  let reader = ADMIN;
+  const { ask, kept, lastView } = await tab(() => reader);
+  const client = signedIn(ADMIN);
+  const stop = kept.keepAnswers(client);
+  await ask();
+  // Another tab of the same session starts a view: this tab's answers are now
+  // the viewed person's, while it still holds the admin as its account.
+  reader = VIEWED;
+  await ask();
+  settlesWithTheirNumber(client, lastView.keepLastView);
+  stop();
+  expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
+  expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
+
+  // The view ends; the admin reloads this tab.
+  const { painted, answer } = await adminReloads((c) => kept.restoreKept(c));
+  expect(painted).toBeNull();
+  expect(answer).toBeUndefined();
+});
+
+it("keeps nothing when the first answer a tab hears was read for someone its account is not", async () => {
+  const { ask, kept, lastView } = await tab(() => VIEWED);
+  const client = signedIn(ADMIN);
+  const stop = kept.keepAnswers(client);
+  await ask();
+  settlesWithTheirNumber(client, lastView.keepLastView);
+  stop();
+  expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
+  expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
 });
