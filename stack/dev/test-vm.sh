@@ -797,7 +797,7 @@ json_string() {
 # run KIND EXCLUSIVE SHA COMMAND...: the run's stdout goes to check.json for
 # a full run and to log.txt otherwise; its stderr goes to log.txt.
 run() {
-  run_kind=$1 run_exclusive=$2 run_sha=$3 run_jobs_busy=false run_jobs_cpu=
+  run_kind=$1 run_exclusive=$2 run_sha=$3 run_jobs_busy=false run_jobs_cpu='' run_jobs_cpus=null
   shift 3
   run_command="$*"
   check_layout
@@ -907,6 +907,7 @@ finish() {
   [ "$run_status" = 0 ] && [ "$exit_code" != 0 ] && run_status=$exit_code
   rm -f "$pid_file"
   run_finished=$(date +%s)
+  run_jobs_cpus=$(jobs_cpus_during)
   # The lock goes first: the reaper removes only clones no run holds.
   flock --unlock 9
   read -r disk_after < <(disk) || disk_after="0 0 0"
@@ -920,7 +921,8 @@ finish() {
 }
 
 # The CPUs the host's jobs containers used on average over the run, from
-# their CPU time at its start and now, to one decimal; null with no sample.
+# their CPU time at its start and at its end, to one decimal; null when no
+# jobs container was sampled at its start.
 jobs_cpus_during() {
   local seconds=$((${run_finished:-0} - ${run_started:-0})) id usage delta=0
   local -A before=()
@@ -949,7 +951,7 @@ write_summary() {
       "$run_status" "$(utc "$run_started")" "$(utc "$run_finished")"
     printf '  "duration_seconds": %d,\n  "results": "%s",\n' "$seconds" "$results"
     printf '  "exclusive": %s,\n  "jobs_running_at_start": %s,\n  "jobs_cpus_during": %s,\n' \
-      "$([ "$run_exclusive" = 1 ] && echo true || echo false)" "$run_jobs_busy" "$(jobs_cpus_during)"
+      "$([ "$run_exclusive" = 1 ] && echo true || echo false)" "$run_jobs_busy" "${run_jobs_cpus:-null}"
     printf '  "free_disk_before": {"total_bytes": %d, "free_bytes": %d, "free_percent": %d},\n' \
       "$total_before" "$free_before" "$percent_before"
     printf '  "free_disk_after": {"total_bytes": %d, "free_bytes": %d, "free_percent": %d}\n' \

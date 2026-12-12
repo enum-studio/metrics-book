@@ -1016,8 +1016,12 @@ def test_while_the_hosts_jobs_run_new_runs_get_the_busy_slots_only(
         summary = run_summary(vm.checkouts, "a" * 40)
         assert summary["exclusive"] is False
         assert summary["jobs_running_at_start"] is True
-        assert isinstance(summary["jobs_cpus_during"], float | int)
-        assert summary["jobs_cpus_during"] > 0
+        # 30 CPU seconds over the run's whole seconds, cut to tenths.
+        seconds = summary["duration_seconds"]
+        assert isinstance(seconds, int)
+        assert seconds > 0
+        expected = int(300 / seconds) / 10
+        assert summary["jobs_cpus_during"] == pytest.approx(expected, abs=0.11)
     finally:
         vm.stop()
 
