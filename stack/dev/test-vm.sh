@@ -381,7 +381,8 @@ host_busy() {
       echo $((now + 600)) > "$dir/jobs-busy"
   fi
   until=$(cat "$dir/jobs-busy" 2> /dev/null || echo 0)
-  [[ $until =~ ^[0-9]+$ ]] && [ "$now" -lt "$until" ]
+  # A mark more than 10 minutes ahead is from a clock since set back.
+  [[ $until =~ ^[0-9]+$ ]] && [ "$now" -lt "$until" ] && [ "$until" -le $((now + 600)) ]
 }
 
 # Takes a free slot on fd 7, or with exclusive=1 every slot, held until the
@@ -424,7 +425,7 @@ take_slot() {
         ahead=$((ahead + 1))
       fi
     done
-    reason='' busy=''
+    reason='' busy='' run_jobs_busy=false
     if [ -e "$dir/paused" ]; then
       reason=$(head -c 300 "$dir/paused" 2> /dev/null || true)
       reason=${reason:-paused}
@@ -453,7 +454,8 @@ take_slot() {
       done
     elif [ "$ahead" = 0 ] && [ -z "$reason" ]; then
       open=$slots busy='' limit=$slots
-      if [ "$busy_slots" -lt "$slots" ] && host_busy "$dir"; then
+      host_busy "$dir" && run_jobs_busy=true
+      if [ "$busy_slots" -lt "$slots" ] && [ "$run_jobs_busy" = true ]; then
         open=$busy_slots busy=1 held_count=0
         mapfile -t files < <(slot_files "$dir" "$slots")
         for file in "${files[@]}"; do
@@ -468,7 +470,6 @@ take_slot() {
           rm -f "$ticket"
           exec 8>&- 6>&-
           if [ -n "$busy" ]; then
-            run_jobs_busy=true
             say "took test slot $slot of $slots; the host's jobs are running, so $open may run at once"
           else
             say "took test slot $slot of $slots"
@@ -796,7 +797,7 @@ json_string() {
 # run KIND EXCLUSIVE SHA COMMAND...: the run's stdout goes to check.json for
 # a full run and to log.txt otherwise; its stderr goes to log.txt.
 run() {
-  run_kind=$1 run_exclusive=$2 run_sha=$3 run_jobs_busy=false
+  run_kind=$1 run_exclusive=$2 run_sha=$3 run_jobs_busy=false run_jobs_cpu=
   shift 3
   run_command="$*"
   check_layout
@@ -811,6 +812,7 @@ run() {
   share_host "$slots" "$run_exclusive"
 
   run_started=$(date +%s)
+  run_jobs_cpu=$(jobs_cpu)
   results=$checkouts/results/$run_sha/$run_kind-$(date -u +%Y%m%dT%H%M%SZ)
   mkdir -p "$results"
   run_status=1
@@ -917,6 +919,24 @@ finish() {
   exit "$run_status"
 }
 
+# The CPUs the host's jobs containers used on average over the run, from
+# their CPU time at its start and now, to one decimal; null with no sample.
+jobs_cpus_during() {
+  local seconds=$((${run_finished:-0} - ${run_started:-0})) id usage delta=0
+  local -A before=()
+  [ -n "$run_jobs_cpu" ] && [ "$seconds" -gt 0 ] || {
+    echo null
+    return
+  }
+  while read -r id usage; do before[$id]=$usage; done <<< "$run_jobs_cpu"
+  while read -r id usage; do
+    [ -n "${before[$id]:-}" ] && [ "$usage" -ge "${before[$id]}" ] &&
+      delta=$((delta + usage - before[$id]))
+  done < <(jobs_cpu)
+  local tenths=$((delta / 100000 / seconds))
+  echo "$((tenths / 10)).$((tenths % 10))"
+}
+
 write_summary() {
   local total_before free_before percent_before total_after free_after percent_after
   read -r total_before free_before percent_before <<< "$disk_before"
@@ -928,8 +948,8 @@ write_summary() {
     printf '  "exit_code": %d,\n  "started": "%s",\n  "finished": "%s",\n' \
       "$run_status" "$(utc "$run_started")" "$(utc "$run_finished")"
     printf '  "duration_seconds": %d,\n  "results": "%s",\n' "$seconds" "$results"
-    printf '  "exclusive": %s,\n  "jobs_running_at_start": %s,\n' \
-      "$([ "$run_exclusive" = 1 ] && echo true || echo false)" "$run_jobs_busy"
+    printf '  "exclusive": %s,\n  "jobs_running_at_start": %s,\n  "jobs_cpus_during": %s,\n' \
+      "$([ "$run_exclusive" = 1 ] && echo true || echo false)" "$run_jobs_busy" "$(jobs_cpus_during)"
     printf '  "free_disk_before": {"total_bytes": %d, "free_bytes": %d, "free_percent": %d},\n' \
       "$total_before" "$free_before" "$percent_before"
     printf '  "free_disk_after": {"total_bytes": %d, "free_bytes": %d, "free_percent": %d}\n' \

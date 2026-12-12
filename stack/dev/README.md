@@ -279,9 +279,11 @@ unless set, between two samples of their cgroups' CPU time, and for 10
 minutes after, which bridges the quiet moments between a chain's jobs.
 A run takes a slot only while fewer than that many are held; runs already
 going keep theirs. An exclusive run waits until the jobs have ended, since
-a timing beside them would read their load, and every run's `summary.json`
-says whether it was exclusive and whether the jobs were running when it
-started. A jobs container whose cgroup CPU time cannot be read, or a failed
+a timing beside them would read their load, and the runs queued behind it
+wait with it. Every run's `summary.json` says whether it was exclusive,
+whether the jobs were running when it started, and `jobs_cpus_during`, the
+CPUs the jobs containers used on average while it ran: a timing is clean
+only when that is near 0. A jobs container whose cgroup CPU time cannot be read, or a failed
 listing, is said in the run's output: the jobs then count as not running.
 Fewer runs is what helps the live stack here: its readers paid about a
 quarter more beside a full test load, under a hard CPU cap as much as

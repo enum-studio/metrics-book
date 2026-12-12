@@ -971,12 +971,12 @@ def sampled(checkouts: Path, seconds_ago: int, used_usec: int) -> None:
     (slots / "jobs-cpu").write_text(f"{then}\n{JOBS} {used_usec}\n")
 
 
-def marked_busy(checkouts: Path) -> Path:
-    """A busy mark from earlier jobs, an hour from expiring."""
+def marked_busy(checkouts: Path, ahead: int = 590) -> Path:
+    """A busy mark from earlier jobs, this many seconds from expiring."""
     slots = checkouts / "slots"
     slots.mkdir(parents=True, exist_ok=True)
     mark = slots / "jobs-busy"
-    mark.write_text(f"{int(time.time()) + 3600}\n")
+    mark.write_text(f"{int(time.time()) + ahead}\n")
     return mark
 
 
@@ -1000,6 +1000,9 @@ def test_while_the_hosts_jobs_run_new_runs_get_the_busy_slots_only(
         assert "the host's jobs are running, so 1 may run at once" in vm.err("A")
         taken = int((vm.checkouts / "slots/jobs-cpu").read_text().split()[0])
         assert int((vm.checkouts / "slots/jobs-busy").read_text()) == taken + 600
+        # 30 CPU seconds of jobs while A runs.
+        stat = tmp_path / "cgroup" / SCOPES[layout] / "cpu.stat"
+        stat.write_text("usage_usec 70000000\nuser_usec 1\n")
         vm.proof("B")
         vm.until(vm.said("B", "1 of 3 test slots may be used until 10 minutes"))
         time.sleep(1.5)
@@ -1013,6 +1016,8 @@ def test_while_the_hosts_jobs_run_new_runs_get_the_busy_slots_only(
         summary = run_summary(vm.checkouts, "a" * 40)
         assert summary["exclusive"] is False
         assert summary["jobs_running_at_start"] is True
+        assert isinstance(summary["jobs_cpus_during"], float | int)
+        assert summary["jobs_cpus_during"] > 0
     finally:
         vm.stop()
 
@@ -1056,8 +1061,38 @@ def test_an_exclusive_run_waits_for_the_hosts_jobs_to_end(
         summary = run_summary(vm.checkouts, "e" * 40)
         assert summary["exclusive"] is True
         assert summary["jobs_running_at_start"] is False
+        # No jobs container to sample.
+        assert summary["jobs_cpus_during"] is None
     finally:
         vm.stop()
+
+
+@pytest.mark.parametrize(
+    ("slots", "ahead", "running"), [("1", 590, True), ("3", 3600, False)]
+)
+def test_the_summary_says_whether_the_jobs_were_running(
+    repo_root: Path, tmp_path: Path, slots: str, ahead: int, running: bool
+) -> None:
+    """On a one-slot host, where no slot is held back, the jobs are still
+    recorded; a mark further ahead than 10 minutes, from a clock since set
+    back, counts for nothing."""
+    script, environment, checkouts, _ = stand_in_vm(
+        repo_root, tmp_path, extra={"MB_TEST_SLOTS": slots}
+    )
+    marked_busy(checkouts, ahead)
+    bash = shutil.which("bash")
+    assert bash
+    result = subprocess.run(
+        [bash, str(script), "proof", SHA, "--", "true"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert summary(checkouts, "proof")["jobs_running_at_start"] is running
+    assert ("jobs are running" in result.stderr) is (running and slots != "1")
 
 
 def test_a_jobs_container_whose_cpu_cannot_be_read_is_said(
