@@ -1821,7 +1821,7 @@ pool with statement and client deadlines. Separate credential and query-evidence
 pools keep reads from occupying authentication, revocation, rollback or evidence
 connections. API-key checks keep ten credential connections. One API process
 can open at most 68 connections, 72 with syncs, keeps an idle one five
-minutes and holds three each of the audit, rate-limit and main pools open while it runs; the shared Postgres budget is recorded in
+minutes and holds as many of the audit, rate-limit and main pools open as it has anfra query slots (2 to 6 each) while it runs; the shared Postgres budget is recorded in
 `docs/decisions/postgres_connections.md`. An exhausted credential pool answers
 503 without database details. The existing
 per-principal ops action limiter bounds reads before database work.

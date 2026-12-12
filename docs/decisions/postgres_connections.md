@@ -38,14 +38,17 @@ warm page read on a quiet test VM (11 December 2026). The maximum per pool is
 unchanged, so the most the API holds is the same; a burst's connections now stay
 open up to five minutes after it ends instead of ten seconds.
 
-The audit, rate-limit and main pools also keep three connections open however
-long they sit idle, one for each query a page read keeps in flight
-(`PAGE_READ_LANES`), opened when the API starts (`keepOpen` in the same file).
+The audit, rate-limit and main pools also keep connections open however long
+they sit idle: as many as the anfra queries the API runs at once
+(`ANFRA_QUERIES_IN_FLIGHT`, which `mb sizing` sets from the host, 2 to 6),
+never more than the pool's maximum. They are opened when the API starts
+(`keepOpen` in the same file). Every query in flight writes audit rows, counts
+its rate and reads the app database, so the three pools keep the same number.
 The first read after a start, or after a quiet spell past five minutes, then
 signs in to none of them: on a quiet test VM a read that reconnected paid 40 to
 60 ms more audit time and 16 to 26 ms more database time (11 December 2026).
-That is nine connections held while the API runs, within the 68 above, so the
-maximum is unchanged.
+That is 6 to 18 connections held while the API runs, within the 68 above, so
+the maximum is unchanged.
 
 The uid split itself opens no database connection, but its schedule socket has
 four handlers that can each open one connection.
