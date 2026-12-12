@@ -132,6 +132,57 @@ def test_other_containers_shrink_the_budget_and_cap_cores() -> None:
     assert shared.services["anfra"]["cpus"].value == 3
 
 
+@pytest.mark.parametrize(
+    ("others", "field", "value", "suggestion"),
+    [
+        # Test containers whose limits add up to more than the host: the
+        # default once came out at minus 12 GiB and was used as it was.
+        (
+            (
+                Neighbour("tests", 31 * GIB, 8.0, "limit"),
+                Neighbour("load", 41 * GIB, 0.0, "usage"),
+            ),
+            "MB_STACK_MEMORY",
+            64 * GIB - 4 * GIB - 72 * GIB,
+            "MB_STACK_MEMORY=6g",
+        ),
+        (
+            (
+                Neighbour("tests", 8 * GIB, 8.0, "limit"),
+                Neighbour("chain", 4 * GIB, 6.5, "limit"),
+            ),
+            "MB_STACK_CPUS",
+            16 - 15,
+            "MB_STACK_CPUS=2",
+        ),
+    ],
+)
+def test_a_default_budget_other_containers_leave_too_small_refuses(
+    others: tuple[Neighbour, ...], field: str, value: int, suggestion: str
+) -> None:
+    host = Host(64 * GIB, 16, "t")
+    with pytest.raises(sizing.SizingError) as raised:
+        size(host, neighbours=others)
+    error = raised.value
+    assert (error.kind, error.field, error.value) == (
+        "budget_below_minimum",
+        field,
+        value,
+    )
+    assert error.rule
+    assert error.suggestion == suggestion
+    # The message names what the other containers hold, measured.
+    held = (
+        f"{sum(n.memory_mib for n in others)} MiB other"
+        if field == "MB_STACK_MEMORY"
+        else f"{sizing.cpus_text(sum(n.cpus for n in others))} CPUs other"
+    )
+    assert held in str(error)
+    # A budget set by hand shares the host with them, as the suggestion says.
+    name, _, given = suggestion.partition("=")
+    assert size(host, {name: given}, neighbours=others)
+
+
 def test_a_dev_stack_takes_half_the_docker_host_and_never_refuses_it() -> None:
     result = size(Host(16 * GIB, 8, "t"), deployment="dev")
     assert result.budget_memory.value == 8 * GIB

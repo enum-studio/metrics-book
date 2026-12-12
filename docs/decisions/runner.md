@@ -458,8 +458,8 @@ The rule, in `metrics_book/sizing.py`:
 | layer | setting | default | bounds |
 |---|---|---|---|
 | host | none | `docker info`'s `MemTotal` and `NCPU` | at least 7,168 MiB and 2 CPUs on a server (`sizing.host_too_small`) |
-| budget memory | `MB_STACK_MEMORY`, `24g` or `50%` | server: the host less a sixteenth (at least 1,024 MiB) less what other containers on the daemon hold; `mb dev up`: half the Docker host | 6,144 MiB (an 8 GiB host's) to the host less its reserve |
-| budget CPUs | `MB_STACK_CPUS`, `6` or `50%` | server: the host's cores less other containers' CPU limits; `mb dev up`: half | 2 to the host's cores |
+| budget memory | `MB_STACK_MEMORY`, `24g` or `50%` | server: the host less a sixteenth (at least 1,024 MiB) less what other containers on the daemon hold, refused when that is under the minimum; `mb dev up`: half the Docker host | 6,144 MiB (an 8 GiB host's) to the host less its reserve |
+| budget CPUs | `MB_STACK_CPUS`, `6` or `50%` | server: the host's cores less other containers' CPU limits, refused when that is under the minimum; `mb dev up`: half | 2 to the host's cores |
 | CPU mode | `MB_STACK_CPU_MODE`, `share` or `cap` | `cap` when other containers were found, else `share` | |
 | fixed services | none | their compose memory limits, 2,976 MiB with the gateway overlay | |
 | API memory | `MB_API_MEMORY` pins it | a sixteenth of the budget, at most 2,048 MiB, within what pins on jobs and anfra leave | at least 512 MiB |
