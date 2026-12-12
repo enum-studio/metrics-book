@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import bootSource from "../boot.ts?raw";
 import { forgetKept, KEPT_KEY } from "../api/kept-answers";
 import { OPENED_HERE_HEADER } from "../api/client";
@@ -15,7 +15,11 @@ import {
 } from "./early-read";
 import { pageReadQuery } from "./page-read";
 import { SHARED_FILTERS_KEY } from "./shared-filters";
-import { forgetInlineDefinition, PAGE_INLINE_ID } from "./page-inline";
+import {
+  forgetInlineDefinition,
+  PAGE_INLINE_ID,
+  takeInlineDefinition,
+} from "./page-inline";
 import { pageReadRequest } from "@metrics-book/charts/page-queries";
 
 const posted = vi.hoisted(() => ({
@@ -393,6 +397,17 @@ it("sends the read the HTML carries on a first visit, and the page takes it with
   expect(posted.bodies).toEqual([]);
 });
 
+it("sends the carried read even when the app took the definition first", async () => {
+  window.history.replaceState(null, "", `/pages/${PATH}`);
+  vi.stubGlobal("fetch", () => Promise.resolve(stream()));
+  carry();
+  // The async app can reach the block before the boot script does.
+  expect(await takeInlineDefinition(PATH)).toEqual({
+    answer: { filters: ["period"] },
+  });
+  expect(await boot()).toMatchObject({ url: URL_OF_READ, body: FIRST_BODY });
+});
+
 it.each([
   [
     "an address with a query",
@@ -434,6 +449,19 @@ it.each([
     () => {
       document.getElementById(PAGE_INLINE_ID)?.remove();
       carry({ read: undefined, status: 404 });
+    },
+  ],
+  [
+    "a block inside what the app drew",
+    () => {
+      const block = document.getElementById(PAGE_INLINE_ID);
+      const drawn = document.createElement("div");
+      document.getElementById(PAGE_INLINE_ID)?.remove();
+      if (block !== null) drawn.append(block);
+      document.body.append(drawn);
+      onTestFinished(() => {
+        drawn.remove();
+      });
     },
   ],
   [

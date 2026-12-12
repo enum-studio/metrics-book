@@ -621,9 +621,9 @@ Why each rule:
   about 7 MiB each peaked at 377 MiB with no OOM event. The cap of 6 comes
   from anfra, not memory: anfra 0.25 compiles one query at a time, and one
   cold page with 15 queries in flight ran slower than with 3 (a 13-table page
-  65 to 110 ms slower, anfra CPU 960 to 1,420 ms). So one page read keeps at
-  most 3 in flight (`PAGE_READ_LANES`), and 6 lets two readers do that at
-  once. Several readers at 14 slots could not be told apart from 2 on a
+  65 to 110 ms slower, anfra CPU 960 to 1,420 ms). So one page read sends at
+  most 3 to anfra at once (`PAGE_READ_ANFRA_LANES`, its gate), and 6 lets two
+  readers do that at once. Several readers at 14 slots could not be told apart from 2 on a
   loaded machine; the number rises when a quiet run shows it helps.
 - **More slots fill the answer budget sooner.** The 16 MiB of answers held in
   flight does not grow with the heap, so one person who starts many large

@@ -257,22 +257,32 @@ it("lists the notes of the hovered point in the tooltip, as plain text", () => {
 });
 
 it("zooms on a mouse drag only and offers Reset zoom while zoomed", () => {
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query.includes("pointer: fine"),
-  }));
   const { option, handler } = renderTrend();
   expect(option.toolbox).toMatchObject({
     show: true,
     itemSize: 0,
     feature: { dataZoom: { yAxisIndex: "none" } },
   });
+  // Nothing is armed as the chart draws, only as a mouse arrives.
+  expect(chart.dispatchAction).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "takeGlobalCursor" }),
+  );
+  const element = document.querySelector("[data-line-chart]");
+  if (element === null) throw new Error("No chart element");
+  element.dispatchEvent(
+    Object.assign(new Event("pointerenter"), { pointerType: "touch" }),
+  );
+  expect(chart.dispatchAction).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "takeGlobalCursor" }),
+  );
+  element.dispatchEvent(
+    Object.assign(new Event("pointerenter"), { pointerType: "mouse" }),
+  );
   expect(chart.dispatchAction).toHaveBeenCalledWith({
     type: "takeGlobalCursor",
     key: "dataZoomSelect",
     dataZoomSelectActive: true,
   });
-  const element = document.querySelector("[data-line-chart]");
-  if (element === null) throw new Error("No chart element");
   chart.dispatchAction.mockClear();
   element.dispatchEvent(
     Object.assign(new Event("pointerdown"), { pointerType: "touch" }),

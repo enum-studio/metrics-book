@@ -1,3 +1,4 @@
+import { segmentDimension } from "@metrics-book/charts/page-queries";
 import { describe, expect, it } from "vitest";
 import {
   COMPILED_SQL_ENTRIES,
@@ -374,4 +375,37 @@ describe("compiledSqlCache", () => {
     expect(cache.bytes).toBe(0);
     expect(COMPILED_SQL_ENTRIES).toBe(1000);
   });
+});
+
+it("recognizes a table's segment declarations and nothing else ahead of an explore", () => {
+  const segment = segmentDimension("orders.channel", "channel");
+  const table = `${segment.declaration}\nexplore { dimensions { channel: ${segment.reference}, country: orders.country } measures { net_sales: net_sales } filters { orders.day >= @2026-11-01, orders.day <= @2026-11-30 } sorts { channel asc } }`;
+  const two = `${segmentDimension("orders.country", "country").declaration}\n${table}`;
+  for (const aql of [table, two, table.replace("\nexplore", "\r\nexplore")]) {
+    expect(fixedPageDates(aql, undefined)).toBe(true);
+    expect(fixedPageDates(aql, undefined, "one_day")).toBe(true);
+  }
+  for (const other of [
+    table.replace(
+      "coalesce(orders.channel, '')",
+      "coalesce(orders.channel, 'x')",
+    ),
+    table.replace("coalesce(orders.channel, '')", "coalesce(now(), '')"),
+    table.replace("coalesce(orders.channel, '')", "coalesce(orders.today, '')"),
+    table.replace("coalesce(orders.channel, '')", "orders.channel"),
+    table.replace("orders.page_segment_channel =", "orders.channel_x ="),
+    table.replace("');", "')"),
+    table.replace(
+      "\nexplore",
+      "\ndimension orders.page_segment_x = current_date;\nexplore",
+    ),
+    table.replace("\nexplore", " explore"),
+    table.replace("'');", "''); dimension orders.page_segment_y = now();"),
+    table.replace("coalesce(orders.channel, '')", "coalesce(current_user, '')"),
+    `measure m = count(orders.id);\n${table}`,
+    segment.declaration,
+  ]) {
+    expect(fixedPageDates(other, undefined)).toBe(false);
+    expect(fixedPageDates(other, undefined, "one_day")).toBe(false);
+  }
 });
