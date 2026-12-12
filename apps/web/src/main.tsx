@@ -12,6 +12,7 @@ import { DEFAULT_FRESH_MS, watchVersion } from "./api/answer-cache";
 import { keepAnswers, restoreKept } from "./api/kept-answers";
 import { queryRetry, queryRetryDelay } from "./api/query-retry";
 import { onSessionEnd } from "./api/session-ended";
+import { loadOpening } from "./opening";
 import { startTheme } from "./shell/theme";
 import "./styles.css";
 import "./shell/material.css";
@@ -45,9 +46,11 @@ startTheme();
 void restoreKept(queryClient)
   // Whatever goes wrong putting answers back, the page still renders.
   .catch(() => null)
-  .then((version) => {
+  .then(async (version) => {
     watchVersion(queryClient, version);
     keepAnswers(queryClient);
+    // The opening screen's code first, so it draws in the first render.
+    await loadOpening(router, queryClient, location.pathname);
     createRoot(root).render(
       <StrictMode>
         <QueryClientProvider client={queryClient}>
