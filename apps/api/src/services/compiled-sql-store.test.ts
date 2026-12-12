@@ -509,9 +509,6 @@ describe("compiled SQL shared across api processes", () => {
     });
     // The page's query first, once; the refused one never reaches anfra.
     expect(after.compiles).toEqual([SALES, asked.aql]);
-    expect(await apiProcess().store.get(compile(SALES).key)).toBe(
-      `select /* ${SALES} */ 1`,
-    );
     // Stored as read a day short of deletion: it never outranks a reader's
     // row, and leaves the table after a day unless a reader reads it.
     const { rows: aged } = await migrator.query<{ days: number }>(
@@ -524,6 +521,10 @@ describe("compiled SQL shared across api processes", () => {
     );
     expect(Number(aged[0]?.days)).toBeLessThan(
       STORED_COMPILE_DAYS - PLANNED_COMPILE_DAYS + 0.1,
+    );
+    // A reader's read finds it, and marks it read.
+    expect(await apiProcess().store.get(compile(SALES).key)).toBe(
+      `select /* ${SALES} */ 1`,
     );
   });
 
