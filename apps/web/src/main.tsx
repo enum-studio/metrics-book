@@ -8,7 +8,9 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createAppRouter } from "./router";
+import { afterFirstFigure } from "./api/after-first-figure";
 import { DEFAULT_FRESH_MS, watchVersion } from "./api/answer-cache";
+import { api } from "./api/client";
 import { keepAnswers, restoreKept } from "./api/kept-answers";
 import { queryRetry, queryRetryDelay } from "./api/query-retry";
 import { onSessionEnd } from "./api/session-ended";
@@ -36,6 +38,8 @@ const queryClient = new QueryClient({
 const leave = onSessionEnd(queryClient);
 const router = createAppRouter(queryClient);
 
+// Only the app's own entry: the page preview's bundle never holds it.
+api.use(afterFirstFigure());
 const root = appRoot();
 
 startTheme();

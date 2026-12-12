@@ -5,7 +5,6 @@ import {
   type ApiError,
   type Wording,
 } from "@metrics-book/client";
-import { afterFirstFigure } from "./after-first-figure";
 
 // The client, its types and its errors are @metrics-book/client, the package
 // a custom frontend installs from npm; only the instance and the words are
@@ -43,8 +42,7 @@ export function failed(
 }
 
 /**
- * The api's own origin, with the session cookie. Calls a page's first figure
- * does not need wait for it (after-first-figure.ts).
+ * The api's own origin, with the session cookie. In the app, calls a page's
+ * first figure does not need wait for it (after-first-figure.ts, main.tsx).
  */
 export const api = createApi({ baseUrl: "" });
-api.use(afterFirstFigure());
