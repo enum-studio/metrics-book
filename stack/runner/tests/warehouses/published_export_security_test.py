@@ -3862,6 +3862,42 @@ assert Path('/tmp/published').stat().st_mode & 0o7777 == 0o2750
 STEP_ENTRIES = ('full_acl', 'legacy_builder', 'locked', 'loose.parquet')
 for name in STEP_ENTRIES:
     assert not os.path.lexists(Path('/tmp/published')/name), name
+# A step entry setup could not remove stays the step's and open, with an
+# exhausted ACL: the step child's own close must still shut it by mode.
+leftover = Path('/tmp/published/leftover_builder')
+leftover.mkdir(mode=0o775)
+(leftover/'private.parquet').write_bytes(b'private')
+for path in (leftover, leftover/'private.parquet'):
+    os.chown(path, 1000, 1000)
+leftover.chmod(0o775)
+(leftover/'private.parquet').chmod(0o664)
+exhaust = r"""
+import os, struct, errno
+from pathlib import Path
+target = Path('/tmp/published/leftover_builder')
+undefined = 0xffffffff
+def fill(count):
+    entries = [(1,7,undefined), *[(2,4,20000+i) for i in range(count)],
+               (4,7,undefined),(16,7,undefined),(32,5,undefined)]
+    packed = b''.join(struct.pack('<HHI',*e) for e in entries)
+    try:
+        os.setxattr(target,'system.posix_acl_access',struct.pack('<I',2)+packed)
+        return True
+    except OSError as error:
+        assert error.errno in (errno.ENOSPC,errno.E2BIG,errno.ERANGE)
+        return False
+high = 1
+while fill(high):
+    high *= 2
+low = high//2
+while high-low > 1:
+    middle = (low+high)//2
+    if fill(middle): low = middle
+    else: high = middle
+assert low and fill(low)
+"""
+step(exhaust)
+assert leftover.stat().st_mode & 0o077
 creator = r"""
 import json, os, struct
 from pathlib import Path
@@ -3897,6 +3933,8 @@ prepare_sync_inputs(WarehouseConfig(type='duckdb', settings={}))
 assert timeouts[0] == timeouts[1] == 60+len(list(root.iterdir()))
 for name in ('full_acl', 'legacy_builder', 'locked', 'loose.parquet'):
     assert not os.path.lexists(root/name), name
+# The step child closed its leftover by mode, since its ACL had no room.
+assert (root/'leftover_builder').stat().st_mode & 0o077 == 0
 # A build makes no per-run marts folder: only publish creates the generation.
 warehouse.dbt_environment(source['run_id'])
 assert not (root / source['run_id']).exists()
@@ -4202,7 +4240,7 @@ for mart in ('fct_orders', 'tablemart'):
     assert os.listdir(run/mart) == ['0.parquet']
     assert (run/mart/'0.parquet').read_bytes()[:4] == b'PAR1'
 # The step's old entries are gone: store setup removed them, so a sync finds
-# nothing there, and the earlier listing proved they no longer exist.
+# no such name, and the lexists checks above proved it.
 for action in (lambda: (root/'legacy_builder/private.parquet').read_bytes(),
                lambda: os.listdir(root/'locked'),
                lambda: os.listdir(root/'full_acl'),
@@ -4210,7 +4248,7 @@ for action in (lambda: (root/'legacy_builder/private.parquet').read_bytes(),
                lambda: os.listdir(root/'legacy_builder')):
     try:
         action()
-    except (FileNotFoundError, PermissionError):
+    except FileNotFoundError:
         continue
     raise AssertionError('sync reached a removed step entry')
 for action in (lambda: (root/'default_acl_probe').read_bytes(),
@@ -4218,6 +4256,8 @@ for action in (lambda: (root/'default_acl_probe').read_bytes(),
                lambda: os.listdir(root/'crashed'),
                lambda: (root/'crashed/.publication.json').read_bytes(),
                lambda: os.listdir(root/'legacy_supervisor'),
+               lambda: os.listdir(root/'leftover_builder'),
+               lambda: (root/'leftover_builder/private.parquet').read_bytes(),
                lambda: (root/'new').touch(),
                # The lake and the build file are the builder's, never the sync's.
                lambda: os.listdir(build),
