@@ -212,6 +212,34 @@ describe("compileAhead for today", () => {
     );
   });
 
+  it("counts a compile anfra refused as not compiled, and goes on with the rest", async () => {
+    const anfra = fakeAnfra({ processes: 2 });
+    const engine: AheadDeps["engine"] = {
+      ...anfra.engine,
+      compile: (input) =>
+        input.aql.includes("last month")
+          ? Promise.reject(new Error("connect ECONNREFUSED"))
+          : anfra.engine.compile(input),
+    };
+    const store = storeOf();
+    const each: boolean[] = [];
+    anfra.set(Date.parse("2026-12-12T10:00:00.000Z"));
+    const report = await compileAhead(
+      {
+        engine,
+        catalog,
+        ...store,
+        now: anfra.now,
+        each: (compiled) => each.push(compiled),
+      },
+      [lastMonth, fixed],
+      "today",
+    );
+    expect(report).toMatchObject({ kept: 1, skipped: 1 });
+    expect(each.sort()).toEqual([false, true]);
+    expect(store.kept.has(keyOf(fixed))).toBe(true);
+  });
+
   it("spreads compiles over anfra's processes, one each", async () => {
     const anfra = fakeAnfra({ processes: 3 });
     const requests = Array.from({ length: 9 }, (_, i) =>

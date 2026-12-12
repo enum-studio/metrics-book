@@ -251,6 +251,9 @@ export async function compileAhead(
       try {
         compiled = await one(request);
       } catch {
+        // A refused or failed compile is left: its first reader compiles it,
+        // and the next boot or midnight pass tries it again.
+        compiled = false;
         report.skipped += 1;
       }
       deps.each?.(compiled);
