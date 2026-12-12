@@ -1,3 +1,4 @@
+import { acceptedCodings } from "../http/compression.js";
 import { getCookie } from "hono/cookie";
 import { anonymousMayReach } from "../access/anonymous.js";
 import type { Pool } from "pg";
@@ -182,15 +183,7 @@ export function encodedBody(
   accept: string | undefined,
   file: SpaFile,
 ): { body: Uint8Array<ArrayBuffer>; encoding: Encoding | null } {
-  const accepted = new Set(
-    (accept ?? "").split(",").flatMap((entry) => {
-      const [coding = "", ...params] = entry.trim().toLowerCase().split(";");
-      const refused = params.some((param) =>
-        /^q=0(?:\.0{0,3})?$/.test(param.trim()),
-      );
-      return coding === "" || refused ? [] : [coding.trim()];
-    }),
-  );
+  const accepted = acceptedCodings(accept);
   if (file.br !== undefined && accepted.has("br"))
     return { body: file.br, encoding: "br" };
   if (
@@ -302,6 +295,27 @@ export function indexWithTheme(
     : new TextEncoder().encode(
         new TextDecoder().decode(index).replace(/<html(?=[\s>])/i, fixed),
       );
+}
+
+/**
+ * The index of a document the person opened themself: from the address bar,
+ * a bookmark or a page of this origin (`Sec-Fetch-Site` none or
+ * same-origin). Its `<html>` says so, and the app then sends
+ * `OPENED_HERE` on its requests, so their answers may be compressed. A
+ * document another site opened reads its filters from the address that site
+ * chose, so it is never marked (apps/api/src/http/compression.ts).
+ */
+export function markOpenedHere(
+  index: Uint8Array<ArrayBuffer>,
+  site: string | undefined,
+): Uint8Array<ArrayBuffer> {
+  const opened = site?.toLowerCase();
+  if (opened !== "none" && opened !== "same-origin") return index;
+  return new TextEncoder().encode(
+    new TextDecoder()
+      .decode(index)
+      .replace(/<html(?=[\s>])/i, "<html data-opened-here"),
+  );
 }
 
 /**
@@ -457,15 +471,20 @@ export function spaRoutes(
       const refused = await refusal(c, asksForPage(c));
       if ("response" in refused) return refused.response;
       if (spa.index === null) return c.json({ error: "not_found" }, 404);
+      // Only a person's document is marked: an anonymous visitor's answers
+      // hold no one's secret, and their HTML is shared and kept.
       const index =
         "anonymous" in refused || "ended" in refused
           ? indexWithTheme(spa.index, undefined, modes)
-          : await personIndex(
-              spa.index,
-              refused.person.id,
-              auth.deadlinePool,
-              logger,
-              modes,
+          : markOpenedHere(
+              await personIndex(
+                spa.index,
+                refused.person.id,
+                auth.deadlinePool,
+                logger,
+                modes,
+              ),
+              c.req.header("sec-fetch-site"),
             );
       // Only a person's session on a GET of a page: an anonymous visitor's
       // HTML is shared and kept, and a HEAD reads nothing.

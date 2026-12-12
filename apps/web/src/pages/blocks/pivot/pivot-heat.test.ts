@@ -40,7 +40,7 @@ const toLinear = (hex: string): Colour => [
   linear(parseInt(hex.slice(3, 5), 16) / 255),
   linear(parseInt(hex.slice(5, 7), 16) / 255),
 ];
-const oklab = ([r, g, b]: Colour): Colour => {
+const toOklab = ([r, g, b]: Colour): Colour => {
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
@@ -70,8 +70,8 @@ const contrast = (one: Colour, two: Colour) => {
 };
 /** CSS color-mix(in oklab, first percent, second): the same as the sheet writes. */
 const mix = (first: Colour, percent: number, second: Colour): Colour => {
-  const a = oklab(first);
-  const b = oklab(second);
+  const a = toOklab(first);
+  const b = toOklab(second);
   return fromOklab(
     a.map(
       (value, at) => value * percent + (b[at] ?? 0) * (1 - percent),
@@ -90,8 +90,15 @@ const stepPercents = [...Array(7).keys()].map((step) => {
 });
 
 /** The ramp ends each mode's rule names, resolved against that mode's roles. */
+/** A role's colour in the palette the test reads; a missing one is a broken palette. */
+function roleIn(roles: Record<string, string>, name: string): Colour {
+  const value = roles[name];
+  if (value === undefined) throw new Error(`No ${name} role in the palette`);
+  return toLinear(value);
+}
+
 function ends(roles: Record<string, string>, mode: "light" | "dark") {
-  const role = (name: string) => toLinear(roles[name] ?? "#000000");
+  const role = (name: string) => roleIn(roles, name);
   const rule = (selector: string) =>
     new RegExp(`${selector} \\{([^}]*)\\}`, "u").exec(css)?.[1] ?? "";
   const high = (block: string) => {
@@ -116,7 +123,7 @@ function ends(roles: Record<string, string>, mode: "light" | "dark") {
 
 /** The lightness a role holds in a mode, in OKLab. */
 const lightness = (roles: Record<string, string>, name: string) =>
-  oklab(toLinear(roles[name] ?? "#000000"))[0];
+  toOklab(roleIn(roles, name))[0];
 
 describe("the pivot's heat steps", () => {
   const palettes = corePalettes();
@@ -137,7 +144,7 @@ describe("the pivot's heat steps", () => {
         const roles = modes[mode] ?? {};
         const { low, high } = ends(roles, mode);
         const grounds = stepPercents.map((percent) => mix(high, percent, low));
-        const ink = toLinear(roles.ink ?? "#000000");
+        const ink = roleIn(roles, "ink");
         grounds.forEach((ground, step) => {
           expect(
             contrast(ink, ground),
@@ -146,7 +153,7 @@ describe("the pivot's heat steps", () => {
           const before = grounds[step - 1];
           if (before)
             expect(
-              Math.abs(oklab(ground)[0] - oklab(before)[0]),
+              Math.abs(toOklab(ground)[0] - toOklab(before)[0]),
               `${name} ${mode} step ${String(step - 1)} to ${String(step)}`,
             ).toBeGreaterThanOrEqual(0.04);
         });
@@ -170,8 +177,8 @@ describe("the pivot's heat steps", () => {
     it(`reads the empty mark on the surface in ${mode} mode, and the surface is no heat step`, () => {
       for (const [name, modes] of Object.entries(palettes)) {
         const roles = modes[mode] ?? {};
-        const mark = toLinear(roles["ink-muted"] ?? "#000000");
-        const surface = toLinear(roles.surface ?? "#000000");
+        const mark = roleIn(roles, "ink-muted");
+        const surface = roleIn(roles, "surface");
         expect(
           contrast(mark, surface),
           `${name} ${mode} empty mark`,
@@ -183,7 +190,7 @@ describe("the pivot's heat steps", () => {
         const ground = lightness(roles, "surface");
         const near = stepPercents.filter(
           (percent) =>
-            Math.abs(oklab(mix(high, percent, low))[0] - ground) < 0.04,
+            Math.abs(toOklab(mix(high, percent, low))[0] - ground) < 0.04,
         );
         expect(near, `${name} light`).toEqual([]);
       }

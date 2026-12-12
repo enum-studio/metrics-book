@@ -114,6 +114,8 @@ function services(
   fixedCalendarSource = false,
   // Compiled SQL, kept in this "process" only unless a case shares it.
   compiledSql?: CompiledSql,
+  // The clock the kept answers' UTC day is read from.
+  now?: () => number,
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
@@ -146,6 +148,7 @@ function services(
     maskingKey: key,
     queryAnswers,
     ...(compiledSql && { compiledSql }),
+    ...(now && { now }),
     ...(!catalog && {
       tagPolicies: () =>
         Promise.resolve(
@@ -484,6 +487,42 @@ describe("a query answer", () => {
         ]),
       ),
     );
+  });
+
+  // libpg-query cuts a name over 63 bytes and DuckDB keeps it whole: the
+  // answer is masked under the name the caller wrote.
+  it("masks a field named with more than 63 bytes", async () => {
+    const long = `customer_of_the_order_as_the_shop_recorded_it_when_the_order_was_placed`;
+    expect(Buffer.byteLength(long)).toBeGreaterThan(63);
+    const aql = `explore { dimensions { ${long}: ${orders}.customer_id } measures { n: count(${orders}.order_id) } }`;
+    const { queries } = services();
+    const real = await everyRow(queries, reader(), aql);
+    const masked = await everyRow(queries, viewer(), aql);
+    expect(real.first.masked_fields).toBeUndefined();
+    expect(masked.first.masked_fields).toEqual([
+      {
+        field: long,
+        tag: "pii",
+        mask: "sha256",
+        semantic_field: `${orders}.customer_id`,
+      },
+    ]);
+    expect(sorted(masked.records)).toEqual(
+      sorted(
+        real.records.map(([value, count]) => [
+          maskCell(value as string | null, sha256, "text", key),
+          count,
+        ]),
+      ),
+    );
+    // A count under count_only, as a metric of that length reads it.
+    const counted = await everyRow(
+      queries,
+      viewer(),
+      `explore { measures { ${long}: count(${orders}.customer_id) } }`,
+    );
+    expect(counted.first.masked_fields).toBeUndefined();
+    expect(counted.records).toHaveLength(1);
   });
 
   // anfra 0.24.0 describes an unaliased model field as a model field
@@ -1013,6 +1052,27 @@ describe("a semantic tag decided before anfra runs the plan (R3a-H1)", () => {
         ).toMatchObject({
           status: 403,
           code: "masked_field_filter",
+          value: "fix3c_pay",
+        });
+        expect(asked.rows).toBe(0);
+        await expect(
+          queries.queryDataset(admin(), { dataset, aql }),
+        ).resolves.toBeDefined();
+      },
+    );
+  });
+  it("refuses a rank ordered by a masked measure, as it refuses a sort", async () => {
+    await withNodes(
+      [ordersModel({ total_order_value_incl_vat: ["fix3c_pay"] })],
+      [],
+      async () => {
+        const { queries, asked } = services(sha256, [pay]);
+        const aql = `explore { dimensions { k: ${orders}.shipping_country_code } measures { r: rank(order: ${total} | desc()) } }`;
+        expect(
+          await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+        ).toMatchObject({
+          status: 403,
+          code: "masked_field_use",
           value: "fix3c_pay",
         });
         expect(asked.rows).toBe(0);
@@ -2982,6 +3042,66 @@ describe("a query answer kept in memory", () => {
       // The lower bound can change across these two reads. In either case
       // the second read must compile today's effective date range again.
       expect(asked.compiles).toBe(3);
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("replays a period of a day or coarser within its UTC day without compiling, and compiles a window of hours", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      let at = Date.UTC(2026, 11, 11, 12);
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        queryAnswerCache(),
+        undefined,
+        true,
+        undefined,
+        () => at,
+      );
+      const reader = viewer();
+      const date = `${orders}.order_created_date`;
+      const read = (filter: string) =>
+        queries.queryDataset(reader, {
+          dataset,
+          aql: `explore { measures { value: total_net_sales_excl_vat } filters { ${filter} } }`,
+        });
+      // anfra runs in UTC, and expands these to the same dates all day
+      // (compile-once-probe.test.ts): the second read is the kept answer.
+      for (const period of ["@(last month)", "@(last 30 days)"]) {
+        const before = { ...asked };
+        await read(`${date} matches ${period}`);
+        await read(`${date} matches ${period}`);
+        expect(asked, period).toEqual({
+          rows: before.rows + 1,
+          compiles: before.compiles + 1,
+        });
+      }
+      // A window of hours, and a period this check does not classify,
+      // compile again on every read.
+      for (const filter of [
+        `${date} matches @(last 2 hours)`,
+        `${date} | month() == @2026-08-01`,
+      ]) {
+        const before = asked.compiles;
+        await read(filter);
+        await read(filter);
+        expect(asked.compiles, filter).toBe(before + 2);
+      }
+      // A key from 23:59:59.999 UTC never serves at 00:00.
+      at = Date.UTC(2026, 11, 11, 23, 59, 59, 999);
+      const lastMonth = `${date} matches @(last month)`;
+      await read(lastMonth);
+      const late = { ...asked };
+      await read(lastMonth);
+      expect(asked).toEqual(late);
+      at = Date.UTC(2026, 11, 12, 0, 0, 0, 0);
+      await read(lastMonth);
+      expect(asked.rows).toBe(late.rows + 1);
     } finally {
       await served.drop();
     }

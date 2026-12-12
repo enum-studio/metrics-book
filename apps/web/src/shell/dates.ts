@@ -1,4 +1,8 @@
-import { formatResultCell, type ValuesAnswer } from "@metrics-book/charts";
+import {
+  dateTimeFormat,
+  formatResultCell,
+  type ValuesAnswer,
+} from "@metrics-book/charts";
 
 /** Timestamps belong to the viewer's local day; metric dates stay calendar dates. */
 export function localDay(value: string | Date): string {
@@ -15,6 +19,8 @@ export function dayHeading(value: string, now = new Date()): string {
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
   if (localDay(value) === localDay(yesterday)) return "Yesterday";
+  // Built each time, as localDay reads the zone each time: a kept formatter
+  // would keep the zone it was built in.
   return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
@@ -26,7 +32,7 @@ export function calendarDate(
   value: string,
   grain: ValuesAnswer["grain"] = "day",
 ): string {
-  return new Intl.DateTimeFormat("en-GB", {
+  return dateTimeFormat("en-GB", {
     day: grain === "month" ? undefined : "numeric",
     month: "short",
     year: "numeric",
@@ -48,7 +54,7 @@ export function periodLabel({
   const monthEnd = new Date(first);
   monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1);
   if (first.getUTCDate() === 1 && next.getTime() === monthEnd.getTime())
-    return new Intl.DateTimeFormat("en-GB", {
+    return dateTimeFormat("en-GB", {
       month: "long",
       year: "numeric",
       timeZone: "UTC",
@@ -61,7 +67,7 @@ export function periodLabel({
   const from = sameMonth
     ? String(first.getUTCDate())
     : sameYear
-      ? new Intl.DateTimeFormat("en-GB", {
+      ? dateTimeFormat("en-GB", {
           day: "numeric",
           month: "short",
           timeZone: "UTC",

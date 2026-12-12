@@ -270,12 +270,34 @@ def snapshot_of(marts: Path, run: str, owner: int) -> int | None:
     return snapshot if type(snapshot) is int else None
 
 
+def missing(marts: Path, run: str) -> bool:
+    """Whether a run's folder is absent, and not merely unreadable."""
+    try:
+        os.lstat(marts / run)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+FRESH_MARTS_SUGGESTION = (
+    "The anfra config volume names served runs the marts volume holds none of, "
+    "as when build and marts move to fresh volumes and anfra config keeps its old "
+    "one. Give anfra config a fresh volume too, together with build and marts, and "
+    "run the chain again: it starts from an empty lake. Or mount the marts volume "
+    "that holds the runs."
+)
+
+
 def unreadable(rule: str, value: object) -> WarehouseRefusal:
     return lake.lake_refused("served_generation", value, rule)
 
 
 @contextmanager
-def served_generation(marts: Path, run: str | None, owner: int) -> Iterator[Served]:
+def served_generation(
+    marts: Path, run: str | None, owner: int, kept_runs: Sequence[str] = ()
+) -> Iterator[Served]:
     """The generation a build starts from, pinned. A build starts from an empty
     lake only when nothing is served, or when what is served was published before
     the lake (no record, or one without a snapshot) or was empty. A generation
@@ -288,6 +310,17 @@ def served_generation(marts: Path, run: str | None, owner: int) -> Iterator[Serv
         try:
             parent = stack.enter_context(directory((marts / run).absolute()))
         except (ArtifactError, OSError) as error:
+            if missing(marts, run) and not any(
+                not missing(marts, kept) for kept in kept_runs if kept != run
+            ):
+                # A marts volume that holds none of the runs anfra config names
+                # is a fresh one: nothing on it can be lost by starting empty.
+                raise lake.lake_refused(
+                    "served_generation",
+                    run,
+                    "The served generation is on the marts volume.",
+                    FRESH_MARTS_SUGGESTION,
+                ) from None
             raise unreadable("The served generation is a folder.", str(error)) from None
         try:
             record = lake_generation.read_record(parent, owner)
@@ -350,7 +383,9 @@ def run_lake_step(
     paths = [existing(settings.folder), existing(build_path.parent), *watch_paths]
     supervisor, child = socket.socketpair()
     with ExitStack() as stack:
-        served = stack.enter_context(served_generation(marts, current, owner))
+        served = stack.enter_context(
+            served_generation(marts, current, owner, kept_runs)
+        )
         server = Server(
             supervisor,
             served,

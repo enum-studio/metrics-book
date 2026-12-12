@@ -1043,6 +1043,10 @@ it("draws prose as Markdown and opens a metric link in the catalog", async () =>
       });
     },
   );
+  // The Markdown renderer loads on demand (#345): wait for it to draw.
+  await expect
+    .poll(() => block("prose").querySelector("[data-loading]"))
+    .toBeNull();
   const prose = block("prose");
   expect(prose.querySelector("strong")?.textContent).toBe("this");
   expect(

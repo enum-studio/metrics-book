@@ -344,6 +344,22 @@ def test_the_watch_stops_a_package_past_its_ceiling(tmp_path: Path) -> None:
     assert isinstance(raised.value.refused.value, int)
 
 
+def test_the_ceiling_follows_the_scratch_disk_unless_an_operator_sets_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gib = 1024**3
+    with opened(tmp_path) as work:
+        # A first load of ~9 GB fits a host with 100 GiB free: half above the floor.
+        monkeypatch.setattr(load, "free_bytes", lambda _: 100 * gib)
+        assert load.scratch_ceiling(work, 2 * gib, None) == 49 * gib
+        # A small disk keeps the old 8 GiB; the floor stops the load first.
+        monkeypatch.setattr(load, "free_bytes", lambda _: 10 * gib)
+        assert load.scratch_ceiling(work, 2 * gib, None) == 8 * gib
+        # The operator's setting wins over the disk, zero included.
+        assert load.scratch_ceiling(work, 2 * gib, 1024) == 1024
+        assert load.scratch_ceiling(work, 2 * gib, 0) == 0
+
+
 def test_the_watch_stops_a_load_below_the_disk_floor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

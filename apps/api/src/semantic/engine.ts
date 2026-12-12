@@ -557,6 +557,12 @@ function admittedJson(
     admitted.input = {
       ...(isObject(admitted.input) ? admitted.input : {}),
       weekStartDay: options.weekStarts,
+      // anfra expands today, last month and every relative period in this
+      // zone. Kept answers are keyed by the UTC day, so a project default in
+      // another zone would move a period's dates within one key (the
+      // compile-each-query-once spec). It overrides any input value, and
+      // admission refuses a caller's own timezone before this.
+      timezone: "Etc/UTC",
     };
   return JSON.stringify(admitted);
 }

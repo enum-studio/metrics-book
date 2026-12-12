@@ -210,6 +210,7 @@ FAILURE_CODES = frozenset(
         "preview_api_unavailable",
         "preview_assets_uri",
         "preview_key_missing",
+        "preview_account_missing",
         "preview_run_not_publishable",
         "preview_audience_missing",
         "preview_budget_exhausted",
@@ -443,6 +444,31 @@ def refuse_loading(page: Page, timeout: float) -> None:
     count, names = loading_blocks(page, timeout)
     if count > 0:
         raise BlockNotDrawnError(names)
+
+
+class PreviewRefusalError(ValueError):
+    """A project setting the previews cannot run without, named for the fix.
+
+    Its detail is the refusal shape every command uses: what is missing, where,
+    the rule and a suggestion that would pass. It holds no value from the
+    project but the name the rule needs.
+    """
+
+    def __init__(
+        self, *, code: str, field: str, value: str, rule: str, suggestion: str
+    ) -> None:
+        super().__init__(code)
+        self.code, self.field, self.value = code, field, value
+        self.rule, self.suggestion = rule, suggestion
+
+    def detail(self) -> dict[str, str]:
+        return {
+            "code": self.code,
+            "field": self.field,
+            "value": self.value,
+            "rule": self.rule,
+            "suggestion": self.suggestion,
+        }
 
 
 def failure_code(error: BaseException) -> str:
@@ -2130,8 +2156,27 @@ def run(context: JobContext) -> None:
                 (context.project.root / "access/service_accounts.yml").read_text(),
             )
             roles = next(
-                account["roles"] for account in accounts if account["name"] == ACCOUNT
+                (
+                    account["roles"]
+                    for account in accounts
+                    if account["name"] == ACCOUNT
+                ),
+                None,
             )
+            if roles is None:
+                raise PreviewRefusalError(
+                    code="preview_account_missing",
+                    field="access/service_accounts.yml",
+                    value=ACCOUNT,
+                    rule=f"Pages render as the declared {ACCOUNT} service account.",
+                    suggestion=(
+                        f"Declare {ACCOUNT} in access/service_accounts.yml with"
+                        " roles [viewer] and credential_kinds [key_pair], then have"
+                        f" a person run mb sa keygen {ACCOUNT} and set"
+                        " REPORT_PREVIEW_PRIVATE_JWK for jobs; or set"
+                        " reports: {previews: false} in stack.yml."
+                    ),
+                )
             reports += page_targets(
                 json.loads(page_catalog_json(context.project.root)),
                 roles,
@@ -2440,7 +2485,9 @@ def run(context: JobContext) -> None:
             started_at=started,
             wall_ms=int((time.monotonic() - start) * 1000),
             status="failed",
-            detail={
+            detail=error.detail()
+            if isinstance(error, PreviewRefusalError)
+            else {
                 "code": "preview_budget_exhausted"
                 if isinstance(error, ValueError)
                 and str(error) == "preview_budget_exhausted"

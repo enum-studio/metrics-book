@@ -379,9 +379,19 @@ What the operator sets, on the host (deploy/vm.md):
 - `MB_JOBS_MEMORY` and `MB_JOBS_CPUS`: pins for the jobs container's limits,
   set with `mb sizing set` ("The stack's limits follow the host" below).
 - `DUCKDB_HEADROOM_BYTES`, default 1 GiB: the jobs memory a duckdb build
-  leaves outside DuckDB ("dbt's memory on duckdb" below).
-- `LOAD_SCRATCH_CEILING_BYTES`, default 8 GiB: the most one package's dlt
-  files may take. Past it the worker stops the child (`load.scratch_ceiling`).
+  leaves outside DuckDB ("dbt's memory on duckdb" below). A load leaves at
+  least that, and more when its own process already holds more (below).
+- `LOAD_SCRATCH_CEILING_BYTES`: the most one package's dlt files may take.
+  Past it the worker stops the child (`load.scratch_ceiling`). Unset, it is
+  half the scratch disk's free space above `BUILD_DISK_FLOOR_BYTES` when the
+  package starts, at least 8 GiB, so on a duckdb warehouse the loaded rows
+  still fit beside the files on the same disk. It was a fixed 8 GiB until a real project's first
+  load of one event source wrote 8.95 GB of files on a host with far more
+  disk free; a fixed number cannot follow the host. The load measures it
+  because `mb sizing` sees the Docker host's memory and CPUs but not the
+  volume's disk; `mb sizing show` names the rule and the setting. Stops being
+  right if the scratch moves to a disk of its own, where the whole of it
+  above the floor could go to the files.
 - `BUILD_DISK_FLOOR_BYTES`, default 2 GiB, named `LOAD_DISK_FLOOR_BYTES`
   before DuckLake marts: the free space a load, the dbt build, `lake_prepare`
   and `lake_maintain` keep on the build volume's disk and on `LAKE_URI`'s,
@@ -762,6 +772,25 @@ rule was, wasted memory on a large container: at 8 GiB it left DuckDB
 `apps/cli/src/metrics_book/dbt_profile.py` returns the budget with its value,
 source and bounds, for the sizing report.
 
+**A load leaves DuckDB's budget room for what its own process already holds.**
+dlt's extract and normalize run in the same child process as the load's
+DuckDB, before the load step opens it. The runner runs dlt's steps one by one
+(`run_steps` in `jobs/load.py`) and opens the load's destination with the
+process's peak resident memory so far. The headroom is the larger of
+`DUCKDB_HEADROOM_BYTES` and that peak plus 512 MiB, and DuckDB keeps at least
+512 MiB. A larger real project's first load showed why: pyarrow decoded a
+Parquet file's 631 MiB footer into about 5 GiB, DuckDB took the 25 GB jobs
+container's limit less 1 GiB, and the kernel killed the load. On a duckdb
+warehouse dlt converts Parquet to JSON lines in normalize, so the load step
+reads none, and a footer's size measured at the load would see nothing; the
+process's peak covers any cause. A small load keeps the default: its peak is
+a few hundred MiB. `mb sizing show` names the rule under
+`memory.load_duckdb_headroom_bytes`. This stops being right if dlt runs
+normalize in another process, or if the load reads Parquet itself: then the
+memory to leave is the load step's own, and measuring before it opens misses it.
+The headroom guards an honest load against the kernel, not a hostile one: the
+source runs in that process and can change DuckDB's settings itself.
+
 DuckDB spills past its budget to its temp directory, beside the build file on the
 `build` volume. `test_the_dbt_build_stays_under_its_memory_bound` holds every
 dbt build step under its bound. Measure again when DuckDB is bumped, the sample
@@ -1009,8 +1038,14 @@ Prune sessions use `PRUNE_TIMEOUT_SECONDS`, set to 600 seconds for metadata
 refresh, dependency checks and commit in one transaction. A real transaction
 held open beyond 30 seconds completes under this limit. Other native sessions
 have 30 seconds. Both limits include pipe I/O and native waits. Benchmark
-remaining time can shorten them. The existing descendant cleanup has a separate
-two-second limit; failed containment stops the worker.
+remaining time can shorten them. Both start when the child says it is ready,
+after Python and DuckDB load and before it reads anything a step controls: on a
+host at load 67 the start alone took the whole 30 seconds, and the catalog job
+failed. Each session's start is bounded by 900 seconds or the benchmark's
+remaining time. This stops being right if the child reads a step-written file
+before it is ready; then that read needs its own deadline. The existing
+descendant cleanup has a separate two-second limit; failed containment stops
+the worker.
 Requests and replies are bounded to 4 MiB. Replies have strict shapes and reject
 duplicate keys. Child crashes, kills, oversized or malformed replies and deadlines
 become coded warehouse refusals. Child diagnostics are discarded.

@@ -177,6 +177,9 @@ describe("compiled SQL shared across api processes", () => {
     });
     const report = await after.store.warm();
     expect(report).toMatchObject({ preloaded: 1, recompiled: 2, left: 0 });
+    // What it read back goes once to the plan proofs' warm-up.
+    expect(after.store.takePreloaded()).toEqual(["select 'orders'"]);
+    expect(after.store.takePreloaded()).toEqual([]);
     expect(after.compiles.sort()).toEqual([SALES, rolling.aql].sort());
     // Nothing on the request path waits on Postgres or anfra for these.
     expect(await after.store.get(kept.key)).toBe("select 'orders'");

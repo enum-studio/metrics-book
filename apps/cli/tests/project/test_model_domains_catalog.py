@@ -82,6 +82,11 @@ def test_a_dataset_in_the_restricted_domain_builds(tmp_path: Path) -> None:
     assert main([str(project), "--output", str(output)]) == 0
     written = json.loads((output / "model_domains.json").read_text())
     assert written["nodes"]["dbt_model:fct_cost"] == ["people"]
+    # The same stage records what the policies read: the shipped ones, nothing.
+    assert json.loads((output / "policy_reads.json").read_text()) == {
+        "version": 1,
+        "reads": [],
+    }
 
 
 def test_a_project_without_a_dbt_project_gets_a_map_with_no_nodes(

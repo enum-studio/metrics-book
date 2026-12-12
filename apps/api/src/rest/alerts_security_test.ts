@@ -156,6 +156,34 @@ it("refuses an undeclared expected range before a dataset query", async () => {
   expect(queries.rows[0]).toEqual({ count: "0" });
 });
 
+it("refuses a request whose later or earlier rule lacks its range before any rule reads data", async () => {
+  // Rules are checked a few at a time; every one is checked before any reads.
+  const unranged = {
+    ...RULE,
+    name: "sales_outside_range",
+    when: { outside: "expected" as const },
+  };
+  for (const names of [
+    [RULE.name, unranged.name],
+    [unranged.name, RULE.name],
+  ]) {
+    const principal = person(["viewer"]);
+    const both = fixture.withAuthorizer(createAuthorizer(cerbosUrl()), [
+      RULE,
+      unranged,
+    ]);
+    await expect(both.service.evaluate(principal, names)).rejects.toMatchObject(
+      { status: 409, field: "when.outside" },
+    );
+    expect(both.reads).toEqual([]);
+    const queries = await migrator.query(
+      "select count(*) from audit_event where principal_id = $1 and action = 'query'",
+      [principal.id],
+    );
+    expect(queries.rows[0]).toEqual({ count: "0" });
+  }
+});
+
 it("evaluates a declared expected range with one audited data read", async () => {
   const principal = person(["viewer"]);
   const bounds = {

@@ -87,6 +87,13 @@ export function sharedCompiledSql(options: {
   now?: () => number;
 }): CompiledSql & {
   warm(): Promise<WarmReport>;
+  /** Up to `limit` served datasets, those readers used most recently first. */
+  recentDatasets(limit: number): Promise<string[]>;
+  /**
+   * The SQL warm() read back, the most recently used first, handed over once:
+   * the same strings memory keeps, for the plan proofs to parse ahead.
+   */
+  takePreloaded(): string[];
   reprobe(): Promise<void>;
   /** Stops a re-probe between datasets and waits for it. */
   close(): Promise<void>;
@@ -238,13 +245,21 @@ export function sharedCompiledSql(options: {
     });
     return reprobing;
   };
+  let preloaded: string[] = [];
   return {
     ...shared,
     reprobe,
+    takePreloaded: () => {
+      const taken = preloaded;
+      preloaded = [];
+      return taken;
+    },
     close: async () => {
       closed = true;
       await reprobing;
     },
+    recentDatasets: async (limit) =>
+      (await probeOrder(pool, catalog)).slice(0, limit),
     warm: () =>
       warmCompiledSql(
         { memory, pool, engine, catalog, logger, now },
@@ -252,6 +267,9 @@ export function sharedCompiledSql(options: {
           compiler,
           store,
           prune,
+          keep: (sql) => {
+            preloaded = sql;
+          },
         },
       ),
   };
@@ -339,6 +357,8 @@ async function warmCompiledSql(
     compiler: () => Promise<string | null>;
     store: (key: string, sql: string, shared: SharedCompile) => Promise<void>;
     prune: () => Promise<unknown>;
+    /** Gets the SQL read back, the most recently used first. */
+    keep?: (sql: string[]) => void;
   },
 ): Promise<WarmReport> {
   const { memory, pool, engine, catalog, logger, now } = context;
@@ -372,6 +392,7 @@ async function warmCompiledSql(
     );
     for (const row of kept.rows.toReversed()) memory.set(row.key, row.sql);
     report.preloaded = kept.rows.length;
+    own.keep?.(kept.rows.map((row) => row.sql));
     const asked = await pool.query<{
       dataset: string;
       aql: string;

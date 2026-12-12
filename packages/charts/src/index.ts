@@ -10,7 +10,9 @@ import {
   trailingSigns,
   type FormatStatus,
 } from "./number-format.js";
+import { dateTimeFormat, numberFormat } from "./intl.js";
 
+export { dateTimeFormat, numberFormat } from "./intl.js";
 export {
   FORMAT_STATUSES,
   formatProblem,
@@ -292,7 +294,7 @@ const numberText = (
         (CURRENCIES.has(marker ?? "") ? marker : undefined));
   const literal = currency === undefined && marker !== undefined ? marker : "";
   const shown = signed(
-    new Intl.NumberFormat(options.locale, {
+    numberFormat(options.locale, {
       minimumFractionDigits:
         options.notation === "compact"
           ? 0
@@ -446,13 +448,13 @@ const DATE_PARTS = {
 const calendarDay = (start: string) =>
   new Date(`${formatResultCell(start, { semantic_type: "date" })}T00:00:00Z`);
 const shortDate = (start: string, grain: ValuesAnswer["grain"]) =>
-  new Intl.DateTimeFormat("en-GB", {
+  dateTimeFormat("en-GB", {
     ...DATE_PARTS[grain],
     timeZone: "UTC",
   }).format(calendarDay(start));
 const fullDate = (start: string, grain: ValuesAnswer["grain"]) => {
   if (grain === "month") return shortDate(start, grain);
-  const date = new Intl.DateTimeFormat("en-GB", {
+  const date = dateTimeFormat("en-GB", {
     dateStyle: "medium",
     timeZone: "UTC",
   }).format(calendarDay(start));
@@ -480,7 +482,7 @@ export const changeText = (change: number, brand: NumberBrand) =>
  */
 export const roundsToZero = (change: number) =>
   !/[1-9]/.test(
-    new Intl.NumberFormat("en", {
+    numberFormat("en", {
       style: "percent",
       minimumFractionDigits: 0,
       maximumFractionDigits: 1,
