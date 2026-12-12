@@ -23,6 +23,7 @@ import {
   personReadBody,
   type PageInline,
 } from "./page-inline.js";
+import { ANSWERED_FOR_HEADER } from "../access/reader-shape.js";
 
 /** How long a person's page HTML waits for the definition it carries. */
 export const INLINE_WAIT_MS = 2_000;
@@ -403,11 +404,15 @@ export function spaRoutes(
           answered.status === 200 && new URL(c.req.url).search === ""
             ? personReadBody(answer)
             : undefined;
+        // Whom the definition was read for, as every /api/v1 answer says:
+        // the app hears it as it would the answer's header.
+        const reader = answered.headers.get(ANSWERED_FOR_HEADER);
         return {
           path,
           status: answered.status,
           answer,
           ...(read !== undefined && { read }),
+          ...(reader !== null && { reader }),
         };
       } catch {
         logger.warn(

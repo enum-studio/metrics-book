@@ -8,7 +8,11 @@ const listeners = new Set<(reader: string) => void>();
 
 /** Passes on whom an answer was read for, when it says. */
 export function noteReader(response: Response) {
-  const reader = response.headers.get(ANSWERED_FOR_HEADER);
+  hearReader(response.headers.get(ANSWERED_FOR_HEADER));
+}
+
+/** Passes on a reader an answer named elsewhere, as the HTML's page block does. */
+export function hearReader(reader: string | null) {
   if (reader === null) return;
   for (const listener of listeners) listener(reader);
 }

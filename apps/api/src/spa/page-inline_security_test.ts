@@ -18,6 +18,7 @@ import {
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
+import { ANSWERED_FOR_HEADER } from "../access/reader-shape.js";
 import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { createAuthorizer } from "../access/authorize.js";
 import type { PageCatalog } from "../access/page-catalog.js";
@@ -189,6 +190,9 @@ describe("a person's page HTML", () => {
     const fetched = await from(app, "/api/v1/pages/overview", {
       headers: { cookie, origin: BASE },
     });
+    // Whom it was read for, as the API's own answer names it (x-answered-for).
+    const reader = fetched.headers.get(ANSWERED_FOR_HEADER);
+    expect(reader).toMatch(/^person:[^:]+:[0-9a-f]{16}$/);
     expect(inline).toEqual({
       path: "overview",
       status: 200,
@@ -199,6 +203,7 @@ describe("a person's page HTML", () => {
         filters: {},
         parameter: null,
       }),
+      reader,
     });
     // One decision and one row for the HTML's definition, as for the app's
     // own request (the GET above made the second).
@@ -225,6 +230,7 @@ describe("a person's page HTML", () => {
       path: "finance/margins",
       status: 404,
       answer: await body(fetched),
+      reader: fetched.headers.get(ANSWERED_FOR_HEADER),
     });
     expect(text).not.toContain("Secret margins");
     const after = await pageRows(built, cookie);

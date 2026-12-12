@@ -539,7 +539,10 @@ file and grants no read or write operation.
   under the viewed person's name and version, never under the admin's, and
   an admin reloading after a view ends gets none of them back. An answer
   without the header, as a route refused before it resolves a principal
-  sends, says nothing and carries no data. Tests:
+  sends, says nothing and carries no data. The boot script's early read is
+  heard as it is adopted, and the page definition a person's HTML carries
+  names its reader in the block (`reader`, `apps/api/src/spa/spa.ts`),
+  heard before it is drawn. Tests:
   `apps/web/src/pages/last-view_security_test.ts`,
   `apps/api/src/auth/impersonation_security_test.ts`.
   Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of
