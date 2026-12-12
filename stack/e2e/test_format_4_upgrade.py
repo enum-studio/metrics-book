@@ -223,8 +223,8 @@ def test_rollback_to_a_generation_from_before_the_lake_is_refused(
     stack: E2eStack, upgraded: dict[str, Any]
 ) -> None:
     before = upgraded["run"]
+    # The rollback below serves this run again and compares its numbers.
     first_lake = chain(stack)
-    assert golden_numbers(stack, "after") == upgraded["numbers"]
     # The generation published before, now the rollback target, as rollback
     # sees one from before the upgrade. The worker owns each generation's folder.
     assert stack.jobs_python(UNSEAL, before, CATALOG_COPY, user=WORKER) is False

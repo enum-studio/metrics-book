@@ -197,9 +197,10 @@ GROUP_SECONDS = {
     "bootstrap_failure": 450,
     "test_demo_project": 470,  # Observed: 465 s warm on the VM, 25 Nov 2026.
     "test_upgrade_from_wheel": 400,
-    # Estimate, not a measurement: mb upgrade with mb check --all, three chains
-    # at scale 0.01, two rollbacks and four golden captures.
-    "format_upgrade_duckdb": 1200,
+    # Observed: 1,651 s on the test VM at load 20, 12 December 2026, with three
+    # chains at scale 0.01, two rollbacks and three golden captures; one capture
+    # was cut since. The upgrade runs without its mb check --all.
+    "format_upgrade_duckdb": 1500,
     # Per case: 802 test seconds / 16 cases on the VM, warm, 25 Nov 2026,
     # rounded up (1,224 before the older-project cut).
     "test_own_source": 51,
