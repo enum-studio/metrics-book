@@ -33,7 +33,7 @@ def root_with(tmp_path: Path, *definitions: str) -> Path:
 @pytest.mark.parametrize(
     ("definition", "shown"),
     [
-        ("@sql cast({{ #SOURCE.ends_on }} - 1 as date);;", "cast("),
+        ("@sql to_date({{ #SOURCE.ends_on }}, 'YYYYMMDD');;", "to_date("),
         ("@sql {{ #SOURCE.ends_on }} - current_date;;", "current_date"),
         ("@sql {{ #SOURCE.ends_on }} -- the last day\n;;", "-- the last day"),
     ],
