@@ -538,7 +538,7 @@ pending per owner, four in the deployment), and only while two of the four
 result connections are free when it finishes. Otherwise it publishes
 synchronously, its inserts still sent while the warehouse streams. One page
 read holds at most three result writers at once, its alert queries and a
-writer still publishing included, so one reader always leaves the others a result connection; a
+writer still publishing included, so one page read always leaves the others a result connection; a
 further stored answer waits for one of its slots. A page or CSV request waits for the
 publication as an MCP reader's does: up to four seconds, or `result_pending`
 at once while the waiter caps (four per owner, 32 per process) are full.
