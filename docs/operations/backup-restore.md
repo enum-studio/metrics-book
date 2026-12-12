@@ -15,9 +15,9 @@ Before an existing deployment starts this core, stop jobs and restore, move the
 backup directory and its existing members from uid 1000 to uid 1001, and keep
 their 0700/0600 modes. Move jobs' age key and Infisical identity to uid 1001,
 mode 0400, keeping their read-only mounts. Build stays uid 1000:1000.
-The marts root automatically upgrades to 1001:1000, mode 3770, before any step;
-its existing descendants keep their ownership. Both stores retain group write
-access and setgid directories. Exclude the private
+The marts root automatically upgrades to 1001:1000, mode 2750, before any step;
+its existing descendants keep their ownership. Build keeps group write and
+setgid directories; the marts root keeps setgid and loses group write. Exclude the private
 evidence at `BUILD_ARTIFACTS_URI` from that permission change: move it and its
 members to uid 1001, preserving directory mode 0700 and file mode 0600.
 Update generated compose.yml to this core's jobs startup and

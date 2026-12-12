@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from signal import SIGINT, SIGTERM
 from types import SimpleNamespace
+from typing import cast
 
 import psycopg
 import pytest
@@ -26,7 +27,7 @@ from metrics_book.dev.process import SubprocessExecutor
 from metrics_book.ops import CHAIN_PENDING
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Project, load_project
-from metrics_book_runner import cli, jobs, records
+from metrics_book_runner import cli, descendants, jobs, records
 from metrics_book_runner.cli import (
     app,
     build_lane_quiet,
@@ -1241,15 +1242,154 @@ def test_build_lane_quiet_reads_the_lane_on_linux(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The import above holds the real function; conftest may stub cli's copy.
-    lanes: list[set[int]] = [{4321}]
+    quiet = [False]
     monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(cli, "lane_processes", lambda lane: lanes[0])
+    monkeypatch.setattr(cli, "lane_quiet", lambda lane: quiet[0])
     assert build_lane_quiet() is False
-    lanes[0] = set()
+    quiet[0] = True
     assert build_lane_quiet() is True
 
-    def unreadable(lane: str) -> set[int]:
+    def unreadable(lane: str) -> bool:
         raise OSError("proc unreadable")
 
-    monkeypatch.setattr(cli, "lane_processes", unreadable)
+    monkeypatch.setattr(cli, "lane_quiet", unreadable)
     assert build_lane_quiet() is False
+
+
+def test_a_pause_is_reported_once_across_the_quiet_moments_of_a_cleanup(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed run's cleanup runs one reaper per lane uid in turn, and the lane
+    is quiet for moments between them. The queue stays paused through those
+    moments; it is reported paused again only after the lane settled quiet, or
+    after a run was taken."""
+    monkeypatch.setattr(cli, "_reported_lane_pauses", set())
+    monkeypatch.setattr(cli, "_lane_quiet_since", {})
+    now = [100.0]
+    monkeypatch.setattr(cli.time, "monotonic", lambda: now[0])
+    queue: list[object] = []
+    monkeypatch.setattr(
+        cli.records, "take_request", lambda *a, **k: queue.pop() if queue else None
+    )
+    connection = cast(records.Connection, None)
+    project = cast(Project, None)
+
+    def poll(quiet: bool, at: float) -> None:
+        now[0] = at
+        monkeypatch.setattr(cli, "build_lane_quiet", lambda *, wait=0: quiet)
+        assert take_and_run(connection, project, GIT_SHA) is False
+
+    def reported() -> int:
+        return capsys.readouterr().err.count("queue paused")
+
+    # Busy, a moment's quiet between two reapers, busy again: one report.
+    for quiet, at in [(False, 100), (False, 102), (True, 102.01), (False, 102.02)]:
+        poll(quiet, at)
+    assert reported() == 1
+    # Quiet, but not yet for the settle time: still the same pause.
+    poll(True, 104)
+    poll(False, 104.5)
+    assert reported() == 0
+    # Settled quiet, then busy again: a new pause, reported.
+    poll(True, 110)
+    poll(True, 110 + cli.PAUSE_SETTLE_SECONDS)
+    poll(False, 120)
+    assert reported() == 1
+
+    # A run taken in a moment's quiet ends the pause at once. The request is a
+    # bare object, so taking it stops at its first use, after the note cleared.
+    poll(True, 121)
+    queue.append(object())
+    with pytest.raises(AttributeError):
+        take_and_run(connection, project, GIT_SHA)
+    poll(False, 121.1)
+    assert reported() == 1
+
+
+def fake_proc(tmp_path: Path, last_pid: str | None, forks: str | None) -> Path:
+    proc = tmp_path / "proc"
+    (proc / "sys/kernel").mkdir(parents=True)
+    if last_pid is not None:
+        (proc / "sys/kernel/ns_last_pid").write_text(last_pid)
+    if forks is not None:
+        (proc / "stat").write_text(f"cpu  1 2 3\nprocesses {forks}\nprocs_running 1\n")
+    return proc
+
+
+@pytest.mark.parametrize(
+    ("last_pid", "forks", "taken"),
+    [
+        ("4242\n", "99", ("ns_last_pid", 4242)),
+        (None, "99", ("forks", 99)),
+        ("junk", "99", ("forks", 99)),
+        (None, None, None),
+    ],
+)
+def test_pids_taken_reads_the_namespace_then_the_hosts_forks(
+    tmp_path: Path,
+    last_pid: str | None,
+    forks: str | None,
+    taken: tuple[str, int] | None,
+) -> None:
+    proc = fake_proc(tmp_path, last_pid, forks)
+    assert descendants.pids_taken(proc) == taken
+    # A pinned source never falls back to the other counter.
+    if last_pid is None and forks is not None:
+        assert descendants.pids_taken(proc, "ns_last_pid") is None
+
+
+def test_an_empty_scan_counts_as_quiet_only_when_no_pid_was_taken_during_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A chain that forks and exits in a loop can slip past one scan of /proc;
+    the pid it takes to do so shows, and the lane stays busy."""
+    proc = fake_proc(tmp_path, "100", None)
+    last_pid = proc / "sys/kernel/ns_last_pid"
+    scans: list[int] = []
+
+    def chain_slips_past(lane: str) -> set[int]:
+        # Each scan finds nothing, while the chain forks beside it.
+        scans.append(1)
+        last_pid.write_text(str(100 + len(scans)))
+        return set()
+
+    monkeypatch.setattr(descendants, "lane_processes", chain_slips_past)
+    assert descendants.lane_quiet("build", proc) is False
+    assert len(scans) == 2 * descendants.QUIET_SCANS
+
+    # The chain is gone: the next scan sees no pid taken and the lane is quiet.
+    monkeypatch.setattr(descendants, "lane_processes", lambda lane: set())
+    assert descendants.lane_quiet("build", proc) is True
+
+    # One fork during the first scan only: the second, undisturbed, decides.
+    scans.clear()
+
+    def one_fork(lane: str) -> set[int]:
+        scans.append(1)
+        if len(scans) == 1:
+            last_pid.write_text("200")
+        return set()
+
+    monkeypatch.setattr(descendants, "lane_processes", one_fork)
+    assert descendants.lane_quiet("build", proc) is True
+    assert len(scans) == 4
+
+    # The kernel takes a child's pid before /proc lists it: the counter is
+    # still while the first scan misses the child, and the second finds it.
+    scans.clear()
+
+    def listed_late(lane: str) -> set[int]:
+        scans.append(1)
+        return set() if len(scans) == 1 else {4322}
+
+    monkeypatch.setattr(descendants, "lane_processes", listed_late)
+    assert descendants.lane_quiet("build", proc) is False
+
+    # A lane process found is busy at once, and an unreadable count never quiet.
+    monkeypatch.setattr(descendants, "lane_processes", lambda lane: {4321})
+    assert descendants.lane_quiet("build", proc) is False
+    monkeypatch.setattr(descendants, "lane_processes", lambda lane: set())
+    assert (
+        descendants.lane_quiet("build", fake_proc(tmp_path / "bare", None, None))
+        is False
+    )

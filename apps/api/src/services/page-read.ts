@@ -19,6 +19,7 @@ import { ALERTS_PART, alertRuleNames } from "./alert-names.js";
 import type { AlertService } from "./alerts.js";
 import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { CatalogTreeWithDates } from "./catalog-tree.js";
+import { sqlKept } from "./compiled-sql.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
 import {
   pageAsks,
@@ -34,6 +35,7 @@ import {
   type PlannedQuery,
 } from "./page-plan.js";
 import { exportedSections, exportScoped } from "./page-read-export.js";
+import { inPool, priorityGate } from "./priority-gate.js";
 import type { PageAnswer } from "./pages.js";
 import {
   openPrepaidRead,
@@ -45,8 +47,20 @@ import {
 } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 import { ServiceError } from "./service-error.js";
+import {
+  PAGE_READ_ANFRA_LANES,
+  PAGE_READ_HEAD_START,
+  PAGE_READ_LANES,
+  PAGE_READ_STORING_LANES,
+} from "./page-read-lanes.js";
 
 export { ALERTS_PART };
+export {
+  PAGE_READ_ANFRA_LANES,
+  PAGE_READ_HEAD_START,
+  PAGE_READ_LANES,
+  PAGE_READ_STORING_LANES,
+};
 
 // POST /api/v1/pages/{path}/read (docs/specs/2026-12-02-page-query-planner.md,
 // D1, D3, D4 and D7): one read per page. The page is decided as reading it is,
@@ -108,10 +122,27 @@ export const pagePlanAnswer = z.object({
       aql: z.string(),
       priority: z.number().int(),
       parts: z.array(planPart),
+      /**
+       * The longest its compiled SQL may be kept for the next read:
+       * every_day (fixed page dates), utc_day (until midnight UTC) or
+       * undated_only (only if it compiles to no date bound). The run keeps
+       * it only if its compiled SQL also has no timestamp bound.
+       */
+      sql_kept: z.enum(["every_day", "utc_day", "undated_only"]),
     }),
   ),
   /** The parts refused before any query, such as a metric the reader may not see. */
   refused: z.array(planPart.extend({ error: refusal })),
+  /**
+   * Whether this deployment keeps compiled SQL with dates in it. When it
+   * does not, an AML token in the definitions stopped it, and every dated
+   * query compiles twice on each read.
+   */
+  dated_sql: z.object({
+    kept: z.boolean(),
+    code: z.literal("semantic.sql_not_kept").optional(),
+    suggestion: z.string().optional(),
+  }),
 });
 export type PagePlanAnswer = z.infer<typeof pagePlanAnswer>;
 
@@ -259,7 +290,10 @@ type Deps = {
     QueryService,
     "queryDataset" | "queryPageDataset" | "weekStarts"
   >;
-  datasets: Pick<DatasetCatalog, "rowRules">;
+  datasets: Pick<
+    DatasetCatalog,
+    "rowRules" | "semanticSourceDigest" | "fixedCalendarSource"
+  >;
   /** Answers the page's alerts blocks inside the read. */
   alerts?: Pick<AlertService, "evaluateInRead">;
   limiter: RateLimiter;
@@ -269,6 +303,23 @@ type Deps = {
   /** How long an anonymous read may run before it stops; tests shorten it. */
   anonymousDeadlineMs?: number;
 };
+
+/** Whether dated compiled SQL is kept here, and how to make it so. */
+function datedSql(
+  catalog: Pick<DatasetCatalog, "semanticSourceDigest" | "fixedCalendarSource">,
+): PagePlanAnswer["dated_sql"] {
+  if (
+    catalog.semanticSourceDigest !== undefined &&
+    catalog.fixedCalendarSource === true
+  )
+    return { kept: true };
+  return {
+    kept: false,
+    code: "semantic.sql_not_kept",
+    suggestion:
+      "Run mb check in the project: its semantic.sql_not_kept warning names the AML token that reads the clock or calls an unlisted function. Rewrite it with fixed dates or a listed function, and deploy.",
+  };
+}
 
 /**
  * What a reader inside the api, never a caller, asks of a read: the
@@ -282,6 +333,12 @@ export type PageReadOptions = {
    * A query none of whose parts is kept is answered without storing it.
    */
   stores?: (part: { block: string; part: string }) => boolean;
+  /**
+   * Plans the read as a person's open page plans it, for the answer warm-up
+   * (answer-warm-up.ts), which reads as a service account for each reader
+   * shape and must plan the queries that shape's people send.
+   */
+  interactive?: boolean;
   /** Which alerts blocks the read answers, for a reader that shows some. */
   alerts?: (block: string) => boolean;
 };
@@ -347,7 +404,7 @@ export function createPageRead(deps: Deps) {
       : found;
     const deferKpiComparisons =
       input.defer_kpi_comparison_series === true &&
-      principal.kind === "person" &&
+      (principal.kind === "person" || options.interactive === true) &&
       principal.page_export === undefined;
     const plan = planPage(asks, {
       deferKpiComparisons,
@@ -467,6 +524,16 @@ export function createPageRead(deps: Deps) {
       requestId: string,
       options: PageReadOptions = {},
     ) {
+      // The opening token is counted while the page is decided and planned,
+      // so its round trip is off the read's path. Nothing runs before it
+      // clears, and a read refused while planning has still been counted.
+      const parsed = pageReadInput.safeParse(raw);
+      const opening =
+        parsed.success && !parsed.data.plan
+          ? openPrepaidRead(deps.limiter, principal)
+          : undefined;
+      // Planning's own refusal answers first; this one is then not needed.
+      opening?.catch(() => undefined);
       const { input, asks, planned, refused, deferred, alerts } = await prepare(
         principal,
         path,
@@ -484,6 +551,7 @@ export function createPageRead(deps: Deps) {
             part,
             priority,
           })),
+          sql_kept: sqlKept(deps.datasets, query.aql, query.input),
         })),
         refused: refused.map(({ block, part, priority, error }) => ({
           block,
@@ -491,12 +559,13 @@ export function createPageRead(deps: Deps) {
           priority,
           error: refusalOf(error),
         })),
+        dated_sql: datedSql(deps.datasets),
       };
       // The opening token pays the first dataset's batch; each further
       // dataset draws one more, as a goals read does. A plan runs nothing.
       const prepaid = input.plan
         ? undefined
-        : await openPrepaidRead(deps.limiter, principal);
+        : await (opening ?? openPrepaidRead(deps.limiter, principal));
       return {
         plan,
         /** The asks the plan answers, each with the query its block runs on its own. */
@@ -582,6 +651,20 @@ export function createPageRead(deps: Deps) {
       await emit(line);
     };
     const timings: Extract<PageReadLine, { done: true }>["timings"] = [];
+    // An answer is stored unless nothing will link to it: a browser render
+    // that takes it whole, or an api reader keeping none of its parts. An
+    // export's answers are always stored.
+    const storesAnswer = (query: PlannedQuery) =>
+      query.requiresStoredResult ||
+      principal.page_export !== undefined ||
+      !(
+        (inlineComplete &&
+          (anonymous ||
+            (principal.kind === "person" && principal.via === "browser"))) ||
+        (stores !== undefined && !query.parts.some(stores))
+      );
+    // The query nearest the top of the page reaches anfra first.
+    const gate = priorityGate(PAGE_READ_ANFRA_LANES);
     const run = (query: PlannedQuery, index: number) => async () => {
       if (sent.overflow) return;
       signal.throwIfAborted();
@@ -590,19 +673,9 @@ export function createPageRead(deps: Deps) {
         // Each answer's lease ends once its parts are sent.
         const child = new AbortController();
         try {
-          // An answer is stored unless nothing will link to it: a browser
-          // render that takes it whole, or an api reader keeping none of its
-          // parts. An export's answers are always stored.
-          const queryDataset =
-            !query.requiresStoredResult &&
-            principal.page_export === undefined &&
-            ((inlineComplete &&
-              (anonymous ||
-                (principal.kind === "person" &&
-                  principal.via === "browser"))) ||
-              (stores !== undefined && !query.parts.some(stores)))
-              ? (deps.queries.queryPageDataset ?? deps.queries.queryDataset)
-              : deps.queries.queryDataset;
+          const queryDataset = storesAnswer(query)
+            ? deps.queries.queryDataset
+            : (deps.queries.queryPageDataset ?? deps.queries.queryDataset);
           const answer = await queryDataset(
             principal,
             {
@@ -618,6 +691,7 @@ export function createPageRead(deps: Deps) {
               requestId,
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
+              anfraGate: gate(index, signal),
               place: { rank: index, read: requestId },
             },
           );
@@ -711,7 +785,18 @@ export function createPageRead(deps: Deps) {
       for (const block of alerts.slice(next))
         work.push(evaluate(block, planned.length));
       if (anonymous) await anonymousLanes(principal, work);
-      else await inPool(work, PAGE_READ_LANES);
+      // A stored answer holds a result connection until it finishes, and a
+      // kept answer replays outside the gate, so a read that stores any
+      // answer never holds more than PAGE_READ_STORING_LANES of
+      // QUERY_RESULT_CONNECTIONS.
+      else
+        await inPool(
+          work,
+          planned.some(storesAnswer)
+            ? PAGE_READ_STORING_LANES
+            : PAGE_READ_LANES,
+          PAGE_READ_HEAD_START,
+        );
     } finally {
       clearTimeout(deadline);
     }
@@ -777,35 +862,4 @@ function alertsBlocks(
       );
     }
   return found;
-}
-
-/**
- * Queries of one page read in flight at once. Fixed, not the api's anfra query
- * slots: those grow with the host to serve several readers, and one page sent
- * 15 queries to anfra at once ran slower than 3 (measured cold, paired).
- */
-export const PAGE_READ_LANES = 3;
-
-/**
- * Runs work in its order on `size` lanes: each lane takes the next item as
- * its last one settles. Every item settles before the pool answers or fails.
- */
-async function inPool(work: readonly (() => Promise<void>)[], size: number) {
-  let next = 0;
-  const errors: unknown[] = [];
-  const lane = async () => {
-    while (next < work.length) {
-      const item = work.at(next++);
-      if (item === undefined) return;
-      try {
-        await item();
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(size, work.length) }, () => lane()),
-  );
-  if (errors.length > 0) throw errors[0];
 }

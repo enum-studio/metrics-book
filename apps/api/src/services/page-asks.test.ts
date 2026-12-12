@@ -424,7 +424,7 @@ describe("a page's blocks as asks", () => {
     expect(described).toEqual([...datasets, ...datasets]);
   });
 
-  it("plans only the requested blocks in bounded groups and preserves their page priorities", async () => {
+  it("plans only the requested blocks on bounded lanes and preserves their page priorities", async () => {
     const datasets = [
       "skip",
       "sales",
@@ -778,6 +778,121 @@ describe("a page's blocks as asks", () => {
         ],
       },
     });
+  });
+
+  it("hands a block's lane to the next block while a slow lookup holds only its own", async () => {
+    const datasets = ["sales", "stock", "orders", "returns", "shipping"];
+    const tables = datasets.map((dataset) => ({
+      table: { rows: "orders.channel", dataset },
+    }));
+    const started: string[] = [];
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let active = 0;
+    let peak = 0;
+    const planned = pageAsks(context(tables), {
+      ...lookups,
+      schema: async (dataset) => {
+        started.push(dataset);
+        peak = Math.max(peak, ++active);
+        if (dataset === "sales") await held;
+        const schema = await lookups.schema("sales");
+        active--;
+        return schema;
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    // The first block's lookup has not answered, yet every later block has
+    // started on the three other lanes.
+    expect(started).toEqual(datasets);
+    release();
+    const { asks } = await planned;
+    expect(peak).toBe(4);
+    expect(asks.map(({ block, priority }) => [block, priority])).toEqual(
+      datasets.map((_, index) => [`0.${String(index)}`, index]),
+    );
+  });
+
+  it("holds a page to four catalog lookups at once, in the order they were asked", async () => {
+    const datasets = ["sales", "stock", "orders"];
+    const tables = datasets.map((dataset) => ({
+      table: { rows: "orders.channel", dataset },
+    }));
+    const started: string[] = [];
+    const releases: (() => void)[] = [];
+    const hold = () =>
+      new Promise<void>((resolve) => {
+        releases.push(resolve);
+      });
+    const planned = pageAsks(
+      context([...tables, { equation: { metric: SALES } }]),
+      {
+        ...lookups,
+        schema: async (dataset) => {
+          started.push(dataset);
+          await hold();
+          return lookups.schema("sales");
+        },
+        date: async (ref) => {
+          started.push(`${ref.dataset}.${ref.metric}`);
+          await hold();
+          return lookups.date(ref);
+        },
+      },
+    );
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    await settle();
+    // Three schemas and the equation's first term hold every place; its
+    // other terms wait their turn though the equation asked for all three.
+    expect(started).toEqual([...datasets, "sales.orders"]);
+    releases.shift()?.();
+    await settle();
+    expect(started).toEqual([...datasets, "sales.orders", "profit.cost"]);
+    while (releases.length > 0) {
+      releases.shift()?.();
+      await settle();
+    }
+    const { asks } = await planned;
+    expect(started).toEqual([
+      ...datasets,
+      "sales.orders",
+      "profit.cost",
+      "sales.net_sales",
+    ]);
+    expect(asks.map(({ block }) => block)).toEqual([
+      ...datasets.map((_, index) => `0.${String(index)}`),
+      ...Array.from({ length: 6 }, () => "0.3"),
+    ]);
+  });
+
+  it("starts an equation's date lookups together and asks its figures in order", async () => {
+    const started: string[] = [];
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const planned = pageAsks(context([{ equation: { metric: SALES } }]), {
+      ...lookups,
+      date: async (ref) => {
+        started.push(`${ref.dataset}.${ref.metric}`);
+        await held;
+        return lookups.date(ref);
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(started).toEqual(["sales.orders", "profit.cost", "sales.net_sales"]);
+    release();
+    const { asks } = await planned;
+    expect(asks.map((ask) => ask.part)).toEqual([
+      "figure:sales.orders:current",
+      "figure:sales.orders:comparison",
+      "figure:profit.cost:current",
+      "figure:profit.cost:comparison",
+      "figure:sales.net_sales:current",
+      "figure:sales.net_sales:comparison",
+    ]);
   });
 
   it("asks an equation's terms and its sum as guide figures over the figure period", async () => {

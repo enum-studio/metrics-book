@@ -2,6 +2,7 @@ import { formatResultCell, type CalendarGrain } from "@metrics-book/charts";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Principal } from "../access/principal.js";
 import type { AppDeps } from "../app.js";
+import { loggedRefusal, refusalFields } from "../http/refusal-log.js";
 import type { Logger } from "../log.js";
 import { ServiceError, queryDateGrains } from "../services/query.js";
 
@@ -126,6 +127,11 @@ export async function toolResult(
     return successfulToolResult(structuredContent);
   } catch (error) {
     if (error instanceof ServiceError) {
+      if (loggedRefusal(error))
+        logger.warn("refused", {
+          request_id: requestId,
+          ...refusalFields(error),
+        });
       const result = {
         isError: true,
         content: [

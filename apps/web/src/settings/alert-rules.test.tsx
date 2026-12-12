@@ -75,6 +75,7 @@ it("opens the read-only alert setup from Notifications without requesting privat
       name: "Public demo",
       email: "",
       may_admin: false,
+      access_version: "v1",
       theme: "system",
     });
   });

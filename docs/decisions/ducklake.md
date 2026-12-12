@@ -55,6 +55,11 @@ How publish gets there:
    A renamed column, a widened type and a column added after older files were
    written all read right. The explicit schema also keeps DuckDB from adding
    `year` and `month` columns from the partition folder names.
+   Each view also carries `explicit_cardinality`, the files' row count from
+   the catalog. With an explicit schema DuckDB reads no footer when it binds
+   a view, so without a count it plans every mart as 0 rows. It then may
+   build a join's hash table from the fact, and the join filter that would
+   skip the fact's rows never reaches its scan (12 December 2026).
 4. The manifest swap points anfra at the new file, as today.
 
 The probe proved it on the pinned anfra 0.25.0 image with no DuckLake

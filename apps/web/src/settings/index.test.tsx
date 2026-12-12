@@ -33,6 +33,7 @@ const DEMO_PERSON = {
   id: "anonymous",
   email: "",
   may_admin: false,
+  access_version: "v1",
   theme: "system",
 } as const;
 
@@ -184,6 +185,7 @@ it("says what is true on each settings page, in amber when it needs action", asy
       name: "Admin",
       email: "admin@example.com",
       may_admin: true,
+      access_version: "v1",
       theme: "system",
     });
     client.setQueryData(notificationSettingsQuery.queryKey, {

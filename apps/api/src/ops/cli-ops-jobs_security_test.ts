@@ -214,6 +214,34 @@ async function passingLeaves({
       expect(refused.document?.refusals).toEqual([refusal]);
       expect(await stack.opsSentinel()).toEqual(before);
       await stack.setOpsMartMode(target, 0o640);
+      // A generation from before DuckLake: the agent gets the refusal and
+      // its suggestion, never a generic failure or an uncertain switch.
+      await stack.setOpsCatalogCopy(target, false);
+      const beforeLake = await enqueueAs(stack, person, "rollback", expected);
+      expect(beforeLake.status).toBe(202);
+      const lakeRequest = opsRequest.parse(await beforeLake.json());
+      await expect(stack.runOpsWorkerOnce()).rejects.toThrow(
+        "Worker outcome: RollbackError: rollback_before_upgrade",
+      );
+      const lakeRefused = await stack.run(
+        ["ops", "request", lakeRequest.request_id, "--json"],
+        person,
+      );
+      expect(lakeRefused.exitCode).toBe(1);
+      const lakeRefusal = {
+        code: "rollback_before_upgrade",
+        field: "source_run_id",
+        value: target,
+        rule: "A generation published before marts moved to DuckLake has no catalog copy, and no code serves its layout.",
+        suggestion: "Build and publish a new run, then roll back to it.",
+      };
+      expect(lakeRefused.document?.data).toMatchObject({
+        status: "failed",
+        result: { checks: [{ ...lakeRefusal, passed: false }] },
+      });
+      expect(lakeRefused.document?.refusals).toEqual([lakeRefusal]);
+      expect(await stack.opsSentinel()).toEqual(before);
+      await stack.setOpsCatalogCopy(target, true);
     }
     const queued = accepted(
       await stack.run(["ops", ...args, "--wait", "0", "--json"], person),
@@ -245,7 +273,32 @@ async function passingLeaves({
       )
     ).rows;
     await stack.runOpsWorkerOnce(args[0] === "restore-test");
-    const outcome = accepted(await watching);
+    // The first watch has a fixed 60 seconds, and a job on a busy host can still
+    // be running then. The worker has finished now, so the deadline that counts
+    // is the job's own end: a watch that answered pending on a request still
+    // queued or running is asked again, as its refusal suggests.
+    let watched = await watching;
+    const pending = z
+      .object({
+        refusals: z.tuple([z.object({ code: z.literal("ops.pending") })]),
+        data: z.object({ status: z.enum(["queued", "running"]) }),
+      })
+      .safeParse(watched.document);
+    if (pending.success) {
+      watched = await stack.run(
+        [
+          "ops",
+          "request",
+          queued.request_id,
+          "--watch",
+          "--wait",
+          "60",
+          "--json",
+        ],
+        person,
+      );
+    }
+    const outcome = accepted(watched);
     expect(outcome.status).toBe("passed");
     const report = opsReport.parse(outcome.result);
     expect(report.git_sha).toMatch(/^[0-9a-f]{40}$/);

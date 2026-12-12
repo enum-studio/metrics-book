@@ -215,7 +215,8 @@ MARTS_URI/<run_id>/            2750, the supervisor's
 
 Rollback and `_require_sealed_generation` check the owner and mode of every
 folder, not only the top one. Steps no longer write the marts volume, so its
-root loses group write (today 3770 in `store_permissions.py`) and keeps group
+root loses group write (3770 before this change, 2750 in `store_permissions.py`
+since) and keeps group
 read and traverse. The root's ACL group entry and mask lose write too, and
 bootstrap converges existing volumes to that ACL: no process of group 1000 can make a link there, whatever
 `fs.protected_hardlinks` says.
@@ -336,9 +337,15 @@ not kept beside the new one.
 
 What happens to a deployment: until its first DuckLake publish, the old
 generation keeps serving. anfra reads its views file, and no code is needed
-for that. The first DuckLake publish writes `served.json` with itself alone.
-`prune_published` then removes the old folders after the grace, as it removes
-any unkept folder. Rollback refuses them (D7).
+for that. The first DuckLake publish adds itself to `served.json` like any
+publish, so the old generations stay in the history until three newer runs
+push them out, and `prune_published` removes their folders after that, as it
+removes any unkept folder. Until then rollback names the newest old generation
+and refuses it with `rollback_before_upgrade`, whose suggestion is to build and
+publish a new run, and serving stays where it is (D7). After a second DuckLake
+publish, rollback reaches the first. `stack/e2e/test_format_4_upgrade.py`
+proves the refusal and the rollback after it. (Corrected 11 December 2026: this
+paragraph first said the first publish writes `served.json` with itself alone.)
 
 Deleted, with their tests:
 

@@ -19,14 +19,11 @@ import uuid
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import quote
 
-import dlt
 import psycopg
 import sqlglot
-from dlt.common.destination import Destination, TLoaderFileFormat
-from dlt.destinations.impl.postgres.configuration import PostgresCredentials
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.sql import SQL, Identifier, Literal, Placeholder
 from sqlglot import exp
@@ -93,6 +90,12 @@ from metrics_book_runner.warehouses.pruning import (
     PruneBlockerError,
     PruningWarehouse,
 )
+
+if TYPE_CHECKING:
+    # dlt is imported where a load uses it: reading a module constant, as the
+    # lane environment does, must not pay for importing dlt.
+    from dlt.common.destination import Destination, TLoaderFileFormat
+    from dlt.destinations.impl.postgres.configuration import PostgresCredentials
 
 SETTINGS = frozenset({"threads", "benchmark_run_id", "benchmark_deadline"})
 URL_VARIABLE = "WAREHOUSE_DATABASE_URL"
@@ -215,9 +218,11 @@ def image_data_source(config: WarehouseConfig) -> dict[str, object]:
     return PostgresWarehouse(url=None, reader_url=reader_url).anfra_data_source()
 
 
-def resolved_credentials(url: str) -> PostgresCredentials:
+def resolved_credentials(url: str) -> "PostgresCredentials":
     # dlt fills fields the URL leaves out from DESTINATION__POSTGRES__CREDENTIALS__*
     # unless the credentials arrive resolved, so a project value could reach the load.
+    from dlt.destinations.impl.postgres.configuration import PostgresCredentials
+
     credentials = PostgresCredentials.from_init_value(url)
     credentials.resolve()
     return credentials
@@ -228,7 +233,7 @@ class PostgresWarehouse(PruningWarehouse):
     sql_dialect = "postgres"
     # Not csv, which streams through COPY: dlt 1.31.0's csv writer counts a
     # table's fields as its rows, and load records those counts.
-    dlt_loader_file_format: TLoaderFileFormat = "insert_values"
+    dlt_loader_file_format: "TLoaderFileFormat" = "insert_values"
 
     def __init__(
         self,
@@ -290,7 +295,9 @@ class PostgresWarehouse(PruningWarehouse):
             ):
                 raise WarehouseError("export_reader_role")
 
-    def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
+    def dlt_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
+        import dlt
+
         url, _ = self._owner()
         return dlt.destinations.postgres(
             credentials=resolved_credentials(
@@ -431,7 +438,9 @@ class PostgresWarehouse(PruningWarehouse):
         assert row is not None
         return OrphanAnswer(int(row[0]), tuple(row[1]))
 
-    def dlt_read_destination(self) -> Destination[Any, Any]:
+    def dlt_read_destination(self) -> "Destination[Any, Any]":
+        import dlt
+
         # The owner's login is the one that can see the raw schemas. The session
         # option makes the server refuse a write on this connection, unless a
         # statement lifts it with SET; dlt's schema read sends none.
