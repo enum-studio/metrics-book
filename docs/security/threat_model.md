@@ -469,7 +469,13 @@ file and grants no read or write operation.
   no stored shared value of one of the page's filters. It is the browser's
   own read, decided and audited like any read, and the SPA takes it only on
   the same URL and body. Tests: `apps/api/src/spa/page-inline_security_test.ts`,
-  `apps/web/src/pages/early-read.test.ts`. The SPA keeps the answers it read in
+  `apps/web/src/pages/early-read.test.ts`. The HTML's head preloads
+  `/api/v1/me` and `/api/v1/shell` (`apps/web/index.html`): the browser's own
+  requests with its own cookie, the same route, decision and audit row as the
+  app's, sent as the head is read; the SPA's request for each takes the
+  answer, and nothing is carried in the HTML. Calls a page's first figure does
+  not need wait for it (`apps/web/src/api/after-first-figure.ts`); they are
+  delayed, never dropped or changed. The SPA keeps the answers it read in
   the tab's `sessionStorage` so a reload shows them at once
   (`apps/web/src/api/kept-answers.ts`), each keyed as its screen asked it,
   filter values and reader included. They are the answers the api already
