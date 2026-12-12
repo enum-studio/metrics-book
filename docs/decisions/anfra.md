@@ -31,8 +31,11 @@ The stack now runs several anfra processes:
   taking turns among equals, so a lone request can use any free process
   (`apps/api/src/semantic/anfra-processes.ts`). A process that refuses a
   connection is passed over for 5 s, and the call goes once to another.
-- **A page read has a lane per process**, at least 3 (`PAGE_READ_LANES`),
-  and the api's query slots are two readers' worth of lanes within its heap.
+- **A page read sends one query per process at once**, at least 3
+  (`PAGE_READ_ANFRA_LANES`, its anfra gate), and runs at least that many
+  queries' own checks meanwhile (`PAGE_READ_LANES`, at least 8). Its head
+  start and the lanes of a read that stores answers stay 3. The api's query
+  slots are two readers' worth of gates within its heap.
 - **Every process loads every dataset.** Each loads a dataset on its own
   first compile of it, so the boot warm-up probes every dataset on every
   process at once, and the health check asks each process for its instance

@@ -8,10 +8,13 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createAppRouter } from "./router";
+import { afterFirstFigure } from "./api/after-first-figure";
 import { DEFAULT_FRESH_MS, watchVersion } from "./api/answer-cache";
+import { api } from "./api/client";
 import { keepAnswers, restoreKept } from "./api/kept-answers";
 import { queryRetry, queryRetryDelay } from "./api/query-retry";
 import { onSessionEnd } from "./api/session-ended";
+import { appRoot } from "./app-ready";
 import { startTheme } from "./shell/theme";
 import "./styles.css";
 import "./shell/material.css";
@@ -35,8 +38,9 @@ const queryClient = new QueryClient({
 const leave = onSessionEnd(queryClient);
 const router = createAppRouter(queryClient);
 
-const root = document.getElementById("root");
-if (root === null) throw new Error("index.html has no #root element");
+// Only the app's own entry: the page preview's bundle never holds it.
+api.use(afterFirstFigure());
+const root = appRoot();
 
 startTheme();
 // A reload shows the tab's last answers at once: inside the project's fresh
@@ -45,10 +49,10 @@ startTheme();
 void restoreKept(queryClient)
   // Whatever goes wrong putting answers back, the page still renders.
   .catch(() => null)
-  .then((version) => {
+  .then(async (version) => {
     watchVersion(queryClient, version);
     keepAnswers(queryClient);
-    createRoot(root).render(
+    createRoot(await root).render(
       <StrictMode>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />

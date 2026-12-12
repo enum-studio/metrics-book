@@ -445,9 +445,14 @@ file and grants no read or write operation.
   app, with the browser's own headers and connection and only `Accept` set to
   JSON. So the definition is authenticated, rate limited, decided by Cerbos
   and audited exactly as the SPA's own request, which the SPA then does not
-  send when it takes the block. The SPA reads the block once, at its first
-  ask, and takes it only for the page the browser is still at; any other
-  ask goes to the API as before. The in-process request carries the
+  send when it takes the block. The app's script is async, so it can run
+  while the HTML is still arriving; an ask for the open page then waits for
+  the document. The SPA reads the block once, leaving it for the boot
+  script, and takes it only as a
+  `type="application/json"` script that is a child of `<body>` itself,
+  where the parser puts it, never from inside what the app draws, and only
+  for the page the browser is still at; any other ask goes to the API as
+  before (`apps/web/src/pages/page-inline.test.ts`). The in-process request carries the
   browser's abort signal, and the HTML waits for it at most two seconds
   before it is sent without the block. A definition that arrives later is still
   decided and recorded; the SPA then asks for its own, a second row. The answer, a refusal included, goes in a `type="application/json"`
@@ -458,12 +463,26 @@ file and grants no read or write operation.
   and the HTML stays `no-store`. Beside a definition the API allowed, at an
   address without a query, the block holds the read body the SPA builds for
   that address (`pageReadRequest` in `@metrics-book/charts/page-queries`,
-  shared by both). The boot script sends it as the early read only when the
+  shared by both). The boot script takes the block by the same rule, a child
+  of `<body>` itself, and sends it as the early read only when the
   tab has no usable record for the address, keeps no answer for the page and holds
   no stored shared value of one of the page's filters. It is the browser's
   own read, decided and audited like any read, and the SPA takes it only on
   the same URL and body. Tests: `apps/api/src/spa/page-inline_security_test.ts`,
-  `apps/web/src/pages/early-read.test.ts`. The SPA keeps the answers it read in
+  `apps/web/src/pages/early-read.test.ts`. The HTML's head preloads
+  `/api/v1/me` and `/api/v1/shell` (`apps/web/index.html`): the browser's own
+  requests with its own cookie, through the same route, decision and audit as
+  the app's, sent as the head is read, and nothing is carried in the HTML.
+  Where the browser reuses the preload, the SPA's request takes its answer;
+  where it does not, the SPA asks again, a second decided and audited read.
+  Where reused, the answer is bound to the cookie when the head was read, as
+  the HTML's theme and page block are: a sign-in as another person from
+  another tab is caught at the next reload, a sign-out at the next 401. Calls a page's first figure does not need wait for
+  it or for the read to finish, at most three seconds
+  (`apps/web/src/api/after-first-figure.ts`): they
+  are delayed and never changed, and one still held when the page is left is
+  not sent. Holding them holds no other call's decision or audit, and not the
+  view-as banner; each is decided and audited when it is sent. The SPA keeps the answers it read in
   the tab's `sessionStorage` so a reload shows them at once
   (`apps/web/src/api/kept-answers.ts`), each keyed as its screen asked it,
   filter values and reader included. They are the answers the api already
@@ -730,7 +749,10 @@ file and grants no read or write operation.
   `same-origin` (`markOpenedHere`, `apps/api/src/spa/spa.ts`). A navigation
   carries no such header, and another site's script cannot send one with a
   cookie: CORS never allows credentials to it. A missed request of the app
-  goes uncompressed, never the other way. What an unmarked document stores is
+  goes uncompressed, never the other way. The head's preloads of
+  `/api/v1/me` and `/api/v1/shell` (`apps/web/index.html`) carry no
+  `X-Opened-Here`, so those two answers always go uncompressed, the app's
+  reuse of them included. What an unmarked document stores is
   kept out of a marked one: its shared filters carry `opened_elsewhere`, which
   a marked document does not read, and it records no early read
   (`apps/web/src/pages/shared-filters.ts`, `page-read.ts`). A residual risk
@@ -738,7 +760,9 @@ file and grants no read or write operation.
   inside a document another site opened makes a same-origin navigation to an
   address that site chose, and that one answer is compressed. Each guess then
   costs a person's action, where BREACH needs hundreds. The HTML holds no CSRF
-  token or other per-session secret. A bearer credential (the CLI, MCP, a
+  token or other per-session secret. A person's page HTML carries the page's
+  definition, which it asks the api for in process uncompressed, and is itself
+  compressed by the same rule as any other answer. A bearer credential (the CLI, MCP, a
   declared app, a render) is sent only by its own client, a request with no
   cookie or an anonymous principal holds no reader's secret, and a request
   with no `Sec-Fetch-Site`, as a client that is no browser sends, is
@@ -3174,11 +3198,19 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
 - At most `ANFRA_QUERIES_IN_FLIGHT` `/core.query` calls run in flight in the
   process, shared by JSON and streams across engine instances and across
   anfra processes. `mb sizing` sets it from the api's memory and anfra's
-  processes: 2 at the 512 MiB floor, up to two page reads' lanes (14 on a
-  64 GB, 16-core host); unset it is 2. The api accepts 1 to 64 and refuses to
-  start with a count its V8 heap cannot hold (60 MiB a build beside 139 MiB),
-  so the bound stays within the api's memory limit. One page read sends at
-  most one query per anfra process at once, and at least 3 (`PAGE_READ_LANES`).
+  processes: 2 at the 512 MiB floor, up to two page reads' anfra lanes (14
+  on a 64 GB, 16-core host); unset it is 2. The api accepts 1 to 64 and
+  refuses to start with a count its V8 heap cannot hold (60 MiB a build
+  beside 139 MiB), so the bound stays within the api's memory limit. One
+  page read sends at most 3 of its planned queries to anfra at once, or one
+  per anfra process where there are more (`PAGE_READ_ANFRA_LANES`, its
+  gate). Up to 8, or that gate where larger, run their own checks meanwhile
+  (`PAGE_READ_LANES`) when the read stores none of its answers; a read that
+  stores any keeps to 3 in all (`PAGE_READ_STORING_LANES`), because a stored
+  answer holds one of the 4 `QUERY_RESULT_CONNECTIONS` until it finishes and
+  a kept answer replays outside the gate. A query waits at the gate within
+  its own deadline and the read's. An alerts block's value queries are not
+  gated: they pass admission like any query.
 - anfra runs as `MB_HOST_ANFRA_PROCESSES` replicas of the one anfra service
   (one per core of its share, at most 8; `docs/decisions/anfra.md`, "One
   anfra process per core"). Every replica has the same image, hardening,
@@ -3196,7 +3228,8 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   not count it. A dropped connection, a broken answer or any failure after
   anfra may have read the call is never sent again by this path, and a call
   meant for one replica (its health check, its dataset load after a
-  restart) is never moved (`anfra-processes_security_test.ts`). A query past the count waits within its own
+  restart) is never moved (`anfra-processes_security_test.ts`).
+  A query past the count waits within its own
   deadline; expiry before admission sends no request and answers 503
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or

@@ -3,8 +3,11 @@
 A test object is a container, network, volume or image labelled with
 `org.metrics-book.test-checkout` (the Python test layer and the api's test
 setup) or `metrics-book.api-run` (the api's per-run fixtures). Nothing else
-is ever listed for removal, except anonymous volumes no container uses on a
-daemon labelled `org.metrics-book.test-host=true`, which serves tests only.
+is ever listed for removal, except on a daemon labelled
+`org.metrics-book.test-host=true`, which serves tests only: there anonymous
+volumes and untagged images without a digest that no container uses go too.
+Build cache carries no label; it goes only over its cap, and younger than
+`--older-than` hours only on such a daemon.
 """
 
 import fcntl
@@ -34,6 +37,21 @@ BATCH = 200
 GB = 1000**3
 # Docker prints sizes in decimal units (go-units HumanSize).
 UNITS = {"B": 1, "kB": 1000, "KB": 1000, "MB": 1000**2, "GB": GB, "TB": 1000**4}
+# The build cache may hold this share of the disk Docker keeps its data on,
+# between the floor and the ceiling. The ceiling is the test daemon's own
+# BuildKit limit (stack/dev/test-daemon.json), which keeps two or three
+# branches' base layers warm; a smaller disk gets less. Where that disk is not
+# on this machine, as on Docker Desktop, the ceiling.
+CACHE_SHARE_OF_DISK = 0.10
+CACHE_CAP_FLOOR_BYTES = 10 * GB
+CACHE_CAP_CEILING_BYTES = 50 * GB
+# On a test host, cache used within the last hour stays even over the cap: a
+# run between two builds is still using it. An untagged image made or last
+# tagged that recently stays too. Docker keeps no time of an image losing its
+# tag, so this bounds the wait for a run that starts a rebuilt image by id only
+# as far as the image's own times go; Docker refuses to remove an image any
+# container uses.
+CACHE_MIN_IDLE_HOURS = 1.0
 
 Kind = Literal["container", "network", "volume", "image", "build_cache", "checkout"]
 Reason = Literal[
@@ -43,6 +61,7 @@ Reason = Literal[
     "checkout_done",
     "checkout_abandoned",
     "anonymous",
+    "dangling",
     "over_cap",
 ]
 
@@ -81,6 +100,7 @@ class Outcome:
     free_before: FreeDisk | None
     free_after: FreeDisk | None
     skipped: bool
+    build_cache_cap_bytes: int = 0
 
     def document(self, *, dry_run: bool) -> dict[str, object]:
         by_kind: dict[str, dict[str, int]] = {}
@@ -101,6 +121,7 @@ class Outcome:
                 "by_kind": by_kind,
             },
             "build_cache_bytes": self.build_cache_bytes,
+            "build_cache_cap_bytes": self.build_cache_cap_bytes,
             "free_disk_before": asdict(self.free_before) if self.free_before else None,
             "free_disk_after": asdict(self.free_after) if self.free_after else None,
         }
@@ -109,7 +130,8 @@ class Outcome:
 @dataclass(frozen=True)
 class Settings:
     older_than_hours: float
-    build_cache_cap_bytes: int
+    # None: sized from the disk Docker keeps its data on (cache_cap).
+    build_cache_cap_bytes: int | None
     checkouts: Path | None = None
     if_free_below_percent: float | None = None
 
@@ -455,13 +477,33 @@ def _volumes(test_host: bool) -> list[_Labelled]:
 
 
 def _images() -> list[tuple[_Labelled, list[str]]]:
-    ids = _listed("image", f"label={CHECKOUT}")
+    return [
+        (image, tags)
+        for image, tags, _ in _inspect_images(_listed("image", f"label={CHECKOUT}"))
+    ]
+
+
+def _untagged_images() -> list[_Labelled]:
+    """Images with neither a tag nor a digest. The classic image store lists an
+    image pulled by digest alone, such as a pinned base image, as dangling, so
+    the digest is checked here and such an image always stays."""
+    return [
+        image
+        for image, tags, digests in _inspect_images(_listed("image", "dangling=true"))
+        if not tags and not digests
+    ]
+
+
+def _inspect_images(
+    ids: list[str],
+) -> list[tuple[_Labelled, list[str], list[str]]]:
     columns = (
         "{{json .Id}}\t{{json .RepoTags}}\t{{json .Created}}"
         "\t{{json .Metadata.LastTagTime}}\t{{json .Config.Labels}}"
+        "\t{{json .RepoDigests}}"
     )
     found = []
-    for identifier, tags, created, tagged, labels in _rows(
+    for identifier, tags, created, tagged, labels, digests in _rows(
         ["image", "inspect", f"--format={columns}"], ids
     ):
         names = [str(tag) for tag in tags or []]
@@ -479,6 +521,7 @@ def _images() -> list[tuple[_Labelled, list[str]]]:
                     _labels(labels),
                 ),
                 names,
+                [str(digest) for digest in digests or []],
             )
         )
     return found
@@ -518,6 +561,58 @@ def _daemon() -> tuple[Path, bool]:
     return Path(str(root)), f"{TEST_HOST}=true" in (labels or [])
 
 
+def cache_cap(settings: Settings, docker_root: Path, test_host: bool) -> int:
+    """The build cache's cap: the one asked for, else on a test host a share of
+    Docker's disk, else the ceiling."""
+    if settings.build_cache_cap_bytes is not None:
+        return settings.build_cache_cap_bytes
+    if not test_host or not docker_root.is_dir():
+        return CACHE_CAP_CEILING_BYTES
+    share = int(free_disk(docker_root).total_bytes * CACHE_SHARE_OF_DISK)
+    return min(CACHE_CAP_CEILING_BYTES, max(CACHE_CAP_FLOOR_BYTES, share))
+
+
+def _over_cap(
+    records: list[dict[str, str]],
+    total: int,
+    cap: int,
+    old: float,
+    floor: float,
+    now: datetime,
+) -> tuple[float, list[dict[str, str]]]:
+    """The idle time to prune from and the records that go: every record idle
+    for old hours, then younger ones, longest idle first, until the cache fits
+    the cap, but none idle less than floor hours. builder prune without --all
+    leaves records in use or shared, so they never count."""
+    idle = sorted(
+        (
+            (_hours(_cache_time(record), now), record)
+            for record in records
+            if str(record.get("InUse")) != "true"
+            and str(record.get("Shared")) != "true"
+        ),
+        key=lambda pair: pair[0],
+        reverse=True,
+    )
+
+    def left(hours: float) -> int:
+        return total - sum(
+            _size(str(record.get("Size") or "0B"))
+            for age, record in idle
+            if age >= hours
+        )
+
+    hours = old
+    # Records idle equally long, as from one build, go together.
+    for age in sorted({age for age, _ in idle if floor <= age < old}, reverse=True):
+        if left(hours) <= cap:
+            break
+        hours = age
+    # until= counts whole minutes: round down so the last record goes too.
+    hours = max(floor, int(hours * 60) / 60)
+    return hours, [record for age, record in idle if age >= hours]
+
+
 def _measure(docker_root: Path, settings: Settings) -> FreeDisk | None:
     for path in (docker_root, settings.checkouts):
         if path is not None and path.is_dir():
@@ -548,7 +643,10 @@ def plan(
         and threshold is not None
         and measured.free_percent >= threshold
     ):
-        return Outcome((), (), 0, measured, None, True)
+        return Outcome(
+            (), (), 0, measured, None, True, cache_cap(settings, docker_root, test_host)
+        )
+    cap = cache_cap(settings, docker_root, test_host)
     old = settings.older_than_hours
     containers = _containers()
     finished = [
@@ -657,20 +755,36 @@ def plan(
                     why,
                 )
             )
-    if cache_total > settings.build_cache_cap_bytes:
-        idle = [
-            record
-            for record in records
-            # builder prune without --all leaves shared records alone.
-            if str(record.get("InUse")) != "true"
-            and str(record.get("Shared")) != "true"
-            and _hours(_cache_time(record), now) >= old
-        ]
+    # On a test host, untagged images no container uses: what rebuilds left. An
+    # untagged image is never the newest of its kind, which a live checkout's
+    # own mb check keeps, so its checkout label does not keep it.
+    if test_host:
+        listed = {item.id for item in items if item.kind == "image"}
+        for image in _untagged_images():
+            if (
+                KEEP in image.labels
+                or image.id in used_images | listed
+                or _hours(image.created, now) < CACHE_MIN_IDLE_HOURS
+            ):
+                continue
+            items.append(
+                Item(
+                    "image",
+                    image.id,
+                    image.id,
+                    images_bytes.get(image.id, 0),
+                    _hours(image.created, now),
+                    "dangling",
+                )
+            )
+    if cache_total > cap:
+        floor = min(old, CACHE_MIN_IDLE_HOURS) if test_host else old
+        hours, idle = _over_cap(records, cache_total, cap, old, floor, now)
         items.append(
             Item(
                 "build_cache",
-                f"until={_until(old)}",
-                f"{len(idle)} cache records unused for {_until(old)}",
+                f"until={_until(hours)}",
+                f"{len(idle)} cache records unused for {_until(hours)}",
                 sum(_size(str(record.get("Size") or "0B")) for record in idle),
                 None,
                 "over_cap",
@@ -687,7 +801,7 @@ def plan(
                 why,
             )
         )
-    return Outcome(tuple(items), (), cache_total, measured, None, False)
+    return Outcome(tuple(items), (), cache_total, measured, None, False, cap)
 
 
 def _cache_time(record: dict[str, str]) -> datetime:
@@ -768,4 +882,5 @@ def _apply(planned: Outcome) -> Outcome:
         before,
         free_disk(Path(before.path)) if before else None,
         False,
+        planned.build_cache_cap_bytes,
     )
