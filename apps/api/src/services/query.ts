@@ -84,6 +84,7 @@ import {
   type AuditEvent,
   type AuditLog,
   AuditUnavailable,
+  batchedAuditLog,
   type QueryLog,
   withLeading,
 } from "../audit/audit-log.js";
@@ -379,6 +380,15 @@ export interface QueryService {
       onMasking?: (decision: StoredMasking | null) => void;
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
+      /**
+       * Given with `prepaid`, the query does not wait for its result row to
+       * be written: it hands the write's commit to this callback and returns
+       * the answer. The caller then sends nothing of the answer before that
+       * promise resolves, and refuses the whole read if it rejects (rule 5).
+       * A page read passes it, so its lanes go on to the next query while the
+       * rows of several queries are written in one insert.
+       */
+      okWritten?: (written: Promise<void>) => void;
       /**
        * Admits each anfra call this query makes, a compile or a run. A page
        * read passes one gate for all its queries, so anfra works on a few of
@@ -1276,6 +1286,18 @@ export function createQueryService(deps: QueryDeps): QueryService {
     deps.queryAnswers ?? queryAnswerCache({ bytes: ANSWER_CACHE_BYTES });
   const keptAnswers = deps.keptAnswers;
   const now = deps.now ?? Date.now;
+  // One audit log per page or goals read: its queries' rows are written
+  // together, a few inserts per read instead of one per row.
+  const readLogs = new WeakMap<PrepaidRead, AuditLog>();
+  const readLog = (prepaid: PrepaidRead | undefined): AuditLog => {
+    if (prepaid === undefined || !prepaidReads.has(prepaid)) return audit;
+    let log = readLogs.get(prepaid);
+    if (log === undefined) {
+      log = batchedAuditLog(audit);
+      readLogs.set(prepaid, log);
+    }
+    return log;
+  };
   // Definitions change on redeploy: a successful read lives until a later
   // passed catalog sync (governedMetricNames).
   const governedNames = new Map<
@@ -1695,7 +1717,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
     call: () => Promise<T>,
     describeResult: (result: T) => Partial<AuditEvent> = () => ({}),
     signal?: AbortSignal,
+    /**
+     * Where the result row goes, and, given `handOff`, who waits for it:
+     * the call returns once the row is begun and `handOff` holds its commit.
+     */
+    resultRow?: {
+      log: AuditLog;
+      handOff?: (written: Promise<void>) => void;
+    },
   ): Promise<T> {
+    const log = resultRow?.log ?? audit;
     const started = performance.now();
     const took = () => Math.round(performance.now() - started);
     let result: { value: T } | undefined;
@@ -1703,7 +1734,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       result = { value: await call() };
     } catch (error) {
       const answer = engineFailure(error, principal);
-      await audit.record({
+      await log.record({
         ...event,
         principal,
         requestId,
@@ -1731,17 +1762,24 @@ export function createQueryService(deps: QueryDeps): QueryService {
     };
     if (signal?.aborted) discard();
     else signal?.addEventListener("abort", discard, { once: true });
-    await audit
-      .record({
-        ...event,
-        ...summary,
-        principal,
-        requestId,
-        decision: "allow",
-        durationMs: took(),
-        status: "ok",
-      })
-      .finally(() => signal?.removeEventListener("abort", discard));
+    const written = log.record({
+      ...event,
+      ...summary,
+      principal,
+      requestId,
+      decision: "allow",
+      durationMs: took(),
+      status: "ok",
+    });
+    if (resultRow?.handOff !== undefined) {
+      // The caller sends nothing of the result before this commits.
+      void written.catch(() => undefined);
+      resultRow.handOff(written);
+      signal?.removeEventListener("abort", discard);
+    } else
+      await written.finally(() =>
+        signal?.removeEventListener("abort", discard),
+      );
     const completed = result;
     signal?.throwIfAborted();
     return completed.value;
@@ -2348,6 +2386,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         sourceCheck,
         onMasking,
         prepaid,
+        okWritten,
         anfraGate,
         boundByExport,
         rowScopeCheck,
@@ -2373,8 +2412,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
         // without collapsing their queries onto that unique key. The link row
         // is written with the query's decision row, in one statement, before
         // anfra is called; a query refused before its decision writes it alone.
+        // A page or goals read's rows go out together (batchedAuditLog).
+        const rowLog = readLog(prepaid);
         const log = withLeading(
-          audit,
+          rowLog,
           parentRequestId === undefined
             ? undefined
             : {
@@ -3322,6 +3363,28 @@ export function createQueryService(deps: QueryDeps): QueryService {
               metrics,
             }),
             responseSignal,
+            {
+              log: rowLog,
+              ...(okWritten !== undefined &&
+                prepaid !== undefined && {
+                  handOff: (written: Promise<void>) => {
+                    okWritten(
+                      written.catch(async (error: unknown) => {
+                        // Not on record, so never answered: nothing links
+                        // to the stored result, which goes as on any failure.
+                        if (storedId)
+                          await pool
+                            .query(
+                              "delete from query_result where id = $1 and principal_kind = $2 and principal_id = $3",
+                              [storedId, principal.kind, principal.id],
+                            )
+                            .catch(() => undefined);
+                        throw error;
+                      }),
+                    );
+                  },
+                }),
+            },
           );
           if (!responseSignal || responseSignal.aborted) close();
           onMasking?.(masking?.stored() ?? null);

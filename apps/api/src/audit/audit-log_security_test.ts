@@ -7,6 +7,7 @@ import {
   type AuditEvent,
   type AuditLog,
   AuditUnavailable,
+  batchedAuditLog,
   createAuditLog,
   recordEach,
   withLeading,
@@ -475,5 +476,92 @@ describe("rows written together", () => {
       log.record({ ...decided, decision: "deny", status: "not_found" }),
     ).rejects.toBeInstanceOf(AuditUnavailable);
     expect(await rowsOf([parent, child])).toEqual([]);
+  });
+
+  // A page read's queries share one batched log (query.ts readLog): its rows
+  // go in a few inserts, and a failed insert refuses the whole read.
+  describe("a read's batched log", () => {
+    /** The audit log over `writer`, each statement counted and the first held until released. */
+    const counted = (hold?: Promise<undefined>) => {
+      const statements: number[] = [];
+      let first = true;
+      const log = createAuditLog(
+        new Proxy(writer, {
+          get(target, name, receiver) {
+            if (name !== "query")
+              return Reflect.get(target, name, receiver) as unknown;
+            return async (text: string, values: unknown[]) => {
+              statements.push(values.length / 23);
+              if (first && hold) {
+                first = false;
+                await hold;
+              }
+              return target.query(text, values);
+            };
+          },
+        }),
+        accessPool,
+      );
+      return { log, statements };
+    };
+
+    it("writes the rows recorded in one turn in one insert, and those recorded while it is in flight in the next", async () => {
+      const ids = Array.from({ length: 8 }, () => randomUUID());
+      requests.push(...ids);
+      const { promise: hold, resolve: release } =
+        Promise.withResolvers<undefined>();
+      const { log, statements } = counted(hold);
+      const batched = batchedAuditLog(log);
+      const pair = (at: number) => events(ids[at] ?? "", ids[at + 1] ?? "");
+      // Two queries' link and decision rows in one turn: one insert.
+      const first = [
+        batched.recordAll?.(pair(0)),
+        batched.recordAll?.(pair(2)),
+      ];
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(statements).toEqual([4]);
+      // Recorded while it is held: all in the next insert, in order.
+      const next = [batched.recordAll?.(pair(4)), batched.recordAll?.(pair(6))];
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(statements).toEqual([4]);
+      expect(await rowsOf(ids)).toEqual([]);
+      release(undefined);
+      await Promise.all([...first, ...next]);
+      expect(statements).toEqual([4, 4]);
+      const rows = await rowsOf(ids);
+      expect(rows.map((row) => row.request_id)).toEqual([
+        ids[0],
+        ids[1],
+        ids[2],
+        ids[3],
+        ids[4],
+        ids[5],
+        ids[6],
+        ids[7],
+      ]);
+    });
+
+    it("refuses every caller of a failed insert and every row recorded after it, writing none of them", async () => {
+      const ids = Array.from({ length: 6 }, () => randomUUID());
+      requests.push(...ids);
+      const { log, statements } = counted();
+      const batched = batchedAuditLog(log);
+      const [link, decided] = events(ids[0] ?? "", ids[1] ?? "");
+      if (link === undefined || decided === undefined)
+        throw new Error("no event");
+      const good = batched.recordAll?.(events(ids[2] ?? "", ids[3] ?? ""));
+      // The table's check constraint refuses any other decision.
+      const bad = batched.recordAll?.([
+        link,
+        { ...decided, decision: "maybe" as "allow" },
+      ]);
+      await expect(good).rejects.toBeInstanceOf(AuditUnavailable);
+      await expect(bad).rejects.toBeInstanceOf(AuditUnavailable);
+      await expect(
+        batched.record({ ...decided, requestId: ids[4] ?? "" }),
+      ).rejects.toBeInstanceOf(AuditUnavailable);
+      expect(statements).toEqual([4]);
+      expect(await rowsOf(ids)).toEqual([]);
+    });
   });
 });

@@ -665,6 +665,11 @@ export function createPageRead(deps: Deps) {
       );
     // The query nearest the top of the page reaches anfra first.
     const gate = priorityGate(PAGE_READ_ANFRA_LANES);
+    // An answer whose result row is still being written waits here, not in
+    // its lane, and its parts go once the row commits. A row that fails, or
+    // a send that does, stops the read: nothing more is sent, and it fails.
+    const sending: Promise<void>[] = [];
+    let failed: { error: unknown } | undefined;
     const run = (query: PlannedQuery, index: number) => async () => {
       if (sent.overflow) return;
       signal.throwIfAborted();
@@ -672,7 +677,9 @@ export function createPageRead(deps: Deps) {
         await payPrepaidBatch(prepaid, principal, query.dataset);
         // Each answer's lease ends once its parts are sent.
         const child = new AbortController();
+        let handed = false;
         try {
+          let written: Promise<void> | undefined;
           const queryDataset = storesAnswer(query)
             ? deps.queries.queryDataset
             : (deps.queries.queryPageDataset ?? deps.queries.queryDataset);
@@ -691,6 +698,9 @@ export function createPageRead(deps: Deps) {
               requestId,
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
+              okWritten: (commit) => {
+                written = commit;
+              },
               anfraGate: gate(index, signal),
               place: { rank: index, read: requestId },
             },
@@ -701,18 +711,39 @@ export function createPageRead(deps: Deps) {
             priority: query.priority,
             timings: answer.timings,
           });
-          for (const part of query.parts) {
-            const own = partAnswer(answer, part);
-            await send({
-              block: part.block,
-              part: part.part,
-              answer: part.tableLayout
-                ? { ...own, table_layout: part.tableLayout }
-                : own,
-            });
+          const sendParts = async () => {
+            for (const part of query.parts) {
+              const own = partAnswer(answer, part);
+              await send({
+                block: part.block,
+                part: part.part,
+                answer: part.tableLayout
+                  ? { ...own, table_layout: part.tableLayout }
+                  : own,
+              });
+            }
+          };
+          if (written === undefined) await sendParts();
+          else {
+            const commit = written;
+            handed = true;
+            sending.push(
+              (async () => {
+                try {
+                  // On record first (rule 5), then sent.
+                  await commit;
+                  if (failed === undefined) await sendParts();
+                } catch (error) {
+                  failed ??= { error };
+                  stopped.abort();
+                } finally {
+                  child.abort();
+                }
+              })(),
+            );
           }
         } finally {
-          child.abort();
+          if (!handed) child.abort();
         }
       } catch (error) {
         // A query the stop cut short has nothing left to send.
@@ -798,8 +829,11 @@ export function createPageRead(deps: Deps) {
           PAGE_READ_HEAD_START,
         );
     } finally {
+      // Every answer handed on settles before the read ends, on any path.
+      await Promise.all(sending);
       clearTimeout(deadline);
     }
+    if (failed !== undefined) throw failed.error;
     if (sent.late) await emit(deadlineLine(deadlineMs));
     if (sent.overflow) return;
     timings.sort((left, right) => left.query - right.query);

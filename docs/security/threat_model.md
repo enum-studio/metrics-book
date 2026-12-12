@@ -4053,6 +4053,18 @@ the route in `apps/api/src/rest/pages.ts`.
   whatever the query service keeps for any query (the kept compile of a
   governed query, the stored result). A part refused by its query carries
   that refusal; the rest of the page still reads.
+- **Its audit rows go out together, and nothing leaves before them.** The
+  read's queries write their rows through one batched log
+  (`batchedAuditLog`, keyed by the read's prepaid receipt): rows recorded
+  while an insert is in flight go in the next one, so a page of many queries
+  makes a few inserts, not one per row. A query still waits for its decision
+  row before anfra. Its result row is handed to the read instead of held in
+  the query's lane: the read sends none of that answer's parts before the
+  row commits. A failed insert refuses every row in it and every row after
+  it, the read sends nothing more, and it fails as a refused audit always
+  has (rule 5). Parts already sent belonged to rows already committed.
+  Tests: `audit-log_security_test.ts` ("a read's batched log") and
+  `page-read_security_test.ts` ("a page read's audit rows").
 - **AQL comes from page definitions only.** The body holds the page's filter
   values, an entity value and `plan`. Filters the page does not declare are
   ignored; period and comparison come from fixed lists and become computed

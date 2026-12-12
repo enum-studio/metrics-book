@@ -1,4 +1,10 @@
 import { DEFAULT_UI } from "../services/ui.js";
+import {
+  type AuditEvent,
+  type AuditLog,
+  AuditUnavailable,
+  recordEach,
+} from "../audit/audit-log.js";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { Server } from "node:http";
@@ -379,6 +385,7 @@ function services(
     failEmit,
     alerts,
     limiter = createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    audit = fixture.audit,
   }: {
     before?: (n: number) => Promise<unknown> | undefined;
     anonymousAnswerBytes?: number;
@@ -390,6 +397,8 @@ function services(
     alerts?: Pick<AlertService, "evaluateInRead">;
     /** Counts the read's own tokens. */
     limiter?: RateLimiter;
+    /** Where the read's queries write their audit rows. */
+    audit?: AuditLog;
   } = {},
 ) {
   const datasets: DatasetCatalog = {
@@ -407,7 +416,7 @@ function services(
     results: resultStore,
     catalog: datasets,
     authorizer,
-    audit: fixture.audit,
+    audit,
     engine: {
       ...engine,
       queryRows: async (
@@ -520,6 +529,85 @@ const read = (
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
+
+// A page read's queries write their rows through one batched log, and a lane
+// hands an answer on before its result row commits: the answer's parts are
+// sent only once it has, and a failed insert refuses the rest of the read.
+describe("a page read's audit rows", () => {
+  /** fixture.audit, every insert's rows seen first and passed through `gate`. */
+  function gated(gate: (rows: readonly AuditEvent[]) => Promise<void> | void) {
+    const inserts: (readonly AuditEvent[])[] = [];
+    const write = async (rows: readonly AuditEvent[]) => {
+      inserts.push(rows);
+      await gate(rows);
+      await recordEach(fixture.audit, rows);
+    };
+    const audit: AuditLog = {
+      record: (event) => write([event]),
+      recordAll: (events) => write(events),
+    };
+    return { audit, inserts };
+  }
+  const resultRow = (rows: readonly AuditEvent[]) =>
+    rows.some((row) => row.action === "query" && row.status === "ok");
+
+  it("sends no part of an answer before its result row commits, then every part", async () => {
+    const { promise: held, resolve: release } =
+      Promise.withResolvers<undefined>();
+    const { promise: seen, resolve: saw } = Promise.withResolvers<undefined>();
+    const { audit, inserts } = gated(async (rows) => {
+      if (!resultRow(rows)) return;
+      saw(undefined);
+      await held;
+    });
+    const { pageRead } = services([], { audit });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    const ran = started.run((line) => {
+      lines.push(line);
+    });
+    await seen;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(parts(lines)).toEqual([]);
+    release(undefined);
+    await ran;
+    expect(parts(lines).length).toBeGreaterThan(0);
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 2 });
+    // Every query wrote its link, decision and result rows.
+    const rows = inserts.flat();
+    const queried = rows.filter((row) => row.action === "query");
+    expect(queried.filter((row) => row.status === "decided")).toHaveLength(2);
+    expect(queried.filter((row) => row.status === "ok")).toHaveLength(2);
+    expect(rows.filter((row) => row.action === "link_query")).toHaveLength(2);
+  });
+
+  it("refuses the whole read when an insert of its rows fails, sending no answer", async () => {
+    const { audit } = gated((rows) => {
+      if (resultRow(rows))
+        throw new AuditUnavailable({ cause: new Error("the insert failed") });
+    });
+    const { pageRead } = services([], { audit });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await expect(
+      started.run((line) => {
+        lines.push(line);
+      }),
+    ).rejects.toBeInstanceOf(AuditUnavailable);
+    expect(parts(lines).filter((line) => "answer" in line)).toEqual([]);
+    expect(lines.some((line) => "done" in line)).toBe(false);
+  });
+});
 
 describe("who may read a page's data", () => {
   it("streams a person's page and refuses a page their roles do not open", async () => {
