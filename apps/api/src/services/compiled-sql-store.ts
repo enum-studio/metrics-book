@@ -108,10 +108,22 @@ export function sharedCompiledSql(options: {
   };
   logger: Logger;
   now?: () => number;
+  /** How long boot waits for its compiles: BOOT_COMPILE_MS, shorter in tests. */
+  bootMs?: number;
 }): CompiledSql & {
   /** The compiler stamp in use, or null while anfra cannot say. */
   compiler: () => Promise<string | null>;
-  warm(): Promise<WarmReport>;
+  /**
+   * With `planned`, the queries every page's default read sends
+   * (compile-pages-ahead.ts), compiled first, inside the same budget.
+   */
+  warm(planned?: () => Promise<readonly AheadRequest[]>): Promise<WarmReport>;
+  /**
+   * Compiles the requests whose SQL is not kept yet, behind readers, and
+   * keeps them as a run keeps them; the next pass's after a publish or a
+   * catalog sync. Each passes the checks a stored request passes first.
+   */
+  compilePlanned(requests: readonly AheadRequest[]): Promise<AheadReport>;
   /** Up to `limit` served datasets, those readers used most recently first. */
   recentDatasets(limit: number): Promise<string[]>;
   /**
@@ -290,6 +302,19 @@ export function sharedCompiledSql(options: {
     return reprobing;
   };
   let preloaded: string[] = [];
+  // Reads what is kept without marking it read: compiling ahead is not a
+  // reader.
+  const keptUnread = async (key: string): Promise<string | undefined> => {
+    const kept = memory.get(key);
+    if (kept !== undefined) return kept;
+    const stamp = await compiler();
+    if (stamp === null) return undefined;
+    const { rows } = await pool.query<{ sql: string }>(
+      "select sql from compiled_sql where key = $1 and compiler = $2",
+      [key, stamp],
+    );
+    return rows[0]?.sql;
+  };
   // One compile ahead of midnight at a time; it stops at the day's turn.
   let ahead: Promise<AheadReport | undefined> | undefined;
   let aheadTimer: NodeJS.Timeout | undefined;
@@ -303,19 +328,7 @@ export function sharedCompiledSql(options: {
           { pool, engine, catalog, admission: options.admission, now },
           {
             compiler,
-            // Reads what is kept without marking it read: compiling ahead
-            // is not a reader.
-            get: async (key) => {
-              const kept = memory.get(key);
-              if (kept !== undefined) return kept;
-              const stamp = await compiler();
-              if (stamp === null) return undefined;
-              const { rows } = await pool.query<{ sql: string }>(
-                "select sql from compiled_sql where key = $1 and compiler = $2",
-                [key, stamp],
-              );
-              return rows[0]?.sql;
-            },
+            get: keptUnread,
             store,
             // Stops at the day's turn: what is left is the new day's, which
             // its readers compile.
@@ -370,7 +383,24 @@ export function sharedCompiledSql(options: {
     },
     recentDatasets: async (limit) =>
       (await probeOrder(pool, catalog)).slice(0, limit),
-    warm: () =>
+    compilePlanned: (requests) =>
+      compileAhead(
+        {
+          engine,
+          catalog,
+          get: keptUnread,
+          keep: async (key, sql, shared) => {
+            memory.set(key, sql);
+            await store(key, sql, shared);
+          },
+          ...(options.admission && { admission: options.admission }),
+          now,
+          stop: stopped,
+        },
+        admittedAll(requests),
+        "today",
+      ),
+    warm: (planned) =>
       warmCompiledSql(
         {
           memory,
@@ -380,6 +410,7 @@ export function sharedCompiledSql(options: {
           logger,
           now,
           admission: options.admission,
+          bootMs: options.bootMs ?? BOOT_COMPILE_MS,
         },
         {
           compiler,
@@ -389,6 +420,7 @@ export function sharedCompiledSql(options: {
             preloaded = sql;
           },
           stop: stopped,
+          ...(planned && { planned }),
         },
       ),
   };
@@ -422,10 +454,30 @@ function admittedRequest(row: {
   return { dataset: row.dataset, aql: row.aql, input };
 }
 
+/** Each request admittedRequest admits, once, in the order given. */
+function admittedAll(requests: readonly AheadRequest[]): AheadRequest[] {
+  const seen = new Set<string>();
+  return requests.flatMap((request) => {
+    const admitted = admittedRequest(request);
+    if (admitted === undefined) return [];
+    const at = JSON.stringify([
+      admitted.dataset,
+      admitted.aql,
+      admitted.input ?? null,
+    ]);
+    if (seen.has(at)) return [];
+    seen.add(at);
+    return [admitted];
+  });
+}
+
 export type WarmReport = {
   /** Datasets anfra compiled a probe for, so a reader's first query skips its load. */
   probed: number;
   preloaded: number;
+  /** Queries of the pages' default reads (compile-pages-ahead.ts), and how many were compiled. */
+  planned: number;
+  plannedCompiled: number;
   recompiled: number;
   left: number;
   ms: number;
@@ -506,6 +558,7 @@ async function warmCompiledSql(
     logger: Logger;
     now: () => number;
     admission?: AheadAdmission | undefined;
+    bootMs: number;
   },
   own: {
     compiler: () => Promise<string | null>;
@@ -515,6 +568,8 @@ async function warmCompiledSql(
     keep?: (sql: string[]) => void;
     /** Stops the compiles still running after it serves, at shutdown. */
     stop?: () => boolean;
+    /** The pages' default reads' queries, compiled before what readers asked. */
+    planned?: () => Promise<readonly AheadRequest[]>;
   },
 ): Promise<WarmReport> {
   const { memory, pool, engine, catalog, logger, now } = context;
@@ -522,6 +577,8 @@ async function warmCompiledSql(
   const report: WarmReport = {
     probed: 0,
     preloaded: 0,
+    planned: 0,
+    plannedCompiled: 0,
     recompiled: 0,
     left: 0,
     ms: 0,
@@ -629,23 +686,48 @@ async function warmCompiledSql(
       report.probed = probed[0] ?? 0;
       // Side by side across anfra's processes, behind any reader once the
       // api serves; kept as a run keeps it.
-      await compileAhead(
-        {
-          engine,
-          catalog,
-          get: (key) => memory.get(key),
-          keep: async (key, sql, shared) => {
-            memory.set(key, sql);
-            await own.store(key, sql, shared);
-          },
-          ...(context.admission && { admission: context.admission }),
-          ...(own.stop && { stop: own.stop }),
-          now,
-          each: (compiled) => {
-            if (compiled) report.recompiled += 1;
-            report.left -= 1;
-          },
+      const ahead = (each: (compiled: boolean) => void) => ({
+        engine,
+        catalog,
+        get: (key: string) => memory.get(key),
+        keep: async (key: string, sql: string, shared: SharedCompile) => {
+          memory.set(key, sql);
+          await own.store(key, sql, shared);
         },
+        ...(context.admission && { admission: context.admission }),
+        ...(own.stop && { stop: own.stop }),
+        now,
+        each: (compiled: boolean) => {
+          each(compiled);
+          report.left -= 1;
+        },
+      });
+      // Every page's default read first: a page nobody read under this
+      // definition has no stored request, and its first reader would
+      // compile each of its queries.
+      if (own.planned !== undefined) {
+        const planned = admittedAll(
+          await own.planned().catch((error: unknown) => {
+            logger.warn("pages not planned ahead", {
+              error: error instanceof Error ? error.name : "unknown",
+            });
+            return [];
+          }),
+        );
+        report.planned = planned.length;
+        report.left += planned.length;
+        await compileAhead(
+          ahead((compiled) => {
+            if (compiled) report.plannedCompiled += 1;
+          }),
+          planned,
+          "today",
+        );
+      }
+      await compileAhead(
+        ahead((compiled) => {
+          if (compiled) report.recompiled += 1;
+        }),
         pending,
         "today",
       );
@@ -653,7 +735,7 @@ async function warmCompiledSql(
     const all = compileAll();
     await Promise.race([
       all,
-      new Promise((resolve) => setTimeout(resolve, BOOT_COMPILE_MS).unref()),
+      new Promise((resolve) => setTimeout(resolve, context.bootMs).unref()),
     ]);
   } catch (error) {
     logger.warn("compiled SQL warm-up stopped", {

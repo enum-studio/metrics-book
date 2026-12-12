@@ -3,6 +3,7 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import { createLogger } from "../log.js";
+import { SOURCE_CHECK_PREFIX } from "./query-masking.js";
 import {
   compiledSqlCache,
   compiledSqlKey,
@@ -59,6 +60,11 @@ function apiProcess(
     datasets?: string[];
     /** Each dataset's own compile digest, as the catalog gives it. */
     own?: Record<string, string>;
+    admission?: {
+      slots: number;
+      state: () => { freeUnits: number; waiting: number };
+    };
+    bootMs?: number;
   } = {},
 ) {
   const compiles: string[] = [];
@@ -94,6 +100,8 @@ function apiProcess(
     },
     logger,
     now: options.now,
+    ...(options.admission && { admission: options.admission }),
+    ...(options.bootMs !== undefined && { bootMs: options.bootMs }),
   });
   return { store, compiles };
 }
@@ -458,5 +466,66 @@ describe("compiled SQL shared across api processes", () => {
     const after = apiProcess();
     await after.store.warm();
     expect(after.compiles).toEqual([SALES]);
+  });
+
+  it("compiles every page's default read at boot, before what readers asked, and only what a reader's request would pass", async () => {
+    const asked = compile(
+      "explore { measures { order_count } }",
+      "b".repeat(64),
+    );
+    apiProcess({ digest: "b".repeat(64) }).store.set(
+      asked.key,
+      "select 'old'",
+      asked,
+    );
+    await stored(1);
+    const after = apiProcess();
+    const page = { dataset: "ecommerce_sales", aql: SALES, input: undefined };
+    const report = await after.store.warm(() =>
+      Promise.resolve([
+        page,
+        page,
+        { ...page, aql: `explore { measures { ${SOURCE_CHECK_PREFIX}x } }` },
+      ]),
+    );
+    expect(report).toMatchObject({
+      planned: 1,
+      plannedCompiled: 1,
+      recompiled: 1,
+      left: 0,
+    });
+    // The page's query first, once; the refused one never reaches anfra.
+    expect(after.compiles).toEqual([SALES, asked.aql]);
+    expect(await apiProcess().store.get(compile(SALES).key)).toBe(
+      `select /* ${SALES} */ 1`,
+    );
+  });
+
+  it("serves at the end of its boot budget however long planning takes", async () => {
+    const started = Date.now();
+    const report = await apiProcess({ bootMs: 200 }).store.warm(
+      () => new Promise<never>(() => undefined),
+    );
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(report.planned).toBe(0);
+  });
+
+  it("compiles a later pass only while no reader waits for anfra", async () => {
+    let busy = true;
+    const { store, compiles } = apiProcess({
+      admission: {
+        slots: 2,
+        state: () =>
+          busy ? { freeUnits: 0, waiting: 1 } : { freeUnits: 2, waiting: 0 },
+      },
+    });
+    const pass = store.compilePlanned([
+      { dataset: "ecommerce_sales", aql: SALES, input: undefined },
+    ]);
+    await delay(300);
+    expect(compiles).toEqual([]);
+    busy = false;
+    expect(await pass).toMatchObject({ asked: 1, kept: 1 });
+    expect(compiles).toEqual([SALES]);
   });
 });

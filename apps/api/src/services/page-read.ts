@@ -568,6 +568,13 @@ export function createPageRead(deps: Deps) {
         : await (opening ?? openPrepaidRead(deps.limiter, principal));
       return {
         plan,
+        /**
+         * Each query the read sends, planned or deferred, as the query
+         * service keys its compiled SQL: what compiling ahead compiles.
+         */
+        requests: [...planned, ...deferred.map(({ query }) => query)].map(
+          ({ dataset, aql, input }) => ({ dataset, aql, input }),
+        ),
         /** The asks the plan answers, each with the query its block runs on its own. */
         asks,
         /** The alerts blocks the read answers, each with the rules it evaluates. */

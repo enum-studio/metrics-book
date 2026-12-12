@@ -20,6 +20,14 @@ import { createDeliveryReconciliation } from "./services/delivery-reconciliation
 import { createMyMetrics } from "./services/my-metrics.js";
 import { createGoalsService } from "./services/goals.js";
 import { createPageRead } from "./services/page-read.js";
+import {
+  createCompilePagesAhead,
+  passTrigger,
+  plannedRequests,
+  planningAudit,
+  planningAuthorizer,
+  recordPass,
+} from "./services/compile-pages-ahead.js";
 import { ANFRA_QUERIES_IN_FLIGHT } from "./semantic/engine.js";
 import { timeMethods, timeResults, timeService } from "./http/timing.js";
 import { createMetricValuesService } from "./services/metric-values.js";
@@ -367,30 +375,40 @@ const services = {
   authorizer,
   audit,
 };
-const reportService = createReportService({
-  ...services,
-  reports,
-  projectRoot: config.projectRoot,
-  ui,
-});
 const {
   source_repository: sourceRepository,
   publish_model_sql: publishModelSql,
   publish_compiled_model_sql: publishCompiledModelSql,
 } = projectSourceSettings(config.projectRoot);
-const modelTests = createModelTestsService({
-  ...services,
-  gitSha: config.gitSha,
-  publicDemo: config.anonymous !== null,
-  testIdKey: modelTestIdKey(config.authSecret),
-  publishSql: {
-    raw: publishModelSql === true,
-    compiled: publishCompiledModelSql === true,
-  },
-});
-const catalogService = timeService(
-  createCatalogService({
-    ...services,
+const reverseEtl = loadReverseEtlCatalog(
+  config.projectRoot,
+  process.env.MB_SYNC_ENABLED === "1",
+  config.anonymous === null ? [] : catalog.syncExamples,
+);
+/**
+ * The report, model test and catalog services over one authorizer and audit
+ * log: the request path's, and the pages' planner's own
+ * (compile-pages-ahead.ts).
+ */
+function catalogServices(base: typeof services) {
+  const reportService = createReportService({
+    ...base,
+    reports,
+    projectRoot: config.projectRoot,
+    ui,
+  });
+  const modelTests = createModelTestsService({
+    ...base,
+    gitSha: config.gitSha,
+    publicDemo: config.anonymous !== null,
+    testIdKey: modelTestIdKey(config.authSecret),
+    publishSql: {
+      raw: publishModelSql === true,
+      compiled: publishCompiledModelSql === true,
+    },
+  });
+  const catalogService = createCatalogService({
+    ...base,
     reports: reportService,
     modelTests,
     pages,
@@ -399,14 +417,13 @@ const catalogService = timeService(
       projectSource: { repository: sourceRepository, gitSha: config.gitSha },
     }),
     allowAnonymousModelPaths: config.anonymous !== null,
-    reverseEtl: loadReverseEtlCatalog(
-      config.projectRoot,
-      process.env.MB_SYNC_ENABLED === "1",
-      config.anonymous === null ? [] : catalog.syncExamples,
-    ),
-  }),
-  "catalog",
-);
+    reverseEtl,
+  });
+  return { reportService, modelTests, catalogService };
+}
+const live = catalogServices(services);
+const { reportService, modelTests } = live;
+const catalogService = timeService(live.catalogService, "catalog");
 const search = createSearchService({
   ...services,
   limiter,
@@ -702,6 +719,34 @@ const pageRead = createPageRead({
   alerts: alertService,
   limiter,
 });
+// The pages' planner (compile-pages-ahead.ts): catalog and page services of
+// its own, which decide for it alone and keep no audit row, and a page read
+// that plans and runs nothing.
+const planningBase = {
+  ...services,
+  authorizer: planningAuthorizer(),
+  audit: planningAudit(),
+};
+const planningCatalog = catalogServices(planningBase).catalogService;
+const plannedPages = plannedRequests({
+  pageRead: createPageRead({
+    pages: createPageService({
+      ...planningBase,
+      pages,
+      catalogService: planningCatalog,
+    }),
+    catalog: planningCatalog,
+    queries: {
+      weekStarts: queries.weekStarts,
+      queryDataset: () =>
+        Promise.reject(new Error("the pages' planner runs no query")),
+    },
+    datasets: catalog,
+    limiter,
+  }),
+  pagePaths: () => pages.pages.map((page) => page.path),
+  logger,
+});
 // The shapes the access rules give: each assignment's roles and attributes,
 // from the database when people are managed there, else access files.
 const assignedShapes = async (): Promise<WarmShape[]> => {
@@ -980,8 +1025,28 @@ await app.authenticate.ready.catch(refuseToStart);
 // day changed is compiled again across anfra's processes, for at most 20 s,
 // so the first readers after a deploy do not each wait on anfra; the rest
 // go on behind readers. Each next day's SQL is then compiled before 00:00
-// UTC. It never refuses to start.
-await ops.warmCompiledSql();
+// UTC. Every page's default read is compiled first, so a page nobody read
+// under this definition is compiled too, and the pass is audited once. It
+// never refuses to start.
+const bootWarm = await ops.warmCompiledSql(plannedPages);
+await recordPass(audit, {
+  trigger: "boot",
+  planned: bootWarm.planned,
+  compiled: bootWarm.plannedCompiled,
+  ms: bootWarm.ms,
+}).catch((error: unknown) => {
+  logger.warn("compile ahead not audited", {
+    error: error instanceof Error ? error.name : "unknown",
+  });
+});
+// Then again after each catalog sync or publish, behind readers.
+const pagesAhead = createCompilePagesAhead({
+  planned: plannedPages,
+  compile: (requests) => ops.compilePlanned(requests),
+  trigger: () => passTrigger(limiterPool),
+  audit,
+  logger,
+});
 // The catalog graph is read now and about 2 s after each catalog change,
 // such as a catalog sync, so a person's request rarely reads it whole. A
 // failure is logged at most once a minute, the keeper waits longer before
@@ -1046,6 +1111,7 @@ const server = serve(
 // Warms every page for every reader shape now, then again whenever a publish,
 // a catalog sync or a new UTC day changes what the kept answers hold.
 answerWarmUp.start();
+pagesAhead.start();
 
 // Today's kept plans are parsed and proved once more after the api listens,
 // so its first readers find them parsed. It yields between plans.
@@ -1055,6 +1121,7 @@ function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
   // Stops starting warm reads now; the one in flight ends with the requests.
   const warmUpStopped = answerWarmUp.stop();
+  const pagesAheadStopped = pagesAhead.stop();
   auth.anonymousLimits?.close();
   app.authenticate.close();
   // Stops taking connections and waits for the requests in flight, then
@@ -1066,6 +1133,7 @@ function shutDown(signal: NodeJS.Signals): void {
     }
     Promise.all([
       warmUpStopped,
+      pagesAheadStopped,
       graphKeeper.stop(),
       tagKeeper.stop(),
       proofWarm.stop(),

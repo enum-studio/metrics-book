@@ -70,6 +70,7 @@ function harness(
         });
         return Promise.resolve({
           plan: { queries: [], refused: [], dated_sql: { kept: true } },
+          requests: [],
           run: () => Promise.resolve(),
         } as never);
       },
@@ -273,6 +274,7 @@ describe("a warm-up pass", () => {
             start: () =>
               Promise.resolve({
                 plan: { queries: [], refused: [], dated_sql: { kept: true } },
+                requests: [],
                 run: async () => {
                   inFlight++;
                   peak = Math.max(peak, inFlight);
