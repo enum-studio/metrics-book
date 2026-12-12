@@ -162,12 +162,14 @@ async function assertPoolDeadlines() {
     .parse(
       JSON.parse(await docker("exec", api, "cat", "/tmp/recovery-pools.json")),
     );
-  expect(snapshots).toHaveLength(13);
-  expect(snapshots.filter((pool) => pool.connect === 2000)).toHaveLength(12);
+  // Fourteen pools: the tag catalog listener's own (#419) has the main
+  // pool's two-second deadlines, so two pools have them.
+  expect(snapshots).toHaveLength(14);
+  expect(snapshots.filter((pool) => pool.connect === 2000)).toHaveLength(13);
   expect(snapshots.filter((pool) => pool.connect === 6000)).toHaveLength(1);
   expect(
     snapshots.filter((pool) => pool.statement === 2000 && pool.query === 2100),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
   expect(
     snapshots.filter(
       (pool) => pool.statement === 30000 && pool.query === 40000,
