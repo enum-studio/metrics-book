@@ -1,5 +1,9 @@
 import type { QueryInput } from "@metrics-book/charts/page-filters";
-import { partNames, type TableLayout } from "@metrics-book/charts/page-queries";
+import {
+  pageReadRequest,
+  partNames,
+  type TableLayout,
+} from "@metrics-book/charts/page-queries";
 import {
   queryOptions,
   useQuery,
@@ -10,9 +14,15 @@ import {
 } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { freshWindow } from "../api/answer-cache";
-import { api, ApiError, failed, read } from "../api/client";
+import { api, ApiError, failed, openedHere, read } from "../api/client";
 import type { operations } from "../api/schema";
 import { rendererPagePath } from "./data";
+import {
+  pageReadUrl,
+  recordEarlyRead,
+  sharedNow,
+  takeEarlyRead,
+} from "./early-read";
 import type { FilterSearch } from "./filters";
 import type { PageViewer } from "./viewer";
 
@@ -39,17 +49,32 @@ type DeferredQuery = {
   page_size?: number;
 };
 
+/** An alerts block's rules, as `GET /api/v1/alerts` answers them. */
+export type AlertList =
+  operations["evaluate_alerts"]["responses"][200]["content"]["application/json"]["alerts"];
+
+/** The part an alerts block's line names. */
+export const ALERTS_PART = "alerts";
+
 /** One NDJSON line of a read, parsed. */
 export type PageReadLine =
   | { kind: "deferred"; queries: ReadonlyMap<string, DeferredQuery> }
   | { kind: "answer"; block: string; part: string; answer: QueryAnswer }
+  | { kind: "alerts"; block: string; part: string; alerts: AlertList }
   | { kind: "refused"; block: string; part: string; error: ApiError }
   /** The read stopped: every part still pending fails with this refusal. */
   | { kind: "stop"; error: ApiError }
-  | { kind: "done"; queries: number };
+  | { kind: "done"; queries: number; timing?: ServerTiming };
+
+/**
+ * Where the server spent the read's time, on a signed-in reader's done line
+ * (the API's TimingSummary); the browser only hands it to page-timing.ts.
+ */
+export type ServerTiming = Readonly<Record<string, unknown>>;
 
 type Landed =
   | { status: "answer"; answer: QueryAnswer }
+  | { status: "alerts"; alerts: AlertList }
   | { status: "error"; error: ApiError };
 
 /** What a read has answered so far, kept as the read query's data. */
@@ -68,6 +93,8 @@ export type PageReadSnapshot = {
   stop: ApiError | null;
   /** The queries the read ran, from its done line. */
   queries: number | null;
+  /** The server's timing, from a signed-in reader's done line. */
+  timing?: ServerTiming;
 };
 
 export const partKey = (block: string, part: string) => `${block} ${part}`;
@@ -123,6 +150,26 @@ function isQueryAnswer(value: unknown): value is QueryAnswer {
         value.next_cursor === null &&
         value.total_rows === result.records.length &&
         typeof value.request_id === "string"))
+  );
+}
+
+/** The fields of each alert that the alerts block reads. */
+function isAlertList(value: unknown): value is AlertList {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (alert: unknown) =>
+        isRecord(alert) &&
+        typeof alert.rule === "string" &&
+        typeof alert.severity === "string" &&
+        isRecord(alert.when) &&
+        isRecord(alert.metric) &&
+        isRecord(alert.period) &&
+        Array.isArray(alert.groups) &&
+        alert.groups.every(
+          (group: unknown) => isRecord(group) && isRecord(group.by),
+        ),
+    )
   );
 }
 
@@ -227,12 +274,18 @@ export function parseLine(text: string): PageReadLine {
   if (Array.isArray(value.deferred))
     return { kind: "deferred", queries: deferredQueries(value.deferred) };
   if (value.done === true && typeof value.queries === "number")
-    return { kind: "done", queries: value.queries };
+    return {
+      kind: "done",
+      queries: value.queries,
+      ...(isRecord(value.timing) && { timing: value.timing }),
+    };
   const error = value.error === undefined ? undefined : refusalOf(value.error);
   if (typeof value.block === "string" && typeof value.part === "string") {
     const { block, part } = value;
     if (isQueryAnswer(value.answer))
       return { kind: "answer", block, part, answer: value.answer };
+    if (part === ALERTS_PART && isAlertList(value.alerts))
+      return { kind: "alerts", block, part, alerts: value.alerts };
     if (error !== undefined) return { kind: "refused", block, part, error };
   } else if (error !== undefined) return { kind: "stop", error };
   throw unreadable();
@@ -250,20 +303,28 @@ export function applyLine(
         deferred: { generation: snapshot.generation, queries: line.queries },
       };
     case "answer":
+    case "alerts":
     case "refused": {
       const parts = new Map(snapshot.parts);
       parts.set(
         partKey(line.block, line.part),
         line.kind === "answer"
           ? { status: "answer", answer: line.answer }
-          : { status: "error", error: line.error },
+          : line.kind === "alerts"
+            ? { status: "alerts", alerts: line.alerts }
+            : { status: "error", error: line.error },
       );
       return { ...snapshot, parts };
     }
     case "stop":
       return { ...snapshot, phase: "stopped", stop: line.error };
     case "done":
-      return { ...snapshot, phase: "done", queries: line.queries };
+      return {
+        ...snapshot,
+        phase: "done",
+        queries: line.queries,
+        ...(line.timing !== undefined && { timing: line.timing }),
+      };
   }
 }
 
@@ -312,6 +373,15 @@ const readKey = (
     ? ["pages", "read", path, filters, parameter, viewer]
     : ["pages", "read", path, filters, parameter, viewer, blocks];
 
+/** The early read's response as the api client answers a streamed read. */
+async function adoptEarly(pending: Promise<Response>) {
+  const response = await pending;
+  if (response.ok)
+    return { data: response.body, error: undefined, response } as const;
+  const error: unknown = await response.json().catch(() => undefined);
+  return { data: undefined, error, response } as const;
+}
+
 /**
  * The open page's one read, keyed by its path, its own filters, its entity
  * and who reads it (null when the account could not be read): a change of
@@ -343,27 +413,52 @@ export const pageReadQuery = (
     queryFn: async ({ client, signal, queryKey }) => {
       let snapshot = startSnapshot();
       client.setQueryData(queryKey, snapshot);
-      const body = await read(
-        api.POST("/api/v1/pages/{path}/read", {
-          params: { path: { path } },
-          // The export credential checks the same literal separators as the router.
-          ...(caller === "renderer" && {
-            pathSerializer: (template: string) =>
-              template.replace("{path}", rendererPagePath(path)),
-          }),
-          body: {
-            ...(caller === "interactive" &&
-              (viewer === "anonymous" || viewer?.startsWith("person:")) && {
-                inline_complete: true,
-              }),
-            ...(deferKpiComparisons && { defer_kpi_comparison_series: true }),
-            ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),
-            ...(parameter !== null && { parameter }),
-            ...(blocks !== undefined && { blocks: [...blocks] }),
+      const json = pageReadRequest({
+        viewer,
+        interactive: caller === "interactive",
+        filters,
+        parameter,
+        blocks,
+      });
+      // The typed body the client checks; the bytes sent are `json`.
+      const request = JSON.parse(json) as NonNullable<
+        operations["read_page"]["requestBody"]
+      >["content"]["application/json"];
+      // The open page's own read can start from the HTML (early-read.ts):
+      // taken only when it is this exact request.
+      const opened = caller === "interactive" && blocks === undefined;
+      const shared = opened ? sharedNow() : null;
+      const early = opened ? takeEarlyRead(pageReadUrl(path), json) : undefined;
+      if (early !== undefined) {
+        if (signal.aborted) early.controller.abort();
+        signal.addEventListener(
+          "abort",
+          () => {
+            early.controller.abort();
           },
-          parseAs: "stream",
-          signal,
-        }),
+          { once: true },
+        );
+      }
+      // Recorded as it is sent: a person who leaves before a slow answer
+      // arrives still opens the page early next time. A document another
+      // site opened records nothing for one the person opens.
+      if (opened && openedHere())
+        recordEarlyRead({ path, body: json, filters, shared });
+      const body = await read(
+        early !== undefined
+          ? adoptEarly(early.response)
+          : api.POST("/api/v1/pages/{path}/read", {
+              params: { path: { path } },
+              // The export credential checks the same literal separators as the router.
+              ...(caller === "renderer" && {
+                pathSerializer: (template: string) =>
+                  template.replace("{path}", rendererPagePath(path)),
+              }),
+              body: request,
+              bodySerializer: () => json,
+              parseAs: "stream",
+              signal,
+            }),
       );
       if (body === null) throw unreadable();
       await readLines(body, signal, (line) => {
@@ -505,6 +600,7 @@ export const partSource = (
 
 type Outcome =
   | { answer: QueryAnswer }
+  | { alerts: AlertList }
   | { error: Error }
   /** A later fetch of the read replaced this one. */
   | { superseded: true }
@@ -526,6 +622,7 @@ export function partOutcome(
   if (snapshot.generation > generation) return { superseded: true };
   const landed = snapshot.parts.get(partKey(block, part));
   if (landed?.status === "answer") return { answer: landed.answer };
+  if (landed?.status === "alerts") return { alerts: landed.alerts };
   if (landed?.status === "error") return { error: landed.error };
   // A guide block whose figure list the catalog refused has no figures
   // planned at all: each figure fails with the block's own refusal.
@@ -552,12 +649,41 @@ export function partOutcome(
  * part's refusal, the read's stop or the read's own failure, as the block's
  * own query would have failed.
  */
-export function pagePart(
+export async function pagePart(
   client: QueryClient,
   source: BlockRead,
   part: string,
   signal: AbortSignal,
 ): Promise<QueryAnswer> {
+  const landed = await landedPart(client, source, part, signal);
+  if ("answer" in landed) return landed.answer;
+  throw new Error(
+    `The page read's part ${part} for block ${source.block} is not a query's answer.`,
+  );
+}
+
+/**
+ * An alerts block's rules, once the read answers them. It fails as
+ * `pagePart` fails, and as the block's own `GET /api/v1/alerts` would.
+ */
+export async function pageAlerts(
+  client: QueryClient,
+  source: BlockRead,
+  signal: AbortSignal,
+): Promise<AlertList> {
+  const landed = await landedPart(client, source, ALERTS_PART, signal);
+  if ("alerts" in landed) return landed.alerts;
+  throw new Error(
+    `The page read's part ${ALERTS_PART} for block ${source.block} is not an alerts answer.`,
+  );
+}
+
+function landedPart(
+  client: QueryClient,
+  source: BlockRead,
+  part: string,
+  signal: AbortSignal,
+): Promise<{ answer: QueryAnswer } | { alerts: AlertList }> {
   const cache = client.getQueryCache();
   // Looked up once: each line notifies every listener, and a scan of the
   // whole cache per line, part and observer grows with all three.
@@ -583,7 +709,7 @@ export function pagePart(
       );
       if (outcome === undefined) return;
       stop();
-      if ("answer" in outcome) resolve(outcome.answer);
+      if ("answer" in outcome || "alerts" in outcome) resolve(outcome);
       else if ("error" in outcome) {
         if (import.meta.env.DEV && !(outcome.error instanceof ApiError))
           console.error(outcome.error.message);

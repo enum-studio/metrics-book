@@ -569,6 +569,8 @@ UPDATE public.notification_delivery
 SET status='failed', reason='sender_failed'
 WHERE channel IN ('email','slack') AND status IN ('pending','sending');
 -- restored-delivery-finalization:end
+DELETE FROM public.change_record;
+UPDATE public.change_horizon SET horizon = pg_current_xact_id();
 COMMIT;
 DO $$ BEGIN
 IF EXISTS (SELECT FROM access_impersonation UNION ALL SELECT FROM oauth_access_token
@@ -591,6 +593,9 @@ The compared schema holds the access guards and no archived trigger.
 Curation homes, ordering, revisions and audit share the access snapshot; later
 edits are lost. After fresh sign-in, targets resolve against served definitions.
 Missing or hidden targets disappear from home and remain unavailable editor slots.
+It also deletes the change records an older archive may hold and writes each
+change horizon row anew, so no cached catalog or credential check from before
+the restore holds (`docs/decisions/change_marks.md`).
 The full-recovery test executes these blocks in this order.
 
 An action or external notification pending in the archive may already have been

@@ -2,14 +2,13 @@ import { lazy, Suspense, type ComponentProps, type ReactNode } from "react";
 import type { Markdown } from "../../catalog/markdown/markdown";
 import type { LineView } from "../../charts/line";
 import { Loading } from "../../shell/states";
+import { loadLine, loadMarkdown } from "./renderers";
 
 const Chart = lazy(() =>
-  import("../../charts/line").then(({ LineView }) => ({ default: LineView })),
+  loadLine().then(({ LineView }) => ({ default: LineView })),
 );
 const Text = lazy(() =>
-  import("../../catalog/markdown/markdown").then(({ Markdown }) => ({
-    default: Markdown,
-  })),
+  loadMarkdown().then(({ Markdown }) => ({ default: Markdown })),
 );
 
 /** Exports wait for a renderer's code before checking that it has drawn. */

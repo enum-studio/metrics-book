@@ -1,17 +1,100 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { brotliCompress, constants, gzip } from "node:zlib";
+import type { Plugin } from "vite";
 import { configDefaults, defineConfig } from "vitest/config";
 
+const brotli = promisify(brotliCompress);
+const gzipped = promisify(gzip);
+
+/**
+ * Writes `<file>.br` and `<file>.gz` beside each script, stylesheet and SVG
+ * the build emits, so the api sends them compressed without spending CPU per
+ * request or at start (apps/api/src/spa/spa.ts). Brotli at its densest is too
+ * slow for a request; at build time it costs seconds once. A copy is kept
+ * only when it is smaller than the file.
+ */
+function precompress(): Plugin {
+  return {
+    name: "precompress-assets",
+    apply: "build",
+    async writeBundle(options, bundle) {
+      const dir = options.dir ?? "dist";
+      await Promise.all(
+        Object.keys(bundle)
+          .filter((name) => /\.(js|css|svg)$/.test(name))
+          .map(async (name) => {
+            const body = await readFile(join(dir, name));
+            const [br, gz] = await Promise.all([
+              brotli(body, {
+                params: {
+                  [constants.BROTLI_PARAM_QUALITY]: 11,
+                  [constants.BROTLI_PARAM_SIZE_HINT]: body.length,
+                },
+              }),
+              gzipped(body, { level: 9 }),
+            ]);
+            if (br.length < body.length)
+              await writeFile(join(dir, `${name}.br`), br);
+            if (gz.length < body.length)
+              await writeFile(join(dir, `${name}.gz`), gz);
+          }),
+      );
+    },
+  };
+}
+
+const BOOT = "/src/boot.ts";
+
+/**
+ * Loads the boot script first, before the app's own: it can start the open
+ * page's read while the app downloads (src/boot.ts). A script of its own,
+ * not inline, so the api's CSP stays 'self'.
+ */
+function bootFirst(): Plugin {
+  return {
+    name: "metrics-book:boot-first",
+    enforce: "post",
+    transformIndexHtml(_html, context) {
+      const chunk = Object.values(context.bundle ?? {}).find(
+        (output) =>
+          output.type === "chunk" &&
+          output.isEntry &&
+          output.facadeModuleId?.endsWith(BOOT) === true,
+      );
+      if (context.bundle !== undefined && chunk === undefined)
+        throw new Error(`The build has no chunk for ${BOOT}.`);
+      return [
+        {
+          tag: "script",
+          attrs: {
+            type: "module",
+            async: true,
+            src: chunk === undefined ? BOOT : `/${chunk.fileName}`,
+          },
+          injectTo: "head-prepend",
+        },
+      ];
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), bootFirst(), precompress()],
   // No asset inlined as a data: URL, so the api's CSP needs nothing but 'self'.
   build: {
     assetsInlineLimit: 0,
     rolldownOptions: {
+      // The boot script is an entry of its own, so nothing else joins it.
+      input: { index: "index.html", boot: `.${BOOT}` },
       output: {
         // Code reachable through static imports of the entry loads on every
         // screen. Keep it together while leaving route-only imports lazy.
         manualChunks(id, graph) {
+          if (id.endsWith(BOOT)) return undefined;
           // A Set visits newly added importers once, including in cycles.
           const importers = new Set([id]);
           for (const importer of importers) {

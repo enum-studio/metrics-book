@@ -20,6 +20,7 @@ import { createDeliveryReconciliation } from "./services/delivery-reconciliation
 import { createMyMetrics } from "./services/my-metrics.js";
 import { createGoalsService } from "./services/goals.js";
 import { createPageRead } from "./services/page-read.js";
+import { timeMethods, timeResults, timeService } from "./http/timing.js";
 import { createMetricValuesService } from "./services/metric-values.js";
 import {
   createNotificationSettings,
@@ -91,6 +92,12 @@ import {
 import { createQueryEmbedder } from "./embedding/embedder.js";
 import { guardedFetch } from "./http/guarded-fetch.js";
 import { createCatalogService } from "./services/catalog.js";
+import { keepCatalogGraphWarm } from "./services/catalog-graph.js";
+import {
+  keepTagCatalogsWarm,
+  warmPlanProofs,
+} from "./services/masking-warm.js";
+import { placementCacheCatalogs } from "./services/query-masking.js";
 import { createSearchService } from "./services/search.js";
 import {
   createResourceUsage,
@@ -153,6 +160,8 @@ const pool = databasePool({
 pool.on("error", (error) => {
   logger.error("database connection failed", { error: String(error) });
 });
+// Statements no wrapped service covers are the request's db time.
+timeMethods(pool, "db", ["query", "connect"]);
 
 // Four connections bound stored writers and exports without occupying the auth pool.
 const QUERY_RESULT_CONNECTIONS = 4;
@@ -166,9 +175,8 @@ const queryResultPool = databasePool({
 queryResultPool.on("error", (error) => {
   logger.error("query result connection failed", { error: String(error) });
 });
-export const queryResults = createQueryResultStore(
-  queryResultPool,
-  ANFRA_TIMEOUT_MS,
+export const queryResults = timeResults(
+  createQueryResultStore(queryResultPool, ANFRA_TIMEOUT_MS),
 );
 
 // The audit log has a pool and a role of its own: audit_writer may insert into
@@ -190,6 +198,7 @@ if (config.anonymous !== null)
 limiterPool.on("error", (error) => {
   logger.error("rate-limit connection failed", { error: String(error) });
 });
+timeMethods(limiterPool, "db", ["query", "connect"]);
 
 const previewPool = createReportPreviewPool(config.databaseUrl);
 previewPool.on("error", (error) => {
@@ -251,7 +260,11 @@ try {
 } catch (error) {
   refuseToStart(error);
 }
-const authorizer = createAuthorizer(readCerbosUrl(process.env));
+const authorizer = timeMethods(
+  createAuthorizer(readCerbosUrl(process.env)),
+  "cerbos",
+  ["authorize", "hasAdminPermission", "decide"],
+);
 // Cerbos serves its own image's policies. One older than this api would open a
 // restricted domain to viewer, so the start asks it first and stops unless a
 // restricted dataset is denied to viewer and to the anonymous roles.
@@ -259,8 +272,11 @@ await assertRestrictedClosed(
   authorizer,
   config.anonymous === null ? null : config.anonymous.roles,
 ).catch(refuseToStart);
-const audit = createAuditLog(auditPool, limiterPool);
-const limiter = createRateLimiter(limiterPool);
+const audit = timeMethods(createAuditLog(auditPool, limiterPool), "audit", [
+  "record",
+  "recordAll",
+]);
+const limiter = timeService(createRateLimiter(limiterPool), "rate_limit");
 const monitoring = createMonitoringClient(config.victoriaMetricsUrl);
 const warehouse = resourceWarehouse(config.projectRoot);
 const ops = createOpsRuntime({
@@ -328,22 +344,25 @@ const modelTests = createModelTestsService({
     compiled: publishCompiledModelSql === true,
   },
 });
-const catalogService = createCatalogService({
-  ...services,
-  reports: reportService,
-  modelTests,
-  pages,
-  commit: config.gitSha,
-  ...(sourceRepository && {
-    projectSource: { repository: sourceRepository, gitSha: config.gitSha },
+const catalogService = timeService(
+  createCatalogService({
+    ...services,
+    reports: reportService,
+    modelTests,
+    pages,
+    commit: config.gitSha,
+    ...(sourceRepository && {
+      projectSource: { repository: sourceRepository, gitSha: config.gitSha },
+    }),
+    allowAnonymousModelPaths: config.anonymous !== null,
+    reverseEtl: loadReverseEtlCatalog(
+      config.projectRoot,
+      process.env.MB_SYNC_ENABLED === "1",
+      config.anonymous === null ? [] : catalog.syncExamples,
+    ),
   }),
-  allowAnonymousModelPaths: config.anonymous !== null,
-  reverseEtl: loadReverseEtlCatalog(
-    config.projectRoot,
-    process.env.MB_SYNC_ENABLED === "1",
-    config.anonymous === null ? [] : catalog.syncExamples,
-  ),
-});
+  "catalog",
+);
 const search = createSearchService({
   ...services,
   limiter,
@@ -620,14 +639,18 @@ const recents = createRecents({
   resolve: targetResolver,
   limiter,
 });
+// One page read for the screen and for Markdown, so an agent's page shares
+// the screen's plan, lanes and caches.
+const pageRead = createPageRead({
+  pages: pageService,
+  catalog: catalogService,
+  queries,
+  datasets: catalog,
+  alerts: alertService,
+  limiter,
+});
 const app = createApp({
-  pageRead: createPageRead({
-    pages: pageService,
-    catalog: catalogService,
-    queries,
-    datasets: catalog,
-    limiter,
-  }),
+  pageRead,
   goals: createGoalsService({
     pages,
     catalog: catalogService,
@@ -783,6 +806,8 @@ const app = createApp({
       alerts: alertService,
       ui,
       brand,
+      pageRead,
+      logger,
     }),
   }),
   recordService,
@@ -872,6 +897,60 @@ const app = createApp({
 // Every interface: inside a container the proxy reaches the api from outside.
 await auth.anonymousLimits?.ready.catch(refuseToStart);
 await app.authenticate.ready.catch(refuseToStart);
+// Today's compiled SQL is read back, and what a new definition or anfra
+// changed is compiled again, for at most 15 s, so the first readers after a
+// deploy do not each wait on anfra. It never refuses to start.
+await ops.warmCompiledSql();
+// The catalog graph is read now and about 2 s after each catalog change,
+// such as a catalog sync, so a person's request rarely reads it whole. A
+// failure is logged at most once a minute, the keeper waits longer before
+// each next check, and requests read the graph themselves meanwhile.
+let graphFailureLogged = 0;
+const graphKeeper = keepCatalogGraphWarm(pool, (error) => {
+  if (Date.now() - graphFailureLogged < 60_000) return;
+  graphFailureLogged = Date.now();
+  logger.warn("the catalog graph could not be read ahead; requests read it", {
+    error: String(error),
+  });
+});
+await graphKeeper.ready;
+// The tag catalogs masking reads are read now for every served dataset (up to
+// what the cache keeps, those readers used most recently first), and again when a catalog sync or a publish notifies that
+// they changed (migration 0129), so a reader's first query does not read one
+// whole. Masking still decides every query; a failure is logged at most once
+// a minute and readers read them.
+let tagFailureLogged = 0;
+// The keeper's one listening connection has a pool of its own, so it takes
+// no slot from the requests'. Its LISTEN and UNLISTEN have the main pool's
+// deadlines, so a stalled server cannot hold the keeper or shutdown.
+const tagListenerPool = databasePool({
+  connectionString: config.databaseUrl,
+  max: 1,
+  connectionTimeoutMillis: 2_000,
+  statement_timeout: 2_000,
+  query_timeout: 2_100,
+});
+tagListenerPool.on("error", (error) => {
+  logger.error("tag catalog listener connection failed", {
+    error: String(error),
+  });
+});
+const tagKeeper = keepTagCatalogsWarm(
+  queries,
+  await ops.recentDatasets(placementCacheCatalogs(catalog.names().length)),
+  {
+    listener: () => tagListenerPool.connect(),
+    failed: (error) => {
+      if (Date.now() - tagFailureLogged < 60_000) return;
+      tagFailureLogged = Date.now();
+      logger.warn(
+        "the tag catalogs could not be read ahead; readers read them",
+        { error: String(error) },
+      );
+    },
+  },
+);
+await tagKeeper.ready;
 const server = serve(
   {
     fetch: app.fetch,
@@ -883,6 +962,10 @@ const server = serve(
     logger.info("listening", { port: info.port, git_sha: config.gitSha });
   },
 );
+
+// Today's kept plans are parsed and proved once more after the api listens,
+// so its first readers find them parsed. It yields between plans.
+const proofWarm = warmPlanProofs(ops.takePreloadedSql());
 
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
@@ -896,6 +979,9 @@ function shutDown(signal: NodeJS.Signals): void {
       process.exitCode = 1;
     }
     Promise.all([
+      graphKeeper.stop(),
+      tagKeeper.stop(),
+      proofWarm.stop(),
       alertChecks.stop(),
       deliveryReconciliation.stop(),
       notificationDelivery.stop(),
@@ -904,6 +990,7 @@ function shutDown(signal: NodeJS.Signals): void {
         eventLoop.close();
         return Promise.all([
           pool.end(),
+          tagListenerPool.end(),
           queryResultPool.end(),
           auditPool.end(),
           limiterPool.end(),

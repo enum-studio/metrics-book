@@ -100,6 +100,7 @@ BACKUP_IN = frozenset(
         "catalog_model_test_scope",
         "catalog_node",
         "catalog_sync",
+        "change_horizon",
         "dbt_test_result",
         "embedding_usage",
         "job_request",
@@ -141,6 +142,7 @@ BACKUP_OUT = frozenset(
         "catalog_model_preview",
         "catalog_model_profile",
         "catalog_model_profile_history",
+        "compiled_sql",
         "query_execution",
         "query_result",
         "query_result_row",
@@ -158,6 +160,7 @@ BACKUP_OUT = frozenset(
         "page_export",
         "password_link",
         "password_credential",
+        "change_record",
     }
 )
 

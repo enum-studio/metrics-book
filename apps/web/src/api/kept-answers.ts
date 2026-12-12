@@ -9,6 +9,7 @@ import {
 import { meQuery } from "./account";
 import type { Account } from "./account-reference";
 import { applyFreshWindow, cacheQuery } from "./answer-cache";
+import { forgetEarlyReads } from "../pages/early-read";
 
 /**
  * A tab keeps its answers across a reload. Each answer is keyed as its screen
@@ -280,6 +281,8 @@ export async function restoreKept(
 export function forgetKept(storage: Storage = sessionStorage) {
   forgotten = true;
   storage.removeItem(KEPT_KEY);
+  // The reads this browser would start early go with them.
+  forgetEarlyReads();
 }
 
 function write(client: QueryClient, storage: Storage, now: number) {
@@ -337,7 +340,8 @@ function write(client: QueryClient, storage: Storage, now: number) {
 
 /**
  * Keeps the client's answers in the tab from now on: after each change, at
- * most once a second, and once more as the page goes away. Returns a stop.
+ * most once a second, and as the page goes away unless nothing has changed
+ * since the last write. Returns a stop.
  */
 export function keepAnswers(
   client: QueryClient,
@@ -345,19 +349,28 @@ export function keepAnswers(
 ) {
   forgotten = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Whether the client holds anything not yet written since keeping began.
+  let unwritten = true;
   const flush = () => {
     clearTimeout(timer);
     timer = undefined;
+    unwritten = false;
     write(client, storage, Date.now());
+  };
+  // As the page goes away, only what is not yet written: writing the same
+  // answers again would hold up the next page's start, a reload's above all.
+  const leave = () => {
+    if (unwritten) flush();
   };
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" && event.type !== "removed") return;
+    unwritten = true;
     timer ??= setTimeout(flush, WRITE_AFTER_MS);
   });
-  window.addEventListener("pagehide", flush);
+  window.addEventListener("pagehide", leave);
   return () => {
     unsubscribe();
     clearTimeout(timer);
-    window.removeEventListener("pagehide", flush);
+    window.removeEventListener("pagehide", leave);
   };
 }

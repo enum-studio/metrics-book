@@ -7,6 +7,22 @@ import { credentialPrincipal } from "../auth/authenticate.js";
 
 // A failed hosted-client download can retry without granting day-long access.
 const LINK_TTL_MS = 15 * 60 * 1000;
+
+/**
+ * Whether a principal's CSV link is the result's own relative path, which its
+ * session or export credential opens, rather than a minted bearer link.
+ */
+export function servesResultPath(principal: Principal): boolean {
+  return (
+    principal.page_export !== undefined ||
+    principal.impersonation !== undefined ||
+    principal.kind === "anonymous" ||
+    principal.via === "browser"
+  );
+}
+export const resultPath = (resultId: string) =>
+  `/api/v1/query-results/${resultId}.csv`;
+
 export function createQueryResultLinks({
   pool,
   auth,
@@ -24,12 +40,12 @@ export function createQueryResultLinks({
     ): Promise<{ url: string; expiresAt: string }> {
       if (principal.page_export)
         return {
-          url: `/api/v1/query-results/${resultId}.csv`,
+          url: resultPath(resultId),
           expiresAt: new Date().toISOString(),
         };
       if (principal.impersonation)
         return {
-          url: `/api/v1/query-results/${resultId}.csv`,
+          url: resultPath(resultId),
           expiresAt: principal.impersonation.expires_at,
         };
       if (principal.kind === "anonymous" || principal.via === "browser") {
@@ -41,7 +57,7 @@ export function createQueryResultLinks({
         );
         if (!result) throw unavailable();
         return {
-          url: `/api/v1/query-results/${resultId}.csv`,
+          url: resultPath(resultId),
           expiresAt: result.expires_at.toISOString(),
         };
       }

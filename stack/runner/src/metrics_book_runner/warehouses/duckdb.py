@@ -155,6 +155,8 @@ DEFAULT_BUILD_PATH = Path("/data/build/build.duckdb")
 CGROUP_ROOT = Path("/sys/fs/cgroup")
 SETTINGS = frozenset({"path", "threads", "benchmark_run_id", "export_max_bytes"})
 BENCHMARK_ENVIRONMENT: frozenset[str] = frozenset()
+# Where a benchmark's own lake sits in its scratch folder, beside its build file.
+BENCHMARK_LAKE = "build/lake"
 # Empty typed views answer before any run has been published.
 UNPUBLISHED = ".unpublished"
 SERVE_FILE = "serve.duckdb"
@@ -810,7 +812,11 @@ def catalog_run(name: str) -> str:
 
 
 def resolved_credentials(
-    database: str, *, read_only: bool, build_threads: int | None = None
+    database: str,
+    *,
+    read_only: bool,
+    build_threads: int | None = None,
+    held_bytes: int = 0,
 ) -> DuckDbCredentials:
     # dlt fills fields left out from DESTINATION__DUCKDB__CREDENTIALS__* unless the
     # credentials arrive resolved, so a project value could reach the load.
@@ -820,10 +826,12 @@ def resolved_credentials(
     if build_threads is not None:
         # A load gives DuckDB the dbt build's budget: the two never run at once,
         # and without it DuckDB takes 80% of the container beside dlt's own
-        # memory (docs/decisions/runner.md, dlt in production).
+        # memory (docs/decisions/runner.md, dlt in production). Its headroom
+        # grows with what the load's process already holds: a Parquet footer
+        # pyarrow decoded in extract or normalize stays outside DuckDB.
         credentials.global_config = {
             "threads": build_threads,
-            "memory_limit": duckdb_memory_limit(CGROUP_ROOT),
+            "memory_limit": duckdb_memory_limit(CGROUP_ROOT, held_bytes),
         }
     credentials.resolve()
     return credentials
@@ -938,6 +946,7 @@ class DuckdbWarehouse(PruningWarehouse):
         anfra_config: Path | None = None,
         export_access: bool = True,
         export_max_bytes: int = PUBLISH_MAX_BYTES,
+        lake_folder: Path | None = None,
     ) -> None:
         self.build_path = build_path
         self.marts = marts
@@ -945,7 +954,7 @@ class DuckdbWarehouse(PruningWarehouse):
         self.export_access = export_access
         self.export_max_bytes = export_max_bytes
         self.anfra_config = (anfra_config or marts.parent / "anfra_config").resolve()
-        self.lake = lake.lake_settings(build_path)
+        self.lake = lake.lake_settings(build_path, lake_folder)
 
     def native_configuration(self) -> list[str]:
         return [
@@ -1118,10 +1127,13 @@ class DuckdbWarehouse(PruningWarehouse):
             )
         )
 
-    def dlt_destination(self) -> Destination[Any, Any]:
+    def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
         return dlt.destinations.duckdb(
             credentials=resolved_credentials(
-                str(self.build_path), read_only=False, build_threads=self.threads
+                str(self.build_path),
+                read_only=False,
+                build_threads=self.threads,
+                held_bytes=held_bytes,
             ),
             max_parallel_load_jobs=1,
         )
@@ -1530,6 +1542,18 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def refuse_partial_build(self) -> None:
         """The lake keeps the marts a build skips, as the last publish left them."""
+
+    def refuse_unreadable_served_generation(self) -> None:
+        """A chain checks, before it loads anything, that its build can start from
+        what is served: the same check prepare_lake makes (D15), so a refusal costs
+        seconds rather than the chain's loads."""
+        with self.serving_lock():
+            current = self.current_run()
+            kept = list(self._served())
+        with lake_steps.served_generation(
+            self.marts.resolve(), current, identity.current_uid(), kept
+        ):
+            pass
 
     def _lake_step(self, operation: str, context: "JobContext") -> None:
         with self.serving_lock():
@@ -2922,8 +2946,10 @@ class DuckdbWarehouse(PruningWarehouse):
 
     @contextmanager
     def benchmark_environment(self, run_id: str) -> Iterator[Mapping[str, str]]:
+        # The lake step makes the benchmark's lake closed to the worker, so the
+        # step identity removes it.
         with diagnostics.benchmark_directories(
-            run_id, self.type, self.threads
+            run_id, self.type, self.threads, step_folders=(BENCHMARK_LAKE,)
         ) as overrides:
             yield overrides
 
@@ -3287,6 +3313,9 @@ def warehouse(config: WarehouseConfig) -> DuckdbWarehouse:
             marts=root / "marts",
             threads=threads(config),
             export_access=False,
+            # LAKE_URI names the live lake, which a benchmark must never
+            # restore, build into or compact.
+            lake_folder=root / BENCHMARK_LAKE,
         )
     path = config.settings.get("path", str(DEFAULT_BUILD_PATH))
     if not isinstance(path, str):

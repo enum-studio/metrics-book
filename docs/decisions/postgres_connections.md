@@ -1,6 +1,7 @@
 # Reserve ten connections for API-key authentication
 
-One API process can open at most 66 Postgres connections. API-key authentication
+One API process can open at most 68 Postgres connections, or 72 with syncs
+configured. API-key authentication
 keeps pg's default of ten connections on its own deadlined pool. Ops pools do
 not borrow those connections. Two connections were too few for anonymous junk
 key traffic and valid-key checks sharing that credential pool.
@@ -18,12 +19,25 @@ key traffic and valid-key checks sharing that credential pool.
 | Ops writes | 2 |
 | Ops request inspection | 2 |
 | Query evidence and metadata | 2 |
+| Compiled SQL store | 2 |
 | Ops metrics | 2 |
-| Total for one API process | 66 |
+| Total for one API process | 68 |
+| Sync admission, review and requests, only with syncs configured | 3 |
+| Sync listener, only with syncs configured | 1 |
+| Total with syncs configured | 72 |
 
 With max_connections=100 and three superuser-reserved connections, the API uses
-66 of 97 ordinary slots. The remaining 31 are shared across every database on
-that server. Issues 23 and 39 add no API pool.
+68 of 97 ordinary slots, or 72 with syncs. The remaining 29, or 25, are shared
+across every database on that server. Issues 23 and 39 add no API pool.
+
+Each pool keeps an idle connection five minutes (`IDLE_CONNECTION_MS` in
+`apps/api/src/services/deadlined-pool.ts`), not pg's default 10 seconds. A
+reader's next page after a pause then reuses its audit and database
+connections instead of signing in again with scram-sha-256: 55 to 80 ms per
+warm page read on a quiet test VM (11 December 2026). The maximum per pool is
+unchanged, so the most the API holds is the same; a burst's connections now stay
+open up to five minutes after it ends instead of ten seconds.
+
 The uid split itself opens no database connection, but its schedule socket has
 four handlers that can each open one connection.
 
@@ -40,7 +54,7 @@ Restore needs one slot here, for its queue. Its control connection, pg_restore a
 cleanup probe log in to the sandbox's own server, which allows eight connections
 and keeps three for its admin.
 
-These core paths plus the API can use 75 of 97 ordinary slots, leaving 22 for
+These core paths plus the API can use 77 of 97 ordinary slots (81 with syncs), leaving 20 (16) for
 warehouse queries, transforms, project jobs, monitoring and maintenance. This
 is an allocation calculation, not a server-wide enforced limit: project code
 and external clients can open additional sessions. The API's schema-config pool
@@ -71,6 +85,6 @@ sampled connections and 468 MiB of its 1 GiB limit (23 November 2026). The
 test does not reproduce an unheld 2500-worker flood on every host.
 
 This budget stops being right with another API replica, another pool, different
-Postgres limits, or more than 22 sessions beyond the listed core paths. Review the aggregate
+Postgres limits, or more than 20 sessions (16 with syncs) beyond the listed core paths. Review the aggregate
 budget before those changes. Increasing pools alone is not an admission-control
 strategy; multiple API replicas require an explicit shared connection budget.

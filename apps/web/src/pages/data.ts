@@ -12,6 +12,8 @@ import type { PageFilters, Range } from "./filters";
 import type { QueryAnswer } from "./page-read";
 import type { PageViewer } from "./viewer";
 import { shellQueryKey } from "./shell-key";
+import { preloadRenderers } from "./blocks/renderers";
+import { takeInlineDefinition } from "./page-inline";
 
 export type Shell =
   operations["get_shell"]["responses"][200]["content"]["application/json"];
@@ -60,17 +62,27 @@ export const pageQuery = (
 ) =>
   queryOptions({
     queryKey: ["pages", "page", path],
-    queryFn: () =>
-      read(
-        api.GET("/api/v1/pages/{path}", {
-          params: { path: { path } },
-          // The export credential checks the same literal separators as the router.
-          ...(caller === "renderer" && {
-            pathSerializer: (template) =>
-              template.replace("{path}", rendererPagePath(path)),
-          }),
-        }),
-      ),
+    queryFn: async () => {
+      // The definition the document's HTML carried, once, for the page it opened.
+      const carried =
+        caller === "interactive" ? takeInlineDefinition(path) : undefined;
+      if (carried !== undefined && "error" in carried) throw carried.error;
+      const page =
+        carried !== undefined
+          ? (carried.answer as Page)
+          : await read(
+              api.GET("/api/v1/pages/{path}", {
+                params: { path: { path } },
+                // The export credential checks the same literal separators as the router.
+                ...(caller === "renderer" && {
+                  pathSerializer: (template) =>
+                    template.replace("{path}", rendererPagePath(path)),
+                }),
+              }),
+            );
+      preloadRenderers(page);
+      return page;
+    },
     retry: false,
   });
 

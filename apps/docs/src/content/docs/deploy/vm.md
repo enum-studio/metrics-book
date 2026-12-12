@@ -103,15 +103,16 @@ prep() { VICTORIAMETRICS_PASSWORD=configuration-only VICTORIAMETRICS_ADMIN_KEY=c
 ```
 
 To change the sizing, set a setting in `acme.env` with `mb sizing set`, such as `mb sizing set MB_STACK_MEMORY 50% --env-file /etc/metrics-book/acme.env --dry-run --json`, then rerun `mb sizing apply`.
-`MB_STACK_MEMORY` and `MB_STACK_CPUS` set the whole stack's budget, `MB_STACK_CPU_MODE` is `share` or `cap`, and `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS` and `MB_API_CPUS` pin one service. The API defaults to two CPUs when the stack budget is at least eight CPUs and one on smaller budgets.
+`MB_STACK_MEMORY` and `MB_STACK_CPUS` set the whole stack's budget, `MB_STACK_CPU_MODE` is `share` or `cap`, and `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS`, `MB_API_MEMORY`, `MB_API_CPUS`, `MB_POSTGRES_CPUS` and `MB_CERBOS_CPUS` pin one service. The API defaults to a quarter of the budget's cores, from 1 to 4, and to a sixteenth of the memory budget, up to 2 GiB; with more memory it runs more warehouse queries at once. Postgres and Cerbos get a quarter of the budget's cores, up to 4 and 2.
 `mb sizing set` refuses a value out of bounds and names one that passes; `mb sizing show --env-file /etc/metrics-book/acme.env --json` gives each value's source, rule and bounds.
 Never set a memory to `0` or a negative number: `0` makes Compose drop that container's memory limit entirely, and every service must keep a limit.
 A dbt build on DuckDB gives DuckDB the jobs limit, whatever set it, less `DUCKDB_HEADROOM_BYTES` (default 1 GiB). The headroom holds dbt itself and memory DuckDB does not count; it must be at least 512 MiB and leave DuckDB 512 MiB, or the build stops with `build.duckdb_headroom`. Raise it only if a build is killed for memory while DuckDB stays inside its budget.
 Recreate the container with `dc up -d jobs anfra` after changing it. Under `mb dev up`, which sizes its own stack on every start, set an override in the shell or `.env.local`.
 
 dlt keeps its working files on the build volume's disk while a pipeline loads, never in memory, and deletes them when the pipeline is done. Two settings in the same file bound that disk:
-`LOAD_SCRATCH_CEILING_BYTES` (default 8 GiB) is the most one pipeline's files may take, and `BUILD_DISK_FLOOR_BYTES` (default 2 GiB) is the free space every build step leaves: a load, the dbt build and the lake's own steps.
-A load past the ceiling stops that pipeline with `load.scratch_ceiling`. A step past the floor stops with `build.disk_floor`. Either fails the run before anything is published. Raise the ceiling for a source whose first load is large, or give the VM more disk.
+`LOAD_SCRATCH_CEILING_BYTES` is the most one pipeline's files may take, and `BUILD_DISK_FLOOR_BYTES` (default 2 GiB) is the free space every build step leaves: a load, the dbt build and the lake's own steps.
+Unset, the ceiling follows the disk: when each pipeline starts, it is half the disk's free space above the floor, and never under 8 GiB. On a duckdb warehouse the other half keeps room for the rows the load writes on the same disk. `mb sizing show` names this rule. Set `LOAD_SCRATCH_CEILING_BYTES` to hold a pipeline to less, or to raise it past the measured value on a disk you know has room.
+A load past the ceiling stops that pipeline with `load.scratch_ceiling`. A step past the floor stops with `build.disk_floor`. Either fails the run before anything is published. For a source whose first load is larger, give the VM more disk.
 Neither reserves anything: between loads the folder is empty.
 `BUILD_DISK_FLOOR_BYTES` was `LOAD_DISK_FLOOR_BYTES` before DuckLake marts; rename it in the host file when you upgrade.
 

@@ -12,6 +12,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  brotliCompressSync,
+  brotliDecompressSync,
+  gunzipSync,
+  gzipSync,
+} from "node:zlib";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accessWith } from "../../test/access.js";
@@ -49,6 +55,16 @@ function built(extra: Record<string, string> = {}): string {
   };
   for (const [name, body] of Object.entries(files))
     writeFileSync(join(folder, name), body);
+  // The compressed copies the build writes beside its script.
+  writeFileSync(
+    join(folder, "assets/index-a1b2c3d4.js.br"),
+    brotliCompressSync(SCRIPT),
+  );
+  writeFileSync(join(folder, "assets/index-a1b2c3d4.js.gz"), gzipSync(SCRIPT));
+  writeFileSync(
+    join(folder, "assets/logo-d4e5_f6-7.svg.br"),
+    brotliCompressSync(files["assets/logo-d4e5_f6-7.svg"] ?? ""),
+  );
   return folder;
 }
 
@@ -175,6 +191,73 @@ describe("the SPA the api serves", () => {
     expect((await app.request("/assets/index-a1b2c3d4.js")).status).toBe(401);
   });
 
+  it("sends the build's compressed copy the browser accepts, to a signed-in person only", async () => {
+    const asset = (
+      encoding: string,
+      headers: Record<string, string> = { cookie },
+    ) =>
+      app.request("/assets/index-a1b2c3d4.js", {
+        headers: { ...headers, "accept-encoding": encoding },
+      });
+    const br = await asset("gzip, deflate, br, zstd");
+    expect(br.headers.get("content-encoding")).toBe("br");
+    expect(br.headers.get("vary")).toBe("Accept-Encoding");
+    expect(br.headers.get("content-type")).toBe(
+      "text/javascript; charset=utf-8",
+    );
+    expect(br.headers.get("cache-control")).toBe(
+      "private, max-age=31536000, immutable",
+    );
+    expect(
+      brotliDecompressSync(Buffer.from(await br.arrayBuffer())).toString(),
+    ).toBe(SCRIPT);
+    const gz = await asset("br;q=0, gzip");
+    expect(gz.headers.get("content-encoding")).toBe("gzip");
+    expect(gunzipSync(Buffer.from(await gz.arrayBuffer())).toString()).toBe(
+      SCRIPT,
+    );
+    const plain = await asset("identity");
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(plain.headers.get("vary")).toBe("Accept-Encoding");
+    expect(await plain.text()).toBe(SCRIPT);
+    // A file the build left uncompressed is sent as built.
+    const font = await app.request("/assets/inter-c3d4e5f6.woff2", {
+      headers: { cookie, "accept-encoding": "br, gzip" },
+    });
+    expect(font.headers.get("content-encoding")).toBeNull();
+    expect(await font.text()).toBe("wOF2");
+    const signedOut = await asset("br, gzip", {});
+    expect(signedOut.status).toBe(401);
+    expect(signedOut.headers.get("content-encoding")).toBeNull();
+    // HEAD answers as GET does, behind the same check.
+    const head = await app.request("/assets/index-a1b2c3d4.js", {
+      method: "HEAD",
+      headers: { cookie, "accept-encoding": "br" },
+    });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-encoding")).toBe("br");
+    const headSignedOut = await app.request("/assets/index-a1b2c3d4.js", {
+      method: "HEAD",
+      headers: { "accept-encoding": "br" },
+    });
+    expect(headSignedOut.status).toBe(401);
+    expect(headSignedOut.headers.get("content-encoding")).toBeNull();
+    // A compressed SVG keeps the policy that stops its script.
+    const svg = await app.request("/assets/logo-d4e5_f6-7.svg", {
+      headers: { cookie, "accept-encoding": "br" },
+    });
+    expect(svg.headers.get("content-encoding")).toBe("br");
+    expect(svg.headers.get("content-security-policy")?.split(", ").at(-1)).toBe(
+      "default-src 'none'; sandbox",
+    );
+    // The copies are never their own addresses.
+    for (const path of [
+      "/assets/index-a1b2c3d4.js.br",
+      "/assets/index-a1b2c3d4.js.gz",
+    ])
+      expect((await signedIn(path)).status, path).toBe(404);
+  });
+
   it("serves no file the build did not write, however the name is spelt", async () => {
     for (const path of [
       "/assets/missing.js",
@@ -245,7 +328,11 @@ describe("a browser without a session", () => {
 });
 
 describe("a credential that is not a live session", () => {
-  const STALE_PATHS = ["/catalog", "/assets/index-a1b2c3d4.js"];
+  const STALE_PATHS = [
+    "/catalog",
+    "/pages/overview",
+    "/assets/index-a1b2c3d4.js",
+  ];
 
   it("goes to sign-in from a screen, and is refused an asset, once its session is signed out", async () => {
     const old = await signInAs(EMAIL);
@@ -458,6 +545,28 @@ describe("loadSpa", () => {
     const folder = built();
     symlinkSync("/etc/hosts", join(folder, "assets/hosts.js"));
     expect(() => loadSpa(folder)).toThrow("assets/hosts.js");
+  });
+
+  it("refuses a compressed copy of no file it serves, or a link in its place", () => {
+    for (const name of ["gone-a1b2c3d4.js.br", "notes.txt.gz", "app.js.br"])
+      expect(() => loadSpa(built({ [`assets/${name}`]: "?" })), name).toThrow(
+        `assets/${name}`,
+      );
+    const folder = built();
+    symlinkSync("/etc/hosts", join(folder, "assets/index-b2c3d4e5.css.br"));
+    expect(() => loadSpa(folder)).toThrow("assets/index-b2c3d4e5.css.br");
+  });
+
+  it("refuses a compressed copy that does not decode to its file", () => {
+    const folder = built();
+    writeFileSync(
+      join(folder, "assets/index-b2c3d4e5.css.br"),
+      brotliCompressSync("body { display: none; }"),
+    );
+    expect(() => loadSpa(folder)).toThrow("assets/index-b2c3d4e5.css.br");
+    const gz = built();
+    writeFileSync(join(gz, "assets/index-b2c3d4e5.css.gz"), "not gzip");
+    expect(() => loadSpa(gz)).toThrow("assets/index-b2c3d4e5.css.gz");
   });
 
   it("refuses an asset name without vite's content hash", () => {

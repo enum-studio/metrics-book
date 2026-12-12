@@ -168,14 +168,15 @@ def extension_directory() -> str:
     return folder
 
 
-def lake_refused(field: str, value: object, rule: str) -> WarehouseRefusal:
+def lake_refused(
+    field: str,
+    value: object,
+    rule: str,
+    suggestion: str = "Build and publish a new run; if it happens again a step "
+    "is changing the lake's catalog, so treat it as an incident.",
+) -> WarehouseRefusal:
     return WarehouseRefusal(
-        LAKE_REFUSED,
-        field=field,
-        value=value,
-        rule=rule,
-        suggestion="Build and publish a new run; if it happens again a step is "
-        "changing the lake's catalog, so treat it as an incident.",
+        LAKE_REFUSED, field=field, value=value, rule=rule, suggestion=suggestion
     )
 
 
@@ -206,12 +207,13 @@ def inside(path: Path, other: Path) -> bool:
     return path == other or path.is_relative_to(other)
 
 
-def lake_settings(build_path: Path) -> LakeSettings:
+def lake_settings(build_path: Path, folder: Path | None = None) -> LakeSettings:
     """The lake's folder and the catalog cap, from the environment.
 
     LAKE_URI defaults to a folder beside the build file; the compose file sets
-    it. A cap outside its bounds or a folder that equals, holds or sits inside
-    another location of the stack stops the runner."""
+    it. A benchmark names its own `folder`, which LAKE_URI never replaces: that
+    setting is the live lake. A cap outside its bounds or a folder that equals,
+    holds or sits inside another location of the stack stops the runner."""
     raw_cap = os.environ.get(CATALOG_MAX_SETTING)
     cap = DEFAULT_CATALOG_MAX_BYTES
     low, high = CATALOG_MAX_BOUNDS
@@ -224,7 +226,7 @@ def lake_settings(build_path: Path) -> LakeSettings:
                 f"{CATALOG_MAX_SETTING} is a whole number of bytes from {low} "
                 f"to {high}.",
             )
-    if LOCATION_SETTING in os.environ:
+    if folder is None and LOCATION_SETTING in os.environ:
         try:
             folder = local_file_uri(LOCATION_SETTING)
         except ServingDirectoryError:
@@ -233,7 +235,7 @@ def lake_settings(build_path: Path) -> LakeSettings:
                 f"{LOCATION_SETTING} is a file:// location with an absolute path, "
                 "no host, query or fragment, and no `..`.",
             ) from None
-    else:
+    elif folder is None:
         folder = build_path.parent / "lake"
     # Compared as written, never resolved: a link a step plants where the lake
     # sits must not change what the setting means. The supervisor reaches the

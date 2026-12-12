@@ -9,12 +9,24 @@ host and bounds:
   the Docker host. MB_STACK_CPU_MODE says whether jobs and anfra share every
   core of the budget, their CPU weights keeping serving ahead of builds
   (share), or split them (cap); share unless other containers were found.
-- The split: every service but jobs and anfra keeps its fixed compose limit.
-  anfra, which answers every query, gets a quarter of what they leave and jobs,
-  where dlt and dbt build the warehouse, the rest. Each keeps the floor that
-  fits the smallest supported host, an 8 GiB VM.
+- The split: every service but jobs, anfra and the api keeps its fixed compose
+  memory limit. The api takes a sixteenth of the budget, up to 2 GiB, and runs
+  as many anfra queries at once as its heap holds; anfra, which answers every
+  query, gets a quarter of what is left and jobs, where dlt and dbt build the
+  warehouse, the rest. The api, Postgres and Cerbos get more cores as the
+  budget grows. Each keeps the floor that fits the smallest supported host, an
+  8 GiB VM.
 - Pins, such as MB_JOBS_MEMORY, MB_ANFRA_CPUS and MB_API_CPUS: an
   operator's fixed value for one service, which must fit inside the budget.
+
+Two limits of a load follow what the jobs container measures instead, so the
+sizing names each and its rule but cannot know its value. A load's scratch
+ceiling, LOAD_SCRATCH_CEILING_BYTES, is half the scratch disk's free space
+above the build floor when each pipeline starts; the Docker host's disks are
+out of the sizing's sight. A duckdb load's DuckDB headroom, the jobs memory it
+leaves outside DuckDB, is at least DUCKDB_HEADROOM_BYTES and grows to the peak
+memory the load's own process reached before it opens DuckDB, plus a margin:
+a Parquet footer pyarrow decodes there can hold gigabytes.
 
 `mb sizing apply` writes the sized values as MB_HOST_* to an env file of its
 own that compose reads after the stack env; compose takes a pin first.
@@ -34,6 +46,12 @@ from pathlib import Path
 import yaml
 
 from metrics_book.assets import ASSETS
+from metrics_book.dbt_profile import (
+    DEFAULT_DUCKDB_HEADROOM_BYTES,
+    DUCKDB_HEADROOM_SETTING,
+    HEADROOM_RULE,
+    MIN_DUCKDB_HEADROOM_BYTES,
+)
 
 MIB = 2**20
 # The smallest supported host is an 8 GiB VM; its kernel reports a little less.
@@ -49,14 +67,48 @@ MIN_BUDGET_MIB = MIN_HOST_MEMORY_MIB - DEFAULT_RESERVE_MIB
 MIN_BUDGET_CPUS = 2
 # mb dev up's budget: half the Docker host, leaving the rest to the laptop.
 DEV_PERCENT = 50
+# A load's scratch ceiling: measured by the load, named here
+# (stack/runner/src/metrics_book_runner/jobs/load.py, scratch_ceiling).
+SCRATCH_CEILING = "LOAD_SCRATCH_CEILING_BYTES"
+MIN_SCRATCH_CEILING_BYTES = 8 * 1024**3
+SCRATCH_CEILING_RULE = (
+    "half the scratch disk's free space above BUILD_DISK_FLOOR_BYTES when the "
+    "pipeline starts, at least 8 GiB"
+)
 # anfra's share of what the fixed services leave; jobs takes the rest.
 ANFRA_SHARE = 4
 # Cores jobs leaves to serving in cap mode, shared by Postgres and the api.
 SERVING_CPUS = 2
 # At this many cores or fewer, jobs leaves one free even in share mode.
 SMALL_HOST_CPUS = 4
-# Keep a single API core on smaller budgets. A second serves concurrent report reads.
-API_SECOND_CPU_BUDGET = 8
+# The api runs one event loop, but V8's collector, libuv's pool and compression
+# run beside it: a quarter of the budget's cores, from one to four. Measured on a
+# 16-core host, a page read that ran 7.3 s throttled at 1 CPU ran unthrottled at 4.
+API_MAX_CPUS = 4
+# In cap mode anfra takes half the budget's cores: DuckDB's threads follow its
+# quota, and one query's time stops falling at 4 to 8 threads (measured on a
+# 16-core host), with several queries of a page in flight beside it.
+ANFRA_CAP_CPU_SHARE = 2
+# The api's memory: a sixteenth of the budget, from its floor to 2 GiB.
+API_MEMORY_SHARE = 16
+API_MEMORY_MAX_MIB = 2048
+# Node gives V8 about half the container's memory (259 MiB of 512 MiB, 1,120 of
+# 2,048, measured); each anfra query in flight may hold 60 MiB of it beside a
+# 139 MiB base, the api's own rule in apps/api/src/semantic/engine.ts.
+API_HEAP_SHARE = 2
+API_BASE_HEAP_MIB = 139
+API_SLOT_HEAP_MIB = 60
+API_QUERY_SLOTS_MIN = 2
+# anfra 0.25 compiles one query at a time: one page read at 15 queries in flight
+# ran slower than at 3, so the api reads at most 3 of a page at once and the
+# sized slots stop at two readers' worth until concurrency is measured on a
+# quiet host. The heap rule above still caps a smaller api.
+API_QUERY_SLOTS_MAX = 6
+# Postgres and Cerbos serve every read beside the api: a quarter of the budget's
+# cores each, from their old fixed limits up to these.
+SERVING_SHARE = 4
+POSTGRES_MAX_CPUS = 4
+CERBOS_MAX_CPUS = 2
 # The smallest pin: below it jobs starts no build; anfra's is its compose
 # memory reservation, which Docker refuses a limit under.
 MIN_PIN_MIB = 512
@@ -118,12 +170,22 @@ class Service(CpuService):
 
 JOBS = Service("jobs", floor_memory_mib=2560, floor_cpus=2)
 ANFRA = Service("anfra", floor_memory_mib=2048, floor_cpus=2, min_pin_mib=1024)
-API = CpuService("api", floor_cpus=1)
+API = Service("api", floor_memory_mib=512, floor_cpus=1, min_pin_mib=512)
+POSTGRES = CpuService("postgres", floor_cpus=1)
+CERBOS = CpuService("cerbos", floor_cpus=0.5)
+# jobs and anfra split what the budget leaves after the api and the fixed services.
 SIZED = (JOBS, ANFRA)
-CPU_SIZED = (*SIZED, API)
-PINS = (*(s.pin_memory for s in SIZED), *(s.pin_cpus for s in CPU_SIZED))
+MEMORY_SIZED = (*SIZED, API)
+CPU_SIZED = (*SIZED, API, POSTGRES, CERBOS)
+PINS = (*(s.pin_memory for s in MEMORY_SIZED), *(s.pin_cpus for s in CPU_SIZED))
 SETTINGS = (STACK_MEMORY, STACK_CPUS, CPU_MODE, *PINS)
-SIZED_VARIABLES = (*(s.host_memory for s in SIZED), *(s.host_cpus for s in CPU_SIZED))
+# Read by the api as ANFRA_QUERIES_IN_FLIGHT; follows the api's memory.
+API_QUERY_SLOTS = "MB_HOST_API_QUERY_SLOTS"
+SIZED_VARIABLES = (
+    *(s.host_memory for s in MEMORY_SIZED),
+    *(s.host_cpus for s in CPU_SIZED),
+    API_QUERY_SLOTS,
+)
 # Every name the sizing owns: the stack's secrets manifest reserves them all.
 VARIABLES = (*SETTINGS, *SIZED_VARIABLES)
 
@@ -205,12 +267,13 @@ class Sizing:
     def variables(self) -> dict[str, str]:
         """The sized values, by the names compose reads them under."""
         found = {}
-        for service in SIZED:
+        for service in MEMORY_SIZED:
             limit = self.services[service.name]["memory_mib"].value
             found[service.host_memory] = f"{int(limit)}m"
         for cpu_service in CPU_SIZED:
             limit = self.services[cpu_service.name]["cpus"].value
             found[cpu_service.host_cpus] = cpus_text(limit)
+        found[API_QUERY_SLOTS] = str(int(self.services[API.name]["query_slots"].value))
         return found
 
     def env_file(self) -> str:
@@ -260,6 +323,27 @@ class Sizing:
                 },
             },
             "fixed_services_memory_mib": self.fixed_mib,
+            "memory": {
+                "load_duckdb_headroom_bytes": {
+                    "value": None,
+                    "source": "measured by each load",
+                    "rule": HEADROOM_RULE,
+                    "default": DEFAULT_DUCKDB_HEADROOM_BYTES,
+                    "min": MIN_DUCKDB_HEADROOM_BYTES,
+                    "max": None,
+                    "setting": DUCKDB_HEADROOM_SETTING,
+                }
+            },
+            "disk": {
+                "load_scratch_ceiling_bytes": {
+                    "value": None,
+                    "source": "measured by each load",
+                    "rule": SCRATCH_CEILING_RULE,
+                    "min": MIN_SCRATCH_CEILING_BYTES,
+                    "max": None,
+                    "setting": SCRATCH_CEILING,
+                }
+            },
             "services": {
                 name: {key: value.document() for key, value in values.items()}
                 for name, values in self.services.items()
@@ -308,20 +392,27 @@ def percent(value: str) -> int | None:
     return int(match[1]) if match else None
 
 
+def api_query_slots(memory_mib: int) -> int:
+    """The anfra queries an api with this much memory runs at once: what half
+    of it holds beside the base, 60 MiB each, from two to sixteen."""
+    fit = (memory_mib // API_HEAP_SHARE - API_BASE_HEAP_MIB) // API_SLOT_HEAP_MIB
+    return max(API_QUERY_SLOTS_MIN, min(API_QUERY_SLOTS_MAX, fit))
+
+
 def fixed_services_mib(
     files: tuple[Path, ...] = (
         ASSETS / "compose.yml",
         ASSETS / "compose.warehouse_gateway.yml",
     ),
 ) -> int:
-    """The memory limits of every service but jobs and anfra, summed over the
+    """The memory limits of every service but jobs, anfra and the api, summed over the
     core's compose file and the warehouse gateway's overlay: a deployment that
     leaves the overlay out keeps that much more for the host."""
     total = 0
     for path in files:
         services = yaml.safe_load(path.read_text()).get("services") or {}
         for name, declared in services.items():
-            if name in {sized.name for sized in SIZED}:
+            if name in {sized.name for sized in MEMORY_SIZED}:
                 continue
             limits = (
                 ((declared or {}).get("deploy") or {}).get("resources") or {}
@@ -470,7 +561,7 @@ def _budget_cpus(
 
 def _pins(settings: Mapping[str, str], budget_cpus: float) -> dict[str, float]:
     pins: dict[str, float] = {}
-    for service in SIZED:
+    for service in MEMORY_SIZED:
         if (raw := settings.get(service.pin_memory)) is not None:
             pins[service.pin_memory] = memory_mib(raw, field=service.pin_memory)
             if pins[service.pin_memory] < service.min_pin_mib:
@@ -551,8 +642,62 @@ def size(
     mode = mode_raw or ("cap" if neighbours else "share")
     pins = _pins(settings, budget_cpus.value)
 
-    pool = int(budget_memory.value) - fixed
     memory: dict[str, Value] = {}
+    left = int(budget_memory.value) - fixed
+    others = sum(int(pins.get(s.pin_memory, s.floor_memory_mib)) for s in SIZED)
+    if API.pin_memory in pins:
+        if pins[API.pin_memory] > left - others:
+            most = max(left - others, API.min_pin_mib)
+            raise SizingError(
+                f"{API.pin_memory} {settings[API.pin_memory]} exceeds the "
+                f"budget's {int(budget_memory.value)} MiB less "
+                f"{int(budget_memory.value) - (left - others)} MiB for the other "
+                f"services; use at most {most}m",
+                kind="pins_exceed_budget",
+                field=API.pin_memory,
+                value=settings[API.pin_memory],
+                rule=(
+                    "a pin fits the budget beside every other service's limit or floor"
+                ),
+                suggestion=f"{API.pin_memory}={most}m",
+            )
+        memory[API.name] = Value(
+            pins[API.pin_memory],
+            OVERRIDE,
+            "the operator's pin",
+            API.min_pin_mib,
+            left,
+            API.pin_memory,
+        )
+    else:
+        # A pin on jobs or anfra comes first: the api then takes what is left.
+        api_want = min(
+            API_MEMORY_MAX_MIB,
+            int(budget_memory.value) // API_MEMORY_SHARE,
+            left - others,
+        )
+        api_value = max(api_want, API.floor_memory_mib)
+        memory[API.name] = Value(
+            api_value,
+            DEFAULT if api_value == api_want else CLAMPED,
+            f"a sixteenth of the budget, at most {API_MEMORY_MAX_MIB} MiB, "
+            "within what pins on jobs and anfra leave",
+            API.floor_memory_mib,
+            API_MEMORY_MAX_MIB,
+            API.pin_memory,
+        )
+    slots = api_query_slots(int(memory[API.name].value))
+    query_slots = Value(
+        slots,
+        DEFAULT,
+        "the anfra queries half the api's memory holds, 60 MiB each beside "
+        f"{API_BASE_HEAP_MIB} MiB, from {API_QUERY_SLOTS_MIN} to "
+        f"{API_QUERY_SLOTS_MAX}",
+        API_QUERY_SLOTS_MIN,
+        API_QUERY_SLOTS_MAX,
+        None,
+    )
+    pool = left - int(memory[API.name].value)
     unpinned = [s for s in SIZED if s.pin_memory not in pins]
     pinned_total = sum(int(pins[s.pin_memory]) for s in SIZED if s not in unpinned)
     for service in SIZED:
@@ -628,9 +773,17 @@ def size(
             )
             continue
         if cpu_service is API:
-            want = 2 if cores >= API_SECOND_CPU_BUDGET else API.floor_cpus
-            rule = f"two CPUs at a budget of {API_SECOND_CPU_BUDGET} or more, else one"
+            want: float = min(API_MAX_CPUS, math.floor(cores / SERVING_SHARE))
+            rule = f"a quarter of the budget's cores, from 1 to {API_MAX_CPUS}"
             floor = API.floor_cpus
+        elif cpu_service in (POSTGRES, CERBOS):
+            most = POSTGRES_MAX_CPUS if cpu_service is POSTGRES else CERBOS_MAX_CPUS
+            want = min(most, math.floor(cores / SERVING_SHARE))
+            rule = (
+                f"a quarter of the budget's cores, from "
+                f"{cpus_text(cpu_service.floor_cpus)} to {most}"
+            )
+            floor = cpu_service.floor_cpus
         elif mode == "share":
             if cpu_service is JOBS and cores <= SMALL_HOST_CPUS:
                 want, rule = (
@@ -651,7 +804,10 @@ def size(
                     f"the budget's cores less {SERVING_CPUS} for Postgres and the api",
                 )
             else:
-                want, rule = cores // ANFRA_SHARE, "a quarter of the budget's cores"
+                want, rule = (
+                    cores // ANFRA_CAP_CPU_SHARE,
+                    "half the budget's cores; CPU weights keep serving ahead",
+                )
             floor = min(cores, cpu_service.floor_cpus)
         value = max(want, floor)
         cpus[cpu_service.name] = Value(
@@ -678,6 +834,7 @@ def size(
             s.name: {
                 **({"memory_mib": memory[s.name]} if s.name in memory else {}),
                 "cpus": cpus[s.name],
+                **({"query_slots": query_slots} if s is API else {}),
             }
             for s in CPU_SIZED
         },
@@ -847,7 +1004,9 @@ GRAMMAR = {
     STACK_MEMORY: (MEMORY_VALUE, "24g, 2048m or 50%"),
     STACK_CPUS: (CPUS_VALUE, "6, 1.5 or 50%"),
     CPU_MODE: (re.compile("share|cap"), "share or cap"),
-    **{s.pin_memory: (re.compile(r"\d{1,7}[mg]"), "24g or 2048m") for s in SIZED},
+    **{
+        s.pin_memory: (re.compile(r"\d{1,7}[mg]"), "24g or 2048m") for s in MEMORY_SIZED
+    },
     **{s.pin_cpus: (re.compile(r"\d{1,4}(\.\d{1,2})?"), "4 or 1.5") for s in CPU_SIZED},
 }
 

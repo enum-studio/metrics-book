@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { echarts, type ChartOption } from "./echarts";
+import { redrawOnResize } from "./resize";
 import { useChartTheme } from "./theme";
 
 export type Stack = { name: string; values: readonly number[] };
@@ -39,10 +40,7 @@ export function StackedBars({
       })),
     };
     chart.setOption(option);
-    const observer = new ResizeObserver(() => {
-      chart.resize();
-    });
-    observer.observe(element);
+    const observer = redrawOnResize(chart, element);
     return () => {
       observer.disconnect();
       chart.dispose();

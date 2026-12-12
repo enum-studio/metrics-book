@@ -1,3 +1,4 @@
+import { acceptedCodings } from "../http/compression.js";
 import { getCookie } from "hono/cookie";
 import { anonymousMayReach } from "../access/anonymous.js";
 import type { Pool } from "pg";
@@ -5,6 +6,7 @@ import type { Logger } from "../log.js";
 import type { Mode } from "../brand/load.js";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { type Context, Hono } from "hono";
 import { sessionCookieName, type Auth } from "../auth/auth.js";
 import { sessionPerson } from "../auth/authenticate.js";
@@ -14,6 +16,22 @@ import {
   inEndedStaticLookup,
   inStaticSessionLookup,
 } from "../auth/impersonation-session.js";
+import {
+  definitionPath,
+  inlineBlock,
+  pagePathOf,
+  personReadBody,
+  type PageInline,
+} from "./page-inline.js";
+
+/** How long a person's page HTML waits for the definition it carries. */
+export const INLINE_WAIT_MS = 2_000;
+
+/**
+ * Asks the API, in process, what the browser's own request to `path` would
+ * get: the same headers, cookie included, through every middleware.
+ */
+export type ApiInProcess = (c: Context, path: string) => Promise<Response>;
 
 /**
  * The SPA's screens: the top-level paths of the route table in
@@ -135,7 +153,46 @@ export function isAssetRequest(method: string, path: string): boolean {
 /** An SVG can carry script: opened on its own it loads nothing and runs sandboxed, as a brand SVG does. */
 const SVG_POLICY = "default-src 'none'; sandbox";
 
-type SpaFile = { body: Uint8Array<ArrayBuffer>; type: string };
+/** How a file can be sent: as built, and the compressed copies the build wrote beside it. */
+type SpaFile = {
+  body: Uint8Array<ArrayBuffer>;
+  type: string;
+  br?: Uint8Array<ArrayBuffer>;
+  gzip?: Uint8Array<ArrayBuffer>;
+};
+
+/** The compressed copies the build writes beside a file (apps/web/vite.config.ts), by suffix. */
+const ENCODINGS = { ".br": "br", ".gz": "gzip" } as const;
+type Encoding = (typeof ENCODINGS)[keyof typeof ENCODINGS];
+/** A compressed copy's bytes, decoded; zlib only decompresses in memory. */
+function decode(encoding: Encoding, copy: Uint8Array): Uint8Array {
+  switch (encoding) {
+    case "br":
+      return brotliDecompressSync(copy);
+    case "gzip":
+      return gunzipSync(copy);
+  }
+}
+
+/**
+ * The bytes to send for the request's Accept-Encoding and the coding they are
+ * in: brotli, then gzip, then the file as built. A coding refused with q=0 is
+ * never chosen, and a coding is named only with its own copy's bytes.
+ */
+export function encodedBody(
+  accept: string | undefined,
+  file: SpaFile,
+): { body: Uint8Array<ArrayBuffer>; encoding: Encoding | null } {
+  const accepted = acceptedCodings(accept);
+  if (file.br !== undefined && accepted.has("br"))
+    return { body: file.br, encoding: "br" };
+  if (
+    file.gzip !== undefined &&
+    (accepted.has("gzip") || accepted.has("x-gzip"))
+  )
+    return { body: file.gzip, encoding: "gzip" };
+  return { body: file.body, encoding: null };
+}
 
 /** The built SPA, read once at start; index is null when no build was loaded. */
 export type Spa = {
@@ -170,7 +227,12 @@ export function loadSpa(folder: string): Spa {
   const index = read("index.html");
   expect(join(folder, ASSETS), "folder");
   const assets = new Map<string, SpaFile>();
-  for (const name of readdirSync(join(folder, ASSETS))) {
+  const names = readdirSync(join(folder, ASSETS));
+  const encoded = new Set(
+    names.filter((name) => Object.hasOwn(ENCODINGS, extname(name))),
+  );
+  for (const name of names) {
+    if (encoded.has(name)) continue;
     const type = ASSET_TYPES[extname(name)];
     if (type === undefined)
       throw new Error(
@@ -181,6 +243,32 @@ export function loadSpa(folder: string): Spa {
         `${join(folder, ASSETS, name)} has no content hash in its name`,
       );
     assets.set(name, { body: read(join(ASSETS, name)), type });
+  }
+  // A compressed copy is served only in place of the file it was made from,
+  // so it needs that file: one standing alone stops the start.
+  for (const name of encoded) {
+    const suffix = extname(name) as keyof typeof ENCODINGS;
+    const file = assets.get(name.slice(0, -suffix.length));
+    if (file === undefined)
+      throw new Error(
+        `${join(folder, ASSETS, name)} is a compressed copy of no file the SPA serves`,
+      );
+    const encoding = ENCODINGS[suffix];
+    const copy = read(join(ASSETS, name));
+    // A copy that does not decode to its file's bytes would send other
+    // content to the browsers that accept its coding.
+    const decodes = (() => {
+      try {
+        return Buffer.from(decode(encoding, copy)).equals(file.body);
+      } catch {
+        return false;
+      }
+    })();
+    if (!decodes)
+      throw new Error(
+        `${join(folder, ASSETS, name)} does not decode to the file it sits beside`,
+      );
+    file[encoding] = copy;
   }
   return { index, assets };
 }
@@ -207,6 +295,55 @@ export function indexWithTheme(
     : new TextEncoder().encode(
         new TextDecoder().decode(index).replace(/<html(?=[\s>])/i, fixed),
       );
+}
+
+/**
+ * The index of a document the person opened themself: from the address bar,
+ * a bookmark or a page of this origin (`Sec-Fetch-Site` none or
+ * same-origin). Its `<html>` says so, and the app then sends
+ * `OPENED_HERE` on its requests, so their answers may be compressed. A
+ * document another site opened reads its filters from the address that site
+ * chose, so it is never marked (apps/api/src/http/compression.ts).
+ */
+export function markOpenedHere(
+  index: Uint8Array<ArrayBuffer>,
+  site: string | undefined,
+): Uint8Array<ArrayBuffer> {
+  const opened = site?.toLowerCase();
+  if (opened !== "none" && opened !== "same-origin") return index;
+  return new TextEncoder().encode(
+    new TextDecoder()
+      .decode(index)
+      .replace(/<html(?=[\s>])/i, "<html data-opened-here"),
+  );
+}
+
+/**
+ * The index as a stream: everything before </body> at once, so the browser
+ * fetches the app while the definition is asked for, then the definition's
+ * data block and the rest. No block when there is none to carry.
+ */
+export function withPageInline(
+  index: Uint8Array<ArrayBuffer>,
+  inline: () => Promise<PageInline | undefined>,
+): ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer> {
+  const html = new TextDecoder().decode(index);
+  const at = html.lastIndexOf("</body>");
+  // An index with no body to end carries nothing, and nothing is asked for.
+  if (at === -1) return index;
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    async start(controller) {
+      controller.enqueue(encoder.encode(html.slice(0, at)));
+      const carried = await inline();
+      controller.enqueue(
+        encoder.encode(
+          (carried === undefined ? "" : inlineBlock(carried)) + html.slice(at),
+        ),
+      );
+      controller.close();
+    },
+  });
 }
 
 export async function personIndex(
@@ -245,8 +382,58 @@ export function spaRoutes(
   logger: Logger,
   modes: readonly [Mode, ...Mode[]],
   ui: Ui,
+  api?: ApiInProcess,
 ): Hono {
   const routes = new Hono();
+  /**
+   * The definition of the page a person opens, as the API answers the app's
+   * own request for it, or undefined where none can be carried and the app
+   * asks as it always has.
+   */
+  const pageInline = async (
+    c: Context,
+    path: string,
+  ): Promise<PageInline | undefined> => {
+    if (api === undefined) return undefined;
+    const asked = (async () => {
+      try {
+        const answered = await api(c, definitionPath(path));
+        const answer: unknown = JSON.parse(await answered.text());
+        const read =
+          answered.status === 200 && new URL(c.req.url).search === ""
+            ? personReadBody(answer)
+            : undefined;
+        return {
+          path,
+          status: answered.status,
+          answer,
+          ...(read !== undefined && { read }),
+        };
+      } catch {
+        logger.warn(
+          "A page's definition could not be carried in its HTML; the app will ask for it",
+        );
+        return undefined;
+      }
+    })();
+    // The app starts once the HTML has arrived, so a slow definition goes
+    // without the block rather than holding the app back.
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => {
+        logger.warn(
+          "A page's definition took too long to carry in its HTML; the app will ask for it",
+          { wait_ms: INLINE_WAIT_MS },
+        );
+        resolve(undefined);
+      }, INLINE_WAIT_MS);
+    });
+    try {
+      return await Promise.race([asked, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   // Each route checks the session itself: a middleware here would be mounted
   // on every path of the app, not on these alone.
   const refusal = async (c: Context, deadGoesToSignIn = false) => {
@@ -284,33 +471,60 @@ export function spaRoutes(
       const refused = await refusal(c, asksForPage(c));
       if ("response" in refused) return refused.response;
       if (spa.index === null) return c.json({ error: "not_found" }, 404);
-      return c.body(
+      // Only a person's document is marked: an anonymous visitor's answers
+      // hold no one's secret, and their HTML is shared and kept.
+      const index =
         "anonymous" in refused || "ended" in refused
           ? indexWithTheme(spa.index, undefined, modes)
-          : await personIndex(
-              spa.index,
-              refused.person.id,
-              auth.deadlinePool,
-              logger,
-              modes,
-            ),
-        200,
-        {
-          "Content-Type": "text/html; charset=utf-8",
-          // Never kept, so Back after a sign-out on a shared computer cannot
-          // show the last person's page. It names the build's hashed assets too.
-          "Cache-Control":
-            "anonymous" in refused ? "public, max-age=60" : "no-store",
-        },
-      );
+          : markOpenedHere(
+              await personIndex(
+                spa.index,
+                refused.person.id,
+                auth.deadlinePool,
+                logger,
+                modes,
+              ),
+              c.req.header("sec-fetch-site"),
+            );
+      // Only a person's session on a GET of a page: an anonymous visitor's
+      // HTML is shared and kept, and a HEAD reads nothing.
+      const page =
+        "person" in refused &&
+        c.req.method === "GET" &&
+        c.req.header("authorization") === undefined
+          ? pagePathOf(c.req.path)
+          : null;
+      if (page !== null)
+        return c.body(
+          withPageInline(index, () => pageInline(c, page)),
+          200,
+          {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+          },
+        );
+      return c.body(index, 200, {
+        "Content-Type": "text/html; charset=utf-8",
+        // Never kept, so Back after a sign-out on a shared computer cannot
+        // show the last person's page. It names the build's hashed assets too.
+        "Cache-Control":
+          "anonymous" in refused ? "public, max-age=60" : "no-store",
+      });
     });
   routes.get(`/${ASSETS}/:name`, async (c) => {
     const refused = await refusal(c);
     if ("response" in refused) return refused.response;
     const file = spa.assets.get(c.req.param("name"));
     if (file === undefined) return c.json({ error: "not_found" }, 404);
-    return c.body(file.body, 200, {
+    const { body, encoding } = encodedBody(
+      c.req.header("accept-encoding"),
+      file,
+    );
+    return c.body(body, 200, {
       "Content-Type": file.type,
+      // Caches keep one copy per coding the browser accepts.
+      Vary: "Accept-Encoding",
+      ...(encoding !== null && { "Content-Encoding": encoding }),
       "Cache-Control":
         "anonymous" in refused
           ? "public, max-age=31536000, immutable"

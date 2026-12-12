@@ -876,6 +876,41 @@
       "when": 1796986072293,
       "tag": "0124_mcp_result_publication",
       "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1797003000000,
+      "tag": "0125_saved_item_block_check_form",
+      "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1797003600000,
+      "tag": "0126_change_record",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1797005127230,
+      "tag": "0127_compiled_sql",
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1797010500000,
+      "tag": "0128_auth_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1797049000000,
+      "tag": "0129_catalog_change_notify",
+      "breakpoints": true
     }
   ]
 }

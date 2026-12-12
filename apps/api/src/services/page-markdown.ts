@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { NumberBrand } from "@metrics-book/charts";
 import {
   guideRanges,
@@ -8,7 +9,11 @@ import {
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
 import { mapDataset, mapQuery } from "@metrics-book/charts/page-queries";
-import { scalarsAql } from "@metrics-book/charts/page-queries";
+import {
+  scalarAql,
+  scalarsAql,
+  seriesAql,
+} from "@metrics-book/charts/page-queries";
 import {
   bottomLine,
   ratioChange,
@@ -51,11 +56,15 @@ import type { Principal } from "../access/principal.js";
 import { linkTo } from "./links.js";
 import type { Ui } from "./ui.js";
 import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
-import type { QueryService } from "./query.js";
+import type { QueryAnswer, QueryService } from "./query.js";
+import { ALERTS_PART } from "./alert-names.js";
+import type { PageRead } from "./page-read.js";
+import type { Logger } from "../log.js";
+import { unstoredQuery } from "./query-unstored.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
 import type { RecordAnswer, RecordService } from "./records.js";
-import type { createAlertService } from "./alerts.js";
+import type { AlertService, createAlertService } from "./alerts.js";
 import type { DatasetAnswer, MetricAnswer } from "./catalog-shapes.js";
 import type { AreaAnswer, BookAnswer } from "./book.js";
 import {
@@ -66,6 +75,8 @@ import {
   rangeValueAql,
   readValue,
 } from "./metric-explain.js";
+
+type AlertAnswer = Awaited<ReturnType<AlertService["evaluate"]>>[number];
 
 const cell = (value: unknown): string => {
   if (value === null || value === undefined) return "";
@@ -287,7 +298,10 @@ export function renderPageMarkdown(
 }
 
 type Deps = {
-  queries: Pick<QueryService, "queryDataset" | "weekStarts">;
+  queries: Pick<
+    QueryService,
+    "queryDataset" | "queryPageDataset" | "weekStarts"
+  >;
   catalog: Pick<
     CatalogService,
     "getMetric" | "catalogTree" | "getTerm" | "getDataset" | "metricEdges"
@@ -299,7 +313,54 @@ type Deps = {
   ui: Ui;
   /** The locale and currency a formatted number is written in. */
   brand: NumberBrand;
+  /**
+   * The page read the screen and the browser use. A signed-in reader's
+   * Markdown takes each query it shares with the read from the read.
+   */
+  pageRead?: Pick<PageRead, "start">;
+  /** Where a page read that fails is named, so one that always fails is seen. */
+  logger?: Pick<Logger, "warn">;
 };
+
+type MarkdownQuery = Parameters<QueryService["queryDataset"]>[1];
+/** The fields that make a query what it is; a query with any other is never shared. */
+const SHARED_QUERY_FIELDS = new Set([
+  "dataset",
+  "aql",
+  "input",
+  "limit",
+  "page_size",
+]);
+/** The kinds of block whose answer a Markdown page can link as a CSV. */
+const LINKED_KINDS = new Set(["table", "map", "pivot"]);
+
+/** A value with its object keys in one order, so equal values print alike. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([key, entry]) => [key, canonical(entry)]),
+  );
+}
+/** A query's identity: two queries with one key send anfra the same query. */
+function queryKey(query: {
+  dataset: string;
+  aql: string;
+  input?: unknown;
+  limit?: number;
+  page_size?: number;
+}) {
+  return JSON.stringify([
+    query.dataset,
+    query.aql,
+    canonical(query.input ?? null),
+    query.limit ?? null,
+    query.page_size ?? null,
+  ]);
+}
 const object = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value))
@@ -312,7 +373,44 @@ const refs = (value: unknown): { dataset: string; metric: string }[] => {
     : Object.values(entry).flatMap(refs);
 };
 
+/** A block the reader may not see (403) or that names nothing there (404) is left out. */
+function refusedBlock(error: unknown) {
+  return (
+    error instanceof Error &&
+    "status" in error &&
+    (error.status === 403 || error.status === 404)
+  );
+}
+
 const ANONYMOUS_EXPORT_WORK = 256;
+/**
+ * How many of one export's queries a signed-in reader has in flight at once:
+ * the page read's own per-read cap, since anfra compiles on one thread.
+ */
+const MARKDOWN_QUERY_LANES = 3;
+/** How many of one export's catalog reads run at once, beside its queries. */
+const MARKDOWN_READ_LANES = 4;
+
+/**
+ * A gate that lets `size` operations run at once and starts the rest in the
+ * order they asked.
+ */
+function lanes(size: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async function inLane<T>(operation: () => Promise<T>): Promise<T> {
+    if (running >= size)
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    else running += 1;
+    try {
+      return await operation();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else running -= 1;
+    }
+  };
+}
 /** How many of a map's points its Markdown lists: the top ones by its first metric. */
 const MAP_MARKDOWN_POINTS = 50;
 
@@ -362,27 +460,235 @@ export function createPageMarkdown(deps: Deps) {
       bytes += Buffer.byteLength(text);
       if (bytes > ANONYMOUS_ANSWER_BYTES) throw demoResultTooLarge(bytes);
     }
+    // A signed-in reader's blocks are read side by side, each kind of read
+    // on its own few lanes. An anonymous export reads one thing at a time,
+    // so its work allowance and deadline count exactly what it read.
+    let shared: ReturnType<typeof sharedRead> | null = null;
+    const queryLane = anonymous ? null : lanes(MARKDOWN_QUERY_LANES);
+    const readLane = anonymous ? null : lanes(MARKDOWN_READ_LANES);
     function read<T>(operation: () => Promise<T>): Promise<T> {
       reserve();
-      return operation();
+      return readLane === null ? operation() : readLane(operation);
     }
+    /** Reads that run their own queries, such as alert checks, hold a query lane. */
+    function inQueryLane<T>(operation: () => Promise<T>): Promise<T> {
+      return queryLane === null ? operation() : queryLane(operation);
+    }
+    /**
+     * Each entry's read: side by side for a signed-in reader, where every
+     * read ends before the first failure, in entry order, is raised, so none
+     * is left running after its block is given up.
+     */
     async function mapReads<T, Result>(
       entries: readonly T[],
       operation: (entry: T) => Promise<Result>,
     ) {
-      if (!anonymous) return Promise.all(entries.map(operation));
+      if (!anonymous) {
+        const settled = await Promise.allSettled(entries.map(operation));
+        const failed = settled.find((entry) => entry.status === "rejected");
+        if (failed) throw failed.reason;
+        return settled.flatMap((entry) =>
+          entry.status === "fulfilled" ? [entry.value] : [],
+        );
+      }
       const results = [];
       for (const entry of entries) results.push(await operation(entry));
       return results;
     }
-    async function query(input: Parameters<QueryService["queryDataset"]>[1]) {
+    /**
+     * One block's query. Only an answer whose CSV link the Markdown prints
+     * (`linked`) is stored; every other answer is read once and stored
+     * nowhere.
+     */
+    /**
+     * The page read of this page, started beside the Markdown: the planned
+     * queries the screen sends, merged, top of the page first, on the read's
+     * own lanes and rate-limit batches. Each answer is filed under the query its
+     * part stands for, the one its block sends on its own, so a block takes
+     * an answer only when it would send that very query. A part the read
+     * refuses, or does not plan, is the block's own query as before.
+     */
+    function sharedRead(pageRead: Pick<PageRead, "start">) {
+      const stop = new AbortController();
+      const signal = context?.responseSignal
+        ? AbortSignal.any([stop.signal, context.responseSignal])
+        : stop.signal;
+      const answers = new Map<
+        string,
+        {
+          answer: Promise<QueryAnswer<string | null> | null>;
+          settle: (answer: QueryAnswer<string | null> | null) => void;
+        }
+      >();
+      const keys = new Map<string, string>();
+      const partKey = (block: string, part: string) =>
+        JSON.stringify([block, part]);
+      // An alerts block's place on the page, by its inputs, as the read names it.
+      const places = new Map<object, string>();
+      for (const [section, { blocks }] of page.sections.entries())
+        for (const [index, block] of blocks.entries())
+          if (block.alerts !== undefined)
+            places.set(block.alerts, `${String(section)}.${String(index)}`);
+      const alerts = new Map<
+        string,
+        {
+          rules: readonly string[];
+          answer: Promise<AlertAnswer[] | null>;
+          settle: (answer: AlertAnswer[] | null) => void;
+        }
+      >();
+      const started = pageRead
+        .start(
+          principal,
+          page.path,
+          { filters, ...(parameter !== undefined && { parameter }) },
+          context?.requestId ?? randomUUID(),
+          {
+            // Markdown writes figures, never sparks, and links a CSV only for
+            // a table, map or pivot: every other answer is read once and not
+            // stored, as Markdown's own queries are.
+            figuresOnly: true,
+            // Only the alerts blocks Markdown writes.
+            alerts: (block) => {
+              const [section, index] = block.split(".").map(Number);
+              const inputs =
+                page.sections[section ?? -1]?.blocks[index ?? -1]?.alerts;
+              return (
+                inputs !== undefined &&
+                (inputs.exports ?? page.exports).includes("markdown")
+              );
+            },
+            stores: ({ block }) => {
+              const [section, index] = block.split(".").map(Number);
+              const entry = page.sections[section ?? -1]?.blocks[index ?? -1];
+              if (entry === undefined) return true;
+              return Object.entries(entry).some(
+                ([kind, inputs]) =>
+                  LINKED_KINDS.has(kind) && page.csv && inputs.csv !== false,
+              );
+            },
+          },
+        )
+        .then(
+          (read) => {
+            for (const ask of read.asks) {
+              const key = queryKey(
+                ask.kind === "scalar"
+                  ? {
+                      dataset: ask.dataset,
+                      aql: scalarAql(ask.metric, ask.date, ask.range),
+                      input: ask.input,
+                    }
+                  : ask,
+              );
+              keys.set(partKey(ask.block, ask.part), key);
+              if (answers.has(key)) continue;
+              let settle: (
+                answer: QueryAnswer<string | null> | null,
+              ) => void = () => undefined;
+              const answer = new Promise<QueryAnswer<string | null> | null>(
+                (resolve) => (settle = resolve),
+              );
+              answers.set(key, { answer, settle });
+            }
+            for (const { block, rules } of read.alerts) {
+              let settle: (answer: AlertAnswer[] | null) => void = () =>
+                undefined;
+              const answer = new Promise<AlertAnswer[] | null>(
+                (resolve) => (settle = resolve),
+              );
+              alerts.set(block, { rules, answer, settle });
+            }
+            void read
+              .run((line) => {
+                if (!("block" in line)) return;
+                if (line.part === ALERTS_PART && alerts.has(line.block)) {
+                  // A refusal is left to the block's own evaluation, which
+                  // refuses as the read did.
+                  alerts
+                    .get(line.block)
+                    ?.settle("alerts" in line ? line.alerts : null);
+                  return;
+                }
+                const key = keys.get(partKey(line.block, line.part));
+                if (key === undefined) return;
+                answers.get(key)?.settle("answer" in line ? line.answer : null);
+              }, signal)
+              // A read that fails or is stopped leaves its blocks to their
+              // own queries. A failure is named, without its values, so a
+              // read that always fails is seen rather than doubling the work.
+              .catch((error: unknown) => {
+                if (signal.aborted) return;
+                deps.logger?.warn(
+                  "Markdown's page read failed; blocks query alone",
+                  {
+                    error: error instanceof Error ? error.name : typeof error,
+                    ...(error instanceof ServiceError && { code: error.code }),
+                  },
+                );
+              })
+              .finally(() => {
+                for (const entry of answers.values()) entry.settle(null);
+                for (const entry of alerts.values()) entry.settle(null);
+              });
+            return true;
+          },
+          // A read refused as a whole leaves every block to its own query;
+          // any other failure is raised by the first block that asks.
+          (error: unknown) =>
+            error instanceof ServiceError ? false : { failed: error },
+        );
+      return {
+        /** The read's answer to this very query, or null to send it. */
+        async answer(input: MarkdownQuery) {
+          if (
+            Object.keys(input).some((field) => !SHARED_QUERY_FIELDS.has(field))
+          )
+            return null;
+          const read = await started;
+          if (read === false) return null;
+          if (read !== true) throw read.failed;
+          return (await answers.get(queryKey(input))?.answer) ?? null;
+        },
+        /**
+         * The read's answer to an alerts block, or null to evaluate it: only
+         * when the read evaluated exactly these rules for it.
+         */
+        async alerts(inputs: object, rules: readonly string[]) {
+          const block = places.get(inputs);
+          const read = await started;
+          if (block === undefined || read !== true) return null;
+          const entry = alerts.get(block);
+          if (
+            entry === undefined ||
+            entry.rules.length !== rules.length ||
+            entry.rules.some((rule, at) => rule !== rules[at])
+          )
+            return null;
+          return entry.answer;
+        },
+        /** Stops what the read still runs once the Markdown is written. */
+        stop: () => {
+          stop.abort();
+        },
+      };
+    }
+    async function query(input: MarkdownQuery, linked = false) {
       reserve();
+      const read = await shared?.answer(input);
+      // A linked block needs a stored answer to link; an unstored one, sent
+      // for another block with the same query, is asked again and stored.
+      if (read && (!linked || read.result_id !== null)) return read;
+      const run = linked
+        ? deps.queries.queryDataset
+        : unstoredQuery(deps.queries);
       // Release each child answer's lease after reading it; the next query
       // shares the parent admission but has its own answer and execution ID.
-      if (!deadline) return deps.queries.queryDataset(principal, input);
+      if (queryLane !== null) return queryLane(() => run(principal, input, {}));
+      if (!deadline) return run(principal, input, {});
       const child = new AbortController();
       try {
-        return await deps.queries.queryDataset(principal, input, {
+        return await run(principal, input, {
           requestId: context?.requestId,
           responseSignal: AbortSignal.any([deadline, child.signal]),
         });
@@ -419,14 +725,28 @@ export function createPageMarkdown(deps: Deps) {
       });
     const metrics = new Map<string, Definition>();
     const details = new Map<string, MetricAnswer>();
-    async function metric(ref: { dataset: string; metric: string }) {
+    // A metric being described already is waited for, not described again,
+    // so blocks read side by side describe it once, as one after another do.
+    // A refusal is not kept: the next block asks again, as it always has.
+    const describing = new Map<string, Promise<MetricAnswer>>();
+    function metric(ref: {
+      dataset: string;
+      metric: string;
+    }): Promise<MetricAnswer> {
       const name = `${ref.dataset}.${ref.metric}`;
-      let detail = details.get(name);
-      if (!detail) {
-        detail = await read(() => deps.catalog.getMetric(principal, { name }));
-        details.set(name, detail);
+      const detail = details.get(name);
+      if (detail) return Promise.resolve(detail);
+      let pending = describing.get(name);
+      if (pending === undefined) {
+        pending = read(() => deps.catalog.getMetric(principal, { name }))
+          .then((answer) => {
+            details.set(name, answer);
+            return answer;
+          })
+          .finally(() => describing.delete(name));
+        describing.set(name, pending);
       }
-      return detail;
+      return pending;
     }
     async function value(
       ref: { dataset: string; metric: string },
@@ -476,15 +796,19 @@ export function createPageMarkdown(deps: Deps) {
         anonymous,
       });
       if (built === null) return "";
-      const answer = await query({
-        dataset: mapDataset(inputs, ref),
-        aql: built.aql,
-        input,
-        // The query the map reads, so `total_rows` counts every point it has
-        // and the table holds only the first page.
-        limit: built.limit,
-        page_size: MAP_MARKDOWN_POINTS,
-      });
+      const linked = !anonymous && page.csv && inputs.csv !== false;
+      const answer = await query(
+        {
+          dataset: mapDataset(inputs, ref),
+          aql: built.aql,
+          input,
+          // The query the map reads, so `total_rows` counts every point it has
+          // and the table holds only the first page.
+          limit: built.limit,
+          page_size: MAP_MARKDOWN_POINTS,
+        },
+        linked,
+      );
       const { fields } = built;
       const at = (name: string) => answer.result.fields.indexOf(name);
       // The columns carry the query's output names, as the map's CSV does.
@@ -504,7 +828,7 @@ export function createPageMarkdown(deps: Deps) {
         answer.total_rows > cap
           ? `more than ${cap.toLocaleString("en-US")}`
           : String(answer.total_rows);
-      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
     }
     /**
      * A profit and loss statement as one table: each line as a reader sees
@@ -726,33 +1050,31 @@ export function createPageMarkdown(deps: Deps) {
       let text = "";
       if (kind === "prose") text = prose(inputs.text);
       else if (kind === "kpi_tiles") {
-        const rows = [];
-        for (const ref of named) {
-          const current = await value(ref, applied.range);
-          const prior = applied.comparison
-            ? await value(ref, applied.comparison)
-            : null;
+        const rows = await mapReads(named, async (ref) => {
+          const [current, prior] = await mapReads(
+            [applied.range, applied.comparison],
+            (range) => (range ? value(ref, range) : Promise.resolve(null)),
+          );
           const change =
             current !== null && prior !== null && Number(prior) !== 0
               ? `${String(((Number(current) - Number(prior)) / Math.abs(Number(prior))) * 100)}%`
               : "";
           const row = [ref.metric, current, change];
           checkPending(markdownRow(row));
-          rows.push(row);
-        }
+          return row;
+        });
         text = markdownTable(["Metric", "Value", "Change"], rows);
       } else if (kind === "notice" && named[0]) {
         const current = await value(named[0], applied.range);
         if (current !== null && Number(current) !== 0)
           text = prose(inputs.text).replaceAll("{value}", cell(current));
       } else if (kind === "trend") {
-        const tables: string[] = [];
         const trend = trendRanges(inputs, applied);
         const { grain } = trend;
-        for (const ref of named) {
+        const perMetric = await mapReads(named, async (ref) => {
           const detail = await metric(ref);
           const date = detail.values?.date;
-          if (!date) continue;
+          if (!date) return [];
           const ranges = [
             { label: "Current", range: trend.range },
             ...(inputs.compare !== false && trend.comparison !== null
@@ -764,20 +1086,29 @@ export function createPageMarkdown(deps: Deps) {
                 ]
               : []),
           ];
-          for (const { label, range } of ranges) {
+          return mapReads(ranges, async ({ label, range }) => {
             const answer = await query({
               dataset: ref.dataset,
-              aql: `explore { dimensions { period: ${date} | ${grain}() } measures { ${ref.metric} } filters { ${rangeFilter(date, range)} } sorts { period asc } }`,
+              // The series the screen sends, so the page read answers it.
+              aql: seriesAql(ref.metric, date, range, grain),
               input,
               limit: 1000,
               page_size: 1000,
             });
-            const table = `### ${ref.dataset}.${ref.metric} (${label})\n\n${markdownTable(answer.result.fields, answer.result.records)}`;
+            // Its columns read as the metric's own: the period, then the metric.
+            const columns = answer.result.fields.map((field) =>
+              field === "bucket"
+                ? "period"
+                : field === "value"
+                  ? ref.metric
+                  : field,
+            );
+            const table = `### ${ref.dataset}.${ref.metric} (${label})\n\n${markdownTable(columns, answer.result.records)}`;
             checkPending(table);
-            tables.push(table);
-          }
-        }
-        text = tables.join("\n\n");
+            return table;
+          });
+        });
+        text = perMetric.flat().join("\n\n");
       } else if (kind === "table") {
         if (typeof inputs.rows !== "string") return null;
         const first = named[0];
@@ -931,14 +1262,18 @@ export function createPageMarkdown(deps: Deps) {
             sortAlias === undefined
               ? ""
               : ` sorts { ${sortAlias} ${direction} }`;
-          const answer = await query({
-            dataset,
-            aql: `explore { dimensions { ${dimensions.join(", ")} } ${measures.length ? `measures { ${measures.join(", ")} }` : ""} ${date ? `filters { ${rangeFilter(date, applied.range)} }` : ""}${sorts} }`,
-            input,
-            limit: 50000,
-            page_size:
-              typeof inputs.page_size === "number" ? inputs.page_size : 50,
-          });
+          const linked = !anonymous && page.csv && inputs.csv !== false;
+          const answer = await query(
+            {
+              dataset,
+              aql: `explore { dimensions { ${dimensions.join(", ")} } ${measures.length ? `measures { ${measures.join(", ")} }` : ""} ${date ? `filters { ${rangeFilter(date, applied.range)} }` : ""}${sorts} }`,
+              input,
+              limit: 50000,
+              page_size:
+                typeof inputs.page_size === "number" ? inputs.page_size : 50,
+            },
+            linked,
+          );
           const keys = [
             ...new Set(
               answer.result.records
@@ -953,7 +1288,11 @@ export function createPageMarkdown(deps: Deps) {
             recordColumns.map((column) => column.type),
           )) {
             const result = keys.length
-              ? await deps.records.listByKeys(principal, type, keys)
+              ? await (readLane === null
+                  ? deps.records.listByKeys(principal, type, keys)
+                  : readLane(() =>
+                      deps.records.listByKeys(principal, type, keys),
+                    ))
               : { records: [] };
             records.set(type, result.records);
           }
@@ -992,7 +1331,7 @@ export function createPageMarkdown(deps: Deps) {
             ),
             rows,
           );
-          text += `\n\nFirst ${String(answer.result.records.length)} of ${String(answer.total_rows)} rows.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+          text += `\n\nFirst ${String(answer.result.records.length)} of ${String(answer.total_rows)} rows.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
           break;
         }
       } else if (kind === "profit_and_loss") {
@@ -1010,19 +1349,24 @@ export function createPageMarkdown(deps: Deps) {
           const write = (value: unknown) =>
             pivotText(value, detail.format, deps.brand);
           const alias = pivotAliases(pivot, ref.metric);
+          // Only the cells' answer is linked as the pivot's CSV.
+          const linked = !anonymous && page.csv && inputs.csv !== false;
           const read = async (part: PivotPart) => {
-            const answer = await query({
-              dataset,
-              ...pivotQuery(
-                pivot,
-                ref.metric,
-                date ?? null,
-                applied.range,
-                part,
-                { anonymous },
-              ),
-              input,
-            });
+            const answer = await query(
+              {
+                dataset,
+                ...pivotQuery(
+                  pivot,
+                  ref.metric,
+                  date ?? null,
+                  applied.range,
+                  part,
+                  { anonymous },
+                ),
+                input,
+              },
+              linked && part === "cells",
+            );
             const { fields, records } = answer.result;
             const at = (row: readonly unknown[], name: string) =>
               row[fields.indexOf(name)];
@@ -1095,7 +1439,7 @@ export function createPageMarkdown(deps: Deps) {
                     write(totals.grand),
                   ],
                 ],
-          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells${cells.length < first.length ? "; the last row, which may be cut partway, is left out" : ""}.${totals !== null && (cut || rows.length > shownRows.length || columns.length > shownColumns.length) ? " Totals cover every row and column." : ""}${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells${cells.length < first.length ? "; the last row, which may be cut partway, is left out" : ""}.${totals !== null && (cut || rows.length > shownRows.length || columns.length > shownColumns.length) ? " Totals cover every row and column." : ""}${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
           checkPending(grid);
           grids.push(grid);
         }
@@ -1106,7 +1450,9 @@ export function createPageMarkdown(deps: Deps) {
               (name): name is string => typeof name === "string",
             )
           : [];
-        const answers = await deps.alerts.evaluate(principal, rules);
+        const answers =
+          (await shared?.alerts(inputs, rules)) ??
+          (await inQueryLane(() => deps.alerts.evaluate(principal, rules)));
         named.push(
           ...answers
             .filter((answer) => answer.groups.some((group) => group.triggered))
@@ -1163,9 +1509,11 @@ export function createPageMarkdown(deps: Deps) {
       } else if (kind === "records") {
         if (anonymous || !entity || typeof inputs.type !== "string")
           return null;
-        const answer = await deps.records.listByKeys(principal, inputs.type, [
-          parameter ?? entity.value,
-        ]);
+        const type = inputs.type;
+        const keys = [parameter ?? entity.value];
+        const answer = await (readLane === null
+          ? deps.records.listByKeys(principal, type, keys)
+          : readLane(() => deps.records.listByKeys(principal, type, keys)));
         text = answer.records
           .map(
             (record) =>
@@ -1191,16 +1539,15 @@ export function createPageMarkdown(deps: Deps) {
                   `${child.sign === -1 ? "- " : index ? "+ " : ""}${child.metric}`,
               )
               .join(" ") + ` = ${first.metric}`;
-        const rows = [];
-        for (const ref of [...terms, first]) {
-          const current = await value(ref, applied.range);
-          const prior = applied.comparison
-            ? await value(ref, applied.comparison)
-            : null;
+        const rows = await mapReads([...terms, first], async (ref) => {
+          const [current, prior] = await mapReads(
+            [applied.range, applied.comparison],
+            (range) => (range ? value(ref, range) : Promise.resolve(null)),
+          );
           const row = [ref.metric, current, changeText(current, prior)];
           checkPending(markdownRow(row));
-          rows.push(row);
-        }
+          return row;
+        });
         text += `\n\n${markdownTable(["Metric", "Value", "Change"], rows)}`;
         named.push(...terms);
       } else if (kind === "bridge" || kind === "drivers") {
@@ -1370,60 +1717,101 @@ export function createPageMarkdown(deps: Deps) {
       }
       return text;
     }
-    const sections = [];
-    for (const section of page.sections) {
-      const blocks: string[] = [];
-      for (const block of section.blocks) {
-        reserve();
-        const entry = Object.entries(block)[0];
-        if (!entry) continue;
-        const [kind, inputs] = entry;
-        if (!(inputs.exports ?? page.exports).includes("markdown")) continue;
-        if (anonymous && (kind === "alerts" || kind === "records")) continue;
-        const named = refs(inputs);
-        try {
-          const text = await renderBlock(kind, inputs, named);
-          if (text === null) continue;
-          for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
-            const name = match[1];
-            if (!name) continue;
-            const detail = await read(() =>
-              deps.catalog.getMetric(principal, { name }),
+    /** One block read to its text and the metrics it names, or left out. */
+    type Rendered = {
+      text: string;
+      definitions: {
+        ref: { dataset: string; metric: string };
+        detail: MetricAnswer;
+      }[];
+    } | null;
+    async function readBlock(block: CatalogBlock): Promise<Rendered> {
+      reserve();
+      const entry = Object.entries(block)[0];
+      if (!entry) return null;
+      const [kind, inputs] = entry;
+      if (!(inputs.exports ?? page.exports).includes("markdown")) return null;
+      if (anonymous && (kind === "alerts" || kind === "records")) return null;
+      const named = refs(inputs);
+      try {
+        const text = await renderBlock(kind, inputs, named);
+        if (text === null) return null;
+        for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
+          const name = match[1];
+          if (!name) continue;
+          const detail = await read(() =>
+            deps.catalog.getMetric(principal, { name }),
+          );
+          if (detail.dataset) {
+            const ref = { dataset: detail.dataset, metric: detail.name };
+            named.push(ref);
+            details.set(`${ref.dataset}.${ref.metric}`, detail);
+          }
+        }
+        const definitions = await mapReads(named, async (ref) => ({
+          ref,
+          detail: await metric(ref),
+        }));
+        return { text, definitions };
+      } catch (error) {
+        if (refusedBlock(error)) return null;
+        throw error;
+      }
+    }
+    /** Definitions join only after the whole block succeeds. A refused block leaves no trace. */
+    function keep(rendered: Rendered, blocks: string[]) {
+      if (rendered === null) return;
+      try {
+        for (const { ref, detail } of rendered.definitions) {
+          const key = `${ref.dataset}.${ref.metric}`;
+          if (!metrics.has(key))
+            countBytes(
+              `- ${detail.name} (\`${key}\`): ${detail.definition ?? ""}\n`,
             );
-            if (detail.dataset) {
-              const ref = { dataset: detail.dataset, metric: detail.name };
-              named.push(ref);
-              details.set(`${ref.dataset}.${ref.metric}`, detail);
-            }
-          }
-          // Definitions join only after the whole block succeeds. A refused block leaves no trace.
-          const definitions = await mapReads(named, async (ref) => ({
-            ref,
-            detail: await metric(ref),
-          }));
-          for (const { ref, detail } of definitions) {
-            const key = `${ref.dataset}.${ref.metric}`;
-            if (!metrics.has(key))
-              countBytes(
-                `- ${detail.name} (\`${key}\`): ${detail.definition ?? ""}\n`,
-              );
-            metrics.set(key, {
-              key: detail.name,
-              definition: detail.definition,
-            });
-          }
-          if (text) {
-            countBytes(text);
-            blocks.push(text);
-          }
-        } catch (error) {
-          if (
-            error instanceof Error &&
-            "status" in error &&
-            (error.status === 403 || error.status === 404)
-          )
-            continue;
-          throw error;
+          metrics.set(key, {
+            key: detail.name,
+            definition: detail.definition,
+          });
+        }
+        if (rendered.text) {
+          countBytes(rendered.text);
+          blocks.push(rendered.text);
+        }
+      } catch (error) {
+        if (refusedBlock(error)) return;
+        throw error;
+      }
+    }
+    // Every block is read before any is kept, and they are kept in page
+    // order, so the text, the definitions and a failure are the ones a read
+    // of one block after another gives.
+    // The page read starts only once nothing before the blocks can fail, and
+    // stops with the reader's request, so it never runs on for no one.
+    if (!anonymous && deps.pageRead !== undefined)
+      shared = sharedRead(deps.pageRead);
+    const settled = anonymous
+      ? null
+      : page.sections.map((section) =>
+          section.blocks.map((block) =>
+            readBlock(block).then(
+              (rendered) => ({ rendered }),
+              (error: unknown) => ({ error }),
+            ),
+          ),
+        );
+    if (settled !== null) await Promise.all(settled.flat());
+    // Every block has its answers: what the read still runs, nothing reads.
+    shared?.stop();
+    const sections = [];
+    for (const [at, section] of page.sections.entries()) {
+      const blocks: string[] = [];
+      for (const [index, block] of section.blocks.entries()) {
+        const outcome = settled?.[at]?.[index];
+        if (outcome === undefined) keep(await readBlock(block), blocks);
+        else {
+          const result = await outcome;
+          if ("error" in result) throw result.error;
+          keep(result.rendered, blocks);
         }
       }
       if (blocks.length) sections.push({ title: section.title, blocks });

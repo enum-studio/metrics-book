@@ -17,6 +17,8 @@ const CLIENT = join(SRC, "../../../packages/client/src");
 
 /** Every call the app may make outside @metrics-book/client, with why. */
 export const ALLOWED: Readonly<Record<string, string>> = {
+  "boot.ts":
+    "replays, byte for byte, a page read @metrics-book/client sent before, so it can start before the client's script arrives; the page then checks it is the read it asks for (pages/early-read.ts)",
   "shell/brand.ts":
     "reads the project's brand files under /brand/, which are static files and no part of the contract",
 };
