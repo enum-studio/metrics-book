@@ -3726,6 +3726,13 @@ describe("a query answer kept in memory", () => {
   });
 
   it("warms a repeated read after a publish for its reader's shape alone, deciding and auditing every warm read", async () => {
+    // Warm reads of earlier cases in this file are audited too: count this
+    // case's own, every warm-up account's, from its start.
+    const began = (
+      await pool.query<{ id: string }>(
+        "select coalesce(max(id), 0)::text as id from audit_event",
+      )
+    ).rows[0]?.id;
     const first = await serveFlaggedRun(migrator);
     let second: Awaited<ReturnType<typeof serveFlaggedRun>> | undefined;
     const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
@@ -3812,8 +3819,8 @@ describe("a query answer kept in memory", () => {
         decision: string;
         status: string;
       }>(
-        "select principal_kind, decision, status from audit_event where principal_id like 'answer_warm_up_%' and action = 'query' and dataset = $1 order by id",
-        [dataset],
+        "select principal_kind, decision, status from audit_event where principal_id like 'answer_warm_up_%' and action = 'query' and dataset = $1 and id > $2 order by id",
+        [dataset, began],
       );
       expect(warmed.rows).toEqual([
         {
