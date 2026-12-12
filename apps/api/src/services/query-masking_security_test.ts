@@ -3741,7 +3741,8 @@ describe("a query answer kept across a restart", () => {
       expect(countriesOf(await askByCountry(second.queries, ofTwo))).toEqual([
         two,
       ]);
-      // Each scope ran anfra: neither found the unscoped answer at rest.
+      // Each scope ran anfra. Its key already differs from the unscoped
+      // answer's, since the rule joins the input; the store gate is proved below.
       expect([first.asked.rows, second.asked.rows]).toEqual([1, 1]);
       // A reassigned person, mid-generation: the process that answered their
       // old scope from memory gives them only the new one.
@@ -3756,7 +3757,8 @@ describe("a query answer kept across a restart", () => {
         one,
       ]);
       await kept.flush();
-      // Scoped answers never go to rest; only the unscoped one is there.
+      // The gate: scoped answers never go to rest, so only the unscoped one
+      // is there.
       expect(await restRows()).toHaveLength(1);
       const headers = await migrator.query(
         "select 1 from kept_answer where kind = 'header'",
