@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { Principal } from "../access/principal.js";
 import {
   createPageRead,
-  PAGE_READ_ANFRA_LANES,
+  PAGE_READ_HEAD_START,
   PAGE_READ_LANES,
+  PAGE_READ_STORING_LANES,
   type PageReadLine,
   type PageReadOptions,
 } from "./page-read.js";
@@ -240,11 +241,12 @@ describe("lanes", () => {
     const inline = read();
     await inline.run({ stores: () => false });
     expect(stored.sent.length).toBe(inline.sent.length);
-    expect(stored.sent.length).toBeGreaterThan(PAGE_READ_ANFRA_LANES);
-    expect(stored.lanes.most).toBe(PAGE_READ_ANFRA_LANES);
-    // Three until the first query settles, then up to PAGE_READ_LANES; how
-    // many overlap after the head start depends on when each settles.
-    expect(inline.lanes.most).toBeGreaterThan(PAGE_READ_ANFRA_LANES);
+    expect(stored.sent.length).toBeGreaterThan(PAGE_READ_STORING_LANES);
+    expect(stored.lanes.most).toBe(PAGE_READ_STORING_LANES);
+    // PAGE_READ_HEAD_START until the first query settles, then up to
+    // PAGE_READ_LANES; how many overlap after the head start depends on when
+    // each settles.
+    expect(inline.lanes.most).toBeGreaterThan(PAGE_READ_HEAD_START);
     expect(inline.lanes.most).toBeLessThanOrEqual(PAGE_READ_LANES);
   });
 });

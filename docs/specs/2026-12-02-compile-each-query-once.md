@@ -177,6 +177,16 @@ the compile, so a hit still compiles; it saves only the run.
   rows' JSON, an hour each. The hour bounds memory, not freshness: the key
   already changes with a publish, a deploy and the UTC day.
 
+### Kept answers by proved SQL and mask set, 11 December 2026
+
+A request's key now finds a header (the SQL anfra ran and its columns); rows
+are found by a second key over the proved SQL, the runs in force, the limits
+the UTC day and the reader's mask set, so mask sets keep rows side by side.
+An entry lives a day at most, since the keys already change with everything
+that changes rows or SQL, and a byte budget sized from the api's heap
+(`answerCacheBytes`, at least 32 MiB) bounds memory. Threat model: "Kept answers by proved SQL and
+mask set".
+
 ## A publish
 
 Changed 11 December 2026. A publish switches the marts views to a new

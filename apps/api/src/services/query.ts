@@ -94,6 +94,7 @@ import {
   ROW_CAP,
   QUERY_MCP_MAX_BYTES,
   AnfraQueueTimeout,
+  ANSWER_CACHE_BYTES,
   QUERY_ANSWER_BYTES_HELD,
   type SemanticEngine,
   SemanticRefusal,
@@ -1274,7 +1275,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
   const compiledSql = deps.compiledSql ?? compiledSqlCache();
   // Answers too, keyed as compiled SQL is and by the limits they were read
   // under; each also names the mask set of the reader that filled it.
-  const queryAnswers = deps.queryAnswers ?? queryAnswerCache();
+  const queryAnswers =
+    deps.queryAnswers ?? queryAnswerCache({ bytes: ANSWER_CACHE_BYTES });
   const now = deps.now ?? Date.now;
   // Definitions change on redeploy: a successful read lives until a later
   // passed catalog sync (governedMetricNames).
@@ -2758,7 +2760,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     : compileNow())
                 ).sql;
               let keptAnswer =
-                answerKey === null ? undefined : queryAnswers.get(answerKey);
+                answerKey === null ? undefined : queryAnswers.header(answerKey);
               // Its SQL holds on every day: kept without the day.
               const fixedDates =
                 catalog.semanticSourceDigest !== undefined &&
@@ -2846,19 +2848,28 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 }
               };
               // A kept answer serves this reader only after the reader's own
-              // proof passed on the kept SQL (above), its own masking was
-              // decided on the kept header, and its mask set is the one the
-              // answer was read under. Its rows are masked for this reader on
-              // the way out, as a run's are. Otherwise anfra runs the query.
+              // proof passed on the kept SQL (above) and its own masking was
+              // decided on the kept header. Its rows are found by the SQL it
+              // proved and its mask set, so they are rows read for this SQL
+              // under this mask set. They are masked for this reader on the
+              // way out, as a run's are. Otherwise anfra runs the query.
               let replayed:
                 Awaited<ReturnType<typeof engine.queryRows>> | undefined;
-              if (keptAnswer !== undefined) {
+              if (keptAnswer !== undefined && compiledRequest !== undefined) {
                 await onHeader(structuredClone(keptAnswer.queryColumns), [
                   ...keptAnswer.fields,
                 ]);
-                if (maskSetOf(masking?.stored() ?? null) === keptAnswer.mask) {
+                const keptRows = queryAnswers.rows({
+                  sql: proved?.sql ?? keptAnswer.sql,
+                  runs: compiledRequest.runs,
+                  utcDay: compiledRequest.utcDay,
+                  limit: rowLimit,
+                  maxBytes,
+                  mask: maskSetOf(masking?.stored() ?? null),
+                });
+                if (keptRows !== undefined) {
                   executionVerified = true;
-                  for (const rows of keptAnswer.batches) {
+                  for (const rows of keptRows) {
                     deadline.throwIfAborted();
                     await onBatch(
                       rows.map((row) => [...row]),
@@ -3040,7 +3051,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   has_more: streamed.has_more,
                   timings: structuredClone(streamed.timings),
                 });
-                if (answer !== undefined) queryAnswers.set(answerKey, answer);
+                if (answer !== undefined && compiledRequest !== undefined)
+                  queryAnswers.keep(answerKey, answer, {
+                    runs: compiledRequest.runs,
+                    utcDay: compiledRequest.utcDay,
+                    limit: rowLimit,
+                    maxBytes,
+                  });
               }
               deadline.throwIfAborted();
               const stored =
