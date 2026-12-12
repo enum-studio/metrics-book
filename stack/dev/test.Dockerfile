@@ -86,25 +86,34 @@ RUN --network=none docker-compose version
 
 # Chromium is told nothing about network changes, which the inner Docker
 # daemon makes whenever a run starts a stack (stack/dev/chromium-quiet-network.c).
-# The build proves the shim refuses a routing netlink socket to a binary
-# named chrome, and to no other.
+# It is preloaded by /etc/ld.so.preload, so no environment variable reaches a
+# test, and a Chromium started with a cleaned environment gets it too. The
+# build proves it refuses a routing netlink socket to Chromium's two binary
+# names and to no other name, and leaves Chromium's other netlink sockets.
 USER 0:0
 COPY stack/dev/chromium-quiet-network.c /opt/setup/stack/dev/chromium-quiet-network.c
 RUN --network=none gcc -shared -fPIC -O2 -Wall -Wextra -Werror \
       -o /usr/local/lib/chromium-quiet-network.so \
       /opt/setup/stack/dev/chromium-quiet-network.c -ldl \
     && mkdir /tmp/probe \
-    && printf '%s\n' '#include <linux/netlink.h>' '#include <sys/socket.h>' \
-      'int main(void) { return socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE) < 0; }' \
-      > /tmp/probe/probe.c \
+    && printf '%s\n' '#include <linux/netlink.h>' '#include <stdlib.h>' \
+      '#include <sys/socket.h>' \
+      'int main(int count, char **names) {' \
+      '  int protocol = count > 1 ? atoi(names[1]) : NETLINK_ROUTE;' \
+      '  return socket(AF_NETLINK, SOCK_RAW, protocol) < 0;' \
+      '}' > /tmp/probe/probe.c \
     && gcc -o /tmp/probe/chrome /tmp/probe/probe.c \
+    && cp /tmp/probe/chrome /tmp/probe/chrome-headless-shell \
     && cp /tmp/probe/chrome /tmp/probe/node \
     && /tmp/probe/chrome \
-    && ! LD_PRELOAD=/usr/local/lib/chromium-quiet-network.so /tmp/probe/chrome \
-    && LD_PRELOAD=/usr/local/lib/chromium-quiet-network.so /tmp/probe/node \
-    && rm /tmp/probe/probe.c /tmp/probe/chrome /tmp/probe/node \
+    && echo /usr/local/lib/chromium-quiet-network.so > /etc/ld.so.preload \
+    && ! /tmp/probe/chrome \
+    && ! /tmp/probe/chrome-headless-shell \
+    && /tmp/probe/chrome 15 \
+    && /tmp/probe/node \
+    && rm /tmp/probe/probe.c /tmp/probe/chrome /tmp/probe/chrome-headless-shell \
+      /tmp/probe/node \
     && rmdir /tmp/probe
-ENV LD_PRELOAD=/usr/local/lib/chromium-quiet-network.so
 USER 1000:1000
 
 ENTRYPOINT ["/usr/local/bin/mb-test-entrypoint"]

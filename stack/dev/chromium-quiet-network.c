@@ -8,10 +8,12 @@
  * with net::ERR_NETWORK_CHANGED, so a browser test failed whenever another
  * run in the container started a stack.
  *
- * Preloaded into every process of the test image (LD_PRELOAD), this refuses
- * a routing netlink socket to Chromium's own binary only; Chromium then
- * treats the network as always up. Every other process, and every other
- * socket, goes through untouched. Built by stack/dev/test.Dockerfile.
+ * Preloaded into every process of the test image (/etc/ld.so.preload, so
+ * no environment variable shows it, and a Chromium started with a cleaned
+ * environment gets it too), this refuses a routing netlink socket to
+ * Chromium's own binary only; Chromium then treats the network as always
+ * up. Every other process, and every other socket, goes through untouched.
+ * Built, and proved, by stack/dev/test.Dockerfile.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -26,8 +28,10 @@ static const char *const CHROMIUM[] = {"chrome", "chrome-headless-shell",
                                        "headless_shell"};
 
 static int chromium;
+static int (*next_socket)(int, int, int);
 
 __attribute__((constructor)) static void find_chromium(void) {
+  next_socket = (int (*)(int, int, int))dlsym(RTLD_NEXT, "socket");
   char path[4096];
   ssize_t length = readlink("/proc/self/exe", path, sizeof path - 1);
   if (length <= 0)
@@ -45,8 +49,9 @@ int socket(int domain, int type, int protocol) {
     errno = EACCES;
     return -1;
   }
-  static int (*next)(int, int, int);
-  if (next == NULL)
-    next = (int (*)(int, int, int))dlsym(RTLD_NEXT, "socket");
-  return next(domain, type, protocol);
+  if (next_socket == NULL) {
+    errno = ENOSYS;
+    return -1;
+  }
+  return next_socket(domain, type, protocol);
 }

@@ -31,11 +31,13 @@ adds and removes a network interface whenever a run starts or stops a stack,
 in the network namespace Chromium shares. Chromium watches its addresses and
 aborts every page load in flight on a change, with
 `net::ERR_NETWORK_CHANGED`, so a browser test failed whenever another run
-started a stack beside it. `chromium-quiet-network.c` is preloaded into every
-process of the image and refuses Chromium's own binary the routing netlink
-socket it watches with; Chromium then treats the network as always up.
-Every other process and socket is untouched, and the image build proves
-both. No test retries a load instead.
+started a stack beside it. `chromium-quiet-network.c`, listed in
+`/etc/ld.so.preload`, loads into every process of the image and refuses
+Chromium's own binary the routing netlink socket it watches with; Chromium
+then treats the network as always up. No environment variable carries it,
+so the report renderer's Chromium, started with a cleaned environment, gets
+it too. Every other process and socket is untouched, and the image build
+proves both. A test need not retry a load for it.
 
 The daemon keeps at most 50 GB of build cache that no image uses.
 `test-daemon.json` becomes its `/etc/docker/daemon.json` and sets BuildKit's
