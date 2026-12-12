@@ -33,9 +33,10 @@ def root_with(tmp_path: Path, *definitions: str) -> Path:
 @pytest.mark.parametrize(
     ("definition", "shown"),
     [
-        ("@sql cast({{ #SOURCE.ends_on }} - 1 as date);;", "cast("),
+        ("@sql to_date({{ #SOURCE.ends_on }}, 'YYYY-MM-DD');;", "to_date"),
         ("@sql {{ #SOURCE.ends_on }} - current_date;;", "current_date"),
-        ("@sql {{ #SOURCE.ends_on }} -- the last day\n;;", "-- the last day"),
+        ("@sql {{ #SOURCE.ends_on }} -- the last day\n;;", "--"),
+        ("@sql {{ #SOURCE.ends_on }} >= '_today';;", "today"),
     ],
 )
 def test_names_the_file_line_and_token_that_turn_reuse_off(
@@ -53,7 +54,8 @@ def test_names_the_file_line_and_token_that_turn_reuse_off(
 
 
 def test_a_fixed_calendar_gets_no_warning(tmp_path: Path) -> None:
-    root = root_with(tmp_path, FIXED, FIXED)
+    cast = "@sql cast({{ #SOURCE.ends_on }} - 1 as date);;"
+    root = root_with(tmp_path, FIXED, cast)
     assert semantic_source_catalog(root).fixed_calendar_source
     assert list(calendar_replay_warnings(root, ())) == []
 

@@ -1060,7 +1060,7 @@ it is deployed; it counts only the queries it is sure of (guide figures and row
 rules can add more), so `mb pages plan` stays the exact answer.
 The api reuses a query's compiled SQL with a date bound only while every
 AML token is a fixed calendar: one call outside the allowed functions (such as
-`cast(` in an `@sql` dimension), a clock word or a comment in a heredoc turns
+`to_date(` in an `@sql` dimension), a clock word or a comment in a heredoc turns
 that off for the whole project, and every page read then compiles each query
 again. `mb check` warns with `semantic.sql_not_kept` and names the token;
 compute the expression in the dbt mart and point the dimension at the column.

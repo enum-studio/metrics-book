@@ -14,40 +14,29 @@ from pathlib import Path
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.output import codes
-from metrics_book.semantic_rules.aml import AmlBlock, Token, files_under, tokenize
+from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.rules import Problem
-from metrics_book.semantic_source import _fixed_calendar_source
+from metrics_book.semantic_source import fixed_calendar_refusal
 
 RULE = (
     "The api keeps compiled SQL with a date bound only when every AML token "
-    "is a fixed calendar: no call outside the allowed functions, no clock word, "
-    "no comment in a heredoc"
+    "is a fixed calendar: no call outside the allowed functions, no clock word "
+    "or string Postgres reads as the clock, no comment in a heredoc"
 )
 SUGGESTION = (
     "Compute the expression in the dbt mart and point the dimension at the new "
     "column, or use an allowed function"
 )
-
-
-def first_moving_token(tokens: list[Token]) -> Token | None:
-    """The first token that keeps `tokens` from being a fixed calendar, or None.
-
-    The check reads each token with the two before it and the one after, so a
-    failure on a prefix holds for every longer one: the shortest failing prefix
-    ends at the token that fails it, or at the `(` of a call the token before it
-    makes."""
-    end = tokens[-1]
-    if _fixed_calendar_source(tokens):
-        return None
-    low, high = 0, len(tokens) - 1
-    while low < high:
-        middle = (low + high) // 2
-        if _fixed_calendar_source([*tokens[: middle + 1], end]):
-            low = middle + 1
-        else:
-            high = middle
-    token = tokens[low]
-    return tokens[low - 1] if token.kind == "(" and low > 0 else token
+# What each refusal of semantic_source.calendar_refusal means, for the warning.
+WHY = {
+    "call": "a call outside the allowed functions",
+    "clock": "a clock word",
+    "comment_or_escape": "a comment or escape in a heredoc",
+    "interpolation": "an interpolated AML value",
+    "unicode_escape": "a Unicode escape string",
+    "joined_strings": "two strings a line break joins",
+    "file_not_read": "an AML file whose suffix is not .aml",
+}
 
 
 def calendar_replay_warnings(
@@ -60,28 +49,23 @@ def calendar_replay_warnings(
     exceptions: Exceptions | None = None,
 ) -> Iterator[Problem]:
     """One warning for the first AML token that keeps compiled SQL from being
-    reused. A warning: `mb check` shows it and still passes."""
-    for path in files_under(root, missing_ok=True):
-        parts = path.relative_to(root).parts
-        if path.suffix.lower() != ".aml" or any(
-            part.startswith(".") or part.endswith(".key") for part in parts
-        ):
-            continue
-        token = first_moving_token(tokenize(path.read_text(), path))
-        if token is None:
-            continue
-        text = " ".join(token.text.split())
-        shown = text if len(text) <= 80 else f"{text[:77]}..."
-        yield Problem(
-            path,
-            token.line,
-            f"{shown!r} keeps the api from reusing compiled SQL with a date bound: "
-            "every page read compiles each query again",
-            codes.SEMANTIC_SQL_NOT_KEPT,
-            "definition",
-            shown,
-            RULE,
-            SUGGESTION,
-            severity="warning",
-        )
+    reused, read from the check the catalog flag uses. A warning: `mb check`
+    shows it and still passes."""
+    refusal = fixed_calendar_refusal(root)
+    if refusal is None:
         return
+    text = " ".join(refusal.text.split())
+    shown = text if len(text) <= 80 else f"{text[:77]}..."
+    yield Problem(
+        root / refusal.path,
+        refusal.line,
+        f"{shown!r}, {WHY.get(refusal.rule, refusal.rule)}, keeps the api from "
+        "reusing compiled SQL with a date bound: every page read compiles each "
+        "query again",
+        codes.SEMANTIC_SQL_NOT_KEPT,
+        "definition",
+        shown,
+        RULE,
+        SUGGESTION,
+        severity="warning",
+    )
