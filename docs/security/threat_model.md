@@ -5074,9 +5074,10 @@ sealed copies of its files. The boundary moved in five places
   views would be SQL anfra runs with file access, which reads anything anfra can,
   its credential tmpfs included.
   Each view also states its row count as `explicit_cardinality`, the sum of the
-  catalog's `record_count` for its files. The supervisor accepts only a whole
-  number from 0 to 2^62 (or none, and the view then states none) and writes it
-  as an integer it formatted, never step text. A false count can only mislead
+  catalog's `record_count` for its files. The supervisor accepts each file's
+  count only as a whole number from 0 to 2^62 (or none, and the view then
+  states none) and writes the sum, capped at 2^62, as an integer it formatted,
+  never step text. A false count can only mislead
   DuckDB's join order, which costs time, never rows or access.
 - **A build never increments on what a step left.** `lake_prepare` replaces the
   catalog with the served generation's sealed copy, so a catalog a step edited, or

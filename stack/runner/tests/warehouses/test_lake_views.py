@@ -213,7 +213,7 @@ def test_a_join_on_a_sorted_key_filters_the_fact_in_its_scan(
     assert emitted(json.loads(profile.read_text()))["m_order_lines"] == 20_000
 
 
-def test_a_record_without_row_counts_still_serves_its_views() -> None:
+def test_a_record_without_row_counts_still_serves_its_views(tmp_path: Path) -> None:
     from metrics_book_runner.warehouses import lake
 
     def record(**counted: int) -> dict[str, Any]:
@@ -239,6 +239,15 @@ def test_a_record_without_row_counts_still_serves_its_views() -> None:
         body = lake.view_sql(connection, newer, [Path("/data/marts/r/m/0.parquet")])
         assert body.endswith(", explicit_cardinality = 5)")
         assert lake.record_of({"m": newer}, {"m": [""]})["files"]["m"][0]["rows"] == 5
+        huge = lake.marts_from_record(record(rows=2**62), ["m"])["m"]
+        huge = lake.LakeMart("m", huge.columns, huge.files * 4)
+        # Binding reads no file, so a placeholder serves to create the view.
+        paths = [tmp_path / f"{index}.parquet" for index in range(4)]
+        for path in paths:
+            path.write_bytes(b"not parquet")
+        body = lake.view_sql(connection, huge, paths)
+        assert body.endswith(f", explicit_cardinality = {2**62})")
+        connection.execute(f"create view capped as {body}")
     for wrong in (-1, "5", 5.0, True):
         with pytest.raises(WarehouseRefusal, match="lake_refused"):
             lake.marts_from_record(record(rows=wrong), ["m"])  # type: ignore[arg-type]

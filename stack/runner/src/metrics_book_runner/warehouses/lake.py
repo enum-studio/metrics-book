@@ -727,7 +727,8 @@ def view_sql(
     # facts on the build side, where no join filter prunes their row groups.
     counts = [item.rows for item in mart.files if item.rows is not None]
     cardinality = (
-        f", explicit_cardinality = {int(sum(counts))}"
+        # Each file's count is at most 2**62; DuckDB refuses a hint past 2**64.
+        f", explicit_cardinality = {min(int(sum(counts)), 2**62)}"
         if len(counts) == len(mart.files)
         else ""
     )
