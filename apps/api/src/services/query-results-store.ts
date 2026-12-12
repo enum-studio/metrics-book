@@ -88,7 +88,6 @@ const DEPLOYMENT_BYTES = 2 * 1024 * 1024 * 1024;
 // after taking it, no prepared transaction publishes, and nothing else adds
 // to the caps without the lock.
 const SHARED_PUBLISH_MAX_BYTES = 256 * 1024;
-const CAPS_LOCK = "hashtext('metrics_book.query_result_caps')";
 // Bound inserts and cursor fetches independently of the upstream batch size.
 const BATCH_ROWS = 500;
 // Allow one small MCP insert to overlap the next warehouse batch.
@@ -625,7 +624,7 @@ export function createQueryResultStore(
                 // the shared lock, so the exclusive path starts clean.
                 await client.query("savepoint caps_shared");
                 await client.query(
-                  `select pg_advisory_xact_lock_shared(${CAPS_LOCK})`,
+                  "select pg_advisory_xact_lock_shared(hashtext('metrics_book.query_result_caps'))",
                 );
                 if (
                   await place(
@@ -638,7 +637,9 @@ export function createQueryResultStore(
                 }
                 await client.query("rollback to savepoint caps_shared");
               }
-              await client.query(`select pg_advisory_xact_lock(${CAPS_LOCK})`);
+              await client.query(
+                "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
+              );
               const withinCaps = await place("");
               if (owner.kind === "anonymous")
                 await client.query(

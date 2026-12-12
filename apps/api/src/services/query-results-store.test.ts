@@ -1142,18 +1142,19 @@ it("evicts the owner's oldest at both caps, serializing concurrent finishes", as
 });
 
 it("publishes small answers beside each other and one inside the caps' margin alone", async () => {
-  const caps = "hashtext('metrics_book.query_result_caps')";
   const gate = await admin.connect();
   const waitingForCaps = async () =>
     (
       await gate.query<{ count: number }>(
-        `select count(*)::int from pg_locks where locktype = 'advisory' and objid::bigint = (${caps}::bigint & 4294967295) and database=(select oid from pg_database where datname=current_database()) and not granted`,
+        `select count(*)::int from pg_locks where locktype = 'advisory' and objid::bigint = (hashtext('metrics_book.query_result_caps')::bigint & 4294967295) and database=(select oid from pg_database where datname=current_database()) and not granted`,
       )
     ).rows[0]?.count ?? 0;
   try {
     // Another publisher holds the lock's shared mode: a small answer far from
     // both caps publishes beside it instead of waiting.
-    await gate.query(`select pg_advisory_lock_shared(${caps})`);
+    await gate.query(
+      `select pg_advisory_lock_shared(hashtext('metrics_book.query_result_caps'))`,
+    );
     const small = await create();
     await small.append([
       ["1", "2026-01-01", "a", "2026-01-01T00:00:00Z", "true"],
@@ -1199,11 +1200,13 @@ it("publishes small answers beside each other and one inside the caps' margin al
     expect(
       (
         await gate.query<{ count: number }>(
-          `select count(*)::int from pg_locks where locktype = 'advisory' and objid::bigint = (${caps}::bigint & 4294967295) and database=(select oid from pg_database where datname=current_database()) and granted and pid <> pg_backend_pid()`,
+          `select count(*)::int from pg_locks where locktype = 'advisory' and objid::bigint = (hashtext('metrics_book.query_result_caps')::bigint & 4294967295) and database=(select oid from pg_database where datname=current_database()) and granted and pid <> pg_backend_pid()`,
         )
       ).rows[0]?.count,
     ).toBe(0);
-    await gate.query(`select pg_advisory_unlock_shared(${caps})`);
+    await gate.query(
+      `select pg_advisory_unlock_shared(hashtext('metrics_book.query_result_caps'))`,
+    );
     const kept = await finishing;
     expect(
       (
