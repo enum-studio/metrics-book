@@ -53,9 +53,11 @@ export async function keepOpen(pool: pg.Pool, count: number): Promise<void> {
 export function databasePool(config: pg.PoolConfig): BoundedPool {
   const pool = new BoundedPool({
     idleTimeoutMillis: IDLE_CONNECTION_MS,
-    // A connection kept open across a network break is found dead by TCP,
-    // not by the first request's statement deadline.
+    // A connection kept open across a network break is found dead by TCP
+    // within a few minutes of idling, not by a request's statement deadline.
+    // pg's own delay of 0 leaves the system's two hours.
     keepAlive: true,
+    keepAliveInitialDelayMillis: 60_000,
     ...config,
   });
   function checkedOutError(this: pg.PoolClient, error: Error): void {
