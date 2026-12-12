@@ -1,5 +1,5 @@
 import { sha256 } from "../services/audit-name.js";
-import type { Pool } from "pg";
+import pg, { type Pool } from "pg";
 import type { Principal } from "../access/principal.js";
 
 /** The audit row could not be written. Nothing is answered that is not on record. */
@@ -136,20 +136,30 @@ type Waiting = {
 };
 
 /**
- * True when Postgres refused the statement itself, so it rolled back and
- * wrote nothing; false for a lost connection or a failed commit, which may
- * have committed.
+ * True when Postgres answered the statement with an error, so it rolled back
+ * and wrote nothing; false for a lost connection, a timeout or a failed
+ * commit, which may have committed.
  */
 function refusedByPostgres(cause: unknown): boolean {
-  if (typeof cause !== "object" || cause === null || !("code" in cause))
-    return false;
-  const { code } = cause;
   return (
-    typeof code === "string" &&
-    /^[0-9A-Z]{5}$/.test(code) &&
-    !["08", "40", "53", "57", "58", "XX"].includes(code.slice(0, 2))
+    cause instanceof pg.DatabaseError &&
+    typeof cause.code === "string" &&
+    !["08", "40", "53", "57", "58", "XX"].includes(cause.code.slice(0, 2))
   );
 }
+
+/**
+ * The most inserts a refused insert's rows get written again in: halves of
+ * it, so one bad caller among k costs about 2·log2(k) inserts. Callers not
+ * written by then are refused.
+ */
+const RETRY_INSERTS = 32;
+
+/**
+ * The most a row's `at` goes back for the time it waited: past it, the row
+ * keeps the time it was written. Usage rollups settle rows two minutes old.
+ */
+const MAX_WAIT_US = 60_000_000;
 
 /**
  * Writes rows through `pool` as they are recorded, one insert at a time:
@@ -157,9 +167,9 @@ function refusedByPostgres(cause: unknown): boolean {
  * next, so under load one commit carries many readers' rows, and a lone row
  * is written at once. Every caller waits for the commit that holds its own
  * rows. Rows keep the order they were recorded in. When Postgres refuses an
- * insert of several callers' rows, each caller's rows are written again
- * alone, in order, so one caller's bad row refuses only that caller; when
- * the connection or the commit fails, every caller in the insert is refused.
+ * insert of several callers' rows, they are written again in halves, in
+ * order, so one caller's bad row refuses only that caller; when the
+ * connection or the commit fails, every caller in the insert is refused.
  */
 function batchedInsert(pool: Pool): (rows: unknown[][]) => Promise<void> {
   const waiting: Waiting[] = [];
@@ -170,10 +180,45 @@ function batchedInsert(pool: Pool): (rows: unknown[][]) => Promise<void> {
     const rows = batch.flatMap(({ rows: each, recorded }) =>
       each.map((values) => [
         ...values,
-        String(Math.max(0, Math.round((now - recorded) * 1000))),
+        String(
+          Math.min(
+            MAX_WAIT_US,
+            Math.max(0, Math.round((now - recorded) * 1000)),
+          ),
+        ),
       ]),
     );
     await pool.query(insertOf(rows.length), rows.flat());
+  };
+  // Writes a refused insert's callers again, in order, in halves: a half
+  // Postgres takes is done, a refused half is split again, down to the one
+  // caller whose rows Postgres refuses.
+  const halves = async (
+    batch: readonly Waiting[],
+    budget: { left: number },
+  ): Promise<void> => {
+    const middle = Math.ceil(batch.length / 2);
+    for (const half of [batch.slice(0, middle), batch.slice(middle)]) {
+      if (half.length === 0) continue;
+      if (budget.left <= 0) {
+        for (const each of half)
+          each.done(
+            new AuditUnavailable({
+              cause: new Error("an earlier row in its insert was refused"),
+            }),
+          );
+        continue;
+      }
+      budget.left -= 1;
+      try {
+        await insert(half);
+        for (const each of half) each.done();
+      } catch (cause) {
+        if (half.length === 1 || !refusedByPostgres(cause))
+          for (const each of half) each.done(new AuditUnavailable({ cause }));
+        else await halves(half, budget);
+      }
+    }
   };
   const write = async () => {
     scheduled = false;
@@ -197,16 +242,7 @@ function batchedInsert(pool: Pool): (rows: unknown[][]) => Promise<void> {
     } catch (cause) {
       if (batch.length === 1 || !refusedByPostgres(cause))
         for (const each of batch) each.done(new AuditUnavailable({ cause }));
-      else
-        for (const each of batch)
-          await insert([each]).then(
-            () => {
-              each.done();
-            },
-            (alone: unknown) => {
-              each.done(new AuditUnavailable({ cause: alone }));
-            },
-          );
+      else await halves(batch, { left: RETRY_INSERTS });
     } finally {
       writing = false;
       if (waiting.length > 0) void write();

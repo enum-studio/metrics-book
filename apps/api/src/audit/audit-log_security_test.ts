@@ -570,8 +570,9 @@ describe("rows written together", () => {
     const [, refused] = reads;
     if (refused.status === "rejected")
       expect(refused.reason).toBeInstanceOf(AuditUnavailable);
-    // One insert for all three, then each reader's rows alone.
-    expect(statements).toHaveLength(4);
+    // One insert for all three, then halves of it down to the refused reader:
+    // the first two together (refused), then each alone, then the third.
+    expect(statements).toHaveLength(5);
     const rows = await rowsOf(ids);
     expect(rows.map((row) => row.request_id)).toEqual([
       ids[0],
@@ -579,5 +580,48 @@ describe("rows written together", () => {
       ids[4],
       ids[5],
     ]);
+  });
+
+  it("writes the rows recorded while an insert is under way in the next insert, each at the time it was recorded", async () => {
+    const ids = Array.from({ length: 4 }, () => randomUUID());
+    requests.push(...ids);
+    // The first insert's answer takes 300 ms to arrive.
+    const statements: string[] = [];
+    const log = createAuditLog(
+      new Proxy(writer, {
+        get(target, name, receiver) {
+          if (name !== "query")
+            return Reflect.get(target, name, receiver) as unknown;
+          return async (text: string, values: unknown[]) => {
+            statements.push(text);
+            const answer = await target.query(text, values);
+            if (statements.length === 1)
+              await new Promise((resolve) => setTimeout(resolve, 300));
+            return answer;
+          };
+        },
+      }),
+      accessPool,
+    );
+    const first = recordEach(log, events(ids[0] ?? "", ids[1] ?? ""));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Recorded while the first insert is under way.
+    const second = recordEach(log, events(ids[2] ?? "", ids[3] ?? ""));
+    await Promise.all([first, second]);
+    expect(statements).toHaveLength(2);
+    const rows = (
+      await reader.query<{ request_id: string; at: Date }>(
+        "select request_id, at from audit_event where request_id=any($1::uuid[]) order by id",
+        [ids],
+      )
+    ).rows;
+    expect(rows.map((row) => row.request_id)).toEqual(ids);
+    const [firstRow, , secondRow] = rows;
+    // The second reader's rows keep the time they were recorded, about
+    // 20 ms after the first's, not the time their insert ran, 300 ms after.
+    const apart =
+      (secondRow?.at.getTime() ?? 0) - (firstRow?.at.getTime() ?? 0);
+    expect(apart).toBeGreaterThanOrEqual(0);
+    expect(apart).toBeLessThan(200);
   });
 });
