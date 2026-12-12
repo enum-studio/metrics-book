@@ -42,6 +42,8 @@ EXTERNAL_LAYER = (
 )
 STATE = CORE_ROOT / ".metrics_book/state/format-4-upgrade"
 WORKER = "1001:1000"
+MANAGED_LOCK = ".metrics_book/managed.lock.yml"
+RUNTIME = ".metrics_book/stack/monitoring/runtime/"
 # The stack.yml header is the project's own text: the migration moves the
 # format key and leaves the comment above it.
 HEADER = ("Project format 4;", "Project format 3;")
@@ -132,6 +134,16 @@ def prepare(root: Path) -> None:
     upgraded["stack.yml"] = upgraded["stack.yml"].replace(
         HEADER[1].encode(), HEADER[0].encode()
     )
+    # mb's own records are not the migration's: the upgrade writes the managed
+    # lock for the new core, and its mb check renders the monitoring runtime
+    # from this run's environment. The shipped bytes go back for the stack.
+    lock = upgraded.pop(MANAGED_LOCK)
+    assert f"core: {__version__}\n".encode() in lock
+    shipped.pop(MANAGED_LOCK, None)
+    for name in [name for name in upgraded if name.startswith(RUNTIME)]:
+        if name in shipped:
+            (root / name).write_bytes(shipped[name])
+            upgraded[name] = shipped[name]
     changed = sorted(
         name
         for name in upgraded.keys() | shipped.keys()
