@@ -510,7 +510,13 @@ it.each(CASES)(
     if (lock !== undefined) {
       await lock.connect();
       await lock.query("begin");
-      await lock.query("lock table catalog_node in access exclusive mode");
+      // The tree is served from the kept catalog graph (catalog-graph.ts), so
+      // each request reads Postgres only for the graph's change mark
+      // (change-marks.ts): the lock holds those tables, and catalog_node for
+      // a graph read, so the request waits in a checked-out client.
+      await lock.query(
+        "lock table catalog_node, change_horizon, change_record in access exclusive mode",
+      );
     }
     let restored = Infinity;
     const sample = async () => {
