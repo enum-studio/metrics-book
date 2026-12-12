@@ -19,7 +19,9 @@ case "$arch" in x86_64) platform=linux_amd64 ;; aarch64) platform=linux_arm64 ;;
   exit 2
   ;;
 esac
-extension=$(find / -path "*/v1.5.6/$platform/ducklake.duckdb_extension" 2> /dev/null | head -1)
+# The first match only: under pipefail, find | head ends in SIGPIPE, and find
+# exits 1 on any folder it may not read.
+extension=$(find / -path "*/v1.5.6/$platform/ducklake.duckdb_extension" -print -quit 2> /dev/null || true)
 test -n "$extension"
 cp "$extension" "$work/ext/"
 chmod 0644 "$work/ext/ducklake.duckdb_extension"
