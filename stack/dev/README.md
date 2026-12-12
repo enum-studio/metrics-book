@@ -26,6 +26,17 @@ bind-mounts a temp folder needs no matching path on the host. The daemon's
 images live on a named volume, so they survive a restart and a rebuild. One
 container serves every run at once, as one engine serves a Mac.
 
+Chromium in the image is told nothing about network changes. The daemon
+adds and removes a network interface whenever a run starts or stops a stack,
+in the network namespace Chromium shares. Chromium watches its addresses and
+aborts every page load in flight on a change, with
+`net::ERR_NETWORK_CHANGED`, so a browser test failed whenever another run
+started a stack beside it. `chromium-quiet-network.c` is preloaded into every
+process of the image and refuses Chromium's own binary the routing netlink
+socket it watches with; Chromium then treats the network as always up.
+Every other process and socket is untouched, and the image build proves
+both. No test retries a load instead.
+
 The daemon keeps at most 50 GB of build cache that no image uses.
 `test-daemon.json` becomes its `/etc/docker/daemon.json` and sets BuildKit's
 `defaultMaxUsedSpace`, which every generated garbage collection rule uses.

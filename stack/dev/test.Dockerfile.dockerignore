@@ -5,6 +5,7 @@
 !stack/dev/test-entrypoint.sh
 !stack/dev/test-janitor.sh
 !stack/dev/test-daemon.json
+!stack/dev/chromium-quiet-network.c
 !pnpm-lock.yaml
 !apps/web/package.json
 !stack/agent_evals/package.json
