@@ -162,6 +162,16 @@ export type PagePartLine = Exclude<
   { alerts: unknown }
 >;
 
+/**
+ * A preview or export render's credential: its page asks `GET /api/v1/alerts`
+ * for each alerts block, as the web's preview root does, so the renderer
+ * (stack/runner report_previews.py) checks every rule and the datasets its
+ * answer names against what the render declared. Its read leaves alerts out.
+ */
+export const rendersAlertsApart = (principal: Principal): boolean =>
+  principal.page_export !== undefined ||
+  (principal.kind === "service_account" && principal.id === "report_preview");
+
 /** The line an anonymous read stops with once its next line would pass its bytes. */
 const stopLine = (bytes: number): PageReadLine => ({
   error: refusalOf(demoResultTooLarge(bytes)),
@@ -323,7 +333,9 @@ export function createPageRead(deps: Deps) {
       input.blocks === undefined ? undefined : new Set(input.blocks),
     );
     const alerts =
-      principal.kind === "anonymous" || deps.alerts === undefined
+      principal.kind === "anonymous" ||
+      rendersAlertsApart(principal) ||
+      deps.alerts === undefined
         ? []
         : alertsBlocks(sections, input.blocks).filter(
             ({ block }) => options.alerts?.(block) ?? true,

@@ -119,8 +119,11 @@ function Evaluated({
   viewer: SignedInPageViewer;
 }) {
   // Inside a page read, the read answers the block's rules; it waits for the
-  // read to start rather than asking on its own.
-  const read = useBlockRead();
+  // read to start rather than asking on its own. A preview or export render
+  // asks GET /api/v1/alerts itself, so the renderer checks each rule and its
+  // datasets against what the render declared; its read leaves alerts out.
+  const inRead = useBlockRead();
+  const read = viewer.startsWith("preview:") ? undefined : inRead;
   const query = alertsData(rules, viewer, read ?? undefined);
   const { data, error } = useQuery(
     read === null ? { ...query, enabled: false } : query,

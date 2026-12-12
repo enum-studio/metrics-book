@@ -4188,9 +4188,12 @@ value queries are filed under the read's request id, with a `link_query`
 row for each query. The read's rate-limit receipt never reaches the alert
 service: each value query pays its own limiter token in `decide`, as through
 the route, so the read's 40-query bound and per-dataset batches do not cover
-alert queries. An anonymous reader's read answers no alerts. A page export's
-read evaluates with the export's pinned rules, sources, receipts and
-reference date, as its renderer's route call did. The read's done line
+alert queries. An anonymous reader's read answers no alerts. Nor does a
+preview or export render's read: for the `report_preview` account or a
+`page_export` grant the server plans no alerts, and the render's alerts
+block asks `GET /api/v1/alerts`, where the renderer checks its rules and the
+datasets its answer names, and an export's grant checks its pinned rules,
+sources, receipts and reference date. The read's done line
 carries a signed-in caller's timing, so its stage counts can tell a rule
 whose primary dataset the caller may describe but whose source check fails
 from a hidden or undeclared one. The names come from a page definition the
@@ -8932,7 +8935,9 @@ its path matched literally and a body of only filters and an entity. Its
 lines do not name their datasets, so the runner first asks the same body
 for its plan, which runs no query, and aborts the read with
 `preview_dataset_undeclared` unless every planned dataset is declared; the
-read's answers then add their result IDs to that render's.
+read's answers then add their result IDs to that render's. A render's read
+carries no alerts line: its alerts block asks `GET /api/v1/alerts`, so the
+plan check and that request's check together cover every dataset it reads.
 Report hosts, assets and report reads are refused in page mode. Shell,
 preferences, administration and traversal stay blocked. Queries still require declared
 datasets; result IDs must come from that render. Account, network, identities
