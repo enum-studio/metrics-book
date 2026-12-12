@@ -10806,9 +10806,18 @@ stored result's or download's.
   failure's names the database user.
 - A stack's frames are read only after the error's message ends, the
   header's first line is always dropped, and a line counts only in a frame's
-  exact form, a code name and a `file://`, `node:` or absolute location with
-  its line and column. A message that runs over lines shaped like frames, or
-  one changed after the stack was formatted, adds none.
+  exact form, a code name and a location with its line and column, and only
+  when that location is in the api's own folder (the checkout, or `/app` in
+  the image) or one of node's modules. A message that runs over lines shaped
+  like frames adds none, and neither does one changed after the stack was
+  formatted, unless its text spells the api's own folder; a cleared message
+  whose header still holds one gives no frames. No code in the api changes a
+  message or stack after an error is made.
+- Names, codes and constraints are kept by shape, so a lowercase snake_case
+  name can appear: a relation or column name from a 5xx such as
+  `column_unrecorded`, or a schema's constraint name. Neither is a row value.
+- Reading a cause that throws (a getter on its code, say) logs the refusal's
+  status and code with `cause: unreadable`, and the answer is unchanged.
 - A code or constraint is logged only in a shape no value takes: a SQLSTATE,
   a Node or undici code, or a lowercase snake_case name. A hyphen, dot or at
   sign never passes, so no host, address or value such as `DK-7731` does.

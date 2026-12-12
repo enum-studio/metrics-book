@@ -15,7 +15,24 @@ import { requestLog } from "./request-log.js";
 // What a refusal's cause may quote, and what no log line may hold.
 const LITERAL = "orders.country == 'DK-7731-SECRET'";
 const CONNECTION = "postgres://reader:hunter2@db.example.com:5432/warehouse";
-const SECRETS = [LITERAL, "DK-7731-SECRET", CONNECTION, "hunter2", "reader:"];
+const SECRETS = [
+  LITERAL,
+  "DK-7731-SECRET",
+  "DK7731_SECRET",
+  CONNECTION,
+  "hunter2",
+  "reader:",
+];
+// Lines a value could quote that have a frame's exact form, as an absolute
+// path and as a file URL, so only where a frame may come from drops them.
+// One located inside the api's own folder, which only reading frames after
+// the message's end keeps out.
+const INSIDE = `    at DK7731_SECRET (${decodeURIComponent(new URL("../../../../", import.meta.url).pathname)}inside.js:1:1)`;
+const FAKES = [
+  "    at leak (/DK7731_SECRET.js:1:1)",
+  "    at leak (file:///DK7731_SECRET.js:1:1)",
+  "    at /tmp/DK7731_SECRET.js:2:2",
+];
 
 class EngineRefused extends Error {
   constructor(
@@ -32,7 +49,12 @@ class EngineRefused extends Error {
 function refusal() {
   const driver = Object.assign(
     new Error(
-      `connect ECONNREFUSED ${CONNECTION}\n    at ${LITERAL} (${CONNECTION})`,
+      [
+        `connect ECONNREFUSED ${CONNECTION}`,
+        `    at ${LITERAL} (${CONNECTION})`,
+        ...FAKES,
+        INSIDE,
+      ].join("\n"),
     ),
     { code: "ECONNREFUSED" },
   );
@@ -72,12 +94,39 @@ describe("a refusal of 500 or more in the log", () => {
       /^EngineRefused code=plan_check at .+ \| caused by Error code=ECONNREFUSED at /u,
     );
     expect(fields.where).toContain("refusal");
-    // A message that runs over lines that look like frames adds none.
+    // A message that runs over lines in a frame's exact form adds none, and
+    // the api's own frames still count.
     expect(fields.cause).not.toContain("DK-7731");
+    expect(fields.cause).not.toContain("DK7731");
+    expect(fields.where).toMatch(/refusal-log_security_test\.ts:\d+:\d+/u);
+  });
+
+  it("drops frame-shaped lines a message holds even when frames were read from its start", () => {
+    // Reading frames only after the message ends is one guard; a location
+    // outside the api's folder is the other. Each holds without the other.
+    for (const fake of FAKES) {
+      const error = new Error("plain");
+      error.stack = `Error: plain\n${fake}\n${new Error("own").stack?.split("\n").slice(1).join("\n") ?? ""}`;
+      const fields = refusalFields(unavailable(error));
+      expect(String(fields.cause)).not.toContain("DK7731");
+      expect(String(fields.cause)).toMatch(/refusal-log_security_test\.ts/u);
+    }
+  });
+
+  it("still logs the refusal's own fields when a cause cannot be read", () => {
+    const hostile = new Error("plain");
+    Object.defineProperty(hostile, "code", {
+      get() {
+        throw new Error(LITERAL);
+      },
+    });
+    const fields = refusalFields(unavailable(hostile));
+    expect(fields).toMatchObject({ status: 503, code: "unavailable" });
+    expect(leaked(JSON.stringify(fields))).toEqual([]);
   });
 
   it("drops a header whose message changed, a frame-shaped name and a value-shaped code", () => {
-    const fake = `    at ${LITERAL} (${CONNECTION})`;
+    const fake = FAKES.join("\n");
     // A message cleared, or cut to text the header holds earlier, after the
     // stack was formatted.
     const cleared = new Error(`x\n${fake}`);

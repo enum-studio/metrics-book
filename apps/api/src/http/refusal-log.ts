@@ -20,6 +20,13 @@ const CODE =
 const FRAME =
   /^\s+at (?:(?:async )?[\w$.<>[\] ]{1,200} \()?((?:file:\/\/|node:|\/)[^\s()]{1,400}:\d+:\d+)\)?$/u;
 const FRAMES = 8;
+// The folder the api runs from: the checkout in development, the image's
+// /app in production. This file sits at apps/api/(src|dist)/http, so four
+// levels up holds the api, its packages and its node_modules. A frame counts
+// only there or in node's own modules: text a value quotes would have to
+// spell this path to pass for one.
+const ROOT = new URL("../../../../", import.meta.url);
+const OWN = [ROOT.href, decodeURIComponent(ROOT.pathname), "node:"];
 const CAUSES = 4;
 
 /**
@@ -27,17 +34,26 @@ const CAUSES = 4;
  * header repeats the name and message, which may run over lines that look
  * like frames, so frames are read only after the message's end, the header's
  * first line is always dropped, and a line counts only in a frame's exact
- * form. A stack that does not hold its message gives nothing.
+ * form at a location of the api's own folder or node's modules. A stack that
+ * does not hold its message gives nothing, and neither does one whose
+ * message was cleared after its header was written.
  */
 function frames(error: Error): string {
-  const stack = error.stack ?? "";
+  const stack = typeof error.stack === "string" ? error.stack : "";
+  const header = stack.split("\n", 1)[0] ?? "";
+  if (error.message === "" && header.includes(": ")) return "";
   const at = error.message === "" ? 0 : stack.indexOf(error.message);
   if (at < 0) return "";
   return stack
     .slice(at + error.message.length)
     .split("\n")
     .slice(1)
-    .filter((line) => FRAME.test(line))
+    .filter((line) => {
+      const location = FRAME.exec(line)?.[1];
+      return (
+        location !== undefined && OWN.some((root) => location.startsWith(root))
+      );
+    })
     .slice(0, FRAMES)
     .map((line) => line.trim().slice(3))
     .join(" < ");
@@ -66,6 +82,22 @@ function described(error: Error): string {
  * request id of its audit row, where it was made, and the chain of causes.
  */
 export function refusalFields(error: ServiceError) {
+  try {
+    return describedRefusal(error);
+  } catch {
+    // A cause whose getters throw still leaves the refusal's own fields.
+    return {
+      status: error.status,
+      code: error.code,
+      field: null,
+      audit_request_id: null,
+      where: "",
+      cause: "unreadable",
+    };
+  }
+}
+
+function describedRefusal(error: ServiceError) {
   const causes: string[] = [];
   let current: unknown = error.cause;
   for (let depth = 0; depth < CAUSES && current instanceof Error; depth += 1) {
