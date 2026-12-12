@@ -88,7 +88,7 @@ RUN --network=none docker-compose version
 # daemon makes whenever a run starts a stack (stack/dev/chromium-quiet-network.c).
 # It is preloaded by /etc/ld.so.preload, so no environment variable reaches a
 # test, and a Chromium started with a cleaned environment gets it too. The
-# build proves it refuses a routing netlink socket to Chromium's two binary
+# build proves it refuses a routing netlink socket to Chromium's binary
 # names and to no other name, and leaves Chromium's other netlink sockets.
 USER 0:0
 COPY stack/dev/chromium-quiet-network.c /opt/setup/stack/dev/chromium-quiet-network.c
@@ -104,15 +104,17 @@ RUN --network=none gcc -shared -fPIC -O2 -Wall -Wextra -Werror \
       '}' > /tmp/probe/probe.c \
     && gcc -o /tmp/probe/chrome /tmp/probe/probe.c \
     && cp /tmp/probe/chrome /tmp/probe/chrome-headless-shell \
+    && cp /tmp/probe/chrome /tmp/probe/headless_shell \
     && cp /tmp/probe/chrome /tmp/probe/node \
     && /tmp/probe/chrome \
     && echo /usr/local/lib/chromium-quiet-network.so > /etc/ld.so.preload \
     && ! /tmp/probe/chrome \
     && ! /tmp/probe/chrome-headless-shell \
+    && ! /tmp/probe/headless_shell \
     && /tmp/probe/chrome 15 \
     && /tmp/probe/node \
     && rm /tmp/probe/probe.c /tmp/probe/chrome /tmp/probe/chrome-headless-shell \
-      /tmp/probe/node \
+      /tmp/probe/headless_shell /tmp/probe/node \
     && rmdir /tmp/probe
 USER 1000:1000
 

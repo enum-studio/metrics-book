@@ -49,6 +49,9 @@ int socket(int domain, int type, int protocol) {
     errno = EACCES;
     return -1;
   }
+  /* A library's own constructor may call socket() before this one ran. */
+  if (next_socket == NULL)
+    next_socket = (int (*)(int, int, int))dlsym(RTLD_NEXT, "socket");
   if (next_socket == NULL) {
     errno = ENOSYS;
     return -1;
