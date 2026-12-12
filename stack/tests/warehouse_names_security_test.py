@@ -56,14 +56,15 @@ TYPE_COMPARISON_ALLOWLIST = {
         'if stack.warehouse.type != "duckdb":',
     ),
     # The format 3 to 4 migration is frozen at the format it moves to, so it
-    # reads no live trait: the first two lines are the exact format 3 template
-    # text it replaces, the third picks the DuckLake key rename for a project
-    # built on duckdb. The old text is
-    # spelled in pieces so test_external_marts_gone does not match this file.
+    # reads no live trait. The old text is spelled in pieces so
+    # test_external_marts_gone does not match this file.
     "apps/cli/src/metrics_book/upgrade/format_4.py": (
+        # Its docstring quotes the format 3 template value it rewrites.
         "- rewrites the exact value `\"{{ 'external'"
         + " if target.type == 'duckdb' else",
+        # The format 3 template value itself, which the migration must match.
         "EXTERNAL = \"{{ 'external'" + " if target.type == 'duckdb' else 'table' }}\"",
+        # Format 4 renamed DuckLake's partition key on duckdb projects only.
         'duckdb = _warehouse_type(root) == "duckdb"',
     ),
 }
