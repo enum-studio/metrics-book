@@ -38,6 +38,9 @@ The stack now runs several anfra processes:
   process at once, and the health check asks each process for its instance
   id: a restarted or added process has its datasets loaded again in the
   background.
+- **No process shares anfra's state.** Each replica keeps its repository
+  state and program cache on its own tmpfs, so no two `anfra serve`
+  processes write one cache folder; anfra has not said that they may.
 
 What does not change: one service, one image, the same hardening, networks
 and mounts, only the api on its `query` network, and the allowlist,
