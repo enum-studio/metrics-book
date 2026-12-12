@@ -245,7 +245,32 @@ async function passingLeaves({
       )
     ).rows;
     await stack.runOpsWorkerOnce(args[0] === "restore-test");
-    const outcome = accepted(await watching);
+    // The first watch has a fixed 60 seconds, and a job on a busy host can still
+    // be running then. The worker has finished now, so the deadline that counts
+    // is the job's own end: a watch that answered pending on a request still
+    // queued or running is asked again, as its refusal suggests.
+    let watched = await watching;
+    const pending = z
+      .object({
+        refusals: z.tuple([z.object({ code: z.literal("ops.pending") })]),
+        data: z.object({ status: z.enum(["queued", "running"]) }),
+      })
+      .safeParse(watched.document);
+    if (pending.success) {
+      watched = await stack.run(
+        [
+          "ops",
+          "request",
+          queued.request_id,
+          "--watch",
+          "--wait",
+          "60",
+          "--json",
+        ],
+        person,
+      );
+    }
+    const outcome = accepted(watched);
     expect(outcome.status).toBe("passed");
     const report = opsReport.parse(outcome.result);
     expect(report.git_sha).toMatch(/^[0-9a-f]{40}$/);
