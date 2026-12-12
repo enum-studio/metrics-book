@@ -14,7 +14,7 @@ import {
 } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { freshWindow } from "../api/answer-cache";
-import { api, ApiError, failed, read } from "../api/client";
+import { api, ApiError, failed, openedHere, read } from "../api/client";
 import type { operations } from "../api/schema";
 import { rendererPagePath } from "./data";
 import {
@@ -440,8 +440,10 @@ export const pageReadQuery = (
         );
       }
       // Recorded as it is sent: a person who leaves before a slow answer
-      // arrives still opens the page early next time.
-      if (opened) recordEarlyRead({ path, body: json, filters, shared });
+      // arrives still opens the page early next time. A document another
+      // site opened records nothing for one the person opens.
+      if (opened && openedHere())
+        recordEarlyRead({ path, body: json, filters, shared });
       const body = await read(
         early !== undefined
           ? adoptEarly(early.response)

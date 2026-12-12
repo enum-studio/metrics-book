@@ -205,6 +205,50 @@ the kept answer's key keeps it. If anfra did compile a kept request
 differently on another day, the stream check refuses it once with 503, drops
 it and compiles afresh, as for a publish.
 
+## A page's filters and relative periods
+
+Changed 12 December 2026. "Fixed page dates" used to mean the page's AQL with
+no structured input and no date but an absolute range. Every block a filter
+bar narrowed, every reader with a row rule, and every query for "last month"
+therefore failed it: a kept answer recompiled on every hit to check its dates,
+100 to 370 ms a block on a larger project.
+
+The check now has two horizons. SQL that holds on every day ("any day") may be
+kept without the day, as compiled SQL is. SQL that holds through one UTC day
+("one day") may be replayed under a key that holds the day, as a kept answer's
+key does. The api sends anfra `timezone: Etc/UTC` with every compile and
+query, which wins over any project default, so anfra expands a relative
+period of a day or coarser to the same dates until midnight UTC
+(`compile-once-probe.test.ts`, case b).
+So a kept answer replays without a compile when its query holds for one day:
+
+- filters that bound a plain field by an absolute date, by `today`,
+  `yesterday` or `tomorrow`, or by a period of days, weeks, months, quarters
+  or years (`last month`, `last 30 days`, `this year`, `2 weeks ago`,
+  `month to date`), with `matches` or a comparison, and null checks;
+- structured input of `is` filters on plain fields, with no modifier or
+  aggregation, whose values are booleans or text that names no time of day:
+  no `@`, no digit next to a letter (`2hours`, `PT2H`, `30m`), no digit
+  outside a whole ISO date or month (`15`, `12/31`, `-1`, `12:30` could count
+  from now), and no word such as `now`, `hour`, `hrs`, `minute`, `noon` or
+  `midnight`. For "any day", a value that names a calendar period (`ytd`,
+  `Monday`, `Jan`, `last month`) is refused too;
+- sorts on plain fields, and date drills to a day, week, month, quarter or
+  year.
+
+A window of hours or minutes, `now`, a condition, a filter through a function
+(`| month() == ...`), and anything else this check does not recognize count
+as neither horizon: the hit compiles again and the stream check compares, as
+before. So does a clause with a quote or with unbalanced parentheses, whose
+items cannot be told apart. Unknown means recompile. A name such as "Last Minute Deals" is refused
+with the periods and costs a compile. The answer key's UTC day means a key
+written at 23:59:59 UTC is never read at 00:00.
+
+The check reads text, not anfra's grammar. Should a future anfra read a value
+this check passes as a time of day, a kept answer could repeat that day's
+rows; `compile-once-probe.test.ts` pins the day periods anfra expands, and an
+anfra upgrade reruns it.
+
 ## Shared across processes
 
 Built 11 December 2026 (`apps/api/src/services/compiled-sql-store.ts`). The

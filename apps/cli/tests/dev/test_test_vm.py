@@ -7,7 +7,9 @@ import json
 import shutil
 import signal
 import subprocess
+import sys
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -18,7 +20,11 @@ SHA = "a" * 40
 DOCKER = """#!/bin/sh
 printf 'docker %s\\n' "$*" >> "$STUB_LOG"
 case "$1" in
-  info) echo "$STUB_DOCKER_ROOT" ;;
+  info)
+    case "$*" in
+      *NCPU*) echo "${STUB_CPUS:-16} ${STUB_MEMORY:-67430727680}" ;;
+      *) echo "$STUB_DOCKER_ROOT" ;;
+    esac ;;
   exec)
     case "$*" in
       *"mb dev clean"*) echo '{"ok": true}' ;;
@@ -198,20 +204,20 @@ def stamp(hours: float, style: str = "nano", offset: int = 0) -> str:
     return then.strftime(formats[style])
 
 
-def run_vm(
+def stand_in_vm(
     repo_root: Path,
     tmp_path: Path,
-    *arguments: str,
+    *,
     status: int = 0,
     missing: int = 0,
     source: Path | None = None,
     signal_after_start: bool = False,
     docker: str = DOCKER,
+    flock: str = FLOCK,
     extra: dict[str, str] | None = None,
-) -> tuple[subprocess.CompletedProcess[str], Path, list[str]]:
-    """With source, the real git clones from it; otherwise a stand-in does.
-    With signal_after_start the run sleeps until the script gets TERM, which
-    comes with the script's stderr closed, as after a lost ssh session."""
+) -> tuple[Path, dict[str, str], Path, Path]:
+    """The script under a temporary checkouts folder, with stand-ins on PATH:
+    the script, its environment, the checkouts folder and the call log."""
     checkouts = tmp_path / "checkouts"
     script = checkouts / "main/stack/dev/test-vm.sh"
     script.parent.mkdir(parents=True)
@@ -222,7 +228,7 @@ def run_vm(
     (tmp_path / "docker-root").mkdir()
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    stand_ins = {"docker": docker, "flock": FLOCK}
+    stand_ins = {"docker": docker, "flock": flock}
     if source == tmp_path / "source.git":
         stand_ins["git"] = GIT
     for name, body in stand_ins.items():
@@ -253,6 +259,35 @@ def run_vm(
         "STUB_FIVE_HOURS_WEST": stamp(hours=5, style="offset", offset=-5),
         **(extra or {}),
     }
+    return script, environment, checkouts.resolve(), log
+
+
+def run_vm(
+    repo_root: Path,
+    tmp_path: Path,
+    *arguments: str,
+    status: int = 0,
+    missing: int = 0,
+    source: Path | None = None,
+    signal_after_start: bool = False,
+    docker: str = DOCKER,
+    extra: dict[str, str] | None = None,
+) -> tuple[subprocess.CompletedProcess[str], Path, list[str]]:
+    """With source, the real git clones from it; otherwise a stand-in does.
+    With signal_after_start the run sleeps until the script gets TERM, which
+    comes with the script's stderr closed, as after a lost ssh session."""
+    script, environment, checkouts, log = stand_in_vm(
+        repo_root,
+        tmp_path,
+        status=status,
+        missing=missing,
+        source=source,
+        signal_after_start=signal_after_start,
+        docker=docker,
+        extra=extra,
+    )
+    bash = shutil.which("bash")
+    assert bash
     if signal_after_start:
         process = subprocess.Popen(
             [bash, "-c", 'exec 2>&-; exec "$0" "$@"', bash, str(script), *arguments],
@@ -278,7 +313,7 @@ def run_vm(
             env=environment,
         )
     calls = log.read_text().splitlines() if log.exists() else []
-    return result, checkouts.resolve(), calls
+    return result, checkouts, calls
 
 
 def summary(checkouts: Path, kind: str) -> dict[str, object]:
@@ -438,6 +473,131 @@ def test_a_run_stopped_with_no_terminal_still_stops_cleans_and_reports(
     kill = next(i for i, call in enumerate(calls) if "kill -TERM" in call)
     assert any("mb dev clean" in call for call in calls[kill:])
     assert summary(checkouts, "proof")["exit_code"] != 0
+
+
+# flock(1) with real locks, for the slot tests: a lock on an inherited fd
+# stays with the script's open file, as util-linux flock's does.
+REAL_FLOCK = """#!{python}
+import fcntl, os, subprocess, sys
+arguments = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a") as log:
+    log.write("flock " + " ".join(arguments) + "\\n")
+flags = fcntl.LOCK_EX
+if arguments[0] == "--nonblock":
+    flags |= fcntl.LOCK_NB
+    arguments = arguments[1:]
+target, command = arguments[0], arguments[1:]
+descriptor = int(target) if target.isdigit() else os.open(target, os.O_RDONLY)
+try:
+    fcntl.flock(descriptor, flags)
+except BlockingIOError:
+    sys.exit(1)
+sys.exit(subprocess.call(command) if command else 0)
+"""
+
+
+@pytest.mark.parametrize(
+    ("cpus", "gib", "slots"),
+    [(16, 62.8, 3), (8, 64, 1), (64, 256, 12), (2, 4, 1), (32, 32, 1)],
+)
+def test_the_slot_count_follows_the_hosts_cpus_and_memory(
+    repo_root: Path, tmp_path: Path, cpus: int, gib: float, slots: int
+) -> None:
+    memory = str(int(gib * 1024**3))
+    result, _, _ = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        SHA,
+        "--",
+        "true",
+        extra={"STUB_CPUS": str(cpus), "STUB_MEMORY": memory},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"took test slot 1 of {slots}" in result.stderr
+
+
+def test_a_slot_count_that_is_not_a_whole_number_is_refused(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, calls = run_vm(
+        repo_root, tmp_path, "proof", SHA, "--", "true", extra={"MB_TEST_SLOTS": "0"}
+    )
+
+    assert result.returncode != 0
+    assert "MB_TEST_SLOTS must be a whole number from 1, not 0" in result.stderr
+    assert not any("bash -c" in call for call in calls)
+
+
+def test_runs_wait_for_a_slot_in_order_and_a_killed_run_frees_its_place(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """One slot: A holds it, B, D and C queue in that order, D is killed while
+    it waits, A is stopped, then B runs and C after it."""
+    script, environment, checkouts, _ = stand_in_vm(
+        repo_root,
+        tmp_path,
+        flock=REAL_FLOCK.format(python=sys.executable),
+        extra={"MB_TEST_SLOTS": "1"},
+    )
+    bash = shutil.which("bash")
+    assert bash
+    runs: dict[str, subprocess.Popen[str]] = {}
+
+    def start(name: str, sleep: str) -> None:
+        sha = name.lower() * 40
+        runs[name] = subprocess.Popen(
+            [bash, str(script), "proof", sha, "--", "true"],
+            stderr=(tmp_path / f"{name}.err").open("w"),
+            text=True,
+            env={
+                **environment,
+                "STUB_SLEEP": sleep,
+                "STUB_RUN_PID": str(tmp_path / f"{name}.pid"),
+            },
+        )
+
+    def until(check: Callable[[], bool]) -> None:
+        deadline = time.monotonic() + 20
+        while not check():
+            assert time.monotonic() < deadline, {
+                name: (tmp_path / f"{name}.err").read_text() for name in runs
+            }
+            time.sleep(0.05)
+
+    def said(name: str, text: str) -> Callable[[], bool]:
+        return lambda: text in (tmp_path / f"{name}.err").read_text()
+
+    def running(name: str) -> Callable[[], bool]:
+        return (tmp_path / f"{name}.pid").exists
+
+    try:
+        start("A", "30")
+        until(running("A"))
+        start("B", "30")
+        until(said("B", "number 1 in the queue"))
+        start("D", "30")
+        until(said("D", "number 2 in the queue"))
+        start("C", "")
+        until(said("C", "number 3 in the queue"))
+        runs["D"].kill()
+        runs["D"].wait(timeout=20)
+        until(said("C", "number 2 in the queue"))
+
+        runs["A"].terminate()
+        until(running("B"))
+        assert runs["C"].poll() is None
+        assert not running("C")()
+        runs["B"].terminate()
+        assert runs["C"].wait(timeout=20) == 0
+    finally:
+        for run in runs.values():
+            run.kill()
+            run.wait(timeout=20)
+
+    assert "took test slot 1 of 1" in (tmp_path / "C.err").read_text()
+    assert not list((checkouts / "slots/queue").iterdir())
 
 
 def test_install_stops_the_inner_stacks_cleanly_and_waits_for_them_to_return(

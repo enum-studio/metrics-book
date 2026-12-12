@@ -161,7 +161,8 @@ A semantic date must match the SDK annotations example's date or day's-start
 shape, and its calendar date must exist.
 A non-midnight timestamp fails closed.
 This accepted encoding assumes the query's timezone is `Etc/UTC`, which is
-anfra's default when the API sends none.
+anfra's default; since 12 December 2026 the API sends it with every query and
+compile, so a project default cannot change it.
 The regex accepts only UTC or zone-less midnight timestamps.
 A non-UTC repository timezone is unsupported for timestamp-backed date answers:
 an offset or a timestamp away from UTC midnight fails closed, without rounding
