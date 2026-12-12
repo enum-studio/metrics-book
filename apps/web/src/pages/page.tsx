@@ -28,6 +28,7 @@ import { exportFormat } from "./export-formats";
 import { pageAlertChoices } from "./metric-alert-choices";
 import { ClearFilters, usePageFilters, useSharedFilters } from "./use-filters";
 import { PageReadContext, pageReadQuery, refreshRead } from "./page-read";
+import { endLastView, keepLastView, whenIdle } from "./last-view";
 import { watchPageTiming } from "./page-timing";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
@@ -110,7 +111,23 @@ export default function PageScreen() {
   // Where this read's load went, as performance entries (page-timing.ts).
   const measuring = reading && format === undefined;
   useEffect(() => {
-    if (measuring) return watchPageTiming(client, readKey);
+    if (!measuring) return;
+    // A settled page is kept to paint the next reload; the layer that
+    // painted this one goes either way (last-view.ts).
+    let cancel: (() => void) | undefined;
+    const stop = watchPageTiming(client, readKey, (settled) => {
+      endLastView();
+      if (!settled) return;
+      // Copied when the browser is idle, for the address that settled.
+      const address = location.pathname + location.search;
+      cancel = whenIdle(() => {
+        keepLastView(client, address);
+      });
+    });
+    return () => {
+      stop();
+      cancel?.();
+    };
     // A new key is a new load; the hash names it.
   }, [measuring, client, readHash]);
   useScrollToHash(
@@ -119,6 +136,12 @@ export default function PageScreen() {
   const spaceOn = useSectionOn("saved");
   const viewingAs = useViewing().data;
   const error = page.error ?? shell.error;
+  // A page refused, failed or left never stays under its last view.
+  const failed = error !== null;
+  useEffect(() => {
+    if (failed) endLastView();
+  }, [failed]);
+  useEffect(() => endLastView, []);
   if (error instanceof ApiError && error.status === 403)
     return <RefusalState error={error} />;
   if (error instanceof ApiError && error.status === 404)

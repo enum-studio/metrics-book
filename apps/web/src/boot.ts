@@ -163,5 +163,133 @@ try {
   // Storage blocked or unreadable: the app reads as it always does.
 }
 
+/**
+ * Paints the page as this tab last drew it, for the account that drew it,
+ * once a fresh `/api/v1/me` names that account (`pages/last-view.ts`). The
+ * app removes the layer once its own page has settled; if it never does, it
+ * goes here.
+ */
+const LAST_VIEW_KEY = "mb-last-view";
+const LAST_VIEW_LAYER = "mb-last-view";
+const LAST_VIEW_ENDED = "data-mb-last-view-ended";
+const KEPT_FOR_MS = 60 * 60 * 1000;
+const LAYER_MOST_MS = 10_000;
+const UNSAFE_ELEMENTS =
+  "script,iframe,frame,object,embed,link,meta,base,style,template,noscript,form,dialog,audio,video,portal,animate,set,animateMotion,animateTransform";
+const DROPPED_ATTRIBUTES =
+  " id name for href xlink:href srcset ping poster background action formaction srcdoc style ";
+const UNSAFE_URL = /^(javascript|data|vbscript):/i;
+const URL_SKIPPED = /[\s\u0000-\u001f]/g;
+
+/** The HTML's own scripts: the build that draws (`buildOf`). */
+const build = () =>
+  [...document.querySelectorAll("script[type=module][src]")]
+    .map((script) => script.getAttribute("src"))
+    .join(" ");
+
+/**
+ * Removes what could load or run, as the app does when it keeps a screen:
+ * storage is not trusted. Moved inline styles are set through CSSOM.
+ */
+function inert(root: DocumentFragment) {
+  for (const element of root.querySelectorAll(UNSAFE_ELEMENTS))
+    element.remove();
+  for (const element of root.querySelectorAll("*")) {
+    for (const name of element.getAttributeNames())
+      if (
+        name.startsWith("on") ||
+        DROPPED_ATTRIBUTES.includes(` ${name} `) ||
+        (name === "src" &&
+          UNSAFE_URL.test(
+            (element.getAttribute(name) ?? "").replace(URL_SKIPPED, ""),
+          ))
+      )
+        element.removeAttribute(name);
+    const style = element.getAttribute("data-mb-style");
+    if (style !== null && "style" in element) {
+      (element as HTMLElement | SVGElement).style.cssText = style;
+      element.removeAttribute("data-mb-style");
+    }
+  }
+}
+
+async function paintLastView() {
+  const kept: unknown = JSON.parse(
+    sessionStorage.getItem(LAST_VIEW_KEY) ?? "null",
+  );
+  if (typeof kept !== "object" || kept === null) return;
+  const views: unknown = Reflect.get(kept, "views");
+  const owner: unknown = Reflect.get(kept, "owner");
+  if (
+    Reflect.get(kept, "build") !== build() ||
+    typeof views !== "object" ||
+    views === null
+  )
+    return;
+  const view: unknown = Reflect.get(views, location.pathname + location.search);
+  if (typeof view !== "object" || view === null) return;
+  const html: unknown = Reflect.get(view, "html");
+  const sheets: unknown = Reflect.get(view, "sheets");
+  const at: unknown = Reflect.get(view, "at");
+  if (
+    typeof html !== "string" ||
+    !Array.isArray(sheets) ||
+    typeof at !== "number" ||
+    Date.now() - at > KEPT_FOR_MS
+  )
+    return;
+  // The rule kept answers follow: only for the account that kept them.
+  const response = await fetch("/api/v1/me", { credentials: "include" });
+  // An ended session or a failed check drops it, as it drops kept answers.
+  if (!response.ok) {
+    sessionStorage.removeItem(LAST_VIEW_KEY);
+    return;
+  }
+  const me: unknown = await response.json();
+  if (
+    typeof me !== "object" ||
+    me === null ||
+    `${String(Reflect.get(me, "kind"))}:${String(Reflect.get(me, "id"))}` !==
+      owner
+  ) {
+    sessionStorage.removeItem(LAST_VIEW_KEY);
+    return;
+  }
+  // The app may have drawn its page or left the account meanwhile.
+  if (
+    sessionStorage.getItem(LAST_VIEW_KEY) === null ||
+    document.documentElement.hasAttribute(LAST_VIEW_ENDED)
+  )
+    return;
+  for (const sheet of sheets)
+    if (
+      typeof sheet === "string" &&
+      /^\/assets\/[\w.-]+\.css$/.test(sheet) &&
+      document.querySelector(`link[href="${sheet}"]`) === null
+    ) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = sheet;
+      document.head.append(link);
+    }
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  inert(template.content);
+  const layer = document.createElement("div");
+  layer.id = LAST_VIEW_LAYER;
+  layer.className = "bg-page";
+  layer.style.cssText =
+    "position:fixed;inset:0;z-index:2147483647;overflow:hidden";
+  layer.inert = true;
+  layer.setAttribute("aria-hidden", "true");
+  layer.append(template.content);
+  document.body.prepend(layer);
+  setTimeout(() => {
+    layer.remove();
+  }, LAYER_MOST_MS);
+}
+
+if (location.pathname.startsWith(PAGES)) paintLastView().catch(() => undefined);
+
 // A module, so the app's tests can load it as the browser does.
 export {};

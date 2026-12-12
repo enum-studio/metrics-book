@@ -532,6 +532,30 @@ file and grants no read or write operation.
   version check, the version matches and the mixed answers show as fresh
   until the window ends. This tab's next check, on focus or within a
   minute, sees the other account's version and asks every answer again.
+  Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of
+  up to three pages as it drew them when each settled, all three under 1.5
+  million characters, for the account and build that drew them and for an
+  hour (`apps/web/src/pages/last-view.ts`). On a reload of one of those
+  addresses the boot script (`apps/web/src/boot.ts`) asks `/api/v1/me`, and
+  only when it names the same account paints that HTML into an inert,
+  `aria-hidden` layer over the app; a different account, an ended session
+  or a failed check removes the entry. The HTML is the app's own drawing of
+  answers the tab keeps anyway, so it shows nothing a reload of kept
+  answers would not, and it carries the person's name from the shell the
+  same way. It is parsed in a `<template>`, so nothing in it runs or loads
+  while it is checked. Every element that could load or run (scripts,
+  frames, objects, links, `meta`, `base`, styles, forms, media) and every
+  event handler, `href`, `srcset`, `action`, `id`, `name` and `for` is
+  removed when it is kept and again when it is painted, since storage is not
+  trusted; inline styles are set through CSSOM, which the CSP allows, and
+  `default-src 'self'` stops any `url()` in them from reaching another host.
+  The app removes the layer when its own page settles, fails, is refused or
+  is left, and the boot script removes it after 10 seconds whatever
+  happens, so a refused page shows the layer at most until its refusal
+  renders. Sign-out, an ended session's redirect and the start or end of a
+  view remove it with the kept answers, and nothing more is kept on that
+  page. The at-rest risk accepted on 9 December covers it too: the HTML sits
+  in the browser profile like the answers it was drawn from.
   An answer whose screen sets a window of its own (the shell, home tiles,
   filter options) is asked again after every reload, so `fresh_seconds`
   bounds what a reload shows without asking. The version assumes one api

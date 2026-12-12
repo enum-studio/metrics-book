@@ -37,6 +37,8 @@ const GIVE_UP_MS = 60_000;
 export function watchPageTiming(
   client: QueryClient,
   readKey: PageReadKey,
+  /** Called once as the watch ends: settled, or failed, given up or left. */
+  onEnd?: (settled: boolean) => void,
 ): () => void {
   const start = navigationStart;
   const measured = new Set<string>();
@@ -52,11 +54,13 @@ export function watchPageTiming(
     measured.add(name);
     performance.measure(name, { start, end: performance.now(), detail });
   };
-  const stop = () => {
+  const stop = (settled = false) => {
+    if (stopped) return;
     stopped = true;
     unsubscribe();
     observer.disconnect();
     clearTimeout(timeout);
+    onEnd?.(settled);
   };
   const update = () => {
     if (stopped) return;
@@ -98,7 +102,7 @@ export function watchPageTiming(
     if (answered) measure("mb:first-figure");
     const settled = pageSettled(client);
     if (settled === "passed") measure("mb:settled");
-    if (settled !== "pending") stop();
+    if (settled !== "pending") stop(settled === "passed");
   };
   const unsubscribe = client.getQueryCache().subscribe(update);
   const observer = new MutationObserver(update);
@@ -108,7 +112,11 @@ export function watchPageTiming(
     attributes: true,
     attributeFilter: ["data-custom-settled"],
   });
-  const timeout = setTimeout(stop, GIVE_UP_MS);
+  const timeout = setTimeout(() => {
+    stop();
+  }, GIVE_UP_MS);
   update();
-  return stop;
+  return () => {
+    stop();
+  };
 }

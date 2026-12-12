@@ -10,6 +10,7 @@ import { meQuery } from "./account";
 import type { Account } from "./account-reference";
 import { applyFreshWindow, cacheQuery } from "./answer-cache";
 import { forgetEarlyReads } from "../pages/early-read";
+import { forgetLastView, LAST_VIEW_KEY } from "../pages/last-view";
 
 /**
  * A tab keeps its answers across a reload. Each answer is keyed as its screen
@@ -247,6 +248,8 @@ export async function restoreKept(
   ]);
   if (me.status === "rejected" || ownerOf(me.value) !== kept.owner) {
     storage.removeItem(KEPT_KEY);
+    // The screen drawn from them goes too (pages/last-view.ts).
+    storage.removeItem(LAST_VIEW_KEY);
     return null;
   }
   const version = cache.status === "fulfilled" ? cache.value.version : null;
@@ -286,8 +289,10 @@ export async function restoreKept(
 export function forgetKept(storage: Storage = sessionStorage) {
   forgotten = true;
   storage.removeItem(KEPT_KEY);
-  // The reads this browser would start early go with them.
+  // The reads this browser would start early go with them, and the screen
+  // painted from them.
   forgetEarlyReads();
+  forgetLastView(storage);
 }
 
 function write(client: QueryClient, storage: Storage, now: number) {

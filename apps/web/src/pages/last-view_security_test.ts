@@ -1,0 +1,246 @@
+import { QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import bootSource from "../boot.ts?raw";
+import { meQuery } from "../api/account";
+import type { Account } from "../api/account-reference";
+import { forgetKept, KEPT_FOR_MS } from "../api/kept-answers";
+import {
+  DROPPED_ATTRIBUTES,
+  endLastView,
+  keepLastView,
+  LAST_VIEW_ENDED,
+  LAST_VIEW_KEY,
+  LAST_VIEW_LAYER,
+  LAST_VIEW_MOST_CHARS,
+  UNSAFE_ELEMENTS,
+} from "./last-view";
+
+/**
+ * A page painted from the tab's last view before the app arrives
+ * (last-view.ts, boot.ts) shows nothing kept answers would not: only to the
+ * account that drew it, never after a failed check, and never anything that
+ * can load or run, whatever storage holds.
+ */
+const ADDRESS = "/pages/sales/overview?period=last_30_days";
+const ME = { kind: "person", id: "p-1" } as Account;
+const HEAD =
+  '<script type="module" src="/assets/boot-a.js"></script><script type="module" src="/assets/index-a.js"></script>';
+
+function signedIn(me: Account = ME) {
+  const client = new QueryClient();
+  client.setQueryData(meQuery.queryKey, me);
+  return client;
+}
+
+function drawn(html: string) {
+  document.body.innerHTML = `<div id="root">${html}</div>`;
+}
+
+/** Keeps `html` as the screen drawn at the open address. */
+function kept(html: string, at = Date.now()) {
+  drawn(html);
+  keepLastView(
+    signedIn(),
+    location.pathname + location.search,
+    sessionStorage,
+    at,
+  );
+  document.body.innerHTML = '<div id="root"></div>';
+}
+
+/** Runs the boot script as the browser does, answering /api/v1/me. */
+async function boot(me: unknown = ME, status = 200) {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", (input: string) => {
+    asked.push(input);
+    return Promise.resolve(
+      new Response(JSON.stringify(me), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  });
+  vi.resetModules();
+  await import("../boot");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return asked;
+}
+
+const layer = () => document.getElementById(LAST_VIEW_LAYER);
+
+beforeEach(() => {
+  window.history.replaceState(null, "", ADDRESS);
+  document.head.innerHTML = HEAD;
+  document.documentElement.removeAttribute(LAST_VIEW_ENDED);
+});
+afterEach(() => {
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+  document.body.innerHTML = "";
+});
+
+it("holds the boot script's key, rules and limits equal to the app's", () => {
+  for (const value of [
+    LAST_VIEW_KEY,
+    LAST_VIEW_LAYER,
+    LAST_VIEW_ENDED,
+    UNSAFE_ELEMENTS,
+    DROPPED_ATTRIBUTES,
+  ])
+    expect(bootSource).toContain(`"${value}"`);
+  expect(bootSource).toContain(
+    `KEPT_FOR_MS = ${String(KEPT_FOR_MS / 60_000)} * 60 * 1000`,
+  );
+});
+
+it("paints the page as last drawn, inert, with styles set through CSSOM", async () => {
+  kept(
+    '<section data-block="a" style="height: 40px"><b onclick="alert(1)">1 204</b>' +
+      '<a href="/catalog">x</a><h2 id="mb-page">MB page</h2>' +
+      '<svg><path d="M0 0" style="fill: red"></path></svg></section>',
+  );
+
+  expect(await boot()).toContain("/api/v1/me");
+
+  expect(layer()?.getAttribute("aria-hidden")).toBe("true");
+  expect(layer()?.querySelector("b")?.textContent).toBe("1 204");
+  expect(
+    layer()?.querySelector("[onclick],[href],[id],[data-mb-style]"),
+  ).toBeNull();
+  expect(
+    layer()?.querySelector<HTMLElement>("[data-block]")?.style.height,
+  ).toBe("40px");
+});
+
+it("strips what storage holds again, as storage is not trusted", async () => {
+  kept("<p>Kept</p>");
+  const stored = JSON.parse(sessionStorage.getItem(LAST_VIEW_KEY) ?? "") as {
+    views: Record<string, { html: string }>;
+  };
+  const view = stored.views[ADDRESS];
+  if (view === undefined) throw new Error("nothing kept");
+  view.html =
+    '<p onclick="alert(1)" style="background:url(https://example.com/x)">x</p>' +
+    '<svg><script>alert(1)</script><a xlink:href="javascript:alert(1)"><text>y</text></a>' +
+    '<use href="https://example.com/s.svg#a"></use><animate attributeName="href" to="javascript:alert(1)"></animate></svg>' +
+    '<meta http-equiv="refresh" content="0;url=https://example.com"><base href="https://example.com/">' +
+    '<iframe srcdoc="<script>alert(1)</script>"></iframe><img src="java\tscript:alert(1)" srcset="https://example.com/a.png 1x">' +
+    '<form action="https://example.com"><button formaction="https://example.com">z</button></form>' +
+    '<video poster="https://example.com/p.png"></video><link rel="stylesheet" href="https://example.com/a.css">';
+  sessionStorage.setItem(LAST_VIEW_KEY, JSON.stringify(stored));
+
+  await boot();
+
+  const painted = layer();
+  expect(painted?.textContent).toContain("x");
+  expect(
+    painted?.querySelector(
+      "script,meta,base,iframe,form,button,video,link,animate,[onclick],[style],[href],[srcset],[formaction],[action],[poster]",
+    ),
+  ).toBeNull();
+  for (const element of painted?.querySelectorAll("*") ?? [])
+    expect(element.getAttribute("xlink:href")).toBeNull();
+  expect(painted?.querySelector("img")?.hasAttribute("src")).toBe(false);
+  expect(document.head.querySelector('link[href^="https:"]')).toBeNull();
+});
+
+it("paints nothing for another account and forgets what was kept", async () => {
+  kept("<p>Kept</p>");
+
+  await boot({ kind: "person", id: "p-2" });
+
+  expect(layer()).toBeNull();
+  expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
+});
+
+it("paints nothing after a refused or failed check, and forgets it", async () => {
+  for (const status of [401, 403, 500]) {
+    kept("<p>Kept</p>");
+
+    await boot({ error: "unauthorized" }, status);
+
+    expect(layer()).toBeNull();
+    expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
+  }
+});
+
+it("paints nothing kept by another build, at another address or too long ago", async () => {
+  kept("<p>Kept</p>");
+  window.history.replaceState(null, "", "/pages/sales/overview");
+  expect(await boot()).toEqual([]);
+
+  window.history.replaceState(null, "", ADDRESS);
+  document.head.innerHTML =
+    '<script type="module" src="/assets/index-b.js"></script>';
+  expect(await boot()).toEqual([]);
+
+  document.head.innerHTML = HEAD;
+  sessionStorage.clear();
+  kept("<p>Kept</p>", Date.now() - KEPT_FOR_MS - 1);
+  expect(await boot()).toEqual([]);
+  expect(layer()).toBeNull();
+});
+
+it("paints nothing once the app's page has taken over", async () => {
+  kept("<p>Kept</p>");
+  endLastView();
+
+  await boot();
+
+  expect(layer()).toBeNull();
+});
+
+it("keeps nothing for a page the tab has left or a tab with no account", () => {
+  drawn("<p>Admin</p>");
+  keepLastView(signedIn(), "/pages/elsewhere");
+  keepLastView(new QueryClient(), ADDRESS);
+
+  expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
+});
+
+it("keeps a few pages, all of them under the storage limit", () => {
+  for (let i = 0; i < 5; i++) {
+    window.history.replaceState(null, "", `/pages/p${String(i)}`);
+    kept(`<p>${String(i)}</p>`, Date.now() + i);
+  }
+  const stored = () =>
+    JSON.parse(sessionStorage.getItem(LAST_VIEW_KEY) ?? "{}") as {
+      views: Record<string, unknown>;
+    };
+  expect(Object.keys(stored().views).sort()).toEqual([
+    "/pages/p2",
+    "/pages/p3",
+    "/pages/p4",
+  ]);
+
+  const large = `<p>${"9".repeat(LAST_VIEW_MOST_CHARS * 0.6)}</p>`;
+  window.history.replaceState(null, "", "/pages/a");
+  kept(large, Date.now() + 10);
+  window.history.replaceState(null, "", "/pages/b");
+  kept(large, Date.now() + 11);
+  expect(Object.keys(stored().views)).toEqual(["/pages/b"]);
+  expect(sessionStorage.getItem(LAST_VIEW_KEY)?.length).toBeLessThanOrEqual(
+    LAST_VIEW_MOST_CHARS,
+  );
+
+  window.history.replaceState(null, "", "/pages/huge");
+  kept(`<p>${"9".repeat(LAST_VIEW_MOST_CHARS)}</p>`, Date.now() + 20);
+  expect(Object.keys(stored().views)).not.toContain("/pages/huge");
+});
+
+// Last: it leaves the module keeping nothing until the page goes away.
+it("goes with the kept answers as the tab leaves its account, and stays gone", () => {
+  kept("<p>Kept</p>");
+  document.body.insertAdjacentHTML(
+    "afterbegin",
+    `<div id="${LAST_VIEW_LAYER}"></div>`,
+  );
+
+  forgetKept();
+  drawn("<p>Later</p>");
+  keepLastView(signedIn(), ADDRESS);
+
+  expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
+  expect(layer()).toBeNull();
+});
