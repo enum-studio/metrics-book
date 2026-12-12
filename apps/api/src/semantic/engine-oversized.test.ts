@@ -323,12 +323,15 @@ test("the compose health check passes for a minute while anfra is busy with legi
     // 24 readers keep anfra busy at once, each asking for a 21,000-row answer
     // with a 250-byte constant on every row (about 5 MB), over and over,
     // straight to anfra: four times the queries the api would let through at
-    // its most (six, with one anfra process), each as wide as a reader may
-    // legitimately ask for. The width is what the memory limit sees: at 1,000
-    // bytes the 24 readers took the worker to its container's whole 2 GiB
-    // (measured on the test VM), so a loaded host tipped it into the very
-    // out-of-memory kill the health check exists to catch, and the check was
-    // right to fail. This load tests a busy anfra, not a worker nobody sized.
+    // its most (six, with one anfra process). This proves a busy anfra, a
+    // CPU-bound one, answers its health check, at a width well inside its
+    // memory. It is not the widest answer a reader may ask for: at 1,000
+    // bytes the 24 readers took the container to its whole 2 GiB (measured on
+    // the test VM), so a loaded host tipped the worker into the very
+    // out-of-memory kill the check exists to catch, and the check was right
+    // to fail. The widest legitimate answer, a 4,096-byte constant, is the
+    // test above: it reaches anfra, is refused at the answer cap, and does
+    // not kill the worker.
     const aql = wideQuery(250);
     const received = { answers: 0, bytes: 0 };
     const load = Array.from({ length: 24 }, async () => {
@@ -351,7 +354,7 @@ test("the compose health check passes for a minute while anfra is busy with legi
         said:
           one.status === 0
             ? ""
-            : `${docker("exec", own.container, "anfra", "status").trim().slice(0, 400)} oom_kill ${String(memoryKills(own.container))}`,
+            : `${docker("exec", own.container, "timeout", "10", "anfra", "status").trim().slice(0, 400)} oom_kill ${String(memoryKills(own.container))}`,
       });
       expect(running(own.container)).toBe("true");
     }
@@ -366,13 +369,13 @@ test("the compose health check passes for a minute while anfra is busy with legi
     ).toEqual([0, 0, 0, 0, 0]);
     // compose gives a check ten seconds.
     for (const one of checks) expect(one.seconds).toBeLessThan(10);
-    // The worker kept clear of its container's limit, so a loaded host does
-    // not tip it over.
+    // The container kept clear of its limit, so a loaded host does not tip
+    // the worker over.
     const peak = Number(
       docker("exec", own.container, "cat", "/sys/fs/cgroup/memory.peak").trim(),
     );
     console.info(
-      `health check under load: worker peak ${String(Math.round(peak / 1048576))} MiB of ${String(Math.round(own.inspect().memoryBytes / 1048576))} MiB`,
+      `health check under load: container peak ${String(Math.round(peak / 1048576))} MiB of ${String(Math.round(own.inspect().memoryBytes / 1048576))} MiB`,
     );
     expect(peak).toBeLessThan(own.inspect().memoryBytes * 0.75);
     expect(memoryKills(own.container)).toBe(0);
