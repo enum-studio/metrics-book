@@ -1871,7 +1871,8 @@ Top/run/diff contain no SQL. A non-disk request id looks like a missing disk id.
 
 Query SQL in query_execution can hold filter literals. Its owner is migrator;
 api_rw reads and inserts only request_id/sql/git_sha. jobs_rw reads and deletes,
-backup_reader reads, and other application roles have no access. Deletion is
+backup_reader holds no SELECT and backups leave its rows out, and other application
+roles have no access. Deletion is
 not restricted to expired rows: a jobs credential can erase recent evidence.
 Audit remains append-only. Reads enforce 30-day expiry independently of cleanup.
 Ops/read plus current dataset query permission allows another person's compiled
@@ -5898,7 +5899,7 @@ guard in Phase 7.
   ahead.
   `run_id` references `run`. `jobs_rw` has SELECT, INSERT, UPDATE and DELETE
   to remove obsolete previews; `api_rw` has SELECT only. PUBLIC has no access.
-  `backup_reader` retains SELECT as it does for query results. The backup job
+  `backup_reader` holds MAINTAIN, not SELECT, as for query results. The backup job
   excludes `report_preview` data with `--exclude-table-data`; classification
   tests guard that exclusion. The renderer removes obsolete
   reports and roles after a complete passed batch and upserts one current row

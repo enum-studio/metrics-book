@@ -100,6 +100,9 @@ Nightly backup streams local PostgreSQL 18.7 custom pg_dump into age 1.3.2.
 It contains app state, audit and run history, password hashes and persistent
 credential records, but excludes issuer keys, sessions, reusable OAuth tokens,
 query-result rows and SQL traces. Plans in older run steps can enter backups.
+The caches of compiled SQL (`compiled_sql`) and of warehouse answers
+(`kept_answer`) are left out too, rows and backup_reader's SELECT: they hold
+warehouse data, masked but still data, and readers rebuild them.
 Retention removes old recognized artifacts after 30 days, protecting seven
 valid newest pairs. Missing backups or failed expiry can extend retention.
 
