@@ -489,7 +489,7 @@ async function warmCompiledSql(
               aql: request.aql,
               input: request.input,
               semanticSourceDigest: digest,
-              utcDay,
+              utcDay: request.day ?? utcDay,
             });
           }
           report.recompiled += 1;

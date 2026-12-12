@@ -3102,6 +3102,82 @@ describe("a query answer kept in memory", () => {
     }
   });
 
+  it("proves a new UTC day's run of day-keyed SQL as a fresh compile, refuses it if the proof does, and keeps nothing", async () => {
+    // SQL kept for one UTC day (a relative period) whose run anfra compiles
+    // after midnight: the streamed SQL is proved before any row, as a fresh
+    // compile's, never answered unproved and never kept under either day.
+    const served = await serveFlaggedRun(migrator);
+    try {
+      let at = Date.UTC(2026, 11, 11, 12);
+      let skew: ((aql: string) => string) | undefined;
+      const midnight: SemanticEngine = {
+        ...engine,
+        queryRows: (principal, input, onBatch) => {
+          if (skew === undefined)
+            return engine.queryRows(principal, input, onBatch);
+          // The day ends between the api's proof and anfra's compile.
+          at = Date.UTC(2026, 11, 12, 0, 0, 1);
+          return engine.queryRows(
+            principal,
+            { ...input, aql: skew(input.aql) },
+            onBatch,
+          );
+        },
+      };
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        midnight,
+        undefined,
+        undefined,
+        true,
+        undefined,
+        () => at,
+      );
+      const date = `${orders}.order_created_date`;
+      const aql = `explore { dimensions { c: ${orders}.customer_id } measures { n: total_net_sales_excl_vat } filters { ${date} matches @(last month) } }`;
+      const ask = () =>
+        queries.queryDataset(viewer(), { dataset, aql, limit: 20 });
+      await ask();
+      expect(asked).toEqual({ rows: 1, compiles: 1 });
+      // A hit before midnight whose run anfra compiles on the next day into
+      // a plan the masking proof refuses: refused, with no row.
+      at = Date.UTC(2026, 11, 11, 23, 59);
+      skew = (text) =>
+        text.replace("filters {", `filters { ${orders}.customer_id != 'c_0',`);
+      expect(await refusal(ask())).toMatchObject({
+        status: 403,
+        code: "masked_field_filter",
+      });
+      expect(asked).toEqual({ rows: 2, compiles: 1 });
+      // Kept again on its day, then a run whose new day's plan proves: it
+      // answers, masked, with no 503.
+      at = Date.UTC(2026, 11, 11, 12);
+      skew = undefined;
+      await ask();
+      expect(asked).toEqual({ rows: 3, compiles: 2 });
+      at = Date.UTC(2026, 11, 11, 23, 59);
+      skew = (text) => text.replace("n:", "m:");
+      const answer = await ask();
+      expect(answer.masked_fields).toEqual([
+        expect.objectContaining({ field: "c", mask: "sha256" }),
+      ]);
+      expect(asked).toEqual({ rows: 4, compiles: 2 });
+      // Nothing was kept under either day: both compile again.
+      skew = undefined;
+      at = Date.UTC(2026, 11, 12, 12);
+      await ask();
+      expect(asked).toEqual({ rows: 5, compiles: 3 });
+      at = Date.UTC(2026, 11, 11, 23, 59);
+      await ask();
+      expect(asked).toEqual({ rows: 6, compiles: 4 });
+    } finally {
+      await served.drop();
+    }
+  });
+
   const answering = (inner: SemanticEngine = engine) =>
     services(sha256, [], false, undefined, inner, queryAnswerCache());
   const hashed = (records: readonly unknown[][]) =>

@@ -2891,6 +2891,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                               utcDayOf(now()) !== sqlDay
                             ) {
                               if (proved.key) compiledSql.delete(proved.key);
+                              logger.info(
+                                "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
+                                { dataset, reason: "compiled_day_ended" },
+                              );
                             } else if (!stream.matched && proved?.kept) {
                               if (proved.key) compiledSql.delete(proved.key);
                               if (answerKey !== null)
