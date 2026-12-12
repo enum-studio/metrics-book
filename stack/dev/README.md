@@ -116,6 +116,8 @@ git clone /srv/mb.git /srv/checkouts/main && /srv/checkouts/main/stack/dev/test-
 ```
 
 `/srv/mb.git` is where commits are cloned from; each run fetches it first.
+The scripts take the mirror `/srv/checkouts/main` was cloned from, so a VM
+that keeps it elsewhere needs no setting for it, as root or as its owner.
 `/srv/checkouts/main` is the checkout the scripts run from, and the
 container runs `mb dev clean` from its environment, so it lives under the
 mounted folder. To take a newer `main`, pull it and run `install` again,
