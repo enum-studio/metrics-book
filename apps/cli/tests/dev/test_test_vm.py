@@ -35,6 +35,12 @@ case "$1" in
     esac ;;
   inspect)
     case "$*" in
+      *Config.Env*)
+        if [ -n "${STUB_INSPECT_ERROR:-}" ]; then
+          echo "$STUB_INSPECT_ERROR" >&2
+          exit 1
+        fi
+        [ -z "${STUB_INSTALLED:-}" ] || echo "MB_TEST_CHECKOUTS=$STUB_INSTALLED" ;;
       "inspect --format {{.HostConfig.Memory}} "*) echo "${STUB_HELD_MEMORY:-0}" ;;
       "inspect --format {{.HostConfig.NanoCpus}} "*)
         echo "${STUB_HELD_CAPS:-0 0 0 0 0}" ;;
@@ -82,6 +88,7 @@ esac
 INSTALL_DOCKER = """#!/bin/sh
 printf 'docker %s\\n' "$*" >> "$STUB_LOG"
 case "$*" in
+  *Config.Env*) ;;
   "inspect --format {{.State.Running}} metrics-book-test")
     case "${STUB_STATE:-true}" in
       absent) echo 'Error: No such object: metrics-book-test' >&2; exit 1 ;;
@@ -1169,6 +1176,182 @@ def test_quiet_jobs_leave_every_slot_open(
         assert sample[1:] == [f"{JOBS} 40000000"]
     finally:
         vm.stop()
+
+
+def test_a_pause_with_no_folder_set_goes_to_the_folder_this_checkout_is_in(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, _ = stand_in_vm(repo_root, tmp_path)
+    del environment["MB_TEST_CHECKOUTS"]
+    bash = shutil.which("bash")
+    assert bash
+    result = subprocess.run(
+        [bash, str(script), "pause", "a window"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"new test runs in {checkouts} wait" in result.stderr
+    assert (checkouts / "slots/paused").read_text().startswith("a window by ")
+
+
+def plain_run(
+    script: Path, environment: dict[str, str], *arguments: str
+) -> subprocess.CompletedProcess[str]:
+    bash = shutil.which("bash")
+    assert bash
+    return subprocess.run(
+        [bash, str(script), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("pause", "a window"),
+        ("resume",),
+        ("proof", SHA, "--", "true"),
+        ("clean",),
+        ("migrate",),
+    ],
+)
+def test_a_folder_other_than_the_installed_containers_is_refused(
+    repo_root: Path, tmp_path: Path, command: tuple[str, ...]
+) -> None:
+    """The test container's runs use its own folder; MB_TEST_CHECKOUTS naming
+    another, though it holds this checkout, is a queue no run waits on."""
+    installed = tmp_path / "installed"
+    installed.mkdir()
+    script, environment, checkouts, log = stand_in_vm(
+        repo_root, tmp_path, extra={"STUB_INSTALLED": str(installed)}
+    )
+
+    result = plain_run(script, environment, *command)
+
+    assert result.returncode == 1
+    assert f"the test container uses {installed}, not {checkouts}" in result.stderr
+    assert not (checkouts / "slots").exists()
+    assert not any(
+        "bash -c" in call or "dev clean" in call
+        for call in log.read_text().splitlines()
+    )
+
+
+@pytest.mark.parametrize(
+    ("settings", "lands"),
+    [
+        # The installed container's folder, which holds this checkout.
+        ({"STUB_INSTALLED": "checkouts"}, True),
+        # No container: the folder this checkout is in.
+        ({"STUB_INSPECT_ERROR": "Error: No such object: metrics-book-test"}, True),
+        # A daemon that cannot answer says nothing about the folder.
+        (
+            {"STUB_INSPECT_ERROR": "Cannot connect to the Docker daemon"},
+            False,
+        ),
+    ],
+)
+def test_with_no_folder_set_a_pause_goes_to_the_installed_containers_folder(
+    repo_root: Path, tmp_path: Path, settings: dict[str, str], lands: bool
+) -> None:
+    if settings.get("STUB_INSTALLED"):
+        settings = {"STUB_INSTALLED": str(tmp_path / "checkouts")}
+    script, environment, checkouts, _ = stand_in_vm(repo_root, tmp_path, extra=settings)
+    del environment["MB_TEST_CHECKOUTS"]
+
+    result = plain_run(script, environment, "pause", "a window")
+
+    assert (result.returncode == 0) is lands, result.stderr
+    assert (checkouts / "slots/paused").exists() is lands
+    if not lands:
+        assert "cannot read which folder the test container uses" in result.stderr
+        assert "Cannot connect to the Docker daemon" in result.stderr
+
+
+def test_with_no_folder_set_a_second_clone_follows_the_installed_container(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """A clone outside the container's folder takes its folder, and refuses,
+    since the container cannot see that clone."""
+    installed = tmp_path / "installed"
+    installed.mkdir()
+    script, environment, checkouts, _ = stand_in_vm(
+        repo_root, tmp_path, extra={"STUB_INSTALLED": str(installed)}
+    )
+    del environment["MB_TEST_CHECKOUTS"]
+
+    result = plain_run(script, environment, "pause", "a window")
+
+    assert result.returncode == 1
+    assert f"must be under {installed.resolve()}" in result.stderr
+    assert not (installed / "slots").exists()
+    assert not (checkouts / "slots").exists()
+
+
+def test_a_folder_named_with_a_trailing_slash_is_the_same_folder(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, _ = stand_in_vm(
+        repo_root, tmp_path, extra={"STUB_INSTALLED": f"{tmp_path}/checkouts"}
+    )
+
+    result = plain_run(
+        script, {**environment, "MB_TEST_CHECKOUTS": f"{checkouts}/"}, "resume"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"test runs in {checkouts} go on" in result.stderr
+
+
+def test_install_with_no_folder_set_mounts_the_folder_its_checkout_is_in(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, log = stand_in_vm(
+        repo_root, tmp_path, docker=INSTALL_DOCKER, extra={"STUB_STATE": "absent"}
+    )
+    del environment["MB_TEST_CHECKOUTS"]
+
+    result = plain_run(script, environment, "install")
+
+    assert result.returncode == 0, result.stderr
+    [started] = [c for c in log.read_text().splitlines() if c.startswith("docker run ")]
+    assert f"--env MB_TEST_CHECKOUTS={checkouts} " in started
+    assert f"--volume {checkouts}:{checkouts} " in started
+
+
+@pytest.mark.parametrize("command", [("pause", "a window"), ("resume",)])
+def test_a_pause_or_resume_for_another_folder_is_refused(
+    repo_root: Path, tmp_path: Path, command: tuple[str, ...]
+) -> None:
+    """A folder that does not hold this checkout is a queue no run here waits
+    on: a pause there would hold nothing, a resume there free nothing."""
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    script, environment, checkouts, _ = stand_in_vm(repo_root, tmp_path)
+    slots = checkouts / "slots"
+    slots.mkdir()
+    (slots / "paused").write_text("a window by someone\n")
+    bash = shutil.which("bash")
+    assert bash
+    result = subprocess.run(
+        [bash, str(script), *command],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**environment, "MB_TEST_CHECKOUTS": str(other)},
+    )
+
+    assert result.returncode == 1
+    assert f"must be under {other}" in result.stderr
+    assert not list(other.iterdir())
+    assert (slots / "paused").exists()
 
 
 @pytest.mark.parametrize(

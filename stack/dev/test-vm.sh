@@ -36,7 +36,9 @@
 # MB_TEST_FREE_PERCENT free, the reaper removes stale test objects first.
 #
 # Settings, all optional:
-#   MB_TEST_CHECKOUTS     the clones' folder, mounted at the same path (/srv/checkouts)
+#   MB_TEST_CHECKOUTS     the clones' folder, mounted at the same path (the
+#                         installed test container's, else the folder that
+#                         holds this script's checkout)
 #   MB_TEST_SOURCE        the repository commits are cloned from (/srv/mb.git)
 #   MB_TEST_CONTAINER     the test container's name (metrics-book-test)
 #   MB_TEST_FREE_PERCENT  clean first below this much free disk (20)
@@ -54,13 +56,41 @@
 #                         run a full gate below the host's default budget
 set -euo pipefail
 
-checkouts=${MB_TEST_CHECKOUTS:-/srv/checkouts}
 source_repository=${MB_TEST_SOURCE:-/srv/mb.git}
 container=${MB_TEST_CONTAINER:-metrics-book-test}
 free_percent=${MB_TEST_FREE_PERCENT:-20}
 # The checkout this script is in. The container runs mb dev clean from it, so
 # it lives under the checkouts folder, where the container sees it.
 tools=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+
+# A folder as the kernel sees it: no trailing slash, and its links resolved
+# when it exists.
+real_path() {
+  local path=${1%/}
+  if [ -d "${path:-/}" ]; then
+    (cd "${path:-/}" && pwd -P)
+  else
+    echo "${path:-/}"
+  fi
+}
+
+# The folder the installed test container's runs use, from its environment;
+# empty when there is no container. A pause or a run with another folder
+# would go to a queue no run waits on, so this is the default, then the
+# folder this script's checkout is in. Only Docker's "No such object" means
+# there is no container; any other failure is kept for check_queue to refuse.
+installed_checkouts='' installed_error=''
+if installed_env=$(docker inspect --type container \
+  --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" 2>&1); then
+  installed_checkouts=$(sed -n 's/^MB_TEST_CHECKOUTS=//p' <<< "$installed_env" | head -n 1)
+else
+  case "$installed_env" in
+    *[Nn]"o such object"* | *[Nn]"o such container"*) ;;
+    *) installed_error=${installed_env:-docker inspect failed} ;;
+  esac
+fi
+[ -z "$installed_checkouts" ] || installed_checkouts=$(real_path "$installed_checkouts")
+checkouts=$(real_path "${MB_TEST_CHECKOUTS:-${installed_checkouts:-$(dirname "$tools")}}")
 
 # Never fails: a hung-up terminal must not stop the cleanup after a run.
 say() {
@@ -79,9 +109,20 @@ usage() {
 
 check_layout() {
   case "$tools/" in
-    "$checkouts"/*) ;;
+    "${checkouts%/}"/*) ;;
     *) die "this checkout ($tools) must be under $checkouts, where the test container sees it; clone it there (stack/dev/README.md)" ;;
   esac
+}
+
+# Runs, pauses, resumes and cleans act on the installed test container's
+# folder: its queue and its clones. Another folder holds no run here. Only
+# install may move the container to another folder.
+check_queue() {
+  [ -z "$installed_error" ] ||
+    die "cannot read which folder the test container uses, so nothing changed: $(head -c 300 <<< "$installed_error")"
+  check_layout
+  [ -z "$installed_checkouts" ] || [ "$installed_checkouts" = "$checkouts" ] ||
+    die "the test container uses $installed_checkouts, not $checkouts; unset MB_TEST_CHECKOUTS or set it to $installed_checkouts, or move the container with test-vm.sh install"
 }
 
 # Free disk where Docker keeps images, volumes and build cache, as
@@ -591,7 +632,7 @@ share_host() {
 # A run on the older scripts takes no lock and makes the same names today,
 # so only objects created more than six hours ago go.
 migrate() {
-  check_layout
+  check_queue
   refuse_while_running "a run may be using an api test object"
   local cutoff ids listing name
   # Seconds since the epoch; every creation time is converted to the same.
@@ -800,7 +841,7 @@ run() {
   run_kind=$1 run_exclusive=$2 run_sha=$3 run_jobs_busy=false run_jobs_cpu='' run_jobs_cpus=null
   shift 3
   run_command="$*"
-  check_layout
+  check_queue
   [[ $run_sha =~ ^[0-9a-f]{40}$ ]] || die "$run_sha is not a full 40-character commit"
   local clone=$checkouts/$run_sha
   local lock=$checkouts/$run_sha.lock
@@ -990,7 +1031,7 @@ pause() {
   printf '%s by %s at %s\n' "${*:-paused}" "$(id -un)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$dir/paused.$$"
   mv -f "$dir/paused.$$" "$dir/paused"
   exec 6>&-
-  say "new test runs wait until test-vm.sh resume; runs already going finish"
+  say "new test runs in $checkouts wait until test-vm.sh resume; runs already going finish"
   [ "$wait" = 1 ] || return 0
   local slots
   slots=$(slot_count)
@@ -1005,7 +1046,7 @@ pause() {
 
 resume() {
   rm -f "$checkouts/slots/paused"
-  say "test runs go on"
+  say "test runs in $checkouts go on"
 }
 
 exclusive=0
@@ -1017,10 +1058,12 @@ fi
 case "${1:-}" in
   pause)
     shift
+    check_queue
     pause "$@"
     ;;
   resume)
     [ $# -eq 1 ] || usage
+    check_queue
     resume
     ;;
   install)
@@ -1046,7 +1089,7 @@ case "${1:-}" in
     ;;
   clean)
     shift
-    check_layout
+    check_queue
     sync_tools
     reaper "$@"
     ;;

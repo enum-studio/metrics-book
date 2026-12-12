@@ -299,7 +299,14 @@ outside the test container, such as a live stack's own timing, pause the
 VM: `test-vm.sh pause --wait "REASON"` holds new runs, lets the running ones
 finish and returns once every slot is free. Queued runs print the reason.
 `test-vm.sh resume` lets them go on. Run both as the user that owns
-`/srv/checkouts`. A pause holds test runs only: `clean` and `install` still
+`/srv/checkouts`. The script works on the folder the installed test
+container uses, read from its environment, or with no container on the
+folder that holds the script's own checkout. A run, pause, resume, clean or
+migrate that names another folder with `MB_TEST_CHECKOUTS` is refused, and
+so is one when Docker cannot say which folder the container uses: that
+queue holds no run here. To move the container, set `MB_TEST_CHECKOUTS` to
+the new folder and run `install`.
+A pause holds test runs only: `clean` and `install` still
 run, so leave them for after the window.
 
 Before each run the script sets the test container's share of the host,
