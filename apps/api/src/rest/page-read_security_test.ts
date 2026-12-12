@@ -1035,6 +1035,58 @@ describe("an alerts block", () => {
     );
     expect(started.alerts).toEqual([]);
   });
+
+  it("reads no alerts for a preview or export render, which asks GET /api/v1/alerts where its renderer checks them", async () => {
+    // The renderer (stack/runner report_previews.py) checks an alerts block's
+    // rules and its answer's datasets only on GET /api/v1/alerts, so the
+    // server keeps a render's alerts out of its read, whatever the page asks.
+    const { pageRead } = services([], { alerts: fixture.service });
+    const preview: Principal = {
+      ...person(["viewer"]),
+      kind: "service_account",
+      id: "report_preview",
+      via: "api",
+    };
+    const exported: Principal = {
+      ...person(["viewer"]),
+      via: "api",
+      page_export: {
+        id: randomUUID(),
+        catalog_datasets: ["sales"],
+        query_datasets: ["sales"],
+        row_scopes: { sales: null },
+        alert_sources: {},
+        record_sources: {},
+        alert_rules: [...ALERT_RULES],
+        reference_date: "2026-11-28",
+        conditions: [],
+        format: "pdf",
+        filters: [],
+      },
+    };
+    for (const principal of [preview, exported]) {
+      const requestId = randomUUID();
+      const started = await pageRead.start(
+        principal,
+        "sales/alerts",
+        { inline_complete: true },
+        requestId,
+      );
+      expect(started.alerts).toEqual([]);
+      const lines: PageReadLine[] = [];
+      await started.run((line) => {
+        lines.push(line);
+      });
+      expect(
+        lines.filter((line) => "part" in line && line.part === ALERTS_PART),
+      ).toEqual([]);
+      const evaluated = await migrator.query(
+        "select 1 from audit_event where request_id=$1 and (resource_kind='alert_rule' or action='link_query')",
+        [requestId],
+      );
+      expect(evaluated.rows).toEqual([]);
+    }
+  });
 });
 
 describe("each planned query", () => {
