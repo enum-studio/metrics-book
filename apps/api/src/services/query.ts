@@ -270,6 +270,12 @@ export type QueryAnswer<Id extends string | null = string> = Omit<
   };
 
 type QueryOptions = NonNullable<Parameters<QueryService["queryDataset"]>[2]>;
+
+/** Runs one anfra call when the caller's gate admits it, holding it until it settles. */
+export type AnfraGate = <T>(
+  call: () => Promise<T>,
+  deadline?: AbortSignal,
+) => Promise<T>;
 function requireStoredAnswer(
   answer: QueryAnswer<string | null>,
 ): asserts answer is QueryAnswer {
@@ -357,6 +363,13 @@ export interface QueryService {
       onMasking?: (decision: StoredMasking | null) => void;
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
+      /**
+       * Admits each anfra call this query makes, a compile or a run. A page
+       * read passes one gate for all its queries, so anfra works on a few of
+       * them at a time, top of the page first, while the answers anfra need
+       * not touch run on wider lanes.
+       */
+      anfraGate?: AnfraGate;
       /**
        * Where a page puts this query: its position, which goes to anfra
        * first among the reader's own, and the page read it belongs to.
@@ -2326,6 +2339,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         sourceCheck,
         onMasking,
         prepaid,
+        anfraGate,
         boundByExport,
         rowScopeCheck,
         place,
@@ -2729,11 +2743,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       maxBytes,
                     })
                   : null;
+              const compileNow = () =>
+                engine
+                  .compile({ dataset, aql, input, signal: deadline })
+                  .catch(withhold);
               const compile = async () =>
                 (
-                  await engine
-                    .compile({ dataset, aql, input, signal: deadline })
-                    .catch(withhold)
+                  await (anfraGate
+                    ? anfraGate(compileNow, deadline)
+                    : compileNow())
                 ).sql;
               let keptAnswer =
                 answerKey === null ? undefined : queryAnswers.get(answerKey);
@@ -2855,9 +2873,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               }
               if (replayed === undefined && answerKey !== null)
                 recorder = answerRecorder();
-              const streamed =
-                replayed ??
-                (await engine
+              const runRows = () =>
+                engine
                   .queryRows(
                     principal,
                     {
@@ -2907,7 +2924,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     },
                     onBatch,
                   )
-                  .catch(withhold));
+                  .catch(withhold);
+              const streamed =
+                replayed ??
+                (await (anfraGate ? anfraGate(runRows, deadline) : runRows()));
               // anfra compiled the proved SQL again for this run: keep it.
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.

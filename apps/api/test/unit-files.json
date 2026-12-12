@@ -41,6 +41,7 @@
   "src/services/page-metric-names.test.ts",
   "src/services/page-plan.test.ts",
   "src/services/page-read-export.test.ts",
+  "src/services/priority-gate.test.ts",
   "src/services/quality-input.test.ts",
   "src/services/query-answers.test.ts",
   "src/services/record-keys.test.ts",
