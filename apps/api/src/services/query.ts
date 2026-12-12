@@ -142,6 +142,7 @@ import {
   type QueryAnswerCache,
   servedGeneration,
 } from "./query-answers.js";
+import type { KeptAnswerStore } from "./kept-answer-store.js";
 
 /** Where a dataset's attributes (its AML tags and template) come from. */
 export interface DatasetCatalog {
@@ -182,6 +183,11 @@ export type QueryDeps = {
   compiledSql?: CompiledSql;
   /** Answers as anfra sent them, before masking; one per service by default. */
   queryAnswers?: QueryAnswerCache;
+  /**
+   * Answers kept in Postgres across a restart, masked for a mask set that
+   * unmasks no tag; none by default.
+   */
+  keptAnswers?: KeptAnswerStore;
   /** The clock the compiled SQL's UTC day is read from. */
   now?: () => number;
 };
@@ -1272,6 +1278,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
   // under; each also names the mask set of the reader that filled it.
   const queryAnswers =
     deps.queryAnswers ?? queryAnswerCache({ bytes: ANSWER_CACHE_BYTES });
+  const keptAnswers = deps.keptAnswers;
   const now = deps.now ?? Date.now;
   // Definitions change on redeploy: a successful read lives until a later
   // passed catalog sync (governedMetricNames).
@@ -2754,8 +2761,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     ? anfraGate(compileNow, deadline)
                     : compileNow())
                 ).sql;
+              // Answers a row rule shaped are kept in memory only, as their
+              // compiled SQL is.
+              const keptStore =
+                rowScope === null && answerKey !== null
+                  ? keptAnswers
+                  : undefined;
               let keptAnswer =
-                answerKey === null ? undefined : queryAnswers.header(answerKey);
+                answerKey === null
+                  ? undefined
+                  : (queryAnswers.header(answerKey) ??
+                    (await keptStore?.header(answerKey)));
               // Its SQL holds on every day: kept without the day.
               const fixedDates =
                 catalog.semanticSourceDigest !== undefined &&
@@ -2777,7 +2793,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
               ) {
                 freshSql = await compile();
                 if (freshSql !== keptAnswer.sql) {
-                  if (answerKey !== null) queryAnswers.delete(answerKey);
+                  if (answerKey !== null) {
+                    queryAnswers.delete(answerKey);
+                    keptStore?.delete(answerKey);
+                  }
                   keptAnswer = undefined;
                 }
               }
@@ -2817,12 +2836,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
               const onBatch = async (
                 received: (string | boolean | null)[][],
                 signal: AbortSignal,
+                // Rows the kept answer store masked for this mask set.
+                masked = false,
               ) => {
                 if (!executionVerified) throw notFound("not_found");
                 // Kept as anfra sent it; every reader's rows are masked below.
                 recorder?.add(received);
                 // Masked here, before the batch is kept, stored or paged.
-                const rows = masking ? masking.mask(received) : received;
+                const rows =
+                  masking && !masked ? masking.mask(received) : received;
                 signal.throwIfAborted();
                 lease.signal.throwIfAborted();
                 if (!staged?.append(rows)) {
@@ -2854,14 +2876,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 await onHeader(structuredClone(keptAnswer.queryColumns), [
                   ...keptAnswer.fields,
                 ]);
-                const keptRows = queryAnswers.rows({
+                const rowsParts = {
                   sql: proved?.sql ?? keptAnswer.sql,
                   runs: compiledRequest.runs,
                   utcDay: compiledRequest.utcDay,
                   limit: rowLimit,
                   maxBytes,
                   mask: maskSetOf(masking?.stored() ?? null),
-                });
+                };
+                const inMemory = queryAnswers.rows(rowsParts);
+                // The store holds only rows of a mask set that unmasks no
+                // tag, already masked for it.
+                const masked =
+                  inMemory === undefined &&
+                  (masking?.stored().unmasked.length ?? 0) === 0
+                    ? await keptStore?.rows(rowsParts)
+                    : undefined;
+                const keptRows = inMemory ?? masked;
                 if (keptRows !== undefined) {
                   executionVerified = true;
                   for (const rows of keptRows) {
@@ -2869,6 +2900,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     await onBatch(
                       rows.map((row) => [...row]),
                       deadline,
+                      inMemory === undefined,
                     );
                   }
                   replayed = {
@@ -3046,13 +3078,37 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   has_more: streamed.has_more,
                   timings: structuredClone(streamed.timings),
                 });
-                if (answer !== undefined && compiledRequest !== undefined)
-                  queryAnswers.keep(answerKey, answer, {
+                if (answer !== undefined && compiledRequest !== undefined) {
+                  const parts = {
                     runs: compiledRequest.runs,
                     utcDay: compiledRequest.utcDay,
                     limit: rowLimit,
                     maxBytes,
-                  });
+                  };
+                  queryAnswers.keep(answerKey, answer, parts);
+                  // Kept across a restart too, masked for this mask set,
+                  // only when it shows no tagged value in the clear.
+                  if (
+                    keptStore !== undefined &&
+                    (masking?.stored().unmasked.length ?? 0) === 0
+                  ) {
+                    keptStore.keep(
+                      answerKey,
+                      {
+                        sql: answer.sql,
+                        columns: answer.columns,
+                        queryColumns: answer.queryColumns,
+                        fields: answer.fields,
+                        has_more: answer.has_more,
+                        timings: answer.timings,
+                      },
+                      { ...parts, sql: answer.sql, mask: answer.mask },
+                      masking
+                        ? answer.batches.map((rows) => masking.mask(rows))
+                        : answer.batches,
+                    );
+                  }
+                }
               }
               deadline.throwIfAborted();
               const stored =

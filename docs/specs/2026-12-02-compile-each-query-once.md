@@ -187,6 +187,30 @@ that changes rows or SQL, and a byte budget sized from the api's heap
 (`answerCacheBytes`, at least 32 MiB) bounds memory. Threat model: "Kept answers by proved SQL and
 mask set".
 
+### Kept across a restart, 12 December 2026
+
+A restart or a deploy emptied every kept answer, so the first read of a
+heavy page after one went back to the warehouse for every query (40 queries
+and 4.2 s on a large project) though the served generation had not changed.
+Kept answers are now also kept in Postgres (`kept_answer`, beside
+`compiled_sql`), read when memory misses:
+
+- A header under the request's key and the compiler; rows under the proved
+  SQL, the runs in force, the UTC day, the limits, the mask set and the
+  masking key's fingerprint.
+- Rows are kept masked for their mask set, and only for a mask set that
+  unmasks no tag. A replay of stored rows is not masked again, so every row
+  carries an HMAC under a key derived from the masking key, checked before
+  it is served.
+- Written after the answer, one at a time; read on a memory miss, one
+  indexed lookup each for the header and the rows.
+- A row rule's requests stay in memory only. 24 hours, other runs and
+  256 MiB bound the table.
+
+Not `query_result`: its rows belong to one owner and its links check the
+owner, while a kept answer serves every reader of the same SQL and mask set.
+Threat model: "Kept answers across a restart".
+
 ## A publish
 
 Changed 11 December 2026. A publish switches the marts views to a new

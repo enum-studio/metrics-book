@@ -22,6 +22,7 @@ import { createOpsWork } from "./ops-work.js";
 import { warmPlanParser } from "../semantic/plan-syntax.js";
 import { compiledSqlCache } from "./compiled-sql.js";
 import { sharedCompiledSql } from "./compiled-sql-store.js";
+import { keptAnswerStore } from "./kept-answer-store.js";
 import { createQueryEvidence } from "./query-evidence.js";
 import { createQueryService, type DatasetCatalog } from "./query.js";
 import type { QueryResultStore } from "./query-results-store.js";
@@ -223,6 +224,12 @@ export function createOpsRuntime(deps: {
     ) =>
       createQueryService({
         ...(queryAnswers && { queryAnswers }),
+        keptAnswers: keptAnswerStore({
+          pool: compilePool,
+          compiler: compiledSql.compiler,
+          maskingKey,
+          logger: deps.logger,
+        }),
         ...(maskingKey && { maskingKey }),
         pool: evidencePool,
         logger: deps.logger,
