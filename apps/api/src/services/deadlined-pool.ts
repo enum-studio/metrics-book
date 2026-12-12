@@ -12,9 +12,22 @@ export const STATEMENT_DEADLINE_MS = 5_000;
  */
 export const CLIENT_DEADLINE_MS = 6_000;
 
+/**
+ * How long an idle connection stays open. pg's own default is 10 seconds, so a
+ * reader's next page after a pause opened fresh connections, each with its own
+ * scram-sha-256 sign-in and backend, on the request's audit and database calls:
+ * 55 to 80 ms more per warm page read on a quiet host. Five minutes keeps them
+ * open between a person's reads; each pool's max is unchanged, so the most
+ * connections it can hold is the same as before.
+ */
+export const IDLE_CONNECTION_MS = 300_000;
+
 /** pg handles idle errors; a checked-out client's socket can fail between statements too. */
 export function databasePool(config: pg.PoolConfig): BoundedPool {
-  const pool = new BoundedPool(config);
+  const pool = new BoundedPool({
+    idleTimeoutMillis: IDLE_CONNECTION_MS,
+    ...config,
+  });
   function checkedOutError(this: pg.PoolClient, error: Error): void {
     // Keep the pool's existing logging and let pg reject work and discard the client on release.
     pool.emit("error", error, this);

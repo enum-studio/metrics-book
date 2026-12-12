@@ -169,6 +169,31 @@ def test_safe_api_fields_are_preserved_without_spreading_the_body(value: int) ->
     assert error.details == {"http_status": 400, "api_error": "invalid_input"}
 
 
+@pytest.mark.parametrize("status", [502, 503])
+def test_a_coded_unavailable_refusal_shows_its_field_rule_and_suggestion(
+    status: int,
+) -> None:
+    body = dict(
+        error="unavailable",
+        message="The served generation's policy tag lineage record does not list aql.",
+        field="aql",
+        value="8ee00dbb-7587-4f36-b971-d0339ff222e9",
+        rule="Every data exit reads the declared tags of the runs in force.",
+        suggestion="Send a plan without a name over 63 bytes.",
+    )
+    error = remote_refusal(status, body)
+    assert error.refusals == [
+        Refusal(
+            codes.REMOTE_UNAVAILABLE,
+            "aql",
+            "8ee00dbb-7587-4f36-b971-d0339ff222e9",
+            body["rule"],
+            body["suggestion"],
+        )
+    ]
+    assert error.details == {"http_status": status, "api_error": "unavailable"}
+
+
 @pytest.mark.parametrize(
     ("api_error", "status"),
     [
@@ -641,7 +666,9 @@ def test_long_inputs_are_bounded_in_work_and_allocation(
             _require(safe_text in text, "nested credential missed the safe text")
 
 
-@pytest.mark.parametrize("kind", ["oauth", "text", "exception", "internal"])
+@pytest.mark.parametrize(
+    "kind", ["oauth", "text", "exception", "internal", "unavailable"]
+)
 def test_untrusted_failure_bodies_are_never_reflected(kind: str) -> None:
     credential = secrets.token_urlsafe(32)
     bodies = {
@@ -656,8 +683,17 @@ def test_untrusted_failure_bodies_are_never_reflected(kind: str) -> None:
             rule=credential,
             suggestion=credential,
         ),
+        "unavailable": dict(
+            error="unavailable",
+            message=credential,
+            field=credential,
+            value=credential,
+            rule=credential,
+            suggestion=credential,
+        ),
     }
-    error = remote_refusal(500 if kind == "internal" else 400, bodies[kind])
+    status = {"internal": 500, "unavailable": 503}.get(kind, 400)
+    error = remote_refusal(status, bodies[kind])
     assert credential not in repr(error)
     assert credential not in str(error)
     assert credential not in json.dumps(error.details)

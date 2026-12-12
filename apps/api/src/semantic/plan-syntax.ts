@@ -143,35 +143,114 @@ function deepFreeze(value: unknown): number {
 export const dequote = (text: string) =>
   text.startsWith('"') ? text.slice(1, -1).replaceAll('""', '"') : text;
 
+/**
+ * A name as libpg-query and Postgres keep it: cut to at most 63 bytes, on a
+ * character boundary. DuckDB keeps the whole name.
+ */
+export function clipName(name: string): string {
+  let bytes = 0;
+  let kept = "";
+  for (const character of name) {
+    bytes += Buffer.byteLength(character);
+    if (bytes > 63) break;
+    kept += character;
+  }
+  return kept;
+}
+
+type Token = Awaited<ReturnType<typeof scan>>["tokens"][number];
+
+/**
+ * The tokens of names over 63 bytes that only label an output of the plan's
+ * outermost select, such as a metric named with 69 bytes. libpg-query reads
+ * such a label cut to 63 bytes and DuckDB reads it whole, but nothing in the
+ * plan binds to a label of the outermost select except a name that repeats
+ * it, so the cut changes no binding when no other token of the plan starts
+ * with the cut name. The answer's header carries the whole name, which the
+ * masking reads through clipName. Every other name over 63 bytes refuses
+ * (binder round 4 L1).
+ */
+async function outputLabels(
+  sql: string,
+  tokens: readonly Token[],
+): Promise<ReadonlySet<number>> {
+  const long = tokens.flatMap((token, index) =>
+    token.tokenName === "IDENT" && Buffer.byteLength(dequote(token.text)) > 63
+      ? [index]
+      : [],
+  );
+  if (long.length === 0) return new Set();
+  let tree: PlanTree;
+  try {
+    tree = await planTree(sql);
+  } catch {
+    return new Set();
+  }
+  type Node = Record<string, unknown> | undefined;
+  const statements = (tree as { stmts?: unknown }).stmts;
+  if (!Array.isArray(statements) || statements.length !== 1) return new Set();
+  const select = ((statements[0] as Node)?.stmt as Node)?.SelectStmt as Node;
+  if (
+    select === undefined ||
+    (select.op !== undefined && select.op !== "SETOP_NONE") ||
+    !Array.isArray(select.targetList)
+  )
+    return new Set();
+  const labels = (select.targetList as Node[]).flatMap((target) => {
+    const name = (target?.ResTarget as Node)?.name;
+    return typeof name === "string" ? [name.toLowerCase()] : [];
+  });
+  // Any token read as a name, a string or a keyword, without its quotes.
+  const spelled = (token: Token) =>
+    token.text
+      .replace(/^['"]|['"]$/g, "")
+      .replaceAll('""', '"')
+      .toLowerCase();
+  const kept = new Set<number>();
+  for (const index of long) {
+    const whole = spelled(tokens[index] as Token);
+    const cut = labels.filter(
+      (label) => Buffer.byteLength(label) >= 60 && whole.startsWith(label),
+    );
+    if (cut.length !== 1) continue;
+    const label = cut[0] as string;
+    if (label !== clipName(whole)) continue;
+    const sharing = tokens.filter((token) => spelled(token).startsWith(label));
+    if (sharing.length === 1) kept.add(index);
+  }
+  return kept;
+}
+
 async function readLexemes(sql: string): Promise<PlanLexemes> {
   let unbindable: string | undefined;
   let loose: string | undefined;
   let strict: string | undefined;
-  for (const token of (await scan(sql)).tokens) {
+  const { tokens } = await scan(sql);
+  const labels = await outputLabels(sql, tokens);
+  for (const [index, token] of tokens.entries()) {
+    const label = labels.has(index);
+    const long =
+      !label &&
+      token.tokenName === "IDENT" &&
+      Buffer.byteLength(dequote(token.text)) > 63;
     // planNames (binder round 4 L1).
     if (/^u&"/i.test(token.text)) unbindable ??= "a Unicode escape name";
-    if (
-      token.tokenName === "IDENT" &&
-      Buffer.byteLength(dequote(token.text)) > 63
-    )
-      unbindable ??= "a name over 63 bytes";
+    if (long) unbindable ??= "a name over 63 bytes";
     // prePass, in its own order: a token's first failing rule is its refusal.
     let common: string | undefined;
     if (["UIDENT", "USCONST", "C_COMMENT"].includes(token.tokenName))
       common = "Use plain field names, without comments.";
-    else if (
-      token.tokenName === "IDENT" &&
-      Buffer.byteLength(dequote(token.text)) > 63
-    )
-      common = "Use names of at most 63 bytes.";
+    else if (long) common = "Use names of at most 63 bytes.";
     loose ??= common;
     if (strict === undefined) {
       if (common !== undefined) strict = common;
       else if (
         token.tokenName === "IDENT" &&
-        !/^(?:[A-Za-z_][A-Za-z_0-9]{0,62}|"[A-Za-z0-9_.:> -]{1,63}")$/u.test(
-          token.text,
-        )
+        !(
+          label
+            ? /^(?:[A-Za-z_][A-Za-z_0-9]*|"[A-Za-z0-9_.:> -]+")$/u
+            : /^(?:[A-Za-z_][A-Za-z_0-9]{0,62}|"[A-Za-z0-9_.:> -]{1,63}")$/u
+        ).test(token.text)
       )
         strict = "Use plain field names.";
       else if (
