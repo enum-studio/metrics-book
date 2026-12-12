@@ -186,6 +186,7 @@ const pages: PageCatalog = {
           "sales/weekly",
           "sales/gross",
           "sales/gross-trend",
+          "sales/year-trend",
           "sales/long",
           "sales/drawn-pivots",
           "sales/pivot",
@@ -221,6 +222,16 @@ const pages: PageCatalog = {
     {
       ...page("sales/gross-trend", "everyone", [GROSS]),
       sections: [{ blocks: [{ trend: { metrics: [GROSS] } }] }],
+    },
+    // Thirteen months against a year earlier: windows that share one whole
+    // month, which lies wholly inside both.
+    {
+      ...page("sales/year-trend", "everyone", [SALES]),
+      sections: [
+        {
+          blocks: [{ trend: { metrics: [SALES], grain: "month", window: 13 } }],
+        },
+      ],
     },
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
@@ -502,9 +513,10 @@ async function readLines(
   path: string,
   requestId = randomUUID(),
   rules: readonly RowRule[] = [],
+  body: Parameters<ReturnType<typeof services>["pageRead"]["start"]>[2] = {},
 ) {
   const { pageRead, sql } = services(rules);
-  const started = await pageRead.start(principal, path, {}, requestId);
+  const started = await pageRead.start(principal, path, body, requestId);
   const lines: PageReadLine[] = [];
   await started.run((line) => {
     lines.push(line);
@@ -1305,54 +1317,76 @@ describe("each planned query", () => {
     expect(lines.at(-1)).toMatchObject({ done: true, queries: 1 });
   });
 
-  it("masks each window of a merged series per reader exactly as the window's own query", async () => {
-    // A trend's period and prior year run as one query of filtered measures;
-    // each window must match its own query's answer, masked_fields included.
-    await migrator.query(
-      `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
-      [METRIC],
-    );
-    const queries = ownQueries();
-    let rows = 0;
-    for (const reader of [
-      person(["viewer"]),
-      person(["viewer", "fin_reader"]),
-    ]) {
-      const { plan, lines } = await readLines(reader, "sales/trend");
-      expect(plan.queries).toHaveLength(1);
-      expect(plan.queries[0]?.aql).toContain(") or (");
-      expect(plan.queries[0]?.parts.map((part) => part.part).sort()).toEqual([
-        "trend:0:comparison",
-        "trend:0:current",
-      ]);
-      const { pageRead } = services();
-      const started = await pageRead.start(
-        reader,
-        "sales/trend",
-        {},
-        randomUUID(),
+  it.each([
+    ["sales/trend", {}],
+    ["sales/year-trend", { filters: { period: "last_month" } }],
+  ] as const)(
+    "masks each window of a merged series per reader exactly as the window's own query: %s",
+    async (path, search) => {
+      // A trend's period and prior year run as one query of filtered measures;
+      // each window must match its own query's answer, masked_fields included,
+      // windows that share a whole month too.
+      await migrator.query(
+        `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
+        [METRIC],
       );
-      expect(parts(lines)).toHaveLength(2);
-      for (const ask of started.asks) {
-        if (ask.kind !== "own") throw new Error("Expected series asks");
-        const own = await queries.queryDataset(reader, {
-          dataset: ask.dataset,
-          aql: ask.aql,
-          input: ask.input,
-          ...(ask.limit !== undefined && { limit: ask.limit }),
-          ...(ask.page_size !== undefined && { page_size: ask.page_size }),
-        });
-        const line = parts(lines).find((each) => each.part === ask.part);
-        if (line === undefined || !("answer" in line))
-          throw new Error(`${ask.part} was not answered`);
-        expect(line.answer.result).toEqual(own.result);
-        expect(line.answer.total_rows).toBe(own.total_rows);
-        expect(line.answer.masked_fields).toEqual(own.masked_fields);
-        rows += own.result.records.length;
+      const queries = ownQueries();
+      let rows = 0;
+      for (const reader of [
+        person(["viewer"]),
+        person(["viewer", "fin_reader"]),
+      ]) {
+        const { plan, lines } = await readLines(
+          reader,
+          path,
+          undefined,
+          [],
+          search,
+        );
+        expect(plan.queries).toHaveLength(1);
+        expect(plan.queries[0]?.aql).toContain(") or (");
+        expect(plan.queries[0]?.parts.map((part) => part.part).sort()).toEqual([
+          "trend:0:comparison",
+          "trend:0:current",
+        ]);
+        const { pageRead } = services();
+        const started = await pageRead.start(
+          reader,
+          path,
+          search,
+          randomUUID(),
+        );
+        expect(parts(lines)).toHaveLength(2);
+        for (const ask of started.asks) {
+          if (ask.kind !== "own") throw new Error("Expected series asks");
+          const own = await queries.queryDataset(reader, {
+            dataset: ask.dataset,
+            aql: ask.aql,
+            input: ask.input,
+            ...(ask.limit !== undefined && { limit: ask.limit }),
+            ...(ask.page_size !== undefined && { page_size: ask.page_size }),
+          });
+          const line = parts(lines).find((each) => each.part === ask.part);
+          if (line === undefined || !("answer" in line))
+            throw new Error(`${ask.part} was not answered`);
+          expect(line.answer.result).toEqual(own.result);
+          expect(line.answer.total_rows).toBe(own.total_rows);
+          expect(line.answer.masked_fields).toEqual(own.masked_fields);
+          rows += own.result.records.length;
+        }
+        if (path === "sales/year-trend") {
+          // The windows overlap: the earlier ends on or after the later starts.
+          const [earlier, later] = started.asks
+            .flatMap((ask) =>
+              ask.kind === "own" && ask.series ? [ask.series.range] : [],
+            )
+            .sort((a, b) => a.start.localeCompare(b.start));
+          expect(earlier && later && earlier.end >= later.start).toBe(true);
+        }
       }
-    }
-    expect(rows).toBeGreaterThan(0);
-  });
+      expect(rows).toBeGreaterThan(0);
+    },
+  );
 
   it("refuses each window of a merged series as its own query is refused when its mask forbids the sum", async () => {
     policies = masking("count_only");
