@@ -226,6 +226,22 @@ it("never keeps the admin screens or a query read as static", async () => {
   expect(kept.state.queries.map((query) => query.queryKey[0])).toEqual(["me"]);
 });
 
+it("never keeps the curation screen's teams, only the person's own home", () => {
+  const client = new QueryClient();
+  client.setQueryData(["me"], ada);
+  client.setQueryData(["curation", "home"], { sections: [] });
+  client.setQueryData(["curation", "teams"], [{ role: "viewer" }]);
+  client.setQueryData(["curation", "team", "viewer"], { sections: [] });
+  client.setQueryData(["curation", "alert-editors"], []);
+  leave(client);
+  const kept = JSON.parse(sessionStorage.getItem(KEPT_KEY) ?? "null") as {
+    state: { queries: { queryKey: string[] }[] };
+  };
+  expect(
+    kept.state.queries.map((query) => query.queryKey.join("/")).sort(),
+  ).toEqual(["curation/home", "me"]);
+});
+
 it("puts back no single answer read more than an hour before", async () => {
   const client = new QueryClient();
   client.setQueryData(["me"], ada);

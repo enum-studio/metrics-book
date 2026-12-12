@@ -31,7 +31,10 @@ def test_counts_a_page_as_the_api_read_plans_it(page: dict[str, Any]) -> None:
         ref=ref,
         date=lambda metric: CASES["dates"].get(f"{metric.dataset}.{metric.metric}"),
         table_planned=lambda inputs: inputs["rows"].split(".")[0] in models,
-        compare=page["compare"],
+        compare={True: "prior_year", False: "none"}.get(
+            page["compare"], page["compare"]
+        ),
+        period="last_month",
         entity=page["entity"],
     )
     assert len(planned) == page["queries"]
@@ -42,14 +45,14 @@ def test_check_refuses_a_page_over_the_read_bound(page_project: Path) -> None:
     (page_project / "semantic/metric_values.yml").write_text(
         "datasets:\n  sales:\n    date: partners.partner_id\n"
     )
-    trends = [{"trend": {"metrics": ["number_of_partners"]}} for _ in range(21)]
+    trends = [{"trend": {"metrics": ["number_of_partners"]}} for _ in range(41)]
     path = page_project / "pages/partners/overview.yml"
     path.write_text(
         yaml.safe_dump(
             {
                 "page": "Partners overview",
                 "filters": ["period"],
-                "sections": [{"blocks": trends[:20]}, {"blocks": trends[20:]}],
+                "sections": [{"blocks": trends[:40]}, {"blocks": trends[40:]}],
             },
             sort_keys=False,
         )
@@ -61,7 +64,7 @@ def test_check_refuses_a_page_over_the_read_bound(page_project: Path) -> None:
         if p.code == "page.too_many_queries"
     ]
     assert len(problems) == 1
-    assert problems[0].value == 42
+    assert problems[0].value == 41
     assert problems[0].field.endswith("sections")
     assert problems[0].suggestion == (
         "Move these blocks to a sub page: sections.1.blocks.0 (trend)"
@@ -71,7 +74,7 @@ def test_check_refuses_a_page_over_the_read_bound(page_project: Path) -> None:
             {
                 "page": "Partners overview",
                 "filters": ["period"],
-                "sections": [{"blocks": trends[:20]}],
+                "sections": [{"blocks": trends[:40]}],
             },
             sort_keys=False,
         )
@@ -100,13 +103,13 @@ def test_check_survives_a_metric_values_file_the_schema_refuses(
     """The metric_values check reports the file; the page check counts as if
     it gave no dates instead of raising."""
     (page_project / "semantic/metric_values.yml").write_text(text)
-    trends = [{"trend": {"metrics": ["number_of_partners"]}} for _ in range(21)]
+    trends = [{"trend": {"metrics": ["number_of_partners"]}} for _ in range(41)]
     (page_project / "pages/partners/overview.yml").write_text(
         yaml.safe_dump(
             {
                 "page": "Partners overview",
                 "filters": ["period"],
-                "sections": [{"blocks": trends[:20]}, {"blocks": trends[20:]}],
+                "sections": [{"blocks": trends[:40]}, {"blocks": trends[40:]}],
             },
             sort_keys=False,
         )
@@ -116,3 +119,47 @@ def test_check_survives_a_metric_values_file_the_schema_refuses(
     assert isinstance(problems, list)
     # No dates, so no trend plans a query: the page is within the bound.
     assert not [p for p in problems if p.code == "page.too_many_queries"]
+
+
+@pytest.mark.parametrize(
+    ("compare", "period", "queries"),
+    [
+        ("prior_year", "month_to_date", None),
+        ("prior_period", "month_to_date", 42),
+        ("prior_year", "last_year", 42),
+    ],
+)
+def test_check_counts_sparklines_by_the_shell_default_comparison(
+    page_project: Path, compare: str, period: str, queries: int | None
+) -> None:
+    """A sparkline's previous sparkline merges into it only a year back from a
+    period shorter than a year; else it is a second query."""
+    (page_project / "semantic/metric_values.yml").write_text(
+        "datasets:\n  sales:\n    date: partners.partner_id\n"
+    )
+    shell_path = page_project / "shell.yml"
+    shell = yaml.safe_load(shell_path.read_text())
+    for entry in shell["filters"]:
+        if entry.get("kind") == "compare":
+            entry["default"] = compare
+        if entry.get("kind") == "period":
+            entry["default"] = period
+    shell_path.write_text(yaml.safe_dump(shell))
+    tile = {"kpi_tiles": {"metrics": ["number_of_partners"], "sparkline": True}}
+    (page_project / "pages/partners/overview.yml").write_text(
+        yaml.safe_dump(
+            {
+                "page": "Partners overview",
+                "filters": ["period", "compare"],
+                "sections": [{"blocks": [tile] * 20}],
+            },
+            sort_keys=False,
+        )
+    )
+    semantic = page_project / "semantic"
+    problems = [
+        p
+        for p in check_pages(semantic, read_repo(semantic))
+        if p.code == "page.too_many_queries"
+    ]
+    assert [p.value for p in problems] == ([] if queries is None else [queries])

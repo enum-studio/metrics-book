@@ -1114,6 +1114,10 @@ default state ahead of time, once per reader shape, into the kept answers
   start, then from the people and service accounts who read data in the last 7
   days (`recentReaderShapes`): a person's roles and attributes as the access
   rules resolve them now, a service account's as declared. At most 50 a pass.
+  When the query that lists recent readers fails, a full pass waits: one look,
+  then twice as long after each failure in a row, up to 5 minutes, and from
+  none again once it answers. The first failure of a streak is logged as a
+  warning and the recovery as info.
 - **When.** At start, then whenever the runs in force, the newest passed
   catalog sync or the UTC day changes, looked at every 15 seconds. A reader of
   a new shape has that shape alone warmed at the next look. A fresh deployment

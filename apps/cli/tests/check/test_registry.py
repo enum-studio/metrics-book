@@ -33,6 +33,11 @@ PROJECT_CHECKS = {
     "cerbos_compile",
     "project_files",
     "monitoring_config",
+    # They read a project's stack.yml: a fixture of an older format would
+    # be refused as no project of this one.
+    "palettes",
+    "brand",
+    "preview_attributes",
 }
 
 
@@ -212,6 +217,19 @@ def test_a_project_inside_tests_is_checked_unless_it_is_a_fixture(
         ["tests/project/stack.yml", "tests/project/access/assignments.yml"], all=True
     )
     assert selected >= PROJECT_CHECKS
+
+
+def test_eslint_runs_with_room_for_every_package_at_once() -> None:
+    eslint = next(
+        check
+        for check in checks_for([Path("apps/api/src/app.ts")], all=True)
+        if check.name == "eslint"
+    )
+
+    planned = invocations(eslint, [Path("apps/api/src/app.ts")])
+    assert [each.environment for each in planned] == [
+        {"NODE_OPTIONS": "--max-old-space-size=8192"}
+    ]
 
 
 def test_scanners_run_only_with_all() -> None:

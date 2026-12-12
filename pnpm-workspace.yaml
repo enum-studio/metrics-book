@@ -32,3 +32,9 @@ overrides:
   # better-auth pins @better-auth/utils 0.5.0, the adapters' peer range took
   # 0.5.1, and @better-auth/core was built twice with its request state split.
   "@better-auth/utils": 0.5.0
+  # GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 and GHSA-9j36-46c5-8qff are
+  # fixed in css-what 8.1.0. svgo 4.1, which astro runs for the docs and the
+  # site, pins ^7 through itself and css-select 6. 8 keeps parse, isTraversal
+  # and the selector enums svgo reads, with the same values; it drops only the
+  # CommonJS build, and svgo imports it as an ES module.
+  "css-what@<8.1.0": 8.1.0
