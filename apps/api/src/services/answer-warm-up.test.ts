@@ -22,9 +22,17 @@ const person = (over: Partial<Principal> = {}): Principal => ({
 });
 
 /** A pool that answers the warm-up's three reads. */
-function fakePool(state: { stamp: string; viewed: string[] }) {
+function fakePool(state: {
+  stamp: string;
+  viewed: string[];
+  heavy?: string[];
+}) {
   return {
     query: (text: string) => {
+      if (text.includes("audit_event"))
+        return Promise.resolve({
+          rows: (state.heavy ?? []).map((target) => ({ target })),
+        });
       if (text.includes("recent_visit"))
         return Promise.resolve({
           rows: state.viewed.map((target) => ({ target })),
@@ -41,7 +49,7 @@ function fakePool(state: { stamp: string; viewed: string[] }) {
 }
 
 function harness(
-  state: { stamp: string; viewed: string[] },
+  state: { stamp: string; viewed: string[]; heavy?: string[] },
   shapes: WarmShape[] = [],
   now?: () => number,
   extra: Partial<Parameters<typeof createAnswerWarmUp>[0]> = {},
@@ -134,6 +142,20 @@ describe("a warm-up pass", () => {
       ]),
     );
     expect(dropped).toEqual(["served:run_1@t1"]);
+  });
+
+  it("reads the heaviest pages first, then the most viewed, then the rest", async () => {
+    const state = {
+      stamp: "served:run_1@t1",
+      viewed: ["c", "b"],
+      heavy: ["b", "gone"],
+    };
+    const { warm, reads } = harness(state, [
+      { roles: ["viewer"], attributes: {} },
+    ]);
+    await warm.pass();
+    // A heavy page no longer published is passed over.
+    expect(reads.map((read) => read.path)).toEqual(["b", "c", "a"]);
   });
 
   it("reads again only when the generation changes or a new shape reads", async () => {

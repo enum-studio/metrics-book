@@ -150,6 +150,57 @@ export type WarmReport = {
 
 export type AnswerWarmUp = ReturnType<typeof createAnswerWarmUp>;
 
+/**
+ * The heaviest pages first, so the reads that cost most cold are warm
+ * soonest after a publish; then the pages most read in the last 7 days;
+ * then every other page. A page's weight is the 90th percentile, over
+ * its reads in the last 7 days, of the engine time its queries took
+ * (compile and warehouse, from each query's audit row in that read).
+ */
+export async function warmPageOrder(
+  pool: Queryable,
+  pagePaths: readonly string[],
+): Promise<string[]> {
+  const [heavy, viewed] = await Promise.all([
+    pool.query<{ target: string }>(
+      `with reads as (
+         select request_id, substr(resource_id, 6) as target
+           from audit_event
+          where at > now() - interval '7 days'
+            and resource_kind = 'page' and action = 'view'
+            and decision = 'allow' and resource_id like 'page:%'
+       ), costs as (
+         select reads.target, reads.request_id, sum(query.duration_ms) as ms
+           from reads
+           join audit_event query on query.request_id = reads.request_id
+          where query.resource_kind = 'dataset'
+            and query.duration_ms is not null
+          group by reads.target, reads.request_id
+       )
+       select target
+         from costs
+        group by target
+        order by percentile_cont(0.9) within group (order by ms) desc, target
+        limit 1000`,
+    ),
+    pool.query<{ target: string }>(
+      `select target
+         from recent_visit
+        where kind = 'page' and at > now() - interval '7 days'
+        group by target
+        order by count(*) desc, target
+        limit 1000`,
+    ),
+  ]);
+  const known = new Set(pagePaths);
+  const order = new Set(
+    [...heavy.rows, ...viewed.rows]
+      .map((row) => row.target)
+      .filter((path) => known.has(path)),
+  );
+  return [...order, ...pagePaths.filter((path) => !order.has(path))];
+}
+
 export function createAnswerWarmUp(deps: {
   pool: Queryable;
   pageRead: Pick<PageRead, "start">;
@@ -237,24 +288,6 @@ export function createAnswerWarmUp(deps: {
     };
   }
 
-  /** The pages most read in the last 7 days first, then every other page. */
-  async function pageOrder(): Promise<string[]> {
-    const { rows } = await deps.pool.query<{ target: string }>(
-      `select target
-         from recent_visit
-        where kind = 'page' and at > now() - interval '7 days'
-        group by target
-        order by count(*) desc, target
-        limit 1000`,
-    );
-    const known = new Set(deps.pagePaths);
-    const viewed = rows
-      .map((row) => row.target)
-      .filter((path) => known.has(path));
-    const first = new Set(viewed);
-    return [...viewed, ...deps.pagePaths.filter((path) => !first.has(path))];
-  }
-
   async function shapes(): Promise<{ list: WarmShape[]; skipped: number }> {
     const all = new Map<string, WarmShape>();
     // Seen first, the most recent at the front; then what the rules assign.
@@ -308,7 +341,7 @@ export function createAnswerWarmUp(deps: {
       for (const shape of list) warmedShapes.add(shapeKey(shape));
     }
     const listed = new Set(list.map(shapeKey));
-    const pages = await pageOrder();
+    const pages = await warmPageOrder(deps.pool, deps.pagePaths);
     const report: WarmReport = {
       trigger: createHash("sha256")
         .update(found.key)
