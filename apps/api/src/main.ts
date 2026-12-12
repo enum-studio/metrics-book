@@ -64,6 +64,7 @@ import { createBookService } from "./services/book.js";
 import { createConnections } from "./services/connections.js";
 import { createServiceAccountKeys } from "./services/service-account-keys.js";
 import { createAuthorizer } from "./access/authorize.js";
+import { decisionStoreAge } from "./access/policy-reads.js";
 import { assertRestrictedClosed } from "./access/restricted-probe.js";
 import { loadDatasetCatalog } from "./access/catalog.js";
 import { createAuditLog } from "./audit/audit-log.js";
@@ -93,8 +94,11 @@ import { createQueryEmbedder } from "./embedding/embedder.js";
 import { guardedFetch } from "./http/guarded-fetch.js";
 import { createCatalogService } from "./services/catalog.js";
 import { keepCatalogGraphWarm } from "./services/catalog-graph.js";
-import { keepTagCatalogsWarm } from "./services/masking-warm.js";
-import { PLACEMENT_CACHE_CATALOGS } from "./services/query-masking.js";
+import {
+  keepTagCatalogsWarm,
+  warmPlanProofs,
+} from "./services/masking-warm.js";
+import { placementCacheCatalogs } from "./services/query-masking.js";
 import { createSearchService } from "./services/search.js";
 import {
   createResourceUsage,
@@ -124,7 +128,7 @@ import {
   createReportPreviewPool,
 } from "./services/report-previews.js";
 import { createQueryResultStore } from "./services/query-results-store.js";
-import { createRateLimiter } from "./services/rate-limit.js";
+import { createRateLimiter, QUERY_RATE_LIMIT } from "./services/rate-limit.js";
 import { loadOpsBudgets } from "./ops/load-budgets.js";
 import { createEventLoopDelayWindow } from "./ops/event-loop-delay.js";
 import { createOpsBudgets } from "./services/ops-budgets.js";
@@ -133,6 +137,14 @@ import {
   createOpsMetrics,
   createOpsMetricsPool,
 } from "./services/ops-metrics.js";
+import {
+  type AnswerWarmUp,
+  createAnswerWarmUp,
+  observing,
+  type WarmShape,
+} from "./services/answer-warm-up.js";
+import { queryAnswerCache } from "./services/query-answers.js";
+import { ANSWER_CACHE_BYTES, anfraAdmission } from "./semantic/engine.js";
 
 /** A query that anfra has not answered in this long is given up on. */
 const ANFRA_TIMEOUT_MS = 30_000;
@@ -258,7 +270,11 @@ try {
   refuseToStart(error);
 }
 const authorizer = timeMethods(
-  createAuthorizer(readCerbosUrl(process.env)),
+  createAuthorizer(readCerbosUrl(process.env), {
+    // An answer is kept across requests only while the image's policies read
+    // nothing but the question (access/policy-reads.ts).
+    sharedMaxAgeMs: decisionStoreAge(config.projectRoot, logger),
+  }),
   "cerbos",
   ["authorize", "hasAdminPermission", "decide"],
 );
@@ -273,11 +289,21 @@ const audit = timeMethods(createAuditLog(auditPool, limiterPool), "audit", [
   "record",
   "recordAll",
 ]);
-const limiter = timeService(createRateLimiter(limiterPool), "rate_limit");
+const limiter = timeService(
+  createRateLimiter(limiterPool, QUERY_RATE_LIMIT, {
+    onSweepError: (error) => {
+      logger.error("old query rate windows could not be swept", {
+        error: String(error),
+      });
+    },
+  }),
+  "rate_limit",
+);
 const monitoring = createMonitoringClient(config.victoriaMetricsUrl);
 const warehouse = resourceWarehouse(config.projectRoot);
 const ops = createOpsRuntime({
   admitWarehouseQuery: cloudQueryAdmission(warehouse, pool),
+  admission: anfraAdmission,
   databaseUrl: config.databaseUrl,
   anfraUrl: readAnfraUrl(process.env),
   weekStarts: brand.weekStarts,
@@ -392,11 +418,20 @@ const usageVisibility = createUsageVisibility({
   reports: reportService,
   pages,
 });
-const queries = ops.queryService(
-  queryResults,
-  config.publicBaseUrl,
-  maskingKey(config.authSecret),
-  ui,
+// Kept answers, sized from the api's heap, and the warm-up that fills them
+// before readers ask; every read teaches it the reader's shape.
+const queryAnswers = queryAnswerCache({ bytes: ANSWER_CACHE_BYTES });
+// Set once the page read exists; reads before that teach the warm-up nothing.
+const warmUpRef: { current?: AnswerWarmUp } = {};
+const queries = observing(
+  ops.queryService(
+    queryResults,
+    config.publicBaseUrl,
+    maskingKey(config.authSecret),
+    ui,
+    queryAnswers,
+  ),
+  () => warmUpRef.current,
 );
 const actionService = createActionService({
   queries,
@@ -646,6 +681,32 @@ const pageRead = createPageRead({
   alerts: alertService,
   limiter,
 });
+// The shapes the access rules give: each assignment's roles and attributes,
+// from the database when people are managed there, else access files.
+const assignedShapes = async (): Promise<WarmShape[]> => {
+  const declared = config.access.assignments.map((rule) => ({
+    roles: [...rule.roles],
+    attributes: rule.attributes ?? {},
+  }));
+  if (config.access.peopleSource !== "database") return declared;
+  const { rows } = await limiterPool.query<WarmShape>(
+    `select distinct roles, attributes
+       from access_assignment
+      where state = 'active' and (expires_at is null or expires_at > now())`,
+  );
+  return [...declared, ...rows];
+};
+const answerWarmUp = createAnswerWarmUp({
+  pool: limiterPool,
+  pageRead,
+  queries,
+  queryAnswers,
+  pagePaths: pages.pages.map((page) => page.path),
+  assignedShapes,
+  logger,
+  admission: anfraAdmission,
+});
+warmUpRef.current = answerWarmUp;
 const app = createApp({
   pageRead,
   goals: createGoalsService({
@@ -894,9 +955,11 @@ const app = createApp({
 // Every interface: inside a container the proxy reaches the api from outside.
 await auth.anonymousLimits?.ready.catch(refuseToStart);
 await app.authenticate.ready.catch(refuseToStart);
-// Today's compiled SQL is read back, and what a new definition or anfra
-// changed is compiled again, for at most 15 s, so the first readers after a
-// deploy do not each wait on anfra. It never refuses to start.
+// Today's compiled SQL is read back, and what a new definition, anfra or
+// day changed is compiled again across anfra's processes, for at most 20 s,
+// so the first readers after a deploy do not each wait on anfra; the rest
+// go on behind readers. Each next day's SQL is then compiled before 00:00
+// UTC. It never refuses to start.
 await ops.warmCompiledSql();
 // The catalog graph is read now and about 2 s after each catalog change,
 // such as a catalog sync, so a person's request rarely reads it whole. A
@@ -911,20 +974,40 @@ const graphKeeper = keepCatalogGraphWarm(pool, (error) => {
   });
 });
 await graphKeeper.ready;
-// The tag catalogs masking reads are read now for the datasets readers used
-// most recently, and kept current after each catalog change or publish, so a
-// reader's first query does not read one whole. Masking still decides every
-// query; a failure is logged at most once a minute and readers read them.
+// The tag catalogs masking reads are read now for every served dataset (up to
+// what the cache keeps, those readers used most recently first), and again when a catalog sync or a publish notifies that
+// they changed (migration 0129), so a reader's first query does not read one
+// whole. Masking still decides every query; a failure is logged at most once
+// a minute and readers read them.
 let tagFailureLogged = 0;
+// The keeper's one listening connection has a pool of its own, so it takes
+// no slot from the requests'. Its LISTEN and UNLISTEN have the main pool's
+// deadlines, so a stalled server cannot hold the keeper or shutdown.
+const tagListenerPool = databasePool({
+  connectionString: config.databaseUrl,
+  max: 1,
+  connectionTimeoutMillis: 2_000,
+  statement_timeout: 2_000,
+  query_timeout: 2_100,
+});
+tagListenerPool.on("error", (error) => {
+  logger.error("tag catalog listener connection failed", {
+    error: String(error),
+  });
+});
 const tagKeeper = keepTagCatalogsWarm(
   queries,
-  await ops.recentDatasets(PLACEMENT_CACHE_CATALOGS),
-  (error) => {
-    if (Date.now() - tagFailureLogged < 60_000) return;
-    tagFailureLogged = Date.now();
-    logger.warn("the tag catalogs could not be read ahead; readers read them", {
-      error: String(error),
-    });
+  await ops.recentDatasets(placementCacheCatalogs(catalog.names().length)),
+  {
+    listener: () => tagListenerPool.connect(),
+    failed: (error) => {
+      if (Date.now() - tagFailureLogged < 60_000) return;
+      tagFailureLogged = Date.now();
+      logger.warn(
+        "the tag catalogs could not be read ahead; readers read them",
+        { error: String(error) },
+      );
+    },
   },
 );
 await tagKeeper.ready;
@@ -939,9 +1022,18 @@ const server = serve(
     logger.info("listening", { port: info.port, git_sha: config.gitSha });
   },
 );
+// Warms every page for every reader shape now, then again whenever a publish,
+// a catalog sync or a new UTC day changes what the kept answers hold.
+answerWarmUp.start();
+
+// Today's kept plans are parsed and proved once more after the api listens,
+// so its first readers find them parsed. It yields between plans.
+const proofWarm = warmPlanProofs(ops.takePreloadedSql());
 
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
+  // Stops starting warm reads now; the one in flight ends with the requests.
+  const warmUpStopped = answerWarmUp.stop();
   auth.anonymousLimits?.close();
   app.authenticate.close();
   // Stops taking connections and waits for the requests in flight, then
@@ -952,8 +1044,10 @@ function shutDown(signal: NodeJS.Signals): void {
       process.exitCode = 1;
     }
     Promise.all([
+      warmUpStopped,
       graphKeeper.stop(),
       tagKeeper.stop(),
+      proofWarm.stop(),
       alertChecks.stop(),
       deliveryReconciliation.stop(),
       notificationDelivery.stop(),
@@ -962,6 +1056,7 @@ function shutDown(signal: NodeJS.Signals): void {
         eventLoop.close();
         return Promise.all([
           pool.end(),
+          tagListenerPool.end(),
           queryResultPool.end(),
           auditPool.end(),
           limiterPool.end(),

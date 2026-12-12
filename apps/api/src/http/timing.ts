@@ -200,10 +200,10 @@ export function withTiming<T>(timing: RequestTiming, work: () => T): T {
 }
 
 /**
- * Runs `work` outside the current request's recorder: work the request
- * starts and does not wait on yet, such as a query's decision row written
- * while its masking reads run. Its spans are not time the request spent;
- * the request's later wait on it is, through `timed`.
+ * Runs `work` outside the current request's recorder: background work no
+ * reader waits on, or work the request starts and does not wait on yet, such
+ * as a query's decision row written while its masking reads run. Its spans
+ * are not time the request spent; a later wait on it is, through `timed`.
  */
 export function untimed<T>(work: () => T): T {
   return storage.exit(work);

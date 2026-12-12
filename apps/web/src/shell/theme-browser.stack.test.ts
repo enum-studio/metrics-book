@@ -86,6 +86,13 @@ it.each([
         waitUntil: "domcontentloaded",
       });
       await requested;
+      // The head's preload asks for /me before any script runs; the app
+      // paints a system theme once it runs, with /me still held.
+      await shell.waitForFunction(
+        (painted) =>
+          document.documentElement.getAttribute("data-theme") === painted,
+        shown,
+      );
       expect(await shell.locator("html").getAttribute("data-theme")).toBe(
         shown,
       );

@@ -118,6 +118,27 @@ def test_a_clean_restricted_project_builds_and_bakes_model_domains(
     assert shown.returncode == 0, shown.stderr
     catalog = json.loads(shown.stdout)
     assert "people" in json.dumps(catalog)
+    # The same stage records what the project's policies read, for the api's
+    # decision store: the shipped policies read only the question.
+    reads = _docker(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--init",
+            "--pids-limit",
+            "64",
+            "--network",
+            "none",
+            "--entrypoint",
+            "cat",
+            stage,
+            "/tmp/model_domains/policy_reads.json",
+        ],
+        restricted_project,
+    )
+    assert reads.returncode == 0, reads.stderr
+    assert json.loads(reads.stdout) == {"version": 1, "reads": []}
 
 
 def test_a_query_table_read_stops_the_build_as_an_unresolved_relation(

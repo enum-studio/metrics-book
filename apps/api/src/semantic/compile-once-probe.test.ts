@@ -232,3 +232,60 @@ test.each([
   },
   60_000,
 );
+
+/** `day`'s midnight UTC plus `ms`, as the compile ahead sends it. */
+const reference = (day: string, ms = 30_000) =>
+  new Date(Date.parse(`${day}T00:00:00.000Z`) + ms).toISOString();
+
+test.each([
+  ["last 7 days", "@(last 7 days)", true],
+  ["today", "@today", true],
+  ["this week", "@(this week)", false],
+  ["this month", "@(this month)", false],
+  ["last month", "@(last month)", false],
+  ["last 30 days", "@(last 30 days)", true],
+  ["2 weeks ago", "@(2 weeks ago)", false],
+  ["month to date", "@(month to date)", true],
+])(
+  "(c) a relative date filter, %s, compiled from a reference time is the SQL a compile at any time of that UTC day gives",
+  async (_, literal, daily) => {
+    const aql = `explore {
+  measures { ${METRIC} }
+  filters { ${DATE} matches ${literal} }
+}`;
+    // compile-ahead.ts compiles tomorrow's SQL from tomorrow 00:00:30 UTC
+    // and keeps it only when today's start gives the SQL kept for now. This
+    // proves that rule on the pinned anfra: within a UTC day the reference
+    // time's time of day changes nothing in the SQL.
+    const at = (day: string) =>
+      Promise.all(
+        [30_000, 12 * 3_600_000, 86_400_000 - 1].map(
+          async (ms) =>
+            (
+              await engine.compile({
+                dataset: DATASET,
+                aql,
+                referenceTime: reference(day, ms),
+              })
+            ).sql,
+        ),
+      );
+    for (let attempt = 1; ; attempt += 1) {
+      const day = utcDay();
+      const now = (await engine.compile({ dataset: DATASET, aql })).sql;
+      const stream = await streamed(aql, undefined, 1);
+      const today = await at(day);
+      const tomorrow = await at(utcDay(1));
+      if (utcDay() !== day && attempt === 1) continue;
+      expect(stream, "the streamed SQL differs from the compiled").toBe(now);
+      for (const sql of today)
+        expect(sql, "a reference time in today changes the SQL").toBe(now);
+      for (const sql of tomorrow)
+        expect(sql, "tomorrow's SQL changes within tomorrow").toBe(tomorrow[0]);
+      // A period counted in days moves with the reference time's day.
+      if (daily) expect(tomorrow[0]).not.toBe(now);
+      return;
+    }
+  },
+  60_000,
+);

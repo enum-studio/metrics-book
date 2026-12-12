@@ -1,17 +1,27 @@
 import type pg from "pg";
 import type { Logger } from "../log.js";
-import { passthroughOffList } from "../semantic/passthrough.js";
-import {
-  queryTransforms,
-  type QueryTransforms,
-} from "../semantic/query-input.js";
-import { SOURCE_CHECK_PREFIX } from "./query-masking.js";
 import type { SemanticEngine } from "../semantic/engine.js";
+import { passthroughOffList } from "../semantic/passthrough.js";
+import { queryTransforms } from "../semantic/query-input.js";
+import { SOURCE_CHECK_PREFIX } from "./query-masking.js";
 import {
+  AHEAD_PER_PROCESS,
+  aheadBudget,
+  aheadProcesses,
+  aheadOfMidnightAt,
+  compileAhead,
+  type AheadAdmission,
+  type AheadReport,
+  type AheadRequest,
+} from "./compile-ahead.js";
+import {
+  DAY_TURN_MS,
+  compileDigest,
+  type CompileDigests,
+  compiledSqlDay,
+  compiledSqlHorizon,
   compiledSqlKey,
-  fixedPageDates,
-  hasCalendarBound,
-  hasIntradayBound,
+  nextUtcDayOf,
   utcDayOf,
   type CompiledSql,
   type CompiledSqlCache,
@@ -36,10 +46,18 @@ export const PRELOADED_COMPILES = 1000;
  * bytes a character, so a boot never holds more than the cache would.
  */
 export const PRELOADED_SQL_BYTES = 8 * 1024 * 1024;
-/** What a boot compiles again for a new definition or compiler, at most. */
-export const RECOMPILED_AT_BOOT = 200;
-/** How long a boot waits for those compiles before it serves anyway. */
-export const BOOT_COMPILE_MS = 15_000;
+/**
+ * What a boot compiles again, at most, for each anfra process: what readers
+ * asked for in the last week under another definition or compiler, or on
+ * another UTC day for SQL keyed by its day (compile-ahead.ts, aheadBudget).
+ */
+export const RECOMPILED_AT_BOOT = AHEAD_PER_PROCESS;
+/**
+ * How long a boot waits for those compiles before it serves anyway; the
+ * rest go on after it serves, behind readers. The api's healthcheck gives a
+ * start about a minute (stack/compose.yml).
+ */
+export const BOOT_COMPILE_MS = 20_000;
 /** A SQL row larger than the evidence table's bound is not stored. */
 export const STORED_SQL_BYTES = 262_144;
 /** used_at is written at most this often for one row. */
@@ -74,12 +92,17 @@ function sqlState(error: unknown): string | null {
   return typeof code === "string" && /^[0-9A-Z]{5}$/u.test(code) ? code : null;
 }
 
+type AheadEngine = Pick<SemanticEngine, "compile"> & {
+  processes?(): Promise<readonly string[]>;
+};
+
 export function sharedCompiledSql(options: {
   memory: CompiledSqlCache;
   pool: pg.Pool;
-  engine: Pick<SemanticEngine, "status" | "weekStarts" | "compile">;
-  catalog: {
-    semanticSourceDigest?: string;
+  engine: Pick<SemanticEngine, "status" | "weekStarts"> & AheadEngine;
+  /** Readers' anfra admission: compiles ahead wait while it is busy. */
+  admission?: AheadAdmission;
+  catalog: CompileDigests & {
     fixedCalendarSource?: boolean;
     names?(): string[];
   };
@@ -89,8 +112,21 @@ export function sharedCompiledSql(options: {
   warm(): Promise<WarmReport>;
   /** Up to `limit` served datasets, those readers used most recently first. */
   recentDatasets(limit: number): Promise<string[]>;
-  reprobe(): Promise<void>;
-  /** Stops a re-probe between datasets and waits for it. */
+  /**
+   * The SQL warm() read back, the most recently used first, handed over once:
+   * the same strings memory keeps, for the plan proofs to parse ahead.
+   */
+  takePreloaded(): string[];
+  /** Loads every dataset again on this anfra process, or on any when none is named. */
+  reprobe(process?: string): Promise<void>;
+  /**
+   * Compiles the next UTC day's SQL for every request keyed by its day that
+   * readers asked for in the last week, now.
+   */
+  aheadOfMidnight(): Promise<AheadReport | undefined>;
+  /** Runs aheadOfMidnight AHEAD_OF_MIDNIGHT_MS before each 00:00 UTC. */
+  scheduleAhead(): void;
+  /** Stops a re-probe between datasets and a compile ahead, and waits for them. */
   close(): Promise<void>;
 } {
   const { memory, pool, engine, catalog, logger } = options;
@@ -133,12 +169,15 @@ export function sharedCompiledSql(options: {
   const store = async (key: string, sql: string, shared: SharedCompile) => {
     const stamp = await compiler();
     if (stamp === null || Buffer.byteLength(sql) > STORED_SQL_BYTES) return;
+    // A row compiled ahead keeps its read's age, never a later one.
     await pool.query(
       `insert into compiled_sql
-         (key, compiler, dataset, aql, input, semantic_source_digest, utc_day, sql)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)
+         (key, compiler, dataset, aql, input, semantic_source_digest, utc_day, sql, used_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8,
+               least(coalesce($9::timestamptz, clock_timestamp()), clock_timestamp()))
        on conflict (key, compiler) do update
-         set sql = excluded.sql, used_at = clock_timestamp()`,
+         set sql = excluded.sql,
+             used_at = greatest(compiled_sql.used_at, excluded.used_at)`,
       [
         key,
         stamp,
@@ -148,6 +187,7 @@ export function sharedCompiledSql(options: {
         shared.semanticSourceDigest,
         shared.utcDay,
         sql,
+        shared.usedAt ?? null,
       ],
     );
     inserts += 1;
@@ -208,25 +248,32 @@ export function sharedCompiledSql(options: {
         .catch(failed("delete"));
     },
   };
-  // One re-probe at a time; a restart seen while one runs probes once more after it.
+  // One re-probe at a time, over every process that restarted; a restart
+  // seen while one runs probes once more after it.
   let reprobing: Promise<void> | undefined;
-  let asked = 0;
+  const asked = new Set<string | undefined>();
   let closed = false;
   const stopped = () => closed;
-  const reprobe = (): Promise<void> => {
-    asked += 1;
+  const reprobe = (process?: string): Promise<void> => {
     if (closed) return Promise.resolve();
+    asked.add(process);
     if (reprobing !== undefined) return reprobing;
     reprobing = (async () => {
-      for (let done = 0; done < asked && !stopped();) {
-        done = asked;
+      while (asked.size > 0 && !stopped()) {
+        const processes = [...asked];
+        asked.clear();
         const started = now();
         try {
           const datasets = await probeOrder(pool, catalog);
-          const probed = await probeDatasets(engine, datasets, stopped);
+          const probed = await Promise.all(
+            processes.map((each) =>
+              probeDatasets(engine, datasets, stopped, undefined, each),
+            ),
+          );
           logger.info("anfra datasets loaded again", {
-            probed,
+            probed: probed.reduce((sum, each) => sum + each, 0),
             datasets: datasets.length,
+            processes: processes.length,
             ms: now() - started,
           });
         } catch (error) {
@@ -240,25 +287,136 @@ export function sharedCompiledSql(options: {
     });
     return reprobing;
   };
+  let preloaded: string[] = [];
+  // One compile ahead of midnight at a time; it stops at the day's turn.
+  let ahead: Promise<AheadReport | undefined> | undefined;
+  let aheadTimer: NodeJS.Timeout | undefined;
+  const aheadOfMidnight = (): Promise<AheadReport | undefined> => {
+    if (closed) return Promise.resolve(undefined);
+    ahead ??= (async () => {
+      const started = now();
+      const turn = Date.parse(`${nextUtcDayOf(started)}T00:00:00.000Z`);
+      try {
+        const report = await compileNextDay(
+          { pool, engine, catalog, admission: options.admission, now },
+          {
+            compiler,
+            // Reads what is kept without marking it read: compiling ahead
+            // is not a reader.
+            get: async (key) => {
+              const kept = memory.get(key);
+              if (kept !== undefined) return kept;
+              const stamp = await compiler();
+              if (stamp === null) return undefined;
+              const { rows } = await pool.query<{ sql: string }>(
+                "select sql from compiled_sql where key = $1 and compiler = $2",
+                [key, stamp],
+              );
+              return rows[0]?.sql;
+            },
+            store,
+            // Stops at the day's turn: what is left is the new day's, which
+            // its readers compile.
+            stop: () => closed || now() >= turn - DAY_TURN_MS,
+          },
+        );
+        if (report !== undefined)
+          logger.info("compiled SQL ahead of midnight", report);
+        return report;
+      } catch (error) {
+        logger.warn("compiled SQL ahead of midnight stopped", {
+          code: sqlState(error),
+        });
+        return undefined;
+      }
+    })().finally(() => {
+      ahead = undefined;
+    });
+    return ahead;
+  };
+  // Once a day: after a pass, the next starts before the following midnight.
+  let aheadDone = 0;
+  const scheduleAhead = () => {
+    if (closed || aheadTimer !== undefined) return;
+    const at = aheadOfMidnightAt(Math.max(now(), aheadDone));
+    aheadTimer = setTimeout(
+      () => {
+        aheadTimer = undefined;
+        aheadDone = Date.parse(`${nextUtcDayOf(now())}T00:00:00.000Z`);
+        void aheadOfMidnight().finally(scheduleAhead);
+      },
+      Math.max(0, at - now()),
+    );
+    aheadTimer.unref();
+  };
   return {
     ...shared,
     reprobe,
+    aheadOfMidnight,
+    scheduleAhead,
+    takePreloaded: () => {
+      const taken = preloaded;
+      preloaded = [];
+      return taken;
+    },
     close: async () => {
       closed = true;
-      await reprobing;
+      if (aheadTimer !== undefined) clearTimeout(aheadTimer);
+      aheadTimer = undefined;
+      await Promise.all([reprobing, ahead]);
     },
     recentDatasets: async (limit) =>
       (await probeOrder(pool, catalog)).slice(0, limit),
     warm: () =>
       warmCompiledSql(
-        { memory, pool, engine, catalog, logger, now },
+        {
+          memory,
+          pool,
+          engine,
+          catalog,
+          logger,
+          now,
+          admission: options.admission,
+        },
         {
           compiler,
           store,
           prune,
+          keep: (sql) => {
+            preloaded = sql;
+          },
+          stop: stopped,
         },
       ),
   };
+}
+
+/**
+ * A stored request, as a caller's text, checked as a request is before it
+ * names a reader: a valid input, well-formed AQL, no reserved name and no
+ * passthrough off the list. Masking and row rules are per reader, and a
+ * compile ahead reads no row. Undefined when any check refuses it.
+ */
+function admittedRequest(row: {
+  dataset: string;
+  aql: string;
+  input: unknown;
+}): AheadRequest | undefined {
+  const parsed =
+    row.input === null || row.input === undefined
+      ? undefined
+      : queryTransforms.safeParse(row.input);
+  if (parsed?.success === false) return undefined;
+  const input = parsed?.data;
+  if (
+    !row.aql.isWellFormed() ||
+    `${row.aql} ${JSON.stringify(input ?? null)}`
+      .toLowerCase()
+      .includes(SOURCE_CHECK_PREFIX) ||
+    passthroughOffList(row.aql, input) !== undefined
+  )
+    return undefined;
+  return { dataset: row.dataset, aql: row.aql, input };
 }
 
 export type WarmReport = {
@@ -301,12 +459,17 @@ async function probeDatasets(
   datasets: readonly string[],
   stop: () => boolean = () => false,
   each: () => void = () => undefined,
+  process?: string,
 ): Promise<number> {
   let probed = 0;
   for (const dataset of datasets) {
     if (stop()) break;
     try {
-      await engine.compile({ dataset, aql: DATASET_PROBE });
+      await engine.compile({
+        dataset,
+        aql: DATASET_PROBE,
+        ...(process !== undefined && { process }),
+      });
       probed += 1;
     } catch {
       // A dataset anfra cannot load is its first reader's refusal.
@@ -322,27 +485,33 @@ async function probeDatasets(
  * the most recently used first, because anfra's first compile of a dataset in
  * a fresh process loads it (0.1 to 4 s on a large project, then about 0.1 s),
  * and /core.query pays that even when the api holds the SQL; then compile
- * again what readers asked for in the last day under another definition or
- * compiler (a deploy or an anfra upgrade). Waits at most BOOT_COMPILE_MS for
- * those compiles; the rest go on after the api serves.
+ * again, side by side across anfra's processes, what readers asked for in the
+ * last week under another definition or compiler (a deploy or an anfra
+ * upgrade), or on another day for SQL keyed by its day. Waits at most
+ * BOOT_COMPILE_MS for those compiles; the rest go on after the api serves,
+ * behind readers.
  */
 async function warmCompiledSql(
   context: {
     memory: CompiledSqlCache;
     pool: pg.Pool;
-    engine: Pick<SemanticEngine, "compile">;
-    catalog: {
-      semanticSourceDigest?: string;
+    engine: AheadEngine;
+    catalog: CompileDigests & {
       fixedCalendarSource?: boolean;
       names?(): string[];
     };
     logger: Logger;
     now: () => number;
+    admission?: AheadAdmission | undefined;
   },
   own: {
     compiler: () => Promise<string | null>;
     store: (key: string, sql: string, shared: SharedCompile) => Promise<void>;
     prune: () => Promise<unknown>;
+    /** Gets the SQL read back, the most recently used first. */
+    keep?: (sql: string[]) => void;
+    /** Stops the compiles still running after it serves, at shutdown. */
+    stop?: () => boolean;
   },
 ): Promise<WarmReport> {
   const { memory, pool, engine, catalog, logger, now } = context;
@@ -358,6 +527,9 @@ async function warmCompiledSql(
   const stamp = await own.compiler();
   if (digest === undefined || stamp === null) return report;
   const utcDay = utcDayOf(now());
+  // Each row is current while its digest is its dataset's compile digest now:
+  // the dataset's own, or the whole source's for a dataset without one.
+  const [named, digests] = datasetDigestColumns(catalog);
   try {
     await own.prune();
     // Bounded in bytes as well as rows: Postgres holds up to 256 KiB a row.
@@ -366,95 +538,114 @@ async function warmCompiledSql(
          select key, sql, used_at,
                 sum(octet_length(sql)) over (order by used_at desc, key) as bytes
            from compiled_sql
-          where compiler = $1 and semantic_source_digest = $2
+          where compiler = $1 and semantic_source_digest = ${CURRENT_DIGEST}
             and octet_length(sql) <= $3 / 8
           order by used_at desc, key
           limit $4) kept
         where bytes <= $3
         order by used_at desc, key`,
-      [stamp, digest, PRELOADED_SQL_BYTES, PRELOADED_COMPILES],
+      [stamp, digest, PRELOADED_SQL_BYTES, PRELOADED_COMPILES, named, digests],
     );
     for (const row of kept.rows.toReversed()) memory.set(row.key, row.sql);
     report.preloaded = kept.rows.length;
+    own.keep?.(kept.rows.map((row) => row.sql));
+    const processes = await aheadProcesses(engine);
     const asked = await pool.query<{
       dataset: string;
       aql: string;
-      input: QueryTransforms | null;
+      input: unknown;
+      changed: boolean;
+      used_at: Date;
     }>(
-      `select dataset, aql, input from (
-         select distinct on (dataset, aql, input) dataset, aql, input, used_at
+      `select dataset, aql, input, changed, used_at from (
+         select distinct on (dataset, aql, input) dataset, aql, input, used_at,
+                (compiler <> $1
+                 or semantic_source_digest <> ${CURRENT_DIGEST_AT_7}) as changed
            from compiled_sql
-          where used_at > clock_timestamp() - interval '1 day'
-            and (compiler <> $1 or semantic_source_digest <> $2)
+          where used_at > clock_timestamp() - make_interval(days => $4)
+            and (compiler <> $1
+                 or semantic_source_digest <> ${CURRENT_DIGEST_AT_7}
+                 or utc_day <> $5::date)
           order by dataset, aql, input, used_at desc) asked
         order by used_at desc limit $3`,
-      [stamp, digest, RECOMPILED_AT_BOOT],
+      [
+        stamp,
+        digest,
+        aheadBudget(processes),
+        STORED_COMPILE_DAYS,
+        utcDay,
+        named,
+        digests,
+      ],
     );
-    const pending = asked.rows
-      .flatMap((row) => {
-        // A stored request is a caller's text. Before anfra sees it again,
-        // it passes every check a request passes before it names a reader:
-        // well-formed text, a valid input, no reserved name and no
-        // passthrough off the list. Masking and row rules are per reader, and
-        // a warm-up compiles only: it reads no row.
-        const parsed =
-          row.input === null ? undefined : queryTransforms.safeParse(row.input);
-        if (parsed?.success === false) return [];
-        const input = parsed?.data;
-        if (
-          !row.aql.isWellFormed() ||
-          `${row.aql} ${JSON.stringify(input ?? null)}`
-            .toLowerCase()
-            .includes(SOURCE_CHECK_PREFIX) ||
-          passthroughOffList(row.aql, input) !== undefined
-        )
-          return [];
-        const key = compiledSqlKey({
-          dataset: row.dataset,
-          aql: row.aql,
-          input,
-          semanticSourceDigest: digest,
-        });
-        return [{ key, dataset: row.dataset, aql: row.aql, input }];
-      })
-      .filter((request) => memory.get(request.key) === undefined);
+    const pending = asked.rows.flatMap((row) => {
+      // A stored request is a caller's text: before anfra sees it again it
+      // passes every check a request passes before it names a reader.
+      const request = admittedRequest(row);
+      if (request === undefined) return [];
+      // Another day changes only SQL keyed by its day.
+      const day = compiledSqlDay(
+        compiledSqlHorizon(catalog, request.aql, request.input),
+        now(),
+      );
+      if (!row.changed && day === undefined) return [];
+      const key = compiledSqlKey(
+        {
+          ...request,
+          semanticSourceDigest:
+            compileDigest(catalog, request.dataset) ?? digest,
+        },
+        day,
+      );
+      // Compiled again, it is as old as the read it was compiled for.
+      return memory.get(key) === undefined
+        ? [{ ...request, usedAt: row.used_at }]
+        : [];
+    });
     const probes = await probeOrder(pool, catalog);
     report.left = probes.length + pending.length;
     const compileAll = async () => {
-      report.probed = await probeDatasets(engine, probes, undefined, () => {
-        report.left -= 1;
-      });
-      for (const request of pending) {
-        try {
-          const { sql } = await engine.compile({
-            dataset: request.dataset,
-            aql: request.aql,
-            input: request.input,
-          });
-          // Kept as a run keeps it (query.ts): no timestamp bounds, and
-          // either fixed page dates or no date literal at all.
-          if (
-            !hasIntradayBound(sql) &&
-            ((catalog.fixedCalendarSource === true &&
-              fixedPageDates(request.aql, request.input)) ||
-              !hasCalendarBound(sql))
-          ) {
-            memory.set(request.key, sql);
-            await own.store(request.key, sql, {
-              dataset: request.dataset,
-              aql: request.aql,
-              input: request.input,
-              semanticSourceDigest: digest,
-              utcDay,
-            });
-          }
-          report.recompiled += 1;
-        } catch {
-          // A request the new definition refuses is compiled by its next
-          // reader, who gets the refusal; nothing is kept for it.
-        }
-        report.left -= 1;
-      }
+      // Each anfra process loads a dataset on its own first compile of it,
+      // so every process is probed, side by side.
+      const processes = (await engine.processes?.().catch(() => [])) ?? [];
+      const probed = await Promise.all(
+        (processes.length > 1 ? processes : [undefined]).map((each, index) =>
+          probeDatasets(
+            engine,
+            probes,
+            undefined,
+            index === 0
+              ? () => {
+                  report.left -= 1;
+                }
+              : undefined,
+            each,
+          ),
+        ),
+      );
+      report.probed = probed[0] ?? 0;
+      // Side by side across anfra's processes, behind any reader once the
+      // api serves; kept as a run keeps it.
+      await compileAhead(
+        {
+          engine,
+          catalog,
+          get: (key) => memory.get(key),
+          keep: async (key, sql, shared) => {
+            memory.set(key, sql);
+            await own.store(key, sql, shared);
+          },
+          ...(context.admission && { admission: context.admission }),
+          ...(own.stop && { stop: own.stop }),
+          now,
+          each: (compiled) => {
+            if (compiled) report.recompiled += 1;
+            report.left -= 1;
+          },
+        },
+        pending,
+        "today",
+      );
     };
     const all = compileAll();
     await Promise.race([
@@ -469,4 +660,101 @@ async function warmCompiledSql(
   report.ms = now() - started;
   logger.info("compiled SQL warmed", report);
   return report;
+}
+
+/**
+ * The datasets with their own compile digest, and the digests, as two
+ * columns of one `unnest`: CURRENT_DIGEST reads a row's dataset's from them.
+ */
+function datasetDigestColumns(
+  catalog: CompileDigests & { names?(): string[] },
+): [string[], string[]] {
+  const named: string[] = [];
+  const digests: string[] = [];
+  for (const name of catalog.names?.() ?? []) {
+    const own = catalog.datasetDigest?.(name);
+    if (own === undefined) continue;
+    named.push(name);
+    digests.push(own);
+  }
+  return [named, digests];
+}
+
+/**
+ * The compile digest a compiled_sql row's dataset has now (compileDigest), in
+ * SQL: its own from the arrays at $5 and $6 (CURRENT_DIGEST) or $6 and $7
+ * (CURRENT_DIGEST_AT_7), or the whole source's at $2.
+ */
+const CURRENT_DIGEST = `coalesce((select own.digest
+    from unnest($5::text[], $6::text[]) as own(dataset, digest)
+   where own.dataset = compiled_sql.dataset), $2)`;
+const CURRENT_DIGEST_AT_7 = `coalesce((select own.digest
+    from unnest($6::text[], $7::text[]) as own(dataset, digest)
+   where own.dataset = compiled_sql.dataset), $2)`;
+
+/**
+ * Before 00:00 UTC: compiles the next day's SQL for every request keyed by
+ * its day that readers asked for in the last week, the most recently used
+ * first, so the new day's first readers find it kept. anfra compiles it from
+ * the next day's start (compile-ahead.ts). Only requests without row rules
+ * are stored, so only they are compiled ahead. Undefined without a digest or
+ * a compiler.
+ */
+async function compileNextDay(
+  context: {
+    pool: pg.Pool;
+    engine: AheadEngine;
+    catalog: CompileDigests & { fixedCalendarSource?: boolean };
+    admission?: AheadAdmission | undefined;
+    now: () => number;
+  },
+  own: {
+    compiler: () => Promise<string | null>;
+    get: (key: string) => string | undefined | Promise<string | undefined>;
+    store: (key: string, sql: string, shared: SharedCompile) => Promise<void>;
+    stop: () => boolean;
+  },
+): Promise<AheadReport | undefined> {
+  const { pool, engine, catalog, now } = context;
+  if (catalog.semanticSourceDigest === undefined) return undefined;
+  if ((await own.compiler()) === null) return undefined;
+  const processes = await aheadProcesses(engine);
+  const asked = await pool.query<{
+    dataset: string;
+    aql: string;
+    input: unknown;
+    used_at: Date;
+  }>(
+    `select dataset, aql, input, used_at from (
+       select distinct on (dataset, aql, input) dataset, aql, input, used_at
+         from compiled_sql
+        where used_at > clock_timestamp() - make_interval(days => $2)
+        order by dataset, aql, input, used_at desc) asked
+      order by used_at desc limit $1`,
+    [aheadBudget(processes) * 2, STORED_COMPILE_DAYS],
+  );
+  const requests = asked.rows
+    .flatMap((row) => {
+      const request = admittedRequest(row);
+      if (request === undefined) return [];
+      const horizon = compiledSqlHorizon(catalog, request.aql, request.input);
+      // The next day's row is as old as the read it is compiled for.
+      return horizon.oneDay && !horizon.anyDay
+        ? [{ ...request, usedAt: row.used_at }]
+        : [];
+    })
+    .slice(0, aheadBudget(processes));
+  return compileAhead(
+    {
+      engine,
+      catalog,
+      get: own.get,
+      keep: own.store,
+      ...(context.admission && { admission: context.admission }),
+      now,
+      stop: own.stop,
+    },
+    requests,
+    "tomorrow",
+  );
 }

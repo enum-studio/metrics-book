@@ -9,6 +9,71 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.3 (2026-12-12)
+
+A page's first read after a restart, a deploy or midnight compiles far less.
+The stack runs one anfra process per core of anfra's share, at most 8, and
+spreads each page's queries across them. Every page's queries are compiled
+at boot and again before midnight UTC, and compiled SQL is kept per dataset,
+so a deploy recompiles only the datasets whose definitions changed. `cast`,
+`date_trunc` and other pure functions no longer stop compiled SQL being kept,
+every clock string Postgres reads is refused, and `mb check` warns when one
+token stops the api keeping dated SQL. A page read runs its independent work
+together, the app starts as soon as its script arrives, and proved answers
+are warmed for the heaviest pages after each publish.
+
+Project format 4. To upgrade: `mb upgrade 0.5.3`.
+
+- Key compiled SQL by what each dataset's compile reads ([#448](https://github.com/enum-studio/metrics-book/pull/448))
+- Report a paused build lane once per pause, and count it empty only from scans no fork overlapped ([#447](https://github.com/enum-studio/metrics-book/pull/447))
+- Run one anfra process per core and spread each page's queries across them ([#446](https://github.com/enum-studio/metrics-book/pull/446))
+- Watch an ops job to its own end in the ops jobs security test ([#445](https://github.com/enum-studio/metrics-book/pull/445))
+- Allow cast and other pure functions in calendar replay, and refuse every clock string Postgres reads ([#444](https://github.com/enum-studio/metrics-book/pull/444))
+- Name to_date, not cast, as the refused call in the SQL reuse warning ([#443](https://github.com/enum-studio/metrics-book/pull/443))
+- Warn when an AML token stops the api reusing dated compiled SQL ([#442](https://github.com/enum-studio/metrics-book/pull/442))
+- Refuse a default stack memory budget other containers leave below the minimum ([#441](https://github.com/enum-studio/metrics-book/pull/441))
+- Compile every page's queries ahead of the reader: at boot and before midnight UTC ([#440](https://github.com/enum-studio/metrics-book/pull/440))
+- Load dlt only when a load uses it, and time the exec refusal from its step ([#439](https://github.com/enum-studio/metrics-book/pull/439))
+- Run two test slots on a 32 GB VM, and let a measurement take every slot ([#438](https://github.com/enum-studio/metrics-book/pull/438))
+- Log which step failed when the api refuses with a 500 or 503 ([#437](https://github.com/enum-studio/metrics-book/pull/437))
+- Keep proved answers per reader and warm the heaviest pages first after a publish ([#436](https://github.com/enum-studio/metrics-book/pull/436))
+- Settle a page of many charts sooner after its data arrives ([#435](https://github.com/enum-studio/metrics-book/pull/435))
+- Start the app when its script arrives, preload /me and /shell, and hold background calls until a page's figure or read ([#433](https://github.com/enum-studio/metrics-book/pull/433))
+- Run a page read's independent work together, top block first ([#365](https://github.com/enum-studio/metrics-book/pull/365))
+- Report a rollback past the lake as its refusal, and prove the format 3 to DuckLake upgrade end to end ([#362](https://github.com/enum-studio/metrics-book/pull/362))
+
+## 0.5.2 (2026-12-12)
+
+Pages answer from what they already read without compiling again. A cached
+answer whose dates are a day or coarser relative period is replayed until
+midnight UTC without asking anfra to compile, now for tables with segment
+columns too. A repeated Cerbos question is answered from a 10-second store,
+the masking tag catalogs are loaded at start and read again on a change
+notice, and a page's definition reaches browsers that accept compressed
+answers inside its HTML again. Every read is still decided by Cerbos, masked
+and audited as before. A project with pages and no `report_preview` account
+now gets `preview_account_missing` instead of a failed render.
+
+Project format 4. To upgrade: `mb upgrade 0.5.2`. The format is unchanged, and
+the API applies migration 0129 when it starts.
+
+- Carry a page's definition in its HTML for browsers that accept compressed answers ([#432](https://github.com/enum-studio/metrics-book/pull/432))
+- Catch adapter switches in the warehouse names test and move dbt rules behind an adapter trait ([#431](https://github.com/enum-studio/metrics-book/pull/431))
+- Keep the test VMs' build cache and untagged images under a disk-sized cap ([#430](https://github.com/enum-studio/metrics-book/pull/430))
+- Pin the api's host-sized limits in the sync networks security test ([#429](https://github.com/enum-studio/metrics-book/pull/429))
+- Refuse pages without the report_preview account by name ([#428](https://github.com/enum-studio/metrics-book/pull/428))
+- Replay a table with segment columns without compiling ([#427](https://github.com/enum-studio/metrics-book/pull/427))
+- Go on after a failed cap only under caps that already fit the share ([#426](https://github.com/enum-studio/metrics-book/pull/426))
+- Refuse a run the test container's cap cannot be set for ([#425](https://github.com/enum-studio/metrics-book/pull/425))
+- Cap the test container at the host less what its other containers may use ([#424](https://github.com/enum-studio/metrics-book/pull/424))
+- Give the api image test's project an apps.yml so it proves the file is copied ([#423](https://github.com/enum-studio/metrics-book/pull/423))
+- Hold the test VM to its slot count with a lock ([#420](https://github.com/enum-studio/metrics-book/pull/420))
+- Read the tag catalogs again on a change notice, and warm masking at start ([#419](https://github.com/enum-studio/metrics-book/pull/419))
+- Give the API's test Cerbos what a deployed Cerbos gets on a host this size ([#417](https://github.com/enum-studio/metrics-book/pull/417))
+- Compress the api's text answers, flushed per piece, never for a request another site could start ([#414](https://github.com/enum-studio/metrics-book/pull/414))
+- Replay a day or coarser relative period within its UTC day without compiling ([#412](https://github.com/enum-studio/metrics-book/pull/412))
+- Keep a Cerbos answer for 10 s so a repeated question skips Cerbos across requests ([#380](https://github.com/enum-studio/metrics-book/pull/380))
+
 ## 0.5.1 (2026-12-12)
 
 Pages, reports, REST, the CLI and MCP answer faster. The HTML carries a

@@ -82,6 +82,21 @@ export function notFound(code: NotFoundCode): ServiceError {
   }
 }
 
+/** The audit row's request id of a refusal the query service recorded. */
+const auditRequests = new WeakMap<ServiceError, string>();
+
+/** Marks a refusal with the request id its audit row was written under. */
+export function auditedAs(
+  error: ServiceError,
+  requestId: string,
+): ServiceError {
+  if (!auditRequests.has(error)) auditRequests.set(error, requestId);
+  return error;
+}
+
+/** The request id of the audit row a refusal was recorded under, if any. */
+export const auditRequestOf = (error: ServiceError) => auditRequests.get(error);
+
 /** The api cannot decide or record a request: a temporary refusal. */
 export const unavailable = (cause?: unknown) =>
   new ServiceError(

@@ -60,8 +60,16 @@ own data was 0.4 GB. Nothing here needs a person to clean up:
   interrupt, and `mb check` removes a checkout's older test images.
 - `mb dev clean` removes what a run could not: test objects older than six
   hours that nothing uses, every object of a finished clone, the clone, and
-  build cache idle that long once the cache is over 50 GB. On this daemon it
-  also removes anonymous volumes nothing uses. It never touches an object
+  build cache idle that long once the cache is over 50 GB. On this daemon the
+  cap is 10% of the disk Docker keeps its data on, from 10 to 50 GB, the
+  daemon's own limit above, and over it younger idle cache goes too, longest
+  idle first, until the cache fits, but never cache used within the last
+  hour (or within `--older-than`, if that is shorter). BuildKit's own collection lets the cache run past its limit between
+  rounds, and pruning only cache six hours idle left 79 GB on a busy 1 TB VM.
+  On this daemon it also removes anonymous volumes, and untagged images an
+  hour old, that nothing uses: the layers each rebuild leaves behind. An image
+  pulled by digest alone, as compose pulls a pin, has no tag but keeps its
+  digest, and stays. It never touches an object
   without the label, one labelled `docker-stack-reaper.keep`, a pulled base
   image such as anfra's pins, or a running container whose owner and
   checkout still exist. `--dry-run --json` lists each object, why and its
@@ -252,13 +260,39 @@ It runs `setup.sh` and the command in the container, and exits with the command'
 stops the run in the container too. Two runs of one commit do not overlap:
 the second refuses while `/srv/checkouts/$SHA.lock` is held.
 
-Runs share the VM through slots, one for every 5 CPUs and 20 GiB Docker has
-(the smaller count, at least one): a 16-core, 64 GB VM runs three at once.
+Runs share the VM through slots, one for every 5 CPUs and 15 GiB Docker has
+(the smaller count, at least one): a 16-core, 64 GB VM runs three at once,
+and a 12-core, 32 GB VM two. Three runs at once on the 64 GB VM used 25 GiB
+in all, about 8 GiB a run, so 15 GiB of host leaves room to spare.
 A run takes a free slot or waits for one in the order the runs asked, and
 prints its place in the queue while it waits. The slot is a lock in
 `/srv/checkouts/slots/`, so it goes when the run exits, however it exits; a
 run killed outright frees it once its `docker exec` has ended too.
-`MB_TEST_SLOTS` sets the number instead. The results
+`MB_TEST_SLOTS` sets the number instead.
+
+A measurement needs the VM to itself. `proof --exclusive` and
+`full --exclusive` take every slot at once when they reach the head of the
+queue, and the runs behind them wait until they end. For a measurement
+outside the test container, such as a live stack's own timing, pause the
+VM: `test-vm.sh pause --wait "REASON"` holds new runs, lets the running ones
+finish and returns once every slot is free. Queued runs print the reason.
+`test-vm.sh resume` lets them go on. Run both as the user that owns
+`/srv/checkouts`. A pause holds test runs only: `clean` and `install` still
+run, so leave them for after the window.
+
+Before each run the script caps the test container at the host less a
+reserve for the host's other containers, and the slots share what is left.
+The reserve is those containers' own CPU and memory limits, bounded to half
+the host and at least 1 CPU and 2 GiB for the host itself. On a 16-core,
+64 GB VM whose live stack declares more than half, the tests get 8 CPUs and
+32 GiB, about 2.7 CPUs and 10 GiB a slot. A run alone may use the whole
+share. Memory goes down only while the container's anonymous and shared memory
+is below the new cap; the kernel drops page cache to fit. A run never starts
+above its share: if `docker update` fails, it goes on only under caps the
+container already has that fit the share, and refuses when they are higher or
+unset, as on a recreated container. It also refuses when the container holds
+more than its share and has no memory cap to keep.
+`MB_TEST_RESERVE_CPUS` and `MB_TEST_RESERVE_GIB` set the reserve instead. The results
 stay in `/srv/checkouts/results/$SHA/<kind>-<time>/`:
 
 - `summary.txt` and `summary.json`: the exit code, the duration, and the

@@ -150,6 +150,7 @@ def test_quality_history_restores_with_its_keys_and_index() -> None:
         "timestamp with time zone) migrator",
         "FUNCTION public connector_grant_live(text, text) migrator",
         "FUNCTION public page_export_note_masking(uuid, jsonb) migrator",
+        "FUNCTION public catalog_change_notify() migrator",
     ],
 )
 def test_known_executable_definitions_are_skipped(description: str) -> None:
