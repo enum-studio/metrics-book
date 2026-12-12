@@ -258,26 +258,30 @@ it("lists the notes of the hovered point in the tooltip, as plain text", () => {
 
 it("zooms on a mouse drag only and offers Reset zoom while zoomed", () => {
   const { option, handler } = renderTrend();
-  expect(option.toolbox).toMatchObject({
+  // Nothing of the zoom is drawn or armed as the chart draws: a touch adds
+  // nothing either, and a mouse arriving adds the toolbox once and arms it.
+  expect(option.toolbox).toBeUndefined();
+  expect(chart.dispatchAction).not.toHaveBeenCalled();
+  const element = document.querySelector("[data-line-chart]");
+  if (element === null) throw new Error("No chart element");
+  for (const type of ["pointerenter", "pointerdown"])
+    element.dispatchEvent(
+      Object.assign(new Event(type), { pointerType: "touch" }),
+    );
+  expect(chart.setOption).toHaveBeenCalledTimes(1);
+  expect(chart.dispatchAction).not.toHaveBeenCalled();
+  for (let visit = 0; visit < 2; visit++)
+    element.dispatchEvent(
+      Object.assign(new Event("pointerenter"), { pointerType: "mouse" }),
+    );
+  expect(chart.setOption).toHaveBeenCalledTimes(2);
+  const added = chart.setOption.mock.calls[1]?.[0];
+  expect(Object.keys(added ?? {})).toEqual(["toolbox"]);
+  expect(added?.toolbox).toMatchObject({
     show: true,
     itemSize: 0,
     feature: { dataZoom: { yAxisIndex: "none" } },
   });
-  // Nothing is armed as the chart draws, only as a mouse arrives.
-  expect(chart.dispatchAction).not.toHaveBeenCalledWith(
-    expect.objectContaining({ type: "takeGlobalCursor" }),
-  );
-  const element = document.querySelector("[data-line-chart]");
-  if (element === null) throw new Error("No chart element");
-  element.dispatchEvent(
-    Object.assign(new Event("pointerenter"), { pointerType: "touch" }),
-  );
-  expect(chart.dispatchAction).not.toHaveBeenCalledWith(
-    expect.objectContaining({ type: "takeGlobalCursor" }),
-  );
-  element.dispatchEvent(
-    Object.assign(new Event("pointerenter"), { pointerType: "mouse" }),
-  );
   expect(chart.dispatchAction).toHaveBeenCalledWith({
     type: "takeGlobalCursor",
     key: "dataZoomSelect",

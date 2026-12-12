@@ -289,22 +289,6 @@ export function LineView({
               );
             },
           },
-          ...(zoomable
-            ? {
-                toolbox: {
-                  show: true,
-                  itemSize: 0,
-                  showTitle: false,
-                  feature: {
-                    dataZoom: {
-                      yAxisIndex: "none",
-                      icon: { zoom: "path://M0,0", back: "path://M0,0" },
-                      brushStyle: { color: roles.current, opacity: 0.12 },
-                    },
-                  },
-                },
-              }
-            : {}),
           xAxis: {
             type: "category",
             data: [...categories],
@@ -333,8 +317,33 @@ export function LineView({
           series,
         };
     chart.setOption(option);
+    // Drag to zoom is ECharts' toolbox data zoom with its toolbar hidden. It
+    // is added as a mouse first arrives, not as the chart draws: on a page of
+    // many charts its brush and toolbox would lay out in every chart while
+    // the load is busiest, for a drag only a mouse makes.
+    let armed = false;
+    const arm = () => {
+      if (armed) return;
+      armed = true;
+      chart.setOption({
+        toolbox: {
+          show: true,
+          itemSize: 0,
+          showTitle: false,
+          feature: {
+            dataZoom: {
+              yAxisIndex: "none",
+              icon: { zoom: "path://M0,0", back: "path://M0,0" },
+              brushStyle: { color: roles.current, opacity: 0.12 },
+            },
+          },
+        },
+      });
+    };
     // Only a mouse drags to zoom; a finger scrolls the page and reads points.
     const selecting = (active: boolean) => {
+      if (active) arm();
+      if (!armed) return;
       chart.dispatchAction({
         type: "takeGlobalCursor",
         key: "dataZoomSelect",
@@ -344,8 +353,6 @@ export function LineView({
     const pointer = (event: PointerEvent) => {
       selecting(event.pointerType === "mouse");
     };
-    // Armed as a mouse arrives, not as the chart draws: on a page of many
-    // charts, arming each one redraws it in the load's busiest moment.
     const enter = (event: PointerEvent) => {
       if (event.pointerType === "mouse") selecting(true);
     };
