@@ -2082,11 +2082,15 @@ Crossing: authorization questions, the api's reads and writes.
   writer rolled back, a failed queued insert included. The receipt names the
   owner, and every wait and read keeps the ownership and Cerbos checks above.
   Anonymous readers and page exports never hand off. A page read's writer
-  holds at most 8 MiB of unanswered inserts (about twice that on the heap),
-  and hands off only while two of the four result connections stay free, so
-  one reader cannot hold every result connection. The receipt admission (one
-  pending per owner, four and 512 MiB per deployment) bounds the background
-  writers.
+  holds at most 8 MiB of unanswered inserts (about twice that on the heap).
+  One page read holds at most three result writers at once, a writer still
+  publishing in the background included, so one reader leaves every other
+  reader one of the four result connections; a fourth stored answer waits
+  for a slot. A writer also hands off only while two result connections are
+  free when it finishes. Several readers together can still fill the pool,
+  as before: a stored answer or a page read then waits up to two seconds for
+  a connection and answers `unavailable`. The receipt admission (one pending
+  per owner, four and 512 MiB per deployment) bounds the background writers.
 - Cursors are unsigned and bound to a result and sort. Forging one can skip
   rows only within the caller's own result, never past `total_rows`. Sort
   names resolve to column indexes, never SQL text; Postgres sorts typed

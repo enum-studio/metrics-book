@@ -31,6 +31,12 @@ export interface ResultWriter {
     pending?: true;
   }>;
   abort(): Promise<void>;
+  /**
+   * Settles once the writer holds no result connection: at once unless its
+   * answer publishes in the background, then when that publication commits
+   * or rolls back. Never rejects.
+   */
+  settled(): Promise<void>;
 }
 export interface ResultPage {
   dataset: string;
@@ -479,6 +485,9 @@ export function createQueryResultStore(
       };
       return {
         abort,
+        async settled() {
+          await publication;
+        },
         async append(rows) {
           active();
           clearTimeout(timer);

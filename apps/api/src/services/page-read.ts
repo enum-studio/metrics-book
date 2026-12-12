@@ -52,6 +52,7 @@ import {
   PAGE_READ_HEAD_START,
   PAGE_READ_LANES,
   PAGE_READ_STORING_LANES,
+  resultWriterSlots,
 } from "./page-read-lanes.js";
 
 export { ALERTS_PART };
@@ -665,6 +666,8 @@ export function createPageRead(deps: Deps) {
       );
     // The query nearest the top of the page reaches anfra first.
     const gate = priorityGate(PAGE_READ_ANFRA_LANES);
+    // Its stored answers, published or publishing, hold at most these.
+    const writers = resultWriterSlots();
     const run = (query: PlannedQuery, index: number) => async () => {
       if (sent.overflow) return;
       signal.throwIfAborted();
@@ -695,6 +698,7 @@ export function createPageRead(deps: Deps) {
               place: { rank: index, read: requestId },
               // A stored answer is sent before its stored result lands.
               publishInBackground: true,
+              resultWriters: writers,
             },
           );
           timings.push({

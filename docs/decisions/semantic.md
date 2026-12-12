@@ -535,9 +535,11 @@ UTF-8 JSON; the heap can hold about twice that), and the answer goes out once
 its rows are read, proved, decided, audited and masked. The receipt then
 publishes the stored result in the background, under the same admission (one
 pending per owner, four in the deployment), and only while two of the four
-result connections stay free, so one reader moving on to its next query
-never holds them all. Otherwise it publishes synchronously, its inserts
-still sent while the warehouse streams. A page or CSV request waits for the
+result connections are free when it finishes. Otherwise it publishes
+synchronously, its inserts still sent while the warehouse streams. One page
+read holds at most three result writers at once, a writer still publishing
+included, so one reader always leaves the others a result connection; a
+further stored answer waits for one of its slots. A page or CSV request waits for the
 publication as an MCP reader's does: up to four seconds, or `result_pending`
 at once while the waiter caps (four per owner, 32 per process) are full.
 
@@ -546,8 +548,9 @@ so for a signed-in browser read the stored result was a detour on the way to
 the screen. Its answer instead carries every row, past `page_size` too, with
 a null `next_cursor`, when the rows come to at most 4 MiB of serialized JSON
 (half of one principal's held-answer share) and the process has room: whole
-answers being gathered share a quarter of what the heap sizing gives kept
-answers, and the answer must still fit the held-answer budget. Past either,
+answers being gathered share a quarter of the heap the sizing gives kept
+answers, counted at 7.5 heap bytes per serialized byte, and the answer must
+still fit the held-answer budget. Past either,
 or when the budget is full, it arrives as its first page with a cursor, never
 cut short. Its `result_id` then serves the CSV link alone. The rows are the
 same masked rows the stored result holds, and the audit records the whole

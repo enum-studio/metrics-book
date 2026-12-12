@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { timed, untimed } from "../http/timing.js";
 import { waitForPublication } from "./query-publication.js";
+import type { ResultWriterSlots } from "./page-read-lanes.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import {
   catalogTagPolicies,
@@ -96,6 +97,7 @@ import {
   QUERY_MCP_MAX_BYTES,
   AnfraQueueTimeout,
   ANSWER_CACHE_BYTES,
+  ANSWER_HEAP_EXPANSION,
   QUERY_ANSWER_BYTES_HELD,
   type SemanticEngine,
   SemanticRefusal,
@@ -413,6 +415,12 @@ export interface QueryService {
        * page export's.
        */
       publishInBackground?: boolean;
+      /**
+       * A page read's writer slots: the query takes one before it opens a
+       * result writer and gives it back once the writer holds no result
+       * connection, its background publication settled.
+       */
+      resultWriters?: ResultWriterSlots;
     },
   ): Promise<QueryAnswer>;
 }
@@ -517,14 +525,18 @@ type WholeCell = string | boolean | null;
 // A signed-in browser read's whole answer is sent in the read, not paged
 // from its stored result, since the browser reads every page of it at once
 // (decisions/semantic.md). Each at most what one principal's held-answer
-// share admits, in serialized bytes; together at most what the api's heap
-// sizing gives kept answers, a quarter of it. Past either, the answer is
-// paged as before.
+// share admits, in serialized bytes; together at most a quarter of the heap
+// the api's sizing gives kept answers. Past either, the answer is paged as
+// before.
 const WHOLE_ANSWER_MAX_BYTES = ANSWER_SHARE / 2;
 const WHOLE_ANSWERS_BYTES = Math.max(
   QUERY_ANSWER_BYTES_HELD,
-  Math.floor(ANSWER_CACHE_BYTES / 4),
+  // Rows take about ANSWER_HEAP_EXPANSION times their serialized bytes on
+  // the heap, which is what the kept answers' sizing counts.
+  Math.floor(ANSWER_CACHE_BYTES / 4 / ANSWER_HEAP_EXPANSION),
 );
+/** Serialized bytes of whole answers being gathered now, for tests. */
+export const wholeAnswersHeld = () => wholeAnswersBytes;
 let wholeAnswersBytes = 0;
 function wholeAnswer() {
   let rows: WholeCell[][] | undefined = [];
@@ -2409,6 +2421,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         rowScopeCheck,
         place,
         publishInBackground = false,
+        resultWriters,
       } = {},
       inline = false,
     ) =>
@@ -2462,6 +2475,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
         let writer: ResultWriter | undefined;
         let staged: ReturnType<typeof stageInlinePage>;
         let whole: ReturnType<typeof wholeAnswer> | undefined;
+        // The read's writer slot, held until the writer's connection is free.
+        let writerSlot: (() => void) | undefined;
         let storedId: string | undefined;
         let storedRows = 0,
           storedBytes = 0;
@@ -2767,6 +2782,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               )
                 whole = wholeAnswer();
               const openWriter = async () => {
+                if (writer === undefined && writerSlot === undefined)
+                  writerSlot = await resultWriters?.acquire(deadline);
                 const active = (writer ??= await results.create(principal, {
                   dataset,
                   aqlHash: requestedHash,
@@ -3455,6 +3472,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
           staged?.take();
           whole?.release();
           leave();
+          const free = writerSlot;
+          if (free !== undefined) {
+            if (writer === undefined) free();
+            else void writer.settled().then(free);
+          }
         }
       }),
   };

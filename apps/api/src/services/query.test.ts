@@ -42,6 +42,7 @@ import {
   ServiceError,
   type QueryService,
   type QueryInput,
+  wholeAnswersHeld,
 } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { successfulToolResult } from "../mcp/result.js";
@@ -502,16 +503,55 @@ describe("queryDataset's answer", () => {
       page_size: 10,
     });
     expect(persisted.result.records).toEqual(whole.result.records);
-    const paged = await queries.queryPageDataset?.(cli, request, {
-      publishInBackground: true,
-    });
-    expect(paged?.result.records).toEqual([PLAIN.result.records[0]]);
-    expect(paged?.next_cursor).toEqual(expect.any(String));
+    // Every other reader is paged: no other transport, kind or anonymous
+    // reader gets a whole answer.
+    for (const other of [
+      cli,
+      { ...admin, id: `${PREFIX}${randomUUID()}`, via: "api" as const },
+      { ...admin, id: `${PREFIX}${randomUUID()}`, via: "mcp" as const },
+      {
+        ...admin,
+        kind: "service_account" as const,
+        id: `${PREFIX}${randomUUID()}`,
+        via: "api" as const,
+      },
+    ]) {
+      const paged = await queries.queryPageDataset?.(other, request, {
+        publishInBackground: true,
+      });
+      expect(paged?.result.records, other.via).toEqual([
+        PLAIN.result.records[0],
+      ]);
+      expect(paged?.next_cursor, other.via).toEqual(expect.any(String));
+    }
+    expect(wholeAnswersHeld()).toBe(0);
     const audited = await api.query<{ rows: number }>(
       "select rows from audit_event where principal_id = any($1) and action = 'query' and status = 'ok' order by id",
       [[browser.id, cli.id]],
     );
     expect(audited.rows).toEqual([{ rows: 2 }, { rows: 2 }]);
+  });
+
+  it("gives back a whole answer's reservation when its read fails", async () => {
+    const browser = {
+      ...admin,
+      id: `${PREFIX}${randomUUID()}`,
+      via: "browser" as const,
+    };
+    const engine = engineAnswering(PLAIN);
+    // anfra sends a batch, then fails: the whole answer held rows by then.
+    engine.queryRows = async (_principal, input, onBatch) => {
+      await onBatch([["2026-09-01", "10.50"]], input.signal);
+      throw new AnfraError("core.query", 502, null, "req_probe", undefined);
+    };
+    await expect(
+      service(engine).queryPageDataset?.(
+        browser,
+        { dataset: "open_sales", aql: "x", page_size: 1 },
+        { publishInBackground: true },
+      ),
+    ).rejects.toThrow();
+    expect(wholeAnswersHeld()).toBe(0);
   });
 
   it("stores the whole run and returns only its first page", async () => {
