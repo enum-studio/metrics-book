@@ -268,8 +268,10 @@ the host and at least 1 CPU and 2 GiB for the host itself. On a 16-core,
 32 GiB, about 2.7 CPUs and 10 GiB a slot. A run alone may use the whole
 share. Memory goes down only while the container's anonymous and shared memory
 is below the new cap; the kernel drops page cache to fit. A run never starts
-uncapped: if `docker update` fails, or the container has no memory cap to keep
-while it holds more than its share, the run refuses.
+above its share: if `docker update` fails, it goes on only under caps the
+container already has that fit the share, and refuses when they are higher or
+unset, as on a recreated container. It also refuses when the container holds
+more than its share and has no memory cap to keep.
 `MB_TEST_RESERVE_CPUS` and `MB_TEST_RESERVE_GIB` set the reserve instead. The results
 stay in `/srv/checkouts/results/$SHA/<kind>-<time>/`:
 

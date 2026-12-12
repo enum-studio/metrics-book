@@ -325,8 +325,9 @@ take_slot() {
 # only while what the container cannot give back, its anonymous and shared
 # memory, is below the new cap: the kernel drops page cache to fit, and no
 # running test is killed for it. Above it the container keeps the memory cap
-# it has. A run never starts uncapped: if the caps cannot be set, or the
-# container has no memory cap to keep, it refuses.
+# it has. A run never starts above its share: if the caps cannot be set, it
+# goes on only under caps the container already has that fit the share, and
+# refuses when they are higher or unset, as on a recreated container.
 share_host() {
   local slots=$1 cpus bytes
   read -r cpus bytes < <(docker info --format '{{.NCPU}} {{.MemTotal}}') ||
@@ -373,8 +374,22 @@ share_host() {
       die "the test container holds ${used:-an unknown amount of} bytes it cannot give back, not less than its share of $test_bytes, and has no memory cap to keep; wait for its runs to end, then retry"
     say "the test container keeps its memory cap of $held bytes: it holds ${used:-an unknown amount of} bytes it cannot give back, not less than its share of $test_bytes"
   fi
-  docker update "${limits[@]}" "$container" > /dev/null ||
-    die "could not cap $container at its share of the host; refusing to run uncapped"
+  if ! docker update "${limits[@]}" "$container" > /dev/null; then
+    local held_nano held_quota held_period held_bytes held_milli=0
+    read -r held_nano held_quota held_period held_bytes < <(docker inspect --format \
+      '{{.HostConfig.NanoCpus}} {{.HostConfig.CpuQuota}} {{.HostConfig.CpuPeriod}} {{.HostConfig.Memory}}' \
+      "$container") || die "could not cap $container at its share of the host, nor read its caps; refusing to run uncapped"
+    if [ "$held_nano" -gt 0 ]; then
+      held_milli=$((held_nano / 1000000))
+    elif [ "$held_quota" -gt 0 ] && [ "$held_period" -gt 0 ]; then
+      held_milli=$((held_quota * 1000 / held_period))
+    fi
+    [ "$held_milli" -gt 0 ] && [ "$held_milli" -le "$test_milli" ] &&
+      [ "$held_bytes" -gt 0 ] && [ "$held_bytes" -le "$test_bytes" ] ||
+      die "could not cap $container at its share of ${limits[1]} CPUs and $test_bytes bytes, and its current caps ($held_milli thousandths of a CPU, $held_bytes bytes; 0 is none) do not fit it; refusing the run"
+    say "could not cap $container at its share; its current caps of $held_milli thousandths of a CPU and $held_bytes bytes fit it, so the run goes on under them"
+    return
+  fi
   local each=$((test_milli / slots / 100))
   say "the test container gets ${limits[1]} CPUs and $((test_bytes / gib)) GiB of $cpus CPUs and $((bytes / gib)) GiB: $((each / 10)).$((each % 10)) CPUs and $((test_bytes / slots / gib)) GiB for each of $slots slots"
 }

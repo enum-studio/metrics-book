@@ -31,6 +31,8 @@ case "$1" in
   inspect)
     case "$*" in
       "inspect --format {{.HostConfig.Memory}} "*) echo "${STUB_HELD_MEMORY:-0}" ;;
+      "inspect --format {{.HostConfig.NanoCpus}} "*)
+        echo "${STUB_HELD_CAPS:-0 0 0 0}" ;;
       *) printf '%s\n' "$STUB_CONTAINERS" ;;
     esac ;;
   update) exit "${STUB_UPDATE_STATUS:-0}" ;;
@@ -624,8 +626,20 @@ def test_the_test_container_gets_the_host_less_what_its_other_containers_may_use
         ),
         ({"MB_TEST_RESERVE_GIB": "63"}, "leaves the test container less than"),
         ({"MB_TEST_RESERVE_CPUS": "16"}, "leaves the test container less than"),
-        # Never uncapped: a failed update, or no memory cap to keep.
-        ({"STUB_UPDATE_STATUS": "1"}, "refusing to run uncapped"),
+        # Never above the share: a failed update with no caps, or caps above
+        # it, or no memory cap to keep.
+        ({"STUB_UPDATE_STATUS": "1"}, "do not fit it; refusing the run"),
+        (
+            {
+                "STUB_UPDATE_STATUS": "1",
+                "STUB_HELD_CAPS": f"16000000000 0 0 {40 * GIB}",
+            },
+            "do not fit it; refusing the run",
+        ),
+        (
+            {"STUB_UPDATE_STATUS": "1", "STUB_HELD_CAPS": "8000000000 0 0 0"},
+            "do not fit it; refusing the run",
+        ),
         ({"STUB_MEMORY_USED": str(63 * GIB)}, "has no memory cap to keep"),
         ({"STUB_MEMORY_USED": ""}, "has no memory cap to keep"),
     ],
@@ -646,6 +660,28 @@ def test_a_reserve_that_leaves_the_tests_nothing_is_refused(
     assert result.returncode == 1
     assert refusal in result.stderr
     assert not any("bash -c" in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    "held",
+    [f"8000000000 0 0 {30 * GIB}", f"0 400000 100000 {8 * GIB}"],
+)
+def test_a_run_goes_on_under_caps_it_already_has_when_they_fit_its_share(
+    repo_root: Path, tmp_path: Path, held: str
+) -> None:
+    extra = {
+        "STUB_MEMORY": str(64 * GIB),
+        "STUB_CONTAINERS": "\n".join([TEST, f"/live-jobs 10000000000 0 0 {24 * GIB}"]),
+        "STUB_UPDATE_STATUS": "1",
+        "STUB_HELD_CAPS": held,
+    }
+    result, _, calls = run_vm(
+        repo_root, tmp_path, "proof", SHA, "--", "true", extra=extra
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "fit it, so the run goes on under them" in result.stderr
+    assert any("bash -c" in call for call in calls)
 
 
 def test_runs_wait_for_a_slot_in_order_and_a_killed_run_frees_its_place(
