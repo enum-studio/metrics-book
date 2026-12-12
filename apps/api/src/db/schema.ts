@@ -1763,6 +1763,44 @@ export const compiledSql = pgTable(
   ],
 );
 
+// Kept query answers shared by api processes and kept across a restart
+// (services/kept-answer-store.ts). A header row holds the SQL anfra ran and
+// the columns it sent; a rows row holds one answer's rows, already masked for
+// one mask set that unmasks no tag, under a MAC only the api can make. Only
+// answers without row rules; out of backups, like compiled_sql.
+export const keptAnswer = pgTable(
+  "kept_answer",
+  {
+    kind: text("kind").notNull(),
+    key: text("key").notNull(),
+    compiler: text("compiler").notNull(),
+    runs: text("runs").notNull(),
+    /** The header or rows as JSON text, exactly as the api wrote and MACs it. */
+    body: text("body").notNull(),
+    /** HMAC-SHA256 over the row, under a key derived from the masking key. */
+    mac: text("mac").notNull(),
+    bytes: integer("bytes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    usedAt: timestamp("used_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.kind, table.key, table.compiler] }),
+    index("kept_answer_used_at_idx").on(table.usedAt),
+    check(
+      "kept_answer_shape_check",
+      sql`${table.kind} in ('header', 'rows') and ${table.key} ~ '^[0-9a-f]{64}$' and char_length(${table.compiler}) between 1 and 200 and char_length(${table.runs}) <= 8192 and ${table.mac} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
+      "kept_answer_bytes_check",
+      sql`${table.bytes} >= 0 and ${table.bytes} <= 8388608 and octet_length(${table.body}) <= 8388608`,
+    ),
+  ],
+);
+
 export const syncVerification = pgTable(
   "sync_verification",
   {

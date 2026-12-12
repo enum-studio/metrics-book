@@ -1,7 +1,7 @@
 import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
   type ColumnTags,
@@ -31,6 +31,7 @@ import { narrowMasking } from "./narrow-masking.js";
 import type { RowRule } from "./row-scope.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { type QueryAnswerCache, queryAnswerCache } from "./query-answers.js";
+import { keptAnswerStore, type KeptAnswerStore } from "./kept-answer-store.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { compiledSqlCache, type CompiledSql } from "./compiled-sql.js";
 import { sharedCompiledSql } from "./compiled-sql-store.js";
@@ -117,6 +118,8 @@ function services(
   compiledSql?: CompiledSql,
   // The clock the kept answers' UTC day is read from.
   now?: () => number,
+  // Kept answers in Postgres, across a restart: none unless a case is about them.
+  keptAnswers?: KeptAnswerStore,
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
@@ -150,6 +153,7 @@ function services(
     queryAnswers,
     ...(compiledSql && { compiledSql }),
     ...(now && { now }),
+    ...(keptAnswers && { keptAnswers }),
     ...(!catalog && {
       tagPolicies: () =>
         Promise.resolve(
@@ -3679,6 +3683,226 @@ describe("a query answer kept in memory", () => {
       await ask();
       expect(asked).toEqual({ rows: 2, compiles: 2 });
     } finally {
+      await served.drop();
+    }
+  });
+});
+
+// Kept answers in Postgres: the next api process, after a restart or a
+// deploy, replays what one read while the same generation is served. Every
+// ask is still decided, audited, proved and masked for its reader, and no
+// tagged value is kept at rest in the clear.
+describe("a query answer kept across a restart", () => {
+  beforeEach(async () => {
+    await migrator.query("delete from kept_answer");
+  });
+  const store = (maskKey: Buffer = key) =>
+    keptAnswerStore({
+      pool,
+      compiler: () => Promise.resolve("anfra test; week 1"),
+      maskingKey: maskKey,
+      logger: createLogger("error", () => undefined),
+    });
+  // One api process: its own memory, the shared store.
+  const apiProcess = (kept: KeptAnswerStore) =>
+    services(
+      sha256,
+      [],
+      false,
+      undefined,
+      engine,
+      queryAnswerCache(),
+      () => [],
+      false,
+      undefined,
+      undefined,
+      kept,
+    );
+  const ask = (
+    queries: ReturnType<typeof apiProcess>["queries"],
+    principal: Principal,
+  ) => queries.queryDataset(principal, { dataset, aql: byCustomer, limit: 20 });
+  const hashedOnce = (records: readonly unknown[][]) =>
+    records.length > 0 &&
+    records.every(
+      ([value]) =>
+        value === null ||
+        (typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value)),
+    );
+  const audited = async (principal: Principal) =>
+    (
+      await pool.query<{ status: string }>(
+        "select status from audit_event where principal_id = $1 and action = 'query' order by id",
+        [principal.id],
+      )
+    ).rows.map((row) => row.status);
+  const restRows = async () =>
+    (
+      await migrator.query<{ body: unknown }>(
+        "select body from kept_answer where kind = 'rows'",
+      )
+    ).rows.map((row) => JSON.stringify(row.body));
+
+  it("answers the next process without anfra, decided, audited and masked once for its reader", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const kept = store();
+      const before = apiProcess(kept);
+      const first = await ask(before.queries, viewer());
+      await kept.flush();
+      const after = apiProcess(store());
+      const second = viewer();
+      const again = await ask(after.queries, second);
+      expect(after.asked.rows).toBe(0);
+      expect(again.result.records).toEqual(first.result.records);
+      // Masked once: a keyed hash of a keyed hash would differ.
+      expect(hashedOnce(again.result.records)).toBe(true);
+      expect(again.masked_fields).toEqual([
+        expect.objectContaining({ field: "c", tag: "pii", mask: "sha256" }),
+      ]);
+      expect(await audited(second)).toEqual(["decided", "ok"]);
+      // A caller Cerbos refuses gets nothing from it, and is audited.
+      const nobody = caller([]);
+      expect(await refusal(ask(after.queries, nobody))).toMatchObject({
+        status: 404,
+      });
+      expect(after.asked.rows).toBe(0);
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("keeps rows at rest only masked, and none for a reader who unmasks a tag", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const kept = store();
+      const { queries } = apiProcess(kept);
+      const clear = await ask(queries, reader());
+      await kept.flush();
+      expect(await restRows()).toEqual([]);
+      const masked = await ask(queries, viewer());
+      await kept.flush();
+      const rest = await restRows();
+      expect(rest).toHaveLength(1);
+      for (const [value] of clear.result.records)
+        if (typeof value === "string") expect(rest[0]).not.toContain(value);
+      for (const [value] of masked.result.records)
+        if (typeof value === "string") expect(rest[0]).toContain(value);
+      // The next process gives the clear reader no masked rows: anfra runs.
+      const after = apiProcess(store());
+      const clearAgain = await ask(after.queries, reader());
+      expect(after.asked.rows).toBe(1);
+      expect(clearAgain.result.records).toEqual(clear.result.records);
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("serves no rows masked under another masking key", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const kept = store();
+      await ask(apiProcess(kept).queries, viewer());
+      await kept.flush();
+      const after = apiProcess(store(maskingKey("1e".repeat(32))));
+      await ask(after.queries, viewer());
+      expect(after.asked.rows).toBe(1);
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("shares no rows between readers a row rule scopes differently, nor after a reassignment", async () => {
+    const served = await serveFlaggedRun(migrator);
+    const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+    const askByCountry = (
+      queries: ReturnType<typeof apiProcess>["queries"],
+      principal: Principal,
+    ) =>
+      queries.queryDataset(principal, { dataset, aql: byCountry, limit: 100 });
+    const countriesOf = (answer: { result: { records: unknown[][] } }) =>
+      answer.result.records.map(([country]) => country);
+    // Before any rule: an unscoped answer, kept at rest for this mask set.
+    const kept = store();
+    const every = await askByCountry(apiProcess(kept).queries, viewer());
+    await kept.flush();
+    expect(await restRows()).toHaveLength(1);
+    const [one, two] = countriesOf(every).filter(
+      (country): country is string => typeof country === "string",
+    );
+    if (one === undefined || two === undefined)
+      throw new Error("Expected two countries");
+    await migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', true, 'semantic_source_digest', $2::text) where id = $1",
+      [`dataset:${dataset}`, fixtureSemanticDigest()],
+    );
+    try {
+      const rule: RowRule = {
+        field: `${orders}.shipping_country_code`,
+        attribute: "countries",
+        table: `marts.${orders}`,
+        column: "shipping_country_code",
+      };
+      // Two api processes over the same store, each with its own memory.
+      const scopedProcess = () =>
+        services(
+          sha256,
+          [],
+          false,
+          undefined,
+          engine,
+          queryAnswerCache(),
+          (name) => (name === dataset ? [rule] : []),
+          false,
+          undefined,
+          undefined,
+          kept,
+        );
+      const first = scopedProcess();
+      const second = scopedProcess();
+      // The same mask set (both viewers), different scopes.
+      const ofOne: Principal = {
+        ...viewer(),
+        attributes: { countries: [one] },
+      };
+      const ofTwo: Principal = {
+        ...viewer(),
+        attributes: { countries: [two] },
+      };
+      expect(countriesOf(await askByCountry(first.queries, ofOne))).toEqual([
+        one,
+      ]);
+      expect(countriesOf(await askByCountry(second.queries, ofTwo))).toEqual([
+        two,
+      ]);
+      // Each scope ran anfra. Its key already differs from the unscoped
+      // answer's, since the rule joins the input; the store gate is proved below.
+      expect([first.asked.rows, second.asked.rows]).toEqual([1, 1]);
+      // A reassigned person, mid-generation: the process that answered their
+      // old scope from memory gives them only the new one.
+      const reassigned: Principal = {
+        ...ofOne,
+        attributes: { countries: [two] },
+      };
+      expect(
+        countriesOf(await askByCountry(first.queries, reassigned)),
+      ).toEqual([two]);
+      expect(countriesOf(await askByCountry(second.queries, ofOne))).toEqual([
+        one,
+      ]);
+      await kept.flush();
+      // The gate: scoped answers never go to rest, so only the unscoped one
+      // is there.
+      expect(await restRows()).toHaveLength(1);
+      const headers = await migrator.query(
+        "select 1 from kept_answer where kind = 'header'",
+      );
+      expect(headers.rowCount).toBe(1);
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",
+        [`dataset:${dataset}`],
+      );
       await served.drop();
     }
   });

@@ -216,6 +216,7 @@ const tags = [
   "0127_compiled_sql",
   "0128_auth_changes",
   "0129_catalog_change_notify",
+  "0130_kept_answer",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);
