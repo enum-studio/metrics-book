@@ -51,7 +51,7 @@ export const WARM_RETRY_MAX_MS = 10 * 60_000;
 export const WARM_RETRIES_MAX = 5_000;
 /**
  * A page read that failed this many times in a row under one generation is
- * not read again until the next: about 15 minutes of waits at the default
+ * not read again until the next: about 8 minutes of waits at the default
  * poll, so a page that always fails costs a few reads, never one per wait.
  */
 export const WARM_RETRY_TRIES = 6;
@@ -285,6 +285,8 @@ export function createAnswerWarmUp(deps: {
   const retries = new Map<string, WarmPair>();
   let retryAt = 0;
   let retryRound = 0;
+  // Whether a pass anfra cut short owes every shape's repeated reads.
+  let repeatsOwed = false;
   // The shapes the last full pass read for, and those first seen since.
   let warmedShapes = new Set<string>();
   const pending = new Map<string, WarmShape>();
@@ -376,7 +378,7 @@ export function createAnswerWarmUp(deps: {
     // the page reads that failed, once their wait has passed.
     const full = force || found.key !== warmed;
     const due = !full && retries.size > 0 && now() >= retryAt;
-    if (!full && pending.size === 0 && !due) return undefined;
+    if (!full && pending.size === 0 && !due && !repeatsOwed) return undefined;
     let list: WarmShape[];
     let skipped = 0;
     let again: WarmPair[] = [];
@@ -546,19 +548,26 @@ export function createAnswerWarmUp(deps: {
     const asked = [...repeats.values()]
       .filter(
         ({ shape, count }) =>
-          count >= WARM_REPEAT_COUNT && listed.has(shapeKey(shape)),
+          count >= WARM_REPEAT_COUNT &&
+          (repeatsOwed || listed.has(shapeKey(shape))),
       )
       .sort((a, b) => b.count - a.count);
     report.repeats = asked.length;
     if (queryPageDataset !== undefined && !report.engine_down)
       for (const { shape, input } of asked) {
         if (stopped) break;
+        if (deps.engineHealthy !== undefined && !(await deps.engineHealthy())) {
+          report.engine_down = true;
+          break;
+        }
         const principal = warmPrincipal(shape);
         await settle(principal, async () => {
           await queryPageDataset(principal, input, { requestId: randomUUID() });
           return 1;
         });
       }
+    // Repeated reads anfra kept this pass from are read at the next look.
+    repeatsOwed = report.engine_down && asked.length > 0;
     // A pass the trigger moved under reads again at the next look.
     const after = await trigger().catch(() => undefined);
     if (after?.key !== found.key) warmed = undefined;

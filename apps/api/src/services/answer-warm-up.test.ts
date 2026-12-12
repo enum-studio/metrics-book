@@ -549,4 +549,37 @@ describe("a warm-up pass", () => {
     expect(await warm.pass()).toMatchObject({ repeats: 1, reads: 1 });
     expect(asked).toEqual(["twice"]);
   });
+
+  it("reads the repeated reads an anfra outage kept a pass from at the next look", async () => {
+    const state = { stamp: "served:run_1@t1", viewed: [] };
+    const asked: string[] = [];
+    const healthy = [true, false];
+    const warm = createAnswerWarmUp({
+      pool: fakePool(state),
+      pageRead: { start: () => Promise.reject(new Error("no pages")) },
+      queries: {
+        queryPageDataset: (_principal, input) => {
+          asked.push(input.aql);
+          return Promise.resolve({} as never);
+        },
+      },
+      queryAnswers: queryAnswerCache(),
+      pagePaths: [],
+      assignedShapes: () => Promise.resolve([]),
+      // Up for the look, down before the first repeated read; then up.
+      engineHealthy: () => Promise.resolve(healthy.shift() ?? true),
+      logger: createLogger("error"),
+      pauseMs: 0,
+      spacingMs: 0,
+    });
+    const reader = person({ via: "api" });
+    warm.observe(reader);
+    warm.repeat(reader, { dataset: "orders", aql: "twice" });
+    warm.repeat(reader, { dataset: "orders", aql: "twice" });
+    expect(await warm.pass()).toMatchObject({ engine_down: true, reads: 0 });
+    expect(asked).toEqual([]);
+    expect(await warm.pass()).toMatchObject({ repeats: 1, reads: 1 });
+    expect(asked).toEqual(["twice"]);
+    expect(await warm.pass()).toBeUndefined();
+  });
 });
