@@ -94,7 +94,7 @@ const SORT =
 const PROJECTION =
   /^(?:[a-z_]\w*\s*:\s*)?([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s*\|\s*(?:day|week|month|quarter|year)\(\))?$/iu;
 const CLOCK_FIELD =
-  /(?:^|\.)(?:now|today|yesterday|tomorrow|current_(?:date|time|timestamp)|localtime|localtimestamp)$/iu;
+  /(?:^|\.)(?:now|today|yesterday|tomorrow|current_(?:date|time|timestamp|user|role)|session_user|localtime|localtimestamp)$/iu;
 const FIELD = /^[a-z_]\w*(?:\.[a-z_]\w*)?$/iu;
 const GRAIN = /^(?:day|week|month|quarter|year)$/iu;
 const ABSOLUTE_DATE = /^@\d{4}-\d{2}-\d{2}$/u;

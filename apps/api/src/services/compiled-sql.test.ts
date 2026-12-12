@@ -352,7 +352,7 @@ it("recognizes a table's segment declarations and nothing else ahead of an explo
   const segment = segmentDimension("orders.channel", "channel");
   const table = `${segment.declaration}\nexplore { dimensions { channel: ${segment.reference}, country: orders.country } measures { net_sales: net_sales } filters { orders.day >= @2026-11-01, orders.day <= @2026-11-30 } sorts { channel asc } }`;
   const two = `${segmentDimension("orders.country", "country").declaration}\n${table}`;
-  for (const aql of [table, two]) {
+  for (const aql of [table, two, table.replace("\nexplore", "\r\nexplore")]) {
     expect(fixedPageDates(aql, undefined)).toBe(true);
     expect(fixedPageDates(aql, undefined, "one_day")).toBe(true);
   }
@@ -371,6 +371,8 @@ it("recognizes a table's segment declarations and nothing else ahead of an explo
       "\ndimension orders.page_segment_x = current_date;\nexplore",
     ),
     table.replace("\nexplore", " explore"),
+    table.replace("'');", "''); dimension orders.page_segment_y = now();"),
+    table.replace("coalesce(orders.channel, '')", "coalesce(current_user, '')"),
     `measure m = count(orders.id);\n${table}`,
     segment.declaration,
   ]) {
