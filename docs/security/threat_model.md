@@ -748,7 +748,10 @@ file and grants no read or write operation.
   `same-origin` (`markOpenedHere`, `apps/api/src/spa/spa.ts`). A navigation
   carries no such header, and another site's script cannot send one with a
   cookie: CORS never allows credentials to it. A missed request of the app
-  goes uncompressed, never the other way. What an unmarked document stores is
+  goes uncompressed, never the other way. The head's preloads of
+  `/api/v1/me` and `/api/v1/shell` (`apps/web/index.html`) carry no
+  `X-Opened-Here`, so those two answers always go uncompressed, the app's
+  reuse of them included. What an unmarked document stores is
   kept out of a marked one: its shared filters carry `opened_elsewhere`, which
   a marked document does not read, and it records no early read
   (`apps/web/src/pages/shared-filters.ts`, `page-read.ts`). A residual risk
