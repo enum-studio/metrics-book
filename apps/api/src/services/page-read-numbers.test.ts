@@ -39,8 +39,10 @@ import { createRateLimiter } from "./rate-limit.js";
 // report and guide page of the example project, read once through the page
 // read on real anfra, gives each part exactly the answer the part's own
 // per-block query gives, comparison values included. A merge that changes a
-// number fails here. A part the planner does not merge (series, tables,
-// statements) runs its own builder's query unchanged, which the plan shows.
+// number fails here. A series whose windows merged gives each window the
+// rows its own query gives. A part the planner does not merge (tables,
+// statements, a lone series window) runs its own builder's query unchanged,
+// which the plan shows.
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SEMANTIC = join(ROOT, "templates/ecommerce/semantic");
@@ -310,6 +312,7 @@ it("gives every part of every example page the number its own query gives", asyn
   });
   let merged = 0;
   let numbers = 0;
+  let windows = 0;
   for (const page of pages.pages) {
     const started = await read.start(reader, page.path, {}, randomUUID());
     expect(started.plan.refused, page.path).toEqual([]);
@@ -322,14 +325,22 @@ it("gives every part of every example page the number its own query gives", asyn
       done: true,
       queries: started.plan.queries.length,
     });
+    const windowed = new Set<string>();
     for (const query of started.plan.queries) {
       if (query.parts.length > 1 && query.aql.includes("| where(")) merged++;
-      // A part the planner leaves alone runs its own builder's query as is.
+      // A part the planner leaves alone runs its own builder's query as is;
+      // only a series' windows merge.
       for (const part of query.parts) {
         const ask = started.asks.find(
           (each) => each.block === part.block && each.part === part.part,
         );
-        if (ask?.kind === "own") expect(query.aql).toBe(ask.aql);
+        if (ask?.kind !== "own" || query.aql === ask.aql) continue;
+        expect(
+          ask.series,
+          `${page.path} ${part.block} ${part.part}`,
+        ).toBeDefined();
+        expect(query.aql).toContain(") or (");
+        windowed.add(`${part.block} ${part.part}`);
       }
     }
     const answered = lines.filter(
@@ -350,15 +361,32 @@ it("gives every part of every example page the number its own query gives", asyn
       expect(line.answer.table_layout).toEqual(
         ask?.kind === "own" ? ask.tableLayout : undefined,
       );
-      if (ask?.kind !== "scalar") continue;
+      const series = windowed.has(`${line.block} ${line.part}`);
+      if (ask === undefined || (ask.kind !== "scalar" && !series)) continue;
       const own = await ownAnswer(ask);
       const where = `${page.path} ${line.block} ${line.part}`;
       expect(line.answer.result.fields, where).toEqual(own.result.fields);
       expect(line.answer.result.records, where).toEqual(own.result.records);
-      if (own.result.records[0]?.[0] != null) numbers++;
+      if (series) {
+        expect(line.answer.total_rows, where).toBe(own.total_rows);
+        expect(line.answer.next_cursor, where).toBe(own.next_cursor);
+        // The types each window reads its values by; a merged measure is
+        // named for the query, as a merged scalar's is.
+        const types = (columns: typeof own.columns) =>
+          columns.map((column) => ({
+            name: column.name,
+            isMeasure: column.isMeasure,
+            semantic_type: column.semantic_type,
+            arrow_type: column.arrow_type,
+            date_grain: column.date_grain,
+          }));
+        expect(types(line.answer.columns), where).toEqual(types(own.columns));
+        if (own.result.records.length > 0) windows++;
+      } else if (own.result.records[0]?.[0] != null) numbers++;
     }
   }
   // Not a vacuous pass: merges ran, and they carried real numbers.
   expect(merged).toBeGreaterThan(0);
   expect(numbers).toBeGreaterThan(20);
+  expect(windows).toBeGreaterThan(10);
 }, 600_000);

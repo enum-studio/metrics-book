@@ -275,7 +275,6 @@ def test_the_plan_counts_one_columns_query_per_dataset_and_merges_totals() -> No
         ),
         date=lambda _: "orders.order_date",
         table_planned=lambda _: False,
-        compare=True,
         entity=False,
     )
     # Two columns queries and two merged total queries, one per dataset.

@@ -181,6 +181,32 @@ it("recognizes the planner's grouped KPI dates only when every measure has fixed
     expect(fixedPageDates(other, undefined)).toBe(false);
 });
 
+it("recognizes the planner's merged series windows only when every bound is a fixed date", () => {
+  const window = (start: string, end: string) =>
+    `orders.day >= @${start}, orders.day <= @${end}`;
+  const series = `explore { dimensions { bucket: orders.day | month() } measures { m0: sales | where(${window("2025-01-01", "2025-12-11")}), m1: sales | where(${window("2026-01-01", "2026-12-11")}) } filters { (orders.day >= @2025-01-01 and orders.day <= @2025-12-11) or (orders.day >= @2026-01-01 and orders.day <= @2026-12-11) } sorts { bucket asc } }`;
+  expect(fixedPageDates(series, undefined)).toBe(true);
+  for (const other of [
+    series.replace("<= @2026-12-11)", "<= @(last 2 hours))"),
+    series.replace("<= @2026-12-11)", "<= @today)"),
+    series.replace("<= @2026-12-11)", "<= orders.other_day)"),
+    series.replace(
+      "(orders.day >= @2026-01-01",
+      "(orders.today >= @2026-01-01",
+    ),
+    series.replace(" or (", " or orders.day >= @2026-01-01 or ("),
+    series.replace("@2026-12-11)", "@2026-12-11) or (now()"),
+    series.replace(
+      " and orders.day <= @2025-12-11",
+      " and orders.day matches @(last 2 days)",
+    ),
+  ])
+    expect(fixedPageDates(other, undefined)).toBe(false);
+  // A window of a day period holds through one UTC day only.
+  const daily = series.replace("<= @2026-12-11)", "matches @today)");
+  expect(fixedPageDates(daily, undefined)).toBe(false);
+});
+
 it("holds a relative period of a day or coarser for one UTC day, and never a window of hours", () => {
   const page = (filters: string) =>
     `explore { dimensions { partner: partners.partner } measures { total_cost: total_cost } filters { ${filters} } sorts { total_cost desc nulls last } }`;

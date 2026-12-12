@@ -154,12 +154,39 @@ function fixedSegment(line: string): boolean {
   );
 }
 
+/**
+ * Whether a filter item is a merged series' windows as page-plan writes
+ * them, `(f >= @a and f <= @b) or (f >= @c and f <= @d)`, every bound a date
+ * the horizon holds. Anything else, a period word split at an `or` included,
+ * is not recognized.
+ */
+function fixedWindows(item: string, horizon: DateHorizon): boolean {
+  const windows = item.split(/\s+or\s+/u);
+  return (
+    windows.length > 1 &&
+    windows.every((window) => {
+      const inner = /^\(([^()]*)\)$/u.exec(window.trim())?.[1];
+      if (inner === undefined) return false;
+      return inner.split(/\s+and\s+/u).every((bound) => {
+        const found = FILTER_ITEM.exec(bound.trim());
+        return (
+          found !== null &&
+          plainField(found[1] ?? "") &&
+          found[2] !== undefined &&
+          dateLiteral(found[3] ?? "", horizon)
+        );
+      });
+    })
+  );
+}
+
 /** Whether every filter item is a date bound, a day period or a null check. */
 function fixedFilters(text: string, horizon: DateHorizon): boolean {
   const all = items(text);
   return (
     all.length > 0 &&
     all.every((item) => {
+      if (item.startsWith("(")) return fixedWindows(item, horizon);
       const found = FILTER_ITEM.exec(item);
       if (!found || !plainField(found[1] ?? "")) return false;
       if (found[2] !== undefined) return dateLiteral(found[3] ?? "", horizon);

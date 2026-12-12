@@ -118,6 +118,7 @@ describe("a page's blocks as asks", () => {
         priority: 0,
         dataset: "sales",
         aql: seriesAql("net_sales", DATE, range, "week"),
+        series: { metric: "net_sales", date: DATE, range, grain: "week" },
         input,
         limit: 1000,
         page_size: 1000,

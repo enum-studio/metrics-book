@@ -42,6 +42,24 @@ const series: OwnAsk = {
   page_size: 1000,
 };
 const open = { ruled: () => false };
+const trend = (
+  part: string,
+  range: { start: string; end: string },
+  grain: "day" | "week" | "month" = "month",
+  more: Partial<OwnAsk> = {},
+): OwnAsk => ({
+  kind: "own",
+  block: "trend",
+  part,
+  priority: 1,
+  dataset: "ecommerce_sales",
+  aql: `explore { dimensions { bucket: ${date} | ${grain}() } measures { value: total_net_sales_excl_vat } filters { ${date} >= @${range.start}, ${date} <= @${range.end} } sorts { bucket asc } }`,
+  series: { metric: "total_net_sales_excl_vat", date, range, grain },
+  input: undefined,
+  limit: 1000,
+  page_size: 1000,
+  ...more,
+});
 
 describe("planPage", () => {
   it("runs a lone scalar as the exact query its block runs today", () => {
@@ -142,6 +160,122 @@ describe("planPage", () => {
     });
   });
 
+  it("merges a series' windows when no bucket can hold dates of both", () => {
+    const plan = planPage(
+      [trend("current", current), trend("comparison", prior)],
+      open,
+    );
+    expect(plan).toHaveLength(1);
+    expect(plan[0]?.aql).toBe(
+      `explore { dimensions { bucket: ${date} | month() } measures { m0: total_net_sales_excl_vat | where(${date} >= @2025-01-01, ${date} <= @2025-12-02), m1: total_net_sales_excl_vat | where(${date} >= @2026-01-01, ${date} <= @2026-12-02) } filters { (${date} >= @2025-01-01 and ${date} <= @2025-12-02) or (${date} >= @2026-01-01 and ${date} <= @2026-12-02) } sorts { bucket asc } }`,
+    );
+    expect(plan[0]).toMatchObject({ limit: 1000, page_size: 1000 });
+    expect(plan[0]?.parts).toEqual([
+      expect.objectContaining({
+        part: "comparison",
+        column: "m0",
+        rows: { after: null, through: "2025-12-02" },
+      }),
+      expect.objectContaining({
+        part: "current",
+        column: "m1",
+        rows: { after: "2025-12-02", through: "2026-12-02" },
+      }),
+    ]);
+  });
+
+  it("keeps a series' windows apart when one bucket could hold dates of both", () => {
+    // A week starting up to six days before 1 December holds 30 November.
+    const december = { start: "2026-12-01", end: "2026-12-12" };
+    const november = { start: "2026-11-19", end: "2026-11-30" };
+    const weekly = planPage(
+      [
+        trend("current", december, "week"),
+        trend("comparison", november, "week"),
+      ],
+      open,
+    );
+    expect(weekly.map((query) => query.aql)).toEqual([
+      trend("current", december, "week").aql,
+      trend("comparison", november, "week").aql,
+    ]);
+    expect(
+      weekly.flatMap((query) => query.parts.map((part) => part.rows)),
+    ).toEqual([undefined, undefined]);
+    // A month bucket of December starts on 1 December, after the window.
+    expect(
+      planPage(
+        [trend("current", december), trend("comparison", november)],
+        open,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("keeps a series' windows apart past the rows one page holds", () => {
+    const days = (start: string, end: string) =>
+      trend(start, { start, end }, "day", { limit: 600, page_size: 600 });
+    expect(
+      planPage(
+        [days("2026-01-01", "2026-12-02"), days("2025-01-01", "2025-12-02")],
+        open,
+      ),
+    ).toHaveLength(2);
+    expect(
+      planPage(
+        [days("2026-10-01", "2026-10-31"), days("2025-10-01", "2025-10-31")],
+        open,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("never merges a series on a row-ruled dataset, across blocks, or a deferred inspection", () => {
+    const pair = [trend("current", current), trend("comparison", prior)];
+    expect(planPage(pair, { ruled: () => true })).toHaveLength(2);
+    expect(
+      planPage(
+        [
+          trend("current", current),
+          trend("comparison", prior, "month", { block: "other" }),
+        ],
+        open,
+      ),
+    ).toHaveLength(2);
+    const inspected = planPage(
+      [
+        trend("spark", current, "week"),
+        trend("previous_spark", prior, "week", { onKpiInspection: true }),
+      ],
+      { ...open, deferKpiComparisons: true },
+    );
+    expect(inspected).toHaveLength(1);
+    expect(inspected[0]?.aql).toBe(trend("spark", current, "week").aql);
+  });
+
+  it("asks one window once, however many parts of the block read it", () => {
+    const plan = planPage(
+      [
+        trend("current", current),
+        trend("again", current),
+        trend("comparison", prior),
+      ],
+      open,
+    );
+    expect(plan).toHaveLength(1);
+    expect(plan[0]?.parts.map((part) => [part.part, part.column])).toEqual([
+      ["comparison", "m0"],
+      ["current", "m1"],
+      ["again", "m1"],
+    ]);
+    expect(
+      planPage([trend("current", current), trend("again", current)], open),
+    ).toMatchObject([
+      {
+        aql: trend("current", current).aql,
+        parts: [{ column: null }, { column: null }],
+      },
+    ]);
+  });
+
   it("refuses a page that needs more queries than a read may run", () => {
     const asks = Array.from({ length: 3 }, (_, n) => ({
       ...series,
@@ -191,6 +325,60 @@ describe("partAnswer", () => {
 
   it("passes a part's own answer through", () => {
     expect(partAnswer(answer, part(null))).toBe(answer);
+  });
+
+  it("gives each window of a merged series its own buckets, as its block's query does", () => {
+    const merged = {
+      result: {
+        fields: ["bucket", "m0", "m1"],
+        records: [
+          ["2025-11-01T00:00:00Z", "10.5000", null],
+          ["2025-12-01T00:00:00Z", "11.0000", null],
+          ["2026-01-01T00:00:00Z", null, "h_0123"],
+        ],
+      },
+      columns: [
+        { name: "bucket", type: "date" },
+        { name: "m0", type: "number" },
+        { name: "m1", type: "number" },
+      ],
+      masked_fields: [{ field: "m1", tag: "pii" }],
+      total_rows: 3,
+      next_cursor: null,
+    };
+    const window = (column: string, after: string | null, through: string) => ({
+      ...part(column),
+      rows: { after, through },
+    });
+    expect(partAnswer(merged, window("m0", null, "2025-12-02"))).toEqual({
+      result: {
+        fields: ["bucket", "value"],
+        records: [
+          ["2025-11-01T00:00:00Z", "10.5000"],
+          ["2025-12-01T00:00:00Z", "11.0000"],
+        ],
+      },
+      columns: [
+        { name: "bucket", type: "date" },
+        { name: "value", type: "number" },
+      ],
+      masked_fields: undefined,
+      total_rows: 2,
+      next_cursor: null,
+    });
+    expect(
+      partAnswer(merged, window("m1", "2025-12-02", "2026-12-02")),
+    ).toMatchObject({
+      result: { records: [["2026-01-01T00:00:00Z", "h_0123"]] },
+      masked_fields: [{ field: "value", tag: "pii" }],
+      total_rows: 1,
+    });
+    expect(() =>
+      partAnswer(
+        { ...merged, total_rows: 4 },
+        window("m0", null, "2025-12-02"),
+      ),
+    ).toThrow("more rows than its page");
   });
 });
 

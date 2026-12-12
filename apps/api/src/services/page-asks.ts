@@ -252,6 +252,7 @@ export async function pageAsks(
       own(part, {
         dataset: ref.dataset,
         aql: seriesAql(ref.metric, date, over, grain),
+        series: { metric: ref.metric, date, range: over, grain },
         limit: 1000,
         page_size: 1000,
       });

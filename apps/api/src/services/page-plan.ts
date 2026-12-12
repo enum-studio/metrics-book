@@ -1,6 +1,7 @@
 import { rangeFilter, type Range } from "@metrics-book/charts/page-filters";
 import {
   scalarAql as blockScalarAql,
+  type Grain,
   type TableLayout,
 } from "@metrics-book/charts/page-queries";
 import type { QueryTransforms } from "../semantic/query-input.js";
@@ -8,7 +9,8 @@ import { ServiceError } from "./service-error.js";
 
 // A page's queries, planned on the server
 // (docs/specs/2026-12-02-page-query-planner.md): scalars merge across blocks
-// and periods into as few explores as anfra can answer exactly, every other
+// and periods into as few explores as anfra can answer exactly, a series'
+// windows merge when no bucket can hold dates of two of them, every other
 // ask runs as the query its block runs today, and queries run top of the
 // page first.
 
@@ -38,9 +40,20 @@ export type ScalarAsk = AskOrigin & {
   input: QueryTransforms | undefined;
 };
 
+/** A series a block reads: one metric bucketed by a date grain over one window. */
+export type SeriesShape = {
+  metric: string;
+  /** The metric's date field, as its definition names it. */
+  date: string;
+  range: Range;
+  grain: Grain;
+};
+
 /** A query a block runs as it is: a series, a table, a statement. */
 export type OwnAsk = AskOrigin & {
   kind: "own";
+  /** What the query reads when it is a series, so its windows can merge. */
+  series?: SeriesShape;
   /** The prior weekly points of a built-in KPI, used on focus or hover. */
   onKpiInspection?: boolean;
   /** A drawing script receives the stored result's CSV URL in Anfra.block.data. */
@@ -59,6 +72,12 @@ export type PageAsk = ScalarAsk | OwnAsk;
 export type PlannedPart = AskOrigin & {
   /** The column of a merged scalar; null when the answer is the part's own. */
   column: string | null;
+  /**
+   * The rows of a merged series that are this part's: those whose bucket
+   * starts after `after` (the earlier window's last day), when set, and on
+   * or before `through` (this window's last day).
+   */
+  rows?: { after: string | null; through: string };
   tableLayout?: TableLayout;
 };
 
@@ -99,8 +118,32 @@ export function planPage(
   const groups = new Map<string, ScalarAsk[]>();
   const planned: PlannedQuery[] = [];
   const deferred = new Set<PlannedQuery>();
+  const seriesGroups = new Map<string, SeriesAsk[]>();
   for (const ask of asks) {
     if (ask.kind === "own") {
+      const deferredAsk = options.deferKpiComparisons && ask.onKpiInspection;
+      if (
+        ask.series !== undefined &&
+        !deferredAsk &&
+        !ask.requiresStoredResult &&
+        ask.tableLayout === undefined &&
+        !options.ruled(ask.dataset)
+      ) {
+        const key = JSON.stringify([
+          ask.block,
+          ask.dataset,
+          ask.series.metric,
+          ask.series.date,
+          ask.series.grain,
+          ask.input ?? null,
+          ask.limit ?? null,
+          ask.page_size ?? null,
+        ]);
+        const group = seriesGroups.get(key) ?? [];
+        group.push({ ...ask, series: ask.series });
+        seriesGroups.set(key, group);
+        continue;
+      }
       const query: PlannedQuery = {
         dataset: ask.dataset,
         aql: ask.aql,
@@ -135,6 +178,8 @@ export function planPage(
   }
   for (const group of groups.values())
     planned.push(scalarQuery(group, options.ruled));
+  for (const group of seriesGroups.values())
+    planned.push(...seriesQueries(group));
   planned.sort((a, b) => a.priority - b.priority);
   const max = options.maxQueries ?? MAX_PAGE_QUERIES;
   if (planned.length > max) throw tooManyQueries(planned, max);
@@ -201,6 +246,132 @@ function scalarQuery(
   };
 }
 
+type SeriesAsk = OwnAsk & { series: SeriesShape };
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/u;
+const DAY_MS = 86_400_000;
+const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
+const dayText = (day: number) =>
+  new Date(day * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * The earliest day a bucket holding `day` can start on: the day itself, its
+ * month's first day, or six days before it for a week, whatever day weeks
+ * start on.
+ */
+function earliestBucketStart(day: string, grain: Grain): string {
+  if (grain === "month") return `${day.slice(0, 7)}-01`;
+  if (grain === "week") return dayText(dayNumber(day) - 6);
+  return day;
+}
+
+/** The most buckets a window can touch at its grain. */
+function bucketsAtMost(range: Range, grain: Grain): number {
+  const days = dayNumber(range.end) - dayNumber(range.start) + 1;
+  if (grain === "day") return days;
+  if (grain === "week") return Math.floor(days / 7) + 2;
+  const months = (day: string) =>
+    Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7));
+  return months(range.end) - months(range.start) + 1;
+}
+
+/**
+ * A block's asks of one series shape: each window once, and windows that no
+ * bucket can share merged into one query, each a measure filtered to its
+ * window under a filter that is exactly their union. So every bucket holds
+ * rows of one window only, with the same rows its window's own query
+ * groups, and the part takes the rows of its own window's buckets. Windows
+ * a bucket could share, or more rows than the query's page holds, stay apart.
+ */
+function seriesQueries(group: readonly SeriesAsk[]): PlannedQuery[] {
+  const [first] = group;
+  if (first === undefined) throw new Error("A series group holds no ask");
+  const { metric, date, grain } = first.series;
+  const windows = new Map<string, { range: Range; asks: SeriesAsk[] }>();
+  for (const ask of group) {
+    const key = `${ask.series.range.start}/${ask.series.range.end}`;
+    const window = windows.get(key) ?? { range: ask.series.range, asks: [] };
+    window.asks.push(ask);
+    windows.set(key, window);
+  }
+  const sorted = [...windows.values()].sort(
+    (a, b) =>
+      a.range.start.localeCompare(b.range.start) ||
+      a.range.end.localeCompare(b.range.end),
+  );
+  const cap = Math.min(first.limit ?? 0, first.page_size ?? 0);
+  const valid = (range: Range) =>
+    ISO_DAY.test(range.start) &&
+    ISO_DAY.test(range.end) &&
+    range.start <= range.end;
+  const runs: { range: Range; asks: SeriesAsk[] }[][] = [];
+  for (const window of sorted) {
+    const run = runs.at(-1);
+    const last = run?.at(-1);
+    if (
+      run !== undefined &&
+      last !== undefined &&
+      valid(last.range) &&
+      valid(window.range) &&
+      earliestBucketStart(window.range.start, grain) > last.range.end &&
+      [...run, window].reduce(
+        (rows, each) => rows + bucketsAtMost(each.range, grain),
+        0,
+      ) <= cap
+    )
+      run.push(window);
+    else runs.push([window]);
+  }
+  // Apart, each query keeps its place among the block's asks.
+  const placeOf = (run: (typeof runs)[number]) =>
+    Math.min(
+      ...run.flatMap((window) => window.asks.map((ask) => group.indexOf(ask))),
+    );
+  runs.sort((a, b) => placeOf(a) - placeOf(b));
+  return runs.map((run) => {
+    const asksOf = run.flatMap((window) => window.asks);
+    const priority = Math.min(...asksOf.map((ask) => ask.priority));
+    const base = {
+      dataset: first.dataset,
+      input: first.input,
+      ...(first.limit !== undefined && { limit: first.limit }),
+      ...(first.page_size !== undefined && { page_size: first.page_size }),
+      priority,
+    };
+    const [only] = run;
+    if (run.length === 1 && only !== undefined)
+      return {
+        ...base,
+        aql: only.asks[0]?.aql ?? first.aql,
+        parts: only.asks.map((ask) => ({ ...origin(ask), column: null })),
+      };
+    return {
+      ...base,
+      aql: `explore { dimensions { bucket: ${date} | ${grain}() } measures { ${run
+        .map(
+          ({ range }, index) =>
+            `m${String(index)}: ${metric} | where(${rangeFilter(date, range)})`,
+        )
+        .join(", ")} } filters { ${run
+        .map(
+          ({ range }) =>
+            `(${date} >= @${range.start} and ${date} <= @${range.end})`,
+        )
+        .join(" or ")} } sorts { bucket asc } }`,
+      parts: run.flatMap(({ range, asks: windowAsks }, index) =>
+        windowAsks.map((ask) => ({
+          ...origin(ask),
+          column: `m${String(index)}`,
+          rows: {
+            after: run[index - 1]?.range.end ?? null,
+            through: range.end,
+          },
+        })),
+      ),
+    };
+  });
+}
+
 function tooManyQueries(planned: readonly PlannedQuery[], max: number) {
   const blocks = [
     ...new Set(
@@ -229,6 +400,8 @@ export type PartAnswer = {
   columns: { name: string }[];
   /** The masked columns of the answer, by field. */
   masked_fields?: { field: string }[];
+  total_rows?: number;
+  next_cursor?: string | null;
 };
 
 /**
@@ -239,6 +412,8 @@ export function partAnswer<T extends PartAnswer>(
   answer: T,
   part: PlannedPart,
 ): T {
+  if (part.rows !== undefined)
+    return seriesPart(answer, part.column, part.rows);
   if (part.column === null || part.column === "value") return answer;
   const index = answer.result.fields.indexOf(part.column);
   const column = answer.columns.find((each) => each.name === part.column);
@@ -255,6 +430,56 @@ export function partAnswer<T extends PartAnswer>(
       records: answer.result.records.map((row) => [row[index] ?? null]),
     },
     columns: [{ ...column, name: "value" }],
+    ...(answer.masked_fields !== undefined && {
+      masked_fields: masked?.length ? masked : undefined,
+    }),
+  };
+}
+
+/**
+ * One window's series from its merged query's answer, in the shape its
+ * block's own query answers: the window's buckets, in order, with the
+ * bucket and its measure as `value`.
+ */
+function seriesPart<T extends PartAnswer>(
+  answer: T,
+  column: string | null,
+  rows: NonNullable<PlannedPart["rows"]>,
+): T {
+  const { fields, records } = answer.result;
+  const at = fields.indexOf("bucket");
+  const index = column === null ? -1 : fields.indexOf(column);
+  const bucket = answer.columns.find((each) => each.name === "bucket");
+  const value = answer.columns.find((each) => each.name === column);
+  if (at < 0 || index < 0 || bucket === undefined || value === undefined)
+    throw new Error(`A planned series lacks its column ${String(column)}`);
+  // The plan keeps a merged series within one page of rows: all are here.
+  if (
+    (answer.next_cursor ?? null) !== null ||
+    (answer.total_rows !== undefined && answer.total_rows !== records.length)
+  )
+    throw new Error("A planned series answered more rows than its page");
+  const own = records.filter((row) => {
+    const day = typeof row[at] === "string" ? row[at].slice(0, 10) : "";
+    if (!ISO_DAY.test(day))
+      throw new Error("A planned series answered a bucket without a date");
+    return (rows.after === null || day > rows.after) && day <= rows.through;
+  });
+  const masked = answer.masked_fields?.flatMap((each) =>
+    each.field === "bucket"
+      ? [each]
+      : each.field === column
+        ? [{ ...each, field: "value" }]
+        : [],
+  );
+  return {
+    ...answer,
+    result: {
+      fields: ["bucket", "value"],
+      records: own.map((row) => [row[at] ?? null, row[index] ?? null]),
+    },
+    columns: [bucket, { ...value, name: "value" }],
+    ...(answer.total_rows !== undefined && { total_rows: own.length }),
     ...(answer.masked_fields !== undefined && {
       masked_fields: masked?.length ? masked : undefined,
     }),

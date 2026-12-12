@@ -843,9 +843,7 @@ def check_pages(
     def planner_facts() -> PlannerFacts:
         nonlocal facts
         if facts is None:
-            facts = PlannerFacts.read(
-                root, home, shell.value if shell else None, metric_datasets, blocks
-            )
+            facts = PlannerFacts.read(root, home, metric_datasets, blocks)
         return facts
 
     for document in documents:
@@ -1303,7 +1301,6 @@ class PlannerFacts:
 
     metric_datasets: dict[str, set[str]]
     values: dict[str, Any]
-    compare: bool
     row_models: frozenset[str]
     keyed_rows: frozenset[str]
 
@@ -1312,7 +1309,6 @@ class PlannerFacts:
         cls,
         root: Path,
         home: Path,
-        shell: dict[str, Any] | None,
         metric_datasets: dict[str, set[str]],
         blocks: Sequence[AmlBlock],
     ) -> "PlannerFacts":
@@ -1324,14 +1320,6 @@ class PlannerFacts:
         # which would otherwise resolve a value the schema never allowed.
         if not Draft202012Validator(json.loads(SCHEMA.read_text())).is_valid(values):
             values = {}
-        compare_default = next(
-            (
-                entry.get("default")
-                for entry in (shell or {}).get("filters", [])
-                if entry.get("kind") == "compare"
-            ),
-            None,
-        )
         keyed: set[str] = set()
         for path in definition_inputs(home, "records"):
             try:
@@ -1343,7 +1331,6 @@ class PlannerFacts:
         return cls(
             metric_datasets,
             values,
-            compare_default != "none",
             frozenset(
                 name
                 for block in blocks
@@ -1393,7 +1380,6 @@ def plan_problems(
         ref=facts.ref,
         date=facts.date,
         table_planned=facts.table_planned,
-        compare=facts.compare,
         entity=entity,
     )
     if len(planned) <= MAX_PAGE_QUERIES:
