@@ -390,9 +390,8 @@ def clean(
             "--build-cache-cap",
             min=0,
             help=(
-                "GB of build cache to allow. Default: 10% of the disk Docker keeps "
-                "its data on, from 10 to 50, or 50 where that disk is not on this "
-                "machine."
+                "GB of build cache to allow. Default: on a test host, 10% of the "
+                "disk Docker keeps its data on, from 10 to 50; elsewhere 50."
             ),
         ),
     ] = None,
@@ -420,16 +419,19 @@ def clean(
 
     It removes test containers, networks, volumes and images older than
     --older-than hours that no remaining container uses, clones in --checkouts
-    whose results are written, and build cache over --build-cache-cap: cache
-    idle that long first, then younger idle cache, longest idle first, until
-    the cache fits, never cache used within the last hour. A test object
-    carries the label org.metrics-book.test-checkout or metrics-book.api-run;
-    anything else stays,
-    as does anything labelled docker-stack-reaper.keep, pulled base images such
-    as anfra's pins, and a running container unless its owner process or its
-    checkout is gone. On a daemon labelled org.metrics-book.test-host=true
-    (the test image's), anonymous volumes and untagged images no container
-    uses go too, unless labelled docker-stack-reaper.keep.
+    whose results are written, and build cache idle that long once the cache
+    is over --build-cache-cap. A test object carries the label
+    org.metrics-book.test-checkout or metrics-book.api-run; anything else
+    stays, as does anything labelled docker-stack-reaper.keep, pulled base
+    images such as anfra's pins, and a running container unless its owner
+    process or its checkout is gone.
+
+    On a daemon labelled org.metrics-book.test-host=true (the test image's),
+    anonymous volumes and untagged images an hour old that no container uses
+    go too, unless labelled docker-stack-reaper.keep or pulled by digest.
+    There the cap is sized from the disk, and over it younger idle cache goes
+    too, longest idle first, until the cache fits, never cache used within
+    the last hour.
 
     The JSON lists each object with its kind, id, bytes, age and reason, the
     totals by kind, the build cache's size and the free disk before and after.
