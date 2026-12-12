@@ -241,7 +241,10 @@ export type EngineOptions = {
   logger?: Logger;
   /** Who sends the query, for the order queries reach anfra in. */
   admission?: QueryAdmissionInput;
-  /** Called once the query is admitted, before it is sent to anfra. */
+  /**
+   * Called once the query is admitted, before it is sent to anfra. Per query:
+   * queryRows sets it on the options it builds for each call.
+   */
   onAdmitted?: () => void;
   /** The anfra process to send to while it is served; else the least busy. */
   process?: string;

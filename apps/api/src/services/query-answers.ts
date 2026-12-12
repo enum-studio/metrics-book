@@ -215,18 +215,17 @@ export function queryAnswerCache(
     return entry;
   };
   // Keeps the entry, unless it alone takes more than an eighth of the budget;
-  // its key's characters are charged with it. Whether it was kept.
-  const put = (key: string, kept: Kept): boolean => {
+  // its key's characters are charged with it.
+  const put = (key: string, kept: Kept) => {
     drop(key);
     const charged = kept.charge + key.length * 2;
-    if (charged * 8 > budget) return false;
+    if (charged * 8 > budget) return;
     entries.set(key, { ...kept, at: now(), charged });
     held += charged;
     for (const oldest of entries.keys()) {
       if (entries.size <= limit && held <= budget) break;
       drop(oldest);
     }
-    return entries.has(key);
   };
   return {
     /** The header kept for a request's key. */
@@ -241,7 +240,7 @@ export function queryAnswerCache(
     },
     /**
      * Keeps an answer anfra sent, under the request's key and its mask set;
-     * whether its rows were kept.
+     * whether both its header and its rows were kept, so a reader can replay it.
      */
     keep(
       key: string,

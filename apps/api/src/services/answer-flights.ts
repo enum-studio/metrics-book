@@ -47,10 +47,15 @@ export function answerFlights(now: () => number = Date.now) {
     }
   };
   return {
-    /** Leads the key's read, unless another read leads it or it keeps nothing. */
+    /**
+     * Leads the key's read, unless another read anfra admitted leads it or it
+     * keeps nothing. A lead still queued, such as a warm read behind live
+     * readers, passes to this read, so the readers after it join this one.
+     */
     lead(key: string): AnswerFlightLead | undefined {
       prune();
-      if (flights.has(key) || (unkept.get(key) ?? 0) > now()) return undefined;
+      if (flights.get(key)?.started === true || (unkept.get(key) ?? 0) > now())
+        return undefined;
       const flight = {
         started: false,
         done: Promise.withResolvers<undefined>(),

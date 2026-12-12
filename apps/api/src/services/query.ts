@@ -2412,8 +2412,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
           throw error;
         }
         let release: (() => void) | undefined;
-        // This request's read of an answer, which readers of its shape join.
+        // This request's read of an answer, which readers of its shape join,
+        // and the listener that ends it with the request's deadline.
         let flightLead: AnswerFlightLead | undefined;
+        let unlistenFlight: (() => void) | undefined;
         let writer: ResultWriter | undefined;
         let staged: ReturnType<typeof stageInlinePage>;
         let storedId: string | undefined;
@@ -2959,17 +2961,29 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   flightKey !== null &&
                   !(proved !== undefined && hasIntradayBound(proved.sql))
                 ) {
-                  flightLead = flights.lead(flightKey);
-                  const lead = flightLead;
-                  deadline.addEventListener(
-                    "abort",
-                    () => {
-                      lead?.end();
-                    },
-                    { once: true },
-                  );
+                  const lead = flights.lead(flightKey);
+                  if (lead !== undefined) {
+                    flightLead = lead;
+                    const end = () => {
+                      lead.end();
+                    };
+                    deadline.addEventListener("abort", end, { once: true });
+                    unlistenFlight = () => {
+                      deadline.removeEventListener("abort", end);
+                    };
+                  }
                 }
               }
+              // The SQL anfra runs is known: an unproved read becomes joinable
+              // now, and a read bounded in hours keeps nothing, so whoever
+              // waits for it runs its own.
+              const planKnown =
+                (check: (sql: string) => Promise<void>) =>
+                async (sql: string) => {
+                  if (hasIntradayBound(sql)) flightLead?.end({ kept: false });
+                  else if (proved === undefined) flightLead?.start();
+                  await check(sql);
+                };
               const runRows = () =>
                 engine
                   .queryRows(
@@ -2981,48 +2995,54 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       limit: rowLimit,
                       signal: deadline,
                       ...(place !== undefined && { place }),
-                      verifyPlan: !proveFirst
-                        ? verifyFunctions
-                        : async (sql: string) => {
-                            stream.matched = sql === proved?.sql;
-                            // Kept SQL must be the SQL anfra runs. Otherwise the
-                            // kept SQL is dropped, and the SQL anfra runs is
-                            // proved here, before its first row is read, as a
-                            // fresh compile anfra compiles differently is: this
-                            // request's own proof, and nothing of it kept. A
-                            // deploy or UTC midnight came between, or a dataset
-                            // digest missed an input of its compile; the
-                            // warning shows the last. A proof that refuses the
-                            // SQL refuses the answer, as for any compile.
-                            if (
-                              !stream.matched &&
-                              proved?.kept &&
-                              sqlDay !== undefined &&
-                              utcDayOf(now()) !== sqlDay
-                            ) {
-                              if (proved.key) compiledSql.delete(proved.key);
-                              logger.info(
-                                "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
-                                { dataset, reason: "compiled_day_ended" },
-                              );
-                            } else if (!stream.matched && proved?.kept) {
-                              if (proved.key) compiledSql.delete(proved.key);
-                              if (answerKey !== null) {
-                                queryAnswers.delete(answerKey);
-                                keptStore?.delete(answerKey);
+                      verifyPlan: planKnown(
+                        !proveFirst
+                          ? verifyFunctions
+                          : async (sql: string) => {
+                              stream.matched = sql === proved?.sql;
+                              // Kept SQL must be the SQL anfra runs. Otherwise the
+                              // kept SQL is dropped, and the SQL anfra runs is
+                              // proved here, before its first row is read, as a
+                              // fresh compile anfra compiles differently is: this
+                              // request's own proof, and nothing of it kept. A
+                              // deploy or UTC midnight came between, or a dataset
+                              // digest missed an input of its compile; the
+                              // warning shows the last. A proof that refuses the
+                              // SQL refuses the answer, as for any compile.
+                              if (
+                                !stream.matched &&
+                                proved?.kept &&
+                                sqlDay !== undefined &&
+                                utcDayOf(now()) !== sqlDay
+                              ) {
+                                if (proved.key) compiledSql.delete(proved.key);
+                                logger.info(
+                                  "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
+                                  { dataset, reason: "compiled_day_ended" },
+                                );
+                              } else if (!stream.matched && proved?.kept) {
+                                if (proved.key) compiledSql.delete(proved.key);
+                                if (answerKey !== null) {
+                                  queryAnswers.delete(answerKey);
+                                  keptStore?.delete(answerKey);
+                                }
+                                logger.warn(
+                                  "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
+                                  { dataset, reason: "compiled_plan_changed" },
+                                );
                               }
-                              logger.warn(
-                                "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
-                                { dataset, reason: "compiled_plan_changed" },
-                              );
-                            }
-                            await proveFirst(sql);
-                            executionVerified = true;
-                          },
+                              await proveFirst(sql);
+                              executionVerified = true;
+                            },
+                      ),
                       onHeader,
                       maxBytes,
-                      // Its turn at anfra came: readers of its key may join.
-                      onAdmitted: () => flightLead?.start(),
+                      // Its turn at anfra came: readers of its key may join
+                      // a read whose SQL was proved; an unproved one waits
+                      // for its SQL (planKnown).
+                      onAdmitted: () => {
+                        if (proved !== undefined) flightLead?.start();
+                      },
                     },
                     onBatch,
                   )
@@ -3398,6 +3418,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             throw error.cause;
           throw error;
         } finally {
+          unlistenFlight?.();
           flightLead?.end();
           staged?.take();
           leave();

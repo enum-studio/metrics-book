@@ -3929,12 +3929,15 @@ while the warm-up reads after a start.
   decide differently. Then the person finds no rows of its mask set and runs
   its own read. The shape decides only who waits for whom.
 - **Bounded.** A joiner waits at most to its own deadline. The flight ends
-  when the leader keeps its answer, stops, fails, or reaches its own
-  deadline. A read whose answer cannot be kept leads no flight (a window of
-  hours), or ends its flight as soon as that is known (rows past the keep
-  budget); for 60 s after a read that kept nothing, readers of its key run
-  their own. A joiner whose leader kept nothing runs its own read with what
-  is left of its deadline.
+  when the leader keeps its answer, stops, fails, or reaches its own deadline.
+  A read whose answer cannot be kept is not joined: one proved before it runs
+  leads no flight when its SQL is bounded in hours, and one not proved becomes
+  joinable only once anfra sends the SQL it runs, ending its flight if that
+  SQL is bounded in hours; rows past the keep budget end it too. For 60 s
+  after a read that kept nothing, readers of its key run their own. A lead
+  whose run anfra has not admitted, such as a warm read queued behind live
+  readers, passes to the next read of the key. A joiner whose leader kept
+  nothing runs its own read with what is left of its deadline.
 - **Accepted: a reader can tell that a reader of its own shape, or the
   warm-up, is running the same query now**, from how soon it is answered.
   That is activity, never data, and extends "a hit is faster" above.
