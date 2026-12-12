@@ -65,7 +65,7 @@ Pillow and typing-extensions already belong to the runner's dependency set.
 Stops being right if native chart editing or font embedding becomes required,
 or if the export reader changes its authorization or rendering boundary.
 
-## orjson stays out until a release fixes four advisories, 12 December 2026
+## orjson stays in, with four advisories open, 12 December 2026
 
 orjson 3.13.0, the latest release, carries
 [PYSEC-2026-4403](https://osv.dev/vulnerability/PYSEC-2026-4403),
@@ -73,16 +73,17 @@ orjson 3.13.0, the latest release, carries
 [PYSEC-2026-4405](https://osv.dev/vulnerability/PYSEC-2026-4405) and
 [PYSEC-2026-4406](https://osv.dev/vulnerability/PYSEC-2026-4406):
 key substitution and a use-after-free in `loads`, and two heap overflows in
-`dumps`. No release fixes them, and the shipped osv-scanner config allows no
-ignores. dlt is the only package that requires orjson. It imports it only when
-it is installed and otherwise uses its simplejson path, as it does on PyPy.
+`dumps`. No release fixes them. dlt is the only package that requires orjson.
 
-The root `pyproject.toml` sets `[tool.uv] exclude-dependencies = ["orjson"]`,
-so `uv.lock`, the runner image and the shipped `jobs_constraints.txt` leave it
-out. No code of ours imports orjson. deepdiff imports it in a `try`, and
-nothing loads mashumaro's orjson codec. The memory-safety bugs sit on the lane
-that serializes source data, which outweighs normalize speed. The pull
-request that made this change measured that cost on the template's sample.
+Leaving it out is not an option. Without orjson, dlt uses its simplejson path,
+and in dlt 1.31.0 through 1.33.0 that path fails normalize on every
+`uuid.UUID` value (`TypeError: <class 'uuid.UUID'>`). orjson writes a UUID as
+a plain string, but simplejson marks it as a typed value that the normalizer
+cannot map. A `sql_database` source on Postgres `uuid` columns yields exactly
+such values. The shipped osv-scanner config allows no ignores, so
+`osv_scanner` reports these four advisories until orjson ships a fix. No code
+of ours imports orjson.
 
-Stops being right once an orjson release fixes all four advisories: then
-remove the `exclude-dependencies` entry and relock.
+Stops being right when an orjson release fixes all four advisories: upgrade to
+it and relock. Also stops being right if dlt's simplejson path learns to load
+UUIDs, which would make dropping orjson safe again.
