@@ -9,6 +9,7 @@ import { calendarDate } from "../shell/dates";
 import { useEffect, useRef, useState } from "react";
 import { pointTooltip, type Direction } from "./change";
 import { echarts, type ChartOption } from "./echarts";
+import { drawWhenSeen } from "./draw-queue";
 import { redrawOnResize } from "./resize";
 import { publishHover, type SeriesScope } from "./hover-sync";
 import {
@@ -115,269 +116,291 @@ export function LineView({
   useEffect(() => {
     const element = target.current;
     if (!element) return;
-    const { roles } = theme;
-    const chart = echarts.init(element, theme.echarts, { renderer: "svg" });
-    chartRef.current = chart;
-    const colour = (line: Line) =>
-      line.plan === true
-        ? roles.plan
-        : line.previous === true
-          ? roles.previous
-          : roles.current;
-    const series = lines.map((line, index) => ({
-      type: "line" as const,
-      name: line.name,
-      data: [...line.values],
-      showSymbol: false,
-      // The sparkline's dot on the hovered point, in the line's own colour.
-      ...(sparkline ? { symbol: "circle", symbolSize: 7 } : {}),
-      silent: false,
-      lineStyle: {
-        width:
-          line.previous === true ? theme.lines.previous : theme.lines.current,
-        type:
-          line.previous === true || line.plan === true
-            ? ("dashed" as const)
-            : ("solid" as const),
-        color: colour(line),
-      },
-      itemStyle: { color: colour(line) },
-      ...(index === 0 && markers.length > 0
+    const draw = () => {
+      const { roles } = theme;
+      const chart = echarts.init(element, theme.echarts, { renderer: "svg" });
+      chartRef.current = chart;
+      const colour = (line: Line) =>
+        line.plan === true
+          ? roles.plan
+          : line.previous === true
+            ? roles.previous
+            : roles.current;
+      const series = lines.map((line, index) => ({
+        type: "line" as const,
+        name: line.name,
+        data: [...line.values],
+        showSymbol: false,
+        // The sparkline's dot on the hovered point, in the line's own colour.
+        ...(sparkline ? { symbol: "circle", symbolSize: 7 } : {}),
+        silent: false,
+        lineStyle: {
+          width:
+            line.previous === true ? theme.lines.previous : theme.lines.current,
+          type:
+            line.previous === true || line.plan === true
+              ? ("dashed" as const)
+              : ("solid" as const),
+          color: colour(line),
+        },
+        itemStyle: { color: colour(line) },
+        ...(index === 0 && markers.length > 0
+          ? {
+              markPoint: {
+                symbol: "circle",
+                symbolSize: 10,
+                itemStyle: { color: roles.ink },
+                label: { show: false },
+                data: markers.flatMap((marker) => {
+                  const at = categories.indexOf(marker.category);
+                  const y = line.values[at];
+                  return at < 0 || y === undefined || y === null
+                    ? []
+                    : [{ name: marker.text, coord: [marker.category, y] }];
+                }),
+                tooltip: { formatter: "{b}" },
+              },
+            }
+          : {}),
+      }));
+      const current = lines.find((line) => line.previous !== true);
+      const previous = lines.find((line) => line.previous === true);
+      const option: ChartOption = sparkline
         ? {
-            markPoint: {
-              symbol: "circle",
-              symbolSize: 10,
-              itemStyle: { color: roles.ink },
-              label: { show: false },
-              data: markers.flatMap((marker) => {
-                const at = categories.indexOf(marker.category);
-                const y = line.values[at];
-                return at < 0 || y === undefined || y === null
-                  ? []
-                  : [{ name: marker.text, coord: [marker.category, y] }];
-              }),
-              tooltip: { formatter: "{b}" },
-            },
-          }
-        : {}),
-    }));
-    const current = lines.find((line) => line.previous !== true);
-    const previous = lines.find((line) => line.previous === true);
-    const option: ChartOption = sparkline
-      ? {
-          animation: false,
-          grid: { left: 0, right: 0, top: 2, bottom: 2 },
-          xAxis: { type: "category", show: false, data: [...categories] },
-          yAxis: { type: "value", show: false, scale: true },
-          tooltip: {
-            trigger: "axis",
-            axisPointer: { type: "none" },
-            // The theme draws tooltips inside the chart, which a 32 px line
-            // would clip: this one is a page-level element that ignores the
-            // pointer, so a click still reaches what is under it.
-            renderMode: "html",
-            appendToBody: true,
-            confine: false,
-            enterable: false,
-            padding: [4, 8],
-            textStyle: { fontSize: 12 },
-            position: (point, _params, _dom, _rect, size) =>
-              placeTooltip({
-                point: [point[0], point[1]],
-                box: element.getBoundingClientRect(),
-                size: {
-                  width: size.contentSize[0],
-                  height: size.contentSize[1],
-                },
-                viewport: {
-                  width: document.documentElement.clientWidth,
-                  height: document.documentElement.clientHeight,
-                },
-              }),
-            formatter: (items) => {
-              const index = [items].flat()[0]?.dataIndex ?? 0;
-              return tooltipElement(
-                pointLines({
-                  category: categories[index] ?? "",
-                  name: current?.name ?? label,
-                  value: current?.values[index] ?? null,
-                  dateGrain,
-                  format,
-                  brand,
+            animation: false,
+            grid: { left: 0, right: 0, top: 2, bottom: 2 },
+            xAxis: { type: "category", show: false, data: [...categories] },
+            yAxis: { type: "value", show: false, scale: true },
+            tooltip: {
+              trigger: "axis",
+              axisPointer: { type: "none" },
+              // The theme draws tooltips inside the chart, which a 32 px line
+              // would clip: this one is a page-level element that ignores the
+              // pointer, so a click still reaches what is under it.
+              renderMode: "html",
+              appendToBody: true,
+              confine: false,
+              enterable: false,
+              padding: [4, 8],
+              textStyle: { fontSize: 12 },
+              position: (point, _params, _dom, _rect, size) =>
+                placeTooltip({
+                  point: [point[0], point[1]],
+                  box: element.getBoundingClientRect(),
+                  size: {
+                    width: size.contentSize[0],
+                    height: size.contentSize[1],
+                  },
+                  viewport: {
+                    width: document.documentElement.clientWidth,
+                    height: document.documentElement.clientHeight,
+                  },
                 }),
-              );
-            },
-          },
-          series,
-        }
-      : {
-          animation: false,
-          // Series names, so a reader can tell the actual from the plan or
-          // the previous period; one line needs none.
-          ...(lines.length > 1
-            ? {
-                legend: {
-                  top: 0,
-                  left: 8,
-                  itemWidth: 24,
-                  itemHeight: 2,
-                  itemGap: 20,
-                  // A swatch in the line's own style, so dashed reads as dashed.
-                  data: lines.map((line) => ({
-                    name: line.name,
-                    icon:
-                      line.plan === true || line.previous === true
-                        ? "path://M0,0 L9,0 L9,2 L0,2 Z M15,0 L24,0 L24,2 L15,2 Z"
-                        : "path://M0,0 L24,0 L24,2 L0,2 Z",
-                  })),
-                },
-              }
-            : {}),
-          grid: {
-            left: 8,
-            right: 16,
-            top: lines.length > 1 ? 40 : 16,
-            bottom: 8,
-            containLabel: true,
-          },
-          tooltip: {
-            trigger: "axis",
-            formatter: (items) => {
-              const index = [items].flat()[0]?.dataIndex ?? 0;
-              const category = categories[index] ?? "";
-              const date =
-                dateGrain === undefined
-                  ? category
-                  : calendarDate(category, dateGrain);
-              // The tooltip is rich text: braces would start a style, so a
-              // note's text loses them and nothing else is interpreted.
-              const noted = markers
-                .filter((marker) => marker.category === category)
-                .map((marker) => `Note: ${marker.text.replace(/[{}]/gu, "")}`);
-              const withNotes = (text: string) => [text, ...noted].join("\n");
-              if (plan !== undefined && actual !== undefined) {
-                // Every line's value, then the variance: actual minus plan,
-                // shown when both have a value.
-                const a = actual.values[index] ?? null;
-                const p = plan.values[index] ?? null;
-                return withNotes(
-                  [
-                    date,
-                    ...lines.map(
-                      (line) =>
-                        `${line.name}: ${formatValue(line.values[index] ?? null, format, brand)}`,
-                    ),
-                    ...(a !== null && p !== null
-                      ? [`Variance: ${formatDifference(a - p, format, brand)}`]
-                      : []),
-                  ].join("\n"),
+              formatter: (items) => {
+                const index = [items].flat()[0]?.dataIndex ?? 0;
+                return tooltipElement(
+                  pointLines({
+                    category: categories[index] ?? "",
+                    name: current?.name ?? label,
+                    value: current?.values[index] ?? null,
+                    dateGrain,
+                    format,
+                    brand,
+                  }),
                 );
-              }
-              return withNotes(
-                pointTooltip({
-                  date,
-                  name: current?.name ?? label,
-                  value: current?.values[index] ?? null,
-                  ...(previous === undefined
-                    ? {}
-                    : { previous: previous.values[index] ?? null }),
-                  comparisonLabel: comparisonLabel ?? previous?.name ?? "",
-                  format,
-                  brand,
-                  direction: better,
-                }),
-              );
+              },
             },
-          },
-          ...(zoomable
-            ? {
-                toolbox: {
-                  show: true,
-                  itemSize: 0,
-                  showTitle: false,
-                  feature: {
-                    dataZoom: {
-                      yAxisIndex: "none",
-                      icon: { zoom: "path://M0,0", back: "path://M0,0" },
-                      brushStyle: { color: roles.current, opacity: 0.12 },
+            series,
+          }
+        : {
+            animation: false,
+            // Series names, so a reader can tell the actual from the plan or
+            // the previous period; one line needs none.
+            ...(lines.length > 1
+              ? {
+                  legend: {
+                    top: 0,
+                    left: 8,
+                    itemWidth: 24,
+                    itemHeight: 2,
+                    itemGap: 20,
+                    // A swatch in the line's own style, so dashed reads as dashed.
+                    data: lines.map((line) => ({
+                      name: line.name,
+                      icon:
+                        line.plan === true || line.previous === true
+                          ? "path://M0,0 L9,0 L9,2 L0,2 Z M15,0 L24,0 L24,2 L15,2 Z"
+                          : "path://M0,0 L24,0 L24,2 L0,2 Z",
+                    })),
+                  },
+                }
+              : {}),
+            grid: {
+              left: 8,
+              right: 16,
+              top: lines.length > 1 ? 40 : 16,
+              bottom: 8,
+              containLabel: true,
+            },
+            tooltip: {
+              trigger: "axis",
+              formatter: (items) => {
+                const index = [items].flat()[0]?.dataIndex ?? 0;
+                const category = categories[index] ?? "";
+                const date =
+                  dateGrain === undefined
+                    ? category
+                    : calendarDate(category, dateGrain);
+                // The tooltip is rich text: braces would start a style, so a
+                // note's text loses them and nothing else is interpreted.
+                const noted = markers
+                  .filter((marker) => marker.category === category)
+                  .map(
+                    (marker) => `Note: ${marker.text.replace(/[{}]/gu, "")}`,
+                  );
+                const withNotes = (text: string) => [text, ...noted].join("\n");
+                if (plan !== undefined && actual !== undefined) {
+                  // Every line's value, then the variance: actual minus plan,
+                  // shown when both have a value.
+                  const a = actual.values[index] ?? null;
+                  const p = plan.values[index] ?? null;
+                  return withNotes(
+                    [
+                      date,
+                      ...lines.map(
+                        (line) =>
+                          `${line.name}: ${formatValue(line.values[index] ?? null, format, brand)}`,
+                      ),
+                      ...(a !== null && p !== null
+                        ? [
+                            `Variance: ${formatDifference(a - p, format, brand)}`,
+                          ]
+                        : []),
+                    ].join("\n"),
+                  );
+                }
+                return withNotes(
+                  pointTooltip({
+                    date,
+                    name: current?.name ?? label,
+                    value: current?.values[index] ?? null,
+                    ...(previous === undefined
+                      ? {}
+                      : { previous: previous.values[index] ?? null }),
+                    comparisonLabel: comparisonLabel ?? previous?.name ?? "",
+                    format,
+                    brand,
+                    direction: better,
+                  }),
+                );
+              },
+            },
+            ...(zoomable
+              ? {
+                  toolbox: {
+                    show: true,
+                    itemSize: 0,
+                    showTitle: false,
+                    feature: {
+                      dataZoom: {
+                        yAxisIndex: "none",
+                        icon: { zoom: "path://M0,0", back: "path://M0,0" },
+                        brushStyle: { color: roles.current, opacity: 0.12 },
+                      },
                     },
                   },
-                },
-              }
-            : {}),
-          xAxis: {
-            type: "category",
-            data: [...categories],
-            boundaryGap: false,
-            ...(dateGrain === undefined
-              ? {}
-              : {
-                  axisLabel: {
-                    formatter: (value: string) =>
-                      calendarDate(value, dateGrain),
-                  },
-                }),
-          },
-          yAxis: {
-            type: "value",
-            scale: true,
-            axisLabel: {
-              formatter: (value: number) =>
-                formatValue(value, format, {
-                  ...brand,
-                  notation: "compact",
-                  maximumSignificantDigits: significantDigits(value),
-                }),
+                }
+              : {}),
+            xAxis: {
+              type: "category",
+              data: [...categories],
+              boundaryGap: false,
+              ...(dateGrain === undefined
+                ? {}
+                : {
+                    axisLabel: {
+                      formatter: (value: string) =>
+                        calendarDate(value, dateGrain),
+                    },
+                  }),
             },
-          },
-          series,
-        };
-    chart.setOption(option);
-    // Only a mouse drags to zoom; a finger scrolls the page and reads points.
-    const selecting = (active: boolean) => {
-      chart.dispatchAction({
-        type: "takeGlobalCursor",
-        key: "dataZoomSelect",
-        dataZoomSelectActive: active,
-      });
+            yAxis: {
+              type: "value",
+              scale: true,
+              axisLabel: {
+                formatter: (value: number) =>
+                  formatValue(value, format, {
+                    ...brand,
+                    notation: "compact",
+                    maximumSignificantDigits: significantDigits(value),
+                  }),
+              },
+            },
+            series,
+          };
+      chart.setOption(option);
+      // Only a mouse drags to zoom; a finger scrolls the page and reads points.
+      const selecting = (active: boolean) => {
+        chart.dispatchAction({
+          type: "takeGlobalCursor",
+          key: "dataZoomSelect",
+          dataZoomSelectActive: active,
+        });
+      };
+      const pointer = (event: PointerEvent) => {
+        selecting(event.pointerType === "mouse");
+      };
+      if (zoomable) {
+        selecting(
+          typeof window.matchMedia === "function" &&
+            window.matchMedia("(hover: hover) and (pointer: fine)").matches,
+        );
+        element.addEventListener("pointerdown", pointer, { capture: true });
+        chart.on("datazoom", () => {
+          setZoomed(zoomedIn(chart.getOption()));
+        });
+      }
+      let published = false;
+      if (scope !== undefined) {
+        chart.on("updateAxisPointer", (event) => {
+          const info = (
+            event as { axesInfo?: { axisDim?: string; value?: unknown }[] }
+          ).axesInfo?.find((axis) => axis.axisDim === "x");
+          const date =
+            typeof info?.value === "number"
+              ? categories[info.value]
+              : undefined;
+          published = date !== undefined;
+          publishHover(date === undefined ? null : { ...scope, date });
+        });
+        chart.on("globalout", () => {
+          published = false;
+          publishHover(null);
+        });
+      }
+      const observer = redrawOnResize(chart, element);
+      return () => {
+        observer.disconnect();
+        element.removeEventListener("pointerdown", pointer, { capture: true });
+        if (published) publishHover(null);
+        chartRef.current = null;
+        chart.dispose();
+        setZoomed(false);
+      };
     };
-    const pointer = (event: PointerEvent) => {
-      selecting(event.pointerType === "mouse");
-    };
-    if (zoomable) {
-      selecting(
-        typeof window.matchMedia === "function" &&
-          window.matchMedia("(hover: hover) and (pointer: fine)").matches,
-      );
-      element.addEventListener("pointerdown", pointer, { capture: true });
-      chart.on("datazoom", () => {
-        setZoomed(zoomedIn(chart.getOption()));
-      });
-    }
-    let published = false;
-    if (scope !== undefined) {
-      chart.on("updateAxisPointer", (event) => {
-        const info = (
-          event as { axesInfo?: { axisDim?: string; value?: unknown }[] }
-        ).axesInfo?.find((axis) => axis.axisDim === "x");
-        const date =
-          typeof info?.value === "number" ? categories[info.value] : undefined;
-        published = date !== undefined;
-        publishHover(date === undefined ? null : { ...scope, date });
-      });
-      chart.on("globalout", () => {
-        published = false;
-        publishHover(null);
-      });
-    }
-    const observer = redrawOnResize(chart, element);
+    // The figures around it show first; the page settles, and an export
+    // prints, only once it has drawn (draw-queue.ts, pages/settled.ts).
+    element.setAttribute("data-custom-settled", "pending");
+    element.setAttribute("data-loading", "");
+    let undraw: (() => void) | undefined;
+    const cancel = drawWhenSeen(element, () => {
+      undraw = draw();
+      element.setAttribute("data-custom-settled", "passed");
+      element.removeAttribute("data-loading");
+    });
     return () => {
-      observer.disconnect();
-      element.removeEventListener("pointerdown", pointer, { capture: true });
-      if (published) publishHover(null);
-      chartRef.current = null;
-      chart.dispose();
-      setZoomed(false);
+      cancel();
+      undraw?.();
     };
   }, [
     categories,
@@ -427,6 +450,8 @@ export function LineView({
   const chart = (
     <div
       ref={target}
+      data-custom-settled="pending"
+      data-loading=""
       role="img"
       aria-label={summary}
       tabIndex={sparkline && steppable ? 0 : undefined}

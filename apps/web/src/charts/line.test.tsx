@@ -540,3 +540,61 @@ it("gives a sparkline no visible summary: its tile says it", () => {
   renderSparkline();
   expect(document.querySelector("[data-mb-summary]")).toBeNull();
 });
+
+it("keeps the page from settling until a chart waiting its turn has drawn", async () => {
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame"],
+  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  let report: (near: boolean) => void = () => undefined;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        report = (near) => {
+          const target = document.querySelector("[data-custom-settled]");
+          if (target === null) throw new Error("No chart element");
+          callback(
+            [{ target, isIntersecting: near } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+        };
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+    },
+  );
+  try {
+    act(() => {
+      root = createRoot(
+        document.body.appendChild(document.createElement("div")),
+      );
+      root.render(
+        <LineView
+          categories={["2026-09-07"]}
+          lines={[{ name: "Sales", values: [14000] }]}
+          format="#,##0"
+          brand={{ locale: "en-US", currency: "GBP" }}
+          label="Sales trend"
+        />,
+      );
+    });
+    const element = document.querySelector("[data-custom-settled]");
+    expect(element?.getAttribute("data-custom-settled")).toBe("pending");
+    expect(element?.hasAttribute("data-loading")).toBe(true);
+    expect(chart.setOption).not.toHaveBeenCalled();
+    report(true);
+    await act(() => vi.advanceTimersByTimeAsync(20));
+    expect(chart.setOption).toHaveBeenCalledTimes(1);
+    expect(element?.getAttribute("data-custom-settled")).toBe("passed");
+    expect(element?.hasAttribute("data-loading")).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
