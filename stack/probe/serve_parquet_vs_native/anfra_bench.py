@@ -48,22 +48,45 @@ def sh(*arguments: str) -> str:
     return done.stdout.strip()
 
 
-def build_native(views: Path, out: Path) -> float:
-    """Copies every view of the serving file into a native table, same names."""
+def build_native(views: Path, out: Path, mounts: list[str]) -> float:
+    """Copies every view of the serving file into a native table, same names.
+
+    The copy runs here, not in anfra's container, so a view naming a container
+    path (a host:container mount) is read through its host path instead.
+    """
     if out.exists():
         out.unlink()
+    moved = [
+        (inside, host)
+        for host, _, inside in (m.partition(":") for m in mounts)
+        if inside and inside != host
+    ]
     started = time.perf_counter()
     con = duckdb.connect(str(out))
     con.execute(f"attach '{views}' as v (read_only)")
     rows = con.execute(
-        "select schema_name, view_name from duckdb_views() "
+        "select schema_name, view_name, sql from duckdb_views() "
         "where database_name = 'v' and not internal order by 1, 2"
     ).fetchall()
-    for schema, view in rows:
+    for schema, view, text in rows:
         con.execute(f'create schema if not exists "{schema}"')
+        if not moved:
+            con.execute(
+                f'create table "{schema}"."{view}" as '
+                f'select * from v."{schema}"."{view}"'
+            )
+            continue
+        sql = text
+        for inside, host in moved:
+            sql = sql.replace(f"'{inside}", f"'{host}")
+        # The view, read from host paths, then its table under the same name.
+        con.execute(sql)
         con.execute(
-            f'create table "{schema}"."{view}" as select * from v."{schema}"."{view}"'
+            f'create table "{schema}"."{view}__native" as '
+            f'select * from "{schema}"."{view}"'
         )
+        con.execute(f'drop view "{schema}"."{view}"')
+        con.execute(f'alter table "{schema}"."{view}__native" rename to "{view}"')
     con.execute("detach v")
     con.execute("checkpoint")
     con.close()
@@ -105,8 +128,14 @@ def repo_for(work: Path, semantic: Path, variant: str, path: str) -> Path:
     return repo
 
 
+def duckdb_platform() -> str:
+    """The platform folder DuckDB reads extensions from, for Docker's host."""
+    arch = sh("docker", "info", "--format", "{{.Architecture}}")
+    return {"x86_64": "linux_amd64", "aarch64": "linux_arm64"}[arch]
+
+
 def start(
-    name: str, repo: Path, mounts: list[Path], ext: Path, cpus: str, memory: str
+    name: str, repo: Path, mounts: list[str], ext: Path, cpus: str, memory: str
 ) -> str:
     arguments = [
         "docker",
@@ -140,10 +169,12 @@ def start(
         "--volume",
         f"{repo}:/repo:ro",
         "--volume",
-        f"{ext}:/home/anfra/.duckdb/extensions/v1.5.6/linux_arm64:ro",
+        f"{ext}:/home/anfra/.duckdb/extensions/v1.5.6/{duckdb_platform()}:ro",
     ]
+    # A mount is a folder, at the same path inside, or host:container.
     for mount in mounts:
-        arguments += ["--volume", f"{mount}:{mount}:ro"]
+        host, _, inside = mount.partition(":")
+        arguments += ["--volume", f"{host}:{inside or host}:ro"]
     arguments += [
         "--workdir",
         "/repo",
@@ -286,7 +317,7 @@ def run_variant(variant: str, url: str, name: str, pages: dict, warm: int) -> di
             )
         report[page] = {
             "cold_page_cpu_ms": after["cpu_ms"] - before["cpu_ms"],
-            "warm_page_cpu_ms_med": statistics.median(warm_cpu),
+            "warm_page_cpu_ms_med": statistics.median(warm_cpu) if warm_cpu else None,
             "cold_warehouse_ms": sum(b["cold"].get("warehouse", 0) for b in per_block),
             "warm_warehouse_ms": sum(b["warm_warehouse_med"] or 0 for b in per_block),
             "blocks": per_block,
@@ -305,10 +336,10 @@ def main() -> None:
     )
     parser.add_argument(
         "--mount",
-        type=Path,
         action="append",
         required=True,
-        help="a folder anfra reads the Parquet from, read-only",
+        help="a folder anfra reads the Parquet from, read-only: a path, mounted "
+        "at the same path, or host:container when the views name container paths",
     )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--pages", type=Path, required=True)
@@ -319,13 +350,18 @@ def main() -> None:
     parser.add_argument("--cpus", default="2.0")
     parser.add_argument("--memory", default="2g")
     parser.add_argument("--variants", default="views,frozen,native")
+    parser.add_argument(
+        "--ready-aql",
+        default="explore { measures { number_of_orders } }",
+        help="a trivial query on the first block's dataset, sent until anfra answers",
+    )
     options = parser.parse_args()
     work = options.out.resolve()
     work.mkdir(parents=True, exist_ok=True)
     pages = json.loads(options.pages.read_text())
     views = str(options.views.resolve())
     build = {
-        "native_s": build_native(Path(views), work / "native.duckdb"),
+        "native_s": build_native(Path(views), work / "native.duckdb", options.mount),
         "frozen_s": freeze(options.catalog.resolve(), work / "frozen.ducklake"),
         "views_bytes": os.path.getsize(views),
         "native_bytes": os.path.getsize(work / "native.duckdb"),
@@ -352,18 +388,13 @@ def main() -> None:
                 url = start(
                     name,
                     repos[variant],
-                    [*(m.resolve() for m in options.mount), work],
+                    [*options.mount, str(work)],
                     options.ducklake_ext.resolve(),
                     options.cpus,
                     options.memory,
                 )
                 # A trivial query, so every page block still reads cold.
-                ready(
-                    url,
-                    first["dataset"],
-                    "explore { measures { number_of_orders } }",
-                    name,
-                )
+                ready(url, first["dataset"], options.ready_aql, name)
                 this_round[variant] = {
                     "start_cgroup": cgroup(name),
                     **run_variant(variant, url, name, pages, options.warm),
