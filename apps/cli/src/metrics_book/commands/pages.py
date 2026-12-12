@@ -193,22 +193,22 @@ def plan(
     """Show the queries the API runs to read a deployed page.
 
     Asks the page read for its plan without running it: each query's dataset,
-    priority (0 is the top of the page), the blocks and parts it serves and
-    its AQL and sql_kept, how long its compiled SQL is kept for the next read
-    (every_day, utc_day, or undated_only: only if it compiles to no date
-    bound), plus the parts refused before any query. dated_sql.kept is false
-    when an AML token stops this deployment keeping dated SQL; its
-    semantic.sql_not_kept code and suggestion say how to fix it. The plan is decided and
-    audited as the read is, for this credential. With --measure the read runs
-    too, charged as a page read, and each query gains anfra's compile, run and
-    warehouse time in milliseconds. measured.timing says where the read's time
-    went: total_ms, warehouse_ms (SQL running in the warehouse, overlaps counted
-    once), overhead_ms (the rest), each stage's calls and wall time, and
-    critical_path, the total split by the stage running at each instant.
-    measured.client_ms is the read as this command waited for it. A page that
-    needs more than 40 queries is refused with page.too_many_queries naming
-    the blocks to split; a page this credential may not open answers
-    remote.not_found or remote.forbidden.
+    priority (0 is the top of the page), the blocks and parts it serves and its
+    AQL and sql_kept, the longest its compiled SQL may be kept for the next read
+    (every_day, utc_day, or undated_only: only if it compiles to no date bound;
+    never if it has a timestamp bound), plus the parts refused before any query.
+    dated_sql.kept is false when an AML token stops this deployment keeping
+    dated SQL; its semantic.sql_not_kept code and suggestion say how to fix it.
+    The plan is decided and audited as the read is, for this credential. With
+    --measure the read runs too, charged as a page read, and each query gains
+    anfra's compile, run and warehouse time in milliseconds. measured.timing
+    says where the read's time went: total_ms, warehouse_ms (SQL running in the
+    warehouse, overlaps counted once), overhead_ms (the rest), each stage's
+    calls and wall time, and critical_path, the total split by the stage running
+    at each instant. measured.client_ms is the read as this command waited for
+    it. A page that needs more than 40 queries is refused with
+    page.too_many_queries naming the blocks to split; a page this credential may
+    not open answers remote.not_found or remote.forbidden.
     Example: mb pages plan management/overview --filter period=last_30_days --json
     """
     body: JsonObject = {"filters": json_value(_filters(filters))}

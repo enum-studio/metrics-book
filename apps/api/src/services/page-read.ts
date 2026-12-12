@@ -123,9 +123,10 @@ export const pagePlanAnswer = z.object({
       priority: z.number().int(),
       parts: z.array(planPart),
       /**
-       * How long its compiled SQL is kept for the next read: every_day
-       * (fixed page dates), utc_day (until midnight UTC) or undated_only
-       * (kept only if it compiles to no date bound).
+       * The longest its compiled SQL may be kept for the next read:
+       * every_day (fixed page dates), utc_day (until midnight UTC) or
+       * undated_only (only if it compiles to no date bound). The run keeps
+       * it only if its compiled SQL also has no timestamp bound.
        */
       sql_kept: z.enum(["every_day", "utc_day", "undated_only"]),
     }),
