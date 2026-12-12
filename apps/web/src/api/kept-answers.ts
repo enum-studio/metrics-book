@@ -19,8 +19,8 @@ import { forgetEarlyReads } from "../pages/early-read";
  * checked against the document's own `/api/v1/me` before anything renders
  * (the HTML's head preloads it, index.html), so a view as someone else, which
  * loads a new document, never shows a previous account's answers. A sign-in
- * from another tab after the head was read is caught at the next reload or
- * 401. When the version (`/api/v1/cache`) is the one they were
+ * as another person from another tab after the head was read is caught at
+ * the next reload; a sign-out, at the next 401. When the version (`/api/v1/cache`) is the one they were
  * read under, an answer inside the project's fresh window is shown without
  * asking the api; otherwise every answer is shown and asked again. Sign-out,
  * an ended session and the start or end of a view remove them
