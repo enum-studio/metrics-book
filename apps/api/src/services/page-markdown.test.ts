@@ -73,8 +73,11 @@ import type { QueryInput, QueryAnswer } from "./query.js";
 import type { RecordAnswer } from "./records.js";
 import type { MetricEdges } from "./catalog.js";
 import type { PageRead, PageReadOptions } from "./page-read.js";
+import type { AlertService } from "./alerts.js";
 import type { PageAsk } from "./page-plan.js";
 import { ServiceError } from "./service-error.js";
+
+type AlertAnswer = Awaited<ReturnType<AlertService["evaluate"]>>[number];
 
 const principal: Principal = {
   id: "reader",
@@ -2036,6 +2039,8 @@ function sharedPageRead(
   asks: PageAsk[],
   answerOf: (ask: PageAsk) => QueryAnswer | "refused" | "unanswered" | "fails",
   start?: () => Promise<void>,
+  /** The alerts blocks the read answers: their rules and line, refused without alerts. */
+  alerts: { block: string; rules: string[]; alerts?: AlertAnswer[] }[] = [],
 ) {
   const calls: {
     started: { as: Principal; path: string; input: unknown }[];
@@ -2052,6 +2057,7 @@ function sharedPageRead(
       return {
         plan: { queries: [], refused: [] },
         asks,
+        alerts: alerts.map(({ block, rules }) => ({ block, rules })),
         async run(emit, signal) {
           calls.signal = signal;
           calls.stoppedAtRun = signal?.aborted;
@@ -2069,6 +2075,16 @@ function sharedPageRead(
                 : { block: ask.block, part: ask.part, answer },
             );
           }
+          for (const { block, alerts: answered } of alerts)
+            await emit(
+              answered === undefined
+                ? {
+                    block,
+                    part: "alerts",
+                    error: { status: 409, code: "conflict", message: "No." },
+                  }
+                : { block, part: "alerts", alerts: answered },
+            );
           await emit({ done: true, queries: asks.length, timings: [] });
         },
       };
@@ -2382,4 +2398,45 @@ it("asks a linked table's query again when the read's answer to it was not store
   })(principal, tablePage);
   expect(text).toBe(ownText);
   expect(reads.map((read) => read.input)).toEqual(own);
+});
+
+it("takes an alerts block's rules from the read, and evaluates them itself when the read refused them or named others", async () => {
+  const blocks: PageAnswer["sections"][number]["blocks"] = [
+    { alerts: { rules: ["sales_down"] } },
+    { alerts: { rules: ["sales_down", "orders_down"] } },
+    { alerts: { rules: ["late_orders"] } },
+    { alerts: { rules: ["hidden_here"], exports: ["pdf"] } },
+  ];
+  const alertsPage = { ...sharedPage, sections: [{ title: "Alerts", blocks }] };
+  const own = reader();
+  const ownText = await own.markdown(principal, alertsPage, { country: "DK" });
+  const evaluated: (readonly string[])[] = [];
+  const { dependencies } = reader();
+  const answered = await dependencies.alerts.evaluate(principal, [
+    "sales_down",
+  ]);
+  const shared = sharedPageRead([], () => "unanswered", undefined, [
+    // The same rules: Markdown writes the read's answer.
+    { block: "0.0", rules: ["sales_down"], alerts: answered },
+    // Other rules than the block names: Markdown evaluates its own.
+    { block: "0.1", rules: ["sales_down"], alerts: answered },
+    // Refused: Markdown evaluates the block itself, as it would alone.
+    { block: "0.2", rules: ["late_orders"] },
+  ]);
+  const text = await createPageMarkdown({
+    ...dependencies,
+    alerts: {
+      evaluate: (as, rules) => {
+        evaluated.push(rules);
+        return dependencies.alerts.evaluate(as, rules);
+      },
+    },
+    pageRead: shared.pageRead,
+  })(principal, alertsPage, { country: "DK" });
+  expect(text).toBe(ownText);
+  expect(evaluated).toEqual([["sales_down", "orders_down"], ["late_orders"]]);
+  // The read answers only the alerts blocks Markdown writes.
+  expect(
+    ["0.0", "0.3"].map((block) => shared.calls.options?.alerts?.(block)),
+  ).toEqual([true, false]);
 });

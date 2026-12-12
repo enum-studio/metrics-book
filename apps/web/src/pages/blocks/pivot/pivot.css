@@ -11,7 +11,7 @@
   max-width: 100%;
   overflow: hidden;
   border: 1px solid var(--mb-border);
-  border-radius: var(--radius-card, 0.5rem);
+  border-radius: var(--radius-card);
   background: var(--mb-surface);
 }
 .mb-pivot {
@@ -42,7 +42,7 @@
   .mb-pivot {
     mask-image: linear-gradient(
       to right,
-      #000 calc(100% - var(--edge-end)),
+      var(--mask-opaque) calc(100% - var(--edge-end)),
       transparent
     );
     animation: mb-pivot-edge linear both;

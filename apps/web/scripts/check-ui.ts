@@ -1,4 +1,4 @@
-import { SAMPLE_DAY } from "./records-sample.ts";
+import { SAMPLE_DAY } from "./sample-day.ts";
 // Screenshots every route of the spec's table at 1920, 1280, 768 and 375 px
 // (wide monitor, laptop, tablet, phone), in light and
 // dark, into test-results/check-ui/. It starts the api from this checkout's

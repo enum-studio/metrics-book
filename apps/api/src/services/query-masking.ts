@@ -28,6 +28,7 @@ import {
   passthroughCall,
 } from "../semantic/passthrough.js";
 import type { QueryColumn } from "../semantic/types.js";
+import { clipName } from "../semantic/plan-syntax.js";
 import type { ReadPool } from "./catalog.js";
 import type { Queryable } from "./freshness.js";
 import {
@@ -142,6 +143,12 @@ type TagCatalog = {
 const tagList = z.array(z.string());
 const measureTags = z.record(z.string(), tagList);
 const fold = (name: string) => name.toLowerCase();
+/**
+ * A header field as the plan's parse names its output: libpg-query cuts a
+ * name to 63 bytes, and the plan check accepts a longer one only as a label
+ * of the outermost select no other name shares (plan-syntax.ts).
+ */
+const planName = (name: string) => fold(clipName(name));
 /** The prefix of the metric `mb build` adds to bind an alert to its served AML (semantic_source.py). */
 export const SOURCE_CHECK_PREFIX = "mb_source_";
 
@@ -372,6 +379,8 @@ async function tagCatalog(
 
 /** What one kept catalog may hold, counted as fitsPlacementCache counts. */
 export const PLACEMENT_CACHE_BYTES = 8 * 1024 * 1024;
+/** How many catalogs, one per dataset and runs in force, the reader keeps. */
+export const PLACEMENT_CACHE_CATALOGS = 4;
 
 // A kept catalog holds every tagged column, recorded relation and flag of its
 // runs, and a dimension may put its tags on many columns. Count each string
@@ -411,7 +420,7 @@ function fitsPlacementCache(catalog: TagCatalog): boolean {
 export function createPlacementReader(pool: Pool) {
   const validate = createValidatedPlacementReader(pool);
   const perRequest = new WeakMap<object, Map<string, Promise<TagCatalog>>>();
-  return (
+  const read = (
     dataset: string,
     runs: RunsInForce,
     request?: object,
@@ -425,19 +434,20 @@ export function createPlacementReader(pool: Pool) {
     }
     const kept = shared.get(key);
     if (kept) return kept;
-    const read = validate(dataset, runs);
-    shared.set(key, read);
+    const reading = validate(dataset, runs);
+    shared.set(key, reading);
     // A failed read is not shared: the request's next query reads again.
     const own = shared;
-    read.catch(() => {
-      if (own.get(key) === read) own.delete(key);
+    reading.catch(() => {
+      if (own.get(key) === reading) own.delete(key);
     });
-    return read;
+    return reading;
   };
+  return Object.assign(read, { kept: validate.kept });
 }
 
 /**
- * Keeps up to four catalogs, each with the mark of the snapshot it was read
+ * Keeps up to PLACEMENT_CACHE_CATALOGS catalogs, each with the mark of the snapshot it was read
  * in. A kept catalog is served while its mark holds: every committed write to
  * a table tagCatalog reads records itself in change_record, domain catalog,
  * in the writer's own transaction. A miss marks the snapshot it reads the catalog
@@ -449,7 +459,11 @@ function createValidatedPlacementReader(pool: Pool) {
   const cache = new Map<string, Entry>();
   const remember = (key: string, entry: Entry) => {
     const first = cache.keys().next();
-    if (!cache.has(key) && cache.size >= 4 && !first.done)
+    if (
+      !cache.has(key) &&
+      cache.size >= PLACEMENT_CACHE_CATALOGS &&
+      !first.done
+    )
       cache.delete(first.value);
     cache.set(key, entry);
   };
@@ -457,7 +471,10 @@ function createValidatedPlacementReader(pool: Pool) {
   const skip = (key: string) => {
     remember(key, { skipUntil: Date.now() + 60_000 });
   };
-  return async (dataset: string, runs: RunsInForce): Promise<TagCatalog> => {
+  const read = async (
+    dataset: string,
+    runs: RunsInForce,
+  ): Promise<TagCatalog> => {
     const key = JSON.stringify([dataset, runs.stamp]);
     if (key.length > 4096)
       return readSnapshot(pool, (db) => tagCatalog(db, dataset, runs));
@@ -496,6 +513,23 @@ function createValidatedPlacementReader(pool: Pool) {
       }
     });
   };
+  /**
+   * The datasets whose newest entry is a kept catalog. One too large to keep
+   * is left out, though an older generation of it is still kept, so nothing
+   * reads it whole again on every pass.
+   */
+  const kept = (): string[] => {
+    const newest = new Map<string, Entry>();
+    for (const [key, entry] of cache) {
+      const [dataset] = JSON.parse(key) as [string, string];
+      newest.delete(dataset);
+      newest.set(dataset, entry);
+    }
+    return [...newest]
+      .filter(([, entry]) => "mark" in entry)
+      .map(([dataset]) => dataset);
+  };
+  return Object.assign(read, { kept });
 }
 
 /**
@@ -1299,7 +1333,8 @@ async function readMasking(
         fieldTags(
           catalog,
           column,
-          outputs.find((each) => fold(each.name) === fold(name))?.reads ?? [],
+          outputs.find((each) => fold(each.name) === planName(name))?.reads ??
+            [],
           lastRelations,
           context.sourceCheck,
         );
@@ -1321,7 +1356,8 @@ async function readMasking(
         const column = fieldOf(name);
         if (!column) return [];
         const reads =
-          outputs.find((each) => fold(each.name) === fold(name))?.reads ?? [];
+          outputs.find((each) => fold(each.name) === planName(name))?.reads ??
+          [];
         return [
           ...new Set([
             ...tagsOf(name, column),
@@ -1346,7 +1382,9 @@ async function readMasking(
       const unattributed = new Map<string, string>();
       for (const name of fields) {
         const column = fieldOf(name);
-        const output = checked.find((each) => fold(each.name) === fold(name));
+        const output = checked.find(
+          (each) => fold(each.name) === planName(name),
+        );
         if (!column || !output) continue;
         const tags = tagsOf(name, column).filter((tag) => masked.has(tag));
         if (tags.length === 0) continue;
@@ -1620,12 +1658,12 @@ function outputMasks(
   const names = plan.map((each) => fold(each.name));
   if (
     new Set(names).size !== names.length ||
-    new Set(fields.map(fold)).size !== fields.length
+    new Set(fields.map(planName)).size !== fields.length
   )
     throw notChecked("aql", masking.masked);
   for (const name of fields) {
     const column = columns.find((each) => each.name === name);
-    const output = plan.find((each) => fold(each.name) === fold(name));
+    const output = plan.find((each) => fold(each.name) === planName(name));
     if (!column || !output) throw notChecked(name, masking.masked);
     const source = semanticField(column);
     const unfit = masking.catalog.fieldsUnfit.get(fold(source)) ?? [];

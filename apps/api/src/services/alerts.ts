@@ -28,6 +28,17 @@ import type { Mask } from "./masking.js";
 export type AlertWindow = { rule: string; metric: string; period: string };
 
 /**
+ * A page read an alerts block is answered in: its decisions and value
+ * queries are filed under the read's request, and its queries take the
+ * block's place among the read's. Each value query still pays its own
+ * rate-limit token, as it does through GET /api/v1/alerts.
+ */
+export type AlertRead = {
+  requestId: string;
+  place: { rank: number; read: string };
+};
+
+/**
  * A field of an alert that a policy tag masks for the principal it was
  * evaluated for: the metric (`dataset.metric`) or a breakdown dimension, the
  * tag, and the mask the values carry. A masked metric evaluates to null, so
@@ -35,6 +46,38 @@ export type AlertWindow = { rule: string; metric: string; period: string };
  * the query was refused because of the tag.
  */
 export type AlertMaskedField = { field: string; tag: string; mask?: Mask };
+
+/** How many of a request's alert rules are checked or read at once. */
+const RULES_AT_ONCE = 4;
+
+/**
+ * Runs `work` for each item, RULES_AT_ONCE at a time, and answers in the
+ * items' order. The first failure aborts `stop`, starts no further item and
+ * fails the whole call, as a loop over them would.
+ */
+async function byRule<T, R>(
+  items: readonly T[],
+  stop: AbortController,
+  work: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length && !stop.signal.aborted) {
+      const index = next++;
+      try {
+        results[index] = await work(items[index] as T);
+      } catch (error) {
+        stop.abort();
+        throw error;
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(RULES_AT_ONCE, items.length) }, lane),
+  );
+  return results;
+}
 
 const MASKING_REFUSALS: ReadonlySet<string> = new Set([
   "masked_field_denied",
@@ -73,6 +116,7 @@ export function createAlertService({
     masked: Map<string, AlertMaskedField>,
     shown: Set<string> | undefined,
     responseSignal?: AbortSignal,
+    read?: AlertRead,
   ): Promise<AlertValue[]> {
     const dimensions = rule.by ?? [];
     const sourceCheck = `mb_source_${sourceDigest}`;
@@ -93,6 +137,10 @@ export function createAlertService({
         },
         {
           responseSignal,
+          ...(read !== undefined && {
+            requestId: read.requestId,
+            place: read.place,
+          }),
           // Only this exact source check carries no tag.
           sourceCheck,
           // A page export reads an alert under its pinned source receipt and
@@ -188,15 +236,16 @@ export function createAlertService({
       sourceDigest?: string,
       personalRule?: CatalogAlertRule,
       shown?: Set<string>,
+      read?: AlertRead,
     ) {
-      const answers = [];
-      const available: {
-        rule: CatalogAlertRule;
-        digest: string;
-        generation: string;
-        receipt: string;
-      }[] = [];
-      for (const name of ruleNames) {
+      // Rules are checked, then read, a few at a time; answers keep the
+      // order the rules were named in. A rule that fails with anything but
+      // "not found" fails the request and stops the rules still running.
+      const stop = new AbortController();
+      const ruleSignal = responseSignal
+        ? AbortSignal.any([responseSignal, stop.signal])
+        : stop.signal;
+      const checked = await byRule(ruleNames, stop, async (name) => {
         const declared = personalRule ?? byName.get(name);
         try {
           // A missing name takes the same lookup, decisions and audit path as a hidden rule.
@@ -271,80 +320,100 @@ export function createAlertService({
                 rows: 0,
               };
             },
+            // Inside a page read, the rule's decision is filed under the read.
+            read?.requestId,
           );
-          available.push(rule);
+          return rule;
         } catch (error) {
-          if (error instanceof ServiceError && error.status === 404) continue;
+          if (error instanceof ServiceError && error.status === 404)
+            return undefined;
           throw error;
         }
-      }
+      });
+      const available = checked.filter((rule) => rule !== undefined);
       // A refused rule must fail the request before any other rule reads data.
-      for (const { rule, digest, generation, receipt } of available) {
-        try {
-          const metric = await catalog.getMetric(principal, {
-            name: `${rule.metric.dataset}.${rule.metric.metric}`,
-          });
-          const date = metric.values?.date;
-          if (date === undefined || date === null) throw notFound("not_found");
-          const effectiveDate = principal.page_export
-            ? new Date(`${principal.page_export.reference_date}T00:00:00Z`)
-            : asOf;
-          const period = alertPeriod(
-            rule.grain,
-            queries.weekStarts,
-            effectiveDate,
-          );
-          const masked = new Map<string, AlertMaskedField>();
-          const current = await values(
-            principal,
-            rule,
-            date,
-            period,
-            digest,
-            masked,
-            shown,
-            responseSignal,
-          );
-          const previous =
-            "change" in rule.when
-              ? await values(
-                  principal,
-                  rule,
-                  date,
-                  comparisonPeriod(period, rule.grain, rule.when.against),
-                  digest,
-                  masked,
-                  shown,
-                  responseSignal,
-                )
-              : [];
-          answers.push({
-            generation,
-            receipt,
-            answer: {
-              rule: rule.name,
-              when: rule.when,
-              ...("outside" in rule.when ? { expected: rule.expected } : {}),
-              format: metric.format,
-              severity: rule.severity,
-              ...(rule.labels === undefined ? {} : { labels: rule.labels }),
-              metric: rule.metric,
-              period,
-              groups: alertGroups(rule.when, current, previous, rule.expected),
-              ...(masked.size > 0 && {
-                masked_fields: [...masked.values()].sort(
-                  (left, right) =>
-                    left.field.localeCompare(right.field) ||
-                    left.tag.localeCompare(right.tag),
+      const evaluated = await byRule(
+        available,
+        stop,
+        async ({ rule, digest, generation, receipt }) => {
+          try {
+            const metric = await catalog.getMetric(principal, {
+              name: `${rule.metric.dataset}.${rule.metric.metric}`,
+            });
+            const date = metric.values?.date;
+            if (date === undefined || date === null)
+              throw notFound("not_found");
+            const effectiveDate = principal.page_export
+              ? new Date(`${principal.page_export.reference_date}T00:00:00Z`)
+              : asOf;
+            const period = alertPeriod(
+              rule.grain,
+              queries.weekStarts,
+              effectiveDate,
+            );
+            const masked = new Map<string, AlertMaskedField>();
+            // The period and its comparison read side by side; one that fails
+            // stops the other, and fails the rule as it did one after another.
+            const sibling = new AbortController();
+            const periodSignal = AbortSignal.any([ruleSignal, sibling.signal]);
+            const periodValues = (over: AlertPeriod) =>
+              values(
+                principal,
+                rule,
+                date,
+                over,
+                digest,
+                masked,
+                shown,
+                periodSignal,
+                read,
+              ).catch((error: unknown) => {
+                sibling.abort();
+                throw error;
+              });
+            const [current, previous] = await Promise.all([
+              periodValues(period),
+              "change" in rule.when
+                ? periodValues(
+                    comparisonPeriod(period, rule.grain, rule.when.against),
+                  )
+                : Promise.resolve([]),
+            ]);
+            return {
+              generation,
+              receipt,
+              answer: {
+                rule: rule.name,
+                when: rule.when,
+                ...("outside" in rule.when ? { expected: rule.expected } : {}),
+                format: metric.format,
+                severity: rule.severity,
+                ...(rule.labels === undefined ? {} : { labels: rule.labels }),
+                metric: rule.metric,
+                period,
+                groups: alertGroups(
+                  rule.when,
+                  current,
+                  previous,
+                  rule.expected,
                 ),
-              }),
-            },
-          });
-        } catch (error) {
-          if (error instanceof ServiceError && error.status === 404) continue;
-          throw error;
-        }
-      }
+                ...(masked.size > 0 && {
+                  masked_fields: [...masked.values()].sort(
+                    (left, right) =>
+                      left.field.localeCompare(right.field) ||
+                      left.tag.localeCompare(right.tag),
+                  ),
+                }),
+              },
+            };
+          } catch (error) {
+            if (error instanceof ServiceError && error.status === 404)
+              return undefined;
+            throw error;
+          }
+        },
+      );
+      const answers = evaluated.filter((answer) => answer !== undefined);
       if (!answers.length) return [];
       const current = (
         await pool.query<{ id: string; git_sha: string }>(CURRENT_CATALOG)
@@ -384,6 +453,28 @@ export function createAlertService({
         shown,
       );
     },
+    /**
+     * An alerts block's rules, answered inside a page read: the same checks,
+     * decisions, audit and answer as `evaluate`, with the value queries
+     * carried by the read.
+     */
+    evaluateInRead(
+      principal: Principal,
+      ruleNames: readonly string[],
+      read: AlertRead,
+      responseSignal?: AbortSignal,
+    ) {
+      return service.evaluate(
+        principal,
+        ruleNames,
+        undefined,
+        responseSignal,
+        undefined,
+        undefined,
+        undefined,
+        read,
+      );
+    },
     evaluatePersonal(
       principal: Principal,
       owner: string,
@@ -412,3 +503,4 @@ export function createAlertService({
     },
   };
 }
+export type AlertService = ReturnType<typeof createAlertService>;
