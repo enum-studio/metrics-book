@@ -46,6 +46,12 @@ What does not change: one service, one image, the same hardening, networks
 and mounts, only the api on its `query` network, and the allowlist,
 admission, Cerbos and audit before a process is chosen.
 
+Each replica keeps anfra's CPU weight, so in share mode anfra's replicas
+together weigh more against the api under contention and may use more cores
+than anfra's share; the api keeps its own weight, and cap mode caps the
+total. `/health` reports anfra up while any process answers; the api logs
+a warning whenever the count of processes not answering changes.
+
 Each DuckDB query in cap mode runs on fewer threads, since its process holds
 fewer cores. A page's queries run side by side across processes instead.
 Stops being right when anfra compiles several queries at once in one

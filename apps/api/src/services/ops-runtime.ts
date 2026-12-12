@@ -114,6 +114,9 @@ export function createOpsRuntime(deps: {
   // answer a process added: neither has loaded a dataset, so its datasets are
   // loaded again in the background, never on a reader's request.
   const anfraInstances = new Map<string, string>();
+  // How many of anfra's processes did not answer the last check: /health
+  // stays up while any answers, so a change is logged.
+  let anfraDown = 0;
   // anfra was down before its first healthy answer, so the boot warm-up's
   // probes failed and that answer's datasets are cold too.
   let downAtBoot = false;
@@ -132,6 +135,13 @@ export function createOpsRuntime(deps: {
         const processes = answer.processes ?? [
           { address: "", ok: answer.ok, instance: answer.instance },
         ];
+        const down = processes.filter((each) => !each.ok).length;
+        if (answer.processes !== undefined && down !== anfraDown)
+          deps.logger.warn("anfra processes not answering changed", {
+            down,
+            processes: processes.length,
+          });
+        anfraDown = down;
         const first = anfraInstances.size === 0;
         for (const each of processes) {
           if (!each.ok || each.instance === undefined) continue;

@@ -690,11 +690,20 @@ async function withAnfraResponse<T>(
     for (;;) {
       let kind: "http" | "stream" = "http";
       let error: AnfraError;
+      // Whether this attempt's process refused the connection: it read
+      // nothing, so the request may go to another process.
+      const sent = { refused: false };
       try {
         if (operation === "/core.query") await options.admitWarehouseQuery?.();
-        // anfra uses HTTP on private query, which guarded fetch refuses; ANFRA_URL's scheme, port and path at one of its service's addresses, plus one allowlisted operation (AGENTS.md rule 4; threat model B3).
-        // nosemgrep: no-fetch-outside-guarded-fetcher
-        const response = await fetch(request);
+        let response: Response;
+        try {
+          // anfra uses HTTP on private query, which guarded fetch refuses; ANFRA_URL's scheme, port and path at one of its service's addresses, plus one allowlisted operation (AGENTS.md rule 4; threat model B3).
+          // nosemgrep: no-fetch-outside-guarded-fetcher
+          response = await fetch(request);
+        } catch (cause) {
+          sent.refused = connectionRefused(cause);
+          throw cause;
+        }
         if (response.ok && streaming) kind = "stream";
         return await consume(response, signal, () => {
           delivery.delivered = true;
@@ -702,12 +711,14 @@ async function withAnfraResponse<T>(
       } catch (cause) {
         // A process that refused the connection read nothing: send once
         // to another, while there is one, unless this one was asked for.
+        // Any other failure, a dropped connection or a broken answer
+        // included, may come after anfra ran the query, and is never resent
+        // here.
         if (
-          cause instanceof TypeError &&
+          sent.refused &&
           options.process === undefined &&
           !retried &&
           !signal.aborted &&
-          !delivery.delivered &&
           processes.count() > 1
         ) {
           attempt.abort();
@@ -1343,6 +1354,24 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
 }
 
 /** One anfra process's health: its address and its run's instance id. */
+/**
+ * Whether a fetch failed because the process refused the connection, so it
+ * read no byte of the request: ECONNREFUSED in the cause chain, or in every
+ * address a connection attempt tried.
+ */
+export function connectionRefused(cause: unknown): boolean {
+  for (let at = cause, depth = 0; at instanceof Error && depth < 4; depth++) {
+    if ((at as Error & { code?: unknown }).code === "ECONNREFUSED") return true;
+    if (at instanceof AggregateError)
+      return (
+        at.errors.length > 0 &&
+        at.errors.every((each: unknown) => connectionRefused(each))
+      );
+    at = at.cause;
+  }
+  return false;
+}
+
 export type EngineProcessHealth = {
   address: string;
   ok: boolean;

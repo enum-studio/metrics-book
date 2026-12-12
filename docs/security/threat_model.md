@@ -3189,9 +3189,14 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   (`anfra-processes.ts`). A host given as an address or `localhost` is never
   resolved. The address comes only from that resolver, never from a request;
   the allowlist, admission, Cerbos and audit run before an address is chosen.
-  A connection one replica refuses reads nothing and is sent once to
-  another; a call meant for one replica (its health check, its dataset
-  load after a restart) is never moved. A query past the count waits within its own
+  A target names a replica only from that answer; any other falls back to
+  one of its addresses. A call goes to a second replica only when the first
+  refused the connection (ECONNREFUSED before any answer), so it read no
+  byte, and only once; no warehouse ran it, so the retry budget below does
+  not count it. A dropped connection, a broken answer or any failure after
+  anfra may have read the call is never sent again by this path, and a call
+  meant for one replica (its health check, its dataset load after a
+  restart) is never moved (`anfra-processes_security_test.ts`). A query past the count waits within its own
   deadline; expiry before admission sends no request and answers 503
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or
