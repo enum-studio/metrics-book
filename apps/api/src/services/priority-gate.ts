@@ -2,14 +2,15 @@
  * A gate that runs at most `size` calls at a time. A call waiting for a
  * place goes in order of its rank, lowest first, whatever order the calls
  * arrived in: a read's queries rank by their place on the page. A call whose
- * signal aborts while it waits leaves the queue with the signal's reason.
+ * signal, or its own deadline, aborts while it waits leaves the queue with
+ * that signal's reason.
  */
 export function priorityGate(
   size: number,
 ): (
   rank: number,
   signal?: AbortSignal,
-) => <T>(call: () => Promise<T>) => Promise<T> {
+) => <T>(call: () => Promise<T>, deadline?: AbortSignal) => Promise<T> {
   let running = 0;
   const waiting: { rank: number; start: () => void }[] = [];
   const release = () => {
@@ -45,10 +46,17 @@ export function priorityGate(
       waiting.splice(at === -1 ? waiting.length : at, 0, waiter);
     });
   return (rank, signal) =>
-    async <T>(call: () => Promise<T>): Promise<T> => {
-      signal?.throwIfAborted();
+    async <T>(call: () => Promise<T>, deadline?: AbortSignal): Promise<T> => {
+      // The call's own deadline bounds its wait too, not only the read's.
+      const wait =
+        deadline === undefined
+          ? signal
+          : signal === undefined
+            ? deadline
+            : AbortSignal.any([signal, deadline]);
+      wait?.throwIfAborted();
       // Only an aborted signal leaves the queue without a place.
-      if (!(await place(rank, signal))) signal?.throwIfAborted();
+      if (!(await place(rank, wait))) wait?.throwIfAborted();
       try {
         return await call();
       } finally {
@@ -94,4 +102,20 @@ export async function inPool(
     ...Array.from({ length: lanes - early }, () => head.then(lane)),
   ]);
   if (errors.length > 0) throw errors[0];
+}
+
+/**
+ * Each value of settled work in order, or the first failure in that order.
+ * Every started read writes its own audit row, so a caller awaits
+ * Promise.allSettled first: the answer never goes out with a read still
+ * running, and the same failure answers whichever settled first.
+ */
+export function inOrder<T extends readonly unknown[]>(outcomes: {
+  -readonly [K in keyof T]: PromiseSettledResult<T[K]>;
+}): T {
+  for (const outcome of outcomes)
+    if (outcome.status === "rejected") throw outcome.reason;
+  return outcomes.map(
+    (outcome) => (outcome as PromiseFulfilledResult<unknown>).value,
+  ) as unknown as T;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inPool, priorityGate } from "./priority-gate.js";
+import { inOrder, inPool, priorityGate } from "./priority-gate.js";
 
 /** A call the test settles by hand, recording when it started. */
 function held(started: number[], rank: number) {
@@ -96,6 +96,23 @@ describe("priorityGate abort", () => {
       gate(3, stop.signal)(() => Promise.resolve(3)),
     ).rejects.toThrow("read stopped");
   });
+
+  it("drops a waiter whose own deadline passes while its read goes on", async () => {
+    const gate = priorityGate(1);
+    const started: number[] = [];
+    const first = held(started, 0);
+    const read = new AbortController();
+    const due = new AbortController();
+    const running = gate(0, read.signal)(first.call);
+    const late = gate(1, read.signal)(() => Promise.resolve(1), due.signal);
+    await tick();
+    due.abort(new Error("query deadline"));
+    await expect(late).rejects.toThrow("query deadline");
+    expect(read.signal.aborted).toBe(false);
+    first.settle();
+    await expect(running).resolves.toBe(0);
+    expect(started).toEqual([0]);
+  });
 });
 
 describe("inPool", () => {
@@ -124,5 +141,35 @@ describe("inPool", () => {
 
     for (const each of items) each.settle();
     await expect(pool).rejects.toThrow("call 0 failed");
+  });
+});
+
+describe("inOrder", () => {
+  it("answers each value in order once all have settled", async () => {
+    const [one, two] = inOrder<[number, string]>(
+      await Promise.allSettled([Promise.resolve(1), Promise.resolve("b")]),
+    );
+    expect([one, two]).toEqual([1, "b"]);
+  });
+
+  it("throws the first failure in order, not the first to settle, after all settle", async () => {
+    let lateDone = false;
+    const late = new Promise<void>((resolve) =>
+      setTimeout(() => {
+        lateDone = true;
+        resolve();
+      }, 10),
+    );
+    const outcomes = await Promise.allSettled([
+      new Promise((_, reject) =>
+        setTimeout(() => {
+          reject(new Error("first"));
+        }, 5),
+      ),
+      Promise.reject(new Error("second")),
+      late,
+    ]);
+    expect(lateDone).toBe(true);
+    expect(() => inOrder(outcomes)).toThrow("first");
   });
 });

@@ -18,6 +18,7 @@ import { invalidName } from "./audit-name.js";
 import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
 import { auditedRead } from "./audited-read.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
+import { inOrder } from "./priority-gate.js";
 import { recordDatasets } from "./records.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
 import { withParameter } from "./page-export-scope.js";
@@ -605,31 +606,36 @@ export function createPageService({
             actionDecisions,
             typeDecisions,
             memberships,
-          ] = await Promise.all([
-            visibleDatasets(authorizer, catalog, principal),
-            familyOf(principal, page, value),
-            needsQuery
-              ? visibleDatasets(authorizer, catalog, principal, "query")
-              : undefined,
-            authorizeInChunks(
-              authorizer,
-              principal,
-              "run",
-              pages.actions.map(actionResource),
-            ),
-            authorizeInChunks(
-              authorizer,
-              principal,
-              "read",
-              pages.record_types.map((type) => recordTypeResource(type)),
-            ),
-            Promise.all(
-              [...entities].map(async (entity) => ({
-                entity,
-                datasets: await recordDatasets(pool, { name: entity, entity }),
-              })),
-            ),
-          ]);
+          ] = inOrder(
+            await Promise.allSettled([
+              visibleDatasets(authorizer, catalog, principal),
+              familyOf(principal, page, value),
+              needsQuery
+                ? visibleDatasets(authorizer, catalog, principal, "query")
+                : undefined,
+              authorizeInChunks(
+                authorizer,
+                principal,
+                "run",
+                pages.actions.map(actionResource),
+              ),
+              authorizeInChunks(
+                authorizer,
+                principal,
+                "read",
+                pages.record_types.map((type) => recordTypeResource(type)),
+              ),
+              Promise.allSettled(
+                [...entities].map(async (entity) => ({
+                  entity,
+                  datasets: await recordDatasets(pool, {
+                    name: entity,
+                    entity,
+                  }),
+                })),
+              ).then(inOrder),
+            ]),
+          );
           const datasets = new Set(described);
           const queryable = queried === undefined ? datasets : new Set(queried);
           const visibleEntities = new Set(
@@ -666,15 +672,20 @@ export function createPageService({
             : [];
           // Three catalog reads of the sections this principal sees, none
           // needing another's answer, asked at once.
-          const [tree, descriptors, freshness] = await Promise.all([
-            needsAreas ? catalogService.catalogTree(principal) : null,
-            nativeMetrics.length === 0
-              ? undefined
-              : catalogService.pageMetricDescriptors(principal, nativeMetrics),
-            freshnessMetrics.length === 0
-              ? undefined
-              : catalogService.pageDataFreshness(principal, freshnessMetrics),
-          ]);
+          const [tree, descriptors, freshness] = inOrder(
+            await Promise.allSettled([
+              needsAreas ? catalogService.catalogTree(principal) : null,
+              nativeMetrics.length === 0
+                ? undefined
+                : catalogService.pageMetricDescriptors(
+                    principal,
+                    nativeMetrics,
+                  ),
+              freshnessMetrics.length === 0
+                ? undefined
+                : catalogService.pageDataFreshness(principal, freshnessMetrics),
+            ]),
+          );
           const visibleMetrics = new Set(
             tree?.domains.flatMap((domain) =>
               domain.metrics.map(

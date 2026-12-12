@@ -3177,7 +3177,14 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   host; unset it is 2. The api accepts 1 to 64 and refuses to start with a
   count its V8 heap cannot hold (60 MiB a build beside 139 MiB), so the bound
   stays within the api's memory limit. One page read sends at most 3 of its
-  queries at once whatever the count. A query past the count waits within its own
+  planned queries to anfra at once whatever the count
+  (`PAGE_READ_ANFRA_LANES`, its gate). Up to 8 run their own checks
+  meanwhile (`PAGE_READ_LANES`) when the read stores none of its answers; a
+  read that stores any keeps to 3 in all, because a stored answer holds one of
+  the 4 `QUERY_RESULT_CONNECTIONS` until it finishes and a kept answer
+  replays outside the gate. A query waits at the gate within its own deadline
+  and the read's. An alerts block's value queries are not gated: they pass
+  admission like any query. A query past the count waits within its own
   deadline; expiry before admission sends no request and answers 503
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or

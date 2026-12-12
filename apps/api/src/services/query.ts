@@ -271,7 +271,10 @@ export type QueryAnswer<Id extends string | null = string> = Omit<
 type QueryOptions = NonNullable<Parameters<QueryService["queryDataset"]>[2]>;
 
 /** Runs one anfra call when the caller's gate admits it, holding it until it settles. */
-export type AnfraGate = <T>(call: () => Promise<T>) => Promise<T>;
+export type AnfraGate = <T>(
+  call: () => Promise<T>,
+  deadline?: AbortSignal,
+) => Promise<T>;
 function requireStoredAnswer(
   answer: QueryAnswer<string | null>,
 ): asserts answer is QueryAnswer {
@@ -2744,7 +2747,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   .compile({ dataset, aql, input, signal: deadline })
                   .catch(withhold);
               const compile = async () =>
-                (await (anfraGate ? anfraGate(compileNow) : compileNow())).sql;
+                (
+                  await (anfraGate
+                    ? anfraGate(compileNow, deadline)
+                    : compileNow())
+                ).sql;
               let keptAnswer =
                 answerKey === null ? undefined : queryAnswers.get(answerKey);
               // Its SQL holds on every day: kept without the day.
@@ -2907,7 +2914,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   .catch(withhold);
               const streamed =
                 replayed ??
-                (await (anfraGate ? anfraGate(runRows) : runRows()));
+                (await (anfraGate ? anfraGate(runRows, deadline) : runRows()));
               // anfra compiled the proved SQL again for this run: keep it.
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.

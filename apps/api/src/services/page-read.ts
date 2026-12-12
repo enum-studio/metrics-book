@@ -602,6 +602,18 @@ export function createPageRead(deps: Deps) {
       await emit(line);
     };
     const timings: Extract<PageReadLine, { done: true }>["timings"] = [];
+    // An answer is stored unless nothing will link to it: a browser render
+    // that takes it whole, or an api reader keeping none of its parts. An
+    // export's answers are always stored.
+    const storesAnswer = (query: PlannedQuery) =>
+      query.requiresStoredResult ||
+      principal.page_export !== undefined ||
+      !(
+        (inlineComplete &&
+          (anonymous ||
+            (principal.kind === "person" && principal.via === "browser"))) ||
+        (stores !== undefined && !query.parts.some(stores))
+      );
     // The query nearest the top of the page reaches anfra first.
     const gate = priorityGate(PAGE_READ_ANFRA_LANES);
     const run = (query: PlannedQuery, index: number) => async () => {
@@ -612,19 +624,9 @@ export function createPageRead(deps: Deps) {
         // Each answer's lease ends once its parts are sent.
         const child = new AbortController();
         try {
-          // An answer is stored unless nothing will link to it: a browser
-          // render that takes it whole, or an api reader keeping none of its
-          // parts. An export's answers are always stored.
-          const queryDataset =
-            !query.requiresStoredResult &&
-            principal.page_export === undefined &&
-            ((inlineComplete &&
-              (anonymous ||
-                (principal.kind === "person" &&
-                  principal.via === "browser"))) ||
-              (stores !== undefined && !query.parts.some(stores)))
-              ? (deps.queries.queryPageDataset ?? deps.queries.queryDataset)
-              : deps.queries.queryDataset;
+          const queryDataset = storesAnswer(query)
+            ? deps.queries.queryDataset
+            : (deps.queries.queryPageDataset ?? deps.queries.queryDataset);
           const answer = await queryDataset(
             principal,
             {
@@ -734,7 +736,16 @@ export function createPageRead(deps: Deps) {
       for (const block of alerts.slice(next))
         work.push(evaluate(block, planned.length));
       if (anonymous) await anonymousLanes(principal, work);
-      else await inPool(work, PAGE_READ_LANES, PAGE_READ_ANFRA_LANES);
+      // A stored answer holds a result connection until it finishes, and a
+      // kept answer replays outside the gate, so a read that stores any
+      // answer keeps to the gate's lanes and never holds more than
+      // PAGE_READ_ANFRA_LANES of QUERY_RESULT_CONNECTIONS.
+      else
+        await inPool(
+          work,
+          planned.some(storesAnswer) ? PAGE_READ_ANFRA_LANES : PAGE_READ_LANES,
+          PAGE_READ_ANFRA_LANES,
+        );
     } finally {
       clearTimeout(deadline);
     }
