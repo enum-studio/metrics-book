@@ -59,9 +59,11 @@ from metrics_book_runner.artifacts import (
     ArtifactError,
     directory,
     fields,
+    raised_by_caller,
     read_bytes,
     read_file,
     read_json,
+    reraise,
 )
 from metrics_book_runner.descendants import lane_processes, process_uid
 from metrics_book_runner.identity import CHILD_LOCK, PIPE, ChildTimeout, start_child
@@ -2484,6 +2486,9 @@ class DuckdbWarehouse(PruningWarehouse):
         lease.start(source, preflight_seconds)
         path = self.marts.resolve() / source.run_id
         reader = None
+        # What the caller raises inside its with passes through unchanged: the
+        # handlers below map this reader's own opening and reading only.
+        caller: BaseException | None = None
         descriptors: list[int] = []
         # One descriptor per file of the mart stays open for the whole read.
         publish_copy.raise_open_file_limit()
@@ -2673,15 +2678,23 @@ class DuckdbWarehouse(PruningWarehouse):
                             preflight_seconds=preflight_seconds,
                             batch_rows=batch_rows,
                         )
-                        yield reader
+                        try:
+                            yield reader
+                        except BaseException as error:
+                            caller = error
+                            raise
                     finally:
                         if reader is not None:
                             reader.closed = True
                         timer.cancel()
                         timer.join()
         except (OSError, ArtifactError) as error:
+            if raised_by_caller(error, caller):
+                reraise(error if caller is None else caller)
             raise unreadable(error) from None
-        except duckdb.Error:
+        except duckdb.Error as error:
+            if raised_by_caller(error, caller):
+                raise
             raise WarehouseError("export_unavailable") from None
         finally:
             for descriptor in descriptors:
