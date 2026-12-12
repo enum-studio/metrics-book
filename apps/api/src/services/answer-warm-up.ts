@@ -222,6 +222,12 @@ export async function warmPageOrder(
   return [...order, ...pagePaths.filter((path) => !order.has(path))];
 }
 
+/**
+ * A reader-shapes query that failed runs again after one poll, the wait
+ * doubling with each failure in a row up to this, and back to none once it
+ * answers.
+ */
+export const WARM_SHAPES_RETRY_MAX_MS = 5 * 60_000;
 /** At most this many recent readers give their shapes to a pass, the most recent first. */
 export const WARM_READERS_MAX = 500;
 
@@ -349,6 +355,9 @@ export function createAnswerWarmUp(deps: {
   const retries = new Map<string, WarmPair>();
   let retryAt = 0;
   let retryRound = 0;
+  // How many reader-shapes queries in a row failed, and when the next runs.
+  let shapesFailures = 0;
+  let shapesRetryAt = 0;
   // Whether a pass anfra cut short owes every shape's repeated reads.
   let repeatsOwed = false;
   // The shapes the last full pass read for, and those first seen since.
@@ -398,12 +407,41 @@ export function createAnswerWarmUp(deps: {
     };
   }
 
-  async function shapes(): Promise<{ list: WarmShape[]; skipped: number }> {
+  /**
+   * The shapes a full pass reads for; undefined when the reader-shapes query
+   * failed, which waits before it runs again and is logged once a streak.
+   */
+  async function shapes(): Promise<
+    { list: WarmShape[]; skipped: number } | undefined
+  > {
+    let readers: WarmShape[];
+    try {
+      readers = await deps.readerShapes();
+    } catch (error) {
+      shapesFailures++;
+      const waitMs = Math.min(
+        WARM_SHAPES_RETRY_MAX_MS,
+        (deps.pollMs ?? WARM_POLL_MS) * 2 ** Math.min(shapesFailures - 1, 20),
+      );
+      shapesRetryAt = now() + waitMs;
+      if (shapesFailures === 1)
+        deps.logger.warn("answer warm-up could not read reader shapes", {
+          error: error instanceof Error ? error.message : String(error),
+          retry_ms: waitMs,
+        });
+      return undefined;
+    }
+    if (shapesFailures > 0)
+      deps.logger.info("answer warm-up read reader shapes again", {
+        failures: shapesFailures,
+      });
+    shapesFailures = 0;
+    shapesRetryAt = 0;
     const all = new Map<string, WarmShape>();
     // Seen since start first, the most recent at the front; then the recent
     // readers before it, which a start has not seen yet.
     for (const [key, shape] of [...seen].reverse()) all.set(key, shape);
-    for (const shape of await deps.readerShapes()) {
+    for (const shape of readers) {
       const key = shapeKey(shape);
       if (!all.has(key)) all.set(key, sorted(shape));
     }
@@ -444,13 +482,17 @@ export function createAnswerWarmUp(deps: {
     const full = force || found.key !== warmed;
     const due = !full && retries.size > 0 && now() >= retryAt;
     if (!full && pending.size === 0 && !due && !repeatsOwed) return undefined;
+    // A full pass waits while a failed reader-shapes query backs off.
+    if (full && now() < shapesRetryAt) return undefined;
     let list: WarmShape[];
     let skipped = 0;
     let again: WarmPair[] = [];
     if (full) {
       // A new generation's answers replace the old one's: free the old at once.
       deps.queryAnswers.dropOtherRuns(found.runs);
-      ({ list, skipped } = await shapes());
+      const got = await shapes();
+      if (got === undefined) return undefined;
+      ({ list, skipped } = got);
       pending.clear();
       retries.clear();
       retryRound = 0;

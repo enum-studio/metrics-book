@@ -297,6 +297,77 @@ describe("a warm-up pass", () => {
     expect(reads).toEqual([]);
   });
 
+  it("backs off a failing reader-shapes query, logs it once a streak, and starts over once it answers", async () => {
+    let clock = 0;
+    let failing = 4;
+    let asked = 0;
+    const lines: { level: string; msg: string; retry_ms?: number }[] = [];
+    const { warm, reads } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [],
+      () => clock,
+      {
+        readerShapes: () => {
+          asked++;
+          return failing-- > 0
+            ? Promise.reject(new Error("statement timeout"))
+            : Promise.resolve([{ roles: ["viewer"], attributes: {} }]);
+        },
+        logger: createLogger("info", (line) =>
+          lines.push(JSON.parse(line) as (typeof lines)[number]),
+        ),
+      },
+    );
+    // Waits of one poll (15 s), then 30 s, 60 s and 120 s; no look before
+    // its wait has passed runs the query.
+    const at = [0, 15_000, 45_000, 105_000];
+    for (const [index, time] of at.entries()) {
+      clock = time - 1;
+      if (index > 0) expect(await warm.pass()).toBeUndefined();
+      expect(asked).toBe(index);
+      clock = time;
+      expect(await warm.pass()).toBeUndefined();
+      expect(asked).toBe(index + 1);
+    }
+    expect(reads).toEqual([]);
+    clock = 225_000;
+    expect(await warm.pass()).toMatchObject({ shapes: 1, reads: 3 });
+    const said = lines.filter(({ msg }) => msg.includes("reader shapes"));
+    expect(said).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        msg: "answer warm-up could not read reader shapes",
+        retry_ms: 15_000,
+      }),
+      expect.objectContaining({
+        level: "info",
+        msg: "answer warm-up read reader shapes again",
+        failures: 4,
+      }),
+    ]);
+  });
+
+  it("waits at most five minutes between failing reader-shapes queries", async () => {
+    let clock = 0;
+    let asked = 0;
+    const { warm } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [],
+      () => clock,
+      {
+        readerShapes: () => {
+          asked++;
+          return Promise.reject(new Error("down"));
+        },
+      },
+    );
+    for (let round = 0; round < 12; round++) {
+      await warm.pass();
+      clock += 5 * 60_000;
+    }
+    expect(asked).toBe(12);
+  });
+
   it("reads nothing while anfra is down, and everything once it is up", async () => {
     let healthy = false;
     const { warm, reads } = harness(
