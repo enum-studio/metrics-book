@@ -62,7 +62,15 @@ def build_native(views: Path, out: Path, mounts: list[str]) -> float:
         if inside and inside != host
     ]
     started = time.perf_counter()
-    con = duckdb.connect(str(out))
+    # DuckDB sizes itself from the host, not the container's cap.
+    con = duckdb.connect(
+        str(out),
+        config={
+            "memory_limit": "6GB",
+            "temp_directory": str(out.parent / "spill"),
+            "threads": min(4, os.cpu_count() or 1),
+        },
+    )
     con.execute(f"attach '{views}' as v (read_only)")
     rows = con.execute(
         "select schema_name, view_name, sql from duckdb_views() "
@@ -90,6 +98,7 @@ def build_native(views: Path, out: Path, mounts: list[str]) -> float:
     con.execute("detach v")
     con.execute("checkpoint")
     con.close()
+    shutil.rmtree(out.parent / "spill", ignore_errors=True)
     return time.perf_counter() - started
 
 

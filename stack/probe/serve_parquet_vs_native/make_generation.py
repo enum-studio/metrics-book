@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -51,13 +52,22 @@ def main() -> None:
     parser.add_argument("--views", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--factor", type=int, required=True)
+    # DuckDB sizes itself from the host, not the container's cap; keep it to
+    # this, and sort the large copies through files on disk past it.
+    parser.add_argument("--memory-limit", default="6GB")
     options = parser.parse_args()
     out = options.out.resolve()
     (out / "data").mkdir(parents=True, exist_ok=False)
     # The extension folder the runner uses, where the build has set one.
     extensions = os.environ.get(lake.EXTENSION_DIRECTORY)
+    spill = out / "spill"
     con = duckdb.connect(
-        config={"extension_directory": extensions} if extensions else {}
+        config={
+            "memory_limit": options.memory_limit,
+            "temp_directory": str(spill),
+            "threads": min(4, os.cpu_count() or 1),
+            **({"extension_directory": extensions} if extensions else {}),
+        }
     )
     con.execute("load ducklake")
     con.execute(f"attach '{options.views.resolve()}' as source (read_only)")
@@ -159,6 +169,7 @@ def main() -> None:
         report["marts"][name]["files"] = len(files)
     serve.close()
     con.close()
+    shutil.rmtree(spill, ignore_errors=True)
     report["parquet_bytes"] = parquet
     report["catalog"] = str(out / "lake.ducklake")
     report["views"] = str(views_path)
