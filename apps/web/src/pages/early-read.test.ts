@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import bootSource from "../boot.ts?raw";
 import { forgetKept, KEPT_KEY } from "../api/kept-answers";
+import { OPENED_HERE_HEADER } from "../api/client";
 import {
   EARLY_READ_GLOBAL,
   EARLY_READ_FOR_MS,
@@ -143,6 +144,28 @@ it("starts the read sent last time at this address, and the page takes it withou
   expect(posted.bodies).toEqual([]);
   expect(Reflect.get(globalThis, EARLY_READ_GLOBAL)).toBeUndefined();
 });
+
+it.each([true, false])(
+  "sends the early read with the opened-here header only from a document the api marked (%s)",
+  async (marked) => {
+    expect(bootSource).toContain(`"${OPENED_HERE_HEADER}"`);
+    const fetches: Request[] = [];
+    vi.stubGlobal("fetch", (input: string, init: RequestInit) => {
+      fetches.push(new Request(new URL(input, location.origin), init));
+      return Promise.resolve(stream());
+    });
+    document.documentElement.toggleAttribute("data-opened-here", marked);
+    try {
+      record();
+      await boot();
+      expect(fetches[0]?.headers.get(OPENED_HERE_HEADER)).toBe(
+        marked ? "1" : null,
+      );
+    } finally {
+      document.documentElement.removeAttribute("data-opened-here");
+    }
+  },
+);
 
 it("cancels an early read the page does not ask for, and reads its own", async () => {
   vi.stubGlobal("fetch", () => Promise.resolve(stream()));

@@ -1,8 +1,18 @@
 import { Duplex } from "node:stream";
 import { constants, createBrotliCompress, createGzip } from "node:zlib";
 import type { Context, MiddlewareHandler } from "hono";
+import type { AppEnv } from "../app.js";
 import { AUTH_BASE_PATH } from "../auth/routes.js";
 import { bearerCredential, isCrossSite } from "./same-origin.js";
+
+/**
+ * The header the web app sends on every request from a document the person
+ * opened themself, from the address bar, a bookmark or the app's own link
+ * (`data-opened-here` on its `<html>`, set by apps/api/src/spa/spa.ts). Only
+ * a script of the api's own origin can send it: a navigation sends no such
+ * header, and another site's script cannot send it with a cookie.
+ */
+export const OPENED_HERE = "x-opened-here";
 
 /** A content coding the api sends: brotli, else gzip. */
 export type Coding = "br" | "gzip";
@@ -52,9 +62,9 @@ const VARIES_BY_CODING = /(?:^|,)\s*(?:accept-encoding|\*)\s*(?:,|$)/iu;
  * it is written, so a page read's line or a screen's head reaches the client
  * at once. Better Auth's answers under /api/auth are never compressed: they
  * carry session tokens beside text a sign-in form sends, which is what a
- * compression side channel (BREACH) needs. Nor is an answer to a browser
- * that says another site sent the request: with the reader's cookie, a data
- * answer is the reader's secret beside the filters the request names
+ * compression side channel (BREACH) needs. Nor is a browser's request with
+ * the reader's cookie that another site could have started (`mayCompress`):
+ * a data answer is the reader's secret beside the filters the request names
  * (docs/security/threat_model.md, B1).
  */
 export function compression(): MiddlewareHandler {
@@ -68,10 +78,7 @@ export function compression(): MiddlewareHandler {
       c.req.path.startsWith(`${AUTH_BASE_PATH}/`)
     )
       return;
-    // A request another site's page made a browser send, with its cookie:
-    // a cross-site navigation reaches any GET, so its size must not move
-    // with what it holds. A bearer credential is sent only by its own client.
-    if (!bearerCredential(c) && isCrossSite(c, { navigation: true })) return;
+    if (!mayCompress(c)) return;
     const vary = response.headers.get("vary");
     if (vary === null || !VARIES_BY_CODING.test(vary))
       c.header(
@@ -99,6 +106,35 @@ export function compression(): MiddlewareHandler {
   };
 }
 
+/**
+ * Whether an answer's size may move with what it holds. A compression side
+ * channel needs a request another site can start, with the reader's
+ * credential, about text the attacker chose. So a browser's request with the
+ * reader's cookie is compressed only when it cannot have been started from
+ * another site: a navigation the person made (`Sec-Fetch-Site` same-origin,
+ * or none on GET), or the web app's own request from a document the person
+ * opened (`OPENED_HERE`). A document another site opened is not one: it reads
+ * its filters from the address that site chose. A bearer credential is sent
+ * only by its own client, a request without the reader's credential holds no
+ * secret of theirs, and a client that sends no `Sec-Fetch-Site` is no
+ * browser.
+ */
+function mayCompress(c: Context): boolean {
+  if (bearerCredential(c)) return true;
+  const variables: Partial<AppEnv["Variables"]> = c.var;
+  if (
+    c.req.header("cookie") === undefined ||
+    variables.principal?.kind === "anonymous"
+  )
+    return true;
+  if (c.req.header("sec-fetch-site") === undefined) return true;
+  if (isCrossSite(c, { navigation: true })) return false;
+  return (
+    c.req.header("sec-fetch-mode")?.toLowerCase() === "navigate" ||
+    c.req.header(OPENED_HERE) === "1"
+  );
+}
+
 function send(c: Context, body: ReadableStream<Uint8Array>, coding: Coding) {
   c.res = new Response(body.pipeThrough(compressor(coding)), c.res);
   c.res.headers.delete("content-length");
@@ -118,7 +154,11 @@ function compressor(coding: Coding) {
     coding === "br"
       ? createBrotliCompress({
           flush: constants.BROTLI_OPERATION_FLUSH,
-          params: { [constants.BROTLI_PARAM_QUALITY]: 4 },
+          params: {
+            [constants.BROTLI_PARAM_QUALITY]: 4,
+            // A 256 KiB window, not 4 MiB: a slow reader holds less.
+            [constants.BROTLI_PARAM_LGWIN]: 18,
+          },
         })
       : createGzip({ flush: constants.Z_SYNC_FLUSH });
   return Duplex.toWeb(zlib) as unknown as ReadableWritablePair<

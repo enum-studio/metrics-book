@@ -41,5 +41,24 @@ export function failed(
   return clientFailed(status, body, retryAfter, WEB_WORDING);
 }
 
+/**
+ * Sent on every request of a document the person opened themself, which the
+ * api marks `data-opened-here` on its `<html>`: its answers may then be
+ * compressed. A document another site opened sends none
+ * (apps/api/src/http/compression.ts).
+ */
+export const OPENED_HERE_HEADER = "x-opened-here";
+
+/** Whether the api marked this document as one the person opened. */
+export function openedHere(): boolean {
+  return document.documentElement.hasAttribute("data-opened-here");
+}
+
 /** The api's own origin, with the session cookie. */
 export const api = createApi({ baseUrl: "" });
+api.use({
+  onRequest({ request }) {
+    if (openedHere()) request.headers.set(OPENED_HERE_HEADER, "1");
+    return request;
+  },
+});

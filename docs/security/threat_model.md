@@ -707,25 +707,37 @@ file and grants no read or write operation.
   plain text, screens' `index.html` included) is compressed on the way out
   when the request accepts brotli or gzip and the answer is a success (2xx),
   unless it declares a length under 1,024 bytes; a refusal or failure is sent
-  as it is (`apps/api/src/http/compression.ts`). Each piece is flushed through
-  as it is written, so a page read's first line and a screen's head are never
-  held back, and no body is read before it is sent. A compression side channel
-  (BREACH) needs an answer that holds a secret, a token or a reader's data,
-  beside text the attacker chose, fetched with the victim's credential by a
-  request the attacker can start, whose size the attacker can watch. Better
-  Auth's answers under `/api/auth` hold session tokens beside what a sign-in
-  form sends, so they are never compressed. The session cookie is
-  `SameSite=Lax`, so another site's page can still make a signed-in browser
-  send a top-level GET navigation with it, to any GET route, data routes
-  without their own cross-site refusal included. So no answer to a cookie
-  request whose `Sec-Fetch-Site` is other than `same-origin` (or `none`, a
-  person's own navigation, on GET and HEAD) is compressed: the rule of
-  `isCrossSite` (`apps/api/src/http/same-origin.ts`). The HTML holds no CSRF
-  token or other per-session secret. A bearer credential (the CLI, MCP, a
-  declared app, a render) is sent only by its own client, so its answers are
-  compressed from any site. A request with no `Sec-Fetch-Site`, as a client
-  that is no browser sends, is compressed; every browser the SPA supports
-  sends the header. Tests: `apps/api/src/http/compression_security_test.ts`.
+  as it is (`apps/api/src/http/compression.ts`). Brotli runs at quality 4 with
+  a 256 KiB window. Each piece is flushed through as it is written, so a page
+  read's first line and a screen's head are never held back, and no body is
+  read before it is sent. A compression side channel (BREACH) needs an answer
+  that holds a secret, a token or a reader's data, beside text the attacker
+  chose, fetched with the victim's credential by a request the attacker can
+  start, whose size the attacker can watch. Better Auth's answers under
+  `/api/auth` hold session tokens beside what a sign-in form sends, so they
+  are never compressed. The session cookie is `SameSite=Lax`, so another
+  site's page can still make a signed-in browser send a top-level GET
+  navigation with it, to any GET route, data routes without their own
+  cross-site refusal included; and a screen another site opens reads its
+  filters from the address that site chose, then sends same-origin reads. So a
+  browser's request with the reader's cookie is compressed only when it cannot
+  have started on another site: a navigation whose `Sec-Fetch-Site` is
+  `same-origin`, or `none` on GET and HEAD (the rule of `isCrossSite`,
+  `apps/api/src/http/same-origin.ts`), or a request that carries
+  `X-Opened-Here: 1` and is not cross-site. The web app sends that header only
+  from a document whose `<html>` the api marked `data-opened-here`, which it
+  does only when the screen was requested with `Sec-Fetch-Site` `none` or
+  `same-origin` (`markOpenedHere`, `apps/api/src/spa/spa.ts`). A navigation
+  carries no such header, and another site's script cannot send one with a
+  cookie: CORS never allows credentials to it. A missed request of the app
+  goes uncompressed, never the other way. The HTML holds no CSRF token or
+  other per-session secret. A bearer credential (the CLI, MCP, a declared app,
+  a render) is sent only by its own client, a request with no cookie or an
+  anonymous principal holds no reader's secret, and a request with no
+  `Sec-Fetch-Site`, as a client that is no browser sends, is compressed; every
+  browser the SPA supports sends the header. Tests:
+  `apps/api/src/http/compression_security_test.ts` and
+  `apps/api/src/spa/page-inline_security_test.ts`.
   Screens are sent
   `Cache-Control: no-store`, and an SVG asset
   `default-src 'none'; sandbox`. Tests: `apps/api/src/spa/spa_security_test.ts`,

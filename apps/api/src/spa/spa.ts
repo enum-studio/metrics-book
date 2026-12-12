@@ -298,6 +298,27 @@ export function indexWithTheme(
 }
 
 /**
+ * The index of a document the person opened themself: from the address bar,
+ * a bookmark or a page of this origin (`Sec-Fetch-Site` none or
+ * same-origin). Its `<html>` says so, and the app then sends
+ * `OPENED_HERE` on its requests, so their answers may be compressed. A
+ * document another site opened reads its filters from the address that site
+ * chose, so it is never marked (apps/api/src/http/compression.ts).
+ */
+export function markOpenedHere(
+  index: Uint8Array<ArrayBuffer>,
+  site: string | undefined,
+): Uint8Array<ArrayBuffer> {
+  const opened = site?.toLowerCase();
+  if (opened !== "none" && opened !== "same-origin") return index;
+  return new TextEncoder().encode(
+    new TextDecoder()
+      .decode(index)
+      .replace(/<html(?=[\s>])/i, "<html data-opened-here"),
+  );
+}
+
+/**
  * The index as a stream: everything before </body> at once, so the browser
  * fetches the app while the definition is asked for, then the definition's
  * data block and the rest. No block when there is none to carry.
@@ -450,15 +471,20 @@ export function spaRoutes(
       const refused = await refusal(c, asksForPage(c));
       if ("response" in refused) return refused.response;
       if (spa.index === null) return c.json({ error: "not_found" }, 404);
+      // Only a person's document is marked: an anonymous visitor's answers
+      // hold no one's secret, and their HTML is shared and kept.
       const index =
         "anonymous" in refused || "ended" in refused
           ? indexWithTheme(spa.index, undefined, modes)
-          : await personIndex(
-              spa.index,
-              refused.person.id,
-              auth.deadlinePool,
-              logger,
-              modes,
+          : markOpenedHere(
+              await personIndex(
+                spa.index,
+                refused.person.id,
+                auth.deadlinePool,
+                logger,
+                modes,
+              ),
+              c.req.header("sec-fetch-site"),
             );
       // Only a person's session on a GET of a page: an anonymous visitor's
       // HTML is shared and kept, and a HEAD reads nothing.
