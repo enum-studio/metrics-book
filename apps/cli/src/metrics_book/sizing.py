@@ -13,9 +13,11 @@ host and bounds:
   memory limit. The api takes a sixteenth of the budget, up to 2 GiB, and runs
   as many anfra queries at once as its heap holds; anfra, which answers every
   query, gets a quarter of what is left and jobs, where dlt and dbt build the
-  warehouse, the rest. The api, Postgres and Cerbos get more cores as the
-  budget grows. Each keeps the floor that fits the smallest supported host, an
-  8 GiB VM.
+  warehouse, the rest. anfra runs one process per core of its share, at most
+  8, each with an even share of its memory (MB_HOST_ANFRA_PROCESSES), because
+  anfra 0.25 compiles one query at a time in each. The api, Postgres and
+  Cerbos get more cores as the budget grows. Each keeps the floor that fits
+  the smallest supported host, an 8 GiB VM.
 - Pins, such as MB_JOBS_MEMORY, MB_ANFRA_CPUS and MB_API_CPUS: an
   operator's fixed value for one service, which must fit inside the budget.
 
