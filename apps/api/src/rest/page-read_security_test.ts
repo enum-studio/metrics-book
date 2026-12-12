@@ -1327,7 +1327,7 @@ describe("each planned query", () => {
     async (path, search) => {
       // A trend's period and prior year run as one query of filtered measures;
       // each window must match its own query's answer, masked_fields included,
-      // or be refused exactly as its own query is refused, windows that share
+      // or be refused with exactly its own query's refusal, windows that share
       // a whole month too.
       await migrator.query(
         `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
@@ -1335,11 +1335,12 @@ describe("each planned query", () => {
       );
       const queries = ownQueries();
       let rows = 0;
-      let refused = 0;
+      const refused: number[] = [];
       for (const reader of [
         person(["viewer"]),
         person(["viewer", "fin_reader"]),
       ]) {
+        refused.push(0);
         const { plan, lines } = await readLines(
           reader,
           path,
@@ -1378,19 +1379,12 @@ describe("each planned query", () => {
           const line = parts(lines).find((each) => each.part === ask.part);
           if (line === undefined) throw new Error(`${ask.part} has no line`);
           if (own instanceof ServiceError) {
-            refused += 1;
+            refused[refused.length - 1] = (refused.at(-1) ?? 0) + 1;
             if (!("error" in line))
               throw new Error(
                 `${ask.part} answered where its own query is refused`,
               );
-            const { status, code, message, field, value } = refusalOf(own);
-            expect(line.error).toMatchObject({
-              status,
-              code,
-              message,
-              ...(field !== undefined && { field }),
-              ...(value !== undefined && { value }),
-            });
+            expect(line.error).toEqual(refusalOf(own));
             continue;
           }
           if (!("answer" in line))
@@ -1411,8 +1405,9 @@ describe("each planned query", () => {
         }
       }
       expect(rows).toBeGreaterThan(0);
-      // The viewer's own window queries are refused: the date carries fin.
-      expect(refused).toBe(2);
+      // The viewer's own window queries are refused, as the date carries fin;
+      // the fin reader's answer.
+      expect(refused).toEqual([2, 0]);
     },
   );
 
