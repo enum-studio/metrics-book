@@ -478,7 +478,8 @@ file and grants no read or write operation.
   Where reused, the answer is bound to the cookie when the head was read, as
   the HTML's theme and page block are: a sign-in as another person from
   another tab is caught at the next reload, a sign-out at the next 401. Calls a page's first figure does not need wait for
-  it, at most three seconds (`apps/web/src/api/after-first-figure.ts`): they
+  it or for the read to finish, at most three seconds
+  (`apps/web/src/api/after-first-figure.ts`): they
   are delayed and never changed, and one still held when the page is left is
   not sent. Holding them holds no other call's decision or audit, and not the
   view-as banner; each is decided and audited when it is sent. The SPA keeps the answers it read in

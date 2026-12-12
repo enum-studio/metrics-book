@@ -8,8 +8,10 @@ type Middleware = Parameters<Client<paths>["use"]>[0];
  * saved state, views, recents, usage, questions and home. A chart's notes
  * are part of its figure and are not held: arriving later, they would draw
  * the chart again. The held calls go once the first figure has painted
- * (`mb:first-figure`, page-timing.ts), at the first navigation inside the
- * app, or after WAIT_CAP_MS, whichever comes first. Any other address, and an export render, which measures no
+ * (`mb:first-figure`, page-timing.ts), once the read's last line has arrived
+ * (`mb:read-done`: nothing is left for them to compete with, as on a warm
+ * reload whose read lands before its charts draw), at the first navigation
+ * inside the app, or after WAIT_CAP_MS, whichever comes first. Any other address, and an export render, which measures no
  * figure, sends them at once. A call waits; it is never dropped or changed.
  */
 const LATER: readonly (readonly [method: string, prefix: string])[] = [
@@ -24,7 +26,7 @@ const LATER: readonly (readonly [method: string, prefix: string])[] = [
 
 export const WAIT_CAP_MS = 3_000;
 
-const OPENS = new Set(["mb:first-figure", "mb:navigation"]);
+const OPENS = new Set(["mb:first-figure", "mb:read-done", "mb:navigation"]);
 
 /** Whether a call waits for the first figure. */
 export function waits(method: string, url: string): boolean {

@@ -63,6 +63,17 @@ it("holds a page's later calls until the first figure is measured", async () => 
   expect(opened).toBe(true);
 });
 
+it("opens once the read is done, before any figure", async () => {
+  at("/pages/a");
+  let opened = false;
+  const gate = firstFigure().then(() => (opened = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(opened).toBe(false);
+  performance.measure("mb:read-done", { start: 0, end: 1 });
+  await gate;
+  expect(opened).toBe(true);
+});
+
 it("opens at a navigation inside the app", async () => {
   at("/pages/a");
   const gate = firstFigure();
