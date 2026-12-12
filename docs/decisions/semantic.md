@@ -589,6 +589,8 @@ These differences need an explicit spec decision, not a claim of CSV recovery.
 
 A REST store page reads at most 2 MiB from the store, serialized: every
 byte Postgres sends for the page, its metadata and cursor reads included.
+A page always returns one row, so a read can reach its metadata plus one
+stored row.
 CSV chunks cap at 4 MiB and a stored row at 2 MiB. CSV admits one stream per principal and two per deployment with
 backpressure. A four-connection result pool separates these reads and writes
 from auth and audit. Revisit these bounds when measured row widths, concurrent

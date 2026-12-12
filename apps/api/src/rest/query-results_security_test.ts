@@ -491,8 +491,9 @@ it("serves an oversized-label page shorter, reads only its metadata and one row,
 
 it("refuses a stored page over the answer share with a passing page_size and no successful serve audit", async () => {
   const stored = page.parse(await (await run()).json());
-  // The store cuts every page read at 2 MiB, so only a seam hands the guard
-  // a page over the 4 MiB share: eight rows of 600,000 characters.
+  // With metadata under the cut, the store keeps every page read within
+  // 2 MiB, so only a seam hands the guard a page over the 4 MiB share: eight
+  // rows of 600,000 characters.
   const wide = ["2", "2026-01-02", "x".repeat(600000)];
   pageAnswer = (read) => ({
     ...read,
