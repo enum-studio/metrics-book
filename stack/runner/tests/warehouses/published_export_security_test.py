@@ -3805,8 +3805,10 @@ source = json.loads(SOURCE)
 def step(code, *args, uid=1000, gid=1000, **kwargs):
     return subprocess.run(prefix+['--reuid='+str(uid),'--regid='+str(gid),'--',
                                   python,'-c',code,*args],check=True,**kwargs)
-# A store from before the marts root lost group write: its builder (1000) owned
-# the root and left legacy folders, loose files and an exhausted ACL in it.
+# A store from before the marts root lost group write: its builder (1000), the
+# step identity, owned the root and left legacy folders, loose files and an
+# exhausted ACL in it. Store setup removes them (#281) rather than repairing
+# their modes, so nothing a step wrote there survives for a sync to reach.
 setup = r"""
 import json, os, struct
 from pathlib import Path
@@ -3857,6 +3859,55 @@ os.environ['MARTS_URI']='file:///tmp/published'
 from metrics_book_runner.identity import secure_shared_stores
 secure_shared_stores()
 assert Path('/tmp/published').stat().st_mode & 0o7777 == 0o2750
+STEP_ENTRIES = ('full_acl', 'legacy_builder', 'locked', 'loose.parquet')
+for name in STEP_ENTRIES:
+    assert not os.path.lexists(Path('/tmp/published')/name), name
+# A step entry setup could not remove stays the step's and open, with an
+# exhausted ACL: the step child's own close must still shut it by mode.
+# Only the root's owner (1001) may create in it; root here has CAP_CHOWN alone,
+# and searches the root through its group (1000) to hand the entry to the step.
+leftover = Path('/tmp/published/leftover_builder')
+step("from pathlib import Path; p=Path('/tmp/published/leftover_builder'); "
+     "p.mkdir(); (p/'private.parquet').write_bytes(b'private')", uid=1001)
+os.setegid(1000)
+try:
+    for path in (leftover, leftover/'private.parquet'):
+        os.chown(path, 1000, 1000)
+finally:
+    os.setegid(0)
+exhaust = r"""
+import os, struct, errno
+from pathlib import Path
+target = Path('/tmp/published/leftover_builder')
+target.chmod(0o775)
+(target/'private.parquet').chmod(0o664)
+undefined = 0xffffffff
+def fill(count):
+    entries = [(1,7,undefined), *[(2,4,20000+i) for i in range(count)],
+               (4,7,undefined),(16,7,undefined),(32,5,undefined)]
+    packed = b''.join(struct.pack('<HHI',*e) for e in entries)
+    try:
+        os.setxattr(target,'system.posix_acl_access',struct.pack('<I',2)+packed)
+        return True
+    except OSError as error:
+        assert error.errno in (errno.ENOSPC,errno.E2BIG,errno.ERANGE)
+        return False
+high = 1
+while fill(high):
+    high *= 2
+low = high//2
+while high-low > 1:
+    middle = (low+high)//2
+    if fill(middle): low = middle
+    else: high = middle
+assert low and fill(low)
+"""
+step(exhaust)
+os.setegid(1000)
+try:
+    assert leftover.stat().st_mode & 0o077 and leftover.stat().st_uid == 1000
+finally:
+    os.setegid(0)
 creator = r"""
 import json, os, struct
 from pathlib import Path
@@ -3890,7 +3941,10 @@ subprocess.run = observed_run
 prepare_sync_inputs(WarehouseConfig(type='duckdb', settings={}))
 prepare_sync_inputs(WarehouseConfig(type='duckdb', settings={}))
 assert timeouts[0] == timeouts[1] == 60+len(list(root.iterdir()))
-assert (root/'full_acl').stat().st_mode & 0o077 == 0
+for name in ('full_acl', 'legacy_builder', 'locked', 'loose.parquet'):
+    assert not os.path.lexists(root/name), name
+# The step child closed its leftover by mode, since its ACL had no room.
+assert (root/'leftover_builder').stat().st_mode & 0o077 == 0
 # A build makes no per-run marts folder: only publish creates the generation.
 warehouse.dbt_environment(source['run_id'])
 assert not (root / source['run_id']).exists()
@@ -4195,16 +4249,25 @@ assert sorted(json.loads((run/'.publication.json').read_bytes())['exports']) == 
 for mart in ('fct_orders', 'tablemart'):
     assert os.listdir(run/mart) == ['0.parquet']
     assert (run/mart/'0.parquet').read_bytes()[:4] == b'PAR1'
+# The step's old entries are gone: store setup removed them, so a sync finds
+# no such name, and the lexists checks above proved it.
 for action in (lambda: (root/'legacy_builder/private.parquet').read_bytes(),
-               lambda: (root/'default_acl_probe').read_bytes(),
-               lambda: (root/'legacy_supervisor/private.parquet').read_bytes(),
                lambda: os.listdir(root/'locked'),
                lambda: os.listdir(root/'full_acl'),
                lambda: (root/'loose.parquet').read_bytes(),
+               lambda: os.listdir(root/'legacy_builder')):
+    try:
+        action()
+    except FileNotFoundError:
+        continue
+    raise AssertionError('sync reached a removed step entry')
+for action in (lambda: (root/'default_acl_probe').read_bytes(),
+               lambda: (root/'legacy_supervisor/private.parquet').read_bytes(),
                lambda: os.listdir(root/'crashed'),
                lambda: (root/'crashed/.publication.json').read_bytes(),
-               lambda: os.listdir(root/'legacy_builder'),
                lambda: os.listdir(root/'legacy_supervisor'),
+               lambda: os.listdir(root/'leftover_builder'),
+               lambda: (root/'leftover_builder/private.parquet').read_bytes(),
                lambda: (root/'new').touch(),
                # The lake and the build file are the builder's, never the sync's.
                lambda: os.listdir(build),

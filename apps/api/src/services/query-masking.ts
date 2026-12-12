@@ -28,6 +28,7 @@ import {
   passthroughCall,
 } from "../semantic/passthrough.js";
 import type { QueryColumn } from "../semantic/types.js";
+import { clipName } from "../semantic/plan-syntax.js";
 import type { ReadPool } from "./catalog.js";
 import type { Queryable } from "./freshness.js";
 import {
@@ -142,6 +143,12 @@ type TagCatalog = {
 const tagList = z.array(z.string());
 const measureTags = z.record(z.string(), tagList);
 const fold = (name: string) => name.toLowerCase();
+/**
+ * A header field as the plan's parse names its output: libpg-query cuts a
+ * name to 63 bytes, and the plan check accepts a longer one only as a label
+ * of the outermost select no other name shares (plan-syntax.ts).
+ */
+const planName = (name: string) => fold(clipName(name));
 /** The prefix of the metric `mb build` adds to bind an alert to its served AML (semantic_source.py). */
 export const SOURCE_CHECK_PREFIX = "mb_source_";
 
@@ -1299,7 +1306,8 @@ async function readMasking(
         fieldTags(
           catalog,
           column,
-          outputs.find((each) => fold(each.name) === fold(name))?.reads ?? [],
+          outputs.find((each) => fold(each.name) === planName(name))?.reads ??
+            [],
           lastRelations,
           context.sourceCheck,
         );
@@ -1321,7 +1329,8 @@ async function readMasking(
         const column = fieldOf(name);
         if (!column) return [];
         const reads =
-          outputs.find((each) => fold(each.name) === fold(name))?.reads ?? [];
+          outputs.find((each) => fold(each.name) === planName(name))?.reads ??
+          [];
         return [
           ...new Set([
             ...tagsOf(name, column),
@@ -1346,7 +1355,9 @@ async function readMasking(
       const unattributed = new Map<string, string>();
       for (const name of fields) {
         const column = fieldOf(name);
-        const output = checked.find((each) => fold(each.name) === fold(name));
+        const output = checked.find(
+          (each) => fold(each.name) === planName(name),
+        );
         if (!column || !output) continue;
         const tags = tagsOf(name, column).filter((tag) => masked.has(tag));
         if (tags.length === 0) continue;
@@ -1620,12 +1631,12 @@ function outputMasks(
   const names = plan.map((each) => fold(each.name));
   if (
     new Set(names).size !== names.length ||
-    new Set(fields.map(fold)).size !== fields.length
+    new Set(fields.map(planName)).size !== fields.length
   )
     throw notChecked("aql", masking.masked);
   for (const name of fields) {
     const column = columns.find((each) => each.name === name);
-    const output = plan.find((each) => fold(each.name) === fold(name));
+    const output = plan.find((each) => fold(each.name) === planName(name));
     if (!column || !output) throw notChecked(name, masking.masked);
     const source = semanticField(column);
     const unfit = masking.catalog.fieldsUnfit.get(fold(source)) ?? [];

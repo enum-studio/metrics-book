@@ -118,6 +118,11 @@ type Context =
 type Output = { name: string; value: Value };
 
 const AGGREGATE_FUNCTIONS = new Set(["count", "sum", "avg", "min", "max"]);
+// AQL's max_by and min_by compile to DuckDB's max_by(value, key) and
+// min_by(value, key); arg_max and arg_min are DuckDB's other names for them.
+// Each returns the value of the row its key ranks first, so the key is a
+// sort: evaluate checks it as one.
+const ORDERED_PICKS = new Set(["max_by", "min_by", "arg_max", "arg_min"]);
 // Aggregates beyond those five: never a masked value's aggregate, but any may
 // be a masked measure the api could not place.
 const OTHER_AGGREGATES = new Set([
@@ -133,6 +138,7 @@ const OTHER_AGGREGATES = new Set([
   "var_pop",
   "bool_and",
   "bool_or",
+  ...ORDERED_PICKS,
 ]);
 /**
  * The only functions a plan may call while a tag is masked (P-C1). Each reads
@@ -584,6 +590,20 @@ function nested(
   walk(raw, depth);
   return merge(found);
 }
+/** An aggregate's FILTER is a filter: what it reads is checked as a WHERE is. */
+function aggregateFilter(c: Checker, call: Obj, scope: Scope, depth: number) {
+  if (!call.agg_filter) return;
+  const filter = evaluate(c, call.agg_filter, scope, "where", depth + 1);
+  if (filter.raw.size) refuseRaw(c, filter, "where");
+  if (filter.agg.size)
+    refuseAggregate(
+      c,
+      filter,
+      "masked_field_filter",
+      "Remove the aggregate's filter.",
+    );
+  refuseSemantic(c, filter, "where");
+}
 function aggregate(
   c: Checker,
 
@@ -593,18 +613,7 @@ function aggregate(
   context: Context,
   depth: number,
 ): Value {
-  if (call.agg_filter) {
-    const filter = evaluate(c, call.agg_filter, scope, "where", depth + 1);
-    if (filter.raw.size) refuseRaw(c, filter, "where");
-    if (filter.agg.size)
-      refuseAggregate(
-        c,
-        filter,
-        "masked_field_filter",
-        "Remove the aggregate's filter.",
-      );
-    refuseSemantic(c, filter, "where");
-  }
+  aggregateFilter(c, call, scope, depth);
   if (call.agg_order) {
     const order = nested(c, call.agg_order, scope, "order", depth);
     if (order.raw.size) refuseRaw(c, order, "order");
@@ -798,6 +807,33 @@ function evaluate(
       name.length === 1 || (name.length === 2 && name[0] === "pg_catalog");
     if (!call.over && builtin && AGGREGATE_FUNCTIONS.has(fn))
       return aggregate(c, call, fn, scope, context, depth);
+    // Which row an ordered pick returns reveals the order of its key, as a
+    // sort would. The value and the key may carry no masked value: the
+    // call below refuses either, as it does inside any function.
+    // An ORDER BY inside the call ranks rows too: it decides which row a
+    // pick returns on a tied key, and the order a list or string_agg keeps.
+    const key = list(call.args ?? [])[1];
+    const ranks = [
+      ...(builtin && ORDERED_PICKS.has(fn) && key !== undefined ? [key] : []),
+      ...list(call.agg_order ?? []).map(
+        (raw) => object(object(raw).SortBy).node ?? raw,
+      ),
+    ];
+    for (const raw of ranks) {
+      const ranked = evaluate(c, raw, scope, "order", depth + 1);
+      refuseAggregate(
+        c,
+        ranked,
+        "masked_field_use",
+        `Rank the rows of ${fn} by another field.`,
+      );
+      refuseSemantic(c, ranked, "order");
+    }
+    aggregateFilter(c, call, scope, depth);
+    // An inline OVER is checked like a named window: a rank or a running
+    // value ordered or partitioned by an aggregate shows its order.
+    if (call.over)
+      refuseSemantic(c, nested(c, call.over, scope, "other", depth), "order");
     const inside = nested(c, call, scope, context, depth);
     if (inside.raw.size) refuseRaw(c, inside, context);
     // A window or another aggregate may be an unplaced masked measure too.

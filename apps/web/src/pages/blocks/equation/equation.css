@@ -11,7 +11,7 @@
   [data-equation-card] > .equation-link::after {
     position: absolute;
     inset: 0;
-    border-radius: inherit;
+    border-radius: var(--radius-card);
     content: "";
   }
 

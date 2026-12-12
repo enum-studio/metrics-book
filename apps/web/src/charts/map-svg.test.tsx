@@ -16,15 +16,15 @@ const theme = vi.hoisted(
   () =>
     ({
       roles: {
-        current: "#123456",
-        previous: "#654321",
-        surface: "#ffffff",
-        "surface-raised": "#eeeeee",
-        "chart-grid": "#cccccc",
-        "chart-axis": "#cdd3d7",
-        "chart-text": "#59636b",
+        current: "current-role",
+        previous: "previous-role",
+        surface: "surface-role",
+        "surface-raised": "surface-raised-role",
+        "chart-grid": "chart-grid-role",
+        "chart-axis": "chart-axis-role",
+        "chart-text": "chart-text-role",
       },
-      categorical: ["#111111", "#222222"],
+      categorical: ["category-1-role", "category-2-role"],
       echarts: {},
     }) as unknown as ChartTheme,
 );
@@ -71,11 +71,18 @@ beforeEach(() => {
     },
   );
   const style = document.documentElement.style;
-  ["#eef", "#ccd", "#aab", "#889", "#667", "#445", "#223"].forEach(
-    (colour, index) => {
-      style.setProperty(`--mb-seq-${String(index + 1)}`, colour);
-    },
-  );
+  // Named colours: ECharts interpolates the ramp, so each step must parse.
+  [
+    "lavender",
+    "lightsteelblue",
+    "lightslategray",
+    "slategray",
+    "dimgray",
+    "darkslategray",
+    "black",
+  ].forEach((colour, index) => {
+    style.setProperty(`--mb-seq-${String(index + 1)}`, colour);
+  });
 });
 afterEach(() => {
   act(() => root?.unmount());

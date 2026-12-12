@@ -118,6 +118,14 @@ it("unmounts the previous viewer's custom alert frame on an identity change", as
       ],
     });
   });
+  // The custom drawing's code loads on demand (#345) before it asks for data.
+  await expect
+    .poll(
+      () =>
+        client.getQueryCache().findAll({ queryKey: ["pages", "custom-data"] })
+          .length,
+    )
+    .toBeGreaterThan(0);
   const scoped = client
     .getQueryCache()
     .findAll({ queryKey: ["pages", "custom-data"] });
@@ -172,6 +180,10 @@ it("omits signed-in alerts and draw overrides from the anonymous Page", async ()
     });
     cache.setQueryData(query.queryKey, { alerts: [answer("critical")] });
   });
+  // The Markdown renderer loads on demand (#345): wait for the prose to draw.
+  await expect
+    .poll(() => document.querySelector("[data-block=prose] [data-loading]"))
+    .toBeNull();
 
   expect(document.body.textContent).toContain("Public overview");
   expect(document.body.textContent).toContain("Overview notes");
