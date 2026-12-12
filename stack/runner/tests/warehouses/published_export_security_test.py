@@ -3805,8 +3805,10 @@ source = json.loads(SOURCE)
 def step(code, *args, uid=1000, gid=1000, **kwargs):
     return subprocess.run(prefix+['--reuid='+str(uid),'--regid='+str(gid),'--',
                                   python,'-c',code,*args],check=True,**kwargs)
-# A store from before the marts root lost group write: its builder (1000) owned
-# the root and left legacy folders, loose files and an exhausted ACL in it.
+# A store from before the marts root lost group write: its builder (1000), the
+# step identity, owned the root and left legacy folders, loose files and an
+# exhausted ACL in it. Store setup removes them (#281) rather than repairing
+# their modes, so nothing a step wrote there survives for a sync to reach.
 setup = r"""
 import json, os, struct
 from pathlib import Path
@@ -3857,6 +3859,9 @@ os.environ['MARTS_URI']='file:///tmp/published'
 from metrics_book_runner.identity import secure_shared_stores
 secure_shared_stores()
 assert Path('/tmp/published').stat().st_mode & 0o7777 == 0o2750
+STEP_ENTRIES = ('full_acl', 'legacy_builder', 'locked', 'loose.parquet')
+for name in STEP_ENTRIES:
+    assert not os.path.lexists(Path('/tmp/published')/name), name
 creator = r"""
 import json, os, struct
 from pathlib import Path
@@ -3890,7 +3895,8 @@ subprocess.run = observed_run
 prepare_sync_inputs(WarehouseConfig(type='duckdb', settings={}))
 prepare_sync_inputs(WarehouseConfig(type='duckdb', settings={}))
 assert timeouts[0] == timeouts[1] == 60+len(list(root.iterdir()))
-assert (root/'full_acl').stat().st_mode & 0o077 == 0
+for name in ('full_acl', 'legacy_builder', 'locked', 'loose.parquet'):
+    assert not os.path.lexists(root/name), name
 # A build makes no per-run marts folder: only publish creates the generation.
 warehouse.dbt_environment(source['run_id'])
 assert not (root / source['run_id']).exists()
@@ -4195,15 +4201,22 @@ assert sorted(json.loads((run/'.publication.json').read_bytes())['exports']) == 
 for mart in ('fct_orders', 'tablemart'):
     assert os.listdir(run/mart) == ['0.parquet']
     assert (run/mart/'0.parquet').read_bytes()[:4] == b'PAR1'
+# The step's old entries are gone: store setup removed them, so a sync finds
+# nothing there, and the earlier listing proved they no longer exist.
 for action in (lambda: (root/'legacy_builder/private.parquet').read_bytes(),
-               lambda: (root/'default_acl_probe').read_bytes(),
-               lambda: (root/'legacy_supervisor/private.parquet').read_bytes(),
                lambda: os.listdir(root/'locked'),
                lambda: os.listdir(root/'full_acl'),
                lambda: (root/'loose.parquet').read_bytes(),
+               lambda: os.listdir(root/'legacy_builder')):
+    try:
+        action()
+    except (FileNotFoundError, PermissionError):
+        continue
+    raise AssertionError('sync reached a removed step entry')
+for action in (lambda: (root/'default_acl_probe').read_bytes(),
+               lambda: (root/'legacy_supervisor/private.parquet').read_bytes(),
                lambda: os.listdir(root/'crashed'),
                lambda: (root/'crashed/.publication.json').read_bytes(),
-               lambda: os.listdir(root/'legacy_builder'),
                lambda: os.listdir(root/'legacy_supervisor'),
                lambda: (root/'new').touch(),
                # The lake and the build file are the builder's, never the sync's.
