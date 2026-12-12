@@ -28,6 +28,7 @@ const ME = {
   name: "Viewer",
   email: "viewer@example.test",
   may_admin: false,
+  access_version: "v1",
   theme: "system" as const,
 };
 

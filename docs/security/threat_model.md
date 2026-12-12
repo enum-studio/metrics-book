@@ -142,7 +142,7 @@ Allowed through a route out:
 | Configured OIDC discovery and its reviewed redirect targets, `token_endpoint` and `jwks_uri`; hosts may differ; only destinations requiring a route out | `apps/api/src/auth/providers.ts`, `oidcProviderFor`; `apps/api/src/auth/oidc-discovery.ts`, `checkOidcDiscovery`      |
 | `api.github.com` for sync review                                                                                                                        | `apps/api/src/services/sync-review.ts`, `inspectSyncReview`                                                           |
 | Configured Infisical domain, only with the Infisical provider                                                                                           | `stack/secrets/with_secrets.sh`, `infisical` branch's login and export                                                |
-| Configured upstream DNS resolver, including Docker's DNS forwarding path                                                                                | `apps/api/src/http/guarded-fetch.ts`, `resolveAll` uses Node's `Resolver`                                             |
+| Configured upstream DNS resolver, including Docker's DNS forwarding path                                                                                | `apps/api/src/http/guarded-fetch.ts`, `resolveAll` uses Node's `Resolver`; `apps/api/src/semantic/engine.ts`, `resolveEvery` uses Node's `lookup` for ANFRA_URL's own host only |
 | Operator-configured public monitoring origin, only if used and accepted by B6's host-name checks                                                        | `apps/api/src/config.ts`, `readVictoriaMetricsUrl`; `apps/api/src/ops/monitoring-client.ts`, `createMonitoringClient` |
 | Selected embeddings host: `api.openai.com` or `generativelanguage.googleapis.com`                                                                       | `apps/api/src/embedding/embedder.ts`, `createQueryEmbedder`                                                           |
 | Replies on established connections from the trusted reverse proxy, including Traefik on a shared network                                                | `stack/compose.yml`, `services.api.ports`; `apps/docs/src/content/docs/deploy/dokploy-coolify.md`, step 5             |
@@ -532,6 +532,46 @@ file and grants no read or write operation.
   version check, the version matches and the mixed answers show as fresh
   until the window ends. This tab's next check, on focus or within a
   minute, sees the other account's version and asks every answer again.
+  Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of
+  up to three pages as it drew them when each settled, all three under 1.5
+  million characters, for the account and build that drew them and for an
+  hour (`apps/web/src/pages/last-view.ts`). The account is kept with its
+  access version: `/api/v1/me` reports `access_version`, the digest of the
+  reader's roles and the attributes row rules and masking read
+  (`apps/api/src/access/reader-shape.ts`, the key the answer warm-up reads
+  by), and the kept answers carry the same owner. On a reload of one of those
+  addresses the boot script (`apps/web/src/boot.ts`) asks `/api/v1/me`, and
+  only when it names the same account with the same access version paints
+  that HTML into an inert, `aria-hidden` layer over the app, marked
+  "Updating…" until the app's own page replaces it; a different account, a
+  changed access version, an answer without one, an ended session (401) or a
+  failed check removes every kept page, and the kept answers go at the app's
+  own check. A tab keeps the access version it started with: a profile
+  answered later, as when the theme is saved, keeps it, and one whose
+  version moved makes the tab forget all it kept. The access version is a
+  16-character digest shared by every reader of the same shape, returned to
+  that reader's browser and to a declared app holding `profile` for them. It
+  names no one; whoever holds it could confirm a guess of that reader's roles
+  and attributes, and learns nothing about anyone else's. It does not move
+  when a policy, a row rule or a policy tag changes in git; a page painted
+  across such a deploy shows numbers the reader could see when it was kept,
+  until the app's own read replaces it. The HTML is the app's own drawing of
+  answers the tab keeps anyway, so it shows nothing a reload of kept
+  answers would not, and it carries the person's name from the shell the
+  same way. It is parsed in a `<template>`, so nothing in it runs or loads
+  while it is checked. Every element that could load or run (scripts,
+  frames, objects, links, `meta`, `base`, styles, forms, media) and every
+  event handler, `href`, `srcset`, `action`, `id`, `name` and `for` is
+  removed when it is kept and again when it is painted, since storage is not
+  trusted; inline styles are set through CSSOM, which the CSP allows, and
+  `default-src 'self'` stops any `url()` in them from reaching another host.
+  The app removes the layer when its own page settles, fails, is refused or
+  is left, and the boot script removes it after 10 seconds whatever
+  happens, so a refused page shows the layer at most until its refusal
+  renders. Sign-out, an ended session's redirect and the start or end of a
+  view remove it with the kept answers, and nothing more is kept on that
+  page. The at-rest risk accepted on 9 December covers it too: the HTML sits
+  in the browser profile like the answers it was drawn from.
   An answer whose screen sets a window of its own (the shell, home tiles,
   filter options) is asked again after every reload, so `fresh_seconds`
   bounds what a reload shows without asking. The version assumes one api
@@ -1048,8 +1088,13 @@ file and grants no read or write operation.
   (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
   `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
   dataset. So a signed-in principal pays one limiter token for each distinct
-  dataset a page read queries. An anonymous caller's limiter tokens are taken
-  by admission instead. No route or MCP tool imports them, and
+  dataset a page read queries. A page read takes its opening token while it
+  decides and plans the page, and runs nothing until the token clears; a read
+  refused while planning has still paid it, a hidden page and a missing one
+  alike, and answers with planning's own refusal. The delete of windows
+  older than a day runs off the request, once a minute at most per instance,
+  and changes no count of the current window. An anonymous caller's limiter
+  tokens are taken by admission instead. No route or MCP tool imports them, and
   `goals_security_test.ts` fails if any other file mentions them. Every query
   of either read still gets its Cerbos decision, row rules, masking and
   `audit_event`.
@@ -1833,15 +1878,22 @@ SQL and plan, literals included, on every inspection.
 
 Compiled SQL in compiled_sql is shared by every api process. api_rw reads,
 inserts and deletes rows and updates only sql and used_at; backup_reader holds
-MAINTAIN only, to lock it for a dump, and backups leave its rows out. A row holds SQL, AQL and
+MAINTAIN only, to lock it for a dump (until migration 0130 it also kept the
+SELECT it inherits on every table), and backups leave its rows out. A row holds SQL, AQL and
 input for a request no row rule shaped, so it names no principal and no rule
 value, but it can hold a caller's filter literals, like query_execution. Rows
-are never trusted with what runs: each request proves the stored SQL, and anfra
-must stream the same SQL or the request answers 503 and the row is deleted.
-A writer of the table can therefore refuse queries until the rows are deleted,
-and make the warehouse run a request's real compile once per planted row before
-its stream proof refuses it, but never change what a query reads ("Compile each
-governed query once", below).
+are never trusted with what runs: each request proves the stored SQL, and when
+anfra streams other SQL the row is deleted and the streamed SQL is proved
+before a row is read. A writer of the table can therefore refuse queries whose
+planted SQL fails the proof, and make the warehouse run a request's real
+compile once per planted row, but never change what a query reads ("Compile
+each governed query once", below).
+
+Kept answers in kept_answer are shared by every api process too, under the
+same grants as compiled_sql. A row holds an answer's header, or its rows
+already masked for a mask set that unmasks no tag, so no tagged value sits
+in it in the clear, under a MAC derived from `AUTH_SECRET` that the api
+checks before it serves a row ("Kept answers across a restart", below).
 
 Request inspection rechecks query traces and model dataset permissions on every
 poll. Model checks first require a passed catalog_sync matching the API SHA.
@@ -1888,8 +1940,8 @@ Ops reports, request inspection and job writes each use their own two-connection
 pool with statement and client deadlines. Separate credential and query-evidence
 pools keep reads from occupying authentication, revocation, rollback or evidence
 connections. API-key checks keep ten credential connections. One API process
-can open at most 68 connections, 72 with syncs, and keeps an idle one five
-minutes; the shared Postgres budget is recorded in
+can open at most 68 connections, 72 with syncs, keeps an idle one five
+minutes and holds as many of the audit, rate-limit and main pools open as it has anfra query slots (2 to 6 each) while it runs; the shared Postgres budget is recorded in
 `docs/decisions/postgres_connections.md`. An exhausted credential pool answers
 503 without database details. The existing
 per-principal ops action limiter bounds reads before database work.
@@ -3196,19 +3248,41 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   aborts as soon as that cap is reached. Truncated results set `has_more`
   and report elapsed time with no server timing steps.
 - At most `ANFRA_QUERIES_IN_FLIGHT` `/core.query` calls run in flight in the
-  process, shared by JSON and streams across engine instances. `mb sizing`
-  sets it from the api's memory: 2 at the 512 MiB floor, up to 6 on a large
-  host; unset it is 2. The api accepts 1 to 64 and refuses to start with a
-  count its V8 heap cannot hold (60 MiB a build beside 139 MiB), so the bound
-  stays within the api's memory limit. One page read sends at most 3 of its
-  planned queries to anfra at once whatever the count
-  (`PAGE_READ_ANFRA_LANES`, its gate). Up to 8 run their own checks
-  meanwhile (`PAGE_READ_LANES`) when the read stores none of its answers; a
-  read that stores any keeps to 3 in all, because a stored answer holds one of
-  the 4 `QUERY_RESULT_CONNECTIONS` until it finishes and a kept answer
-  replays outside the gate. A query waits at the gate within its own deadline
-  and the read's. An alerts block's value queries are not gated: they pass
-  admission like any query. A query past the count waits within its own
+  process, shared by JSON and streams across engine instances and across
+  anfra processes. `mb sizing` sets it from the api's memory and anfra's
+  processes: 2 at the 512 MiB floor, up to two page reads' anfra lanes (14
+  on a 64 GB, 16-core host); unset it is 2. The api accepts 1 to 64 and
+  refuses to start with a count its V8 heap cannot hold (60 MiB a build
+  beside 139 MiB), so the bound stays within the api's memory limit. One
+  page read sends at most 3 of its planned queries to anfra at once, or one
+  per anfra process where there are more (`PAGE_READ_ANFRA_LANES`, its
+  gate). Up to 8, or that gate where larger, run their own checks meanwhile
+  (`PAGE_READ_LANES`) when the read stores none of its answers, 3 of them
+  until its first query settles (`PAGE_READ_HEAD_START`); a read that
+  stores any keeps to 3 in all (`PAGE_READ_STORING_LANES`), because a stored
+  answer holds one of the 4 `QUERY_RESULT_CONNECTIONS` until it finishes and
+  a kept answer replays outside the gate. A query waits at the gate within
+  its own deadline and the read's. An alerts block's value queries are not
+  gated: they pass admission like any query.
+- anfra runs as `MB_HOST_ANFRA_PROCESSES` replicas of the one anfra service
+  (one per core of its share, at most 8; `docs/decisions/anfra.md`, "One
+  anfra process per core"). Every replica has the same image, hardening,
+  networks and mounts, so the boundary is unchanged: only the api reaches
+  them, on the internal `query` network. The api resolves ANFRA_URL's host,
+  which Docker's DNS answers with one address per replica, and sends each
+  call to one of those addresses with ANFRA_URL's scheme, port and path
+  (`anfra-processes.ts`; the lookup is `resolveEvery` in `engine.ts`). A host given as an address or `localhost` is never
+  resolved. The address comes only from that resolver, never from a request;
+  the allowlist, admission, Cerbos and audit run before an address is chosen.
+  A target names a replica only from that answer; any other falls back to
+  one of its addresses. A call goes to a second replica only when the first
+  refused the connection (ECONNREFUSED before any answer), so it read no
+  byte, and only once; no warehouse ran it, so the retry budget below does
+  not count it. A dropped connection, a broken answer or any failure after
+  anfra may have read the call is never sent again by this path, and a call
+  meant for one replica (its health check, its dataset load after a
+  restart) is never moved (`anfra-processes_security_test.ts`).
+  A query past the count waits within its own
   deadline; expiry before admission sends no request and answers 503
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or
@@ -3628,6 +3702,35 @@ This is the first store of warehouse rows in the api's memory.
 - **What may be kept.** Only a run's answer, after its streamed SQL was
   proved and, for a governed query, equalled the SQL proved before it ran;
   and only one under an eighth of the budget, whole.
+- **No clock read is replayed on a later day.** An answer replays without a
+  compile through its UTC day, and compiled SQL is kept across days, only
+  when the served semantic source qualifies (`calendar_replay_version`,
+  `apps/cli/src/metrics_book/semantic_source.py`). The source qualifies only
+  with functions on a list that read no clock (`cast`, `date_trunc`,
+  `extract`, `greatest`, `least`, `nullif` and `round` among them) and no
+  string that Postgres reads as the clock: 'now', 'today', 'tomorrow' or
+  'yesterday' beside any character but a letter ('_now', 'today10:00')
+  anywhere in SQL or AQL or in an AML string other than a name, type, format,
+  label or description, two strings a line break joins, a Unicode escape, or
+  an interpolated AML value. A clock
+  read the warehouse makes at run time, such as a string joined with `||`
+  and cast to a date, keeps its SQL, and the api never keeps its answer: the
+  replay plan check refuses a cast to a date or time of anything but an
+  absolute date and any such string (`planFunctionOffList`). Two exceptions
+  hold no text to read as the clock. A cast to an interval of a whole count
+  and at most one named unit: `INTERVAL '1' day` as DuckDB writes it,
+  `INTERVAL '1 day'` as Postgres does. And anfra's week grain: a column cast
+  to date in an expression that also takes `EXTRACT` of that same column,
+  outside any subquery. `EXTRACT` binds no text column on DuckDB or Postgres,
+  so that column is already a date or timestamp; the plan check reads syntax
+  only, and the warehouse refuses `EXTRACT` of a text column at bind time.
+  A timestamptz column cast to date reads the session's time zone, as its
+  `EXTRACT` and `date_trunc` already did, so this keeps nothing new that
+  depends on session state. Without the exception, no answer with a week in
+  it was ever kept. DuckDB reads no spelled clock value. `semantic_source_clock_security_test.py` runs every
+  spelling through each function on both warehouses, and
+  `masked-plan-functions_security_test.ts` runs the same spellings through
+  the replay plan check.
 - **Bounds.** Per api process, in memory only, never on disk: 500 entries,
   32 MiB charged at eight bytes a character of the rows' JSON, and an hour
   from the run. No row is logged. The api's heap is the exposure: a process
@@ -3644,6 +3747,167 @@ This is the first store of warehouse rows in the api's memory.
   bytes held for answers in flight; together they stay within the api's
   memory limit, which the memory probe measures.
 
+#### Kept answers by proved SQL and mask set, 11 December 2026
+
+The kept answers above change in four ways. Every request is still decided by
+Cerbos, written to `audit_event`, proved on the kept SQL and masked for its
+reader before a row leaves; only anfra is skipped.
+
+- **Rows are found through the proved SQL.** A request's key finds only a
+  header: the SQL anfra ran and its columns. The reader's row-plan and
+  masking proofs run on that SQL and its masking is decided on that header.
+  Only then does a second key find rows: a SHA-256 over the proved SQL's
+  hash, the runs in force, the UTC day, the row limit, the byte cap and the
+  reader's mask set. A reader's row rules are compiled into its SQL, so
+  another reader's rows are under another SQL and another key;
+  `query-masking_security_test.ts` proves two readers with different row
+  rule values each get only their own rows, on a run and on a hit. The rows
+  key names no dataset or catalog: equal SQL reads equal rows because every
+  dataset is read through the one warehouse connection anfra serves
+  (rule 11). A second connection would put its identity in the key.
+- **Each mask set keeps its own rows.** A reader whose mask set differs
+  from an entry's no longer replaces it; the two are kept side by side, each
+  under its own key. Rows are still kept unmasked and masked for each reader
+  on the way out, so a fault in the mask set key would still mask what the
+  reader's own decisions mask.
+- **A day at most; a publish frees the old generation.** Every part of both
+  keys changes with what changes the rows or the SQL: a publish or rollback
+  (the runs in force), a catalog sync (the semantic source digest and the
+  mask set's tag catalog), a new UTC day, a deploy (the process), and a
+  reader's roles or attributes (its row filters and mask set). The hour
+  becomes a day: it bounds how long unmasked rows of a generation nobody
+  reads again sit in memory, for example after a publish that erased rows.
+  `dropOtherRuns` frees an old generation's entries at once; the warm-up
+  that follows this change calls it when a publish lands. Every entry is
+  counted in the byte budget with its key, so nothing the cache holds sits
+  outside it.
+- **The budget grows with the api.** A third of the V8 heap left after the
+  api's base and its anfra slots, never less than the 32 MiB kept before
+  (`answerCacheBytes` in `engine.ts`); the anfra admission budget gives up
+  what the cache grew past 32 MiB, so every slot's answer still fits. The
+  api's memory comes from `mb sizing`. The memory probe measures the 512 MiB
+  api, where the budget stays at 32 MiB.
+
+#### Kept answers across a restart, 12 December 2026
+
+Kept answers are also kept in Postgres (`kept_answer`,
+`kept-answer-store.ts`), so the api after a restart or a deploy, and a second
+api process, replays what one read while the same generation is served. Every
+request is still decided by Cerbos, written to `audit_event`, proved on the
+kept SQL and its masking decided on the kept header before a row is found;
+only the warehouse run is skipped.
+
+- **No tagged value at rest in the clear.** Memory keeps rows unmasked; this
+  table keeps them already masked for one mask set, and only for a mask set
+  that unmasks no tag. A reader who unmasks any tag the query reads neither
+  writes nor reads it, and anfra runs that reader's query after a restart.
+  So a row here holds what every reader of that mask set may see, the same
+  exposure as `query_result`'s stored answers, which are kept masked for
+  their owner for 24 hours.
+- **Rows are masked once.** A stored row is sent as stored: masking it again
+  would hash a keyed hash. Its key holds the mask set and a fingerprint of
+  the masking key (a SHA-256 over a fixed prefix and the key, never the
+  key), so rows masked under another key, or for another mask set, are never
+  found. `query-masking_security_test.ts` proves a replay in the next
+  process gives a viewer the same keyed hashes as a run, and a clear reader
+  no masked rows.
+- **Found only as memory finds them.** A header is found by the request's
+  key and the compiler (anfra's version and week start); rows by the SQL the
+  reader proved, the runs in force, the UTC day, the limits and the mask
+  set. A request a row rule shaped neither writes nor reads it, as
+  `compiled_sql` keeps, so readers scoped differently never share rows, nor
+  does a person reassigned mid-generation get their old scope's rows
+  (`query-masking_security_test.ts`). A row is served for 24 hours after it
+  was written at most, whatever reads it; rows of other runs and the least
+  recently used past 256 MiB are deleted. A row that does not parse as
+  written is a miss and is deleted.
+- **Only the api can write a row it will serve.** Stored rows are sent
+  without masking them again, so a row planted with clear values would
+  reach a masked reader as they are. Each row therefore carries an
+  HMAC-SHA256 over its kind, key, compiler, runs and body, under a key
+  HKDF expands from the masking key (so from `AUTH_SECRET`), never the
+  masking HMAC itself, whose outputs readers see. A row whose MAC does not
+  match is a miss and is deleted; without a masking key nothing is kept or
+  read. A writer of the table without `AUTH_SECRET` can delete rows, so cost
+  a warehouse run, and can put back a row the api wrote under the same key,
+  which holds the same answer: the runs and the UTC day are in every key. It
+  cannot add or change one that is served
+  (`kept-answer-store_security_test.ts`).
+- **Who reaches it.** api_rw reads, inserts and deletes rows, and updates
+  only `used_at`. backup_reader holds MAINTAIN only: migration 0130 revokes
+  the SELECT it inherits on every table the migrator makes, on this table
+  and on `compiled_sql`, which kept it since 0127. Backups leave both
+  tables' rows out; `grants_security_test.ts` pins both.
+
+#### Answers warmed before readers ask, 11 December 2026
+
+`answer-warm-up.ts` fills the kept answers above before people ask. It reads
+every page's default state, and each read REST, MCP, the CLI or a report
+asked at least twice, once for each reader shape: a set of roles and attributes, which
+decides a reader's row rules and mask set. It reads again when a publish,
+rollback, catalog sync or new UTC day changes the runs, catalog or day; a
+reader of a shape not yet warmed has that shape alone warmed. It starts at
+boot, reading for the shapes of last week's readers, so a restart or deploy
+leaves no reader's pages cold; a fresh deployment with no readers warms
+nothing until someone reads.
+
+- **Every warm read is a governed read.** It goes through the same page read
+  and query service a reader's request takes: Cerbos decides it, `audit_event`
+  records it before and after anfra, the row plan and masking proofs run on
+  its SQL, and its rate limits apply. Its principal is a service account named
+  `answer_warm_up_<shape digest>` with that shape's roles and attributes and
+  no other grant. Both project schemas refuse a declared service account
+  named with that prefix, so no project account shares its rate counters,
+  results or audit rows. Cerbos sees `principal_kind: service_account`, so a
+  policy that tests the kind or the id can decide differently for it than for
+  a person of the shape: that only refuses the warm read, or fills an entry
+  under another mask set or SQL that no such person finds. A refused read is
+  counted and skipped.
+- **Nothing it reads leaves the process.** It answers no request and sends
+  nothing. Its page reads keep no part in the result store (`stores` is
+  false); a query that must be stored, such as a sorted table, is stored under
+  its own principal, which no request reads. The rows go only into the
+  kept answers, under the keys above.
+- **A reader takes only what its own SQL and mask set find.** A warm read
+  fills an entry exactly as that shape's reader would. A later reader finds
+  rows only through the SQL its own proofs ran on and its own mask set, so a
+  warm read for one shape gives no other shape anything;
+  `query-masking_security_test.ts` proves a warmed row-ruled read is found by
+  a reader of the same shape and by no reader of another, and that the warm
+  reads are decided and audited as the warm-up's own account.
+- **The shapes it learns are bounded and hold no identity.** Shapes come from
+  readers seen since start (people and service accounts reading as themselves,
+  never an export, an impersonation, an alert check or an anonymous reader)
+  and, since 12 December 2026, from `recentReaderShapes`: at most 500 people
+  and service accounts with an allowed dataset read in `audit_event` in the
+  last 7 days, the warm-up's own accounts left out. That audit set includes
+  rows alert tests and exports write under the recipient's id, but a principal
+  only names whose shape to read: a person's shape is resolved now through
+  `public.access_person`, as a token sign-in resolves it, so a banned,
+  pending, revoked or deleted person gives none, and only roles and attributes
+  leave the database (`- 'assignments'`); a service account's is its entry in
+  `access/service_accounts.yml`, or none once removed. So every shape is one a
+  real principal holds now. Nothing of them is logged; the report holds
+  counts. Only roles and attributes are kept, at most 200 shapes and 500
+  repeated reads of at most 16 KiB of input each, and a pass reads for at most
+  50 shapes, the most recently seen first. Before 12 December the assigned
+  shapes sat behind a setting nothing set, so a start warmed no shape.
+- **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
+  read's rows in `audit_event`: about pages times shapes times one plus two
+  per query each pass, a pass after each publish, catalog sync and UTC day. A
+  page read the engine failed (5xx) or the warm account's own rate limit
+  stopped (429) is read again, at most 6 times per shape and page in one
+  generation, the wait doubling from 15 s to 10 minutes, and nothing is read
+  while anfra fails its health check. The ops query latency budget leaves the
+  warm-up's account out; the usage rollup still counts it as an agent until
+  its own change.
+- **It never crowds out readers.** Its reads take the background admission
+  lane, behind every reader's, with a pause between reads, and each shape's
+  account waits 1.1 s per dataset it read before its next read, under the
+  60 tokens a minute each principal has. A pass while a
+  publish is switching waits for the switch; a new generation frees the old
+  one's entries (`dropOtherRuns`) before it reads.
+
 #### One compile for a governed query, 2 December 2026
 
 Spec: `docs/specs/2026-12-02-compile-each-query-once.md`. A query with row
@@ -3654,8 +3918,24 @@ compile instead of two.
 
 - **What is kept.** SQL only: never a decision, a mask or a row. The key is a
   SHA-256 of the dataset, the AQL, the input with the row rules' filters
-  joined and the served semantic source digest. The UTC day is not in it:
-  only SQL no day changes is kept (fixed page dates, or no date literal).
+  joined and the dataset's compile digest. That digest, built with the
+  catalog (`dataset_digests`, `semantic_source.py`), covers the files of the
+  dataset's own block and of every Model and Relationship block its code,
+  SQL or AQL names, and every one those name, to the end (a query model's
+  `{{ #base }}` reads base), and the warehouse type and settings from
+  `stack.yml`, so a deploy that changes only other datasets keeps its SQL.
+  A dataset whose inputs cannot all be placed (a model declared twice, a
+  file the reader does not parse) has none, and is keyed by the whole served
+  semantic source digest, as is everything when the catalog has no
+  `dataset_digests`. A digest that missed an input would cost a compile and
+  one warehouse run of SQL proved only as it streams, never a wrong answer:
+  the next bullet but two. SQL with no date literal is
+  keyed without the UTC day. SQL with a date bound is kept only from a source
+  that qualifies for calendar replay (see "No clock read is replayed on a
+  later day" under kept answers): with fixed page dates it is keyed without
+  the day, and when its query holds through one UTC day (a relative period
+  of a day or coarser, the check kept answers use) it is keyed with the day
+  and is neither read nor kept within 30 seconds of midnight UTC.
   The runs in force are not in it either: a publish changes which generation the marts views
   read, not the SQL, and each request proves the SQL by the runs now in
   force. It holds no principal: two readers with the same rule values send the
@@ -3667,11 +3947,19 @@ compile instead of two.
 - **What may be kept.** SQL is kept only after a run that proved it and
   whose streamed `compiled` SQL equalled it. A plan a proof refused on its
   first compile is never kept.
-- **anfra runs the kept SQL.** On a hit, the streamed `compiled` SQL must
-  equal the kept SQL, or the answer is refused with 503
-  `compiled_plan_changed`, no row is kept and the kept SQL is dropped. anfra
-  starts the run as it announces the SQL, so such a mismatch costs one run on
-  the warehouse before the stream's own proof refuses or admits its rows.
+- **anfra runs the kept SQL.** On a hit, the streamed `compiled` SQL is
+  compared with the kept SQL. When it differs, the kept SQL and any kept
+  answer for the request are dropped, a warning with reason
+  `compiled_plan_changed` is logged, and the streamed SQL is proved for this
+  reader before its first row is read, as a fresh compile's is (below):
+  nothing of that run is kept, and a proof that refuses it refuses the
+  request. Until 12 December 2026 a mismatch answered 503 instead; the
+  reader now gets an answer in the same request, and the warning shows a
+  dataset digest that missed an input. anfra starts the run as it announces
+  the SQL, so such a mismatch costs one run on the warehouse before the
+  stream's own proof refuses or admits its rows: a function the proof
+  refuses has then run once. A day-keyed hit whose UTC day ended before
+  anfra ran it is handled the same way, logged at info.
 - **A fresh compile is as before.** When anfra compiles the run differently
   from a fresh compile (a deploy or UTC midnight between the two calls, or a
   shape anfra compiles differently each time), the streamed SQL is proved
@@ -3684,19 +3972,45 @@ compile instead of two.
   Postgres (`compiled_sql`, `compiled-sql-store.ts`), by key and anfra
   version: 5,000 rows, 256 KiB of SQL each, deleted after 7 days unread. A
   row-scoped request neither writes nor reads it. A stored row is proved and
-  compared like a kept one, so a writer of the table can refuse queries and,
-  once per planted row, make the warehouse run the request's real compile
-  before its stream proof; it can never change what a query reads.
+  compared like a kept one, so a writer of the table can refuse queries whose
+  planted SQL fails the proof and, once per planted row, make the warehouse
+  run the request's real compile, which the stream proof then proves; it can
+  never change what a query reads.
 - **At boot.** Before it serves, the api reads its rows back into memory,
   at most 1,000 and 8 MiB of SQL. Then, without a principal and one at a
   time, it compiles one fixed probe per served dataset
   (`explore { measures { probe: 1 } }`, no field named; its SQL is discarded,
-  never kept or stored) and up to 200 stored requests a new definition or
-  anfra changed. It waits at most 15 seconds; the rest continue after it
-  serves. A stored request is a caller's text, anonymous callers' included,
-  so it is sent only if it passes the checks that precede a reader: a valid
-  input, well-formed AQL, no `mb_source_` name and no passthrough off the
-  list. It compiles only; no row is read and nothing is decided or audited.
+  never kept or stored) and up to 200 stored requests from the last 7 days
+  that a new definition or anfra changed, or that are keyed by an earlier
+  UTC day, one at a time (`compile-ahead.ts`). When anfra runs several
+  processes and the engine lists them (`processes()`), it compiles one per
+  process at a time and up to 200 per process, 2,000 at most. A row it
+  compiles again keeps the age of the read it was compiled for, so it never
+  outlives 7 days unread. It waits at most 20 seconds; the
+  rest continue after it serves, each starting only while no reader's query
+  waits for anfra and at least half of anfra's slots are free. A stored
+  request is a caller's text, anonymous callers' included, so it is sent only
+  if it passes the checks that precede a reader: a valid input, well-formed
+  AQL, no `mb_source_` name and no passthrough off the list. It compiles
+  only; no row is read and nothing is decided or audited. It keeps SQL by
+  the rules a run keeps it by.
+- **Before midnight UTC.** From 15 minutes before 00:00 UTC each api
+  process compiles the next day's SQL for the stored requests of the last 7
+  days whose SQL holds through one UTC day, under the same checks, budget
+  and yielding, stopping 30 seconds before midnight. It reads today's SQL
+  without marking it read, and the next day's row keeps the age of the read
+  it was compiled for, so compiling ahead never keeps a caller's request,
+  or its filter values, past 7 days unread. anfra compiles them
+  from the next day's start: the api adds `seeds.referenceTime` to the
+  compile's input after admission, a time it computes itself; the admitted
+  input has no `seeds` (its schema is strict), so no caller can set a
+  reference time, and no `/core.query` ever carries one. A next day's SQL
+  is stored only when a compile from the start of today gives exactly the
+  SQL kept for today, so a reference time that showed in the SQL as more
+  than its day keeps nothing. Its row is proved and compared like every
+  stored row: if anfra runs anything else the next day, the row is dropped
+  and the reader's answer comes from the SQL anfra runs, proved. Row-scoped requests
+  are not stored, so they are not compiled ahead.
 - **After anfra restarts.** The api's health check reads anfra's
   `instance_id` from `/core.status`, the allowlisted status call. When a
   healthy answer carries a new one, anfra restarted while the api kept
@@ -4674,8 +4988,8 @@ DuckDB external access is not a sandbox against a malicious catalog.
   capability sets are then empty. no-new-privileges prevents later gains.
   The scheduler and maintenance children keep uid 1001 with no capabilities.
   Build belongs to uid 1000. The marts root belongs to uid 1001:1000 at mode
-  3770, setgid and sticky. Steps write through group 1000; the default ACL
-  governs new marts.
+  2750, setgid, with no group write: only the worker creates entries there,
+  and the default ACL governs them.
 - Runner and project jobs images strip setuid and setgid from regular files;
   only the shared build and marts directories retain setgid. Worker reads of
   step output use no-follow directory and file descriptors, bounded to 32 MiB
@@ -5090,6 +5404,12 @@ sealed copies of its files. The boundary moved in five places
   bound value by DuckDB before it is used. A step-written type or default that reached the
   views would be SQL anfra runs with file access, which reads anything anfra can,
   its credential tmpfs included.
+  Each view also states its row count as `explicit_cardinality`, the sum of the
+  catalog's `record_count` for its files. The supervisor accepts each file's
+  count only as a whole number from 0 to 2^62 (or none, and the view then
+  states none) and writes the sum, capped at 2^62, as an integer it formatted,
+  never step text. A false count can only mislead
+  DuckDB's join order, which costs time, never rows or access.
 - **A build never increments on what a step left.** `lake_prepare` replaces the
   catalog with the served generation's sealed copy, so a catalog a step edited, or
   a build that was never published, changes nothing served or built on later.
@@ -10836,3 +11156,45 @@ HKDF with its own label, so they never equal a sync's masks.
   source's own temporary files sit on the build volume under the same ceiling
   and removal, not in the in-memory `/tmp`. DuckDB reads no `TMPDIR`; the
   standard tells a source's own DuckDB to put its `temp_directory` there.
+
+## The api's own failures in its log, 12 December 2026
+
+A refusal of 500 or more is the api's failure, not the caller's, and a person
+reading the log must be able to tell which step made it. The api's REST
+answer (`answer` in `apps/api/src/admin/routes.ts`) and MCP tool results now
+write one `refused` line for each: its status, code and field, where it was
+thrown, and each cause by its class name, code and constraint with where it
+was thrown. The line carries the request's own id, which the caller sees as
+`X-Request-Id`, and the request id of the audit row the query service wrote,
+so the two sides join: for a refusal before anfra, one inside it, and a
+stored result's or download's.
+
+- What a refusal's message, value, rule or suggestion says is never logged,
+  nor any cause's message: each can quote the caller's AQL, a filter literal,
+  a row, a masked value, a connection string or a database user. Postgres's
+  own message is left out too, unlike `describeError`, because a connection
+  failure's names the database user.
+- A stack's frames are read only after the error's message ends, the
+  header's first line is always dropped, and a line counts only in a frame's
+  exact form, a code name and a location with its line and column, and only
+  when that location is in the api's own folder (the checkout, or `/app` in
+  the image) or one of node's modules. A message that runs over lines shaped
+  like frames adds none, and neither does one changed after the stack was
+  formatted, unless its text spells the api's own folder; a cleared message
+  whose header still holds one gives no frames. No code in the api changes a
+  message or stack after an error is made.
+- Names, codes and constraints are kept by shape, so a lowercase snake_case
+  name can appear: a relation or column name from a 5xx such as
+  `column_unrecorded`, or a schema's constraint name. Neither is a row value.
+- Reading a cause that throws (a getter on its code, say) logs the refusal's
+  status and code with `cause: unreadable`, and the answer is unchanged.
+- A code or constraint is logged only in a shape no value takes: a SQLSTATE,
+  a Node or undici code, or a lowercase snake_case name. A hyphen, dot or at
+  sign never passes, so no host, address or value such as `DK-7731` does.
+- A field is logged only if it is shaped like a name.
+- Refusals under 500 are the caller's, are answered in full, and are not
+  logged.
+
+`apps/api/src/http/refusal-log_security_test.ts` feeds a refusal whose
+message, value, rule and causes quote a filter literal and a connection
+string, and proves neither reaches any log line, over REST and MCP.

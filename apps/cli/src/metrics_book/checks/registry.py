@@ -116,6 +116,8 @@ class Check:
     shards: tuple[Shard, ...] = ()
     """For a check that is not per package: its whole run as one check per part,
     each part's paths relative to `shard_root`, the folder its argv names last."""
+    environment: Mapping[str, str] = field(default_factory=dict)
+    """Variables each run of the check gets over mb's own environment."""
 
     @property
     def switches(self) -> frozenset[str]:
@@ -470,6 +472,7 @@ def invocations(
                 check.postprocess,
                 check.resources,
                 weight=check.weight,
+                environment=check.environment,
                 needs_docker=check.needs_docker,
                 soft_after=check.after,
                 container_cpus=stacks_cpus(check.stacks),
@@ -505,6 +508,7 @@ def invocations(
         check.resources,
         weight=check.weight,
         services=check.services,
+        environment=check.environment,
         needs_docker=check.needs_docker,
         soft_after=check.after,
         container_cpus=stacks_cpus(check.stacks),
@@ -556,6 +560,7 @@ def _package_invocations(
         needs_docker=check.needs_docker,
         soft_after=check.after,
         services=check.package_services.get(package, frozenset()),
+        environment=check.environment,
         # One process holds one worker's containers until
         # suite_invocation grants it workers.
         container_cpus=stacks_cpus(check.package_stacks.get(package, ()))

@@ -706,6 +706,13 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
     ),
 }
 
+# eslint lints with type information: one run over every script of the
+# repository, as `mb check --all` asks, holds each package's TypeScript program
+# at once. It peaked at 6.3 GB resident on a developer Mac, past Node's 4 GB
+# default heap, which ended it; apps/api alone peaked at 4.0 GB, so a run per
+# package would not fit either.
+ESLINT_HEAP_MB = 8192
+
 for name, area, command, applies_to in CHECKS:
     argv = words(command)
     if name == "vitest":
@@ -745,6 +752,9 @@ for name, area, command, applies_to in CHECKS:
             package_shards=SUITE_SHARDS if name in {"pytest", "vitest"} else {},
             shard_root=STACK_TESTS if name == "stack_tests" else None,
             shards=STACK_TEST_SHARDS if name == "stack_tests" else (),
+            environment={"NODE_OPTIONS": f"--max-old-space-size={ESLINT_HEAP_MB}"}
+            if name == "eslint"
+            else {},
         )
     )
 

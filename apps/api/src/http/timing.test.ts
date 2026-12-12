@@ -17,8 +17,10 @@ import {
   timeService,
   timed,
   timedSync,
+  untimed,
   withTiming,
 } from "./timing.js";
+import { type AuditLog, withLeading } from "../audit/audit-log.js";
 
 /** A recorder whose spans are given as milliseconds from its origin. */
 function spans(
@@ -149,6 +151,45 @@ describe("recording spans", () => {
       await expect(service.later(3)).resolves.toBe(5);
     });
     expect(timing.summary().stages.catalog?.count).toBe(2);
+  });
+
+  it("counts a begun audit write only from the moment the request waits on it", async () => {
+    // An audit log whose writes take 40 ms, timed as main.ts times it.
+    const slow: AuditLog = {
+      record: () => new Promise((resolve) => setTimeout(resolve, 40)),
+    };
+    timeMethods(slow, "audit", ["record"]);
+    const event = {
+      principal: {
+        kind: "person" as const,
+        id: "timed",
+        roles: [],
+        attributes: {},
+        via: "browser" as const,
+        client_id: null,
+      },
+      requestId: "request",
+      action: "query",
+      resource: { kind: "dataset", id: "sales" },
+      decision: "allow" as const,
+    };
+    const timing = new RequestTiming();
+    await withTiming(timing, async () => {
+      const log = withLeading(slow, undefined);
+      untimed(() => {
+        log.begin(event);
+      });
+      // The request reads the catalog for 30 ms while the row is written.
+      await timed(
+        "catalog",
+        () => new Promise((resolve) => setTimeout(resolve, 30)),
+      );
+      await timed("audit", () => log.written());
+    });
+    const { stages } = timing.summary();
+    expect(stages.audit?.count).toBe(1);
+    // Only the 10 ms or so left of the write once the request waits on it.
+    expect(stages.audit?.wall_ms).toBeLessThan(30);
   });
 });
 

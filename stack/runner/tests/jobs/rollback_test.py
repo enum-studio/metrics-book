@@ -23,6 +23,7 @@ from metrics_book_runner.jobs import rollback
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.warehouses import Warehouse, WarehouseError
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+from metrics_book_runner.warehouses.lake_generation import CATALOG_COPY
 
 
 @pytest.mark.usefixtures("rollback_runs")
@@ -47,6 +48,41 @@ def test_unsealed_target_returns_an_actionable_refusal(runs: Runs) -> None:
     )
     assert checks[0]["rule"] and checks[0]["suggestion"]
     assert runs.warehouse.current_run() == current
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_target_from_before_the_lake_returns_its_refusal_not_an_uncertain_switch(
+    runs: Runs, database: Database
+) -> None:
+    """A generation published before marts moved to DuckLake has no catalog
+    copy. The warehouse refuses it before switching, so the job says so, with
+    the run, and leaves no intent; it never reports that the switch may have
+    landed (ducklake-marts spec, D13)."""
+    _, target, current = three_runs(runs)
+    assert isinstance(runs.warehouse, DuckdbWarehouse)
+    folder = runs.warehouse.marts / target
+    mode = folder.stat().st_mode & 0o7777
+    folder.chmod(mode | 0o200)
+    (folder / CATALOG_COPY).unlink()
+    folder.chmod(mode)
+    status, report, _ = attempt(runs, current)
+    assert status == "RollbackError: rollback_before_upgrade"
+    (check,) = report["checks"]
+    assert (
+        check.items()
+        >= {
+            "code": "rollback_before_upgrade",
+            "field": "source_run_id",
+            "value": target,
+            "passed": False,
+            "evidence": "failed",
+        }.items()
+    )
+    assert "Build and publish a new run" in check["suggestion"]
+    assert runs.warehouse.current_run() == current
+    assert intents_of(database, target) == 0
+    assert pending(database) == []
 
 
 @pytest.mark.usefixtures("rollback_runs")

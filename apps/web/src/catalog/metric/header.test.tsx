@@ -30,6 +30,7 @@ it.each(["named", "team", "anonymous", "library"])(
       name: "Reader",
       theme: "system",
       may_admin: library,
+      access_version: "v1",
     });
     if (mode !== "anonymous" && !library)
       client.setQueryData(ownersQuery("shop.sales").queryKey, {

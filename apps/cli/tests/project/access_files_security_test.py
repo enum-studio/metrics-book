@@ -29,6 +29,10 @@ RANGE = (
     "wider than /8 (IPv4) or /16 (IPv6): a wider range covers too much of the "
     "internet; name the networks your caller uses"
 )
+NAME_RULE = (
+    "[0].name: a service account is named in snake_case, like agent_readonly,"
+    " and not with answer_warm_up_, which the core's answer warm-up reserves"
+)
 MAPPED = (
     "an IPv4-mapped IPv6 range (::ffff:) covers too much of the internet; "
     "name the networks your caller uses, as IPv4 ranges"
@@ -298,8 +302,10 @@ def agent_with(**change: object) -> str:
         ),
         (
             agent_with(name="agent\n"),
-            "[0].name: a service account is named in snake_case, like agent_readonly",
+            NAME_RULE,
         ),
+        # The core's answer warm-up reads as these names.
+        (agent_with(name="answer_warm_up_0123456789abcdef"), NAME_RULE),
         # YAML 1.1's numbers are text in YAML 1.2.
         (agent_with().replace(": 90", ": 1_0"), f"[0].max_key_age_days: {DAYS}"),
         (agent_with().replace(": 90", ": 1:30"), f"[0].max_key_age_days: {DAYS}"),

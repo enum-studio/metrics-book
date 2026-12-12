@@ -49,7 +49,7 @@ CHUNK_BYTES = 1024 * 1024
 # a gigabyte of the jobs container's memory.
 REPLY_MAX_BYTES = 64 * 1024 * 1024
 REPLY_MAX_ROWS = 500_000
-ROW_MAX_WIDTH = 8
+ROW_MAX_WIDTH = 9
 # The parser answers within this many seconds of the last byte moved either way.
 STALL_SECONDS = 300
 OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK

@@ -3,6 +3,7 @@
 The script runs on a test VM's host; here it runs from a copy placed under a
 temporary checkouts folder, with every external command it calls recorded."""
 
+import fcntl
 import json
 import shutil
 import signal
@@ -26,14 +27,25 @@ case "$1" in
       *) echo "$STUB_DOCKER_ROOT" ;;
     esac ;;
   ps)
-    [ -z "${STUB_CONTAINERS:-}" ] ||
-      printf '%s\n' "$STUB_CONTAINERS" | cut -d' ' -f1 ;;
+    case "$*" in
+      *service=jobs*) [ -z "${STUB_JOBS:-}" ] || printf '%s\n' $STUB_JOBS ;;
+      *)
+        [ -z "${STUB_CONTAINERS:-}" ] ||
+          printf '%s\n' "$STUB_CONTAINERS" | cut -d' ' -f1 ;;
+    esac ;;
   inspect)
     case "$*" in
+      *Config.Env*)
+        if [ -n "${STUB_INSPECT_ERROR:-}" ]; then
+          echo "$STUB_INSPECT_ERROR" >&2
+          exit 1
+        fi
+        [ -z "${STUB_INSTALLED:-}" ] || echo "MB_TEST_CHECKOUTS=$STUB_INSTALLED" ;;
       "inspect --format {{.HostConfig.Memory}} "*) echo "${STUB_HELD_MEMORY:-0}" ;;
       "inspect --format {{.HostConfig.NanoCpus}} "*)
-        echo "${STUB_HELD_CAPS:-0 0 0 0}" ;;
-      *) printf '%s\n' "$STUB_CONTAINERS" ;;
+        echo "${STUB_HELD_CAPS:-0 0 0 0 0}" ;;
+      # The name and the memory limit of each "name nano quota period memory".
+      *) printf '%s\n' "$STUB_CONTAINERS" | cut -d' ' -f1,5 ;;
     esac ;;
   update) exit "${STUB_UPDATE_STATUS:-0}" ;;
   exec)
@@ -70,12 +82,14 @@ esac
 #   STUB_ADDRESS_BEFORE/AFTER the bridge address before and after docker run
 #   STUB_BINDS                inner containers' bind mounts, tab-separated
 #   STUB_PKILL_STATUS, STUB_PGREP_STATUS  their exit statuses
-#   STUB_LOCK_DURING_BUILD    a run takes a lock while the image builds
+#   STUB_SLOTS_PROBE          DIR:FILE, at docker run: the slot locks in DIR
+#                             another process cannot take, into FILE
 #   STUB_LISTING_FAILS        listing the inner networks fails
 #   STUB_SYNC_STATUS          uv sync's exit status
 INSTALL_DOCKER = """#!/bin/sh
 printf 'docker %s\\n' "$*" >> "$STUB_LOG"
 case "$*" in
+  *Config.Env*) ;;
   "inspect --format {{.State.Running}} metrics-book-test")
     case "${STUB_STATE:-true}" in
       absent) echo 'Error: No such object: metrics-book-test' >&2; exit 1 ;;
@@ -93,9 +107,13 @@ case "$*" in
     else
       echo "${STUB_ADDRESS_BEFORE-172.17.0.2}"
     fi ;;
-  "build "*)
-    if [ -n "${STUB_LOCK_DURING_BUILD:-}" ]; then
-      touch "$MB_TEST_CHECKOUTS/$STUB_LOCK_DURING_BUILD.lock" "$STUB_DOCKER_ROOT/locked"
+  "build "*) ;;
+  "info --format "*NCPU*) echo 16 67430727680 ;;
+  "run --detach "*)
+    if [ -n "${STUB_SLOTS_PROBE:-}" ]; then
+      for lock in "${STUB_SLOTS_PROBE%%:*}"/slot-*.lock; do
+        flock --nonblock "$lock" true || echo "${lock##*/}"
+      done > "${STUB_SLOTS_PROBE#*:}"
     fi ;;
   *'eq .Type "bind"'*)
     if [ -n "${STUB_BINDS+set}" ]; then
@@ -512,7 +530,14 @@ sys.exit(subprocess.call(command) if command else 0)
 
 @pytest.mark.parametrize(
     ("cpus", "gib", "slots"),
-    [(16, 62.8, 3), (8, 64, 1), (64, 256, 12), (2, 4, 1), (32, 32, 1)],
+    [
+        (16, 62.8, 3),
+        (12, 31.3, 2),
+        (8, 64, 1),
+        (64, 256, 12),
+        (2, 4, 1),
+        (32, 16, 1),
+    ],
 )
 def test_the_slot_count_follows_the_hosts_cpus_and_memory(
     repo_root: Path, tmp_path: Path, cpus: int, gib: float, slots: int
@@ -545,13 +570,23 @@ def test_a_slot_count_that_is_not_a_whole_number_is_refused(
 
 
 GIB = 1024**3
+LAST = "of 16 CPUs at the lowest CPU weight, behind the host's other containers, and"
+
+
+def caps(cpus: int, gib: int) -> str:
+    """docker update's arguments for every CPU it may use and a memory cap."""
+    memory = gib * GIB
+    return f"--cpus {cpus}.000 --cpu-shares 2 --memory {memory} --memory-swap {memory}"
+
+
 TEST = f"/metrics-book-test 12000000000 0 0 {40 * GIB}"
 
 
 @pytest.mark.parametrize(
     ("others", "settings", "update", "said"),
     [
-        # Limits above half the host: tests keep the other half.
+        # Memory limits above half the host: tests keep the other half. CPU
+        # limits reserve nothing: the tests get every CPU, behind the others.
         (
             [
                 f"/live-jobs 10000000000 0 0 {24 * GIB}",
@@ -559,39 +594,39 @@ TEST = f"/metrics-book-test 12000000000 0 0 {40 * GIB}"
                 "/edge 0 0 0 0",
             ],
             {},
-            f"--cpus 8.000 --memory {32 * GIB} --memory-swap {32 * GIB}",
-            "8.000 CPUs and 32 GiB of 16 CPUs and 64 GiB: 2.6 CPUs and 10 GiB",
+            caps(16, 32),
+            f"16.000 {LAST} 32 GiB of 64 GiB: 10 GiB for each of 3 slots",
         ),
-        # A quota counts like --cpus; small limits are the reserve as they are.
+        # Small memory limits are the reserve as they are.
         (
             [f"/live-db 0 150000 100000 {4 * GIB}"],
             {},
-            f"--cpus 14.500 --memory {60 * GIB} --memory-swap {60 * GIB}",
-            "14.500 CPUs and 60 GiB",
+            caps(16, 60),
+            f"16.000 {LAST} 60 GiB of 64 GiB",
         ),
-        # Nothing else on the host: it still keeps 1 CPU and 2 GiB.
+        # Nothing else on the host: it still keeps 2 GiB.
         (
             [],
             {},
-            f"--cpus 15.000 --memory {62 * GIB} --memory-swap {62 * GIB}",
-            "15.000 CPUs and 62 GiB",
+            caps(16, 62),
+            f"16.000 {LAST} 62 GiB of 64 GiB",
         ),
         (
             [f"/live-jobs 10000000000 0 0 {24 * GIB}"],
             {"MB_TEST_RESERVE_CPUS": "4", "MB_TEST_RESERVE_GIB": "8"},
-            f"--cpus 12.000 --memory {56 * GIB} --memory-swap {56 * GIB}",
-            "12.000 CPUs and 56 GiB",
+            caps(12, 56),
+            f"12.000 {LAST} 56 GiB of 64 GiB",
         ),
         # Holding more than its share: the memory cap stays where it is.
         (
             [f"/live-jobs 10000000000 0 0 {24 * GIB}"],
             {"STUB_MEMORY_USED": str(50 * GIB), "STUB_HELD_MEMORY": str(56 * GIB)},
-            "--cpus 8.000",
+            "--cpus 16.000 --cpu-shares 2",
             "keeps its memory cap",
         ),
     ],
 )
-def test_the_test_container_gets_the_host_less_what_its_other_containers_may_use(
+def test_the_test_container_gets_every_cpu_last_and_the_memory_the_others_leave(
     repo_root: Path,
     tmp_path: Path,
     others: list[str],
@@ -626,18 +661,25 @@ def test_the_test_container_gets_the_host_less_what_its_other_containers_may_use
         ),
         ({"MB_TEST_RESERVE_GIB": "63"}, "leaves the test container less than"),
         ({"MB_TEST_RESERVE_CPUS": "16"}, "leaves the test container less than"),
-        # Never above the share: a failed update with no caps, or caps above
-        # it, or no memory cap to keep.
+        # Never above the share: a failed update with no caps, or memory above
+        # it, or CPU at more than the lowest weight, or no memory cap to keep.
         ({"STUB_UPDATE_STATUS": "1"}, "do not fit it; refusing the run"),
         (
             {
                 "STUB_UPDATE_STATUS": "1",
-                "STUB_HELD_CAPS": f"16000000000 0 0 {40 * GIB}",
+                "STUB_HELD_CAPS": f"16000000000 0 0 {63 * GIB} 2",
             },
             "do not fit it; refusing the run",
         ),
         (
-            {"STUB_UPDATE_STATUS": "1", "STUB_HELD_CAPS": "8000000000 0 0 0"},
+            {
+                "STUB_UPDATE_STATUS": "1",
+                "STUB_HELD_CAPS": f"8000000000 0 0 {40 * GIB} 0",
+            },
+            "at CPU shares 0, ",
+        ),
+        (
+            {"STUB_UPDATE_STATUS": "1", "STUB_HELD_CAPS": "8000000000 0 0 0 2"},
             "do not fit it; refusing the run",
         ),
         ({"STUB_MEMORY_USED": str(63 * GIB)}, "has no memory cap to keep"),
@@ -664,7 +706,7 @@ def test_a_reserve_that_leaves_the_tests_nothing_is_refused(
 
 @pytest.mark.parametrize(
     "held",
-    [f"8000000000 0 0 {30 * GIB}", f"0 400000 100000 {8 * GIB}"],
+    [f"8000000000 0 0 {30 * GIB} 2", f"0 400000 100000 {8 * GIB} 2"],
 )
 def test_a_run_goes_on_under_caps_it_already_has_when_they_fit_its_share(
     repo_root: Path, tmp_path: Path, held: str
@@ -752,6 +794,664 @@ def test_runs_wait_for_a_slot_in_order_and_a_killed_run_frees_its_place(
 
     assert "took test slot 1 of 1" in (tmp_path / "C.err").read_text()
     assert not list((checkouts / "slots/queue").iterdir())
+
+
+class Runs:
+    """Stand-in runs of test-vm.sh against real locks, each with its stderr
+    and the pid its command writes once it runs."""
+
+    def __init__(
+        self,
+        repo_root: Path,
+        tmp_path: Path,
+        slots: str,
+        extra: dict[str, str] | None = None,
+    ) -> None:
+        self.tmp_path = tmp_path
+        self.script, self.environment, self.checkouts, _ = stand_in_vm(
+            repo_root,
+            tmp_path,
+            flock=REAL_FLOCK.format(python=sys.executable),
+            extra={"MB_TEST_SLOTS": slots, **(extra or {})},
+        )
+        bash = shutil.which("bash")
+        assert bash
+        self.bash = bash
+        self.runs: dict[str, subprocess.Popen[str]] = {}
+
+    def start(self, name: str, *arguments: str, sleep: str = "30") -> None:
+        self.runs[name] = subprocess.Popen(
+            [self.bash, str(self.script), *arguments],
+            stderr=(self.tmp_path / f"{name}.err").open("w"),
+            text=True,
+            env={
+                **self.environment,
+                "STUB_SLEEP": sleep,
+                "STUB_RUN_PID": str(self.tmp_path / f"{name}.pid"),
+            },
+        )
+
+    def proof(self, name: str, *options: str, sleep: str = "30") -> None:
+        self.start(
+            name, "proof", *options, name.lower() * 40, "--", "true", sleep=sleep
+        )
+
+    def err(self, name: str) -> str:
+        return (self.tmp_path / f"{name}.err").read_text()
+
+    def until(self, check: Callable[[], bool]) -> None:
+        deadline = time.monotonic() + 20
+        while not check():
+            assert time.monotonic() < deadline, {
+                name: self.err(name) for name in self.runs
+            }
+            time.sleep(0.05)
+
+    def said(self, name: str, text: str) -> Callable[[], bool]:
+        return lambda: text in self.err(name)
+
+    def running(self, name: str) -> Callable[[], bool]:
+        return (self.tmp_path / f"{name}.pid").exists
+
+    def slot_free(self, slot: int) -> bool:
+        with (self.checkouts / f"slots/slot-{slot}.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            return True
+
+    def stop(self) -> None:
+        for run in self.runs.values():
+            run.kill()
+            run.wait(timeout=20)
+
+
+def test_an_exclusive_run_waits_for_every_slot_and_runs_behind_it_wait_too(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Two slots: A holds one, E asks for the host to itself, B queues behind
+    E though a slot is free; E runs once A ends, and B once E ends."""
+    vm = Runs(repo_root, tmp_path, "2")
+    try:
+        vm.proof("A")
+        vm.until(vm.running("A"))
+        vm.proof("E", "--exclusive")
+        vm.until(vm.said("E", "waiting for all 2 test slots to be free"))
+        vm.proof("B")
+        vm.until(vm.said("B", "number 2 in the queue"))
+        assert not vm.running("B")()
+
+        vm.runs["A"].terminate()
+        vm.until(vm.running("E"))
+        assert "took all 2 test slots" in vm.err("E")
+        assert "all of it for this exclusive run" in vm.err("E")
+        # E holds every slot while it runs, past B's next look at them.
+        time.sleep(1.5)
+        assert not vm.slot_free(1)
+        assert not vm.slot_free(2)
+        assert not vm.running("B")()
+        vm.runs["E"].terminate()
+        vm.until(vm.running("B"))
+    finally:
+        vm.stop()
+
+
+def test_a_paused_host_holds_new_runs_and_waits_for_running_ones(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """A runs; a pause with --wait returns only once A ends; B, started while
+    paused, waits with the reason and runs once the host resumes."""
+    vm = Runs(repo_root, tmp_path, "2")
+    try:
+        vm.proof("A")
+        vm.until(vm.running("A"))
+        vm.start("P", "pause", "--wait", "a measurement window")
+        vm.until(vm.said("P", "runs already going finish"))
+        vm.proof("B", sleep="")
+        vm.until(vm.said("B", "test runs are paused (a measurement window by "))
+        assert vm.runs["P"].poll() is None
+
+        vm.runs["A"].terminate()
+        assert vm.runs["P"].wait(timeout=20) == 0
+        assert "every test slot is free" in vm.err("P")
+        assert vm.runs["B"].poll() is None
+        assert not vm.running("B")()
+
+        vm.start("R", "resume")
+        assert vm.runs["R"].wait(timeout=20) == 0
+        assert vm.runs["B"].wait(timeout=20) == 0
+        assert "took test slot 1 of 2" in vm.err("B")
+        assert not (vm.checkouts / "slots/paused").exists()
+    finally:
+        vm.stop()
+
+
+def test_an_exclusive_run_waits_out_a_pause_and_a_slot_held_under_another_count(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Two slots, but a run started under three still holds slot 3: E waits
+    for it as for the pause, and runs only once both are gone."""
+    vm = Runs(repo_root, tmp_path, "2")
+    slots = vm.checkouts / "slots"
+    slots.mkdir(parents=True, exist_ok=True)
+    (slots / "paused").touch()  # empty, as a hand touch leaves it
+    stray = (slots / "slot-3.lock").open("a")
+    fcntl.flock(stray, fcntl.LOCK_EX)
+    try:
+        vm.proof("E", "--exclusive", sleep="")
+        vm.until(vm.said("E", "test runs are paused (paused)"))
+        (slots / "paused").unlink()
+        vm.until(vm.said("E", "waiting for all 2 test slots to be free"))
+        time.sleep(1.5)
+        assert vm.runs["E"].poll() is None
+
+        fcntl.flock(stray, fcntl.LOCK_UN)
+        assert vm.runs["E"].wait(timeout=20) == 0
+        assert "took all 2 test slots" in vm.err("E")
+    finally:
+        stray.close()
+        vm.stop()
+
+
+JOBS = "f" * 64
+SCOPES = {
+    "systemd": f"system.slice/docker-{JOBS}.scope",
+    "cgroupfs": f"docker/{JOBS}",
+}
+
+
+def jobs_cgroup(
+    tmp_path: Path, used_usec: int | None, layout: str = "systemd"
+) -> dict[str, str]:
+    """A cgroup tree holding one jobs container that has used this much CPU,
+    None for none readable, and the settings that point test-vm.sh at it."""
+    root = tmp_path / "cgroup"
+    scope = root / SCOPES[layout]
+    scope.mkdir(parents=True)
+    if used_usec is not None:
+        (scope / "cpu.stat").write_text(f"usage_usec {used_usec}\nuser_usec 1\n")
+    return {"MB_TEST_CGROUP_ROOT": str(root), "STUB_JOBS": JOBS}
+
+
+def sampled(checkouts: Path, seconds_ago: int, used_usec: int) -> None:
+    """An earlier sample of the jobs container's CPU, as host_busy keeps it."""
+    slots = checkouts / "slots"
+    slots.mkdir(parents=True, exist_ok=True)
+    then = int(time.time()) - seconds_ago
+    (slots / "jobs-cpu").write_text(f"{then}\n{JOBS} {used_usec}\n")
+
+
+def marked_busy(checkouts: Path, ahead: int = 590) -> Path:
+    """A busy mark from earlier jobs, this many seconds from expiring."""
+    slots = checkouts / "slots"
+    slots.mkdir(parents=True, exist_ok=True)
+    mark = slots / "jobs-busy"
+    mark.write_text(f"{int(time.time()) + ahead}\n")
+    return mark
+
+
+def run_summary(checkouts: Path, sha: str) -> dict[str, object]:
+    [found] = (checkouts / "results" / sha).glob("proof-*/summary.json")
+    document: dict[str, object] = json.loads(found.read_text())
+    return document
+
+
+@pytest.mark.parametrize("layout", ["systemd", "cgroupfs"])
+def test_while_the_hosts_jobs_run_new_runs_get_the_busy_slots_only(
+    repo_root: Path, tmp_path: Path, layout: str
+) -> None:
+    """Three slots, and the jobs container used 2 CPUs over the last 10 s: A
+    takes slot 1, B waits though two slots are free, and runs once A ends."""
+    vm = Runs(repo_root, tmp_path, "3", jobs_cgroup(tmp_path, 40_000_000, layout))
+    sampled(vm.checkouts, seconds_ago=10, used_usec=20_000_000)
+    try:
+        vm.proof("A")
+        vm.until(vm.running("A"))
+        assert "the host's jobs are running, so 1 may run at once" in vm.err("A")
+        taken = int((vm.checkouts / "slots/jobs-cpu").read_text().split()[0])
+        assert int((vm.checkouts / "slots/jobs-busy").read_text()) == taken + 600
+        # 30 CPU seconds of jobs while A runs.
+        stat = tmp_path / "cgroup" / SCOPES[layout] / "cpu.stat"
+        stat.write_text("usage_usec 70000000\nuser_usec 1\n")
+        vm.proof("B")
+        vm.until(vm.said("B", "1 of 3 test slots may be used until 10 minutes"))
+        time.sleep(1.5)
+        assert not vm.running("B")()
+        assert vm.slot_free(2)
+
+        vm.runs["A"].terminate()
+        vm.runs["A"].wait(timeout=20)
+        vm.until(vm.running("B"))
+        assert "took test slot 1 of 3" in vm.err("B")
+        summary = run_summary(vm.checkouts, "a" * 40)
+        assert summary["exclusive"] is False
+        assert summary["jobs_running_at_start"] is True
+        # 30 CPU seconds over the run's whole seconds, cut to tenths.
+        seconds = summary["duration_seconds"]
+        assert isinstance(seconds, int)
+        assert seconds > 0
+        expected = int(300 / seconds) / 10
+        assert summary["jobs_cpus_during"] == pytest.approx(expected, abs=0.11)
+    finally:
+        vm.stop()
+
+
+def test_the_busy_slots_count_runs_held_in_any_slot(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """An earlier mark and no jobs container to sample: a run already in slot
+    2 keeps A waiting though slot 1 is free, until it ends."""
+    vm = Runs(repo_root, tmp_path, "3")
+    marked_busy(vm.checkouts)
+    slots = vm.checkouts / "slots"
+    other = (slots / "slot-2.lock").open("a")
+    fcntl.flock(other, fcntl.LOCK_EX)
+    try:
+        vm.proof("A", sleep="")
+        vm.until(vm.said("A", "1 of 3 test slots may be used"))
+        time.sleep(1.5)
+        assert vm.runs["A"].poll() is None
+        fcntl.flock(other, fcntl.LOCK_UN)
+        assert vm.runs["A"].wait(timeout=20) == 0
+        assert "so 1 may run at once" in vm.err("A")
+    finally:
+        other.close()
+        vm.stop()
+
+
+def test_an_exclusive_run_waits_for_the_hosts_jobs_to_end(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    vm = Runs(repo_root, tmp_path, "3")
+    mark = marked_busy(vm.checkouts)
+    try:
+        vm.proof("E", "--exclusive", sleep="")
+        vm.until(vm.said("E", "this exclusive run waits until 10 minutes after"))
+        time.sleep(1.5)
+        assert vm.runs["E"].poll() is None
+        mark.unlink()
+        assert vm.runs["E"].wait(timeout=20) == 0
+        assert "took all 3 test slots" in vm.err("E")
+        summary = run_summary(vm.checkouts, "e" * 40)
+        assert summary["exclusive"] is True
+        assert summary["jobs_running_at_start"] is False
+        # No jobs container to sample.
+        assert summary["jobs_cpus_during"] is None
+    finally:
+        vm.stop()
+
+
+@pytest.mark.parametrize(
+    ("slots", "ahead", "running"), [("1", 590, True), ("3", 3600, False)]
+)
+def test_the_summary_says_whether_the_jobs_were_running(
+    repo_root: Path, tmp_path: Path, slots: str, ahead: int, running: bool
+) -> None:
+    """On a one-slot host, where no slot is held back, the jobs are still
+    recorded; a mark further ahead than 10 minutes, from a clock since set
+    back, counts for nothing."""
+    script, environment, checkouts, _ = stand_in_vm(
+        repo_root, tmp_path, extra={"MB_TEST_SLOTS": slots}
+    )
+    marked_busy(checkouts, ahead)
+    bash = shutil.which("bash")
+    assert bash
+    result = subprocess.run(
+        [bash, str(script), "proof", SHA, "--", "true"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert summary(checkouts, "proof")["jobs_running_at_start"] is running
+    assert ("jobs are running" in result.stderr) is (running and slots != "1")
+
+
+def test_a_jobs_container_whose_cpu_cannot_be_read_is_said(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, _ = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        SHA,
+        "--",
+        "true",
+        extra=jobs_cgroup(tmp_path, None),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"jobs container {JOBS} has no readable usage_usec" in result.stderr
+    assert "took test slot 1 of 3" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("settings", "refusal"),
+    [
+        ({"MB_TEST_BUSY_SLOTS": "0"}, "MB_TEST_BUSY_SLOTS must be a whole number"),
+        ({"MB_TEST_BUSY_CPUS": "0.5"}, "MB_TEST_BUSY_CPUS must be a whole number"),
+    ],
+)
+def test_busy_settings_that_are_not_whole_numbers_are_refused(
+    repo_root: Path, tmp_path: Path, settings: dict[str, str], refusal: str
+) -> None:
+    result, _, calls = run_vm(
+        repo_root, tmp_path, "proof", SHA, "--", "true", extra=settings
+    )
+
+    assert result.returncode == 1
+    assert refusal in result.stderr
+    assert not any("bash -c" in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    ("seconds_ago", "used_usec"),
+    [
+        # Under a CPU over the last 10 s.
+        (10, 39_000_000),
+        # No sample within the last minute, and none used over the 5 s the
+        # script then waits.
+        (None, None),
+        # A sample from a clock since set back: as stale.
+        (-3600, 39_000_000),
+        # A restarted container: its CPU time starts again below the sample.
+        (10, 90_000_000),
+    ],
+)
+def test_quiet_jobs_leave_every_slot_open(
+    repo_root: Path, tmp_path: Path, seconds_ago: int | None, used_usec: int | None
+) -> None:
+    """Two runs go at once."""
+    vm = Runs(repo_root, tmp_path, "3", jobs_cgroup(tmp_path, 40_000_000))
+    if seconds_ago is not None and used_usec is not None:
+        sampled(vm.checkouts, seconds_ago=seconds_ago, used_usec=used_usec)
+    try:
+        vm.proof("A")
+        vm.until(vm.running("A"))
+        vm.proof("B")
+        vm.until(vm.running("B"))
+        assert "took test slot 2 of 3" in vm.err("B")
+        assert "jobs are running" not in vm.err("A") + vm.err("B")
+        assert not (vm.checkouts / "slots/jobs-busy").exists()
+        sample = (vm.checkouts / "slots/jobs-cpu").read_text().splitlines()
+        assert sample[1:] == [f"{JOBS} 40000000"]
+    finally:
+        vm.stop()
+
+
+def test_a_pause_with_no_folder_set_goes_to_the_folder_this_checkout_is_in(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, _ = stand_in_vm(repo_root, tmp_path)
+    del environment["MB_TEST_CHECKOUTS"]
+    bash = shutil.which("bash")
+    assert bash
+    result = subprocess.run(
+        [bash, str(script), "pause", "a window"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"new test runs in {checkouts} wait" in result.stderr
+    assert (checkouts / "slots/paused").read_text().startswith("a window by ")
+
+
+def plain_run(
+    script: Path, environment: dict[str, str], *arguments: str
+) -> subprocess.CompletedProcess[str]:
+    bash = shutil.which("bash")
+    assert bash
+    return subprocess.run(
+        [bash, str(script), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("pause", "a window"),
+        ("resume",),
+        ("proof", SHA, "--", "true"),
+        ("clean",),
+        ("migrate",),
+    ],
+)
+def test_a_folder_other_than_the_installed_containers_is_refused(
+    repo_root: Path, tmp_path: Path, command: tuple[str, ...]
+) -> None:
+    """The test container's runs use its own folder; MB_TEST_CHECKOUTS naming
+    another, though it holds this checkout, is a queue no run waits on."""
+    installed = tmp_path / "installed"
+    installed.mkdir()
+    script, environment, checkouts, log = stand_in_vm(
+        repo_root, tmp_path, extra={"STUB_INSTALLED": str(installed)}
+    )
+
+    result = plain_run(script, environment, *command)
+
+    assert result.returncode == 1
+    assert f"the test container uses {installed}, not {checkouts}" in result.stderr
+    assert not (checkouts / "slots").exists()
+    assert not any(
+        "bash -c" in call or "dev clean" in call
+        for call in log.read_text().splitlines()
+    )
+
+
+@pytest.mark.parametrize(
+    ("settings", "lands"),
+    [
+        # The installed container's folder, which holds this checkout.
+        ({"STUB_INSTALLED": "checkouts"}, True),
+        # No container: the folder this checkout is in.
+        ({"STUB_INSPECT_ERROR": "Error: No such object: metrics-book-test"}, True),
+        # A daemon that cannot answer says nothing about the folder.
+        (
+            {"STUB_INSPECT_ERROR": "Cannot connect to the Docker daemon"},
+            False,
+        ),
+    ],
+)
+def test_with_no_folder_set_a_pause_goes_to_the_installed_containers_folder(
+    repo_root: Path, tmp_path: Path, settings: dict[str, str], lands: bool
+) -> None:
+    if settings.get("STUB_INSTALLED"):
+        settings = {"STUB_INSTALLED": str(tmp_path / "checkouts")}
+    script, environment, checkouts, _ = stand_in_vm(repo_root, tmp_path, extra=settings)
+    del environment["MB_TEST_CHECKOUTS"]
+
+    result = plain_run(script, environment, "pause", "a window")
+
+    assert (result.returncode == 0) is lands, result.stderr
+    assert (checkouts / "slots/paused").exists() is lands
+    if not lands:
+        assert "cannot read which folder the test container uses" in result.stderr
+        assert "Cannot connect to the Docker daemon" in result.stderr
+
+
+def test_with_no_folder_set_a_second_clone_follows_the_installed_container(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """A clone outside the container's folder takes its folder, and refuses,
+    since the container cannot see that clone."""
+    installed = tmp_path / "installed"
+    installed.mkdir()
+    script, environment, checkouts, _ = stand_in_vm(
+        repo_root, tmp_path, extra={"STUB_INSTALLED": str(installed)}
+    )
+    del environment["MB_TEST_CHECKOUTS"]
+
+    result = plain_run(script, environment, "pause", "a window")
+
+    assert result.returncode == 1
+    assert f"must be under {installed.resolve()}" in result.stderr
+    assert not (installed / "slots").exists()
+    assert not (checkouts / "slots").exists()
+
+
+def as_root(tmp_path: Path, owner_uid: str | None = None) -> None:
+    """Stand-ins for id (root) and sudo (logs each argument on a line); with
+    owner_uid, stat reports that uid as the folder's owner."""
+    bin_dir = tmp_path / "bin"
+    stand_ins = {
+        "id": '#!/bin/sh\n[ "$1" = -u ] && echo 0 && exit 0\nexec /usr/bin/id "$@"\n',
+        "sudo": '#!/bin/sh\nprintf \'sudo %s\\n\' "$@" >> "$STUB_LOG"\n',
+    }
+    if owner_uid is not None:
+        stand_ins["stat"] = f"#!/bin/sh\necho {owner_uid}\n"
+    for name, body in stand_ins.items():
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+
+
+def test_a_command_started_as_root_runs_again_as_the_checkouts_owner(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Root's git refuses the owner's clones as of dubious ownership, so a run
+    started as root would fail only after its wait in the queue."""
+    script, environment, checkouts, log = stand_in_vm(repo_root, tmp_path)
+    as_root(tmp_path)
+    folder = checkouts.resolve()
+
+    result = plain_run(
+        script,
+        {
+            **environment,
+            "MB_TEST_CHECKOUTS": f"{folder}/",
+            "MB_TEST_FREE_PERCENT": "a b=c",
+            "OTHER": "kept out",
+        },
+        "proof",
+        "--exclusive",
+        SHA,
+        "--",
+        "true",
+    )
+
+    assert result.returncode == 0, result.stderr
+    arguments = [
+        line.removeprefix("sudo ")
+        for line in log.read_text().splitlines()
+        if line.startswith("sudo ")
+    ]
+    assert arguments[:4] == ["-u", f"#{folder.stat().st_uid}", "--", "env"]
+    assert set(arguments[4:-6]) >= {
+        f"MB_TEST_CHECKOUTS={folder}/",
+        "MB_TEST_FREE_PERCENT=a b=c",
+    }
+    assert not any(argument.startswith("OTHER") for argument in arguments)
+    assert arguments[-6:] == [
+        f"{folder}/main/stack/dev/test-vm.sh",
+        "proof",
+        "--exclusive",
+        SHA,
+        "--",
+        "true",
+    ]
+    assert not (folder / "slots").exists()
+
+
+def test_a_command_started_as_root_in_a_folder_root_owns_runs_as_root(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, log = stand_in_vm(repo_root, tmp_path)
+    as_root(tmp_path, owner_uid="0")
+
+    result = plain_run(script, environment, "pause", "a window")
+
+    assert result.returncode == 0, result.stderr
+    assert "sudo" not in log.read_text()
+    assert (checkouts / "slots/paused").exists()
+
+
+def test_a_folder_named_with_a_trailing_slash_is_the_same_folder(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, _ = stand_in_vm(
+        repo_root, tmp_path, extra={"STUB_INSTALLED": f"{tmp_path}/checkouts"}
+    )
+
+    result = plain_run(
+        script, {**environment, "MB_TEST_CHECKOUTS": f"{checkouts}/"}, "resume"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"test runs in {checkouts} go on" in result.stderr
+
+
+def test_install_with_no_folder_set_mounts_the_folder_its_checkout_is_in(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, log = stand_in_vm(
+        repo_root, tmp_path, docker=INSTALL_DOCKER, extra={"STUB_STATE": "absent"}
+    )
+    del environment["MB_TEST_CHECKOUTS"]
+
+    result = plain_run(script, environment, "install")
+
+    assert result.returncode == 0, result.stderr
+    [started] = [c for c in log.read_text().splitlines() if c.startswith("docker run ")]
+    assert f"--env MB_TEST_CHECKOUTS={checkouts} " in started
+    assert f"--volume {checkouts}:{checkouts} " in started
+
+
+@pytest.mark.parametrize("command", [("pause", "a window"), ("resume",)])
+def test_a_pause_or_resume_for_another_folder_is_refused(
+    repo_root: Path, tmp_path: Path, command: tuple[str, ...]
+) -> None:
+    """A folder that does not hold this checkout is a queue no run here waits
+    on: a pause there would hold nothing, a resume there free nothing."""
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    script, environment, checkouts, _ = stand_in_vm(repo_root, tmp_path)
+    slots = checkouts / "slots"
+    slots.mkdir()
+    (slots / "paused").write_text("a window by someone\n")
+    bash = shutil.which("bash")
+    assert bash
+    result = subprocess.run(
+        [bash, str(script), *command],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**environment, "MB_TEST_CHECKOUTS": str(other)},
+    )
+
+    assert result.returncode == 1
+    assert f"must be under {other}" in result.stderr
+    assert not list(other.iterdir())
+    assert (slots / "paused").exists()
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("proof", SHA, "--exclusive", "--", "true"),
+        ("full", SHA, "--exclusive"),
+        ("pause", "a window", "--wait"),
+        ("pause", "--wiat"),
+        ("resume", "now"),
+    ],
+)
+def test_options_out_of_place_are_refused(
+    repo_root: Path, tmp_path: Path, arguments: tuple[str, ...]
+) -> None:
+    result, checkouts, calls = run_vm(repo_root, tmp_path, *arguments)
+
+    assert result.returncode == 2, result.stderr
+    assert not (checkouts / "slots/paused").exists()
+    assert not any("bash -c" in call for call in calls)
 
 
 def test_install_stops_the_inner_stacks_cleanly_and_waits_for_them_to_return(
@@ -925,22 +1625,71 @@ def test_install_replaces_nothing_unless_the_inner_daemon_is_known_stopped(
         assert "docker restart --time 60 metrics-book-test" in result.stderr
 
 
-def test_install_checks_the_locks_again_after_the_build(
+def test_install_refuses_while_a_run_holds_a_slot(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    result, _, calls = run_vm(
+    script, environment, checkouts, log = stand_in_vm(
         repo_root,
         tmp_path,
-        "install",
-        "--yes",
         docker=INSTALL_DOCKER,
-        extra={"STUB_LOCK_DURING_BUILD": SHA},
+        flock=REAL_FLOCK.format(python=sys.executable),
+        extra={"MB_TEST_SLOTS": "2"},
     )
+    (checkouts / "slots").mkdir()
+    with (checkouts / "slots/slot-2.lock").open("a") as running:
+        fcntl.flock(running, fcntl.LOCK_EX)
+        result = plain_run(script, environment, "install", "--yes")
 
     assert result.returncode == 1
-    assert "started during the build" in result.stderr
-    assert not [call for call in calls if "pkill" in call]
+    assert "a run holds slot-2.lock" in result.stderr
+    calls = log.read_text().splitlines()
+    assert not [call for call in calls if call.startswith("docker build")]
     assert not replaced(calls)
+
+
+def test_install_refuses_when_it_cannot_count_the_slots(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Holding no slot would let install replace the container under a run."""
+    script, environment, checkouts, log = stand_in_vm(
+        repo_root,
+        tmp_path,
+        docker=INSTALL_DOCKER,
+        flock=REAL_FLOCK.format(python=sys.executable),
+        extra={"MB_TEST_SLOTS": "0"},
+    )
+    (checkouts / "slots").mkdir()
+    with (checkouts / "slots/slot-1.lock").open("a") as running:
+        fcntl.flock(running, fcntl.LOCK_EX)
+        result = plain_run(script, environment, "install", "--yes")
+
+    assert result.returncode == 1
+    assert "MB_TEST_SLOTS must be a whole number" in result.stderr
+    assert not replaced(log.read_text().splitlines())
+
+
+def test_install_goes_on_beside_runs_queued_for_a_slot_and_holds_every_slot(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """A queued run holds its commit's lock while it waits; it is not in the
+    container yet, so a paused queue does not keep install out. No run may
+    take a slot while the container is replaced."""
+    script, environment, checkouts, log = stand_in_vm(
+        repo_root,
+        tmp_path,
+        docker=INSTALL_DOCKER,
+        flock=REAL_FLOCK.format(python=sys.executable),
+        extra={"MB_TEST_SLOTS": "2"},
+    )
+    held_during_run = tmp_path / "held"
+    environment["STUB_SLOTS_PROBE"] = f"{checkouts}/slots:{held_during_run}"
+    with (checkouts / f"{SHA}.lock").open("a") as queued:
+        fcntl.flock(queued, fcntl.LOCK_EX)
+        result = plain_run(script, environment, "install", "--yes")
+
+    assert result.returncode == 0, result.stderr
+    assert replaced(log.read_text().splitlines())
+    assert held_during_run.read_text().split() == ["slot-1.lock", "slot-2.lock"]
 
 
 def test_migrate_removes_only_old_unlabelled_test_objects(

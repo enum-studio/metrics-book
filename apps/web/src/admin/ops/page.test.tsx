@@ -173,6 +173,7 @@ it("shows one load chart with its measure and range in the URL, now and peak, an
       name: "Admin",
       email: "admin@example.com",
       may_admin: true,
+      access_version: "v1",
       theme: "system",
     });
     client.setQueryData(["ops", "usage", "7d"], {

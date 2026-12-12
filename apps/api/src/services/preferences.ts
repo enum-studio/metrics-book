@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
+import { accessVersion } from "../access/reader-shape.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { appOfClient } from "../auth/client-ids.js";
 import { inputEcho } from "./input-echo.js";
@@ -16,9 +17,18 @@ export const profile = z.object({
   name: z.string(),
   theme: themeChoice,
   may_admin: z.boolean(),
+  /**
+   * The version of the reader's access: a digest of its roles and the
+   * attributes row rules and masking read. A browser drops the screens and
+   * answers it kept when it changes.
+   */
+  access_version: z.string(),
   page_read_concurrency: z.number().int().min(1).max(4).optional(),
 });
-type Person = Omit<z.infer<typeof profile>, "may_admin" | "kind">;
+type Person = Omit<
+  z.infer<typeof profile>,
+  "may_admin" | "kind" | "access_version"
+>;
 
 export function requireSession(
   principal: Principal,
@@ -182,6 +192,7 @@ export function createPreferences({
         ...profile,
         theme: theme_chosen ? profile.theme : defaultTheme,
         may_admin,
+        access_version: accessVersion(principal),
       };
     });
   return Object.assign(preferences, { requireSession: session });

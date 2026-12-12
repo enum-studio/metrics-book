@@ -5995,7 +5995,7 @@
   "info": {
     "description": "Read and query governed metrics, and use the web app's own data. Every operation names the credentials it accepts under security: an OAuth token from the authorization code flow, a bearer token for a service account, or the browser session. A refusal carries a stable error code, the field, the rule and a suggestion that would pass.",
     "title": "Metrics Book API",
-    "version": "0.5.2"
+    "version": "0.5.5"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -22692,6 +22692,9 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "access_version": {
+                      "type": "string"
+                    },
                     "email": {
                       "type": "string"
                     },
@@ -22724,7 +22727,8 @@
                     "email",
                     "name",
                     "theme",
-                    "may_admin"
+                    "may_admin",
+                    "access_version"
                   ],
                   "type": "object"
                 }
@@ -28178,6 +28182,9 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "access_version": {
+                      "type": "string"
+                    },
                     "email": {
                       "type": "string"
                     },
@@ -28210,7 +28217,8 @@
                     "email",
                     "name",
                     "theme",
-                    "may_admin"
+                    "may_admin",
+                    "access_version"
                   ],
                   "type": "object"
                 }
@@ -40325,6 +40333,23 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "dated_sql": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "const": "semantic.sql_not_kept",
+                          "type": "string"
+                        },
+                        "kept": {
+                          "type": "boolean"
+                        },
+                        "suggestion": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["kept"],
+                      "type": "object"
+                    },
                     "queries": {
                       "items": {
                         "additionalProperties": false,
@@ -40360,9 +40385,19 @@
                             "maximum": 9007199254740991,
                             "minimum": -9007199254740991,
                             "type": "integer"
+                          },
+                          "sql_kept": {
+                            "enum": ["every_day", "utc_day", "undated_only"],
+                            "type": "string"
                           }
                         },
-                        "required": ["dataset", "aql", "priority", "parts"],
+                        "required": [
+                          "dataset",
+                          "aql",
+                          "priority",
+                          "parts",
+                          "sql_kept"
+                        ],
                         "type": "object"
                       },
                       "type": "array"
@@ -40422,7 +40457,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["queries", "refused"],
+                  "required": ["queries", "refused", "dated_sql"],
                   "type": "object"
                 }
               },

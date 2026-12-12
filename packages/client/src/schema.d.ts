@@ -12345,6 +12345,7 @@ export interface operations {
         };
         content: {
           "application/json": {
+            access_version: string;
             email: string;
             id: string;
             /** @enum {string} */
@@ -15431,6 +15432,7 @@ export interface operations {
         };
         content: {
           "application/json": {
+            access_version: string;
             email: string;
             id: string;
             /** @enum {string} */
@@ -21847,6 +21849,12 @@ export interface operations {
         };
         content: {
           "application/json": {
+            dated_sql: {
+              /** @constant */
+              code?: "semantic.sql_not_kept";
+              kept: boolean;
+              suggestion?: string;
+            };
             queries: {
               aql: string;
               dataset: string;
@@ -21856,6 +21864,8 @@ export interface operations {
                 priority: number;
               }[];
               priority: number;
+              /** @enum {string} */
+              sql_kept: "every_day" | "utc_day" | "undated_only";
             }[];
             refused: {
               block: string;

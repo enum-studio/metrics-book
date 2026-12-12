@@ -162,8 +162,8 @@ async function assertPoolDeadlines() {
     .parse(
       JSON.parse(await docker("exec", api, "cat", "/tmp/recovery-pools.json")),
     );
-  expect(snapshots).toHaveLength(12);
-  expect(snapshots.filter((pool) => pool.connect === 2000)).toHaveLength(11);
+  expect(snapshots).toHaveLength(13);
+  expect(snapshots.filter((pool) => pool.connect === 2000)).toHaveLength(12);
   expect(snapshots.filter((pool) => pool.connect === 6000)).toHaveLength(1);
   expect(
     snapshots.filter((pool) => pool.statement === 2000 && pool.query === 2100),
@@ -175,7 +175,7 @@ async function assertPoolDeadlines() {
   ).toHaveLength(1);
   expect(
     snapshots.filter((pool) => pool.statement === 5000 && pool.query === 6000),
-  ).toHaveLength(10);
+  ).toHaveLength(11);
   const connected = snapshots.filter(
     (pool) => pool.server_statement !== undefined,
   );
@@ -234,6 +234,9 @@ pg.Pool = class extends OriginalPool {
     super(config);
     const snapshot = { connect: this.options.connectionTimeoutMillis, statement: this.options.statement_timeout, query: this.options.query_timeout };
     snapshots.push(snapshot);
+    // Written on every pool, not only on a connection, so a pool made after
+    // the last connection opened is still counted.
+    writeFileSync("/tmp/recovery-pools.json", JSON.stringify(snapshots));
     this.on("connect", (client) => {
       client.query("show statement_timeout", (error, result) => {
         if (error) {
@@ -507,7 +510,13 @@ it.each(CASES)(
     if (lock !== undefined) {
       await lock.connect();
       await lock.query("begin");
-      await lock.query("lock table catalog_node in access exclusive mode");
+      // The tree is served from the kept catalog graph (catalog-graph.ts), so
+      // each request reads Postgres only for the graph's change mark
+      // (change-marks.ts): the lock holds those tables, and catalog_node for
+      // a graph read, so the request waits in a checked-out client.
+      await lock.query(
+        "lock table catalog_node, change_horizon, change_record in access exclusive mode",
+      );
     }
     let restored = Infinity;
     const sample = async () => {

@@ -5,17 +5,23 @@ host and bounds:
 
 - The budget, MB_STACK_MEMORY and MB_STACK_CPUS: what the whole stack may use.
   On a server, the host less a reserve for the OS, Docker and the proxy, less
-  what other containers on the same Docker daemon hold. Under `mb dev up`, half
-  the Docker host. MB_STACK_CPU_MODE says whether jobs and anfra share every
-  core of the budget, their CPU weights keeping serving ahead of builds
-  (share), or split them (cap); share unless other containers were found.
+  what other containers on the same Docker daemon hold; when that leaves less
+  memory than the stack's minimum, the default refuses rather than size it
+  below, and a budget set by hand shares the host with them. CPU limits are
+  quotas, so the CPU default keeps its floor beside them instead. Under
+  `mb dev up`, half the Docker host. MB_STACK_CPU_MODE says whether jobs and
+  anfra share every core of the budget, their CPU weights keeping serving
+  ahead of builds (share), or split them (cap); share unless other containers
+  were found.
 - The split: every service but jobs, anfra and the api keeps its fixed compose
   memory limit. The api takes a sixteenth of the budget, up to 2 GiB, and runs
   as many anfra queries at once as its heap holds; anfra, which answers every
   query, gets a quarter of what is left and jobs, where dlt and dbt build the
-  warehouse, the rest. The api, Postgres and Cerbos get more cores as the
-  budget grows. Each keeps the floor that fits the smallest supported host, an
-  8 GiB VM.
+  warehouse, the rest. anfra runs one process per core of its share, at most
+  8, each with an even share of its memory (MB_HOST_ANFRA_PROCESSES), because
+  anfra 0.25 compiles one query at a time in each. The api, Postgres and
+  Cerbos get more cores as the budget grows. Each keeps the floor that fits
+  the smallest supported host, an 8 GiB VM.
 - Pins, such as MB_JOBS_MEMORY, MB_ANFRA_CPUS and MB_API_CPUS: an
   operator's fixed value for one service, which must fit inside the budget.
 
@@ -99,11 +105,16 @@ API_HEAP_SHARE = 2
 API_BASE_HEAP_MIB = 139
 API_SLOT_HEAP_MIB = 60
 API_QUERY_SLOTS_MIN = 2
-# anfra 0.25 compiles one query at a time: one page read at 15 queries in flight
-# ran slower than at 3, so the api reads at most 3 of a page at once and the
-# sized slots stop at two readers' worth until concurrency is measured on a
-# quiet host. The heap rule above still caps a smaller api.
-API_QUERY_SLOTS_MAX = 6
+# anfra 0.25 compiles one query at a time in each process: one page read at 15
+# queries in flight to one process ran slower than at 3. So anfra runs as
+# several processes, one per core of its share up to ANFRA_PROCESSES_MAX, each
+# with at least ANFRA_PROCESS_MIN_MIB, and a page reads one query per process at
+# once, at least 3 (apps/api/src/services/page-read.ts). The sized slots are two
+# readers' worth of that; the heap rule above still caps a smaller api.
+ANFRA_PROCESSES_MAX = 8
+ANFRA_PROCESS_MIN_MIB = 1536
+PAGE_READ_LANES_MIN = 3
+API_QUERY_SLOTS_PER_LANE = 2
 # Postgres and Cerbos serve every read beside the api: a quarter of the budget's
 # cores each, from their old fixed limits up to these.
 SERVING_SHARE = 4
@@ -181,10 +192,13 @@ PINS = (*(s.pin_memory for s in MEMORY_SIZED), *(s.pin_cpus for s in CPU_SIZED))
 SETTINGS = (STACK_MEMORY, STACK_CPUS, CPU_MODE, *PINS)
 # Read by the api as ANFRA_QUERIES_IN_FLIGHT; follows the api's memory.
 API_QUERY_SLOTS = "MB_HOST_API_QUERY_SLOTS"
+# anfra's replicas, and the api's ANFRA_PROCESSES; follows anfra's cores.
+ANFRA_PROCESSES = "MB_HOST_ANFRA_PROCESSES"
 SIZED_VARIABLES = (
     *(s.host_memory for s in MEMORY_SIZED),
     *(s.host_cpus for s in CPU_SIZED),
     API_QUERY_SLOTS,
+    ANFRA_PROCESSES,
 )
 # Every name the sizing owns: the stack's secrets manifest reserves them all.
 VARIABLES = (*SETTINGS, *SIZED_VARIABLES)
@@ -265,15 +279,26 @@ class Sizing:
     services: Mapping[str, Mapping[str, Value]] = field(default_factory=dict)
 
     def variables(self) -> dict[str, str]:
-        """The sized values, by the names compose reads them under."""
+        """The sized values, by the names compose reads them under. anfra's
+        memory and cores are each process's: compose limits every replica."""
         found = {}
+        anfra = self.services[ANFRA.name]
         for service in MEMORY_SIZED:
-            limit = self.services[service.name]["memory_mib"].value
+            limit = (
+                anfra["process_memory_mib"].value
+                if service is ANFRA
+                else self.services[service.name]["memory_mib"].value
+            )
             found[service.host_memory] = f"{int(limit)}m"
         for cpu_service in CPU_SIZED:
-            limit = self.services[cpu_service.name]["cpus"].value
+            limit = (
+                anfra["process_cpus"].value
+                if cpu_service is ANFRA
+                else self.services[cpu_service.name]["cpus"].value
+            )
             found[cpu_service.host_cpus] = cpus_text(limit)
         found[API_QUERY_SLOTS] = str(int(self.services[API.name]["query_slots"].value))
+        found[ANFRA_PROCESSES] = str(int(anfra["processes"].value))
         return found
 
     def env_file(self) -> str:
@@ -392,11 +417,29 @@ def percent(value: str) -> int | None:
     return int(match[1]) if match else None
 
 
-def api_query_slots(memory_mib: int) -> int:
-    """The anfra queries an api with this much memory runs at once: what half
-    of it holds beside the base, 60 MiB each, from two to sixteen."""
+def api_query_slots(memory_mib: int, processes: int = 1) -> int:
+    """The anfra queries an api with this much memory runs at once: two
+    readers' worth of a page read's lanes, within what half its memory holds
+    beside the base, 60 MiB each, and at least two."""
     fit = (memory_mib // API_HEAP_SHARE - API_BASE_HEAP_MIB) // API_SLOT_HEAP_MIB
-    return max(API_QUERY_SLOTS_MIN, min(API_QUERY_SLOTS_MAX, fit))
+    return max(API_QUERY_SLOTS_MIN, min(api_query_slots_max(processes), fit))
+
+
+def api_query_slots_max(processes: int) -> int:
+    return API_QUERY_SLOTS_PER_LANE * max(PAGE_READ_LANES_MIN, processes)
+
+
+def anfra_processes(memory_mib: float, cpus: float) -> int:
+    """anfra processes for this memory and these cores: one per whole core, at
+    most ANFRA_PROCESSES_MAX, each with at least ANFRA_PROCESS_MIN_MIB."""
+    return max(
+        1,
+        min(
+            ANFRA_PROCESSES_MAX,
+            math.floor(cpus),
+            int(memory_mib) // ANFRA_PROCESS_MIN_MIB,
+        ),
+    )
 
 
 def fixed_services_mib(
@@ -448,8 +491,10 @@ def _budget_memory(
     *,
     deployment: str,
     reserve: int,
-    neighbours_mib: int,
+    neighbours: tuple[Neighbour, ...],
+    project: str | None,
 ) -> Value:
+    neighbours_mib = sum(n.memory_mib for n in neighbours)
     if deployment == "dev":
         default = max(
             min(host.memory_mib, MIN_BUDGET_MIB), host.memory_mib * DEV_PERCENT // 100
@@ -465,6 +510,43 @@ def _budget_memory(
         top = host.memory_mib - reserve
     raw = settings.get(STACK_MEMORY)
     if raw is None:
+        if deployment != "dev" and default < MIN_BUDGET_MIB:
+            # Other containers' limits are ceilings, not reservations: a budget
+            # set by hand may share the host with them, but the default never
+            # sizes the stack below what it needs to run.
+            largest = ", ".join(
+                f"{n.name} {n.memory_mib} MiB"
+                for n in sorted(neighbours, key=lambda n: -n.memory_mib)[:3]
+            )
+            if project is None:
+                # Without a project, the stack's own containers count as other
+                # containers; a smaller budget would shrink the stack for nothing.
+                advice = (
+                    "If they include this stack's own containers, name its "
+                    "compose project; otherwise stop or shrink them, or set "
+                    f"{STACK_MEMORY} to share the host with them"
+                )
+                suggestion = "--project-name <the stack's compose project>"
+            else:
+                advice = (
+                    "Stop or shrink them, or set "
+                    f"{STACK_MEMORY} to share the host with them"
+                )
+                suggestion = f"{STACK_MEMORY}={math.ceil(MIN_BUDGET_MIB / 1024)}g"
+            raise SizingError(
+                f"the host's {host.memory_mib} MiB less {reserve} MiB for the OS "
+                f"and Docker and the {neighbours_mib} MiB other containers hold "
+                f"(largest: {largest}) leaves the stack {default} MiB; it needs "
+                f"at least {MIN_BUDGET_MIB} MiB. {advice}",
+                kind="budget_below_minimum",
+                field=STACK_MEMORY,
+                value=default,
+                rule=(
+                    f"at least {MIN_BUDGET_MIB} MiB left after the reserve and "
+                    "what other containers hold"
+                ),
+                suggestion=suggestion,
+            )
         return Value(default, DEFAULT, rule, MIN_BUDGET_MIB, top, STACK_MEMORY)
     share = percent(raw)
     value = (
@@ -513,15 +595,28 @@ def _budget_cpus(
     neighbours_cpus: float,
 ) -> Value:
     floor = min(host.cpus, MIN_BUDGET_CPUS)
+    clamped = False
     if deployment == "dev":
         default: float = max(floor, host.cpus * DEV_PERCENT // 100)
         rule = f"{DEV_PERCENT}% of the Docker host's CPUs, at least {floor}"
     else:
-        default = max(floor, host.cpus - math.ceil(neighbours_cpus))
+        left = host.cpus - math.ceil(neighbours_cpus)
+        default = max(floor, left)
         rule = "the host's CPUs less the CPU limits of other containers"
+        clamped = left < floor
+        if clamped:
+            # CPU limits are quotas: past the host they make processes wait,
+            # never kill them, so the stack keeps its floor beside them.
+            rule = (
+                f"the host's {host.cpus} CPUs less the "
+                f"{math.ceil(neighbours_cpus)} CPUs that other containers' limits "
+                f"claim, rounded up, leaves {left}, under the {floor} the stack "
+                "needs, so it keeps that floor and shares the cores"
+            )
     raw = settings.get(STACK_CPUS)
     if raw is None:
-        return Value(default, DEFAULT, rule, floor, host.cpus, STACK_CPUS)
+        source = CLAMPED if clamped else DEFAULT
+        return Value(default, source, rule, floor, host.cpus, STACK_CPUS)
     share = percent(raw)
     if share is not None and not 1 <= share <= 100:
         raise SizingError(
@@ -621,7 +716,8 @@ def size(
         settings,
         deployment=deployment,
         reserve=reserve,
-        neighbours_mib=sum(n.memory_mib for n in neighbours),
+        neighbours=neighbours,
+        project=project,
     )
     budget_cpus = _budget_cpus(
         host,
@@ -686,17 +782,6 @@ def size(
             API_MEMORY_MAX_MIB,
             API.pin_memory,
         )
-    slots = api_query_slots(int(memory[API.name].value))
-    query_slots = Value(
-        slots,
-        DEFAULT,
-        "the anfra queries half the api's memory holds, 60 MiB each beside "
-        f"{API_BASE_HEAP_MIB} MiB, from {API_QUERY_SLOTS_MIN} to "
-        f"{API_QUERY_SLOTS_MAX}",
-        API_QUERY_SLOTS_MIN,
-        API_QUERY_SLOTS_MAX,
-        None,
-    )
     pool = left - int(memory[API.name].value)
     unpinned = [s for s in SIZED if s.pin_memory not in pins]
     pinned_total = sum(int(pins[s.pin_memory]) for s in SIZED if s not in unpinned)
@@ -819,6 +904,59 @@ def size(
             cpu_service.pin_cpus,
         )
 
+    anfra_memory = memory[ANFRA.name].value
+    anfra_cpus = cpus[ANFRA.name].value
+    # A pin on anfra is one container's limit, as it always was.
+    pinned = ANFRA.pin_memory in pins or ANFRA.pin_cpus in pins
+    processes = 1 if pinned else anfra_processes(anfra_memory, anfra_cpus)
+    anfra_values = {
+        "processes": Value(
+            processes,
+            CLAMPED if pinned else DEFAULT,
+            "one per core of anfra's share, at most "
+            f"{ANFRA_PROCESSES_MAX}, each with at least {ANFRA_PROCESS_MIN_MIB} MiB: "
+            "anfra 0.25 compiles one query at a time in each; one when anfra's "
+            "memory or cores are pinned",
+            1,
+            ANFRA_PROCESSES_MAX,
+            None,
+        ),
+        "process_memory_mib": Value(
+            int(anfra_memory) // processes,
+            DEFAULT,
+            "anfra's memory split evenly between its processes",
+            ANFRA_PROCESS_MIN_MIB if processes > 1 else ANFRA.min_pin_mib,
+            anfra_memory,
+            ANFRA.pin_memory,
+        ),
+        "process_cpus": Value(
+            (
+                anfra_cpus
+                if mode == "share"
+                else math.floor(anfra_cpus / processes * 100) / 100
+            ),
+            DEFAULT,
+            "every one of anfra's cores in share mode, where CPU weights keep "
+            "serving ahead; anfra's cores split evenly between its processes in "
+            "cap mode",
+            0.01,
+            anfra_cpus,
+            ANFRA.pin_cpus,
+        ),
+    }
+    slots = api_query_slots(int(memory[API.name].value), processes)
+    query_slots = Value(
+        slots,
+        DEFAULT,
+        f"{API_QUERY_SLOTS_PER_LANE} readers' worth of a page read's lanes (one "
+        f"per anfra process, at least {PAGE_READ_LANES_MIN}), within what half the "
+        f"api's memory holds, 60 MiB each beside {API_BASE_HEAP_MIB} MiB, at "
+        f"least {API_QUERY_SLOTS_MIN}",
+        API_QUERY_SLOTS_MIN,
+        api_query_slots_max(processes),
+        None,
+    )
+
     return Sizing(
         host=host,
         deployment=deployment,
@@ -835,6 +973,7 @@ def size(
                 **({"memory_mib": memory[s.name]} if s.name in memory else {}),
                 "cpus": cpus[s.name],
                 **({"query_slots": query_slots} if s is API else {}),
+                **(anfra_values if s is ANFRA else {}),
             }
             for s in CPU_SIZED
         },

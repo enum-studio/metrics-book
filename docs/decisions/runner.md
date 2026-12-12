@@ -146,9 +146,11 @@ Supercronic has no secrets or capabilities. Its crontab is
 Provider files must be owned by uid 1001 with mode 0400 and mounted read-only.
 
 Build remains owned by uid 1000. The marts root belongs to 1001:1000 at mode
-3770: the 2770 Martin decided on 2026-11-18 plus the sticky bit. Steps retain
-group write access to create entries, and rename or remove only those they own,
-so a published folder cannot be moved away. They cannot change root controls.
+2750. It was 3770, the 2770 Martin decided on 2026-11-18 plus the sticky bit,
+until marts moved to DuckLake: now only the worker writes the root, and steps
+create, rename, unlink and link nothing there
+(`docs/specs/2026-12-09-ducklake-marts.md`, D5). A volume still at 3770 is
+upgraded when jobs starts. Steps cannot change root controls.
 The trusted serve_init bootstrap migrates a legacy root before prepare-serving,
 with CHOWN, SETUID, SETGID and SETPCAP dropped before its wrapper or command.
 Every root mbr, with_secrets.sh jobs or observer exec repeats this pinned setup.
@@ -458,12 +460,13 @@ The rule, in `metrics_book/sizing.py`:
 | layer | setting | default | bounds |
 |---|---|---|---|
 | host | none | `docker info`'s `MemTotal` and `NCPU` | at least 7,168 MiB and 2 CPUs on a server (`sizing.host_too_small`) |
-| budget memory | `MB_STACK_MEMORY`, `24g` or `50%` | server: the host less a sixteenth (at least 1,024 MiB) less what other containers on the daemon hold; `mb dev up`: half the Docker host | 6,144 MiB (an 8 GiB host's) to the host less its reserve |
-| budget CPUs | `MB_STACK_CPUS`, `6` or `50%` | server: the host's cores less other containers' CPU limits; `mb dev up`: half | 2 to the host's cores |
+| budget memory | `MB_STACK_MEMORY`, `24g` or `50%` | server: the host less a sixteenth (at least 1,024 MiB) less what other containers on the daemon hold, refused when that is under the minimum; `mb dev up`: half the Docker host | 6,144 MiB (an 8 GiB host's) to the host less its reserve |
+| budget CPUs | `MB_STACK_CPUS`, `6` or `50%` | server: the host's cores less other containers' CPU limits, clamped to the minimum when that is under it, since CPU limits make processes wait rather than fail; `mb dev up`: half | 2 to the host's cores |
 | CPU mode | `MB_STACK_CPU_MODE`, `share` or `cap` | `cap` when other containers were found, else `share` | |
 | fixed services | none | their compose memory limits, 2,976 MiB with the gateway overlay | |
 | API memory | `MB_API_MEMORY` pins it | a sixteenth of the budget, at most 2,048 MiB, within what pins on jobs and anfra leave | at least 512 MiB |
-| API anfra query slots | follows the API's memory, as `MB_HOST_API_QUERY_SLOTS` | what half the API's memory holds, 60 MiB a query beside 139 MiB | 2 to 6; the API refuses to start with more than its heap holds |
+| API anfra query slots | follows the API's memory and anfra's processes, as `MB_HOST_API_QUERY_SLOTS` | two page reads' lanes (one per anfra process, at least 3), within what half the API's memory holds, 60 MiB a query beside 139 MiB | 2 to 16; the API refuses to start with more than its heap holds |
+| anfra processes | follows anfra's cores and memory, as `MB_HOST_ANFRA_PROCESSES` | one per core of anfra's share, each with at least 1,536 MiB; one when anfra's memory or cores are pinned | 1 to 8; each replica gets an even share of anfra's memory, and of its cores in cap mode |
 | Postgres CPUs | `MB_POSTGRES_CPUS` pins it | a quarter of the budget's cores | 1 to 4 |
 | Cerbos CPUs | `MB_CERBOS_CPUS` pins it | a quarter of the budget's cores | 0.5 to 2 |
 | anfra memory | `MB_ANFRA_MEMORY` pins it | a quarter of what the fixed services and the API leave of the budget | at least 2,048 MiB |
@@ -612,7 +615,10 @@ Why each rule:
   a 512 MiB one (Profit, 13 queries: 854 ms to 541 to 605 ms), with
   byte-identical answers. It stops at 2 GiB: one event loop uses one core
   however much memory it has.
-- **The api's slots follow its heap, and stop at 6.** `ANFRA_QUERIES_IN_FLIGHT`
+- **The api's slots follow its heap and anfra's processes.** Until 12
+  December 2026 they stopped at 6; now at two page reads' lanes, a lane per
+  anfra process (`docs/decisions/anfra.md`, "One anfra process per core").
+  The history: `ANFRA_QUERIES_IN_FLIGHT`
   caps the anfra queries the api builds at once, because each holds about 60
   MiB of V8 heap while its result is parsed and checked; 2 was what the 259
   MiB heap held beside its 139 MiB base. The slots are computed from half the
