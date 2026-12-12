@@ -127,8 +127,8 @@ import type { RateLimiter } from "./rate-limit.js";
 import {
   compiledSqlCache,
   compiledSqlDay,
+  compiledSqlHorizon,
   compiledSqlKey,
-  fixedPageDates,
   hasCalendarBound,
   hasIntradayBound,
   type CompiledSql,
@@ -2737,19 +2737,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 ).sql;
               let keptAnswer =
                 answerKey === null ? undefined : queryAnswers.get(answerKey);
-              // Its SQL holds on every day: kept without the day.
-              const fixedDates =
-                catalog.semanticSourceDigest !== undefined &&
-                catalog.fixedCalendarSource === true &&
-                fixedPageDates(aql, input);
-              // Its SQL holds through this UTC day, which the kept answer's
-              // key holds: a relative period of a day or coarser replays
-              // without a compile; a window of hours never does.
-              const dayDates =
-                fixedDates ||
-                (catalog.semanticSourceDigest !== undefined &&
-                  catalog.fixedCalendarSource === true &&
-                  fixedPageDates(aql, input, "one_day"));
+              // fixedDates: its SQL holds on every day, kept without the day.
+              // dayDates: its SQL holds through this UTC day, which the kept
+              // answer's key holds: a relative period of a day or coarser
+              // replays without a compile; a window of hours never does. The
+              // compile ahead (compile-ahead.ts) reads them the same way.
+              const { anyDay: fixedDates, oneDay: dayDates } =
+                compiledSqlHorizon(catalog, aql, input);
               // SQL that holds through this UTC day only is keyed with it,
               // and is neither read nor kept close to midnight.
               const sqlDay = compiledSqlDay(

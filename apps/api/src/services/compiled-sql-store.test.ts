@@ -6,6 +6,7 @@ import { createLogger } from "../log.js";
 import {
   compiledSqlCache,
   compiledSqlKey,
+  nextUtcDayOf,
   utcDayOf,
   type SharedCompile,
 } from "./compiled-sql.js";
@@ -52,7 +53,7 @@ function apiProcess(
   options: {
     version?: string;
     digest?: string;
-    compiled?: (aql: string) => string;
+    compiled?: (aql: string, referenceTime?: string) => string;
     now?: () => number;
     datasets?: string[];
   } = {},
@@ -65,10 +66,17 @@ function apiProcess(
       weekStarts: "monday",
       status: () =>
         Promise.resolve({ ok: true, version: options.version ?? "0.25.1" }),
-      compile: ({ dataset, aql }) => {
-        compiles.push(aql === DATASET_PROBE ? `probe ${dataset}` : aql);
+      compile: ({ dataset, aql, referenceTime }) => {
+        compiles.push(
+          aql === DATASET_PROBE
+            ? `probe ${dataset}`
+            : referenceTime === undefined
+              ? aql
+              : `${aql} @ ${referenceTime}`,
+        );
         const sql = (options.compiled ?? ((text) => `select /* ${text} */ 1`))(
           aql,
+          referenceTime,
         );
         return Promise.resolve({ sql, sql_hash: "" });
       },
@@ -254,6 +262,55 @@ describe("compiled SQL shared across api processes", () => {
     await api.store.close();
     await api.store.reprobe();
     expect(api.compiles).toHaveLength(4);
+  });
+
+  it("compiles before midnight the next day's SQL that readers asked for this week, from that day's start", async () => {
+    const today = utcDayOf(Date.now());
+    const tomorrow = nextUtcDayOf(Date.now());
+    const late = Date.parse(`${today}T23:50:00.000Z`);
+    // anfra expands a day period to the reference time's UTC day.
+    const compiled = (_aql: string, referenceTime?: string) =>
+      `select 1 where day >= date '${(referenceTime ?? new Date(late).toISOString()).slice(0, 10)}'`;
+    const rolling = compile(
+      "explore { measures { order_count } filters { orders.day matches @(last month) } }",
+    );
+    const sales = compile(SALES);
+    const before = apiProcess({ now: () => late });
+    before.store.set(compiledSqlKey(rolling, today), compiled(rolling.aql), {
+      ...rolling,
+      utcDay: today,
+    });
+    before.store.set(sales.key, "select 'sales'", sales);
+    await stored(2);
+    const api = apiProcess({ now: () => late, compiled });
+    const report = await api.store.aheadOfMidnight();
+    expect(report).toMatchObject({ kept: 1, moved: 0 });
+    // SQL no day changes has no next day's key; a day's is checked from
+    // today's start against the SQL kept now, then compiled from tomorrow's.
+    expect(api.compiles).toEqual([
+      `${rolling.aql} @ ${today}T00:00:30.000Z`,
+      `${rolling.aql} @ ${tomorrow}T00:00:30.000Z`,
+    ]);
+    await stored(3);
+    const { rows: next } = await migrator.query<{ utc_day: string }>(
+      "select to_char(utc_day, 'YYYY-MM-DD') as utc_day from compiled_sql where key = $1",
+      [compiledSqlKey(rolling, tomorrow)],
+    );
+    expect(next).toEqual([{ utc_day: tomorrow }]);
+    // Another process after midnight reads it without compiling.
+    const morning = apiProcess({
+      now: () => Date.parse(`${tomorrow}T08:00:00.000Z`),
+    });
+    expect(await morning.store.get(compiledSqlKey(rolling, tomorrow))).toBe(
+      `select 1 where day >= date '${tomorrow}'`,
+    );
+    expect(morning.compiles).toEqual([]);
+    // A second pass finds it kept.
+    expect(await api.store.aheadOfMidnight()).toMatchObject({
+      present: 1,
+      kept: 0,
+    });
+    expect(logs.join("\n")).not.toContain("select");
   });
 
   it("reads a row-scoped request from this process's memory only", async () => {

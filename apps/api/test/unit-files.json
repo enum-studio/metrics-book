@@ -49,5 +49,6 @@
   "src/services/ui.test.ts",
   "test/unit-project.test.ts",
   "src/auth/credential-hold.test.ts",
-  "src/spa/page-inline.test.ts"
+  "src/spa/page-inline.test.ts",
+  "src/services/compile-ahead.test.ts"
 ]

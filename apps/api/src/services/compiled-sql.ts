@@ -88,6 +88,34 @@ export function compiledSqlDay(
 /** The UTC calendar day of `at`, as YYYY-MM-DD. */
 export const utcDayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
 
+/** The UTC day after `at`'s, as YYYY-MM-DD. */
+export const nextUtcDayOf = (at: number) => {
+  const day = new Date(at);
+  return utcDayOf(
+    Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1),
+  );
+};
+
+/**
+ * The horizons a request's SQL holds through, read as a run reads them
+ * (query.ts): on every day, or through one UTC day. Both false without the
+ * served AML's digest or a source with a fixed calendar.
+ */
+export function compiledSqlHorizon(
+  catalog: { semanticSourceDigest?: string; fixedCalendarSource?: boolean },
+  aql: string,
+  input: QueryTransforms | undefined,
+): { anyDay: boolean; oneDay: boolean } {
+  const fixed =
+    catalog.semanticSourceDigest !== undefined &&
+    catalog.fixedCalendarSource === true;
+  const anyDay = fixed && fixedPageDates(aql, input);
+  return {
+    anyDay,
+    oneDay: anyDay || (fixed && fixedPageDates(aql, input, "one_day")),
+  };
+}
+
 /** anfra expands rolling hours and minutes into timestamp literals while
  * compiling. The same AQL can therefore produce new bounds within one UTC
  * day, even when the relative period is inside a named metric. A fixed

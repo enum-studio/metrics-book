@@ -3689,13 +3689,31 @@ compile instead of two.
   at most 1,000 and 8 MiB of SQL. Then, without a principal and one at a
   time, it compiles one fixed probe per served dataset
   (`explore { measures { probe: 1 } }`, no field named; its SQL is discarded,
-  never kept or stored) and up to 200 stored requests from the last 7 days
-  that a new definition or anfra changed, or that are keyed by an earlier
-  UTC day. It waits at most 15 seconds; the rest continue after it
-  serves. A stored request is a caller's text, anonymous callers' included,
-  so it is sent only if it passes the checks that precede a reader: a valid
-  input, well-formed AQL, no `mb_source_` name and no passthrough off the
-  list. It compiles only; no row is read and nothing is decided or audited.
+  never kept or stored) and up to 200 stored requests per anfra process
+  (2,000 at most) from the last 7 days that a new definition or anfra
+  changed, or that are keyed by an earlier UTC day, one compile per anfra
+  process at a time (`compile-ahead.ts`). It waits at most 20 seconds; the
+  rest continue after it serves, each starting only while no reader's query
+  waits for anfra and at least half of anfra's slots are free. A stored
+  request is a caller's text, anonymous callers' included, so it is sent only
+  if it passes the checks that precede a reader: a valid input, well-formed
+  AQL, no `mb_source_` name and no passthrough off the list. It compiles
+  only; no row is read and nothing is decided or audited. It keeps SQL by
+  the rules a run keeps it by.
+- **Before midnight UTC.** From 15 minutes before 00:00 UTC each api
+  process compiles the next day's SQL for the stored requests of the last 7
+  days whose SQL holds through one UTC day, under the same checks, budget
+  and yielding, stopping 30 seconds before midnight. anfra compiles them
+  from the next day's start: the api adds `seeds.referenceTime` to the
+  compile's input after admission, a time it computes itself; the admitted
+  input has no `seeds` (its schema is strict), so no caller can set a
+  reference time, and no `/core.query` ever carries one. A next day's SQL
+  is stored only when a compile from the start of today gives exactly the
+  SQL kept for today, so a reference time that showed in the SQL as more
+  than its day keeps nothing. Its row is proved and compared like every
+  stored row: if anfra runs anything else the next day, the reader gets one
+  503 `compiled_plan_changed` and the row is dropped. Row-scoped requests
+  are not stored, so they are not compiled ahead.
 - **After anfra restarts.** The api's health check reads anfra's
   `instance_id` from `/core.status`, the allowlisted status call. When a
   healthy answer carries a new one, anfra restarted while the api kept

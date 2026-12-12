@@ -5,6 +5,7 @@ import {
   resourceWarehouse,
 } from "./services/warehouse-resources.js";
 import { cloudQueryAdmission } from "./services/cloud-query-admission.js";
+import { anfraAdmission } from "./semantic/engine.js";
 import { createModelSqlService } from "./services/model-sql.js";
 import {
   createModelTestsService,
@@ -286,6 +287,7 @@ const monitoring = createMonitoringClient(config.victoriaMetricsUrl);
 const warehouse = resourceWarehouse(config.projectRoot);
 const ops = createOpsRuntime({
   admitWarehouseQuery: cloudQueryAdmission(warehouse, pool),
+  admission: anfraAdmission,
   databaseUrl: config.databaseUrl,
   anfraUrl: readAnfraUrl(process.env),
   weekStarts: brand.weekStarts,
@@ -902,9 +904,11 @@ const app = createApp({
 // Every interface: inside a container the proxy reaches the api from outside.
 await auth.anonymousLimits?.ready.catch(refuseToStart);
 await app.authenticate.ready.catch(refuseToStart);
-// Today's compiled SQL is read back, and what a new definition or anfra
-// changed is compiled again, for at most 15 s, so the first readers after a
-// deploy do not each wait on anfra. It never refuses to start.
+// Today's compiled SQL is read back, and what a new definition, anfra or
+// day changed is compiled again across anfra's processes, for at most 20 s,
+// so the first readers after a deploy do not each wait on anfra; the rest
+// go on behind readers. Each next day's SQL is then compiled before 00:00
+// UTC. It never refuses to start.
 await ops.warmCompiledSql();
 // The catalog graph is read now and about 2 s after each catalog change,
 // such as a catalog sync, so a person's request rarely reads it whole. A

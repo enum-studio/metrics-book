@@ -93,6 +93,13 @@ export interface SemanticEngine {
     signal?: AbortSignal;
     input?: QueryTransforms;
     aql: string;
+    /**
+     * The instant anfra expands today and every relative period from, as
+     * an ISO UTC time to the millisecond; now when absent. Only the compile
+     * ahead of a UTC day sets it (services/compile-ahead.ts): it is never a
+     * caller's, and a query never carries it.
+     */
+    referenceTime?: string;
   }): Promise<{ sql: string; sql_hash: string }>;
   lineage(target: { dataset: string; field: string }): Promise<LineageResult>;
   search(words: string): Promise<EngineSearchHit[]>;
@@ -159,6 +166,15 @@ const admission = createQueryAdmission({
     getHeapStatistics().heap_size_limit - ANFRA_BASE_HEAP_BYTES,
   ),
 });
+/**
+ * The admission's size and how busy it is, for the answer warm-up
+ * (services/answer-warm-up.ts), which paces itself from the slots and starts
+ * a read only while no query waits.
+ */
+export const anfraAdmission = Object.freeze({
+  slots: ANFRA_QUERIES_IN_FLIGHT,
+  state: () => admission.state(),
+});
 // Two 4 MiB pages charged twice need 16 MiB; the 50,000-row REST/MCP probe peaked at 253.2 MiB without OOM kills.
 export const QUERY_ANSWER_BYTES_HELD = 16 * 1024 * 1024;
 // Parsing expands short strings about 7.5x; REST/CLI keep two builds below the heap.
@@ -180,6 +196,8 @@ function anfraResponseCap(answerMaxBytes?: number): number {
 
 export type EngineOptions = {
   admitWarehouseQuery?: () => Promise<void>;
+  /** A compile's reference time (SemanticEngine.compile), never a query's. */
+  referenceTime?: string;
   anfraUrl: URL;
   timeoutMs: number;
   weekStarts: string;
@@ -515,6 +533,19 @@ type Send = (
   body: Record<string, unknown>,
 ) => Promise<unknown>;
 
+/** An ISO UTC instant to the millisecond, or a refusal. */
+function referenceTime(value: string): string {
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value) ||
+    new Date(value).toISOString() !== value
+  )
+    throw new SemanticRefusal(
+      "operation",
+      "a reference time is an ISO UTC instant such as 2026-12-13T00:00:30.000Z",
+    );
+  return value;
+}
+
 function admittedJson(
   options: EngineOptions,
   operation: string,
@@ -533,6 +564,13 @@ function admittedJson(
       // compile-each-query-once spec). It overrides any input value, and
       // admission refuses a caller's own timezone before this.
       timezone: "Etc/UTC",
+      // The api's own reference time for a compile ahead of a UTC day. The
+      // admitted input has no seeds (queryTransforms is strict), so a caller
+      // never sets one, and a query never carries it.
+      ...(operation === "/core.query.compile" &&
+        options.referenceTime !== undefined && {
+          seeds: { referenceTime: referenceTime(options.referenceTime) },
+        }),
     };
   return JSON.stringify(admitted);
 }
@@ -1223,8 +1261,21 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
         lang: "aql",
         ...(input.input && { input: input.input }),
       };
+      const sender =
+        input.referenceTime === undefined
+          ? scopedSender(input.signal)
+          : createAnfraSender({
+              ...options,
+              referenceTime: input.referenceTime,
+              ...(input.signal && {
+                signal: AbortSignal.any([
+                  input.signal,
+                  ...(options.signal ? [options.signal] : []),
+                ]),
+              }),
+            });
       const sql = parseCompiledSql(
-        await scopedSender(input.signal)("/core.query.compile", body),
+        await sender("/core.query.compile", body),
         "core.query.compile",
       );
       return { sql, sql_hash: createHash("sha256").update(sql).digest("hex") };
