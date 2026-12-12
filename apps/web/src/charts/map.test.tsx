@@ -1,3 +1,4 @@
+import { color } from "echarts/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -519,7 +520,8 @@ describe("the map's option", () => {
         points: [point("a", 10, 50, 40), point("b", 12, 56, "closed")],
       },
       theme,
-      ["#ddeeff", "#8899aa", "#112233"],
+      // Named colours: the heat ramp is parsed, so each step must be a colour.
+      ["aliceblue", "slategray", "navy"],
       {
         ...NO_LAYOUT,
         heat: [
@@ -553,10 +555,12 @@ describe("the map's option", () => {
     const [cool, hot] = density.data;
     expect(cool?.itemStyle.color.type).toBe("radial");
     // The coolest cell takes the ramp's first step, the hottest its last.
-    expect(cool?.itemStyle.color.colorStops[0]?.color).toBe("#ddeeff");
-    expect(hot?.itemStyle.color.colorStops[0]?.color).toBe("#112233");
+    expect(cool?.itemStyle.color.colorStops[0]?.color).toBe("aliceblue");
+    expect(hot?.itemStyle.color.colorStops[0]?.color).toBe("navy");
     // Fading to none at its edge, so neighbouring cells blend.
-    expect(hot?.itemStyle.color.colorStops[2]?.color).toBe("rgba(17,34,51,0)");
+    expect(
+      color.parse(hot?.itemStyle.color.colorStops[2]?.color ?? ""),
+    ).toEqual([0, 0, 128, 0]);
     expect(hot?.itemStyle.opacity).toBeGreaterThan(
       cool?.itemStyle.opacity ?? 1,
     );

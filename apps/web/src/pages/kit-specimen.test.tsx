@@ -97,8 +97,8 @@ it("counts the state rules the browser refuses and shows the count", () => {
   const sheet = new CSSStyleSheet();
   expect(
     insertStateRules(sheet, [
-      '.mb-button[data-specimen-state~="hover"] { color: red }',
-      ".mb-button[ { color: blue }",
+      '.mb-button[data-specimen-state~="hover"] { color: var(--mb-worse) }',
+      ".mb-button[ { color: var(--mb-accent) }",
       "@@ nonsense",
     ]),
   ).toBe(2);
@@ -155,11 +155,11 @@ it("draws every component the kit lists, with its states, and no data", () => {
 it("draws each state from the kit's own rule, written as an attribute", () => {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(
-    ".mb-button:not(:disabled):hover { color: red }" +
-      ".mb-button:active { color: blue }" +
-      "@media (hover: hover) { .mb-table tr:hover { color: green } }" +
+    ".mb-button:not(:disabled):hover { color: var(--mb-worse) }" +
+      ".mb-button:active { color: var(--mb-accent) }" +
+      "@media (hover: hover) { .mb-table tr:hover { color: var(--mb-better) } }" +
       ".mb-button:focus-visible { outline: 2px solid }" +
-      ".mb-card { color: black }",
+      ".mb-card { color: var(--mb-ink) }",
   );
   const rules = stateRules([sheet]).join("\n");
   expect(rules).toContain(
@@ -176,8 +176,8 @@ it("draws each state from the kit's own rule, written as an attribute", () => {
 it("leaves an escaped colon inside a class name alone", () => {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(
-    ".\\[\\&\\:hover\\]\\:underline:hover { color: red }" +
-      ".hover\\:bg:hover { color: blue }",
+    ".\\[\\&\\:hover\\]\\:underline:hover { color: var(--mb-worse) }" +
+      ".hover\\:bg:hover { color: var(--mb-accent) }",
   );
   const rules = stateRules([sheet]);
   expect(rules).toHaveLength(2);
@@ -230,7 +230,7 @@ it("settles as failed when a rewritten state rule is refused", () => {
     configurable: true,
   });
   const style = document.createElement("style");
-  style.textContent = ".mb-button:hover { color: red }";
+  style.textContent = ".mb-button:hover { color: var(--mb-worse) }";
   document.head.append(style);
   const refuse = vi
     .spyOn(CSSStyleSheet.prototype, "insertRule")
