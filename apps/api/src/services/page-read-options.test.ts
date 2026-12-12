@@ -242,8 +242,9 @@ describe("lanes", () => {
     expect(stored.sent.length).toBe(inline.sent.length);
     expect(stored.sent.length).toBeGreaterThan(PAGE_READ_ANFRA_LANES);
     expect(stored.lanes.most).toBe(PAGE_READ_ANFRA_LANES);
-    expect(inline.lanes.most).toBe(
-      Math.min(PAGE_READ_LANES, inline.sent.length),
-    );
+    // Three until the first query settles, then up to PAGE_READ_LANES; how
+    // many overlap after the head start depends on when each settles.
+    expect(inline.lanes.most).toBeGreaterThan(PAGE_READ_ANFRA_LANES);
+    expect(inline.lanes.most).toBeLessThanOrEqual(PAGE_READ_LANES);
   });
 });
