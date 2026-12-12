@@ -142,6 +142,74 @@ def test_only_fully_read_fixed_date_sources_qualify_for_calendar_replay(tmp_path
     assert "calendar_replay_version" not in json.loads(catalog_json(project))
 
 
+def model_defined_as(sql: str, table: str = "marts.orders") -> str:
+    return (
+        f"Model m {{\n  table_name: '{table}'\n"
+        f"  dimension d {{ type: 'date' definition: @sql {sql} ;; }}\n}}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "cast({{ #SOURCE.coverage_to }} - 1 as date)",
+        "date_trunc('month', {{ #SOURCE.placed_at }})",
+        "extract(year from {{ #SOURCE.placed_at }})",
+        "greatest({{ #SOURCE.a }}, 0) + least({{ #SOURCE.b }}, 1)",
+        "round(nullif({{ #SOURCE.a }}, 0), 2)",
+        # Concatenation keeps its SQL; the api never keeps a clock read's answer.
+        "{{ #SOURCE.country }} || ' - ' || {{ #SOURCE.city }}",
+    ],
+)
+def test_pure_sql_functions_keep_calendar_replay(tmp_path: Path, sql: str) -> None:
+    project = project_with(tmp_path, {"m.model.aml": model_defined_as(sql)})
+    assert json.loads(catalog_json(project))["calendar_replay_version"] == 1
+
+
+def test_a_table_named_for_today_keeps_calendar_replay(tmp_path: Path) -> None:
+    # An AML string names a table; only SQL and AQL reach the warehouse.
+    project = project_with(
+        tmp_path,
+        {"m.model.aml": model_defined_as("1", table="marts.status_today")},
+    )
+    assert json.loads(catalog_json(project))["calendar_replay_version"] == 1
+
+
+@pytest.mark.parametrize(
+    ("sql", "rule", "text"),
+    [
+        # Postgres reads a clock word beside an underscore; \b does not see it.
+        ("cast('_now' as timestamp)", "clock", "now"),
+        ("{{ #SOURCE.d }} >= 'today_'", "clock", "today"),
+        ("cast($$Yesterday$$ as date)", "clock", "Yesterday"),
+        ("cast('2026-01-01' as date) + 'tomorrow'::date", "clock", "tomorrow"),
+        # Two strings with a line break between them are one: 'now'.
+        ("cast('no'\n  'w' as timestamp)", "joined_strings", "'\n  '"),
+        ("cast('today10:00' as date)", "clock", "today"),
+        ("greatest({{ #SOURCE.d }}, '10:00Tomorrow')", "clock", "Tomorrow"),
+        ("{{ #SOURCE.d }} >= x$$.d and y = '$$_now'", "clock", "now"),
+        ("cast(U&'n!006Fw' UESCAPE '!' as timestamp)", "unicode_escape", "U&'"),
+        ("cast(${cutoff} as date)", "interpolation", "${"),
+        ("cast({{ #SOURCE.a }} as date) + to_date('x', 'y')", "call", "to_date"),
+    ],
+)
+def test_sql_that_may_read_the_clock_has_no_calendar_replay(
+    tmp_path: Path, sql: str, rule: str, text: str
+) -> None:
+    from metrics_book.semantic_source import fixed_calendar_refusal
+
+    project = project_with(tmp_path, {"m.model.aml": model_defined_as(sql)})
+    assert "calendar_replay_version" not in json.loads(catalog_json(project))
+    refusal = fixed_calendar_refusal(project / "semantic")
+    assert refusal is not None
+    assert (refusal.path, refusal.line, refusal.rule, refusal.text) == (
+        "m.model.aml",
+        3,
+        rule,
+        text,
+    )
+
+
 def test_a_lookalike_tag_reaches_the_file_exactly_as_written(tmp_path: Path) -> None:
     tag = "sensitivity\u200b:restricted"
     project = project_with(tmp_path, {"d.dataset.aml": dataset("d", tag)})

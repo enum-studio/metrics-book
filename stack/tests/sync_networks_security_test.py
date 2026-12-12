@@ -3,6 +3,9 @@
 from pathlib import Path
 
 import yaml
+from testkit.compose_memory import API_CPUS, API_MEMORY
+
+from metrics_book.sizing import API, API_MAX_CPUS, API_MEMORY_MAX_MIB
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -22,10 +25,16 @@ def test_sync_reuses_exact_networks_and_api_limits() -> None:
         "monitoring_ingest",
         "report_preview",
     ]
+    # The api is always limited: the operator's pin, else what mb sizing wrote
+    # for this host, else the floor an unsized 8 GiB host keeps, 512m and 1 CPU.
     assert services["api"]["deploy"]["resources"]["limits"] == {
-        "memory": "512m",
-        "cpus": "1.0",
+        "memory": API_MEMORY,
+        "cpus": API_CPUS,
     }
+    assert API_MEMORY == "${MB_API_MEMORY:-${MB_HOST_API_MEMORY:-512m}}"
+    assert API_CPUS == "${MB_API_CPUS:-${MB_HOST_API_CPUS:-1}}"
+    assert (API.floor_memory_mib, API.floor_cpus) == (512, 1)
+    assert (API_MEMORY_MAX_MIB, API_MAX_CPUS) == (2048, 4)
     assert services["jobs"]["cap_add"] == [
         "CHOWN",
         "SETUID",

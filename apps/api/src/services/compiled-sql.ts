@@ -19,7 +19,11 @@ export type CompiledSqlRequest = {
   aql: string;
   /** The input sent to anfra, with the row rules' filters joined. */
   input: QueryTransforms | undefined;
-  /** The served AML, as the catalog publisher recorded it. */
+  /**
+   * The served AML, as the catalog publisher recorded it: for compiled SQL,
+   * the digest of what the dataset's compile reads (compileDigest); for a
+   * kept answer, the whole source's.
+   */
   semanticSourceDigest: string | null;
   /**
    * The runs in force (RunsInForce.stamp): a publish or rollback changes it.
@@ -30,13 +34,36 @@ export type CompiledSqlRequest = {
   runs: string;
   /**
    * anfra compiles a relative date to the dates of its UTC day. A kept
-   * answer's key holds it. Compiled SQL's does not: only SQL that no day
-   * changes is kept, with fixed page dates or no date literal at all, and
-   * anfra must stream the kept SQL to run it (compile-each-query-once.md,
-   * "A new day").
+   * answer's key holds it. Compiled SQL's holds it only for SQL that holds
+   * through one UTC day and not every day (a relative period of a day or
+   * coarser); SQL that no day changes is keyed without it, and anfra must
+   * stream the kept SQL to run it (compile-each-query-once.md, "A new day").
    */
   utcDay: string;
 };
+
+/** What the api reads of the catalog to key a dataset's compiled SQL. */
+export type CompileDigests = {
+  semanticSourceDigest?: string;
+  /** The dataset's own compile digest, when the catalog has one for it. */
+  datasetDigest?(dataset: string): string | undefined;
+};
+
+/**
+ * The digest a dataset's compiled SQL is keyed and stored by: the digest of
+ * what its compile reads, its Dataset, the Models it lists or joins, the
+ * Relationships it names and the warehouse (semantic_source.dataset_digests),
+ * so a deploy that changes only other datasets keeps its SQL. The whole
+ * source's digest where the catalog has none for it, and nothing without
+ * that, so nothing is kept. Kept answers stay keyed by the whole source.
+ */
+export function compileDigest(
+  catalog: CompileDigests,
+  dataset: string,
+): string | undefined {
+  if (catalog.semanticSourceDigest === undefined) return undefined;
+  return catalog.datasetDigest?.(dataset) ?? catalog.semanticSourceDigest;
+}
 
 /**
  * The key of one request's SQL: a SHA-256 over all it is compiled from, the
@@ -45,6 +72,8 @@ export type CompiledSqlRequest = {
  */
 export function compiledSqlKey(
   request: Omit<CompiledSqlRequest, "runs" | "utcDay">,
+  /** The UTC day, for SQL that holds through that day only. */
+  day?: string,
 ): string {
   return createHash("sha256")
     .update(
@@ -53,13 +82,66 @@ export function compiledSqlKey(
         request.aql,
         request.input ?? null,
         request.semanticSourceDigest,
+        ...(day === undefined ? [] : [day]),
       ]),
     )
     .digest("hex");
 }
 
+/** How close to UTC midnight a day-keyed SQL is neither read nor kept. */
+export const DAY_TURN_MS = 30_000;
+
+/**
+ * The UTC day a request's SQL is keyed under, for SQL that holds through that
+ * day only: a relative period of a day or coarser. None for SQL that holds on
+ * every day, for a request that fits neither horizon (only SQL with no date
+ * literal is kept for it, as before), and within DAY_TURN_MS of midnight,
+ * when anfra could compile the run on the next day.
+ */
+export function compiledSqlDay(
+  horizon: { anyDay: boolean; oneDay: boolean },
+  at: number,
+): string | undefined {
+  if (horizon.anyDay || !horizon.oneDay) return undefined;
+  const day = new Date(at);
+  const next = Date.UTC(
+    day.getUTCFullYear(),
+    day.getUTCMonth(),
+    day.getUTCDate() + 1,
+  );
+  return next - at < DAY_TURN_MS ? undefined : utcDayOf(at);
+}
+
 /** The UTC calendar day of `at`, as YYYY-MM-DD. */
 export const utcDayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
+
+/** The UTC day after `at`'s, as YYYY-MM-DD. */
+export const nextUtcDayOf = (at: number) => {
+  const day = new Date(at);
+  return utcDayOf(
+    Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1),
+  );
+};
+
+/**
+ * The horizons a request's SQL holds through, read as a run reads them
+ * (query.ts): on every day, or through one UTC day. Both false without the
+ * served AML's digest or a source with a fixed calendar.
+ */
+export function compiledSqlHorizon(
+  catalog: { semanticSourceDigest?: string; fixedCalendarSource?: boolean },
+  aql: string,
+  input: QueryTransforms | undefined,
+): { anyDay: boolean; oneDay: boolean } {
+  const fixed =
+    catalog.semanticSourceDigest !== undefined &&
+    catalog.fixedCalendarSource === true;
+  const anyDay = fixed && fixedPageDates(aql, input);
+  return {
+    anyDay,
+    oneDay: anyDay || (fixed && fixedPageDates(aql, input, "one_day")),
+  };
+}
 
 /** anfra expands rolling hours and minutes into timestamp literals while
  * compiling. The same AQL can therefore produce new bounds within one UTC
@@ -94,7 +176,7 @@ const SORT =
 const PROJECTION =
   /^(?:[a-z_]\w*\s*:\s*)?([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s*\|\s*(?:day|week|month|quarter|year)\(\))?$/iu;
 const CLOCK_FIELD =
-  /(?:^|\.)(?:now|today|yesterday|tomorrow|current_(?:date|time|timestamp)|localtime|localtimestamp)$/iu;
+  /(?:^|\.)(?:now|today|yesterday|tomorrow|current_(?:date|time|timestamp|user|role)|session_user|localtime|localtimestamp)$/iu;
 const FIELD = /^[a-z_]\w*(?:\.[a-z_]\w*)?$/iu;
 const GRAIN = /^(?:day|week|month|quarter|year)$/iu;
 const ABSOLUTE_DATE = /^@\d{4}-\d{2}-\d{2}$/u;
@@ -136,6 +218,22 @@ function items(text: string): string[] {
   }
   found.push(text.slice(from).trim());
   return depth === 0 ? found : [];
+}
+
+// segmentDimension's declaration: an ad hoc dimension that is one plain
+// field with its nulls as the empty string. Nothing else ahead of an explore
+// is recognized.
+const SEGMENT =
+  /^\s*dimension\s+([a-z_]\w*(?:\.[a-z_]\w*)?)\s*=\s*coalesce\(\s*([a-z_]\w*(?:\.[a-z_]\w*)?)\s*,\s*''\s*\)\s*;\s*$/iu;
+
+/** Whether a declaration line is a segment of one plain field. */
+function fixedSegment(line: string): boolean {
+  const found = SEGMENT.exec(line);
+  return (
+    found !== null &&
+    /(?:^|\.)page_segment_\w+$/iu.test(found[1] ?? "") &&
+    plainField(found[2] ?? "")
+  );
 }
 
 /** Whether every filter item is a date bound, a day period or a null check. */
@@ -225,7 +323,13 @@ export function fixedPageDates(
   horizon: DateHorizon = "any_day",
 ): boolean {
   if (input && !fixedInput(input, horizon)) return false;
-  const body = /^\s*explore\s*\{([^]*)\}\s*$/iu.exec(aql)?.[1];
+  const lines = aql.trimStart().split("\n");
+  // A table's segment column: a declaration line per segment ahead of the
+  // explore, exactly as page-queries.ts segmentDimension writes it.
+  while (lines.length > 1 && /^\s*dimension\b/iu.test(lines[0] ?? "")) {
+    if (!fixedSegment(lines.shift() ?? "")) return false;
+  }
+  const body = /^\s*explore\s*\{([^]*)\}\s*$/iu.exec(lines.join("\n"))?.[1];
   if (body === undefined) return false;
   const clauses = /\s*(dimensions|measures|filters|sorts)\s*\{([^{}]*)\}/giuy;
   let end = 0;
@@ -267,6 +371,12 @@ export type SharedCompile = {
   input: QueryTransforms | undefined;
   semanticSourceDigest: string;
   utcDay: string;
+  /**
+   * When readers last asked for it, for SQL compiled ahead of them: a row
+   * compiled ahead is as old as the read it was compiled for, so compiling
+   * ahead never keeps a request past the store's 7 days unread.
+   */
+  usedAt?: Date;
 };
 
 /** Where a governed query's compiled SQL is kept: memory, or memory and Postgres. */

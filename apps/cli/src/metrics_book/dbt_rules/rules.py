@@ -18,6 +18,7 @@ import yaml
 
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
+from metrics_book.dbt_rules.adapter_traits import lake_marts
 from metrics_book.dbt_rules.projects import conventions_root
 from metrics_book.marts import MartLayout
 
@@ -385,7 +386,7 @@ def _date_order_failures(
         or not isinstance(node.get("raw_code"), str)
         or _final_select_is_ordered(node["raw_code"])
         # DuckLake keeps the order `sorted_by` names, on insert and on merge.
-        or (adapter == "duckdb" and node.get("config", {}).get("sorted_by"))
+        or (lake_marts(adapter) and node.get("config", {}).get("sorted_by"))
         or (exceptions is not None and exceptions.waives(DATE_ORDER_RULE, node["name"]))
     ):
         return []
@@ -525,8 +526,8 @@ def _partition_failures(
     nothing: its table stays in the build file."""
     config = node.get("config", {})
     keys = ["partitioned_by"]
-    if adapter == "duckdb":
-        # BigQuery and Snowflake read partition_by on any layer.
+    if lake_marts(adapter):
+        # Where a mart is no lake table, dbt reads partition_by on any layer.
         keys.append("partition_by")
     key = next((key for key in keys if config.get(key)), None)
     if key is None or model_layer(node["fqn"]) == "marts":
@@ -556,7 +557,7 @@ def _mart_materialization_failures(
     is gone (docs/specs/2026-12-09-ducklake-marts.md, D8 and D13)."""
     materialized = node.get("config", {}).get("materialized")
     if (
-        adapter != "duckdb"
+        not lake_marts(adapter)
         or model_layer(node["fqn"]) != "marts"
         or materialized in MART_MATERIALIZATIONS
     ):

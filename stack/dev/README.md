@@ -60,8 +60,16 @@ own data was 0.4 GB. Nothing here needs a person to clean up:
   interrupt, and `mb check` removes a checkout's older test images.
 - `mb dev clean` removes what a run could not: test objects older than six
   hours that nothing uses, every object of a finished clone, the clone, and
-  build cache idle that long once the cache is over 50 GB. On this daemon it
-  also removes anonymous volumes nothing uses. It never touches an object
+  build cache idle that long once the cache is over 50 GB. On this daemon the
+  cap is 10% of the disk Docker keeps its data on, from 10 to 50 GB, the
+  daemon's own limit above, and over it younger idle cache goes too, longest
+  idle first, until the cache fits, but never cache used within the last
+  hour (or within `--older-than`, if that is shorter). BuildKit's own collection lets the cache run past its limit between
+  rounds, and pruning only cache six hours idle left 79 GB on a busy 1 TB VM.
+  On this daemon it also removes anonymous volumes, and untagged images an
+  hour old, that nothing uses: the layers each rebuild leaves behind. An image
+  pulled by digest alone, as compose pulls a pin, has no tag but keeps its
+  digest, and stays. It never touches an object
   without the label, one labelled `docker-stack-reaper.keep`, a pulled base
   image such as anfra's pins, or a running container whose owner and
   checkout still exist. `--dry-run --json` lists each object, why and its
@@ -132,7 +140,9 @@ docker run --detach --init --privileged --restart unless-stopped \
 a worktree: a worktree's `.git` points outside the mount.
 
 A stack can run on the container's own daemon beside the tests, as the
-public demo does. Replacing the container keeps it: the inner daemon's images,
+public demo does. It shares the test container's lowest CPU weight, behind
+every container on the host, and its jobs do not count as the host's jobs
+running. Replacing the container keeps it: the inner daemon's images,
 containers and volumes live on the `metrics-book-test-docker` volume, which
 the new container mounts again. Before it stops anything, `install` refuses
 when the container, running or stopped, keeps its data elsewhere, since
@@ -252,13 +262,69 @@ It runs `setup.sh` and the command in the container, and exits with the command'
 stops the run in the container too. Two runs of one commit do not overlap:
 the second refuses while `/srv/checkouts/$SHA.lock` is held.
 
-Runs share the VM through slots, one for every 5 CPUs and 20 GiB Docker has
-(the smaller count, at least one): a 16-core, 64 GB VM runs three at once.
+Runs share the VM through slots, one for every 5 CPUs and 15 GiB Docker has
+(the smaller count, at least one): a 16-core, 64 GB VM runs three at once,
+and a 12-core, 32 GB VM two. Three runs at once on the 64 GB VM used 25 GiB
+in all, about 8 GiB a run, so 15 GiB of host leaves room to spare.
 A run takes a free slot or waits for one in the order the runs asked, and
 prints its place in the queue while it waits. The slot is a lock in
 `/srv/checkouts/slots/`, so it goes when the run exits, however it exits; a
 run killed outright frees it once its `docker exec` has ended too.
-`MB_TEST_SLOTS` sets the number instead. The results
+`MB_TEST_SLOTS` sets the number instead.
+
+While a stack's jobs on the host are running, new runs get fewer slots:
+`MB_TEST_BUSY_SLOTS`, 1 unless set. The jobs count as running when the
+host's Compose `jobs` containers used `MB_TEST_BUSY_CPUS` CPUs or more, 1
+unless set, between two samples of their cgroups' CPU time, and for 10
+minutes after, which bridges the quiet moments between a chain's jobs.
+A run takes a slot only while fewer than that many are held; runs already
+going keep theirs. An exclusive run waits until the jobs have ended, since
+a timing beside them would read their load, and the runs queued behind it
+wait with it. Every run's `summary.json` says whether it was exclusive,
+whether the jobs were running when it started, and `jobs_cpus_during`, the
+CPUs the jobs containers used on average while it ran, or `null` when the
+host had none at the run's start: a timing is clean only when that is near
+0 or `null`. A jobs container whose cgroup CPU time cannot be read, or a failed
+listing, is said in the run's output: the jobs then count as not running.
+Fewer runs is what helps the live stack here: its readers paid about a
+quarter more beside a full test load, under a hard CPU cap as much as
+without one.
+
+A timing quoted in a pull request comes only from an `--exclusive` run, or,
+for a timing taken outside the test container, from a paused VM. A
+measurement needs the VM to itself. `proof --exclusive` and
+`full --exclusive` take every slot at once when they reach the head of the
+queue, and the runs behind them wait until they end. For a measurement
+outside the test container, such as a live stack's own timing, pause the
+VM: `test-vm.sh pause --wait "REASON"` holds new runs, lets the running ones
+finish and returns once every slot is free. Queued runs print the reason.
+`test-vm.sh resume` lets them go on. Run both as the user that owns
+`/srv/checkouts`. The script works on the folder the installed test
+container uses, read from its environment, or with no container on the
+folder that holds the script's own checkout. A run, pause, resume, clean or
+migrate that names another folder with `MB_TEST_CHECKOUTS` is refused, and
+so is one when Docker cannot say which folder the container uses: that
+queue holds no run here. To move the container, set `MB_TEST_CHECKOUTS` to
+the new folder and run `install`.
+A pause holds test runs only: `clean` and `install` still
+run, so leave them for after the window.
+
+Before each run the script sets the test container's share of the host,
+and the slots share it. CPU: every CPU, at the lowest CPU weight
+(`--cpu-shares 2`, cpu.weight 1), so the host's other containers get the CPU
+they ask for first and the tests use the rest. On a 16-core, 64 GB VM
+beside a live stack under a full test load, a hard cap of 8 CPUs cost the
+live stack's readers as much as this does and gave the tests half the CPU.
+`MB_TEST_RESERVE_CPUS` keeps that many CPUs from the tests outright. Memory:
+the host less a reserve, the other containers' own memory limits, bounded
+to half the host and at least 2 GiB for the host itself; on that VM, 32 GiB,
+about 10 GiB a slot. `MB_TEST_RESERVE_GIB` sets the memory reserve instead.
+Memory goes down only while the container's anonymous and shared memory
+is below the new cap; the kernel drops page cache to fit. A run never starts
+above its share: if `docker update` fails, it goes on only under caps the
+container already has that fit the share, at the lowest CPU weight, and
+refuses otherwise, as on a recreated container. It also refuses when the
+container holds more than its share and has no memory cap to keep. The results
 stay in `/srv/checkouts/results/$SHA/<kind>-<time>/`:
 
 - `summary.txt` and `summary.json`: the exit code, the duration, and the

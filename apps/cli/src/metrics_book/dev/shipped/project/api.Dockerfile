@@ -84,6 +84,10 @@ ENV MB_SYNC_ENABLED=${SYNC_ENABLED} \
 COPY --from=sync_catalog --chown=0:0 --chmod=u=rwX,go=rX /tmp/sync_catalog/ /project/catalog/
 # Root's, mode 0644: the api reads it once at start and refuses to start without it.
 COPY --from=model_domains --chown=0:0 --chmod=0644 /tmp/model_domains/model_domains.json /project/catalog/model_domains.json
+# What the project's policies read beyond the question (project/policy_reads.py,
+# written by the same stage). The api keeps a Cerbos answer for a few seconds only
+# while this file says every policy reads nothing else. Root's, mode 0644.
+COPY --from=model_domains --chown=0:0 --chmod=0644 /tmp/model_domains/policy_reads.json /project/catalog/policy_reads.json
 # This holds the provider's name, never a value.
 # hadolint ignore=DL3064
 ARG SECRETS_PROVIDER

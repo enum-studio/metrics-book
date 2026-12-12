@@ -97,8 +97,15 @@ function replay(path: string): boolean {
 /** Sends the body the HTML carries, when the app will build the same one. */
 function carried(path: string) {
   if (location.search !== "" || keeps(path)) return;
-  const block = document.getElementById(INLINE_ID);
-  if (block === null) return;
+  // The parser's block is a child of <body> itself; the app, which may have
+  // drawn already, never puts a script there (pages/page-inline.ts).
+  const block = [...document.body.children].find(
+    (child) =>
+      child.id === INLINE_ID &&
+      child.tagName === "SCRIPT" &&
+      child.getAttribute("type") === "application/json",
+  );
+  if (block === undefined) return;
   const inline: unknown = JSON.parse(block.textContent);
   if (typeof inline !== "object" || inline === null) return;
   const body: unknown = Reflect.get(inline, "read");

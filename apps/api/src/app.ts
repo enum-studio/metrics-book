@@ -310,6 +310,8 @@ export type AppEnv = {
     auditPrincipal: Principal;
     previewAudited: boolean;
     impersonationPrincipal?: Principal;
+    /** A refusal of 500 or more this request answered, which the request log explains. */
+    refusal?: ServiceError;
   };
 };
 
@@ -1145,6 +1147,9 @@ export function createApp(
       async (c, path) => {
         const headers = new Headers(c.req.raw.headers);
         headers.set("accept", "application/json");
+        // Read here as text and carried in the HTML, which is compressed on
+        // its own way out (http/compression.ts).
+        headers.set("accept-encoding", "identity");
         return await app.fetch(
           new Request(new URL(path, c.req.url), {
             headers,

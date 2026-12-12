@@ -171,6 +171,55 @@ def lane_processes(lane: Lane) -> set[int]:
     }
 
 
+def _counter(proc: Path, source: str) -> int | None:
+    if source == "ns_last_pid":
+        return int((proc / "sys/kernel/ns_last_pid").read_text())
+    for line in (proc / "stat").read_text().splitlines():
+        if line.startswith("processes "):
+            return int(line.split()[1])
+    return None
+
+
+def pids_taken(proc: Path = PROC, source: str | None = None) -> tuple[str, int] | None:
+    """A count that moves whenever a process or thread is created, with its
+    source: this PID namespace's last pid, or, on a kernel built without it,
+    the host's forks since boot. Given a source, only that one is read, so two
+    readings never compare different counters. None when none can be read."""
+    for name in (source,) if source else ("ns_last_pid", "forks"):
+        try:
+            value = _counter(proc, name)
+        except (OSError, ValueError, IndexError):
+            continue
+        if value is not None:
+            return name, value
+    return None
+
+
+# Enough for a scan to land between two forks of a busy container; a lane that
+# never allows one counts as busy, and the caller asks again.
+QUIET_SCANS = 20
+
+
+def lane_quiet(lane: Lane, proc: Path = PROC) -> bool:
+    """Whether the lane has no process, from scans no new process overlapped.
+
+    One scan can miss a process that forks and exits in a loop: the listing
+    names the parent, the parent exits before its uid is read, and the child
+    was born after the listing. Every new process takes a pid, so empty scans
+    count only when no pid was taken while they ran. Two scans, because the
+    kernel takes a child's pid a moment before /proc lists it: a child the
+    first scan missed that way is listed by the second, since its parent could
+    exit only once it was. A lane process found means busy at once.
+    """
+    for _ in range(QUIET_SCANS):
+        before = pids_taken(proc)
+        if lane_processes(lane) or lane_processes(lane):
+            return False
+        if before is not None and pids_taken(proc, before[0]) == before:
+            return True
+    return False
+
+
 def stop_other_processes(*, lane: Lane = "build") -> LaneCleanup:
     """Stop one lane, retaining its locks whenever quiescence is unproved.
 

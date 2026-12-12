@@ -45,6 +45,14 @@ it("runs implicit calendar conversions in range and array inputs for each reader
     "select (coalesce(nullif(array[timestamp '2020-01-01'], array[timestamp '2020-01-01']), '{now}'))[1]",
     `select coalesce(validity, '["YESTERDAY","tomorrow")') from marts.x`,
     String.raw`select coalesce(dates, '{"to\day"}') from marts.x`,
+    // Postgres reads the word beside an underscore, and joins two strings
+    // with only a line break between them, before any cast.
+    "select greatest(date '2001-02-03', '_now')",
+    "select 1 from marts.x where day >= 'today_'",
+    "select least(timestamptz '2091-02-03', 'Tomorrow_')",
+    "select 1 from marts.x where day >= 'yester'\n  'day'",
+    "select cast(U&'n!006Fw' UESCAPE '!' as timestamp)",
+    "select cast(('to') || ('day') as date)",
   ]) {
     expect(await planFunctionOffList(sql)).toBeUndefined();
     expect(await planFunctionOffList(sql, undefined, "replay")).toBeDefined();
@@ -52,6 +60,44 @@ it("runs implicit calendar conversions in range and array inputs for each reader
   expect(
     await planFunctionOffList("select 'snow' as name", undefined, "replay"),
   ).toBeUndefined();
+});
+
+// Postgres ends a word at any character but a letter, so 'today10:00' and
+// '10:00today' read the clock as '_now' does (security review, 12 December
+// 2026). Every spelling the source check's security test runs on Postgres
+// (apps/cli/tests/semantic_source_clock_security_test.py), in an implicit
+// comparison and in greatest(), is refused here before an answer is kept.
+it("refuses every spelling of a clock word beside a character that is not a letter", async () => {
+  const letters = /^[A-Za-z]$/u;
+  const beside = [...Array(95).keys()]
+    .map((code) => String.fromCharCode(code + 32))
+    .concat(["\t", "\n", "\r", "\v", "\f"])
+    .filter((character) => !letters.test(character));
+  const spellings: string[] = [];
+  for (const word of ["now", "today", "tomorrow", "yesterday"]) {
+    const title = word.charAt(0).toUpperCase() + word.slice(1);
+    spellings.push(word, word.toUpperCase(), title);
+    for (const time of ["10:00", " 10:00", "1:00"]) {
+      spellings.push(word + time, time.trim() + word);
+    }
+    for (const character of beside) {
+      spellings.push(character + word, word + character);
+    }
+  }
+  const kept: string[] = [];
+  for (const spelling of spellings) {
+    const quoted = `'${spelling.replaceAll("'", "''")}'`;
+    for (const sql of [
+      `select 1 from marts.x where day >= ${quoted}`,
+      `select greatest(date '2001-02-03', ${quoted})`,
+    ]) {
+      if ((await planFunctionOffList(sql, undefined, "replay")) === undefined) {
+        kept.push(sql);
+      }
+    }
+  }
+  expect(spellings.length).toBeGreaterThan(400);
+  expect(kept).toEqual([]);
 });
 
 // The second wall on its own (security review, 6 December 2026): every

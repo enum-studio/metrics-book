@@ -12,12 +12,14 @@
   "src/http/timing.test.ts",
   "src/http/window-counter.test.ts",
   "src/ops/event-loop-delay.test.ts",
+  "src/semantic/anfra-processes.test.ts",
   "src/semantic/aql-literals.test.ts",
   "src/semantic/query-input.test.ts",
   "src/semantic/parse.test.ts",
   "src/semantic/query-admission.test.ts",
   "src/services/action-send.test.ts",
   "src/services/alerts-arithmetic.test.ts",
+  "src/services/answer-warm-up.test.ts",
   "src/services/book.test.ts",
   "src/services/budget-input.test.ts",
   "src/services/catalog-models.test.ts",
@@ -41,6 +43,7 @@
   "src/services/page-metric-names.test.ts",
   "src/services/page-plan.test.ts",
   "src/services/page-read-export.test.ts",
+  "src/services/priority-gate.test.ts",
   "src/services/quality-input.test.ts",
   "src/services/query-answers.test.ts",
   "src/services/record-keys.test.ts",
@@ -49,5 +52,6 @@
   "src/services/ui.test.ts",
   "test/unit-project.test.ts",
   "src/auth/credential-hold.test.ts",
-  "src/spa/page-inline.test.ts"
+  "src/spa/page-inline.test.ts",
+  "src/services/compile-ahead.test.ts"
 ]

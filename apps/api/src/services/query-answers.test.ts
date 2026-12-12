@@ -88,27 +88,108 @@ describe("answerRecorder", () => {
 });
 
 describe("queryAnswerCache", () => {
-  it("keeps an answer until its TTL, charged as recorded", () => {
-    let now = 0;
-    const cache = queryAnswerCache({ ttlMs: 1000, now: () => now });
+  const limits = {
+    runs: request.runs,
+    utcDay: request.utcDay,
+    limit: 1000,
+    maxBytes: 8 * 1024 * 1024,
+  };
+  const kept = (mask: string, value: string) => {
     const recorder = answerRecorder();
-    recorder.add([["a"]]);
-    const kept = recorder.kept(answer);
-    if (kept === undefined) throw new Error("Expected a kept answer");
-    cache.set("k", kept);
-    expect(cache.bytes).toBe(kept.charge);
-    now = 999;
-    expect(cache.get("k")).toBe(kept);
-    now = 1000;
-    expect(cache.get("k")).toBeUndefined();
+    recorder.add([[value]]);
+    const found = recorder.kept({ ...answer, mask });
+    if (found === undefined) throw new Error("Expected a kept answer");
+    return found;
+  };
+
+  it("finds rows only through the proved SQL and the reader's mask set", () => {
+    const cache = queryAnswerCache();
+    cache.keep("k", kept("clear", "a"), limits);
+    expect(cache.header("k")).toMatchObject({ sql: "select 1", fields: ["n"] });
+    expect(cache.rows({ ...limits, sql: "select 1", mask: "clear" })).toEqual([
+      [["a"]],
+    ]);
+    // Another mask set, other SQL, other runs or other limits find nothing.
+    expect(cache.rows({ ...limits, sql: "select 1", mask: "masked" })).toBe(
+      undefined,
+    );
+    expect(cache.rows({ ...limits, sql: "select 2", mask: "clear" })).toBe(
+      undefined,
+    );
+    expect(
+      cache.rows({
+        ...limits,
+        runs: "served:run_2",
+        sql: "select 1",
+        mask: "clear",
+      }),
+    ).toBeUndefined();
+    expect(
+      cache.rows({ ...limits, limit: 20, sql: "select 1", mask: "clear" }),
+    ).toBeUndefined();
+  });
+
+  it("keeps each mask set's rows beside the others", () => {
+    const cache = queryAnswerCache();
+    cache.keep("k", kept("clear", "a"), limits);
+    cache.keep("k", kept("masked", "b"), limits);
+    expect(cache.rows({ ...limits, sql: "select 1", mask: "clear" })).toEqual([
+      [["a"]],
+    ]);
+    expect(cache.rows({ ...limits, sql: "select 1", mask: "masked" })).toEqual([
+      [["b"]],
+    ]);
+  });
+
+  it("keeps an answer a day at most, and frees another generation's at once", () => {
+    let now = 0;
+    const cache = queryAnswerCache({ now: () => now });
+    cache.keep("k", kept("clear", "a"), limits);
+    now = 24 * 60 * 60_000 - 1;
+    expect(cache.header("k")).toBeDefined();
+    now = 24 * 60 * 60_000;
+    expect(cache.header("k")).toBeUndefined();
+    cache.keep("k", kept("clear", "a"), limits);
+    cache.keep("k2", kept("clear", "b"), { ...limits, runs: "served:run_2" });
+    cache.dropOtherRuns("served:run_2");
+    expect(cache.header("k")).toBeUndefined();
+    expect(cache.rows({ ...limits, sql: "select 1", mask: "clear" })).toBe(
+      undefined,
+    );
+    expect(cache.header("k2")).toBeDefined();
+    expect(cache.size).toBe(2);
+  });
+
+  it("holds nothing outside its budget, keys included, however many answers pass", () => {
+    const bytes = 64 * 1024;
+    const cache = queryAnswerCache({ bytes });
+    for (let i = 0; i < 5000; i++)
+      cache.keep(`k${String(i)}`, kept("clear", `v${String(i)}`), {
+        ...limits,
+        runs: `served:run_${String(i)}`,
+      });
+    expect(cache.bytes).toBeLessThanOrEqual(bytes);
+    expect(cache.size).toBeLessThanOrEqual(512);
+    cache.dropOtherRuns("served:run_4999");
+    expect(cache.size).toBe(2);
+  });
+
+  it("keeps a day's rows apart from the next day's for the same SQL", () => {
+    const cache = queryAnswerCache();
+    cache.keep("k", kept("clear", "a"), limits);
+    expect(
+      cache.rows({
+        ...limits,
+        utcDay: "2026-12-03",
+        sql: "select 1",
+        mask: "clear",
+      }),
+    ).toBeUndefined();
   });
 
   it("keeps nothing when its budget is zero", () => {
     const cache = queryAnswerCache({ bytes: 0 });
-    const recorder = answerRecorder();
-    const kept = recorder.kept(answer);
-    if (kept === undefined) throw new Error("Expected a kept answer");
-    cache.set("k", kept);
+    cache.keep("k", kept("clear", "a"), limits);
     expect(cache.size).toBe(0);
   });
 });

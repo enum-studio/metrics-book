@@ -58,6 +58,34 @@ describe("loadDatasetCatalog", () => {
     }
   });
 
+  it("gives each dataset's compile digest, and refuses one that is not a SHA-256", () => {
+    const whole = "a".repeat(64);
+    const own = "c".repeat(64);
+    const catalog = loadDatasetCatalog(
+      projectWith(
+        JSON.stringify({
+          datasets: [],
+          semantic_source_digest: whole,
+          dataset_digests: { sales: own },
+        }),
+      ),
+    );
+    expect(catalog.datasetDigest?.("sales")).toBe(own);
+    expect(catalog.datasetDigest?.("returns")).toBeUndefined();
+    expect(catalog.datasetDigest?.("constructor")).toBeUndefined();
+    expect(() =>
+      loadDatasetCatalog(
+        projectWith(
+          JSON.stringify({
+            datasets: [],
+            semantic_source_digest: whole,
+            dataset_digests: { sales: "C".repeat(64) },
+          }),
+        ),
+      ),
+    ).toThrow();
+  });
+
   it("gives a dataset's tags, template and declared domain as the policies read them", async () => {
     const catalog = loadDatasetCatalog(projectWith(LISTED));
     expect(await catalog.attributes("sales")).toEqual({

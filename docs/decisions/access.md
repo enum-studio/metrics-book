@@ -226,6 +226,81 @@ This stops being right if Cerbos reloads policies while it runs, or if a
 request can change its principal's roles or attributes without making a new
 principal.
 
+## A few seconds of answers across requests
+
+Decided 11 December 2026, for page speed. On a
+test VM, a warm page read asked Cerbos 29 to 30 questions (resource and
+action) in 5 to 6 calls, and Cerbos spent 11 to 19 ms of CPU on them whatever
+the transport: the engine, not the wire, is the cost. A unix socket saved
+under 1 ms a page, and an embedded Cerbos needs bundles Cerbos Hub builds.
+But after the first page, 0 to 2 of those questions were new: the 18 dataset,
+5 action and 5 record type checks are the same for a principal on every page.
+
+`authorize` now also takes an answer from an earlier request: one store per
+authorizer (`createSharedDecisions` in `access/decision-scope.ts`), asked
+after the request's own memo and before Cerbos. A remembered decision is still
+Cerbos's decision: the key is the same exact input the memo uses (the
+principal as sent, with id, roles, attributes and kind; the resource's kind,
+id and attributes; the action), Cerbos answers by that input and nothing else
+while its policies are the same, and the policies are the same for as long as
+the api and Cerbos pair runs. Roles and attributes are resolved from Postgres
+on every request and are part of the key, so a revoked role, a changed
+attribute or a changed catalog attribute is another question on the very next
+request, and no mark is needed to see it. The store is a backstop around the
+one gap, a Cerbos replaced with other policies:
+
+- compose restarts the api when Cerbos is recreated (`restart: true`, pinned
+  in all three compose files by `decision-scope_security_test.ts`), and
+  Cerbos never reloads (`watchForChanges: false`, pinned in every shipped config);
+- an answer is kept 10 s from when it was asked (`SHARED_MAX_AGE_MS`), and a
+  use never makes it younger, so a deployment that replaces Cerbos on its own
+  shows the new policies within 10 s;
+- any failed check, and any answer that does not match what was asked, empties
+  the store, so a Cerbos that went away to come back with other policies is
+  asked afresh; an answer still on its way from before the clearing is not kept;
+- at most 4096 answers are kept, the oldest out first, and a question longer
+  than 4 KiB is not kept;
+- only a settled answer is kept: a pending one is not shared, and a failed
+  check keeps nothing.
+
+Every request still writes its audit rows for every decision it uses, kept or
+asked: the store answers the boolean, the caller records the decision as
+before. `query-decision-store-audit_security_test.ts` reads the same dataset
+with Cerbos asked every time, asked for the first time and answered from the
+store, and requires the same answers on the wire and the same audit rows in
+number and content from each, for an allow and a deny. `decide` (the outputs
+an audit rests on), `hasAdminPermission` and the sync lane never read or write
+the store (`decision-scope_security_test.ts`). An impersonated or narrowed
+principal is another question, because its id, roles or attributes differ from
+the impersonator's, and that test proves an impersonated read never takes the
+impersonator's kept answer. Roles are resolved from Postgres on every request,
+through a held credential too: `decision-scope-roles_security_test.ts` revokes
+a role and requires the very next request, held session included, to ask
+Cerbos and be refused.
+
+The store is on only while the policies read nothing but the question. `mb
+build` walks every condition, output and variable of the project's
+`access/policies` (`project/policy_reads.py`) and bakes the result into the api
+image as `catalog/policy_reads.json`, root's and mode 0644, from the same files
+Cerbos's image is built from. A condition may name `P.id`, `P.roles`,
+`P.attr`, `R.id`, `R.kind` and `R.attr` and call a short list of pure
+functions; the request, runtime values, auxiliary data, the clock and any other
+function are reads. The api reads the file at start (`access/policy-reads.ts`):
+when it names a policy, is missing or does not parse, the authorizer keeps no
+answer and logs once for each file why. Cerbos still decides every question.
+`policy_reads_security_test.py` proves the shipped policies read only the
+question and that each kind of read is found, and `policy-reads_security_test.ts`
+proves the api keeps nothing for each. A key written twice, a CEL comment and a file the walk cannot parse count as reads. The record and Cerbos's policies come from one `mb build`; images of different commits must be replaced together. An `mb check` refusal that shows the
+author the same before deploying is not built yet.
+
+Not built: a policy bundle digest or Postgres change marks in the key. The
+marks add nothing the key lacks, and a digest needs the api to learn the
+deployed bundle, which is a new environment variable or a file baked into the
+api image. This stops being right if a decision starts to read anything that
+is not in the question, if Cerbos reloads policies while it runs, or if a
+deployment replaces Cerbos with other policies without restarting the api and
+10 s is too long: then the bundle digest goes in the key.
+
 ## Domains
 
 Martin approved access by domain on 29 November 2026

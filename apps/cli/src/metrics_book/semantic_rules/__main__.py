@@ -28,6 +28,7 @@ from metrics_book.semantic_rules.aml import (
 )
 from metrics_book.semantic_rules.apps import check_apps
 from metrics_book.semantic_rules.areas import check_areas
+from metrics_book.semantic_rules.calendar_replay import calendar_replay_warnings
 from metrics_book.semantic_rules.goals import check_goals
 from metrics_book.semantic_rules.golden import check_golden
 from metrics_book.semantic_rules.pages import check_pages
@@ -44,6 +45,7 @@ RULE_SETS = (
     check_raw_sql,
     section_warnings,
     unique_source_warnings,
+    calendar_replay_warnings,
     check_terms,
     check_apps,
     check_golden,

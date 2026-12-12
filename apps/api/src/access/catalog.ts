@@ -145,11 +145,19 @@ export function loadDatasetCatalog(
         .string()
         .regex(/^[a-f0-9]{64}$/u)
         .optional(),
+      // Each dataset's compile digest (semantic_source.dataset_digests).
+      dataset_digests: z
+        .record(z.string(), z.string().regex(/^[a-f0-9]{64}$/u))
+        .optional(),
     })
     .parse(document);
+  const datasetDigests = new Map(
+    Object.entries(generated.dataset_digests ?? {}),
+  );
   return {
     modelDomains,
     semanticSourceDigest: generated.semantic_source_digest,
+    datasetDigest: (dataset) => datasetDigests.get(dataset),
     fixedCalendarSource: generated.calendar_replay_version === 1,
     syncExamples: generated.sync_examples,
     metricDocumentation: (dataset, metric) => {
