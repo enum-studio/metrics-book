@@ -1630,6 +1630,71 @@ const absoluteDate = (node: unknown) =>
   /^\d{4}-\d{2}-\d{2}(?:[t ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:z|[+-]\d{2}(?::?\d{2})?)?)?$/iu.test(
     constant(node) ?? "",
   );
+// A whole count of interval units, as INTERVAL '1' day: interval input never
+// reads the clock.
+const intervalCount = (node: unknown) =>
+  node !== undefined &&
+  node !== null &&
+  /^\d{1,9}$/u.test(constant(node) ?? "");
+
+// anfra's week grain: CAST(c AS date) + (-MOD(EXTRACT(DOW FROM c) ...) days.
+// A column cast to date replays only beside an EXTRACT of the same column in
+// the same expression. EXTRACT binds a date, time, timestamp or interval and
+// never text, on DuckDB and on Postgres, so the column holds no text to read
+// as the clock and its cast reads the same value on every run. A subquery
+// between them is another scope, and is not searched.
+const isNode = (value: unknown): value is Obj =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const columnKey = (node: unknown): string | undefined => {
+  const ref = isNode(node) && isNode(node.ColumnRef) ? node.ColumnRef : null;
+  return ref && Array.isArray(ref.fields)
+    ? JSON.stringify(ref.fields)
+    : undefined;
+};
+const extractsFrom = (value: unknown, key: string, depth: number): boolean => {
+  if (depth > 400) return false;
+  if (Array.isArray(value))
+    return value.some((item) => extractsFrom(item, key, depth + 1));
+  if (!isNode(value)) return false;
+  for (const [kind, inner] of Object.entries(value)) {
+    if (kind === "SubLink" || kind === "SelectStmt") continue;
+    if (kind === "FuncCall" && isNode(inner)) {
+      const names = Array.isArray(inner.funcname)
+        ? inner.funcname.map((name) =>
+            isNode(name) && isNode(name.String) ? name.String.sval : undefined,
+          )
+        : [];
+      const argumentList = Array.isArray(inner.args) ? inner.args : [];
+      if (
+        names.length === 2 &&
+        names[0] === "pg_catalog" &&
+        names[1] === "extract" &&
+        argumentList.length === 2 &&
+        columnKey(argumentList[1]) === key
+      )
+        return true;
+    }
+    if (extractsFrom(inner, key, depth + 1)) return true;
+  }
+  return false;
+};
+const weekDateCast = (operand: unknown, other: unknown): Obj | undefined => {
+  const cast =
+    isNode(operand) && isNode(operand.TypeCast) ? operand.TypeCast : null;
+  if (cast === null || !isNode(cast.typeName)) return undefined;
+  const names = cast.typeName.names;
+  const type =
+    Array.isArray(names) && names.length === 1 && isNode(names[0])
+      ? (names[0].String as Obj | undefined)?.sval
+      : undefined;
+  const key = columnKey(cast.arg);
+  return type === "date" &&
+    cast.typeName.arrayBounds === undefined &&
+    key !== undefined &&
+    extractsFrom(other, key, 0)
+    ? cast
+    : undefined;
+};
 
 // Parse tree nodes that read something other than their arguments:
 // XMLTABLE, the XML constructors and JSON_TABLE.
@@ -1700,6 +1765,8 @@ export async function planFunctionOffList(
   if (select?.intoClause !== undefined) return "SELECT INTO";
   if (select?.lockingClause !== undefined) return "a locking clause";
   let offending: string | undefined;
+  // The week grain's column casts to date, found at their expression.
+  const weekCasts = new WeakSet<Obj>();
   const nameOf = (value: unknown) => {
     try {
       return strings(value).map(fold);
@@ -1727,6 +1794,12 @@ export async function planFunctionOffList(
       ) {
         offending = kind;
         return;
+      }
+      if (use === "replay" && kind === "A_Expr" && isNode(inner)) {
+        const left = weekDateCast(inner.lexpr, inner.rexpr);
+        const right = weekDateCast(inner.rexpr, inner.lexpr);
+        if (left) weekCasts.add(left);
+        if (right) weekCasts.add(right);
       }
       if (use === "replay" && kind === "A_Const") {
         const literal = constant({ A_Const: inner });
@@ -1826,7 +1899,9 @@ export async function planFunctionOffList(
             typeName.arrayBounds !== undefined ||
             !(
               REPLAY_CAST_TYPES.has(type) ||
-              (TEMPORAL_TYPES.has(type) && absoluteDate(cast.arg))
+              (TEMPORAL_TYPES.has(type) && absoluteDate(cast.arg)) ||
+              (type === "interval" && intervalCount(cast.arg)) ||
+              weekCasts.has(cast)
             ))
         ) {
           offending = "a cast without a stable input conversion";
