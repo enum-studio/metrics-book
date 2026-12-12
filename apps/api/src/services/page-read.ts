@@ -652,8 +652,12 @@ export function createPageRead(deps: Deps) {
             priority: query.priority,
             timings: answer.timings,
           });
-          for (const part of query.parts) {
-            const own = partAnswer(answer, part);
+          // Split every part before sending any, so a part the answer cannot
+          // be split for refuses them all and none gets both.
+          const owns = query.parts.map(
+            (part) => [part, partAnswer(answer, part)] as const,
+          );
+          for (const [part, own] of owns) {
             await send({
               block: part.block,
               part: part.part,
