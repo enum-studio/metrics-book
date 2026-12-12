@@ -13,6 +13,7 @@ from before the lake. Removing it changes nothing anfra serves.
 
 import json
 import shutil
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,6 @@ from e2e_support import CORE_ROOT, E2eStack, JobRun, commit_project, run
 from test_anfra_upgrade import QUERIES
 
 from metrics_book import __version__
-from metrics_book.commands.upgrade import run_upgrade
 from metrics_book.semantic_rules.golden import read_golden
 from metrics_book.templates.lock import file_digest, read_lock, write_lock
 from metrics_book.upgrade.format_4 import EXTERNAL, OPTIONS_COMMENT
@@ -45,6 +45,23 @@ STATE = CORE_ROOT / ".metrics_book/state/format-4-upgrade"
 WORKER = "1001:1000"
 MANAGED_LOCK = ".metrics_book/managed.lock.yml"
 RUNTIME = ".metrics_book/stack/monitoring/runtime/"
+UPGRADE_WITHOUT_CHECK = """
+import json, sys
+from pathlib import Path
+from metrics_book.commands.upgrade import run_upgrade
+
+checked = []
+
+def check_left_to_the_example(project):
+    checked.append(str(project))
+    return 0, "{}"
+
+result = run_upgrade(
+    Path.cwd(), sys.argv[1], dry_run=False, check_runner=check_left_to_the_example
+)
+document = result.document("upgrade")
+print(json.dumps({**document, **result.details, "checked": checked}, default=str))
+"""
 # The stack.yml header is the project's own text: the migration moves the
 # format key and leaves the comment above it.
 HEADER = ("Project format 4;", "Project format 3;")
@@ -110,25 +127,23 @@ def prepare(root: Path) -> None:
 
     Only the mb check --all that mb upgrade ends with is left out: it takes
     most of this check's deadline, and the byte check below holds the result
-    to the shipped example, which the example's own groups check."""
+    to the shipped example, which the example's own groups check. It runs in
+    a Python of its own, since mb upgrade sets signal handlers and the image
+    build calls this from a worker thread."""
     shipped = files(root)
     marts = to_format_3(root)
     commit_project(root)
-    checked: list[Path] = []
-
-    def check_left_to_the_example(project: Path) -> tuple[int, str]:
-        checked.append(project)
-        return 0, "{}"
-
-    result = run_upgrade(
-        root, __version__, dry_run=False, check_runner=check_left_to_the_example
+    output = run(
+        [sys.executable, "-c", UPGRADE_WITHOUT_CHECK, __version__],
+        cwd=root,
+        timeout=600,
     )
     STATE.mkdir(parents=True, exist_ok=True)
-    document = result.document("upgrade")
-    (STATE / "upgrade.json").write_text(json.dumps(document, default=str))
-    assert result.ok, document
-    assert checked, "mb upgrade wrote nothing to check"
-    migrated = result.details["migrated"]
+    (STATE / "upgrade.json").write_text(output)
+    document = json.loads(output)
+    assert document["ok"], output
+    assert document["checked"], "mb upgrade wrote nothing to check"
+    migrated = document["migrated"]
     assert isinstance(migrated, list)
     (report,) = [entry for entry in migrated if entry.get("from_format") == 3]
     assert sorted(done["file"] for done in report["files_rewritten"]) == marts
