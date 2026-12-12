@@ -490,6 +490,10 @@ def test_documented_lock_installs_on_both_jobs_architectures(
                 image,
                 str(project),
             )
+            built = successful(
+                "image", "inspect", "--format", "{{.Architecture}}", image
+            ).strip()
+            assert built == architecture, (image, built)
             return run(
                 image,
                 "from pathlib import Path; "
