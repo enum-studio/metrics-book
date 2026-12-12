@@ -20,7 +20,12 @@ from pathlib import Path
 from typing import Any
 
 from metrics_book_runner import identity
-from metrics_book_runner.artifacts import ArtifactError, directory
+from metrics_book_runner.artifacts import (
+    ArtifactError,
+    directory,
+    raised_by_caller,
+    reraise,
+)
 from metrics_book_runner.descendants import stop_descendants
 from metrics_book_runner.disk_floor import build_floor_bytes, refuse_if_below
 from metrics_book_runner.identity import (
@@ -63,6 +68,8 @@ def step_uid() -> int:
 @contextmanager
 def open_folder(settings: lake.LakeSettings) -> Iterator[int]:
     """The lake's folder, reached without following a link, and its owner checked."""
+    # What the caller raises inside its with passes through unchanged.
+    caller: BaseException | None = None
     try:
         with directory(settings.folder) as descriptor:
             info = os.fstat(descriptor)
@@ -70,8 +77,14 @@ def open_folder(settings: lake.LakeSettings) -> Iterator[int]:
                 raise lake.lake_refused(
                     "lake.folder.uid", info.st_uid, "The lake's folder is a step's."
                 )
-            yield descriptor
-    except ArtifactError:
+            try:
+                yield descriptor
+            except BaseException as error:
+                caller = error
+                raise
+    except ArtifactError as error:
+        if raised_by_caller(error, caller):
+            reraise(error if caller is None else caller)
         raise lake.lake_refused(
             "lake.folder",
             str(settings.folder),

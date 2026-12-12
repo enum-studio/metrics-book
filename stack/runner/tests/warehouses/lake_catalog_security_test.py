@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from metrics_book_runner.artifacts import ArtifactError
 from metrics_book_runner.warehouses import WarehouseRefusal, lake, lake_catalog
 
 PAGE = {"key": "tables", "rows": []}
@@ -145,6 +146,23 @@ def test_a_link_in_the_place_of_the_lake_folder_is_refused(tmp_path: Path) -> No
     ):
         pass
     assert refusal.value.code == "publish.lake_refused"
+
+
+@pytest.mark.parametrize("raised", (ArtifactError("own"), TimeoutError("own wait")))
+def test_a_callers_own_error_passes_through_the_lake_folder(
+    tmp_path: Path, raised: Exception
+) -> None:
+    # An OSError the caller raises comes back from directory() as its
+    # ArtifactError; neither is the lake folder's refusal.
+    folder = tmp_path / "lake"
+    folder.mkdir()
+    with (
+        pytest.raises(type(raised)) as caught,
+        lake_catalog.open_folder(settings(folder)),
+    ):
+        raise raised
+    assert caught.value is raised
+    assert caught.value.__context__ is None
 
 
 def test_the_lake_setting_is_not_resolved_through_a_link(

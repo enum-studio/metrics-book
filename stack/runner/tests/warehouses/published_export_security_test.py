@@ -2188,11 +2188,13 @@ def test_reader_environment_selects_only_export_credential() -> None:
 
 
 def rotate(
-    warehouse: DuckdbWarehouse | PostgresWarehouse, source: PublishedInput
+    warehouse: DuckdbWarehouse | PostgresWarehouse,
+    source: PublishedInput,
+    times: int = 3,
 ) -> None:
     document = json.loads(source.evidence)
     manifest = document["manifest"]
-    for _ in range(3):
+    for _ in range(times):
         run = str(uuid4())
         if isinstance(warehouse, DuckdbWarehouse):
             built_lake(warehouse, {"fct_orders": EVIDENCE_ROWS})
@@ -2231,7 +2233,8 @@ def test_publish_never_takes_read_lease_lock(
     with warehouse.read_published(source, grant) as reader:
         rows = tuple(row for batch in reader.batches() for row in batch.rows)
         # Hold the coordination lock while the other lane publishes. A publish
-        # that accidentally joins lease coordination would fail or deadlock.
+        # that accidentally joins lease coordination would fail or deadlock, so
+        # one publish under the lock proves it; the rest only retire the source.
         with (
             psycopg.connect(database.url("jobs_rw"), autocommit=True) as jobs,
             jobs.transaction(),
@@ -2240,10 +2243,41 @@ def test_publish_never_takes_read_lease_lock(
                 "select sync_generation_leased(%s)", (source.run_id,)
             ).fetchone() == (True,)
             with ThreadPoolExecutor(max_workers=1) as pool:
-                pool.submit(rotate, warehouse, source).result(timeout=30)
+                pool.submit(rotate, warehouse, source, 1).result(timeout=30)
+        rotate(warehouse, source, 2)
         assert reader.handoff(rows) == rows
         assert rows[0][1] == Decimal("1.2345")
     assert source.run_id in warehouse.prune_published().removed
+
+
+@pytest.mark.parametrize("kind", ("timeout", "engine"))
+def test_a_callers_own_error_passes_through_the_reader(
+    published: PublishedFixture,
+    database: Database,
+    consumer: records.Connection,
+    export_login: None,
+    kind: str,
+) -> None:
+    # The reader maps its own opening and reading. What the caller raises inside
+    # its with, such as its own wait running out, is the caller's, never a
+    # missing snapshot or an unavailable export.
+    warehouse, source = published
+    grant = lease(database, consumer, source)
+    raised: Exception = TimeoutError("the caller's own wait")
+    if kind == "engine":
+        raised = (
+            duckdb.IOException("the caller's own query")
+            if isinstance(warehouse, DuckdbWarehouse)
+            else psycopg.errors.UndefinedTable("the caller's own query")
+        )
+    with (
+        pytest.raises(type(raised)) as caught,
+        warehouse.read_published(source, grant) as reader,
+    ):
+        list(reader.batches())
+        raise raised
+    assert caught.value is raised
+    assert caught.value.__context__ is None
 
 
 def test_prune_races_release_without_deleting_live_input(

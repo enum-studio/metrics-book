@@ -30,7 +30,7 @@ from sqlglot import exp
 from sqlglot.errors import ParseError
 
 from metrics_book.project import WarehouseConfig
-from metrics_book_runner.artifacts import ArtifactError, read_file
+from metrics_book_runner.artifacts import ArtifactError, raised_by_caller, read_file
 from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import (
     KEPT_RUNS,
@@ -1017,6 +1017,9 @@ class PostgresWarehouse(PruningWarehouse):
             raise WarehouseError("export_reader_role")
         lease.start(source, preflight_seconds)
         reader = None
+        # What the caller raises inside its with passes through unchanged: the
+        # handlers below map this reader's own opening and reading only.
+        caller: BaseException | None = None
         try:
             with psycopg.connect(
                 url, connect_timeout=2, options=EXPORT_READER_OPTIONS
@@ -1221,6 +1224,9 @@ class PostgresWarehouse(PruningWarehouse):
                         )
                         try:
                             yield reader
+                        except BaseException as error:
+                            caller = error
+                            raise
                         finally:
                             timer.cancel()
                             timer.join()
@@ -1231,14 +1237,16 @@ class PostgresWarehouse(PruningWarehouse):
                     timer.cancel()
                     timer.join()
                     connection.close()
-        except (
-            psycopg.errors.UndefinedTable,
-            psycopg.errors.InvalidSchemaName,
-        ):
-            raise WarehouseError("sync.snapshot_unavailable") from None
-        except psycopg.errors.InsufficientPrivilege:
-            raise WarehouseError("export_reader_role") from None
-        except psycopg.Error:
+        except psycopg.Error as error:
+            if raised_by_caller(error, caller):
+                raise
+            if isinstance(
+                error,
+                (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName),
+            ):
+                raise WarehouseError("sync.snapshot_unavailable") from None
+            if isinstance(error, psycopg.errors.InsufficientPrivilege):
+                raise WarehouseError("export_reader_role") from None
             raise WarehouseError("export_unavailable") from None
 
     def prune_published(self, *, dry_run: bool = False) -> PrunedGenerations:
