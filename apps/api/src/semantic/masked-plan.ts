@@ -830,6 +830,10 @@ function evaluate(
       refuseSemantic(c, ranked, "order");
     }
     aggregateFilter(c, call, scope, depth);
+    // An inline OVER is checked like a named window: a rank or a running
+    // value ordered or partitioned by an aggregate shows its order.
+    if (call.over)
+      refuseSemantic(c, nested(c, call.over, scope, "other", depth), "order");
     const inside = nested(c, call, scope, context, depth);
     if (inside.raw.size) refuseRaw(c, inside, context);
     // A window or another aggregate may be an unplaced masked measure too.

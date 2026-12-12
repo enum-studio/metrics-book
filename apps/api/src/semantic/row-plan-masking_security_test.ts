@@ -49,6 +49,9 @@ const written = {
   having: `select "${orders}"."shipping_country_code" as k, count(${customer}) as n ${from} group by 1 having count(${customer}) > 3`,
   window: `select "${orders}"."shipping_country_code" as k, count(*) over (partition by ${customer}) as n ${from}`,
   window_aggregate: `select sum(${total}) over () as n ${from}`,
+  // A partition or a frame's order on a masked value, or on a predicate over one.
+  window_partition_predicate: `select count(*) over (partition by ${customer} = '1') as n ${from}`,
+  window_frame_order: `select count(*) over (order by ${customer} rows between 1 preceding and current row) as n ${from}`,
   case: `select case when ${customer} = '1' then 'a' else 'b' end as c ${from}`,
   cast: `select cast(${customer} as text) as c ${from}`,
   cast_aggregate: `select count(cast(${customer} as text)) as n ${from}`,
@@ -698,6 +701,38 @@ describe("a masked semantic field the api could not place (S3a-H4)", () => {
     await expect(
       verifyMaskedPlan(pickedBySum, unplaced("allowed")),
     ).resolves.toBeDefined();
+  });
+  // A rank shows the order of the measure, as a sort would.
+  const windowed = [
+    `select "${orders}"."shipping_country_code" as k, rank() over (order by sum(${total}) desc) as r ${from} group by 1`,
+    `select first_value("${orders}"."shipping_country_code") over (order by sum(${total})) as r ${from} group by "${orders}"."shipping_country_code"`,
+    `select "${orders}"."shipping_country_code" as k, count(*) over (partition by sum(${total}) > 100) as r ${from} group by 1`,
+    `select "${orders}"."shipping_country_code" as k, sum(count(*)) over (order by sum(${total}) rows between unbounded preceding and current row) as r ${from} group by 1`,
+  ];
+  it("refuses a window ordered or partitioned by any measure, as it refuses a sort", async () => {
+    for (const text of windowed) {
+      await expect(verifyMaskedPlan(text, tags), text).rejects.toMatchObject({
+        code: "masked_field_use",
+        value: "salary",
+      });
+      await expect(
+        verifyMaskedPlan(text, unplaced("allowed")),
+        text,
+      ).resolves.toBeDefined();
+    }
+  });
+  // libpg-query cannot read QUALIFY, DuckDB's filter on a window: refused
+  // whatever the tag allows.
+  it("refuses QUALIFY", async () => {
+    for (const text of [
+      `select "${orders}"."shipping_country_code" as k, rank() over (order by sum(${total})) as r ${from} group by 1 qualify r = 1`,
+      `select "${orders}"."shipping_country_code" as k ${from} group by 1 qualify row_number() over (order by "${orders}"."shipping_country_code") = 1`,
+    ])
+      for (const policy of [tags, unplaced("allowed")])
+        await expect(
+          verifyMaskedPlan(text, policy),
+          text,
+        ).rejects.toMatchObject({ code: "masked_field_use" });
   });
   it("passes the same measures without a filter or a sort", async () => {
     for (const name of ["sum", "ctes", "count"] as const)

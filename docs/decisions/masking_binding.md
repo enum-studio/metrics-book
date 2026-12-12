@@ -90,7 +90,8 @@ The check rests on two facts, not on the record being complete:
   their other names). Each reads only its arguments, which are bound like
   any other expression. The row such a pick returns shows the order of its
   key, so the masking checks the key as a sort, and an `ORDER BY` inside any
-  call too; an aggregate's `FILTER` is checked as a filter. Any other function, a schema other than
+  call too, as it does a window's `ORDER BY` and `PARTITION BY`, inline or
+  named; an aggregate's `FILTER` is checked as a filter. Any other function, a schema other than
   `pg_catalog`, `f(*)` other than `count(*)`, VARIADIC, and any operator
   containing `#` refuse.
 
