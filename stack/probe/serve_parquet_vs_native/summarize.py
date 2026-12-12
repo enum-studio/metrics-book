@@ -75,3 +75,16 @@ for page in pages:
                 )
                 cells.append(f"{variant} {cold}/{warm}")
             print(f"  {block['block'][:28]:28} " + "  ".join(cells))
+
+# Per block: the median cold and warm warehouse ms of each variant across rounds.
+print("\nper block, warehouse ms, cold / warm")
+for page in pages:
+    blocks = [b["block"] for b in rounds[0]["results"][variants[0]][page]["blocks"]]
+    for index, block in enumerate(blocks):
+        cells = []
+        for variant in variants:
+            runs = [r["results"][variant][page]["blocks"][index] for r in rounds]
+            cold = median(b["cold"].get("warehouse") for b in runs)
+            warm = median(b["warm_warehouse_med"] for b in runs)
+            cells.append(f"{variant} {cold} / {warm}")
+        print(f"{page}/{block}: " + ", ".join(cells))
