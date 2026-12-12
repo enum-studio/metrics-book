@@ -9,6 +9,38 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.2 (2026-12-12)
+
+Pages answer from what they already read without compiling again. A cached
+answer whose dates are a day or coarser relative period is replayed until
+midnight UTC without asking anfra to compile, now for tables with segment
+columns too. A repeated Cerbos question is answered from a 10-second store,
+the masking tag catalogs are loaded at start and read again on a change
+notice, and a page's definition reaches browsers that accept compressed
+answers inside its HTML again. Every read is still decided by Cerbos, masked
+and audited as before. A project with pages and no `report_preview` account
+now gets `preview_account_missing` instead of a failed render.
+
+Project format 4. To upgrade: `mb upgrade 0.5.2`. The format is unchanged, and
+the API applies migration 0129 when it starts.
+
+- Carry a page's definition in its HTML for browsers that accept compressed answers ([#432](https://github.com/enum-studio/metrics-book/pull/432))
+- Catch adapter switches in the warehouse names test and move dbt rules behind an adapter trait ([#431](https://github.com/enum-studio/metrics-book/pull/431))
+- Keep the test VMs' build cache and untagged images under a disk-sized cap ([#430](https://github.com/enum-studio/metrics-book/pull/430))
+- Pin the api's host-sized limits in the sync networks security test ([#429](https://github.com/enum-studio/metrics-book/pull/429))
+- Refuse pages without the report_preview account by name ([#428](https://github.com/enum-studio/metrics-book/pull/428))
+- Replay a table with segment columns without compiling ([#427](https://github.com/enum-studio/metrics-book/pull/427))
+- Go on after a failed cap only under caps that already fit the share ([#426](https://github.com/enum-studio/metrics-book/pull/426))
+- Refuse a run the test container's cap cannot be set for ([#425](https://github.com/enum-studio/metrics-book/pull/425))
+- Cap the test container at the host less what its other containers may use ([#424](https://github.com/enum-studio/metrics-book/pull/424))
+- Give the api image test's project an apps.yml so it proves the file is copied ([#423](https://github.com/enum-studio/metrics-book/pull/423))
+- Hold the test VM to its slot count with a lock ([#420](https://github.com/enum-studio/metrics-book/pull/420))
+- Read the tag catalogs again on a change notice, and warm masking at start ([#419](https://github.com/enum-studio/metrics-book/pull/419))
+- Give the API's test Cerbos what a deployed Cerbos gets on a host this size ([#417](https://github.com/enum-studio/metrics-book/pull/417))
+- Compress the api's text answers, flushed per piece, never for a request another site could start ([#414](https://github.com/enum-studio/metrics-book/pull/414))
+- Replay a day or coarser relative period within its UTC day without compiling ([#412](https://github.com/enum-studio/metrics-book/pull/412))
+- Keep a Cerbos answer for 10 s so a repeated question skips Cerbos across requests ([#380](https://github.com/enum-studio/metrics-book/pull/380))
+
 ## 0.5.1 (2026-12-12)
 
 Pages, reports, REST, the CLI and MCP answer faster. The HTML carries a
