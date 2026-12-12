@@ -45,7 +45,9 @@ export function aheadBudget(processes: number): number {
 
 /**
  * The instant a day's SQL is compiled at ahead of the day: DAY_TURN_MS past
- * its midnight, the first instant a reader reads SQL keyed by that day.
+ * its midnight, inside the day and clear of its boundary. Readers read the
+ * day's key from 00:00:00; a compile from any time of one UTC day gives the
+ * same SQL (compile-once-probe.test.ts, case c).
  */
 export const dayReference = (day: string): string =>
   new Date(Date.parse(`${day}T00:00:00.000Z`) + DAY_TURN_MS).toISOString();

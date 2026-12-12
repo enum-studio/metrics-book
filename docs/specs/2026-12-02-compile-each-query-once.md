@@ -317,8 +317,8 @@ for a fresh Profit page.
   - From 15 minutes before 00:00 UTC, the api compiles the next day's SQL
     for every request of the last 7 days keyed by its day, from the next
     day's start: anfra's `seeds.referenceTime`, set by the engine after
-    admission to 00:00:30 UTC of that day, the first instant a reader reads
-    day-keyed SQL. A request is kept for tomorrow only when a compile from
+    admission to 00:00:30 UTC of that day, inside the day and clear of its
+    midnight (readers read the day's key from 00:00:00). A request is kept for tomorrow only when a compile from
     today's 00:00:30 gives exactly the SQL kept for today, so a reference
     time that changes more than the dates keeps nothing. The probe's case
     (c) pins that a compile from any time of a UTC day gives the same SQL.
