@@ -82,7 +82,8 @@ esac
 #   STUB_ADDRESS_BEFORE/AFTER the bridge address before and after docker run
 #   STUB_BINDS                inner containers' bind mounts, tab-separated
 #   STUB_PKILL_STATUS, STUB_PGREP_STATUS  their exit statuses
-#   STUB_LOCK_DURING_BUILD    a run takes a lock while the image builds
+#   STUB_SLOTS_PROBE          DIR:FILE, at docker run: the slot locks in DIR
+#                             another process cannot take, into FILE
 #   STUB_LISTING_FAILS        listing the inner networks fails
 #   STUB_SYNC_STATUS          uv sync's exit status
 INSTALL_DOCKER = """#!/bin/sh
@@ -106,9 +107,13 @@ case "$*" in
     else
       echo "${STUB_ADDRESS_BEFORE-172.17.0.2}"
     fi ;;
-  "build "*)
-    if [ -n "${STUB_LOCK_DURING_BUILD:-}" ]; then
-      touch "$MB_TEST_CHECKOUTS/$STUB_LOCK_DURING_BUILD.lock" "$STUB_DOCKER_ROOT/locked"
+  "build "*) ;;
+  "info --format "*NCPU*) echo 16 67430727680 ;;
+  "run --detach "*)
+    if [ -n "${STUB_SLOTS_PROBE:-}" ]; then
+      for lock in "${STUB_SLOTS_PROBE%%:*}"/slot-*.lock; do
+        flock --nonblock "$lock" true || echo "${lock##*/}"
+      done > "${STUB_SLOTS_PROBE#*:}"
     fi ;;
   *'eq .Type "bind"'*)
     if [ -n "${STUB_BINDS+set}" ]; then
@@ -1295,6 +1300,81 @@ def test_with_no_folder_set_a_second_clone_follows_the_installed_container(
     assert not (checkouts / "slots").exists()
 
 
+def as_root(tmp_path: Path, owner_uid: str | None = None) -> None:
+    """Stand-ins for id (root) and sudo (logs each argument on a line); with
+    owner_uid, stat reports that uid as the folder's owner."""
+    bin_dir = tmp_path / "bin"
+    stand_ins = {
+        "id": '#!/bin/sh\n[ "$1" = -u ] && echo 0 && exit 0\nexec /usr/bin/id "$@"\n',
+        "sudo": '#!/bin/sh\nprintf \'sudo %s\\n\' "$@" >> "$STUB_LOG"\n',
+    }
+    if owner_uid is not None:
+        stand_ins["stat"] = f"#!/bin/sh\necho {owner_uid}\n"
+    for name, body in stand_ins.items():
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+
+
+def test_a_command_started_as_root_runs_again_as_the_checkouts_owner(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Root's git refuses the owner's clones as of dubious ownership, so a run
+    started as root would fail only after its wait in the queue."""
+    script, environment, checkouts, log = stand_in_vm(repo_root, tmp_path)
+    as_root(tmp_path)
+    folder = checkouts.resolve()
+
+    result = plain_run(
+        script,
+        {
+            **environment,
+            "MB_TEST_CHECKOUTS": f"{folder}/",
+            "MB_TEST_FREE_PERCENT": "a b=c",
+            "OTHER": "kept out",
+        },
+        "proof",
+        "--exclusive",
+        SHA,
+        "--",
+        "true",
+    )
+
+    assert result.returncode == 0, result.stderr
+    arguments = [
+        line.removeprefix("sudo ")
+        for line in log.read_text().splitlines()
+        if line.startswith("sudo ")
+    ]
+    assert arguments[:4] == ["-u", f"#{folder.stat().st_uid}", "--", "env"]
+    assert set(arguments[4:-6]) >= {
+        f"MB_TEST_CHECKOUTS={folder}/",
+        "MB_TEST_FREE_PERCENT=a b=c",
+    }
+    assert not any(argument.startswith("OTHER") for argument in arguments)
+    assert arguments[-6:] == [
+        f"{folder}/main/stack/dev/test-vm.sh",
+        "proof",
+        "--exclusive",
+        SHA,
+        "--",
+        "true",
+    ]
+    assert not (folder / "slots").exists()
+
+
+def test_a_command_started_as_root_in_a_folder_root_owns_runs_as_root(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, log = stand_in_vm(repo_root, tmp_path)
+    as_root(tmp_path, owner_uid="0")
+
+    result = plain_run(script, environment, "pause", "a window")
+
+    assert result.returncode == 0, result.stderr
+    assert "sudo" not in log.read_text()
+    assert (checkouts / "slots/paused").exists()
+
+
 def test_a_folder_named_with_a_trailing_slash_is_the_same_folder(
     repo_root: Path, tmp_path: Path
 ) -> None:
@@ -1545,22 +1625,71 @@ def test_install_replaces_nothing_unless_the_inner_daemon_is_known_stopped(
         assert "docker restart --time 60 metrics-book-test" in result.stderr
 
 
-def test_install_checks_the_locks_again_after_the_build(
+def test_install_refuses_while_a_run_holds_a_slot(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    result, _, calls = run_vm(
+    script, environment, checkouts, log = stand_in_vm(
         repo_root,
         tmp_path,
-        "install",
-        "--yes",
         docker=INSTALL_DOCKER,
-        extra={"STUB_LOCK_DURING_BUILD": SHA},
+        flock=REAL_FLOCK.format(python=sys.executable),
+        extra={"MB_TEST_SLOTS": "2"},
     )
+    (checkouts / "slots").mkdir()
+    with (checkouts / "slots/slot-2.lock").open("a") as running:
+        fcntl.flock(running, fcntl.LOCK_EX)
+        result = plain_run(script, environment, "install", "--yes")
 
     assert result.returncode == 1
-    assert "started during the build" in result.stderr
-    assert not [call for call in calls if "pkill" in call]
+    assert "a run holds slot-2.lock" in result.stderr
+    calls = log.read_text().splitlines()
+    assert not [call for call in calls if call.startswith("docker build")]
     assert not replaced(calls)
+
+
+def test_install_refuses_when_it_cannot_count_the_slots(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Holding no slot would let install replace the container under a run."""
+    script, environment, checkouts, log = stand_in_vm(
+        repo_root,
+        tmp_path,
+        docker=INSTALL_DOCKER,
+        flock=REAL_FLOCK.format(python=sys.executable),
+        extra={"MB_TEST_SLOTS": "0"},
+    )
+    (checkouts / "slots").mkdir()
+    with (checkouts / "slots/slot-1.lock").open("a") as running:
+        fcntl.flock(running, fcntl.LOCK_EX)
+        result = plain_run(script, environment, "install", "--yes")
+
+    assert result.returncode == 1
+    assert "MB_TEST_SLOTS must be a whole number" in result.stderr
+    assert not replaced(log.read_text().splitlines())
+
+
+def test_install_goes_on_beside_runs_queued_for_a_slot_and_holds_every_slot(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """A queued run holds its commit's lock while it waits; it is not in the
+    container yet, so a paused queue does not keep install out. No run may
+    take a slot while the container is replaced."""
+    script, environment, checkouts, log = stand_in_vm(
+        repo_root,
+        tmp_path,
+        docker=INSTALL_DOCKER,
+        flock=REAL_FLOCK.format(python=sys.executable),
+        extra={"MB_TEST_SLOTS": "2"},
+    )
+    held_during_run = tmp_path / "held"
+    environment["STUB_SLOTS_PROBE"] = f"{checkouts}/slots:{held_during_run}"
+    with (checkouts / f"{SHA}.lock").open("a") as queued:
+        fcntl.flock(queued, fcntl.LOCK_EX)
+        result = plain_run(script, environment, "install", "--yes")
+
+    assert result.returncode == 0, result.stderr
+    assert replaced(log.read_text().splitlines())
+    assert held_during_run.read_text().split() == ["slot-1.lock", "slot-2.lock"]
 
 
 def test_migrate_removes_only_old_unlabelled_test_objects(

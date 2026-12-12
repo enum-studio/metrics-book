@@ -16,6 +16,7 @@
 #
 # A timing quoted in a pull request comes only from an --exclusive run, or,
 # for a timing taken outside the test container, from a paused host.
+# Started as root, every command runs as the owner of the checkouts folder.
 #
 # A run takes one of the host's slots first, or waits for one in the order the
 # runs asked, and holds it until it exits. The host's size sets the number:
@@ -103,7 +104,7 @@ die() {
 }
 
 usage() {
-  sed -n '6,18p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '6,19p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -150,7 +151,9 @@ install() {
   [ "${1:-}" = --yes ] && confirmed=yes
   check_layout
   [ -d "$source_repository" ] || die "$source_repository does not exist: git clone --mirror the repository there (stack/dev/README.md)"
-  refuse_while_running "replacing the container would stop it"
+  # Every slot, held until install ends: a run in the container would stop
+  # with it, and the runs queued for a slot wait and start on the new one.
+  hold_slots
   local state running=no returning='' address='' pinned=''
   # Only Docker's "No such object" means there is no container; any other
   # failure, such as an unreachable daemon, stops install before it changes
@@ -202,8 +205,6 @@ install() {
   fi
   docker build --file "$tools/stack/dev/test.Dockerfile" --tag "$container" "$tools"
   if [ "$running" = yes ]; then
-    # The build can take minutes, and a run may have started meanwhile.
-    refuse_while_running "it started during the build, and replacing the container would stop it"
     returning=$(inner_restarting)
     stop_inner_daemon
     docker stop --time 60 "$container" > /dev/null
@@ -302,6 +303,22 @@ refuse_while_running() {
     if ! flock --nonblock "$lock" true; then
       die "a run holds $lock; $1. Wait for it to end, then retry"
     fi
+  done
+}
+
+# Takes every slot without waiting, or refuses: install replaces the container
+# only while no run is in it. A run queued for a slot is not in it yet, though
+# it holds its commit's lock, so a paused queue lets install go on.
+hold_slots() {
+  local dir=$checkouts/slots file fd files slots
+  mkdir -p "$dir"
+  # On a line of its own, so a count it cannot work out stops install.
+  slots=$(slot_count)
+  mapfile -t files < <(slot_files "$dir" "$slots")
+  for file in "${files[@]}"; do
+    exec {fd}> "$file"
+    flock --nonblock "$fd" ||
+      die "a run holds ${file##*/}; replacing the container would stop it. test-vm.sh pause --wait holds new runs until the running ones end; run install then, and resume"
   done
 }
 
@@ -1048,6 +1065,21 @@ resume() {
   rm -f "$checkouts/slots/paused"
   say "test runs in $checkouts go on"
 }
+
+# Started as root, the script runs again as the user who owns the checkouts
+# folder: root's git refuses that user's clones as of dubious ownership, and
+# what root wrote to the queue's folder would be root's. sudo drops the
+# environment, so the caller's own MB_TEST_* and MB_CHECK_* settings go along
+# by name; the owner works out the folder again. By uid, so an owner with no
+# name, or a second name for root, still works. GNU stat on a VM, BSD on a Mac.
+owner=$(stat -c %u "$checkouts" 2> /dev/null || stat -f %u "$checkouts" 2> /dev/null) || owner=''
+if [ "$(id -u)" = 0 ] && [ -n "$owner" ] && [ "$owner" != 0 ]; then
+  settings=()
+  while IFS= read -r name; do
+    settings+=("$name=${!name}")
+  done < <(compgen -e | grep -E '^MB_(TEST|CHECK)_' || true)
+  exec sudo -u "#$owner" -- env "${settings[@]}" "$tools/stack/dev/test-vm.sh" "$@"
+fi
 
 exclusive=0
 if [[ ${1:-} =~ ^(proof|full)$ && ${2:-} = --exclusive ]]; then

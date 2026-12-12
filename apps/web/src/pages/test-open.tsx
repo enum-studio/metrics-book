@@ -128,6 +128,7 @@ export async function openAt(
     name: "Viewer",
     email: "viewer@example.test",
     may_admin: false,
+    access_version: "v1",
     theme: "light",
   });
   client.setQueryData(viewingQuery.queryKey, null);

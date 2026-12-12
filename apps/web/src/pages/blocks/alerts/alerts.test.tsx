@@ -160,6 +160,7 @@ it("omits signed-in alerts and draw overrides from the anonymous Page", async ()
       name: "Demo",
       email: "",
       may_admin: false,
+      access_version: "v1",
       theme: "system",
     });
     cache.setQueryData(pageQuery(PAGE.path).queryKey, {

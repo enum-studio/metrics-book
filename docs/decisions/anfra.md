@@ -1378,6 +1378,24 @@ What the core does:
    counted, and the Railway target has no health check, so neither of those
    recovers by itself.
 
+   Measured on the Linux test host on 12 December 2026, with the host at load
+   5 to 14: a busy or starved anfra still passes the check. At 0.25 CPU,
+   throttled in over 90% of its periods, with six readers each asking for a
+   21 MB answer, `anfra status` answered in 2 to 4.5 seconds, and with 24
+   such readers on 2 CPUs for 80 seconds in under a second. It failed only
+   when the worker was dead (`canal-query ... connection refused`), the case
+   it exists for. The memory is what a busy anfra can run out of: 24 readers
+   asking for 21 MB answers took the container to 2.13 GB of its 2 GiB limit
+   and 36 got the worker killed, so a test load of that size is a worker
+   nobody sized, not a busy one. Each api process sends at most six queries at
+   once to anfra with one process (two readers' worth of the three lanes of a
+   page read), and about two to each of three or more processes (three each
+   with two). Six 21 MB answers on a 2 GiB worker peaked at about 1 GB. The
+   widest answer the api admits, a 4 KiB constant, is the test of
+   `engine-oversized.test.ts` that reaches anfra and is refused at the answer
+   cap without killing the worker. So a restart by this check is a real
+   out-of-memory kill.
+
 This record stops being right when a pinned anfra restarts a dead sidecar
 itself, or builds a result in a bounded way: then the health check's kill and
 the literal cap can go. The upstream report is in the pull request.

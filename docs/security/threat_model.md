@@ -142,7 +142,7 @@ Allowed through a route out:
 | Configured OIDC discovery and its reviewed redirect targets, `token_endpoint` and `jwks_uri`; hosts may differ; only destinations requiring a route out | `apps/api/src/auth/providers.ts`, `oidcProviderFor`; `apps/api/src/auth/oidc-discovery.ts`, `checkOidcDiscovery`      |
 | `api.github.com` for sync review                                                                                                                        | `apps/api/src/services/sync-review.ts`, `inspectSyncReview`                                                           |
 | Configured Infisical domain, only with the Infisical provider                                                                                           | `stack/secrets/with_secrets.sh`, `infisical` branch's login and export                                                |
-| Configured upstream DNS resolver, including Docker's DNS forwarding path                                                                                | `apps/api/src/http/guarded-fetch.ts`, `resolveAll` uses Node's `Resolver`                                             |
+| Configured upstream DNS resolver, including Docker's DNS forwarding path                                                                                | `apps/api/src/http/guarded-fetch.ts`, `resolveAll` uses Node's `Resolver`; `apps/api/src/semantic/engine.ts`, `resolveEvery` uses Node's `lookup` for ANFRA_URL's own host only |
 | Operator-configured public monitoring origin, only if used and accepted by B6's host-name checks                                                        | `apps/api/src/config.ts`, `readVictoriaMetricsUrl`; `apps/api/src/ops/monitoring-client.ts`, `createMonitoringClient` |
 | Selected embeddings host: `api.openai.com` or `generativelanguage.googleapis.com`                                                                       | `apps/api/src/embedding/embedder.ts`, `createQueryEmbedder`                                                           |
 | Replies on established connections from the trusted reverse proxy, including Traefik on a shared network                                                | `stack/compose.yml`, `services.api.ports`; `apps/docs/src/content/docs/deploy/dokploy-coolify.md`, step 5             |
@@ -532,6 +532,46 @@ file and grants no read or write operation.
   version check, the version matches and the mixed answers show as fresh
   until the window ends. This tab's next check, on focus or within a
   minute, sees the other account's version and asks every answer again.
+  Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of
+  up to three pages as it drew them when each settled, all three under 1.5
+  million characters, for the account and build that drew them and for an
+  hour (`apps/web/src/pages/last-view.ts`). The account is kept with its
+  access version: `/api/v1/me` reports `access_version`, the digest of the
+  reader's roles and the attributes row rules and masking read
+  (`apps/api/src/access/reader-shape.ts`, the key the answer warm-up reads
+  by), and the kept answers carry the same owner. On a reload of one of those
+  addresses the boot script (`apps/web/src/boot.ts`) asks `/api/v1/me`, and
+  only when it names the same account with the same access version paints
+  that HTML into an inert, `aria-hidden` layer over the app, marked
+  "Updating…" until the app's own page replaces it; a different account, a
+  changed access version, an answer without one, an ended session (401) or a
+  failed check removes every kept page, and the kept answers go at the app's
+  own check. A tab keeps the access version it started with: a profile
+  answered later, as when the theme is saved, keeps it, and one whose
+  version moved makes the tab forget all it kept. The access version is a
+  16-character digest shared by every reader of the same shape, returned to
+  that reader's browser and to a declared app holding `profile` for them. It
+  names no one; whoever holds it could confirm a guess of that reader's roles
+  and attributes, and learns nothing about anyone else's. It does not move
+  when a policy, a row rule or a policy tag changes in git; a page painted
+  across such a deploy shows numbers the reader could see when it was kept,
+  until the app's own read replaces it. The HTML is the app's own drawing of
+  answers the tab keeps anyway, so it shows nothing a reload of kept
+  answers would not, and it carries the person's name from the shell the
+  same way. It is parsed in a `<template>`, so nothing in it runs or loads
+  while it is checked. Every element that could load or run (scripts,
+  frames, objects, links, `meta`, `base`, styles, forms, media) and every
+  event handler, `href`, `srcset`, `action`, `id`, `name` and `for` is
+  removed when it is kept and again when it is painted, since storage is not
+  trusted; inline styles are set through CSSOM, which the CSP allows, and
+  `default-src 'self'` stops any `url()` in them from reaching another host.
+  The app removes the layer when its own page settles, fails, is refused or
+  is left, and the boot script removes it after 10 seconds whatever
+  happens, so a refused page shows the layer at most until its refusal
+  renders. Sign-out, an ended session's redirect and the start or end of a
+  view remove it with the kept answers, and nothing more is kept on that
+  page. The at-rest risk accepted on 9 December covers it too: the HTML sits
+  in the browser profile like the answers it was drawn from.
   An answer whose screen sets a window of its own (the shell, home tiles,
   filter options) is asked again after every reload, so `fresh_seconds`
   bounds what a reload shows without asking. The version assumes one api
@@ -3231,7 +3271,7 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   them, on the internal `query` network. The api resolves ANFRA_URL's host,
   which Docker's DNS answers with one address per replica, and sends each
   call to one of those addresses with ANFRA_URL's scheme, port and path
-  (`anfra-processes.ts`). A host given as an address or `localhost` is never
+  (`anfra-processes.ts`; the lookup is `resolveEvery` in `engine.ts`). A host given as an address or `localhost` is never
   resolved. The address comes only from that resolver, never from a request;
   the allowlist, admission, Cerbos and audit run before an address is chosen.
   A target names a replica only from that answer; any other falls back to
@@ -3676,8 +3716,18 @@ This is the first store of warehouse rows in the api's memory.
   read the warehouse makes at run time, such as a string joined with `||`
   and cast to a date, keeps its SQL, and the api never keeps its answer: the
   replay plan check refuses a cast to a date or time of anything but an
-  absolute date and any such string (`planFunctionOffList`). DuckDB reads no
-  spelled clock value. `semantic_source_clock_security_test.py` runs every
+  absolute date and any such string (`planFunctionOffList`). Two exceptions
+  hold no text to read as the clock. A cast to an interval of a whole count
+  and at most one named unit: `INTERVAL '1' day` as DuckDB writes it,
+  `INTERVAL '1 day'` as Postgres does. And anfra's week grain: a column cast
+  to date in an expression that also takes `EXTRACT` of that same column,
+  outside any subquery. `EXTRACT` binds no text column on DuckDB or Postgres,
+  so that column is already a date or timestamp; the plan check reads syntax
+  only, and the warehouse refuses `EXTRACT` of a text column at bind time.
+  A timestamptz column cast to date reads the session's time zone, as its
+  `EXTRACT` and `date_trunc` already did, so this keeps nothing new that
+  depends on session state. Without the exception, no answer with a week in
+  it was ever kept. DuckDB reads no spelled clock value. `semantic_source_clock_security_test.py` runs every
   spelling through each function on both warehouses, and
   `masked-plan-functions_security_test.ts` runs the same spellings through
   the replay plan check.

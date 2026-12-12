@@ -27,6 +27,7 @@ function show(element: ReactElement, admin = false) {
     id: "1",
     kind: "person",
     may_admin: admin,
+    access_version: "v1",
     name: "Reader",
     theme: "system",
   });
