@@ -20,6 +20,7 @@ import { createDeliveryReconciliation } from "./services/delivery-reconciliation
 import { createMyMetrics } from "./services/my-metrics.js";
 import { createGoalsService } from "./services/goals.js";
 import { createPageRead } from "./services/page-read.js";
+import { ANFRA_QUERIES_IN_FLIGHT } from "./semantic/engine.js";
 import { timeMethods, timeResults, timeService } from "./http/timing.js";
 import { createMetricValuesService } from "./services/metric-values.js";
 import {
@@ -85,7 +86,11 @@ import { ensureSigningKey } from "./http/signing-key.js";
 import { createLogger } from "./log.js";
 import { loadDocs, type DocsSite } from "./spa/docs.js";
 import { loadSpa, type Spa } from "./spa/spa.js";
-import { databasePool, deadlinedPool } from "./services/deadlined-pool.js";
+import {
+  databasePool,
+  deadlinedPool,
+  keepOpen,
+} from "./services/deadlined-pool.js";
 import {
   loadReportCatalog,
   type ReportCatalog,
@@ -230,6 +235,22 @@ function refuseToStart(error: unknown): never {
   process.exit(1);
 }
 await auditPool.query("select 1").catch(refuseToStart);
+// Each query in flight writes audit rows, counts its rate and reads the app
+// database, and the host sizing sets how many the api runs at once
+// (ANFRA_QUERIES_IN_FLIGHT, from mb sizing's query slots). Those three pools
+// keep that many connections open from now on, never more than a pool's
+// maximum, so the first read after a start or a quiet spell does not wait for
+// each to sign in. A failure here leaves the pools as they were: requests open
+// what they need.
+await Promise.all(
+  [auditPool, limiterPool, pool].map((each) =>
+    keepOpen(each, ANFRA_QUERIES_IN_FLIGHT),
+  ),
+).catch((error: unknown) => {
+  logger.warn("database connections could not be opened ahead", {
+    error: String(error),
+  });
+});
 
 // The one service layer: every data request is decided by Cerbos and audited
 // in it. The routes and tools Phase 5 adds are thin adapters over it. The
