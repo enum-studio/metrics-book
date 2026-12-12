@@ -1,0 +1,8 @@
+# What mb check's dbt rules need to know about the dbt adapter a project builds
+# with. Code asks by trait, so no rule names a warehouse (AGENTS.md, rule 11).
+# lake_marts: a mart is a DuckLake table (docs/specs/2026-12-09-ducklake-marts.md).
+#   `sorted_by` orders its rows, `partitioned_by` is its partition key, and only
+#   `table` or `incremental` leave rows for publish to serve.
+# An adapter not named here has none of these traits.
+duckdb:
+  lake_marts: true
