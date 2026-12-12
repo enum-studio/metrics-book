@@ -90,6 +90,11 @@ def document(started: stack.Stack, **extra: object) -> dict[str, object]:
     (
         *DEV_CODES,
         codes.DEV_REMOTE_TARGET,
+        codes.DEV_STACK_STOPPED,
+        codes.DEV_PIPELINE_UNKNOWN,
+        codes.DEV_RUN_FAILED,
+        codes.DEV_RUN_PENDING,
+        codes.DEV_RUN_STATUS_INVALID,
         codes.PROJECT_ASSIGNMENTS_RETIRED,
         *codes.BRAND,
         codes.SECRETS_CHECK,
@@ -112,8 +117,34 @@ def up(
             ),
         ),
     ] = False,
+    wait: Annotated[
+        bool,
+        typer.Option(
+            "--wait",
+            help=(
+                "Wait until the sample data run has passed, catalog included, "
+                "and exit by its outcome."
+            ),
+        ),
+    ] = False,
+    wait_timeout: Annotated[
+        int,
+        typer.Option(
+            "--wait-timeout",
+            min=1,
+            help="Seconds to wait with --wait; the run continues after timeout.",
+        ),
+    ] = 3600,
 ) -> None:
     """Build the images and start the stack, with the dev sign-in on and sample data.
+
+    The stack answers before its sample data is in: pages read empty and the
+    catalog names none of the project's metrics until the sample data run has
+    loaded, built, published and catalogued it. --wait waits for that run,
+    as `docker compose up --wait` waits for health, and reports it under
+    sample_data: outcome, rows, duration_ms and the failed step; a failed run
+    exits 1 (dev.run_failed). Without a requested run there is nothing to
+    wait for, and sample_data is null.
 
     Stage a pending dev admin with the local first-admin command.
     Both dev sign-in locks are required. Startup never recovers initialized state.
@@ -149,6 +180,19 @@ def up(
     workspace = workspace_here(core)
     try:
         started = stack.up(workspace, executor, with_monitoring=with_monitoring)
+        sample_data = (
+            stack.run_job(
+                workspace,
+                executor,
+                "chain",
+                wait=True,
+                dry_run=False,
+                timeout=wait_timeout,
+                request_id=started.sample_data_request_id,
+            )
+            if wait and started.sample_data_request_id
+            else None
+        )
     except DevError as error:
         raise stack_refused(error) from error
     emit(
@@ -160,6 +204,7 @@ def up(
                 images=started.images.environment(),
                 sample_data_request_id=started.sample_data_request_id,
                 sample_data_watch="mb dev logs jobs",
+                **({"sample_data": sample_data} if wait else {}),
                 previews=started.previews,
             ),
         ),
@@ -174,7 +219,10 @@ def up(
                 else ""
             )
             + (
-                "\nSample data is loading. Watch it with mb dev logs jobs."
+                f"\nSample data is in: {sample_data['rows']} rows in "
+                f"{sample_data['duration_ms']} ms."
+                if sample_data is not None
+                else "\nSample data is loading. Watch it with mb dev logs jobs."
                 if started.sample_data_request_id
                 else ""
             )

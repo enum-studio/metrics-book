@@ -13,7 +13,9 @@
   "src/http/window-counter.test.ts",
   "src/ops/event-loop-delay.test.ts",
   "src/semantic/aql-literals.test.ts",
+  "src/semantic/query-input.test.ts",
   "src/semantic/parse.test.ts",
+  "src/semantic/query-admission.test.ts",
   "src/services/action-send.test.ts",
   "src/services/alerts-arithmetic.test.ts",
   "src/services/book.test.ts",
@@ -46,5 +48,6 @@
   "src/services/ui-core.test.ts",
   "src/services/ui.test.ts",
   "test/unit-project.test.ts",
-  "src/auth/credential-hold.test.ts"
+  "src/auth/credential-hold.test.ts",
+  "src/spa/page-inline.test.ts"
 ]

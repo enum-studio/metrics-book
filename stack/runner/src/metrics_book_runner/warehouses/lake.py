@@ -168,14 +168,15 @@ def extension_directory() -> str:
     return folder
 
 
-def lake_refused(field: str, value: object, rule: str) -> WarehouseRefusal:
+def lake_refused(
+    field: str,
+    value: object,
+    rule: str,
+    suggestion: str = "Build and publish a new run; if it happens again a step "
+    "is changing the lake's catalog, so treat it as an incident.",
+) -> WarehouseRefusal:
     return WarehouseRefusal(
-        LAKE_REFUSED,
-        field=field,
-        value=value,
-        rule=rule,
-        suggestion="Build and publish a new run; if it happens again a step is "
-        "changing the lake's catalog, so treat it as an incident.",
+        LAKE_REFUSED, field=field, value=value, rule=rule, suggestion=suggestion
     )
 
 

@@ -154,6 +154,9 @@ def run(context: JobContext) -> None:
                         "--exclude-table-data=oauth_access_token",
                         "--exclude-table-data=oauth_refresh_token",
                         "--exclude-table-data=device_code",
+                        # Transaction ids of this cluster mean nothing to the
+                        # one a backup is restored into.
+                        "--exclude-table-data=change_record",
                         "--snapshot=" + snapshot[0],
                     ],
                     [

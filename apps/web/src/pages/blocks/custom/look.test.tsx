@@ -205,7 +205,14 @@ it("accepts every name, value and font mb build can write into a frame", () => {
   );
   const own = parseLook({ tokens: {}, fonts: [], faces: emitted.faces });
   expect(own.faces).toHaveLength(emitted.faces.length);
+  // The project's own display face, written exactly as the CLI emitted it.
+  const face = emitted.faces.find(
+    (face) => face.src === "/brand/fonts/acme-display-2-900-italic.otf",
+  );
+  if (face === undefined)
+    throw new Error("No display face in look.emitted.json");
+  expect(face.family).toBe('"Acme_Display-2"');
   expect(lookHead({ ...own, tokens: { light: {} } })).toContain(
-    '@font-face{font-family:"Acme_Display-2";src:url("/brand/fonts/acme-display-2-900-italic.otf");font-weight:900;font-style:italic;font-display:swap}',
+    `@font-face{font-family:${face.family};src:url("${face.src}");font-weight:${face.weight};font-style:${face.style};font-display:swap}`,
   );
 });

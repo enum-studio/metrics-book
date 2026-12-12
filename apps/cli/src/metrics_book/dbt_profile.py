@@ -91,9 +91,12 @@ def container_memory_limit(cgroup: Path) -> int | None:
     return None
 
 
-def duckdb_headroom_bytes(limit: int) -> int:
+def duckdb_headroom_bytes(limit: int, held_bytes: int = 0) -> int:
     """DUCKDB_HEADROOM_BYTES from the environment, or its default, checked
-    against a container limit of limit bytes."""
+    against a container limit of limit bytes. A load passes held_bytes, the
+    peak memory its own process reached before DuckDB opens to load, and gets
+    at least that plus MIN_DUCKDB_HEADROOM_BYTES, so what it still holds
+    stays outside DuckDB's budget; DuckDB never gets less than MIN_DUCKDB_MIB."""
     text = os.environ.get(DUCKDB_HEADROOM_SETTING, "")
     if not text:
         headroom = DEFAULT_DUCKDB_HEADROOM_BYTES
@@ -120,24 +123,29 @@ def duckdb_headroom_bytes(limit: int) -> int:
             value=text[:64] or headroom,
             suggestion=suggestion,
         )
+    if held_bytes:
+        headroom = min(max(headroom, held_bytes + MIN_DUCKDB_HEADROOM_BYTES), most)
     return headroom
 
 
-def duckdb_budget(limit: int | None) -> dict[str, dict[str, object]]:
+def duckdb_budget(
+    limit: int | None, held_bytes: int = 0
+) -> dict[str, dict[str, object]]:
     """DuckDB's budget in a container with a memory limit of limit bytes (None:
     none), and the headroom it leaves, each with where it came from: what
-    duckdb_memory_limit gives the runner, for a command to report."""
+    duckdb_memory_limit gives the runner, for a command to report. A load
+    passes the memory its process holds; a build passes none."""
     if limit is None:
         mib = int(DUCKDB_MEMORY_LIMIT.removesuffix("MiB"))
         return {
             "duckdb_memory_limit_mib": {"value": mib, "source": "default"},
         }
-    headroom = duckdb_headroom_bytes(limit)
+    headroom = duckdb_headroom_bytes(limit, held_bytes)
     return {
         "duckdb_memory_limit_mib": {
             "value": (limit - headroom) // 2**20,
             "source": "cgroup",
-            "rule": f"the container's limit less {DUCKDB_HEADROOM_SETTING}",
+            "rule": "the container's limit less the headroom",
         },
         "duckdb_headroom_mib": {
             "value": headroom // 2**20,
@@ -146,19 +154,29 @@ def duckdb_budget(limit: int | None) -> dict[str, dict[str, object]]:
                 if os.environ.get(DUCKDB_HEADROOM_SETTING)
                 else "default"
             ),
+            "rule": HEADROOM_RULE,
             "min": MIN_DUCKDB_HEADROOM_BYTES // 2**20,
             "max": limit // 2**20 - MIN_DUCKDB_MIB,
         },
     }
 
 
-def duckdb_memory_limit(cgroup: Path) -> str:
-    """DuckDB's budget for a build in the container whose cgroup is mounted at
-    cgroup: its memory limit less DUCKDB_HEADROOM_BYTES, in whole MiB. That is
+HEADROOM_RULE = (
+    f"{DUCKDB_HEADROOM_SETTING} (default {DEFAULT_DUCKDB_HEADROOM_BYTES // 2**20} "
+    "MiB); a load takes at least the peak memory its process reached before "
+    f"DuckDB opens to load, plus {MIN_DUCKDB_HEADROOM_BYTES // 2**20} MiB, and "
+    f"leaves DuckDB at least {MIN_DUCKDB_MIB} MiB"
+)
+
+
+def duckdb_memory_limit(cgroup: Path, held_bytes: int = 0) -> str:
+    """DuckDB's budget in the container whose cgroup is mounted at cgroup: its
+    memory limit less the headroom, in whole MiB. For a build that is
     DUCKDB_MEMORY_LIMIT at the jobs container's 2,560 MiB and the default
-    headroom. Without a limit it can read, as on macOS or a container with none,
-    it is DUCKDB_MEMORY_LIMIT."""
-    budget = duckdb_budget(container_memory_limit(cgroup))
+    headroom; a load's headroom grows with what its process holds. Without a
+    limit it can read, as on macOS or a container with none, it is
+    DUCKDB_MEMORY_LIMIT."""
+    budget = duckdb_budget(container_memory_limit(cgroup), held_bytes)
     return f"{budget['duckdb_memory_limit_mib']['value']}MiB"
 
 

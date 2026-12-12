@@ -5,6 +5,36 @@ digest is `sha256:772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d55
 Why 0.25.1, and what it changes: [upgrade_0_25_1.md](anfra/upgrade_0_25_1.md).
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
+## Queries take turns for anfra, 11 December 2026
+
+Every query the api sends to anfra passes one admission point in
+`apps/api/src/semantic/query-admission.ts`. It owns two budgets per api
+process:
+- A count of queries in flight, `ANFRA_QUERIES_IN_FLIGHT`, which `mb sizing`
+  derives from the api's memory.
+- Heap: the V8 limit less the 139 MiB the api holds with no answer being
+  built. A streamed query, which hands its rows on batch by batch, is
+  charged the 60 MiB one slot is sized for. A JSON answer, built whole, is
+  charged 7.5 times its answer cap, the expansion measured when an answer is
+  parsed. An answer larger than the whole budget runs alone.
+
+A caller alone may use both budgets whole. When several wait, the order is:
+- A browser session first (a person reading pages, impersonation included),
+  then an agent or script (MCP, REST, CLI, anonymous demo visitors), then
+  work nobody waits on (page exports, alert checks).
+- A waiter two seconds old moves up a lane, so no lane starves.
+- Readers in a lane take turns one query at a time, and a reader's own
+  queries go in page order.
+- While another reader waits, a reader holds at most an equal share of the
+  heap.
+- A page read has at most three queries in flight until its first one
+  settles, so its first figure does not wait behind its wide queries.
+
+Admission changes only when a query reaches anfra. Cerbos still decides each
+query before it runs, and audit and masking are unchanged.
+Stops being right when anfra admits and orders queries itself, or when one
+api process no longer sends all of a host's queries.
+
 ## The pin waits on an upstream golang.org/x/net fix, 9 December 2026
 
 `trivy_image` fails the project anfra image on three fixable HIGH findings in
@@ -1257,9 +1287,25 @@ What the core does:
    be refused by mistake; no template writes one. The pad functions are looked
    for in the raw text, quoted or not, with a quote mark or a comment between
    the name and its parenthesis, so a value that holds `repeat (` is refused
-   too. The walk past a name is bounded (2000 characters, 200 names), and a
-   used-up window counts as a hit. An AQL text over 256 KiB is refused
-   unread, so the cost of reading stays about a fifth of a second at worst.
+   too. The walk past a name is bounded (1,000 characters, 8 names), and a
+   used-up window counts as a hit, and more than 8 names are refused
+   outright. The scan runs on the event loop every reader shares, so it has a
+   step budget: readings times characters, at most 100,000 (25 to 65 ns a
+   step, so about 6 ms). A text with no comment or escape feature has one
+   reading and may use the REST route's 100,000 characters; every feature at
+   once makes up to 96 readings and about 1,000 characters. A text over the
+   budget is refused unread, with the steps it would have cost. The step count is the test, not a clock.
+
+   The query text is not the only raw AQL in a request. The structured
+   `input` carries conditions whose `expr` is AQL, and filter, sort and
+   drill names anfra may read as expressions. `admit()` scans each of them
+   with the same rules, after the input's shape is checked and before anfra
+   is called, all fields of one request under one step budget, and the
+   refusal names the field (`input.conditions[0].expr`). A filter's `values`
+   are data anfra compares with, so they are not read as AQL: a value may
+   hold quotes or the word "space". `/core.query.compile` is not scanned: it
+   builds SQL and never runs it. A field added to the input schema is read
+   too, because the test lists every string field.
 
    Not covered, bounded only by the answer caps, the query slots and the
    restart: `concat` of a caller's own dimension with itself, level on level

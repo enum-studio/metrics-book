@@ -15,6 +15,8 @@ import type {
   TableSchema,
   TableLayout,
 } from "@metrics-book/charts/page-queries";
+import { ALERTS_PART, alertRuleNames } from "./alert-names.js";
+import type { AlertService } from "./alerts.js";
 import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
@@ -43,6 +45,8 @@ import {
 } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 import { ServiceError } from "./service-error.js";
+
+export { ALERTS_PART };
 
 // POST /api/v1/pages/{path}/read (docs/specs/2026-12-02-page-query-planner.md,
 // D1, D3, D4 and D7): one read per page. The page is decided as reading it is,
@@ -127,6 +131,8 @@ export type PageReadLine =
       answer: QueryAnswer<string | null> & { table_layout?: TableLayout };
     }
   | { block: string; part: string; error: z.infer<typeof refusal> }
+  /** An alerts block's rules, as `GET /api/v1/alerts` answers them. */
+  | { block: string; part: typeof ALERTS_PART; alerts: AlertAnswer[] }
   /**
    * The read stopped here: an anonymous read's next line would pass its
    * bytes, or its deadline ended.
@@ -143,8 +149,28 @@ export type PageReadLine =
       }[];
     };
 
+type AlertAnswer = Awaited<ReturnType<AlertService["evaluate"]>>[number];
+
+/** An alerts block of the page: its place and the rules it names, or why they are refused. */
+type AlertsBlock = { block: string; priority: number } & (
+  { rules: string[] } | { refused: ServiceError }
+);
+
 /** A line about one block's part: its answer or its refusal. */
-export type PagePartLine = Extract<PageReadLine, { block: string }>;
+export type PagePartLine = Exclude<
+  Extract<PageReadLine, { block: string }>,
+  { alerts: unknown }
+>;
+
+/**
+ * A preview or export render's credential: its page asks `GET /api/v1/alerts`
+ * for each alerts block, as the web's preview root does, so the renderer
+ * (stack/runner report_previews.py) checks every rule and the datasets its
+ * answer names against what the render declared. Its read leaves alerts out.
+ */
+export const rendersAlertsApart = (principal: Principal): boolean =>
+  principal.page_export !== undefined ||
+  (principal.kind === "service_account" && principal.id === "report_preview");
 
 /** The line an anonymous read stops with once its next line would pass its bytes. */
 const stopLine = (bytes: number): PageReadLine => ({
@@ -234,6 +260,8 @@ type Deps = {
     "queryDataset" | "queryPageDataset" | "weekStarts"
   >;
   datasets: Pick<DatasetCatalog, "rowRules">;
+  /** Answers the page's alerts blocks inside the read. */
+  alerts?: Pick<AlertService, "evaluateInRead">;
   limiter: RateLimiter;
   now?: () => Date;
   /** The bytes an anonymous read may send, its stop line included. */
@@ -254,6 +282,8 @@ export type PageReadOptions = {
    * A query none of whose parts is kept is answered without storing it.
    */
   stores?: (part: { block: string; part: string }) => boolean;
+  /** Which alerts blocks the read answers, for a reader that shows some. */
+  alerts?: (block: string) => boolean;
 };
 
 /** A KPI tile's weekly points, drawn and never written. */
@@ -302,6 +332,14 @@ export function createPageRead(deps: Deps) {
       lookups,
       input.blocks === undefined ? undefined : new Set(input.blocks),
     );
+    const alerts =
+      principal.kind === "anonymous" ||
+      rendersAlertsApart(principal) ||
+      deps.alerts === undefined
+        ? []
+        : alertsBlocks(sections, input.blocks).filter(
+            ({ block }) => options.alerts?.(block) ?? true,
+          );
     // A spark is dropped as an ask, never as a planned query, so a query it
     // shares with a drawn part still reads for that part.
     const asks = options.figuresOnly
@@ -335,6 +373,7 @@ export function createPageRead(deps: Deps) {
         deferred,
         planned: plan,
         refused,
+        alerts,
       };
     }
     const { planned, outside } = exportScoped(scope, plan);
@@ -344,6 +383,7 @@ export function createPageRead(deps: Deps) {
       deferred: [],
       planned,
       refused: [...refused, ...outside],
+      alerts,
     };
   }
 
@@ -427,7 +467,7 @@ export function createPageRead(deps: Deps) {
       requestId: string,
       options: PageReadOptions = {},
     ) {
-      const { input, asks, planned, refused, deferred } = await prepare(
+      const { input, asks, planned, refused, deferred, alerts } = await prepare(
         principal,
         path,
         raw,
@@ -461,6 +501,10 @@ export function createPageRead(deps: Deps) {
         plan,
         /** The asks the plan answers, each with the query its block runs on its own. */
         asks,
+        /** The alerts blocks the read answers, each with the rules it evaluates. */
+        alerts: alerts.flatMap((each) =>
+          "rules" in each ? [{ block: each.block, rules: each.rules }] : [],
+        ),
         run: (
           emit: (line: PageReadLine) => Promise<void> | void,
           responseSignal?: AbortSignal,
@@ -470,6 +514,7 @@ export function createPageRead(deps: Deps) {
           return run(
             principal,
             planned,
+            alerts,
             deferred,
             refused,
             requestId,
@@ -487,6 +532,7 @@ export function createPageRead(deps: Deps) {
   async function run(
     principal: Principal,
     planned: readonly PlannedQuery[],
+    alerts: readonly AlertsBlock[],
     deferred: DeferredSeries[],
     refused: readonly RefusedPart[],
     requestId: string,
@@ -572,6 +618,7 @@ export function createPageRead(deps: Deps) {
               requestId,
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
+              place: { rank: index, read: requestId },
             },
           );
           timings.push({
@@ -605,11 +652,64 @@ export function createPageRead(deps: Deps) {
           });
       }
     };
+    /**
+     * An alerts block's rules, decided and audited as `GET /api/v1/alerts`
+     * decides them, their value queries carried by this read.
+     */
+    const evaluate = (alerts: AlertsBlock, rank: number) => async () => {
+      if (sent.overflow || deps.alerts === undefined) return;
+      signal.throwIfAborted();
+      let line: PageReadLine;
+      if ("refused" in alerts) {
+        await send({
+          block: alerts.block,
+          part: ALERTS_PART,
+          error: refusalOf(alerts.refused),
+        });
+        return;
+      }
+      try {
+        line = {
+          block: alerts.block,
+          part: ALERTS_PART,
+          alerts: await deps.alerts.evaluateInRead(
+            principal,
+            alerts.rules,
+            { requestId, place: { rank, read: requestId } },
+            signal,
+          ),
+        };
+      } catch (error) {
+        if (stopped.signal.aborted) return;
+        if (!(error instanceof ServiceError)) throw error;
+        line = {
+          block: alerts.block,
+          part: ALERTS_PART,
+          error: refusalOf(error),
+        };
+      }
+      await send(line);
+    };
     try {
       if (deferred.length) await send({ deferred });
       for (const { block, part, error } of refused)
         await send({ block, part, error: refusalOf(error) });
-      const work = planned.map(run);
+      // Top of the page first: an alerts block takes its place among the
+      // planned queries by its priority, and the rank of the query after it.
+      const work: (() => Promise<void>)[] = [];
+      let next = 0;
+      for (const [index, query] of planned.entries()) {
+        while (
+          next < alerts.length &&
+          (alerts[next]?.priority ?? 0) < query.priority
+        ) {
+          const block = alerts[next++];
+          if (block !== undefined) work.push(evaluate(block, index));
+        }
+        work.push(run(query, index));
+      }
+      for (const block of alerts.slice(next))
+        work.push(evaluate(block, planned.length));
       if (anonymous) await anonymousLanes(principal, work);
       else await inPool(work, PAGE_READ_LANES);
     } finally {
@@ -622,6 +722,62 @@ export function createPageRead(deps: Deps) {
   }
 }
 export type PageRead = ReturnType<typeof createPageRead>;
+
+/**
+ * The page's alerts blocks, top of the page first, each with the rules it
+ * names as the screen sends them to `GET /api/v1/alerts`, and refused as that
+ * route refuses them. A block that names no rule reads nothing: the screen
+ * asks for one.
+ */
+function alertsBlocks(
+  sections: readonly {
+    blocks: readonly Readonly<Record<string, unknown>>[];
+  }[],
+  only: readonly string[] | undefined,
+): AlertsBlock[] {
+  const found: AlertsBlock[] = [];
+  let priority = 0;
+  for (const [sectionIndex, section] of sections.entries())
+    for (const [blockIndex, entry] of section.blocks.entries()) {
+      const block = `${String(sectionIndex)}.${String(blockIndex)}`;
+      const at = priority++;
+      const inputs = entry.alerts;
+      if (inputs === undefined || (only !== undefined && !only.includes(block)))
+        continue;
+      const named =
+        typeof inputs === "object" && inputs !== null && "rules" in inputs
+          ? inputs.rules
+          : undefined;
+      const names =
+        typeof named === "string"
+          ? [named]
+          : Array.isArray(named)
+            ? named.filter((rule: unknown) => typeof rule === "string")
+            : [];
+      if (names.length === 0) continue;
+      const rules = alertRuleNames.safeParse(names.join(","));
+      found.push(
+        rules.success
+          ? { block, priority: at, rules: rules.data }
+          : {
+              block,
+              priority: at,
+              refused: new ServiceError(
+                400,
+                "invalid_query",
+                "The alerts block names its rules in a form an alerts request refuses.",
+                undefined,
+                {
+                  field: "rules",
+                  rule: rules.error.issues[0]?.message ?? "1 to 20 rule names",
+                  suggestion: "Name 1 to 20 alert rules, each once.",
+                },
+              ),
+            },
+      );
+    }
+  return found;
+}
 
 /**
  * Queries of one page read in flight at once. Fixed, not the api's anfra query

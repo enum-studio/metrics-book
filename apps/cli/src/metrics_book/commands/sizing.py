@@ -9,6 +9,7 @@ import typer
 
 from metrics_book import sizing
 from metrics_book.commands import DryRunOption, JsonOption
+from metrics_book.dbt_profile import DUCKDB_HEADROOM_SETTING, HEADROOM_RULE
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
@@ -154,6 +155,14 @@ def summary(result: sizing.Sizing) -> str:
             amounts.append(f"{int(memory.value)} MiB ({memory.source})")
         amounts.append(f"{sizing.cpus_text(cpus.value)} CPUs ({cpus.source})")
         lines.append(f"{name}: {', '.join(amounts)}")
+    lines.append(
+        f"load scratch ceiling: {sizing.SCRATCH_CEILING_RULE} "
+        f"(measured by each load; {sizing.SCRATCH_CEILING} sets it)"
+    )
+    lines.append(
+        f"load DuckDB headroom: {HEADROOM_RULE} "
+        f"(measured by each load; {DUCKDB_HEADROOM_SETTING} sets the floor)"
+    )
     return "\n".join(lines)
 
 
