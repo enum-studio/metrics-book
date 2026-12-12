@@ -12,6 +12,8 @@
 # A run takes one of the host's slots first, or waits for one in the order the
 # runs asked, and holds it until it exits. The host's size sets the number:
 # one slot for every 5 CPUs and 20 GiB, so a 16-core, 64 GB VM runs three.
+# The test container gets the host less a reserve for its other containers,
+# and the slots share that.
 #
 # Every run keeps results/<sha>/<kind>-<time>/ under the checkouts folder:
 # summary.json and summary.txt (exit code, duration, free disk before and
@@ -26,6 +28,9 @@
 #   MB_TEST_CONTAINER     the test container's name (metrics-book-test)
 #   MB_TEST_FREE_PERCENT  clean first below this much free disk (20)
 #   MB_TEST_SLOTS         how many runs may go at once (from the host's size)
+#   MB_TEST_RESERVE_CPUS, MB_TEST_RESERVE_GIB
+#                         what the test container leaves the host (from the
+#                         host's other containers)
 #   MB_CHECK_CPUS, MB_CHECK_CONTAINER_CPUS
 #                         passed on to mb check in the container when set, to
 #                         run a full gate below the host's default budget
@@ -266,8 +271,7 @@ slot_count() {
 # they asked: each holds a numbered ticket, only the first living ticket
 # takes a slot, and a ticket whose run died holds no lock and is dropped.
 take_slot() {
-  local dir=$checkouts/slots slots
-  slots=$(slot_count)
+  local slots=$1 dir=$checkouts/slots
   mkdir -p "$dir/queue"
   exec 6> "$dir/queue.lock"
   flock 6
@@ -310,6 +314,66 @@ take_slot() {
     exec 6> "$dir/queue.lock"
     flock 6
   done
+}
+
+# Caps the test container at the host less a reserve for the host's other
+# containers, before each run, so the runs in its slots share what is left.
+# The reserve is those containers' own CPU and memory limits, bounded to half
+# the host so tests keep the other half, and at least 1 CPU and 2 GiB for the
+# host itself. MB_TEST_RESERVE_CPUS and MB_TEST_RESERVE_GIB set it instead,
+# still leaving the test container at least 1 CPU and 2 GiB. Memory goes down
+# only while what the container cannot give back, its anonymous and shared
+# memory, is below the new cap: the kernel drops page cache to fit, and no
+# running test is killed for it.
+share_host() {
+  local slots=$1 cpus bytes
+  read -r cpus bytes < <(docker info --format '{{.NCPU}} {{.MemTotal}}') ||
+    die "docker cannot say how many CPUs and how much memory the host has"
+  local gib=$((1024 * 1024 * 1024))
+  local host_milli=$((cpus * 1000)) reserve_milli=0 reserve_bytes=0
+  local ids name nano quota period memory
+  ids=$(docker ps --quiet)
+  # shellcheck disable=SC2086 # one argument per container id
+  while read -r name nano quota period memory; do
+    [ "$name" = "/$container" ] && continue
+    if [ "$nano" -gt 0 ]; then
+      reserve_milli=$((reserve_milli + nano / 1000000))
+    elif [ "$quota" -gt 0 ] && [ "$period" -gt 0 ]; then
+      reserve_milli=$((reserve_milli + quota * 1000 / period))
+    fi
+    reserve_bytes=$((reserve_bytes + memory))
+  done < <([ -z "$ids" ] || docker inspect --format \
+    '{{.Name}} {{.HostConfig.NanoCpus}} {{.HostConfig.CpuQuota}} {{.HostConfig.CpuPeriod}} {{.HostConfig.Memory}}' $ids)
+  reserve_milli=$((reserve_milli > host_milli / 2 ? host_milli / 2 : reserve_milli))
+  reserve_bytes=$((reserve_bytes > bytes / 2 ? bytes / 2 : reserve_bytes))
+  if [ -n "${MB_TEST_RESERVE_CPUS:-}" ]; then
+    [[ $MB_TEST_RESERVE_CPUS =~ ^[0-9]+$ ]] || die "MB_TEST_RESERVE_CPUS must be a whole number, not $MB_TEST_RESERVE_CPUS"
+    reserve_milli=$((MB_TEST_RESERVE_CPUS * 1000))
+  fi
+  if [ -n "${MB_TEST_RESERVE_GIB:-}" ]; then
+    [[ $MB_TEST_RESERVE_GIB =~ ^[0-9]+$ ]] || die "MB_TEST_RESERVE_GIB must be a whole number, not $MB_TEST_RESERVE_GIB"
+    reserve_bytes=$((MB_TEST_RESERVE_GIB * gib))
+  fi
+  reserve_milli=$((reserve_milli < 1000 ? 1000 : reserve_milli))
+  reserve_bytes=$((reserve_bytes < 2 * gib ? 2 * gib : reserve_bytes))
+  local test_milli=$((host_milli - reserve_milli)) test_bytes=$((bytes - reserve_bytes))
+  [ "$test_milli" -ge 1000 ] && [ "$test_bytes" -ge $((2 * gib)) ] ||
+    die "a reserve of $((reserve_milli / 1000)) CPUs and $((reserve_bytes / gib)) GiB leaves the test container less than 1 CPU and 2 GiB of $cpus CPUs and $((bytes / gib)) GiB"
+  local limits=(--cpus "$((test_milli / 1000)).$(printf '%03d' $((test_milli % 1000)))")
+  local used
+  used=$(docker exec "$container" awk '$1 == "anon" || $1 == "shmem" { sum += $2 } END { printf "%.0f\n", sum }' \
+    /sys/fs/cgroup/memory.stat 2> /dev/null) || used=
+  if [[ $used =~ ^[0-9]+$ ]] && [ "$used" -lt "$test_bytes" ]; then
+    limits+=(--memory "$test_bytes" --memory-swap "$test_bytes")
+  else
+    say "the test container keeps its memory cap: it holds ${used:-an unknown amount of} bytes it cannot give back, not less than its share of $test_bytes"
+  fi
+  if docker update "${limits[@]}" "$container" > /dev/null; then
+    local each=$((test_milli / slots / 100))
+    say "the test container gets ${limits[1]} CPUs and $((test_bytes / gib)) GiB of $cpus CPUs and $((bytes / gib)) GiB: $((each / 10)).$((each % 10)) CPUs and $((test_bytes / slots / gib)) GiB for each of $slots slots"
+  else
+    say "could not cap the test container at its share; the run goes on under its current caps"
+  fi
 }
 
 # Once, on a VM set up before the test labels: test objects made then carry
@@ -539,7 +603,10 @@ run() {
   local lock=$checkouts/$run_sha.lock
   exec 9> "$lock"
   flock --nonblock 9 || die "another run of $run_sha, or mb dev clean removing its clone, holds $lock"
-  take_slot
+  local slots
+  slots=$(slot_count)
+  take_slot "$slots"
+  share_host "$slots"
 
   run_started=$(date +%s)
   results=$checkouts/results/$run_sha/$run_kind-$(date -u +%Y%m%dT%H%M%SZ)
