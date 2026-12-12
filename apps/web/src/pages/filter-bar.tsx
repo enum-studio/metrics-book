@@ -369,37 +369,60 @@ function useStuck(
       typeof IntersectionObserver === "undefined"
     )
       return;
-    const top =
-      Math.ceil(Number.parseFloat(getComputedStyle(element).top)) || 0;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry !== undefined)
-          setStuck(
-            getComputedStyle(element).position === "sticky" &&
-              !entry.isIntersecting &&
-              entry.boundingClientRect.top <= top + 1,
-          );
-      },
-      { rootMargin: `${String(-top - 1)}px 0px 0px 0px`, threshold: 0 },
-    );
-    observer.observe(mark);
-    // A resize across `sm` turns sticky on or off without the mark crossing the
-    // line, so the observer stays quiet: decide again from where things are.
-    const resized = () => {
-      const edge = mark.getBoundingClientRect();
-      setStuck(
-        getComputedStyle(element).position === "sticky" &&
-          edge.bottom <= top + 1 &&
-          edge.top <= top + 1,
-      );
-    };
-    window.addEventListener("resize", resized);
+    // Reading the bar's style while the page is still being drawn lays the
+    // whole page out early, and again once the rest is in. After the next
+    // frame the layout is done and the read costs nothing. A page that has
+    // just opened starts at its top, where the bar is not stuck.
+    let stop: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        stop = watchStuck(mark, element, setStuck);
+      });
+    });
     return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", resized);
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      stop?.();
     };
   }, [sentinel, bar]);
   return stuck;
+}
+
+/** Tells `setStuck` whether the bar sticks under the top; returns its stop. */
+function watchStuck(
+  mark: HTMLDivElement,
+  element: HTMLFieldSetElement,
+  setStuck: (stuck: boolean) => void,
+) {
+  const top = Math.ceil(Number.parseFloat(getComputedStyle(element).top)) || 0;
+  const observer = new IntersectionObserver(
+    ([entry]) => {
+      if (entry !== undefined)
+        setStuck(
+          getComputedStyle(element).position === "sticky" &&
+            !entry.isIntersecting &&
+            entry.boundingClientRect.top <= top + 1,
+        );
+    },
+    { rootMargin: `${String(-top - 1)}px 0px 0px 0px`, threshold: 0 },
+  );
+  observer.observe(mark);
+  // A resize across `sm` turns sticky on or off without the mark crossing the
+  // line, so the observer stays quiet: decide again from where things are.
+  const resized = () => {
+    const edge = mark.getBoundingClientRect();
+    setStuck(
+      getComputedStyle(element).position === "sticky" &&
+        edge.bottom <= top + 1 &&
+        edge.top <= top + 1,
+    );
+  };
+  window.addEventListener("resize", resized);
+  return () => {
+    observer.disconnect();
+    window.removeEventListener("resize", resized);
+  };
 }
 
 /** Clears the page's own filters; shown only while one is set. */

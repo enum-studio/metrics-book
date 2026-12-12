@@ -203,7 +203,7 @@ test("a 50,000-row limit streams all 37 sales months in one run", async () => {
     dataset: "ecommerce_sales",
     query: SALES,
     lang: "aql",
-    input: { weekStartDay: "monday" },
+    input: { weekStartDay: "monday", timezone: "Etc/UTC" },
   });
   expect(months.result.records).toHaveLength(37);
   expect(months.has_more).toBe(false);
@@ -223,7 +223,7 @@ test("a 10,000-row limit sends no page to real anfra", async () => {
     query: SALES,
     lang: "aql",
     page_size: 10000,
-    input: { weekStartDay: "monday" },
+    input: { weekStartDay: "monday", timezone: "Etc/UTC" },
   });
 });
 
@@ -301,7 +301,7 @@ test.each([2, 1000])(
       dataset: "ecommerce_sales",
       query: SALES,
       lang: "aql",
-      input: { weekStartDay: "monday" },
+      input: { weekStartDay: "monday", timezone: "Etc/UTC" },
     });
   },
 );
