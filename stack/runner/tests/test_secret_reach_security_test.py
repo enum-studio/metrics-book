@@ -8,6 +8,7 @@ import subprocess
 import sys
 import textwrap
 import threading
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from functools import partial
@@ -1428,6 +1429,43 @@ def attack_through_exec(name: str) -> subprocess.Popen[str]:
     )
 
 
+# The refusal's own budget: from the attacking step's start to the exec's exit.
+REFUSAL_SECONDS = 15
+
+
+def noop_run_seconds(name: str) -> float:
+    """How long a whole `mbr run` of a job that does nothing takes through docker
+    exec on this host: interpreters, project, records and exit, no cleanup."""
+    began = time.monotonic()
+    docker("exec", name, "mbr", "run", "noop")
+    return time.monotonic() - began
+
+
+def refused_through_exec(
+    attack: subprocess.Popen[str], startup_seconds: float
+) -> tuple[float, str]:
+    """Waits for the exec and returns the seconds from the attacking step's start
+    to its exit, and its stderr. The whole exec has the measured startup plus the
+    refusal's budget, so a hang before the step fails too."""
+    assert attack.stderr is not None
+    stream = attack.stderr
+    lines: list[tuple[float, str]] = []
+
+    def read() -> None:
+        for line in stream:
+            lines.append((time.monotonic(), line))
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    attack.wait(timeout=startup_seconds + REFUSAL_SECONDS)
+    ended = time.monotonic()
+    reader.join(TEST_WAIT_SECONDS)
+    # The job prints this line just before it starts the attacking step.
+    started = [at for at, line in lines if line.startswith("worker pid=")]
+    assert len(started) == 1, lines
+    return ended - started[0], "".join(line for _, line in lines)
+
+
 def request_attack_then_later(
     connection: records.Connection, job: str, arguments: Mapping[str, object]
 ) -> None:
@@ -1458,12 +1496,16 @@ def test_cleanup_failure_kills_the_container_uid(
     ) as (name, connection):
         wait_until((tmp_path / "control/worker_ready").exists)
         if via_exec:
+            # Startup scales with the host's load; the refusal must not. Measure
+            # startup here and give the refusal its budget from the step's start.
+            startup_seconds = noop_run_seconds(name)
             attack = attack_through_exec(name)
         else:
             request_attack_then_later(connection, "probe", {"attack": True})
         try:
             if via_exec:
-                attack.communicate(timeout=15)
+                refusal_seconds, stderr = refused_through_exec(attack, startup_seconds)
+                assert refusal_seconds <= REFUSAL_SECONDS, stderr
                 assert attack.returncode == 1
                 assert_no_load_processes(name)
                 docker("exec", name, "test", "-d", "/proc/1")
