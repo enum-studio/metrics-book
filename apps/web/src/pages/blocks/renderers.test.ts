@@ -12,6 +12,7 @@ it.each([
   ["prose", page({ prose: { text: "x" } }), ["markdown"]],
   ["a metric card", page({ metric_card: { metric: "m" } }), ["markdown"]],
   ["a table", page({ table: { dataset: "d" } }), []],
+  ["a trend drawn by its own code", page({ trend: { draw: "step" } }), []],
   [
     "both, once each",
     page({ trend: {} }, { trend: {} }, { prose: {} }, { metric_card: {} }),
