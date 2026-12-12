@@ -1871,7 +1871,8 @@ Top/run/diff contain no SQL. A non-disk request id looks like a missing disk id.
 
 Query SQL in query_execution can hold filter literals. Its owner is migrator;
 api_rw reads and inserts only request_id/sql/git_sha. jobs_rw reads and deletes,
-backup_reader reads, and other application roles have no access. Deletion is
+backup_reader holds no SELECT and backups leave its rows out, and other application
+roles have no access. Deletion is
 not restricted to expired rows: a jobs credential can erase recent evidence.
 Audit remains append-only. Reads enforce 30-day expiry independently of cleanup.
 Ops/read plus current dataset query permission allows another person's compiled
@@ -4082,7 +4083,24 @@ the route in `apps/api/src/rest/pages.ts`.
 - **Row-ruled datasets keep plain selects.** On a dataset with row rules,
   asks merge only when they share one date range, and the merged query is a
   plain filtered select with no filtered measures, which the row-plan proof
-  accepts as before. The planner never emits a filtered measure there.
+  accepts as before. The planner never emits a filtered measure there, and
+  never merges a series' windows there.
+- **A merged series widens nothing.** A trend's or sparkline's windows of one
+  block merge into one query only on a dataset without row rules: the same
+  metric, date field, grain and input, a measure filtered to each window and
+  a filter that is exactly their union. It names nothing its windows' own
+  queries do not, so Cerbos decides the same dataset and the masking plan
+  checks the same fields; a masked measure is masked in every window. Windows
+  merge only when no bucket holds dates of two, or every bucket that does lies
+  wholly inside both, so each bucket groups the rows its windows' own queries
+  group. Each part's rows are only its own window's buckets, with its own
+  window's measure (`partAnswer`), and an answer
+  the planner cannot split refuses those parts. The part keeps the merged
+  query's stored result, link and warnings, which hold both windows: the same
+  reader reads both windows on that page, and a stored result answers only
+  the reader it was made for. Tests: `page-read_security_test.ts` (a merged
+  series' masking and refusals per window, windows sharing a whole month
+  included, a row-ruled series kept apart).
 - **A map is bounded and refuses a masked coordinate.** A map reads at most 5,000
   points (2,000 for an anonymous visitor), and a masked latitude or longitude
   refuses the whole map's part with `masked_field_filter` rather than
@@ -5901,7 +5919,7 @@ guard in Phase 7.
   ahead.
   `run_id` references `run`. `jobs_rw` has SELECT, INSERT, UPDATE and DELETE
   to remove obsolete previews; `api_rw` has SELECT only. PUBLIC has no access.
-  `backup_reader` retains SELECT as it does for query results. The backup job
+  `backup_reader` holds MAINTAIN, not SELECT, as for query results. The backup job
   excludes `report_preview` data with `--exclude-table-data`; classification
   tests guard that exclusion. The renderer removes obsolete
   reports and roles after a complete passed batch and upserts one current row

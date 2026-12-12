@@ -717,9 +717,21 @@ export function createPageRead(deps: Deps) {
             priority: query.priority,
             timings: answer.timings,
           });
+          // Split every part before sending any, so a part the answer cannot
+          // be split for refuses them all and none gets both. A split that
+          // fails after the result row was handed on waits for that row
+          // first, so a failed insert still refuses the whole read.
+          let owns;
+          try {
+            owns = query.parts.map(
+              (part) => [part, partAnswer(answer, part)] as const,
+            );
+          } catch (error) {
+            if (written !== undefined) await written;
+            throw error;
+          }
           const sendParts = async () => {
-            for (const part of query.parts) {
-              const own = partAnswer(answer, part);
+            for (const [part, own] of owns) {
               await send({
                 block: part.block,
                 part: part.part,
@@ -847,6 +859,11 @@ export function createPageRead(deps: Deps) {
       // Every answer handed on settles before the read ends, on any path.
       await Promise.all(sending);
       clearTimeout(deadline);
+    }
+    // No done line over a row that never reached the record.
+    if (failed === undefined) {
+      const lost = deps.queries.readAuditFailure?.(prepaid);
+      if (lost !== undefined) failed = { error: lost };
     }
     if (failed !== undefined) throw failed.error;
     if (thrown !== undefined) throw thrown.error;

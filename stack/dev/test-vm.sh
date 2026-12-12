@@ -40,7 +40,9 @@
 #   MB_TEST_CHECKOUTS     the clones' folder, mounted at the same path (the
 #                         installed test container's, else the folder that
 #                         holds this script's checkout)
-#   MB_TEST_SOURCE        the repository commits are cloned from (/srv/mb.git)
+#   MB_TEST_SOURCE        the repository commits are cloned from (the mirror
+#                         this script's checkout was cloned from, else
+#                         /srv/mb.git)
 #   MB_TEST_CONTAINER     the test container's name (metrics-book-test)
 #   MB_TEST_FREE_PERCENT  clean first below this much free disk (20)
 #   MB_TEST_SLOTS         how many runs may go at once (from the host's size)
@@ -57,12 +59,17 @@
 #                         run a full gate below the host's default budget
 set -euo pipefail
 
-source_repository=${MB_TEST_SOURCE:-/srv/mb.git}
 container=${MB_TEST_CONTAINER:-metrics-book-test}
 free_percent=${MB_TEST_FREE_PERCENT:-20}
 # The checkout this script is in. The container runs mb dev clean from it, so
 # it lives under the checkouts folder, where the container sees it.
 tools=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+# The mirror commits are cloned from: the one this script's checkout was
+# cloned from (stack/dev/README.md), so a run on any VM needs no setting.
+# Root's git refuses the owner's checkout; the owner's run reads it again.
+tools_origin=$(git -C "$tools" remote get-url origin 2> /dev/null) || tools_origin=''
+[ -d "$tools_origin" ] || tools_origin=/srv/mb.git
+source_repository=${MB_TEST_SOURCE:-$tools_origin}
 
 # A folder as the kernel sees it: no trailing slash, and its links resolved
 # when it exists.
