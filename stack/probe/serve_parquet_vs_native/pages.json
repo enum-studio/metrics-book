@@ -1,0 +1,683 @@
+{
+  "overview": [
+    {
+      "block": "tiles",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { value_0: total_net_sales_excl_vat, value_1: number_of_orders } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } }"
+    },
+    {
+      "block": "trend",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { bucket: fct_orders_base__orders.order_created_date | month() } measures { value: total_net_sales_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2025-10-01, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { bucket asc } }"
+    },
+    {
+      "block": "table_by_channel",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.sales_channel } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "plan_trend",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { bucket: fct_orders_base__orders.order_created_date | month() } measures { a: plan_variance_of_total_net_sales_excl_vat, b: plan_total_net_sales_excl_vat, c: plan_variance_of_number_of_orders, d: plan_number_of_orders } filters { fct_orders_base__orders.order_created_date >= @2025-10-01, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { bucket asc } }"
+    }
+  ],
+  "breakdowns": [
+    {
+      "block": "table_by_sales_channel",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.sales_channel } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "table_by_channel",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.channel } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "table_by_shipping_country_code",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.shipping_country_code } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "table_by_financial_status",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.financial_status } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "table_by_fulfillment_status",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.fulfillment_status } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "table_by_cancellation_reason",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.cancellation_reason } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "table_by_customer_type",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.customer_type } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "table_by_landing_utm_source",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.landing_utm_source } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "table_by_landing_utm_medium",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.landing_utm_medium } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "table_by_landing_utm_campaign",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.landing_utm_campaign } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "table_by_is_first_order",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.is_first_order } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    },
+    {
+      "block": "table_by_has_discount_code",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { d0: fct_orders_base__orders.has_discount_code } measures { m0: total_net_sales_excl_vat, m1: share_of_total_net_sales_excl_vat, m2: number_of_orders, m3: average_order_value_excl_vat } filters { fct_orders_base__orders.order_created_date >= @2026-09-25, fct_orders_base__orders.order_created_date <= @2026-10-24 } sorts { m0 desc } }"
+    }
+  ],
+  "goldens": [
+    {
+      "block": "ecommerce_budget_dimensions#0",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { dim_ecommerce_high_level__countries.shipping_country_code } measures { plan_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_budget_dimensions#1",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { dim_ecommerce_high_level__channels.channel } measures { plan_number_of_orders } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_budget_dimensions#2",
+      "dataset": "ecommerce_marketing",
+      "aql": "explore { dimensions { dim_ecommerce_high_level__channels.channel } measures { plan_total_marketing_spend_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_budget_dimensions#3",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { plan_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-01-01 and dim_ecommerce_high_level__dates.calendar_date <= @2026-12-31 } }"
+    },
+    {
+      "block": "ecommerce_child_fields#0",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { dimensions { c: fct_orders_base__order_costs.order_created_date } measures { total_expected_contribution_before_marketing_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__order_costs.order_created_date == @2026-08-01 } }"
+    },
+    {
+      "block": "ecommerce_child_fields#1",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { dimensions { c: fct_orders_base__returns.order_created_date } measures { total_expected_contribution_before_marketing_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.order_created_date == @2026-08-01 } }"
+    },
+    {
+      "block": "ecommerce_composites#0",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_expected_contribution_before_marketing_excl_vat, total_expected_contribution_profit_excl_vat, expected_contribution_margin_rate, average_expected_contribution_profit_per_order_excl_vat, total_first_order_contribution_profit_excl_vat, first_order_contribution_to_acquisition_cost_ratio, plan_variance_of_total_expected_contribution_profit_excl_vat } dimensions { c: fct_orders_base__order_costs.order_cost_type } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }"
+    },
+    {
+      "block": "ecommerce_composites#1",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_expected_contribution_before_marketing_excl_vat, total_expected_contribution_profit_excl_vat, expected_contribution_margin_rate, average_expected_contribution_profit_per_order_excl_vat, total_first_order_contribution_profit_excl_vat, first_order_contribution_to_acquisition_cost_ratio, plan_variance_of_total_expected_contribution_profit_excl_vat } dimensions { c: fct_orders_base__returns.return_reason } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }"
+    },
+    {
+      "block": "ecommerce_composites#2",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_expected_contribution_before_marketing_excl_vat, total_expected_contribution_profit_excl_vat, expected_contribution_margin_rate, average_expected_contribution_profit_per_order_excl_vat, total_first_order_contribution_profit_excl_vat, first_order_contribution_to_acquisition_cost_ratio, plan_variance_of_total_expected_contribution_profit_excl_vat } dimensions { c: fct_orders_base__returns.return_status } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }"
+    },
+    {
+      "block": "ecommerce_composites#3",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_expected_contribution_before_marketing_excl_vat, total_expected_contribution_profit_excl_vat, expected_contribution_margin_rate, average_expected_contribution_profit_per_order_excl_vat, total_first_order_contribution_profit_excl_vat, first_order_contribution_to_acquisition_cost_ratio, plan_variance_of_total_expected_contribution_profit_excl_vat } dimensions { c: fct_orders_base__returns.return_resolution } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }"
+    },
+    {
+      "block": "ecommerce_customers#0",
+      "dataset": "ecommerce_customers",
+      "aql": "explore { measures { number_of_new_customers, number_of_ordering_customers, number_of_returning_customers, returning_customer_rate, average_number_of_orders_per_customer, share_of_orders_with_identified_customer, number_of_active_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_customers#1",
+      "dataset": "ecommerce_customers",
+      "aql": "explore { measures { number_of_new_customers, number_of_ordering_customers, number_of_returning_customers, returning_customer_rate, average_number_of_orders_per_customer, share_of_orders_with_identified_customer, number_of_active_customers } }"
+    },
+    {
+      "block": "ecommerce_customers#2",
+      "dataset": "ecommerce_customers",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { repeat_purchase_rate_within_90_days, median_days_to_second_order, average_90_day_net_sales_per_new_customer_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-06-01 } }"
+    },
+    {
+      "block": "ecommerce_customers#3",
+      "dataset": "ecommerce_customers",
+      "aql": "explore { measures { repeat_purchase_rate_within_90_days, repeat_purchase_rate_within_365_days, average_90_day_net_sales_per_new_customer_excl_vat, average_365_day_net_sales_per_new_customer_excl_vat, average_365_day_gross_profit_per_new_customer_excl_vat, median_days_to_second_order } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_customers#4",
+      "dataset": "ecommerce_customers",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { repeat_purchase_rate_within_90_days, repeat_purchase_rate_within_365_days, average_90_day_net_sales_per_new_customer_excl_vat, average_365_day_net_sales_per_new_customer_excl_vat, average_365_day_gross_profit_per_new_customer_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2025-09-01 } }"
+    },
+    {
+      "block": "ecommerce_customers#5",
+      "dataset": "ecommerce_customers",
+      "aql": "explore { measures { repeat_purchase_rate_within_90_days, repeat_purchase_rate_within_365_days, median_days_to_second_order, average_90_day_net_sales_per_new_customer_excl_vat, average_365_day_net_sales_per_new_customer_excl_vat, average_365_day_gross_profit_per_new_customer_excl_vat } }"
+    },
+    {
+      "block": "ecommerce_customers#6",
+      "dataset": "ecommerce_customers",
+      "aql": "explore { dimensions { months_since: fct_ecommerce_high_level__cohort_months.months_since_first_order } measures { cohort_retention_rate, cohort_net_sales_retention_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2025-01-01, fct_ecommerce_high_level__cohort_months.months_since_first_order <= 4 } sorts { months_since asc } }"
+    },
+    {
+      "block": "ecommerce_customers#7",
+      "dataset": "ecommerce_customers",
+      "aql": "explore { measures { cohort_retention_rate, cohort_net_sales_retention_rate } filters { fct_ecommerce_high_level__cohort_months.months_since_first_order == 3 } }"
+    },
+    {
+      "block": "ecommerce_customers#8",
+      "dataset": "ecommerce_customers",
+      "aql": "explore { measures { plan_number_of_new_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_customers#9",
+      "dataset": "ecommerce_customers",
+      "aql": "explore { measures { plan_variance_of_number_of_new_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_customers#10",
+      "dataset": "ecommerce_customers",
+      "aql": "explore { dimensions { day: dim_ecommerce_high_level__dates.calendar_date } measures { number_of_active_customers } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-23 and dim_ecommerce_high_level__dates.calendar_date <= @2026-11-01 } sorts { day asc } }"
+    },
+    {
+      "block": "ecommerce_filters#0",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { measures { return_rate_items } dimensions { c: fct_orders_base__returns.return_resolution } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }"
+    },
+    {
+      "block": "ecommerce_filters#1",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { measures { return_rate_items, return_rate_value, size_return_rate_items } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'size_too_small' } }"
+    },
+    {
+      "block": "ecommerce_filters#2",
+      "dataset": "ecommerce_operations",
+      "aql": "explore { measures { complaint_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_service_base__complaints.complaint_category == 'quality' } }"
+    },
+    {
+      "block": "ecommerce_filters#3",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { measures { cancellation_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__orders.cancellation_reason == 'customer' } }"
+    },
+    {
+      "block": "ecommerce_filters#4",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { average_order_costs_per_order_excl_vat } dimensions { c: fct_orders_base__order_costs.order_cost_type } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }"
+    },
+    {
+      "block": "ecommerce_filters#5",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_gross_profit_excl_vat } dimensions { c: fct_orders_base__returns.return_reason } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }"
+    },
+    {
+      "block": "ecommerce_inventory#0",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { latest_total_stock_value_at_cost_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    },
+    {
+      "block": "ecommerce_inventory#1",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { opening_number_of_units_on_hand, number_of_units_received, latest_number_of_units_on_hand, average_number_of_units_sold_per_week } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    },
+    {
+      "block": "ecommerce_inventory#2",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { sell_through_rate, full_price_sell_through_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    },
+    {
+      "block": "ecommerce_inventory#3",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { full_price_sell_through_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01), dim_products_base__variants.product_category == 'footwear' } }"
+    },
+    {
+      "block": "ecommerce_inventory#4",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { gross_margin_return_on_inventory, inventory_turnover_ratio } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    },
+    {
+      "block": "ecommerce_inventory#5",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { latest_weeks_of_stock_cover } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    },
+    {
+      "block": "ecommerce_inventory#6",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { latest_total_dead_stock_value_at_cost_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    },
+    {
+      "block": "ecommerce_inventory#7",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { number_of_variant_days_out_of_stock, total_estimated_lost_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-08-01) } }"
+    },
+    {
+      "block": "ecommerce_inventory#8",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { number_of_variant_days_out_of_stock, total_estimated_lost_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-08-01), dim_products_base__variants.variant_id == 'var_000783' } }"
+    },
+    {
+      "block": "ecommerce_inventory#9",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { latest_share_of_variants_out_of_stock } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    },
+    {
+      "block": "ecommerce_inventory#10",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { latest_total_stock_value_at_cost_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01), dim_ecommerce_high_level__variant_grades.abc_grade == 'a' } }"
+    },
+    {
+      "block": "ecommerce_inventory#11",
+      "dataset": "ecommerce_inventory",
+      "aql": "explore { measures { sell_through_rate, full_price_sell_through_rate, gross_margin_return_on_inventory, inventory_turnover_ratio } }"
+    },
+    {
+      "block": "ecommerce_marketing#0",
+      "dataset": "ecommerce_marketing",
+      "aql": "explore { measures { total_marketing_spend_excl_vat, marketing_efficiency_ratio, acquisition_marketing_efficiency_ratio, customer_acquisition_cost_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_marketing#1",
+      "dataset": "ecommerce_marketing",
+      "aql": "explore { measures { total_marketing_spend_excl_vat, marketing_efficiency_ratio, acquisition_marketing_efficiency_ratio, customer_acquisition_cost_excl_vat } }"
+    },
+    {
+      "block": "ecommerce_marketing#2",
+      "dataset": "ecommerce_marketing",
+      "aql": "explore { measures { return_on_ad_spend, profit_on_ad_spend, platform_return_on_ad_spend, platform_over_attribution_ratio, average_cost_per_click_excl_vat, click_through_rate, cost_per_thousand_impressions_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_marketing#3",
+      "dataset": "ecommerce_marketing",
+      "aql": "explore { measures { return_on_ad_spend, profit_on_ad_spend, platform_return_on_ad_spend, platform_over_attribution_ratio, average_cost_per_click_excl_vat, click_through_rate, cost_per_thousand_impressions_excl_vat } }"
+    },
+    {
+      "block": "ecommerce_marketing#4",
+      "dataset": "ecommerce_marketing",
+      "aql": "explore { measures { total_marketing_spend_excl_vat, return_on_ad_spend, platform_return_on_ad_spend, platform_over_attribution_ratio } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01, fct_marketing_base__ad_spend.platform == 'meta_ads' } }"
+    },
+    {
+      "block": "ecommerce_marketing#5",
+      "dataset": "ecommerce_marketing",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { customer_lifetime_value_to_acquisition_cost_ratio, acquisition_cost_payback_period_in_months } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2025-09-01 } }"
+    },
+    {
+      "block": "ecommerce_marketing#6",
+      "dataset": "ecommerce_marketing",
+      "aql": "explore { measures { customer_lifetime_value_to_acquisition_cost_ratio, acquisition_cost_payback_period_in_months } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_marketing#7",
+      "dataset": "ecommerce_marketing",
+      "aql": "explore { measures { customer_lifetime_value_to_acquisition_cost_ratio, acquisition_cost_payback_period_in_months } }"
+    },
+    {
+      "block": "ecommerce_marketing#8",
+      "dataset": "ecommerce_marketing",
+      "aql": "explore { measures { plan_total_marketing_spend_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_marketing#9",
+      "dataset": "ecommerce_marketing",
+      "aql": "explore { measures { plan_variance_of_total_marketing_spend_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_operations#0",
+      "dataset": "ecommerce_operations",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { median_time_to_ship_in_hours } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_operations#1",
+      "dataset": "ecommerce_operations",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { median_time_to_deliver_in_days } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_operations#2",
+      "dataset": "ecommerce_operations",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { on_time_delivery_rate } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_operations#3",
+      "dataset": "ecommerce_operations",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { failed_delivery_rate } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_operations#4",
+      "dataset": "ecommerce_operations",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { complaint_rate } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_operations#5",
+      "dataset": "ecommerce_operations",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { median_time_to_first_response_in_hours } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_operations#6",
+      "dataset": "ecommerce_operations",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { median_time_to_resolve_complaint_in_hours } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_operations#7",
+      "dataset": "ecommerce_operations",
+      "aql": "explore { measures { median_time_to_ship_in_hours, median_time_to_deliver_in_days, on_time_delivery_rate, failed_delivery_rate } }"
+    },
+    {
+      "block": "ecommerce_operations#8",
+      "dataset": "ecommerce_operations",
+      "aql": "explore { measures { complaint_rate, median_time_to_first_response_in_hours, median_time_to_resolve_complaint_in_hours } }"
+    },
+    {
+      "block": "ecommerce_operations#9",
+      "dataset": "ecommerce_operations",
+      "aql": "explore { dimensions { c: fct_service_base__complaints.contact_channel } measures { complaint_rate, median_time_to_first_response_in_hours } sorts { complaint_rate desc } }"
+    },
+    {
+      "block": "ecommerce_profit#0",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_cost_of_goods_sold_excl_vat, total_gross_profit_excl_vat, total_net_sales_on_order_lines_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_profit#1",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { gross_margin_rate, payment_fee_rate, share_of_net_sales_with_cost_recorded } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_profit#2",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_gross_profit_excl_vat, total_shipping_revenue_excl_vat, total_order_costs_excl_vat, total_return_costs_excl_vat, total_expected_return_losses_excl_vat, total_expected_contribution_before_marketing_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_profit#3",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_expected_contribution_before_marketing_excl_vat, fct_marketing_base__ad_spend.total_marketing_spend_excl_vat, total_expected_contribution_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_profit#4",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { expected_contribution_margin_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_profit#5",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { average_expected_contribution_profit_per_order_excl_vat, average_order_costs_per_order_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_profit#6",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_expected_returns_excl_vat, total_expected_return_losses_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_profit#7",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_expected_returns_excl_vat, total_expected_return_losses_excl_vat, total_return_costs_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-06-01 } }"
+    },
+    {
+      "block": "ecommerce_profit#8",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_first_order_contribution_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_profit#9",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { first_order_contribution_to_acquisition_cost_ratio } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_profit#10",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { dimensions { product_category: fct_ecommerce_high_level__order_line_profits.product_category } measures { total_gross_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } sorts { total_gross_profit_excl_vat desc } }"
+    },
+    {
+      "block": "ecommerce_profit#11",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { total_expected_contribution_profit_excl_vat } }"
+    },
+    {
+      "block": "ecommerce_profit#12",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { plan_total_expected_contribution_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_profit#13",
+      "dataset": "ecommerce_profit",
+      "aql": "explore { measures { plan_variance_of_total_expected_contribution_profit_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_returns#0",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { return_rate_items } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_returns#1",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { return_rate_value } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_returns#2",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { size_return_rate_items } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_returns#3",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { expected_return_rate_value } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_returns#4",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { cancellation_rate } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_returns#5",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { share_of_returns_exchanged } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_returns#6",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { median_time_to_refund_in_days } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }"
+    },
+    {
+      "block": "ecommerce_returns#7",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { measures { return_rate_items, return_rate_value } }"
+    },
+    {
+      "block": "ecommerce_returns#8",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { measures { size_return_rate_items, share_of_returns_exchanged } }"
+    },
+    {
+      "block": "ecommerce_returns#9",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { measures { median_time_to_refund_in_days, cancellation_rate } }"
+    },
+    {
+      "block": "ecommerce_returns#10",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { dimensions { c: fct_orders_base__returns.return_reason } measures { return_rate_value, return_rate_items } sorts { c asc } }"
+    },
+    {
+      "block": "ecommerce_returns#11",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { dimensions { c: dim_products_base__products.product_category } measures { return_rate_items, return_rate_value, size_return_rate_items, share_of_returns_exchanged } sorts { return_rate_items desc } }"
+    },
+    {
+      "block": "ecommerce_returns#12",
+      "dataset": "ecommerce_returns",
+      "aql": "explore { measures { expected_return_rate_value } filters { fct_orders_base__orders.order_created_date >= @2026-08-26 } }"
+    },
+    {
+      "block": "ecommerce_sales#0",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#1",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { total_gross_sales_excl_vat, total_markdowns_excl_vat, total_promotional_discounts_excl_vat, total_discounts_excl_vat, total_net_sales_before_refunds_excl_vat, total_refunds_excl_vat, total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#2",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { total_refunds_excl_vat, total_refunds_processed_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#3",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { number_of_orders } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#4",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { average_order_value_excl_vat, after_refunds: safe_divide(total_net_sales_excl_vat, number_of_orders) } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#5",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { average_number_of_items_per_order } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#6",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { average_sales_price_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#7",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { discount_rate, markdown_rate, average_markdown_depth } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#8",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { share_of_net_sales_at_full_price, share_of_orders_with_discount_code } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#9",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { total_new_customer_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#10",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { share_of_net_sales_from_returning_customers } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#11",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { total_order_value_incl_vat, total_gift_card_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#12",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { sales_channel: fct_orders_base__orders.sales_channel } measures { total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } sorts { total_net_sales_excl_vat desc } }"
+    },
+    {
+      "block": "ecommerce_sales#13",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { sales_channel: fct_orders_base__orders.sales_channel } measures { share_of_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } sorts { share_of_total_net_sales_excl_vat desc } }"
+    },
+    {
+      "block": "ecommerce_sales#14",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { product_category: dim_products_base__products.product_category } measures { share_of_net_sales_at_full_price } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } sorts { product_category asc } }"
+    },
+    {
+      "block": "ecommerce_sales#15",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { total_net_sales_excl_vat, number_of_orders } }"
+    },
+    {
+      "block": "ecommerce_sales#16",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { total_net_sales_excl_vat, last_year: total_net_sales_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year)) } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#17",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { plan_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#18",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { plan_variance_of_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#19",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { plan_number_of_orders } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#20",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { plan_variance_of_number_of_orders } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
+    },
+    {
+      "block": "ecommerce_sales#21",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { plan_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-09-15 and dim_ecommerce_high_level__dates.calendar_date <= @2026-09-30 } }"
+    },
+    {
+      "block": "ecommerce_sales#22",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { plan_total_net_sales_excl_vat } }"
+    },
+    {
+      "block": "ecommerce_sales#23",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { measures { plan_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-01-01 and dim_ecommerce_high_level__dates.calendar_date <= @2026-10-24 } }"
+    },
+    {
+      "block": "ecommerce_sales#24",
+      "dataset": "ecommerce_sales",
+      "aql": "explore { dimensions { day: dim_ecommerce_high_level__dates.calendar_date } measures { plan_total_net_sales_excl_vat, plan_variance_of_total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-23 and dim_ecommerce_high_level__dates.calendar_date <= @2026-10-26 } sorts { day asc } }"
+    },
+    {
+      "block": "ecommerce_site#0",
+      "dataset": "ecommerce_site",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { number_of_sessions } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    },
+    {
+      "block": "ecommerce_site#1",
+      "dataset": "ecommerce_site",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { conversion_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    },
+    {
+      "block": "ecommerce_site#2",
+      "dataset": "ecommerce_site",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { conversion_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01), fct_web_analytics_base__daily_sessions.device == 'mobile' } }"
+    },
+    {
+      "block": "ecommerce_site#3",
+      "dataset": "ecommerce_site",
+      "aql": "explore { measures { number_of_sessions, conversion_rate } }"
+    },
+    {
+      "block": "ecommerce_site#4",
+      "dataset": "ecommerce_site",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { add_to_cart_rate, reached_checkout_rate, checkout_completion_rate, cart_abandonment_rate, engagement_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    },
+    {
+      "block": "ecommerce_site#5",
+      "dataset": "ecommerce_site",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { average_net_sales_per_session_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    },
+    {
+      "block": "ecommerce_site#6",
+      "dataset": "ecommerce_site",
+      "aql": "explore { measures { average_net_sales_per_session_excl_vat } }"
+    },
+    {
+      "block": "ecommerce_site#7",
+      "dataset": "ecommerce_site",
+      "aql": "explore { dimensions { month: dim_ecommerce_high_level__dates.calendar_date | month() } measures { number_of_store_visits, store_conversion_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @(2026-09-01) } }"
+    }
+  ]
+}
