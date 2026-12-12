@@ -55,6 +55,11 @@ export interface QueryResultStore {
       columns: ResultColumn[];
       /** Retain the first unsorted page until its rows commit. */
       firstPageSize?: number;
+      /**
+       * The answer may be published in the background (finish's handoff): an
+       * MCP query's or a signed-in page read's. Its writer sends its inserts
+       * without waiting for each.
+       */
       allowHandoff?: boolean;
       rowScope?: string | null;
       /**
@@ -93,6 +98,9 @@ const CAPS_LOCK = "hashtext('metrics_book.query_result_caps')";
 const BATCH_ROWS = 500;
 // Allow one small MCP insert to overlap the next warehouse batch.
 const MCP_IN_FLIGHT_BYTES = 64 * 1024;
+// A page read's writer sends inserts while the warehouse streams and holds at
+// most this much of them unanswered: the stream waits only past it.
+const PIPELINE_BYTES = 8 * 1024 * 1024;
 // Bound a page independently of the full stored answer.
 const MAX_PAGE = 1000;
 export const PAGE_MAX_BYTES = 2 * 1024 * 1024;
@@ -392,10 +400,9 @@ export function createQueryResultStore(
   }
   return {
     async create(owner, meta) {
-      const lease = await acquire(
-        false,
-        owner.kind !== "anonymous" && owner.via === "mcp" && meta.allowHandoff,
-      );
+      const mayHandOff =
+        owner.kind !== "anonymous" && meta.allowHandoff === true;
+      const lease = await acquire(false, mayHandOff);
       const { client, xid } = lease;
       const id = randomUUID();
       let totalRows = 0,
@@ -407,12 +414,39 @@ export function createQueryResultStore(
           ? []
           : undefined;
       let pageBytes = 0;
-      let pending: Promise<{ error: unknown } | undefined> | undefined;
-      const drain = async () => {
-        const outcome = await pending;
-        pending = undefined;
+      // A writer that may publish in the background (an MCP query's, a page
+      // read's) sends its inserts without waiting for each: an MCP writer one
+      // small insert at a time, a page read's up to PIPELINE_BYTES. Postgres
+      // runs them in order on this one transaction; the first failure fails
+      // the answer, at the next append or at finish.
+      const inFlightLimit =
+        owner.kind === "anonymous"
+          ? 0
+          : owner.via === "mcp"
+            ? MCP_IN_FLIGHT_BYTES
+            : mayHandOff
+              ? PIPELINE_BYTES
+              : 0;
+      const inFlight: {
+        done: Promise<{ error: unknown } | undefined>;
+        bytes: number;
+      }[] = [];
+      let inFlightBytes = 0;
+      const settleOldest = async () => {
+        const oldest = inFlight.shift();
+        if (oldest === undefined) return;
+        inFlightBytes -= oldest.bytes;
+        const outcome = await oldest.done;
         if (outcome) throw outcome.error;
       };
+      const drain = async () => {
+        while (inFlight.length > 0) await settleOldest();
+      };
+      const settled = () =>
+        Promise.all(inFlight.map((write) => write.done)).then(() => {
+          inFlight.length = 0;
+          inFlightBytes = 0;
+        });
       let publication: Promise<void> | undefined;
       let timer: ReturnType<typeof setTimeout>;
       const abort = async () => {
@@ -421,7 +455,7 @@ export function createQueryResultStore(
         closed = true;
         firstPage = undefined;
         clearTimeout(timer);
-        await pending;
+        await settled();
         await lease.rollback();
       };
       const arm = () => {
@@ -444,7 +478,9 @@ export function createQueryResultStore(
           clearTimeout(timer);
           try {
             for (let offset = 0; offset < rows.length; offset += BATCH_ROWS) {
-              if (pending) await drain();
+              // An MCP writer keeps one insert in flight at most.
+              if (owner.kind !== "anonymous" && owner.via === "mcp")
+                await drain();
               active();
               const batch = rows.slice(offset, offset + BATCH_ROWS);
               const added = batch.reduce((count, row) => {
@@ -481,26 +517,38 @@ export function createQueryResultStore(
                   `An answer fits within ${String(OWNER_BYTES)} bytes`,
                   "Lower limit or aggregate the query.",
                 );
-              // Migration 0016 defers the composite foreign key until finish publishes metadata.
-              const write = client.query(
-                `insert into query_result_row (result_id,ordinal,cells,principal_kind,principal_id) select $1::uuid, $2::int + ordinal::int - 1, cells, $4, $5 from jsonb_array_elements($3::jsonb) with ordinality as batch(cells, ordinal)`,
-                [id, totalRows, JSON.stringify(batch), owner.kind, owner.id],
-              );
-              if (
-                owner.via === "mcp" &&
-                added + batch.length + 1 <= MCP_IN_FLIGHT_BYTES &&
+              const wire = added + batch.length + 1;
+              const overlaps =
+                wire <= inFlightLimit &&
                 !batch.some((row) =>
                   row.some(
                     (cell) =>
                       typeof cell === "string" &&
                       (cell.includes("\0") || !cell.isWellFormed()),
                   ),
-                )
-              ) {
-                pending = write.then(
-                  () => undefined,
-                  (error: unknown) => ({ error }),
                 );
+              // Room for this insert: the oldest are answered first. A batch
+              // that cannot overlap waits for every insert before it.
+              while (
+                inFlight.length > 0 &&
+                (!overlaps || inFlightBytes + wire > inFlightLimit)
+              )
+                await settleOldest();
+              active();
+              // Migration 0016 defers the composite foreign key until finish publishes metadata.
+              const write = client.query(
+                `insert into query_result_row (result_id,ordinal,cells,principal_kind,principal_id) select $1::uuid, $2::int + ordinal::int - 1, cells, $4, $5 from jsonb_array_elements($3::jsonb) with ordinality as batch(cells, ordinal)`,
+                [id, totalRows, JSON.stringify(batch), owner.kind, owner.id],
+              );
+              if (overlaps) {
+                inFlight.push({
+                  done: write.then(
+                    () => undefined,
+                    (error: unknown) => ({ error }),
+                  ),
+                  bytes: wire,
+                });
+                inFlightBytes += wire;
               } else {
                 await write;
               }
@@ -544,7 +592,7 @@ export function createQueryResultStore(
             let ordinals: number[] | undefined;
             if (handoff && xid && (firstPage !== undefined || handoff.sort)) {
               if (handoff.sort) {
-                if (pending) await drain();
+                await drain();
                 active();
                 const order = resultOrdering(meta.columns, handoff.sort).map(
                   (key) =>
@@ -613,7 +661,7 @@ export function createQueryResultStore(
               return published.rows[0]?.within_caps === true;
             };
             const publish = async () => {
-              if (pending) await drain();
+              await drain();
               active();
               if (reserved)
                 await client.query("set local statement_timeout='12s'");

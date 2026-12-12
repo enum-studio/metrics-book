@@ -24,7 +24,9 @@ export const PAGE_READ_HEAD_START = 3;
 /**
  * How many queries a read that stores any answer runs at once. A stored
  * answer holds a result connection until it finishes, so this stays below
- * QUERY_RESULT_CONNECTIONS whatever the gate is.
+ * QUERY_RESULT_CONNECTIONS whatever the gate is. One more may still be
+ * publishing in the background after its answer was sent: the receipt
+ * admission allows one per owner (query-publication.ts).
  */
 export const PAGE_READ_STORING_LANES = 3;
 

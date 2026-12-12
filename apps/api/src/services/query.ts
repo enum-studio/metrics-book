@@ -404,6 +404,15 @@ export interface QueryService {
        * dataset and query it was minted for.
        */
       rowScopeCheck?: RowScopeCheck;
+      /**
+       * A page read's answer: once its rows are read, proved, decided,
+       * audited and masked, it is answered with its first page while the
+       * stored result is published in the background, as an MCP query's is
+       * (decisions/semantic.md). A later page or CSV request waits for that
+       * publication. A signed-in reader's only: never an anonymous one's or a
+       * page export's.
+       */
+      publishInBackground?: boolean;
     },
   ): Promise<QueryAnswer>;
 }
@@ -2352,6 +2361,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         boundByExport,
         rowScopeCheck,
         place,
+        publishInBackground = false,
       } = {},
       inline = false,
     ) =>
@@ -2693,12 +2703,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 principal.via === "mcp" &&
                 prepareAnswer !== undefined &&
                 answerMaxBytes === QUERY_MCP_MAX_BYTES;
+              const handoff =
+                mcpHandoff ||
+                (publishInBackground &&
+                  principal.kind !== "anonymous" &&
+                  principal.page_export === undefined);
               const openWriter = async () => {
                 const active = (writer ??= await results.create(principal, {
                   dataset,
                   aqlHash: requestedHash,
                   columns,
-                  allowHandoff: mcpHandoff,
+                  allowHandoff: handoff,
                   ...(!sort && { firstPageSize: page_size ?? 100 }),
                   rowScope,
                   // Read when the answer is finished, after every tag it
@@ -3144,7 +3159,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       await openWriter()
                     ).finish(
                       sha256(streamed.sql),
-                      mcpHandoff
+                      handoff
                         ? { pool, pageSize: page_size ?? 100, sort }
                         : undefined,
                     );

@@ -528,6 +528,19 @@ same URL while the bearer is valid. An interrupted writer or a publication
 that misses its 20-second deadline returns `result_publication_failed`.
 Run the query again to get a new result in that case.
 
+A signed-in reader's page read publishes the same way, so a stored answer no
+longer sits on the read's critical path. Its writer sends each row insert
+while the warehouse streams, holding at most 8 MiB of them unanswered, and
+the answer goes out with its first page once its rows are read, proved,
+decided, audited and masked. The receipt then publishes the rest in the
+background, under the same admission: one pending publication per owner,
+four in the deployment. The first page and the stored rows are the same
+masked rows. A page or CSV request waits for the publication as an MCP
+reader's does. An anonymous reader and a page export still finish
+synchronously. On the sample project a warm read of a large orders table
+spent 800 to 900 ms of its 1.2 to 1.4 s writing the stored result before
+the page saw its first row.
+
 The receipt holds the writer's PostgreSQL transaction id. Other API replicas
 can see whether publication committed or rolled back even after a restart.
 While pending, the receipt has an expired timestamp so older API versions

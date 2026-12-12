@@ -693,6 +693,8 @@ export function createPageRead(deps: Deps) {
               prepaid,
               anfraGate: gate(index, signal),
               place: { rank: index, read: requestId },
+              // A stored answer is sent before its stored result lands.
+              publishInBackground: true,
             },
           );
           timings.push({
