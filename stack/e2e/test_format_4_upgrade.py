@@ -1,14 +1,15 @@
 """A deployed format 3 project moves to format 4, DuckLake marts.
 
 The group's copy of the example starts at format 3: each mart external, as
-format 3 wrote it, and the format 3 schema macro. prepare runs `mb upgrade`,
-which migrates it and runs `mb check --all`, and the copy must come out as the
-shipped example. The stack then serves it.
+format 3 wrote it, and the format 3 schema macro. prepare runs `mb upgrade`'s
+own code, all but its closing `mb check --all`, and the copy must come out as
+the shipped example. The stack then serves it.
 
 No runner from before the lake exists in this checkout (ducklake-marts spec,
-D13), so the test makes a published generation look like one: it removes the
-generation's catalog copy, the one thing rollback reads to tell a generation
-from before the lake. Removing it changes nothing anfra serves.
+D13), so the test makes a published generation look like one once a newer run
+serves: it removes the older generation's catalog copy, the one thing rollback
+reads to tell a generation from before the lake. A build reads only the served
+generation's catalog, so the older one is a rollback target and nothing else.
 """
 
 import json
@@ -29,7 +30,8 @@ from metrics_book.templates.lock import file_digest, read_lock, write_lock
 from metrics_book.upgrade.format_4 import EXTERNAL, OPTIONS_COMMENT
 from metrics_book_runner.warehouses.lake_generation import CATALOG_COPY
 
-SEMANTIC = CORE_ROOT / "examples/ecommerce/semantic"
+# The example ships the template's golden questions, kept with the template.
+SEMANTIC = CORE_ROOT / "templates/ecommerce/semantic"
 FROZEN_MACRO = (
     CORE_ROOT / "apps/cli/tests/upgrade/frozen/generate_schema_name_format_3.sql"
 )
@@ -221,14 +223,11 @@ def test_rollback_to_a_generation_from_before_the_lake_is_refused(
     stack: E2eStack, upgraded: dict[str, Any]
 ) -> None:
     before = upgraded["run"]
-    # The generation published before the upgrade, as rollback sees one.
-    # The worker owns each generation's folder.
-    assert stack.jobs_python(UNSEAL, before, CATALOG_COPY, user=WORKER) is False
-    assert stack.served_run() == before
-    assert golden_numbers(stack, "before") == upgraded["numbers"]
-
     first_lake = chain(stack)
     assert golden_numbers(stack, "after") == upgraded["numbers"]
+    # The generation published before, now the rollback target, as rollback
+    # sees one from before the upgrade. The worker owns each generation's folder.
+    assert stack.jobs_python(UNSEAL, before, CATALOG_COPY, user=WORKER) is False
 
     refused = stack.run_job("rollback")
     assert refused.status == "failed", refused
