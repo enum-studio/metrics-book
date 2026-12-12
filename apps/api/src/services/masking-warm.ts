@@ -173,12 +173,13 @@ export function warmPlanProofs(
   sql: readonly string[],
   plans = PROOF_WARM_PLANS,
 ): { done: Promise<number>; stop(): Promise<void> } {
+  // Its own copy of what it reads, so the caller's list is not kept.
+  const ahead = [...new Set(sql)].slice(0, plans);
   let stopped = false;
   const halted = () => stopped;
   const done = (async () => {
     let read = 0;
-    for (const plan of new Set(sql)) {
-      if (read >= plans) break;
+    for (const plan of ahead.splice(0)) {
       await yieldToRequests();
       if (halted()) break;
       // A plan a proof refuses is refused again on its reader's query.

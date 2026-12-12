@@ -490,7 +490,8 @@ function createValidatedPlacementReader(pool: Pool, catalogs: number) {
       if ("mark" in entry) total += entry.bytes;
     for (const [key, entry] of cache) {
       if (total <= PLACEMENT_CACHE_TOTAL_BYTES) return;
-      if (key === kept || !("mark" in entry)) continue;
+      // A catalog still being read (bytes 0) frees nothing; leave it.
+      if (key === kept || !("mark" in entry) || entry.bytes === 0) continue;
       total -= entry.bytes;
       cache.delete(key);
     }
