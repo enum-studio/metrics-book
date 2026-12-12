@@ -1,5 +1,5 @@
 import { sha256 } from "../services/audit-name.js";
-import { DatabaseError, type Pool } from "pg";
+import type { Pool } from "pg";
 import type { Principal } from "../access/principal.js";
 
 /** The audit row could not be written. Nothing is answered that is not on record. */
@@ -140,13 +140,18 @@ type Waiting = {
 /**
  * True when Postgres answered the statement with an error, so it rolled back
  * and wrote nothing; false for a lost connection, a timeout or a failed
- * commit, which may have committed.
+ * commit, which may have committed. Only the server's error message carries
+ * a severity and a five-character SQLSTATE: a socket error (EPIPE,
+ * ECONNRESET) or the driver's own timeout has no severity.
  */
 function refusedByPostgres(cause: unknown): boolean {
+  if (!(cause instanceof Error)) return false;
+  const { code, severity } = cause as { code?: unknown; severity?: unknown };
   return (
-    cause instanceof DatabaseError &&
-    typeof cause.code === "string" &&
-    !["08", "40", "53", "57", "58", "XX"].includes(cause.code.slice(0, 2))
+    typeof severity === "string" &&
+    typeof code === "string" &&
+    /^[0-9A-Z]{5}$/.test(code) &&
+    !["08", "40", "53", "57", "58", "XX"].includes(code.slice(0, 2))
   );
 }
 

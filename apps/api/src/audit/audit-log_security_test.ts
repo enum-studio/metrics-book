@@ -582,6 +582,54 @@ describe("rows written together", () => {
     ]);
   });
 
+  // Errors that may have committed: every reader in the insert is refused and
+  // nothing is written again. A socket code can look like a SQLSTATE; only
+  // Postgres's own error message carries a severity.
+  it.each([
+    [
+      "a socket error",
+      Object.assign(new Error("write EPIPE"), { code: "EPIPE" }),
+    ],
+    [
+      "a statement timeout",
+      Object.assign(new Error("canceling statement due to statement timeout"), {
+        code: "57014",
+        severity: "ERROR",
+      }),
+    ],
+  ])(
+    "refuses every reader in an insert that ended in %s, and writes none of them again",
+    async (_, failure) => {
+      const ids = Array.from({ length: 4 }, () => randomUUID());
+      requests.push(...ids);
+      const statements: string[] = [];
+      const log = createAuditLog(
+        new Proxy(writer, {
+          get(target, name, receiver) {
+            if (name !== "query")
+              return Reflect.get(target, name, receiver) as unknown;
+            return (text: string) => {
+              statements.push(text);
+              return Promise.reject(failure);
+            };
+          },
+        }),
+        accessPool,
+      );
+      const reads = await Promise.allSettled([
+        recordEach(log, events(ids[0] ?? "", ids[1] ?? "")),
+        recordEach(log, events(ids[2] ?? "", ids[3] ?? "")),
+      ]);
+      expect(statements).toHaveLength(1);
+      for (const read of reads) {
+        expect(read.status).toBe("rejected");
+        if (read.status === "rejected")
+          expect(read.reason).toBeInstanceOf(AuditUnavailable);
+      }
+      expect(await rowsOf(ids)).toEqual([]);
+    },
+  );
+
   // A pool whose first insert's answer takes `holdMs` to arrive.
   const held = (pool: pg.Pool, holdMs: number) => {
     const statements: string[] = [];

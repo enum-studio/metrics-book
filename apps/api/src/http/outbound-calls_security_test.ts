@@ -190,7 +190,6 @@ const FILE_IMPORTS = new Set(
     ["node:net", "auth/client-address.ts", "isIP"],
     ["node:net", "config.ts", "isIPv4"],
     ["pg-connection-string", "database-url.ts", "parse"],
-    ["pg", "audit/audit-log.ts", "DatabaseError"],
     ["pg", "auth/schema-config.ts", "default"],
     ["pg", "db/migrate.ts", "default"],
     ["pg", "db/sync-grants.ts", "default"],
