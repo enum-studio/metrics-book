@@ -42,7 +42,7 @@ from metrics_book_runner.context import (
 from metrics_book_runner.descendants import (
     DescendantsSurvived,
     Lane,
-    lane_processes,
+    lane_quiet,
     stop_other_processes,
 )
 from metrics_book_runner.identity import (
@@ -642,7 +642,7 @@ def request(
 def build_lane_quiet(*, wait: float = 0) -> bool:
     deadline = time.monotonic() + wait
     try:
-        while platform.system() == "Linux" and lane_processes("build"):
+        while platform.system() == "Linux" and not lane_quiet("build"):
             if time.monotonic() >= deadline:
                 return False
             time.sleep(0.01)

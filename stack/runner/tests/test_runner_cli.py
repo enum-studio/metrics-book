@@ -26,7 +26,7 @@ from metrics_book.dev.process import SubprocessExecutor
 from metrics_book.ops import CHAIN_PENDING
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Project, load_project
-from metrics_book_runner import cli, jobs, records
+from metrics_book_runner import cli, descendants, jobs, records
 from metrics_book_runner.cli import (
     app,
     build_lane_quiet,
@@ -1241,15 +1241,81 @@ def test_build_lane_quiet_reads_the_lane_on_linux(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The import above holds the real function; conftest may stub cli's copy.
-    lanes: list[set[int]] = [{4321}]
+    quiet = [False]
     monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(cli, "lane_processes", lambda lane: lanes[0])
+    monkeypatch.setattr(cli, "lane_quiet", lambda lane: quiet[0])
     assert build_lane_quiet() is False
-    lanes[0] = set()
+    quiet[0] = True
     assert build_lane_quiet() is True
 
-    def unreadable(lane: str) -> set[int]:
+    def unreadable(lane: str) -> bool:
         raise OSError("proc unreadable")
 
-    monkeypatch.setattr(cli, "lane_processes", unreadable)
+    monkeypatch.setattr(cli, "lane_quiet", unreadable)
     assert build_lane_quiet() is False
+
+
+def fake_proc(tmp_path: Path, last_pid: str | None, forks: str | None) -> Path:
+    proc = tmp_path / "proc"
+    (proc / "sys/kernel").mkdir(parents=True)
+    if last_pid is not None:
+        (proc / "sys/kernel/ns_last_pid").write_text(last_pid)
+    if forks is not None:
+        (proc / "stat").write_text(f"cpu  1 2 3\nprocesses {forks}\nprocs_running 1\n")
+    return proc
+
+
+@pytest.mark.parametrize(
+    ("last_pid", "forks", "taken"),
+    [("4242\n", "99", 4242), (None, "99", 99), ("junk", "99", 99), (None, None, None)],
+)
+def test_pids_taken_reads_the_namespace_then_the_hosts_forks(
+    tmp_path: Path, last_pid: str | None, forks: str | None, taken: int | None
+) -> None:
+    assert descendants.pids_taken(fake_proc(tmp_path, last_pid, forks)) == taken
+
+
+def test_an_empty_scan_counts_as_quiet_only_when_no_pid_was_taken_during_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A chain that forks and exits in a loop can slip past one scan of /proc;
+    the pid it takes to do so shows, and the lane stays busy."""
+    proc = fake_proc(tmp_path, "100", None)
+    last_pid = proc / "sys/kernel/ns_last_pid"
+    scans: list[int] = []
+
+    def chain_slips_past(lane: str) -> set[int]:
+        # Each scan finds nothing, while the chain forks beside it.
+        scans.append(1)
+        last_pid.write_text(str(100 + len(scans)))
+        return set()
+
+    monkeypatch.setattr(descendants, "lane_processes", chain_slips_past)
+    assert descendants.lane_quiet("build", proc) is False
+    assert len(scans) == descendants.QUIET_SCANS
+
+    # The chain is gone: the next scan sees no pid taken and the lane is quiet.
+    monkeypatch.setattr(descendants, "lane_processes", lambda lane: set())
+    assert descendants.lane_quiet("build", proc) is True
+
+    # One fork during the first scan only: the second, undisturbed, decides.
+    scans.clear()
+
+    def one_fork(lane: str) -> set[int]:
+        scans.append(1)
+        if len(scans) == 1:
+            last_pid.write_text("200")
+        return set()
+
+    monkeypatch.setattr(descendants, "lane_processes", one_fork)
+    assert descendants.lane_quiet("build", proc) is True
+    assert len(scans) == 2
+
+    # A lane process found is busy at once, and an unreadable count never quiet.
+    monkeypatch.setattr(descendants, "lane_processes", lambda lane: {4321})
+    assert descendants.lane_quiet("build", proc) is False
+    monkeypatch.setattr(descendants, "lane_processes", lambda lane: set())
+    assert (
+        descendants.lane_quiet("build", fake_proc(tmp_path / "bare", None, None))
+        is False
+    )
