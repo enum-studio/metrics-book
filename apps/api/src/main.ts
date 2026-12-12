@@ -720,7 +720,9 @@ const pageRead = createPageRead({
 });
 // The pages' planner (compile-pages-ahead.ts): catalog and page services of
 // its own, which decide for it alone and keep no audit row, and a page read
-// that plans and runs nothing. It plans a page only while no reader waits.
+// that plans and runs nothing. It plans a page only while no reader waits,
+// and stops waiting once the api shuts down.
+let shuttingDown = false;
 const plannedPages = createPagePlanner({
   pool: services.pool,
   catalog,
@@ -729,7 +731,7 @@ const plannedPages = createPagePlanner({
     catalogServices({ ...services, ...planning }).catalogService,
   weekStarts: queries.weekStarts,
   limiter,
-  idle: () => readersIdle(anfraAdmission),
+  idle: () => readersIdle(anfraAdmission, () => shuttingDown),
   logger,
 });
 // The shapes the access rules give: each assignment's roles and attributes,
@@ -1105,6 +1107,7 @@ const proofWarm = warmPlanProofs(ops.takePreloadedSql());
 
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
+  shuttingDown = true;
   // Stops starting warm reads now; the one in flight ends with the requests.
   const warmUpStopped = answerWarmUp.stop();
   const pagesAheadStopped = pagesAhead.stop();
