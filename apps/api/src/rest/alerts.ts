@@ -12,18 +12,13 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { alertRuleNames } from "../services/alert-names.js";
 import type { createAlertService } from "../services/alerts.js";
 import { describe, validate, type RestEnv } from "./validation.js";
 // Who may call these: any credential the resource takes
 callers("any", "evaluate_alerts", "test_alert");
 
-const input = z.strictObject({
-  rules: z
-    .string()
-    .max(2048)
-    .transform((value) => [...new Set(value.split(","))])
-    .pipe(z.array(z.string().min(1).max(128)).min(1).max(20)),
-});
+const input = z.strictObject({ rules: alertRuleNames });
 const scalar = z.union([z.string(), z.boolean(), z.null()]);
 export const alertsAnswer = z.object({
   alerts: z.array(

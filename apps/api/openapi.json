@@ -5995,7 +5995,7 @@
   "info": {
     "description": "Read and query governed metrics, and use the web app's own data. Every operation names the credentials it accepts under security: an OAuth token from the authorization code flow, a bearer token for a service account, or the browser session. A refusal carries a stable error code, the field, the rule and a suggestion that would pass.",
     "title": "Metrics Book API",
-    "version": "0.5.0"
+    "version": "0.5.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -40432,7 +40432,7 @@
                 }
               }
             },
-            "description": "With \"plan\": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}. With \"inline_complete\": true, a complete interactive browser result can have null result_id and next_cursor. A planned table answer can include table_layout with its dataset, key and field aliases. The final line is {done: true, queries, timings}; for a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes."
+            "description": "With \"plan\": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}. For a signed-in reader, an alerts block sends {block, part: \"alerts\", alerts}, the rules as GET /api/v1/alerts answers them, or its refusal. With \"inline_complete\": true, a complete interactive browser result can have null result_id and next_cursor. A planned table answer can include table_layout with its dataset, key and field aliases. The final line is {done: true, queries, timings}; for a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes."
           },
           "400": {
             "content": {

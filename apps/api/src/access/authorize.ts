@@ -2,7 +2,9 @@ import { PlanKind } from "@cerbos/core";
 import { HTTP } from "@cerbos/http";
 import {
   type DecisionMemo,
+  createSharedDecisions,
   decisionMemo,
+  SHARED_MAX_AGE_MS,
   MAX_AGE_MS,
 } from "./decision-scope.js";
 import { accessAttributes } from "./labels.js";
@@ -150,8 +152,23 @@ function cerbosCheck(
   };
 }
 
-export function createAuthorizer(cerbosUrl: URL): Authorizer {
+export type AuthorizerOptions = {
+  /**
+   * How long a decision may be taken from an earlier request: milliseconds,
+   * 0 for never. A decision is kept only while Cerbos's answer to the exact
+   * same question could not have changed (decision-scope.ts).
+   */
+  sharedMaxAgeMs?: number;
+};
+
+export function createAuthorizer(
+  cerbosUrl: URL,
+  options: AuthorizerOptions = {},
+): Authorizer {
   const cerbos = new HTTP(cerbosUrl.origin);
+  const shared = createSharedDecisions(
+    options.sharedMaxAgeMs ?? SHARED_MAX_AGE_MS,
+  );
   let active = 0;
   let syncActive = false;
   const waiting = new Set<() => void>();
@@ -211,20 +228,28 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
             signal: syncSignal ?? AbortSignal.timeout(DECISION_TIMEOUT_MS),
           })
           .catch((cause: unknown) => {
+            // A Cerbos that could not answer may be one that just restarted
+            // with other policies: nothing kept from before it is trusted.
+            shared.clear();
             throw new AuthorizerUnavailable({ cause });
           }),
       syncSignal,
     );
     if (syncSignal?.aborted) throw new AuthorizerUnavailable();
-    if (response.results.length !== asked.length)
+    // An answer that does not match what was asked is as untrusted as none.
+    if (response.results.length !== asked.length) {
+      shared.clear();
       throw new AuthorizerUnavailable();
+    }
     return asked.map(({ resource }, index) => {
       const result = response.results[index];
       if (
         result?.resource.kind !== resource.kind ||
         result.resource.id !== resource.id
-      )
+      ) {
+        shared.clear();
         throw new AuthorizerUnavailable();
+      }
       return result;
     });
   }
@@ -298,9 +323,10 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
                   decision = undefined;
                 }
                 // An answer that does not name the action decides nothing.
-                if (decision === undefined)
+                if (decision === undefined) {
+                  shared.clear();
                   answer.reject(new AuthorizerUnavailable());
-                else answer.resolve(decision);
+                } else answer.resolve(decision);
               }
             });
           },
@@ -344,6 +370,17 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
             const kept = memo.get(key);
             if (kept !== undefined && now - kept.at < MAX_AGE_MS)
               return kept.allowed;
+            // An answer an earlier request got for this exact question, while
+            // it is fresh. It keeps the age it had when it was asked.
+            const earlier = shared.get(key, now);
+            if (earlier !== undefined) {
+              const answer = {
+                at: earlier.at,
+                allowed: Promise.resolve(earlier.allowed),
+              };
+              memo.set(key, answer);
+              return answer.allowed;
+            }
             let asking = unsent.get(memo);
             if (asking === undefined) {
               asking = new Map();
@@ -364,12 +401,19 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
             const allowed = new Promise<boolean>((resolve, reject) => {
               target.actions.set(action, { resolve, reject });
             });
+            const generation = shared.generation;
             const answer = { at: now, allowed };
             memo.set(key, answer);
             // A failed check is not an answer: the next question asks again.
-            allowed.catch(() => {
-              if (memo.get(key) === answer) memo.delete(key);
-            });
+            // An answer is offered to later requests as of when it was asked.
+            allowed.then(
+              (decision) => {
+                shared.keep(key, decision, now, performance.now(), generation);
+              },
+              () => {
+                if (memo.get(key) === answer) memo.delete(key);
+              },
+            );
             return allowed;
           }),
         );
@@ -400,13 +444,16 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
                 { signal: AbortSignal.timeout(DECISION_TIMEOUT_MS) },
               )
               .catch((cause: unknown) => {
+                shared.clear();
                 throw new AuthorizerUnavailable({ cause });
               }),
           ),
         ),
       );
-      if (plans.some((plan) => plan.validationErrors.length > 0))
+      if (plans.some((plan) => plan.validationErrors.length > 0)) {
+        shared.clear();
         throw new AuthorizerUnavailable();
+      }
       // Conditional resource grants also make the person an admin target.
       return plans.some((plan) => plan.kind !== PlanKind.ALWAYS_DENIED);
     },

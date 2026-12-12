@@ -1,0 +1,2718 @@
+{
+  "pages": {
+    "guides_how-the-shop-makes-money": {
+      "calls": [
+        {
+          "resources": [
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Metrics Book",
+                  "path": "guides/how-the-shop-makes-money"
+                },
+                "id": "page:guides/how-the-shop-makes-money",
+                "kind": "page"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "customers",
+                  "restricted": false,
+                  "tags": ["domain:customers", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_customers",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "finance",
+                  "restricted": false,
+                  "tags": ["domain:finance", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_exchange_rates",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "inventory",
+                  "restricted": false,
+                  "tags": ["domain:inventory", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_inventory",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "marketing",
+                  "restricted": false,
+                  "tags": ["domain:marketing", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_marketing",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "operations",
+                  "restricted": false,
+                  "tags": ["domain:operations", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_operations",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "profit",
+                  "restricted": false,
+                  "tags": ["domain:profit", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_profit",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "returns",
+                  "restricted": false,
+                  "tags": ["domain:returns", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_returns",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "sales",
+                  "restricted": false,
+                  "tags": ["domain:sales", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_sales",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "site",
+                  "restricted": false,
+                  "tags": ["domain:site", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_site",
+                "kind": "dataset"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "customers",
+                  "restricted": false,
+                  "tags": ["domain:customers", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_customers",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "finance",
+                  "restricted": false,
+                  "tags": ["domain:finance", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_exchange_rates",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "inventory",
+                  "restricted": false,
+                  "tags": ["domain:inventory", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_inventory",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "marketing",
+                  "restricted": false,
+                  "tags": ["domain:marketing", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_marketing",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "operations",
+                  "restricted": false,
+                  "tags": ["domain:operations", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_operations",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "profit",
+                  "restricted": false,
+                  "tags": ["domain:profit", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_profit",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "returns",
+                  "restricted": false,
+                  "tags": ["domain:returns", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_returns",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "sales",
+                  "restricted": false,
+                  "tags": ["domain:sales", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_sales",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "site",
+                  "restricted": false,
+                  "tags": ["domain:site", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_site",
+                "kind": "dataset"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_annotation",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_annotation",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_order_note",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_order_note",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_product_note",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_product_note",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "close_metric_follow_up",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "close_metric_follow_up",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "set_budget",
+                  "roles": [
+                    "admin",
+                    "finance_budget_owner",
+                    "marketing_budget_owner"
+                  ],
+                  "target_kind": "records"
+                },
+                "id": "set_budget",
+                "kind": "action"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "role",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "annotation",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "owner",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "budget",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "role",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "metric_follow_up",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "own",
+                  "entity": "fct_orders_base__orders.order",
+                  "writers": []
+                },
+                "id": "order_note",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "own",
+                  "entity": "dim_products_base__products.product",
+                  "writers": []
+                },
+                "id": "product_note",
+                "kind": "record_type"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Overview",
+                  "path": "management/overview"
+                },
+                "id": "page:management/overview",
+                "kind": "page"
+              }
+            },
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Finance",
+                  "path": "management/profit"
+                },
+                "id": "page:management/profit",
+                "kind": "page"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Marketing",
+                  "path": "management/acquisition"
+                },
+                "id": "page:management/acquisition",
+                "kind": "page"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Metrics Book",
+                  "path": "guides/reading-a-metric-name"
+                },
+                "id": "page:guides/reading-a-metric-name",
+                "kind": "page"
+              }
+            },
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Operational",
+                  "path": "operations/orders"
+                },
+                "id": "page:operations/orders",
+                "kind": "page"
+              }
+            },
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Operational",
+                  "path": "products/merchandising"
+                },
+                "id": "page:products/merchandising",
+                "kind": "page"
+              }
+            },
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Operational",
+                  "path": "products/overview"
+                },
+                "id": "page:products/overview",
+                "kind": "page"
+              }
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:guides/how-the-shop-makes-money",
+            "k": "page"
+          }
+        ],
+        [
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_customers",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_exchange_rates",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_inventory",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_marketing",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_operations",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_profit",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_returns",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_sales",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_site",
+            "k": "dataset"
+          }
+        ],
+        [
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_customers",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_exchange_rates",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_inventory",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_marketing",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_operations",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_profit",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_returns",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_sales",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_site",
+            "k": "dataset"
+          }
+        ],
+        [
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_annotation",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_order_note",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_product_note",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "close_metric_follow_up",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "set_budget",
+            "k": "action"
+          }
+        ],
+        [
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "annotation",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "budget",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "metric_follow_up",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "order_note",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "product_note",
+            "k": "record_type"
+          }
+        ],
+        [
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:management/overview",
+            "k": "page"
+          },
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:management/profit",
+            "k": "page"
+          }
+        ],
+        [
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:management/acquisition",
+            "k": "page"
+          }
+        ],
+        [
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:guides/reading-a-metric-name",
+            "k": "page"
+          },
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:operations/orders",
+            "k": "page"
+          },
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:products/merchandising",
+            "k": "page"
+          },
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:products/overview",
+            "k": "page"
+          }
+        ]
+      ]
+    },
+    "management_overview": {
+      "calls": [
+        {
+          "resources": [
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Overview",
+                  "path": "management/overview"
+                },
+                "id": "page:management/overview",
+                "kind": "page"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "customers",
+                  "restricted": false,
+                  "tags": ["domain:customers", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_customers",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "finance",
+                  "restricted": false,
+                  "tags": ["domain:finance", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_exchange_rates",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "inventory",
+                  "restricted": false,
+                  "tags": ["domain:inventory", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_inventory",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "marketing",
+                  "restricted": false,
+                  "tags": ["domain:marketing", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_marketing",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "operations",
+                  "restricted": false,
+                  "tags": ["domain:operations", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_operations",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "profit",
+                  "restricted": false,
+                  "tags": ["domain:profit", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_profit",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "returns",
+                  "restricted": false,
+                  "tags": ["domain:returns", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_returns",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "sales",
+                  "restricted": false,
+                  "tags": ["domain:sales", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_sales",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "site",
+                  "restricted": false,
+                  "tags": ["domain:site", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_site",
+                "kind": "dataset"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "customers",
+                  "restricted": false,
+                  "tags": ["domain:customers", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_customers",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "finance",
+                  "restricted": false,
+                  "tags": ["domain:finance", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_exchange_rates",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "inventory",
+                  "restricted": false,
+                  "tags": ["domain:inventory", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_inventory",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "marketing",
+                  "restricted": false,
+                  "tags": ["domain:marketing", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_marketing",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "operations",
+                  "restricted": false,
+                  "tags": ["domain:operations", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_operations",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "profit",
+                  "restricted": false,
+                  "tags": ["domain:profit", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_profit",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "returns",
+                  "restricted": false,
+                  "tags": ["domain:returns", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_returns",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "sales",
+                  "restricted": false,
+                  "tags": ["domain:sales", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_sales",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "site",
+                  "restricted": false,
+                  "tags": ["domain:site", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_site",
+                "kind": "dataset"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_annotation",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_annotation",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_order_note",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_order_note",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_product_note",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_product_note",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "close_metric_follow_up",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "close_metric_follow_up",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "set_budget",
+                  "roles": [
+                    "admin",
+                    "finance_budget_owner",
+                    "marketing_budget_owner"
+                  ],
+                  "target_kind": "records"
+                },
+                "id": "set_budget",
+                "kind": "action"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "role",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "annotation",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "owner",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "budget",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "role",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "metric_follow_up",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "own",
+                  "entity": "fct_orders_base__orders.order",
+                  "writers": []
+                },
+                "id": "order_note",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "own",
+                  "entity": "dim_products_base__products.product",
+                  "writers": []
+                },
+                "id": "product_note",
+                "kind": "record_type"
+              }
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:management/overview",
+            "k": "page"
+          }
+        ],
+        [
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_customers",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_exchange_rates",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_inventory",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_marketing",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_operations",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_profit",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_returns",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_sales",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_site",
+            "k": "dataset"
+          }
+        ],
+        [
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_customers",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_exchange_rates",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_inventory",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_marketing",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_operations",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_profit",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_returns",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_sales",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_site",
+            "k": "dataset"
+          }
+        ],
+        [
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_annotation",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_order_note",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_product_note",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "close_metric_follow_up",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "set_budget",
+            "k": "action"
+          }
+        ],
+        [
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "annotation",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "budget",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "metric_follow_up",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "order_note",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "product_note",
+            "k": "record_type"
+          }
+        ]
+      ]
+    },
+    "management_profit": {
+      "calls": [
+        {
+          "resources": [
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Finance",
+                  "path": "management/profit"
+                },
+                "id": "page:management/profit",
+                "kind": "page"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "customers",
+                  "restricted": false,
+                  "tags": ["domain:customers", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_customers",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "finance",
+                  "restricted": false,
+                  "tags": ["domain:finance", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_exchange_rates",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "inventory",
+                  "restricted": false,
+                  "tags": ["domain:inventory", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_inventory",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "marketing",
+                  "restricted": false,
+                  "tags": ["domain:marketing", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_marketing",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "operations",
+                  "restricted": false,
+                  "tags": ["domain:operations", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_operations",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "profit",
+                  "restricted": false,
+                  "tags": ["domain:profit", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_profit",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "returns",
+                  "restricted": false,
+                  "tags": ["domain:returns", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_returns",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "sales",
+                  "restricted": false,
+                  "tags": ["domain:sales", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_sales",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "site",
+                  "restricted": false,
+                  "tags": ["domain:site", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_site",
+                "kind": "dataset"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Finance",
+                  "path": "management/profit/by-market"
+                },
+                "id": "page:management/profit/by-market",
+                "kind": "page"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "customers",
+                  "restricted": false,
+                  "tags": ["domain:customers", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_customers",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "finance",
+                  "restricted": false,
+                  "tags": ["domain:finance", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_exchange_rates",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "inventory",
+                  "restricted": false,
+                  "tags": ["domain:inventory", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_inventory",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "marketing",
+                  "restricted": false,
+                  "tags": ["domain:marketing", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_marketing",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "operations",
+                  "restricted": false,
+                  "tags": ["domain:operations", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_operations",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "profit",
+                  "restricted": false,
+                  "tags": ["domain:profit", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_profit",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "returns",
+                  "restricted": false,
+                  "tags": ["domain:returns", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_returns",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "sales",
+                  "restricted": false,
+                  "tags": ["domain:sales", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_sales",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "site",
+                  "restricted": false,
+                  "tags": ["domain:site", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_site",
+                "kind": "dataset"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_annotation",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_annotation",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_order_note",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_order_note",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_product_note",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_product_note",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "close_metric_follow_up",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "close_metric_follow_up",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "set_budget",
+                  "roles": [
+                    "admin",
+                    "finance_budget_owner",
+                    "marketing_budget_owner"
+                  ],
+                  "target_kind": "records"
+                },
+                "id": "set_budget",
+                "kind": "action"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "role",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "annotation",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "owner",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "budget",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "role",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "metric_follow_up",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "own",
+                  "entity": "fct_orders_base__orders.order",
+                  "writers": []
+                },
+                "id": "order_note",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "own",
+                  "entity": "dim_products_base__products.product",
+                  "writers": []
+                },
+                "id": "product_note",
+                "kind": "record_type"
+              }
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:management/profit",
+            "k": "page"
+          }
+        ],
+        [
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_customers",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_exchange_rates",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_inventory",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_marketing",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_operations",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_profit",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_returns",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_sales",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_site",
+            "k": "dataset"
+          }
+        ],
+        [
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:management/profit/by-market",
+            "k": "page"
+          }
+        ],
+        [
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_customers",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_exchange_rates",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_inventory",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_marketing",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_operations",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_profit",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_returns",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_sales",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_site",
+            "k": "dataset"
+          }
+        ],
+        [
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_annotation",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_order_note",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_product_note",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "close_metric_follow_up",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "set_budget",
+            "k": "action"
+          }
+        ],
+        [
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "annotation",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "budget",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "metric_follow_up",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "order_note",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "product_note",
+            "k": "record_type"
+          }
+        ]
+      ]
+    },
+    "management_retention": {
+      "calls": [
+        {
+          "resources": [
+            {
+              "actions": ["view"],
+              "resource": {
+                "attr": {
+                  "audience": "everyone",
+                  "group": "Marketing",
+                  "path": "management/retention"
+                },
+                "id": "page:management/retention",
+                "kind": "page"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "customers",
+                  "restricted": false,
+                  "tags": ["domain:customers", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_customers",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "finance",
+                  "restricted": false,
+                  "tags": ["domain:finance", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_exchange_rates",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "inventory",
+                  "restricted": false,
+                  "tags": ["domain:inventory", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_inventory",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "marketing",
+                  "restricted": false,
+                  "tags": ["domain:marketing", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_marketing",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "operations",
+                  "restricted": false,
+                  "tags": ["domain:operations", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_operations",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "profit",
+                  "restricted": false,
+                  "tags": ["domain:profit", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_profit",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "returns",
+                  "restricted": false,
+                  "tags": ["domain:returns", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_returns",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "sales",
+                  "restricted": false,
+                  "tags": ["domain:sales", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_sales",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["describe"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "site",
+                  "restricted": false,
+                  "tags": ["domain:site", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_site",
+                "kind": "dataset"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "customers",
+                  "restricted": false,
+                  "tags": ["domain:customers", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_customers",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "finance",
+                  "restricted": false,
+                  "tags": ["domain:finance", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_exchange_rates",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "inventory",
+                  "restricted": false,
+                  "tags": ["domain:inventory", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_inventory",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "marketing",
+                  "restricted": false,
+                  "tags": ["domain:marketing", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_marketing",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "operations",
+                  "restricted": false,
+                  "tags": ["domain:operations", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_operations",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "profit",
+                  "restricted": false,
+                  "tags": ["domain:profit", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_profit",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "returns",
+                  "restricted": false,
+                  "tags": ["domain:returns", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_returns",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "sales",
+                  "restricted": false,
+                  "tags": ["domain:sales", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_sales",
+                "kind": "dataset"
+              }
+            },
+            {
+              "actions": ["query"],
+              "resource": {
+                "attr": {
+                  "declared": true,
+                  "domain": "site",
+                  "restricted": false,
+                  "tags": ["domain:site", "template:ecommerce@1"],
+                  "template": "ecommerce@1"
+                },
+                "id": "ecommerce_site",
+                "kind": "dataset"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_annotation",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_annotation",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_order_note",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_order_note",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "add_product_note",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "add_product_note",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "close_metric_follow_up",
+                  "roles": ["admin", "sales_viewer"],
+                  "target_kind": "records"
+                },
+                "id": "close_metric_follow_up",
+                "kind": "action"
+              }
+            },
+            {
+              "actions": ["run"],
+              "resource": {
+                "attr": {
+                  "name": "set_budget",
+                  "roles": [
+                    "admin",
+                    "finance_budget_owner",
+                    "marketing_budget_owner"
+                  ],
+                  "target_kind": "records"
+                },
+                "id": "set_budget",
+                "kind": "action"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "role",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "annotation",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "owner",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "budget",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "role",
+                  "entity": null,
+                  "writers": []
+                },
+                "id": "metric_follow_up",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "own",
+                  "entity": "fct_orders_base__orders.order",
+                  "writers": []
+                },
+                "id": "order_note",
+                "kind": "record_type"
+              }
+            },
+            {
+              "actions": ["read"],
+              "resource": {
+                "attr": {
+                  "edit": "own",
+                  "entity": "dim_products_base__products.product",
+                  "writers": []
+                },
+                "id": "product_note",
+                "kind": "record_type"
+              }
+            }
+          ]
+        },
+        {
+          "resources": [
+            {
+              "actions": ["unmask"],
+              "resource": {
+                "attr": {
+                  "tag": "pii"
+                },
+                "id": "pii",
+                "kind": "policy_tag"
+              }
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          {
+            "a": {
+              "view": "ALLOW"
+            },
+            "i": "page:management/retention",
+            "k": "page"
+          }
+        ],
+        [
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_customers",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_exchange_rates",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_inventory",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_marketing",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_operations",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_profit",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_returns",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_sales",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "describe": "ALLOW"
+            },
+            "i": "ecommerce_site",
+            "k": "dataset"
+          }
+        ],
+        [
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_customers",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_exchange_rates",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_inventory",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_marketing",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_operations",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_profit",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_returns",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_sales",
+            "k": "dataset"
+          },
+          {
+            "a": {
+              "query": "ALLOW"
+            },
+            "i": "ecommerce_site",
+            "k": "dataset"
+          }
+        ],
+        [
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_annotation",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_order_note",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "add_product_note",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "close_metric_follow_up",
+            "k": "action"
+          },
+          {
+            "a": {
+              "run": "ALLOW"
+            },
+            "i": "set_budget",
+            "k": "action"
+          }
+        ],
+        [
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "annotation",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "budget",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "metric_follow_up",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "order_note",
+            "k": "record_type"
+          },
+          {
+            "a": {
+              "read": "ALLOW"
+            },
+            "i": "product_note",
+            "k": "record_type"
+          }
+        ],
+        [
+          {
+            "a": {
+              "unmask": "ALLOW"
+            },
+            "i": "pii",
+            "k": "policy_tag"
+          }
+        ]
+      ]
+    }
+  },
+  "principal": {
+    "attr": {
+      "principal_kind": "person"
+    },
+    "id": "recorded-dev-admin",
+    "roles": ["admin"]
+  }
+}

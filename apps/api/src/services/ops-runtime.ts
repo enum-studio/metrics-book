@@ -242,6 +242,11 @@ export function createOpsRuntime(deps: {
       await warmPlanParser().catch(() => undefined);
       return compiledSql.warm();
     },
+    /** Up to `limit` served datasets, those readers used most recently first. */
+    recentDatasets: (limit: number) =>
+      compiledSql.recentDatasets(limit).catch(() => []),
+    /** The compiled SQL the warm-up read back, the most recently used first, once. */
+    takePreloadedSql: () => compiledSql.takePreloaded(),
     async close() {
       if (closed) return;
       closed = true;

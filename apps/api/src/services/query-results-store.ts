@@ -217,20 +217,47 @@ function resultOrdering(columns: ResultColumn[], sort: string) {
   return ordering;
 }
 
+// Postgres sends each returned row as a DataRow message: a type byte, the
+// message length and the field count, then a length and the text of each
+// field. A boolean's text is one byte, t or f.
+const DATA_ROW_BYTES = 1 + 4 + 2;
+const FIELD_BYTES = 4;
+// One extended-protocol read also brings, once: ParseComplete and
+// BindComplete (five bytes each), a RowDescription naming each field with
+// 18 bytes of type data, CommandComplete ("SELECT n") and ReadyForQuery.
+const readBytes = (fields: readonly string[], rows: number) =>
+  5 +
+  5 +
+  fields.reduce(
+    (bytes, field) => bytes + Buffer.byteLength(field) + 1 + 18,
+    1 + 4 + 2,
+  ) +
+  (1 + 4 + Buffer.byteLength(`SELECT ${String(rows)}`) + 1) +
+  6;
 // Apply the byte cut in Postgres before any row JSON reaches the API process.
+// `bytes` is what a read may bring back, framing included; `rowBytes` is each
+// row's serialized size beyond the text of its cells and ordinal.
 const boundedRows = (
   where: SQL,
   order: SQL[],
   rows: number,
-  bytes: number,
+  bytes: number | SQL,
+  rowBytes: number | SQL,
 ) => sql`
   select cells, ordinal, position, available > position as more from (
     select cells, ordinal, row_number() over page_order as position,
-      sum(octet_length(cells::text)) over page_order as bytes, count(*) over () as available
+      sum(octet_length(cells::text) + octet_length(ordinal::text)) over page_order
+        + row_number() over page_order * (${rowBytes})::bigint as bytes,
+      count(*) over () as available
     from (select cells, ordinal from query_result_row where ${where}
       order by ${sql.join(order, sql`, `)} limit ${rows + 1}) candidates
     window page_order as (order by ${sql.join(order, sql`, `)} rows unbounded preceding)
-  ) sized where (bytes <= ${bytes} or position = 1) and position <= ${rows} order by position`;
+  ) sized where (bytes <= (${bytes})::bigint or position = 1) and position <= ${rows} order by position`;
+// What one read of boundedRows itself brings back: its four fields, with the
+// position's text at most as long as the row limit's.
+const BOUNDED_FIELDS = ["cells", "ordinal", "position", "more"];
+const boundedRowBytes = (rows: number) =>
+  DATA_ROW_BYTES + 4 * FIELD_BYTES + String(rows).length + 1;
 
 const refusal = (
   code: ServiceCode,
@@ -253,6 +280,10 @@ type Stored = {
   bytes: number;
 };
 const FIND = `select dataset, columns, total_rows, bytes::float8 as bytes from query_result where id = $1 and principal_kind = $2 and principal_id = $3 and expires_at > now() and publication_xid is null`;
+const FIND_FIELDS = ["dataset", "columns", "total_rows", "bytes"];
+// FIND's one row, sized from the same stored row the page query joins.
+const FIND_ROW_BYTES = sql`(${DATA_ROW_BYTES + 4 * FIELD_BYTES} + octet_length(parent.dataset) + octet_length(parent.columns::text) + octet_length(parent.total_rows::text) + octet_length(parent.bytes::float8::text))`;
+const PAGE_FIELDS = ["dataset", "total_rows", "cells", "ordinal", "more"];
 export const csvLine = (cells: readonly Cell[], columns?: ResultColumn[]) =>
   cells
     .map((cell, index) => {
@@ -526,7 +557,9 @@ export function createQueryResultStore(
                     sql`result_id = ${id} and ordinal < ${totalRows}`,
                     order,
                     handoff.pageSize,
-                    PAGE_MAX_BYTES,
+                    PAGE_MAX_BYTES -
+                      readBytes(BOUNDED_FIELDS, handoff.pageSize),
+                    boundedRowBytes(handoff.pageSize),
                   ),
                 );
                 const sorted = await client.query<{
@@ -673,6 +706,7 @@ export function createQueryResultStore(
       const ordering = resultOrdering(columns, sort);
       let after = sql`true`;
       let anchorJoin = sql``;
+      let anchorBytes = 0;
       if (input.cursor !== undefined) {
         const invalid = () =>
           refusal(
@@ -699,6 +733,11 @@ export function createQueryResultStore(
         ).rows;
         if (anchor === undefined) return undefined;
         if (anchor.ordinal === null) throw invalid();
+        anchorBytes =
+          readBytes(["ordinal"], 1) +
+          DATA_ROW_BYTES +
+          FIELD_BYTES +
+          String(anchor.ordinal).length;
         anchorJoin = sql`join query_result_row anchor on anchor.result_id = parent.id and anchor.ordinal = ${cursor.last}`;
         const equal: SQL[] = [],
           greater: SQL[] = [];
@@ -719,10 +758,23 @@ export function createQueryResultStore(
           ? sql`${key.expression} desc nulls last`
           : sql`${key.expression} asc nulls last`,
       );
+      // The page read, FIND and the anchor read share PAGE_MAX_BYTES, counted
+      // as Postgres serializes them: each read's fixed messages, FIND's row
+      // and the anchor's row once, and every page row with its framing. Each
+      // page row repeats the dataset and total row count.
+      const budget = sql`${
+        PAGE_MAX_BYTES -
+        readBytes(FIND_FIELDS, 1) -
+        anchorBytes -
+        readBytes(PAGE_FIELDS, input.pageSize)
+      } - ${FIND_ROW_BYTES}`;
+      const rowBytes = sql`${
+        DATA_ROW_BYTES + PAGE_FIELDS.length * FIELD_BYTES + 1
+      } + octet_length(parent.dataset) + octet_length(parent.total_rows::text)`;
       const query = dialect.sqlToQuery(
         sql`select parent.dataset, parent.total_rows, page.cells, page.ordinal, page.more
             from query_result parent ${anchorJoin} left join lateral (
-              ${boundedRows(sql`result_id = parent.id and ordinal < parent.total_rows and ${after}`, order, input.pageSize, PAGE_MAX_BYTES)}
+              ${boundedRows(sql`result_id = parent.id and ordinal < parent.total_rows and ${after}`, order, input.pageSize, budget, rowBytes)}
             ) page on true where parent.id = ${id} and parent.principal_kind = ${owner.kind}
               and parent.principal_id = ${owner.id} and parent.expires_at > now() order by page.position`,
       );
@@ -855,7 +907,8 @@ export function createQueryResultStore(
                   sql`result_id = ${id} and ordinal < ${stored.total_rows} and ordinal > ${last}`,
                   [sql`ordinal`],
                   window,
-                  CSV_CHUNK_BYTES,
+                  CSV_CHUNK_BYTES - readBytes(BOUNDED_FIELDS, window),
+                  boundedRowBytes(window),
                 ),
               );
               const batch = await client.query<{

@@ -8,6 +8,7 @@ import { pivotPartQuery } from "./blocks/pivot/data";
 import { pageFilters } from "./filters";
 import {
   lineSplitter,
+  pageAlerts,
   pagePart,
   pageReadQuery,
   parseLine,
@@ -197,7 +198,25 @@ it("parses an answer, a refusal, a stop line and the done line", () => {
   expect(() => parseLine(JSON.stringify({ block: "0.1", part: "x" }))).toThrow(
     ApiError,
   );
+  // An alerts line whose alerts are not alerts is unreadable, not a pass.
+  expect(() =>
+    parseLine(
+      JSON.stringify({ block: "0.1", part: "alerts", alerts: [{ rule: 1 }] }),
+    ),
+  ).toThrow(ApiError);
 });
+
+const ALERT = {
+  rule: "sales_down",
+  severity: "warning",
+  when: { change: "-10%", against: "prior_period" },
+  format: null,
+  metric: { metric: "net_sales", dataset: "shop" },
+  period: { start: "2026-11-16", end: "2026-11-23" },
+  groups: [
+    { by: {}, value: "900", compared: "1000", change: -0.1, triggered: true },
+  ],
+};
 
 const KEY = pageReadQuery("sales/overview", {}, null, VIEWER).queryKey;
 
@@ -345,6 +364,41 @@ it("keeps each part as it lands: an answer resolves its block, a refusal fails i
     "no part notice:current",
   );
   error.mockRestore();
+  unsubscribe();
+});
+
+it("gives an alerts block its line, and fails it with the line's refusal", async () => {
+  const reads = serveReads();
+  const client = new QueryClient();
+  const observer = new QueryObserver(
+    client,
+    pageReadQuery("sales/overview", {}, null, VIEWER),
+  );
+  const unsubscribe = observer.subscribe(() => undefined);
+  const stream = await started(reads, 0);
+  const signal = new AbortController().signal;
+  const alerts = settled(pageAlerts(client, blockIn(client, "0.2"), signal));
+  const refused = settled(pageAlerts(client, blockIn(client, "0.3"), signal));
+  stream.write(line({ block: "0.2", part: "alerts", alerts: [ALERT] }));
+  expect(await alerts).toEqual({ value: [ALERT] });
+  stream.write(
+    line({
+      block: "0.3",
+      part: "alerts",
+      error: { status: 409, code: "values_unavailable", message: "No range" },
+    }),
+  );
+  const refusal = await refused;
+  expect("error" in refusal && refusal.error).toBeInstanceOf(ApiError);
+  // Read as a query's answer, an alerts line is a mismatch the block shows.
+  const mismatch = await settled(
+    pagePart(client, blockIn(client, "0.2"), "alerts", signal),
+  );
+  expect("error" in mismatch && String(mismatch.error)).toContain(
+    "not a query's answer",
+  );
+  stream.write(line({ done: true, queries: 0, timings: [] }));
+  stream.close();
   unsubscribe();
 });
 

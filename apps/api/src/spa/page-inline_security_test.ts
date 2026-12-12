@@ -261,6 +261,32 @@ describe("a person's page HTML", () => {
     expect(inline).not.toHaveProperty("read");
   });
 
+  // A document another site opened reads its filters from the address that
+  // site chose: its reads must never be compressed (http/compression.ts).
+  it("is marked opened-here only when the person opened it, at an address with filters too", async () => {
+    const built = build([]);
+    const app = application(built.auth);
+    const cookie = await signIn(built, ["viewer"]);
+    for (const [site, marked] of [
+      ["none", true],
+      ["same-origin", true],
+      ["cross-site", false],
+      ["same-site", false],
+    ] as const) {
+      const text = await (
+        await html(app, "/pages/overview?period=last_7_days", {
+          cookie,
+          "sec-fetch-site": site,
+          "sec-fetch-mode": "navigate",
+        })
+      ).text();
+      expect([site, /<html data-opened-here[\s>]/.test(text)]).toEqual([
+        site,
+        marked,
+      ]);
+    }
+  });
+
   it("asks for nothing on a HEAD, and carries nothing on any other screen", async () => {
     const built = build([]);
     const app = application(built.auth);

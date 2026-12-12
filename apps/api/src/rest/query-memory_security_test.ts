@@ -211,11 +211,34 @@ async function giveUp<T>(work: Promise<T>, message: string): Promise<T> {
   }
 }
 const small = "explore { measures { total_net_sales_excl_vat } }";
-const large = (
-  width = 330,
-) => `dimension fct_orders_base__order_lines.payload = '${"x".repeat(width === 65 ? 8500 : width === 330 ? 3300 : width)}';
-explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload }
-${[65, 330, 5000].includes(width) ? "filters { fct_orders_base__order_lines.order_line_id < 'oli_00002001' }" : ""} }`;
+const firstOrderLines = (count: number) =>
+  `filters { fct_orders_base__order_lines.order_line_id < 'oli_${String(count + 1).padStart(8, "0")}' }`;
+/**
+ * One row per order line with `values` as its payload columns. The api refuses
+ * a quoted run over 4096 bytes or 16 KiB of them in one query
+ * (`aql-literals.ts`), so a wider row splits its payload over several ad hoc
+ * dimensions; one value reads as the single `payload` dimension.
+ */
+const payloadRows = (values: string[], filter = "") => {
+  const names = values.map(
+    (_, index) =>
+      `fct_orders_base__order_lines.payload${index === 0 ? "" : `_${String(index + 1)}`}`,
+  );
+  return `${values.map((value, index) => `dimension ${names[index] ?? ""} = '${value}';\n`).join("")}explore { dimensions { fct_orders_base__order_lines.order_line_id, ${names.join(", ")} }
+${filter} }`;
+};
+/** `total` copies of `char` in pieces of at most 4000, near equal. */
+const pieces = (char: string, total: number) => {
+  const count = Math.ceil(total / 4000);
+  return Array.from({ length: count }, (_, index) =>
+    char.repeat(Math.floor(total / count) + (index < total % count ? 1 : 0)),
+  );
+};
+const large = (width = 330) =>
+  payloadRows(
+    pieces("x", width === 65 ? 8500 : width === 330 ? 3300 : width),
+    [65, 330, 5000].includes(width) ? firstOrderLines(2000) : "",
+  );
 
 beforeAll(async () => {
   fixture = await warmAnfraFixture();
@@ -890,7 +913,7 @@ for (const mode of ["rest", "mcp"] as const) {
     });
     it("charges the complete mixed batch and refuses it as a whole", async () => {
       const batch = [
-        rpc(1, large(65).replace("x".repeat(8500), '"'.repeat(2500))),
+        rpc(1, payloadRows(['"'.repeat(2500)], firstOrderLines(2000))),
         rpc(2, "explore { measures { no_such_measure } }"),
         rpc(3, large(65)),
         rpc(4, small),
@@ -1611,10 +1634,17 @@ it("cuts REST POST and GET at two MiB of store rows before serializing a wide pa
       },
       body: JSON.stringify({
         dataset: "ecommerce_sales",
-        aql: large(65).replace(
-          "'" + "x".repeat(8500) + "'",
-          "lpad('', 99000, 'x')",
-        ),
+        // Each row's cells are 16,032 bytes of JSON text: the order line id
+        // (14 with quotes), four payloads of 4,000 x (4,002 each), brackets
+        // and four ", " separators. A 1000-row page would be about 16 MB.
+        // Counting cell text only, 130 rows are 2,084,160 bytes and fit, but
+        // the probe read 2,097,783 bytes for them, 631 over 2 MiB: each row
+        // also sends 48 or 49 bytes of framing, "ecommerce_sales", "1000",
+        // its ordinal and the more flag, and the page also reads its stored
+        // metadata (the 5,000-character label) and protocol messages once,
+        // about 7,200 bytes. Counted as sent, 130 rows need about 600 bytes
+        // more than the cut allows, so it keeps 129 on each page.
+        aql: payloadRows(pieces("x", 16000), firstOrderLines(2000)),
         limit: 1000,
         page_size: 1000,
         sort,
@@ -1627,16 +1657,22 @@ it("cuts REST POST and GET at two MiB of store rows before serializing a wide pa
         result_id: z.string(),
         total_rows: z.number(),
         next_cursor: z.string(),
+        result: z.object({ records: z.array(z.unknown()) }),
       })
       .parse(await post.json());
     expect(answer.total_rows).toBe(1000);
+    expect(answer.result.records).toHaveLength(129);
     const get = await fetch(
       `${origin}/api/v1/query-results/${answer.result_id}?page_size=1000&cursor=${answer.next_cursor}&sort=${encodeURIComponent(sort)}`,
       { headers: { host: "localhost:3000", cookie: identity.cookie } },
     );
     expect(pageReads[1]).toBeLessThanOrEqual(2 * 1024 * 1024);
     expect(get.status).toBe(200);
-    await get.arrayBuffer();
+    expect(
+      z
+        .object({ result: z.object({ records: z.array(z.unknown()) }) })
+        .parse(await get.json()).result.records,
+    ).toHaveLength(129);
     expect(pageReads).toHaveLength(2);
     for (const bytes of pageReads) {
       expect(bytes).toBeGreaterThan(99000);
@@ -1649,9 +1685,12 @@ it("cuts REST POST and GET at two MiB of store rows before serializing a wide pa
 
 it("refuses an MCP page over two MiB and removes the stored result", async () => {
   const who = await connect();
-  const aql = large(65)
-    .replace("'" + "x".repeat(8500) + "'", `lpad('', 600000, '"')`)
-    .replace("oli_00002001", "oli_00000002");
+  // One row of 150 joined payloads of 4000 quote marks: about 600,000, which
+  // escape to 1.2 MB in the stored row and over 3.6 MB in an MCP page. The
+  // order line id keeps the payload from being a constant, which anfra's
+  // ordered string_agg refuses to sort by.
+  const aql = `dimension fct_orders_base__order_lines.payload = concat('${'"'.repeat(4000)}', fct_orders_base__order_lines.order_line_id);
+explore { measures { joined: string_agg(fct_orders_base__order_lines.payload) } ${firstOrderLines(150)} }`;
   const response = await batchPost(rpc(1, aql, 1), who);
   expect(response.status).toBe(200);
   expect(JSON.parse(response.text)).toMatchObject({

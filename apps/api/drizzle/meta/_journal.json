@@ -904,6 +904,13 @@
       "when": 1797010500000,
       "tag": "0128_auth_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1797049000000,
+      "tag": "0129_catalog_change_notify",
+      "breakpoints": true
     }
   ]
 }

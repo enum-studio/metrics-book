@@ -7,6 +7,7 @@ import {
   type QueryMasking,
   recheckStoredMasking,
   createPlacementReader,
+  placementCacheCatalogs,
   requestMasking,
   SOURCE_CHECK_PREFIX,
   STORED_RESULT_REFUSAL,
@@ -288,6 +289,15 @@ export interface QueryService {
    * sends its usual query, which the verifier refuses: it fails closed.
    */
   rowRuled?(dataset: string): boolean;
+  /**
+   * Reads the tag catalogs of `datasets`, or of the datasets whose catalogs
+   * are kept, under today's runs in force into the cache every query's
+   * masking reads them from, as a reader's first query would: a kept catalog
+   * that still holds costs one check. It decides nothing about any reader.
+   * How many it read. It tries every dataset, then rejects if any read
+   * failed, so a keeper backs off; that dataset's next reader reads it.
+   */
+  warmTagCatalogs?(datasets?: readonly string[]): Promise<number>;
   readQueryPage(
     principal: Principal,
     id: string,
@@ -1239,7 +1249,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
     maskingKey,
   } = deps;
   const { ui } = deps;
-  const placements = createPlacementReader(pool);
+  // One kept tag catalog per served dataset, so each first reader finds one.
+  const placements = createPlacementReader(
+    pool,
+    placementCacheCatalogs(catalog.names().length),
+  );
   const tagPolicies = deps.tagPolicies ?? catalogTagPolicies(pool);
   const logger = deps.logger ?? createLogger("warn");
   // Compiled SQL lives with the service, as definitions do; its key also
@@ -1983,6 +1997,24 @@ export function createQueryService(deps: QueryDeps): QueryService {
   } = {
     weekStarts: engine.weekStarts,
     rowRuled: (dataset) => (catalog.rowRules?.(dataset) ?? []).length > 0,
+    async warmTagCatalogs(datasets = placements.kept()) {
+      if (datasets.length === 0) return 0;
+      const runs = await readRunsInForce(pool);
+      let read = 0;
+      for (const dataset of datasets) {
+        try {
+          await placements(dataset, runs);
+          read += 1;
+        } catch {
+          // Not kept: the dataset's next reader reads it and meets the error.
+        }
+      }
+      if (read < datasets.length)
+        throw new Error(
+          `${String(datasets.length - read)} of ${String(datasets.length)} tag catalogs could not be read`,
+        );
+      return read;
+    },
     readQueryPage: (
       principal,
       id,
@@ -2709,14 +2741,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 ).sql;
               let keptAnswer =
                 answerKey === null ? undefined : queryAnswers.get(answerKey);
+              // Its SQL holds on every day: kept without the day.
               const fixedDates =
                 catalog.semanticSourceDigest !== undefined &&
                 catalog.fixedCalendarSource === true &&
                 fixedPageDates(aql, input);
+              // Its SQL holds through this UTC day, which the kept answer's
+              // key holds: a relative period of a day or coarser replays
+              // without a compile; a window of hours never does.
+              const dayDates =
+                fixedDates ||
+                (catalog.semanticSourceDigest !== undefined &&
+                  catalog.fixedCalendarSource === true &&
+                  fixedPageDates(aql, input, "one_day"));
               let freshSql: string | undefined;
               if (
                 keptAnswer !== undefined &&
-                !fixedDates &&
+                !dayDates &&
                 hasCalendarBound(keptAnswer.sql)
               ) {
                 freshSql = await compile();
