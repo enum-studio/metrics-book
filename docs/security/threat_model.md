@@ -3677,12 +3677,17 @@ This is the first store of warehouse rows in the api's memory.
   and cast to a date, keeps its SQL, and the api never keeps its answer: the
   replay plan check refuses a cast to a date or time of anything but an
   absolute date and any such string (`planFunctionOffList`). Two exceptions
-  hold no text to read as the clock. A cast to an interval of a whole count,
-  as `INTERVAL '1' day`. And anfra's week grain: a column cast to date in an
-  expression that also takes `EXTRACT` of that same column, outside any
-  subquery. `EXTRACT` binds no text column on DuckDB or Postgres, so that
-  column is already a date or timestamp. Without the exception, no answer
-  with a week in it was ever kept. DuckDB reads no spelled clock value. `semantic_source_clock_security_test.py` runs every
+  hold no text to read as the clock. A cast to an interval of a whole count
+  and at most one named unit: `INTERVAL '1' day` as DuckDB writes it,
+  `INTERVAL '1 day'` as Postgres does. And anfra's week grain: a column cast
+  to date in an expression that also takes `EXTRACT` of that same column,
+  outside any subquery. `EXTRACT` binds no text column on DuckDB or Postgres,
+  so that column is already a date or timestamp; the plan check reads syntax
+  only, and the warehouse refuses `EXTRACT` of a text column at bind time.
+  A timestamptz column cast to date reads the session's time zone, as its
+  `EXTRACT` and `date_trunc` already did, so this keeps nothing new that
+  depends on session state. Without the exception, no answer with a week in
+  it was ever kept. DuckDB reads no spelled clock value. `semantic_source_clock_security_test.py` runs every
   spelling through each function on both warehouses, and
   `masked-plan-functions_security_test.ts` runs the same spellings through
   the replay plan check.
