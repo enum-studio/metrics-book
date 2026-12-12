@@ -120,8 +120,12 @@ describe("a refusal of 500 or more in the log", () => {
         throw new Error(LITERAL);
       },
     });
-    const fields = refusalFields(unavailable(hostile));
-    expect(fields).toMatchObject({ status: 503, code: "unavailable" });
+    const fields = refusalFields(auditedAs(unavailable(hostile), "audit-4"));
+    expect(fields).toMatchObject({
+      status: 503,
+      code: "unavailable",
+      audit_request_id: "audit-4",
+    });
     expect(leaked(JSON.stringify(fields))).toEqual([]);
   });
 

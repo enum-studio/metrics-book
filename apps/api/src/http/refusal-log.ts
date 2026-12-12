@@ -26,7 +26,12 @@ const FRAMES = 8;
 // only there or in node's own modules: text a value quotes would have to
 // spell this path to pass for one.
 const ROOT = new URL("../../../../", import.meta.url);
-const OWN = [ROOT.href, decodeURIComponent(ROOT.pathname), "node:"];
+// If the api is ever built so that this resolves to the filesystem root,
+// every path would pass: then only node's own frames count.
+const OWN =
+  ROOT.pathname === "/"
+    ? ["node:"]
+    : [ROOT.href, decodeURIComponent(ROOT.pathname), "node:"];
 const CAUSES = 4;
 
 /**
@@ -90,7 +95,7 @@ export function refusalFields(error: ServiceError) {
       status: error.status,
       code: error.code,
       field: null,
-      audit_request_id: null,
+      audit_request_id: auditRequestOf(error) ?? null,
       where: "",
       cause: "unreadable",
     };
