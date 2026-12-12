@@ -69,6 +69,7 @@ it("leaves the public demo's shell unmarked", async () => {
       name: "Public demo",
       email: "",
       may_admin: false,
+      access_version: "v1",
       theme: "system",
     });
   });

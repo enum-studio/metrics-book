@@ -31,6 +31,7 @@ const ME = {
   name: "Reader",
   theme: "system",
   may_admin: false,
+  access_version: "v1",
 } as const;
 
 async function show(kind: "person" | "anonymous", withHeader: boolean) {

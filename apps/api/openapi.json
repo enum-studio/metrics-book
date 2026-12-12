@@ -22692,6 +22692,9 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "access_version": {
+                      "type": "string"
+                    },
                     "email": {
                       "type": "string"
                     },
@@ -22724,7 +22727,8 @@
                     "email",
                     "name",
                     "theme",
-                    "may_admin"
+                    "may_admin",
+                    "access_version"
                   ],
                   "type": "object"
                 }
@@ -28178,6 +28182,9 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "access_version": {
+                      "type": "string"
+                    },
                     "email": {
                       "type": "string"
                     },
@@ -28210,7 +28217,8 @@
                     "email",
                     "name",
                     "theme",
-                    "may_admin"
+                    "may_admin",
+                    "access_version"
                   ],
                   "type": "object"
                 }

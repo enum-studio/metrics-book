@@ -87,6 +87,7 @@ it("offers nothing to the demo's visitor or while viewing as someone", async () 
       name: "Anonymous",
       email: "",
       may_admin: false,
+      access_version: "v1",
       theme: "system",
     });
   });

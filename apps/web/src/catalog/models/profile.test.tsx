@@ -83,6 +83,7 @@ async function openColumns(demo = false) {
         id: "anonymous",
         name: "Public demo",
         may_admin: false,
+        access_version: "v1",
         email: "demo@example.test",
         theme: "light",
       });

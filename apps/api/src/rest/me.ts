@@ -3,6 +3,7 @@ import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import { answer } from "../admin/routes.js";
 import type { AppEnv } from "../app.js";
+import { accessVersion } from "../access/reader-shape.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import {
   createPreferences,
@@ -69,6 +70,7 @@ export function meRoutes(
                 name: "Public demo",
                 theme: "system" as const,
                 may_admin: false,
+                access_version: accessVersion(c.get("principal")),
                 ...(pageReads !== 2 && { page_read_concurrency: pageReads }),
               }
             : await preferences(c.get("principal"), c.get("requestId")),

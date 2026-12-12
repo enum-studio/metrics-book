@@ -1,6 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pageReadRequest } from "@metrics-book/charts/page-queries";
 import type { Principal } from "../access/principal.js";
+import {
+  type ReaderShape,
+  shapeKey,
+  sortedShape as sorted,
+} from "../access/reader-shape.js";
 import type { Logger } from "../log.js";
 import { WARM_ACCOUNT_PREFIX } from "../semantic/query-admission.js";
 import { utcDayOf } from "./compiled-sql.js";
@@ -20,10 +25,10 @@ import { type QueryAnswerCache, servedGeneration } from "./query-answers.js";
 // SQL, and the answer's rows go only into this process's memory.
 
 /** A reader's shape: what decides its row rules and its mask set. */
-export type WarmShape = {
-  roles: string[];
-  attributes: Record<string, string[]>;
-};
+export type WarmShape = ReaderShape;
+
+/** One shape's digest, also the access version `/api/v1/me` reports. */
+export { shapeKey };
 
 /** At most this many shapes a pass reads for, the most recently seen first. */
 export const WARM_SHAPES_MAX = 50;
@@ -85,22 +90,6 @@ export const WARM_REPEAT_COUNT = 2;
 export const WARM_REPEAT_INPUT_BYTES = 16 * 1024;
 /** The service account every warm read is decided and audited as. */
 export const WARM_ACCOUNT = WARM_ACCOUNT_PREFIX.slice(0, -1);
-
-const sorted = (shape: WarmShape): WarmShape => ({
-  roles: [...new Set(shape.roles)].sort(),
-  attributes: Object.fromEntries(
-    Object.entries(shape.attributes)
-      .map(([name, values]) => [name, [...new Set(values)].sort()] as const)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-  ),
-});
-
-/** One shape's digest: equal roles and attributes, in any order, are one shape. */
-export const shapeKey = (shape: WarmShape) =>
-  createHash("sha256")
-    .update(JSON.stringify(sorted(shape)))
-    .digest("hex")
-    .slice(0, 16);
 
 /**
  * The principal a warm read is decided as: the warm-up's own service account

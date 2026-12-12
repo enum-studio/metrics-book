@@ -725,11 +725,15 @@ it("opens demo screens and me without granting access to settings data", async (
   }
   const me = await app.request("/api/v1/me");
   expect(me.status).toBe(200);
-  expect(await me.json()).toMatchObject({
+  const profile: unknown = await me.json();
+  expect(profile).toMatchObject({
     kind: "anonymous",
     id: "anonymous",
     may_admin: false,
   });
+  expect(Reflect.get(profile as object, "access_version")).toMatch(
+    /^[0-9a-f]{16}$/,
+  );
 });
 it("serves only the anonymous viewer's sample PNG and audits its role", async () => {
   file(true);
