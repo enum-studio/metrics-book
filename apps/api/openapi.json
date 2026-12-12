@@ -40325,6 +40325,23 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "dated_sql": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "const": "semantic.sql_not_kept",
+                          "type": "string"
+                        },
+                        "kept": {
+                          "type": "boolean"
+                        },
+                        "suggestion": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["kept"],
+                      "type": "object"
+                    },
                     "queries": {
                       "items": {
                         "additionalProperties": false,
@@ -40360,9 +40377,19 @@
                             "maximum": 9007199254740991,
                             "minimum": -9007199254740991,
                             "type": "integer"
+                          },
+                          "sql_kept": {
+                            "enum": ["every_day", "utc_day", "undated_only"],
+                            "type": "string"
                           }
                         },
-                        "required": ["dataset", "aql", "priority", "parts"],
+                        "required": [
+                          "dataset",
+                          "aql",
+                          "priority",
+                          "parts",
+                          "sql_kept"
+                        ],
                         "type": "object"
                       },
                       "type": "array"
@@ -40422,7 +40449,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["queries", "refused"],
+                  "required": ["queries", "refused", "dated_sql"],
                   "type": "object"
                 }
               },

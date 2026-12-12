@@ -26,14 +26,21 @@ def plan() -> dict:
                     {"block": "0.0", "part": "tile:0:current", "priority": 0},
                     {"block": "0.0", "part": "tile:0:comparison", "priority": 0},
                 ],
+                "sql_kept": "utc_day",
             },
             {
                 "dataset": "shop",
                 "aql": "explore { measures { m0: orders } }",
                 "priority": 4,
                 "parts": [{"block": "4.0", "part": "table", "priority": 4}],
+                "sql_kept": "undated_only",
             },
         ],
+        "dated_sql": {
+            "kept": False,
+            "code": "semantic.sql_not_kept",
+            "suggestion": "Run mb check in the project.",
+        },
         "refused": [
             {
                 "block": "1.0",
@@ -189,10 +196,15 @@ def test_pages_plan_asks_for_the_plan_and_runs_nothing(json_output: bool) -> Non
         assert json.loads(result.stdout)["data"] == plan()
     else:
         assert "2 queries" in result.stdout
-        assert "0. shop, priority 0" in result.stdout
+        assert "0. shop, priority 0, SQL kept utc_day" in result.stdout
+        assert "1. shop, priority 4, SQL kept undated_only" in result.stdout
         assert "   0.0 tile:0:comparison" in result.stdout
         assert "   |   measures { m0: total_net_sales }" in result.stdout
         assert "Refused 1.0 tile:0:current: forbidden" in result.stdout
+        assert (
+            "Dated SQL is not kept (semantic.sql_not_kept): "
+            "Run mb check in the project." in result.stdout
+        )
 
 
 def test_pages_plan_measure_adds_each_querys_compile_and_run_time() -> None:
@@ -216,8 +228,14 @@ def test_pages_plan_measure_adds_each_querys_compile_and_run_time() -> None:
             ],
         )
     assert result.exit_code == 0, result.stdout
-    assert "0. shop, priority 0, compile 40 ms, run 15 ms" in result.stdout
-    assert "1. shop, priority 4, compile 30 ms, run 60 ms" in result.stdout
+    assert (
+        "0. shop, priority 0, SQL kept utc_day, compile 40 ms, run 15 ms"
+        in result.stdout
+    )
+    assert (
+        "1. shop, priority 4, SQL kept undated_only, compile 30 ms, run 60 ms"
+        in result.stdout
+    )
     assert "Read 120.5 ms: warehouse 75 ms, overhead 45.5 ms" in result.stdout
     assert "   other 27.5 ms\n" in result.stdout
     assert "   cerbos 18 ms, 3 calls, 20 ms wall" in result.stdout

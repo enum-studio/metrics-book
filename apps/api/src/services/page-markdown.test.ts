@@ -2055,7 +2055,7 @@ function sharedPageRead(
       calls.options = options;
       await start?.();
       return {
-        plan: { queries: [], refused: [] },
+        plan: { queries: [], refused: [], dated_sql: { kept: true } },
         asks,
         alerts: alerts.map(({ block, rules }) => ({ block, rules })),
         async run(emit, signal) {

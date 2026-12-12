@@ -19,6 +19,7 @@ import { ALERTS_PART, alertRuleNames } from "./alert-names.js";
 import type { AlertService } from "./alerts.js";
 import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { CatalogTreeWithDates } from "./catalog-tree.js";
+import { sqlKept } from "./compiled-sql.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
 import {
   pageAsks,
@@ -121,10 +122,26 @@ export const pagePlanAnswer = z.object({
       aql: z.string(),
       priority: z.number().int(),
       parts: z.array(planPart),
+      /**
+       * How long its compiled SQL is kept for the next read: every_day
+       * (fixed page dates), utc_day (until midnight UTC) or undated_only
+       * (kept only if it compiles to no date bound).
+       */
+      sql_kept: z.enum(["every_day", "utc_day", "undated_only"]),
     }),
   ),
   /** The parts refused before any query, such as a metric the reader may not see. */
   refused: z.array(planPart.extend({ error: refusal })),
+  /**
+   * Whether this deployment keeps compiled SQL with dates in it. When it
+   * does not, an AML token in the definitions stopped it, and every dated
+   * query compiles twice on each read.
+   */
+  dated_sql: z.object({
+    kept: z.boolean(),
+    code: z.literal("semantic.sql_not_kept").optional(),
+    suggestion: z.string().optional(),
+  }),
 });
 export type PagePlanAnswer = z.infer<typeof pagePlanAnswer>;
 
@@ -272,7 +289,10 @@ type Deps = {
     QueryService,
     "queryDataset" | "queryPageDataset" | "weekStarts"
   >;
-  datasets: Pick<DatasetCatalog, "rowRules">;
+  datasets: Pick<
+    DatasetCatalog,
+    "rowRules" | "semanticSourceDigest" | "fixedCalendarSource"
+  >;
   /** Answers the page's alerts blocks inside the read. */
   alerts?: Pick<AlertService, "evaluateInRead">;
   limiter: RateLimiter;
@@ -282,6 +302,23 @@ type Deps = {
   /** How long an anonymous read may run before it stops; tests shorten it. */
   anonymousDeadlineMs?: number;
 };
+
+/** Whether dated compiled SQL is kept here, and how to make it so. */
+function datedSql(
+  catalog: Pick<DatasetCatalog, "semanticSourceDigest" | "fixedCalendarSource">,
+): PagePlanAnswer["dated_sql"] {
+  if (
+    catalog.semanticSourceDigest !== undefined &&
+    catalog.fixedCalendarSource === true
+  )
+    return { kept: true };
+  return {
+    kept: false,
+    code: "semantic.sql_not_kept",
+    suggestion:
+      "Run mb check in the project: its semantic.sql_not_kept warning names the AML token that reads the clock or calls an unlisted function. Rewrite it with fixed dates or a listed function, and deploy.",
+  };
+}
 
 /**
  * What a reader inside the api, never a caller, asks of a read: the
@@ -513,6 +550,7 @@ export function createPageRead(deps: Deps) {
             part,
             priority,
           })),
+          sql_kept: sqlKept(deps.datasets, query.aql, query.input),
         })),
         refused: refused.map(({ block, part, priority, error }) => ({
           block,
@@ -520,6 +558,7 @@ export function createPageRead(deps: Deps) {
           priority,
           error: refusalOf(error),
         })),
+        dated_sql: datedSql(deps.datasets),
       };
       // The opening token pays the first dataset's batch; each further
       // dataset draws one more, as a goals read does. A plan runs nothing.

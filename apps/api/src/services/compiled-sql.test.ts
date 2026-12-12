@@ -8,6 +8,7 @@ import {
   compiledSqlDay,
   compiledSqlKey,
   fixedPageDates,
+  sqlKept,
   type CompiledSqlRequest,
   utcDayOf,
 } from "./compiled-sql.js";
@@ -425,5 +426,26 @@ it("recognizes a table's segment declarations and nothing else ahead of an explo
   ]) {
     expect(fixedPageDates(other, undefined)).toBe(false);
     expect(fixedPageDates(other, undefined, "one_day")).toBe(false);
+  }
+});
+
+it("says how long a query's SQL is kept from its AQL and the deployment's calendar", () => {
+  const fixed = {
+    semanticSourceDigest: "a".repeat(64),
+    fixedCalendarSource: true,
+  };
+  const page = (filters: string) =>
+    `explore { measures { value: sales } filters { ${filters} } }`;
+  const absolute = page("orders.day >= @2026-01-01, orders.day <= @2026-01-31");
+  const relative = page("orders.day matches @(last 30 days)");
+  expect(sqlKept(fixed, absolute, undefined)).toBe("every_day");
+  expect(sqlKept(fixed, relative, undefined)).toBe("utc_day");
+  // Without calendar replay, dated SQL is kept only if it has no date bound.
+  for (const catalog of [
+    { semanticSourceDigest: "a".repeat(64) },
+    { fixedCalendarSource: true },
+  ]) {
+    expect(sqlKept(catalog, absolute, undefined)).toBe("undated_only");
+    expect(sqlKept(catalog, relative, undefined)).toBe("undated_only");
   }
 });

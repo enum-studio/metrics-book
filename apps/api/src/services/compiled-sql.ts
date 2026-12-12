@@ -143,6 +143,24 @@ export function compiledSqlHorizon(
   };
 }
 
+/**
+ * How long a query's compiled SQL is kept, as a page plan reports it:
+ * every_day for fixed page dates, utc_day for a relative period of a day or
+ * coarser (until midnight UTC), undated_only when SQL is kept only if it
+ * compiles to no date bound at all. Read from the AQL alone, as a run keys
+ * it (compiledSqlHorizon); the run still decides on the SQL it gets.
+ */
+export type SqlKept = "every_day" | "utc_day" | "undated_only";
+
+export function sqlKept(
+  catalog: { semanticSourceDigest?: string; fixedCalendarSource?: boolean },
+  aql: string,
+  input: QueryTransforms | undefined,
+): SqlKept {
+  const { anyDay, oneDay } = compiledSqlHorizon(catalog, aql, input);
+  return anyDay ? "every_day" : oneDay ? "utc_day" : "undated_only";
+}
+
 /** anfra expands rolling hours and minutes into timestamp literals while
  * compiling. The same AQL can therefore produce new bounds within one UTC
  * day, even when the relative period is inside a named metric. A fixed

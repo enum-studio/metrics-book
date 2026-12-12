@@ -1062,6 +1062,8 @@ AML token is a fixed calendar: one call outside the allowed functions (such as
 that off for the whole project, and every page read then compiles each query
 again. `mb check` warns with `semantic.sql_not_kept` and names the token;
 compute the expression in the dbt mart and point the dimension at the column.
+On a deployed stack, `mb pages plan` says the same: `dated_sql.kept` is
+false, and each query's `sql_kept` says how long its SQL is kept.
 
 Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its shared data with
 `blocks/step_chart.js`. Use `custom: {script: step_chart, datasets: [sales]}`

@@ -109,6 +109,8 @@ def _text(data: JsonObject) -> str:
         heading = (
             f"{index}. {cell(query['dataset'])}, priority {cell(query['priority'])}"
         )
+        if "sql_kept" in query:
+            heading += f", SQL kept {cell(query['sql_kept'])}"
         measured = query.get("measured")
         if isinstance(measured, dict):
             heading += (
@@ -130,6 +132,12 @@ def _text(data: JsonObject) -> str:
         assert isinstance(error, dict)
         lines.append(
             f"Refused {cell(part['block'])} {cell(part['part'])}: {cell(error['code'])}"
+        )
+    dated = data.get("dated_sql")
+    if isinstance(dated, dict) and dated.get("kept") is False:
+        lines.append(
+            f"Dated SQL is not kept ({cell(dated.get('code'))}): "
+            f"{cell(dated.get('suggestion'))}"
         )
     measured = data.get("measured")
     timing = measured.get("timing") if isinstance(measured, dict) else None
@@ -186,7 +194,11 @@ def plan(
 
     Asks the page read for its plan without running it: each query's dataset,
     priority (0 is the top of the page), the blocks and parts it serves and
-    its AQL, plus the parts refused before any query. The plan is decided and
+    its AQL and sql_kept, how long its compiled SQL is kept for the next read
+    (every_day, utc_day, or undated_only: only if it compiles to no date
+    bound), plus the parts refused before any query. dated_sql.kept is false
+    when an AML token stops this deployment keeping dated SQL; its
+    semantic.sql_not_kept code and suggestion say how to fix it. The plan is decided and
     audited as the read is, for this credential. With --measure the read runs
     too, charged as a page read, and each query gains anfra's compile, run and
     warehouse time in milliseconds. measured.timing says where the read's time

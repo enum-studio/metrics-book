@@ -49,7 +49,13 @@ function answerTo(aql: string): QueryAnswer {
 }
 
 /** A read over fakes that records which query service answered each query. */
-function read(principal: Principal = reader) {
+function read(
+  principal: Principal = reader,
+  calendar: {
+    semanticSourceDigest?: string;
+    fixedCalendarSource?: boolean;
+  } = {},
+) {
   const sent: { stored: boolean; aql: string }[] = [];
   // How many queries were in the query service at once.
   const lanes = { running: 0, most: 0 };
@@ -106,7 +112,7 @@ function read(principal: Principal = reader) {
       }),
     },
     queries,
-    datasets: { rowRules: () => [] },
+    datasets: { rowRules: () => [], ...calendar },
     limiter,
     now: () => new Date("2026-11-15T12:00:00Z"),
   });
@@ -180,6 +186,29 @@ describe("stores", () => {
     expect(tiles.length).toBeGreaterThan(0);
     expect(trend.every((query) => query.stored)).toBe(true);
     expect(tiles.every((query) => !query.stored)).toBe(true);
+  });
+
+  it("says in the plan when dated SQL is not kept, and how to make it so", async () => {
+    const { started } = await read().run();
+    expect(started.plan.dated_sql).toMatchObject({
+      kept: false,
+      code: "semantic.sql_not_kept",
+    });
+    expect(started.plan.dated_sql.suggestion).toContain("mb check");
+    expect(
+      started.plan.queries.every((query) => query.sql_kept === "undated_only"),
+    ).toBe(true);
+    const fixed = await read(reader, {
+      semanticSourceDigest: "a".repeat(64),
+      fixedCalendarSource: true,
+    }).run();
+    expect(fixed.started.plan.dated_sql).toEqual({ kept: true });
+    expect(fixed.started.plan.queries.length).toBeGreaterThan(0);
+    expect(
+      fixed.started.plan.queries.every(
+        (query) => query.sql_kept !== "undated_only",
+      ),
+    ).toBe(true);
   });
 
   it("stores a merged query when any one of its parts is kept", async () => {
