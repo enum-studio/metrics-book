@@ -153,6 +153,15 @@ type Renderer = "line" | "markdown" | "custom";
 
 /** As pages/blocks/renderers.ts names a block's first-use code; a copy, as this file imports nothing. */
 export function renderersOf(block: object): Renderer[] {
+  // A block with `draw` is drawn by the custom block's code
+  // (pages/content.tsx), whatever its name.
+  const drawn = Object.values(block).some(
+    (inputs: unknown) =>
+      typeof inputs === "object" &&
+      inputs !== null &&
+      Reflect.get(inputs, "draw") !== undefined,
+  );
+  if (drawn || "custom" in block) return ["custom"];
   if ("trend" in block) return ["line"];
   if ("kpi_tiles" in block) {
     const inputs: unknown = Reflect.get(block, "kpi_tiles");
@@ -164,7 +173,6 @@ export function renderersOf(block: object): Renderer[] {
       : [];
   }
   if ("prose" in block || "metric_card" in block) return ["markdown"];
-  if ("custom" in block) return ["custom"];
   return [];
 }
 
@@ -182,6 +190,9 @@ function preload(files: unknown) {
     if (file.endsWith(".css")) {
       link.rel = "preload";
       link.setAttribute("as", "style");
+      // As the app's own style link asks (Vite's preload helper), so the
+      // browser takes this download instead of starting another.
+      link.setAttribute("crossorigin", "");
     } else link.rel = "modulepreload";
     link.href = file;
     document.head.append(link);

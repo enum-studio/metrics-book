@@ -42,6 +42,9 @@ const preloaded = () =>
     link.rel,
     link.getAttribute("as"),
     link.getAttribute("href"),
+    ...(link.hasAttribute("crossorigin")
+      ? [link.getAttribute("crossorigin")]
+      : []),
   ]);
 
 beforeEach(() => {
@@ -59,14 +62,19 @@ afterEach(() => {
 it("starts the page screen's code and the code its carried blocks draw with", async () => {
   window.history.replaceState(null, "", "/pages/sales/overview");
   list();
-  carry("sales/overview", [{ trend: {} }, { table: {} }, { trend: {} }]);
+  carry("sales/overview", [
+    { trend: {} },
+    { table: {} },
+    { trend: { draw: "step_chart" } },
+  ]);
   await boot();
   expect(preloaded()).toEqual([
     ["modulepreload", null, "/assets/page-a1.js"],
     ["modulepreload", null, "/assets/ui-b2.js"],
-    ["preload", "style", "/assets/usage-c3.css"],
+    ["preload", "style", "/assets/usage-c3.css", ""],
     ["modulepreload", null, "/assets/line-d4.js"],
     ["modulepreload", null, "/assets/theme-e5.js"],
+    ["modulepreload", null, "/assets/custom-g7.js"],
   ]);
 });
 
@@ -106,6 +114,8 @@ it.each([
   [{ prose: {} }],
   [{ metric_card: {} }],
   [{ custom: {} }],
+  [{ trend: { draw: "step_chart" } }],
+  [{ kpi_tiles: { sparkline: true, draw: "tiles" } }],
   [{ table: {} }],
   [{ map: {} }],
 ])("names the code %j draws with as the app does", async (block) => {

@@ -18,6 +18,15 @@ export type Renderer = "line" | "markdown" | "custom";
  * the two equal.
  */
 export function renderersOf(block: object): Renderer[] {
+  // A block with `draw` is drawn by the custom block's code
+  // (pages/content.tsx), whatever its name.
+  const drawn = Object.values(block).some(
+    (inputs: unknown) =>
+      typeof inputs === "object" &&
+      inputs !== null &&
+      Reflect.get(inputs, "draw") !== undefined,
+  );
+  if (drawn || "custom" in block) return ["custom"];
   if ("trend" in block) return ["line"];
   if ("kpi_tiles" in block) {
     const inputs: unknown = Reflect.get(block, "kpi_tiles");
@@ -29,7 +38,6 @@ export function renderersOf(block: object): Renderer[] {
       : [];
   }
   if ("prose" in block || "metric_card" in block) return ["markdown"];
-  if ("custom" in block) return ["custom"];
   return [];
 }
 
