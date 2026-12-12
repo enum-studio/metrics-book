@@ -1,7 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import bootSource from "../boot.ts?raw";
 import { forgetKept, KEPT_KEY } from "../api/kept-answers";
+import { OPENED_HERE_HEADER } from "../api/client";
 import {
   EARLY_READ_GLOBAL,
   EARLY_READ_FOR_MS,
@@ -14,7 +15,11 @@ import {
 } from "./early-read";
 import { pageReadQuery } from "./page-read";
 import { SHARED_FILTERS_KEY } from "./shared-filters";
-import { forgetInlineDefinition, PAGE_INLINE_ID } from "./page-inline";
+import {
+  forgetInlineDefinition,
+  PAGE_INLINE_ID,
+  takeInlineDefinition,
+} from "./page-inline";
 import { pageReadRequest } from "@metrics-book/charts/page-queries";
 
 const posted = vi.hoisted(() => ({
@@ -96,11 +101,14 @@ async function boot() {
 }
 
 beforeEach(() => {
+  // The person opened this document: the api marked it.
+  document.documentElement.setAttribute("data-opened-here", "");
   window.history.replaceState(null, "", `/pages/${PATH}?period=last_30_days`);
   posted.bodies.length = 0;
   posted.answer = undefined;
 });
 afterEach(() => {
+  document.documentElement.removeAttribute("data-opened-here");
   rememberEarlyReads();
   Reflect.deleteProperty(globalThis, EARLY_READ_GLOBAL);
   localStorage.clear();
@@ -144,6 +152,28 @@ it("starts the read sent last time at this address, and the page takes it withou
   expect(Reflect.get(globalThis, EARLY_READ_GLOBAL)).toBeUndefined();
 });
 
+it.each([true, false])(
+  "sends the early read with the opened-here header only from a document the api marked (%s)",
+  async (marked) => {
+    expect(bootSource).toContain(`"${OPENED_HERE_HEADER}"`);
+    const fetches: Request[] = [];
+    vi.stubGlobal("fetch", (input: string, init: RequestInit) => {
+      fetches.push(new Request(new URL(input, location.origin), init));
+      return Promise.resolve(stream());
+    });
+    document.documentElement.toggleAttribute("data-opened-here", marked);
+    try {
+      record();
+      await boot();
+      expect(fetches[0]?.headers.get(OPENED_HERE_HEADER)).toBe(
+        marked ? "1" : null,
+      );
+    } finally {
+      document.documentElement.removeAttribute("data-opened-here");
+    }
+  },
+);
+
 it("cancels an early read the page does not ask for, and reads its own", async () => {
   vi.stubGlobal("fetch", () => Promise.resolve(stream()));
   record();
@@ -179,6 +209,16 @@ it("records the body the page sends, so the next load of the address can replay 
       at: expect.any(Number) as number,
     },
   });
+});
+
+it("records nothing from a document another site opened", async () => {
+  document.documentElement.removeAttribute("data-opened-here");
+  const client = new QueryClient();
+  await client.query(
+    pageReadQuery(PATH, { period: "last_30_days" }, null, VIEWER),
+  );
+  expect(posted.bodies).toEqual([READ_BODY]);
+  expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
 });
 
 it.each([
@@ -357,6 +397,17 @@ it("sends the read the HTML carries on a first visit, and the page takes it with
   expect(posted.bodies).toEqual([]);
 });
 
+it("sends the carried read even when the app took the definition first", async () => {
+  window.history.replaceState(null, "", `/pages/${PATH}`);
+  vi.stubGlobal("fetch", () => Promise.resolve(stream()));
+  carry();
+  // The async app can reach the block before the boot script does.
+  expect(await takeInlineDefinition(PATH)).toEqual({
+    answer: { filters: ["period"] },
+  });
+  expect(await boot()).toMatchObject({ url: URL_OF_READ, body: FIRST_BODY });
+});
+
 it.each([
   [
     "an address with a query",
@@ -398,6 +449,19 @@ it.each([
     () => {
       document.getElementById(PAGE_INLINE_ID)?.remove();
       carry({ read: undefined, status: 404 });
+    },
+  ],
+  [
+    "a block inside what the app drew",
+    () => {
+      const block = document.getElementById(PAGE_INLINE_ID);
+      const drawn = document.createElement("div");
+      document.getElementById(PAGE_INLINE_ID)?.remove();
+      if (block !== null) drawn.append(block);
+      document.body.append(drawn);
+      onTestFinished(() => {
+        drawn.remove();
+      });
     },
   ],
   [

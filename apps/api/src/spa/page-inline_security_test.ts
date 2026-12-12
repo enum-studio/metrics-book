@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliDecompressSync } from "node:zlib";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { pageReadRequest } from "@metrics-book/charts/page-queries";
@@ -259,6 +260,60 @@ describe("a person's page HTML", () => {
     );
     expect(inline).toMatchObject({ path: "overview", status: 200 });
     expect(inline).not.toHaveProperty("read");
+  });
+
+  // A document another site opened reads its filters from the address that
+  // site chose: its reads must never be compressed (http/compression.ts).
+  it("is marked opened-here only when the person opened it, at an address with filters too", async () => {
+    const built = build([]);
+    const app = application(built.auth);
+    const cookie = await signIn(built, ["viewer"]);
+    for (const [site, marked] of [
+      ["none", true],
+      ["same-origin", true],
+      ["cross-site", false],
+      ["same-site", false],
+    ] as const) {
+      const text = await (
+        await html(app, "/pages/overview?period=last_7_days", {
+          cookie,
+          "sec-fetch-site": site,
+          "sec-fetch-mode": "navigate",
+        })
+      ).text();
+      expect([site, /<html data-opened-here[\s>]/.test(text)]).toEqual([
+        site,
+        marked,
+      ]);
+    }
+  });
+
+  // The definition is asked for in process with the browser's own headers,
+  // and a browser accepts compressed answers: the one the HTML carries as
+  // text must still come back as text.
+  it("carries the definition to a browser that accepts compressed answers", async () => {
+    const built = build([]);
+    const app = application(built.auth);
+    const cookie = await signIn(built, ["viewer"]);
+    for (const site of ["none", "same-origin"]) {
+      const response = await html(app, "/pages/overview", {
+        cookie,
+        "sec-fetch-site": site,
+        "sec-fetch-mode": "navigate",
+        "sec-fetch-dest": "document",
+        "accept-encoding": "br",
+      });
+      expect(response.headers.get("content-encoding")).toBe("br");
+      const text = brotliDecompressSync(
+        Buffer.from(await response.arrayBuffer()),
+      ).toString();
+      const inline = carried(text);
+      expect([site, inline]).toMatchObject([
+        site,
+        { path: "overview", status: 200 },
+      ]);
+      expect([site, typeof inline?.read]).toEqual([site, "string"]);
+    }
   });
 
   it("asks for nothing on a HEAD, and carries nothing on any other screen", async () => {

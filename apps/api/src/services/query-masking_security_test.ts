@@ -24,6 +24,7 @@ import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
 import { createQueryService } from "./query.js";
+import { auditRequestOf, ServiceError } from "./service-error.js";
 import { readRunsInForce, RUNS_IN_FORCE } from "./lineage-flags.js";
 import { requestMasking } from "./query-masking.js";
 import { narrowMasking } from "./narrow-masking.js";
@@ -34,6 +35,11 @@ import { createRateLimiter } from "./rate-limit.js";
 import { compiledSqlCache, type CompiledSql } from "./compiled-sql.js";
 import { sharedCompiledSql } from "./compiled-sql-store.js";
 import { createLogger } from "../log.js";
+import {
+  type AnswerWarmUp,
+  createAnswerWarmUp,
+  observing,
+} from "./answer-warm-up.js";
 
 // Spec decisions 3, 4 and 6 on real Postgres, Cerbos and anfra: the caller
 // who may not unmask `pii` gets keyed hashes in every batch, page and CSV,
@@ -109,6 +115,8 @@ function services(
   fixedCalendarSource = false,
   // Compiled SQL, kept in this "process" only unless a case shares it.
   compiledSql?: CompiledSql,
+  // The clock the kept answers' UTC day is read from.
+  now?: () => number,
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
@@ -141,6 +149,7 @@ function services(
     maskingKey: key,
     queryAnswers,
     ...(compiledSql && { compiledSql }),
+    ...(now && { now }),
     ...(!catalog && {
       tagPolicies: () =>
         Promise.resolve(
@@ -698,6 +707,35 @@ describe("a function that reads a column the plan does not name (P-C1)", () => {
         suggestion: expect.stringContaining("use AQL functions") as unknown,
       });
       expect(asked).toEqual({ rows: 0, compiles: 0 });
+    }
+  });
+  // The api's log joins a refusal to its audit row by this id
+  // (http/refusal-log.ts): a refusal before anfra and one inside it.
+  it("marks each refusal with the request id of its own audit row", async () => {
+    const { queries } = services();
+    for (const [aql, status] of [
+      [
+        `explore { measures { n: count(${orders}.order_id) } } \ud800`,
+        "invalid_query",
+      ],
+      [probes[0] ?? "", "masked_field_passthrough"],
+    ] as const) {
+      const caught: unknown = await queries
+        .queryDataset(viewer(), { dataset, aql })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      expect(caught).toBeInstanceOf(ServiceError);
+      const id = auditRequestOf(caught as ServiceError);
+      expect(id).toMatch(/^[0-9a-f-]{36}$/u);
+      const rows = (
+        await pool.query<{ status: string }>(
+          "select status from audit_event where request_id = $1 and status is not null",
+          [id],
+        )
+      ).rows.map((row) => row.status);
+      expect(rows).toContain(status);
     }
   });
   // The first wall reads caller AQL only. A reviewed definition in git may
@@ -2778,9 +2816,10 @@ describe("a governed query compiled once", () => {
     }
   });
 
-  it("answers 503 when anfra runs SQL other than the kept SQL, then compiles afresh", async () => {
-    // anfra compiles the run differently from the kept SQL, as a deploy or
-    // UTC midnight between the two would: here, another alias.
+  it("proves the SQL anfra runs in the same request when it differs from the kept SQL, answers, and keeps nothing", async () => {
+    // anfra compiles the run differently from the kept SQL, as a deploy, UTC
+    // midnight or a dataset digest that missed an input would: here,
+    // another alias. The reader gets an answer, not a retry.
     let skew = false;
     const skewed: SemanticEngine = {
       ...engine,
@@ -2794,21 +2833,59 @@ describe("a governed query compiled once", () => {
     const { queries, asked } = services(sha256, [], false, undefined, skewed);
     const ask = () =>
       queries.queryDataset(viewer(), { dataset, aql: byCustomer, limit: 20 });
-    await ask();
+    const first = await ask();
     expect(asked).toEqual({ rows: 1, compiles: 1 });
     skew = true;
-    expect(await refusal(ask())).toMatchObject({
-      status: 503,
-      code: "compiled_plan_changed",
-    });
+    const changed = await ask();
     expect(asked).toEqual({ rows: 2, compiles: 1 });
-    // The kept SQL is gone: the next ask compiles again, and answers.
-    skew = false;
-    const answer = await ask();
-    expect(asked).toEqual({ rows: 3, compiles: 2 });
-    expect(answer.masked_fields).toEqual([
+    // Proved and masked for this reader as a fresh compile's run is.
+    expect(changed.masked_fields).toEqual([
       expect.objectContaining({ field: "c", mask: "sha256" }),
     ]);
+    expect(changed.result.records).toEqual(first.result.records);
+    // The kept SQL is gone, and the run's SQL was not kept in its place:
+    // the next ask compiles again, and that compile is kept.
+    skew = false;
+    await ask();
+    expect(asked).toEqual({ rows: 3, compiles: 2 });
+    await ask();
+    expect(asked).toEqual({ rows: 4, compiles: 2 });
+  });
+
+  it("refuses the SQL anfra runs before a row is read when it differs from the kept SQL and its proof refuses it", async () => {
+    // The kept SQL passes the viewer's proof; the SQL anfra runs filters on
+    // the masked customer, as a changed definition might.
+    const definition = `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { ${orders}.customer_id != 'c_0' } }`;
+    let skew = false;
+    let batches = 0;
+    const skewed: SemanticEngine = {
+      ...engine,
+      queryRows: (principal, input, onBatch) =>
+        engine.queryRows(
+          principal,
+          skew ? { ...input, aql: definition } : input,
+          (rows, signal) => {
+            batches++;
+            return onBatch(rows, signal);
+          },
+        ),
+    };
+    const { queries, asked } = services(sha256, [], false, undefined, skewed);
+    const ask = () =>
+      queries.queryDataset(viewer(), { dataset, aql: byCustomer, limit: 20 });
+    await ask();
+    expect(asked).toEqual({ rows: 1, compiles: 1 });
+    const read = batches;
+    skew = true;
+    expect(await refusal(ask())).toMatchObject({
+      status: 403,
+      code: "masked_field_filter",
+    });
+    expect(batches).toBe(read);
+    // The kept SQL was dropped all the same: the next ask compiles afresh.
+    skew = false;
+    await ask();
+    expect(asked).toEqual({ rows: 3, compiles: 2 });
   });
 });
 
@@ -2876,23 +2953,24 @@ describe("a governed query compiled by another api process", () => {
     expect(second.asked).toEqual({ rows: 0, compiles: 0 });
   });
 
-  it("refuses a stored plan anfra does not run, drops it, and compiles afresh", async () => {
+  it("drops a stored plan anfra does not run, and answers from the SQL anfra runs, proved", async () => {
     await clear();
     const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
     const ask = (queries: ReturnType<typeof services>["queries"]) =>
       queries.queryDataset(viewer(), { dataset, aql: byCountry, limit: 20 });
     const answer = await ask(shared(apiProcess()).queries);
     await settled(1);
-    // Postgres is not trusted with what runs: a changed row is refused.
+    // Postgres is not trusted with what runs: a changed row never changes what runs.
     await migrator.query(
       "update compiled_sql set sql = '/* changed */ ' || sql where dataset = $1",
       [dataset],
     );
     const second = shared(apiProcess());
-    expect(await refusal(ask(second.queries))).toMatchObject({
-      status: 503,
-      code: "compiled_plan_changed",
-    });
+    // The changed row is proved, then anfra streams other SQL: that SQL is
+    // proved in the same request, answers, and is not kept.
+    const changed = await ask(second.queries);
+    expect(changed.result.records).toEqual(answer.result.records);
+    expect(second.asked).toEqual({ rows: 1, compiles: 0 });
     await settled(0);
     const again = await ask(second.queries);
     expect(again.result.records).toEqual(answer.result.records);
@@ -3039,6 +3117,142 @@ describe("a query answer kept in memory", () => {
     }
   });
 
+  it("replays a period of a day or coarser within its UTC day without compiling, and compiles a window of hours", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      let at = Date.UTC(2026, 11, 11, 12);
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        queryAnswerCache(),
+        undefined,
+        true,
+        undefined,
+        () => at,
+      );
+      const reader = viewer();
+      const date = `${orders}.order_created_date`;
+      const read = (filter: string) =>
+        queries.queryDataset(reader, {
+          dataset,
+          aql: `explore { measures { value: total_net_sales_excl_vat } filters { ${filter} } }`,
+        });
+      // anfra runs in UTC, and expands these to the same dates all day
+      // (compile-once-probe.test.ts): the second read is the kept answer.
+      for (const period of ["@(last month)", "@(last 30 days)"]) {
+        const before = { ...asked };
+        await read(`${date} matches ${period}`);
+        await read(`${date} matches ${period}`);
+        expect(asked, period).toEqual({
+          rows: before.rows + 1,
+          compiles: before.compiles + 1,
+        });
+      }
+      // A window of hours, and a period this check does not classify,
+      // compile again on every read.
+      for (const filter of [
+        `${date} matches @(last 2 hours)`,
+        `${date} | month() == @2026-08-01`,
+      ]) {
+        const before = asked.compiles;
+        await read(filter);
+        await read(filter);
+        expect(asked.compiles, filter).toBe(before + 2);
+      }
+      // A key from 23:59:59.999 UTC never serves at 00:00.
+      at = Date.UTC(2026, 11, 11, 23, 59, 59, 999);
+      const lastMonth = `${date} matches @(last month)`;
+      await read(lastMonth);
+      const late = { ...asked };
+      await read(lastMonth);
+      expect(asked).toEqual(late);
+      at = Date.UTC(2026, 11, 12, 0, 0, 0, 0);
+      await read(lastMonth);
+      expect(asked.rows).toBe(late.rows + 1);
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("proves a new UTC day's run of day-keyed SQL as a fresh compile, refuses it if the proof does, and keeps nothing", async () => {
+    // SQL kept for one UTC day (a relative period) whose run anfra compiles
+    // after midnight: the streamed SQL is proved before any row, as a fresh
+    // compile's, never answered unproved and never kept under either day.
+    const served = await serveFlaggedRun(migrator);
+    try {
+      let at = Date.UTC(2026, 11, 11, 12);
+      let skew: ((aql: string) => string) | undefined;
+      const midnight: SemanticEngine = {
+        ...engine,
+        queryRows: (principal, input, onBatch) => {
+          if (skew === undefined)
+            return engine.queryRows(principal, input, onBatch);
+          // The day ends between the api's proof and anfra's compile.
+          at = Date.UTC(2026, 11, 12, 0, 0, 1);
+          return engine.queryRows(
+            principal,
+            { ...input, aql: skew(input.aql) },
+            onBatch,
+          );
+        },
+      };
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        midnight,
+        undefined,
+        undefined,
+        true,
+        undefined,
+        () => at,
+      );
+      const date = `${orders}.order_created_date`;
+      const aql = `explore { dimensions { c: ${orders}.customer_id } measures { n: total_net_sales_excl_vat } filters { ${date} matches @(last month) } }`;
+      const ask = () =>
+        queries.queryDataset(viewer(), { dataset, aql, limit: 20 });
+      await ask();
+      expect(asked).toEqual({ rows: 1, compiles: 1 });
+      // A hit before midnight whose run anfra compiles on the next day into
+      // a plan the masking proof refuses: refused, with no row.
+      at = Date.UTC(2026, 11, 11, 23, 59);
+      skew = (text) =>
+        text.replace("filters {", `filters { ${orders}.customer_id != 'c_0',`);
+      expect(await refusal(ask())).toMatchObject({
+        status: 403,
+        code: "masked_field_filter",
+      });
+      expect(asked).toEqual({ rows: 2, compiles: 1 });
+      // Kept again on its day, then a run whose new day's plan proves: it
+      // answers, masked, with no 503.
+      at = Date.UTC(2026, 11, 11, 12);
+      skew = undefined;
+      await ask();
+      expect(asked).toEqual({ rows: 3, compiles: 2 });
+      at = Date.UTC(2026, 11, 11, 23, 59);
+      skew = (text) => text.replace("n:", "m:");
+      const answer = await ask();
+      expect(answer.masked_fields).toEqual([
+        expect.objectContaining({ field: "c", mask: "sha256" }),
+      ]);
+      expect(asked).toEqual({ rows: 4, compiles: 2 });
+      // Nothing was kept under either day: both compile again.
+      skew = undefined;
+      at = Date.UTC(2026, 11, 12, 12);
+      await ask();
+      expect(asked).toEqual({ rows: 5, compiles: 3 });
+      at = Date.UTC(2026, 11, 11, 23, 59);
+      await ask();
+      expect(asked).toEqual({ rows: 6, compiles: 4 });
+    } finally {
+      await served.drop();
+    }
+  });
+
   const answering = (inner: SemanticEngine = engine) =>
     services(sha256, [], false, undefined, inner, queryAnswerCache());
   const hashed = (records: readonly unknown[][]) =>
@@ -3126,15 +3340,25 @@ describe("a query answer kept in memory", () => {
       expect(masked.masked_fields).toEqual([
         expect.objectContaining({ field: "c", tag: "pii", mask: "sha256" }),
       ]);
-      // And the other way round: a clear reader after a masked one reads
-      // its own run, in the clear.
+      // Each mask set keeps its own rows: a clear reader after a masked one
+      // gets the clear reader's rows, in the clear, and a masked reader
+      // after it gets masked rows, with no run for either.
       const again = await queries.queryDataset(reader(), {
         dataset,
         aql: byCustomer,
         limit: 20,
       });
-      expect(asked.rows).toBe(3);
       expect(clearValues(again.result.records)).toBe(true);
+      expect(again.result.records).toEqual(clear.result.records);
+      const maskedAgain = await queries.queryDataset(viewer(), {
+        dataset,
+        aql: byCustomer,
+        limit: 20,
+      });
+      expect(asked.rows).toBe(2);
+      expect(hashed(maskedAgain.result.records)).toBe(true);
+      expect(clearValues(maskedAgain.result.records)).toBe(false);
+      expect(maskedAgain.result.records).toEqual(masked.result.records);
     } finally {
       await served.drop();
     }
@@ -3193,6 +3417,179 @@ describe("a query answer kept in memory", () => {
       expect(asked).toEqual({ rows: 1, compiles: 1 });
     } finally {
       await served.drop();
+    }
+  });
+
+  it("never gives a reader rows another reader's row rule selected", async () => {
+    const served = await serveFlaggedRun(migrator);
+    const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+    // Two real countries, read before the dataset is row scoped.
+    const every = await services().queries.queryDataset(reader(), {
+      dataset,
+      aql: byCountry,
+      limit: 100,
+    });
+    const [one, two] = every.result.records
+      .map(([country]) => country)
+      .filter((country): country is string => typeof country === "string");
+    if (one === undefined || two === undefined)
+      throw new Error("Expected two countries");
+    await migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', true, 'semantic_source_digest', $2::text) where id = $1",
+      [`dataset:${dataset}`, fixtureSemanticDigest()],
+    );
+    try {
+      const rule: RowRule = {
+        field: `${orders}.shipping_country_code`,
+        attribute: "countries",
+        table: `marts.${orders}`,
+        column: "shipping_country_code",
+      };
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        queryAnswerCache(),
+        (name) => (name === dataset ? [rule] : []),
+      );
+      const scoped = (country: string): Principal => ({
+        ...viewer(),
+        attributes: { countries: [country] },
+      });
+      const ask = (country: string) =>
+        queries.queryDataset(scoped(country), {
+          dataset,
+          aql: byCountry,
+          limit: 100,
+        });
+      const countries = (records: readonly unknown[][]) =>
+        [...new Set(records.map(([country]) => country))].sort();
+      const first = await ask(one);
+      expect(countries(first.result.records)).toEqual([one]);
+      // The same AQL for another reader's rows: its own run, its own rows.
+      const second = await ask(two);
+      expect(countries(second.result.records)).toEqual([two]);
+      expect(asked.rows).toBe(2);
+      // Each reader's repeat is a hit on its own rows only.
+      expect((await ask(one)).result.records).toEqual(first.result.records);
+      expect((await ask(two)).result.records).toEqual(second.result.records);
+      expect(asked.rows).toBe(2);
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",
+        [`dataset:${dataset}`],
+      );
+      await served.drop();
+    }
+  });
+
+  it("warms a repeated read after a publish for its reader's shape alone, deciding and auditing every warm read", async () => {
+    const first = await serveFlaggedRun(migrator);
+    let second: Awaited<ReturnType<typeof serveFlaggedRun>> | undefined;
+    const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+    const every = await services().queries.queryDataset(reader(), {
+      dataset,
+      aql: byCountry,
+      limit: 100,
+    });
+    const [one, two] = every.result.records
+      .map(([country]) => country)
+      .filter((country): country is string => typeof country === "string");
+    if (one === undefined || two === undefined)
+      throw new Error("Expected two countries");
+    await migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', true, 'semantic_source_digest', $2::text) where id = $1",
+      [`dataset:${dataset}`, fixtureSemanticDigest()],
+    );
+    try {
+      const rule: RowRule = {
+        field: `${orders}.shipping_country_code`,
+        attribute: "countries",
+        table: `marts.${orders}`,
+        column: "shipping_country_code",
+      };
+      const cache = queryAnswerCache();
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        cache,
+        (name) => (name === dataset ? [rule] : []),
+      );
+      const observed = observing(queries, () => warm);
+      const warm: AnswerWarmUp = createAnswerWarmUp({
+        pool,
+        pageRead: { start: () => Promise.reject(new Error("no pages")) },
+        queries,
+        queryAnswers: cache,
+        pagePaths: [],
+        assignedShapes: () => Promise.resolve([]),
+        logger: createLogger("error"),
+        pauseMs: 0,
+        spacingMs: 0,
+      });
+      const scoped = (country: string): Principal => ({
+        ...viewer(),
+        attributes: { countries: [country] },
+      });
+      const ask = (principal: Principal) =>
+        observed.queryDataset(principal, {
+          dataset,
+          aql: byCountry,
+          limit: 100,
+        });
+      const countries = (records: readonly unknown[][]) =>
+        [...new Set(records.map(([country]) => country))].sort();
+      // Asked twice, so the warm-up reads it again.
+      const before = await ask(scoped(one));
+      expect(countries(before.result.records)).toEqual([one]);
+      await ask(scoped(one));
+      expect(asked.rows).toBe(1);
+      // A publish: the warm-up reads the remembered read again, as its shape.
+      second = await serveFlaggedRun(migrator);
+      const report = await warm.pass();
+      expect(report).toMatchObject({ reads: 1, refused: 0, failed: 0 });
+      expect(asked.rows).toBe(2);
+      // Another person of the same shape reads without anfra, its own rows.
+      const after = await ask(scoped(one));
+      expect(asked.rows).toBe(2);
+      expect(countries(after.result.records)).toEqual([one]);
+      expect(hashed(after.result.records)).toBe(false);
+      // Nothing changed and no new shape: the next look reads nothing.
+      expect(await warm.pass()).toBeUndefined();
+      // A person of another shape gets nothing the warm-up read: its own run.
+      const other = await ask(scoped(two));
+      expect(asked.rows).toBe(3);
+      expect(countries(other.result.records)).toEqual([two]);
+      // Every warm read was decided by Cerbos and audited as the warm-up's
+      // own service account, before and after anfra (rule 5).
+      const warmed = await pool.query<{
+        principal_kind: string;
+        decision: string;
+        status: string;
+      }>(
+        "select principal_kind, decision, status from audit_event where principal_id like 'answer_warm_up_%' and action = 'query' and dataset = $1 order by id",
+        [dataset],
+      );
+      expect(warmed.rows).toEqual([
+        {
+          principal_kind: "service_account",
+          decision: "allow",
+          status: "decided",
+        },
+        { principal_kind: "service_account", decision: "allow", status: "ok" },
+      ]);
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",
+        [`dataset:${dataset}`],
+      );
+      await second?.drop();
+      await first.drop();
     }
   });
 

@@ -740,6 +740,109 @@ describe("the per-principal rate limit", () => {
   });
 });
 
+describe("old windows of the rate limit", () => {
+  it("go without a take waiting for them, and every take still counts", async () => {
+    const who = person(["viewer"]);
+    const rows = async (older: boolean) =>
+      (
+        await api.query<{ count: number }>(
+          `select count from query_rate where principal_kind=$1 and principal_id=$2 and window_start ${older ? "<" : ">="} now() - interval '1 day'`,
+          [who.kind, who.id],
+        )
+      ).rows.map((row) => row.count);
+    await api.query(
+      "insert into query_rate(principal_kind,principal_id,window_start,count,bucket) values ($1,$2,now()-interval '2 days',7,'query')",
+      [who.kind, who.id],
+    );
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let sweeps = 0;
+    // The sweep is held open until the takes are done.
+    const slow = {
+      query: async (text: string, values?: unknown[]) => {
+        if (text.startsWith("delete from query_rate")) {
+          sweeps += 1;
+          await held;
+        }
+        return api.query(text, values);
+      },
+    } as unknown as pg.Pool;
+    const limit = { limit: 3, windowSeconds: 86400 };
+    // Two app instances count in the same window.
+    const instances = [
+      createRateLimiter(slow, limit),
+      createRateLimiter(slow, limit),
+    ];
+    const answers = [];
+    for (let n = 0; n < 5; n++) answers.push(await instances[n % 2]?.take(who));
+    expect(answers.map((answer) => answer?.allowed)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(sweeps).toBe(1);
+    expect(await rows(true)).toEqual([7]);
+    expect(await rows(false)).toEqual([5]);
+    release();
+    await vi.waitFor(async () => {
+      expect(await rows(true)).toEqual([]);
+    });
+    expect(await rows(false)).toEqual([5]);
+  });
+});
+
+describe("the sweep of old rate windows", () => {
+  it("runs one at a time and at most once a minute per instance", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      let release = () => {};
+      let sweeps = 0;
+      // Every take is a principal's first of its window, so each asks to sweep.
+      const pool = {
+        query: (text: string) => {
+          if (!text.startsWith("delete from query_rate"))
+            return Promise.resolve({ rows: [{ count: 1, retry_after: 60 }] });
+          sweeps += 1;
+          return new Promise((resolve) => {
+            release = () => {
+              resolve({ rows: [] });
+            };
+          });
+        },
+      } as unknown as pg.Pool;
+      const limiter = createRateLimiter(pool, {
+        limit: 3,
+        windowSeconds: 60,
+      });
+      const take = () => limiter.take(person(["viewer"]));
+      await take();
+      expect(sweeps).toBe(1);
+      // Within the minute, no second sweep starts.
+      vi.advanceTimersByTime(30_000);
+      await take();
+      expect(sweeps).toBe(1);
+      // Past the minute, the first is still running: still no second one.
+      vi.advanceTimersByTime(31_000);
+      await take();
+      expect(sweeps).toBe(1);
+      release();
+      await new Promise((resolve) => setImmediate(resolve));
+      // Once it has ended, the next take past the minute starts one.
+      await take();
+      expect(sweeps).toBe(2);
+      await take();
+      expect(sweeps).toBe(2);
+      release();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("a CLI token's query", () => {
   const form = (fields: Record<string, string>, headers = {}) => ({
     method: "POST",

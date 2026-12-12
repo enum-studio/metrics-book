@@ -46,7 +46,7 @@ QUERIES = {
     "column_type, initial_default, parent_column from ducklake_column "
     "where begin_snapshot <= $s and (end_snapshot is null or end_snapshot > $s)",
     "files": "select table_id, data_file_id, path, path_is_relative, "
-    "file_size_bytes, mapping_id, encryption_key, file_format "
+    "file_size_bytes, mapping_id, encryption_key, file_format, record_count "
     "from ducklake_data_file where begin_snapshot <= $s "
     "and (end_snapshot is null or end_snapshot > $s)",
     "delete_files": "select table_id, delete_file_id, data_file_id, format, path "

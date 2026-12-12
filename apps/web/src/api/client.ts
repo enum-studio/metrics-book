@@ -5,6 +5,7 @@ import {
   type ApiError,
   type Wording,
 } from "@metrics-book/client";
+import { OPENED_HERE_HEADER, openedHere } from "./opened-here";
 
 // The client, its types and its errors are @metrics-book/client, the package
 // a custom frontend installs from npm; only the instance and the words are
@@ -41,5 +42,16 @@ export function failed(
   return clientFailed(status, body, retryAfter, WEB_WORDING);
 }
 
-/** The api's own origin, with the session cookie. */
+export { OPENED_HERE_HEADER, openedHere } from "./opened-here";
+
+/**
+ * The api's own origin, with the session cookie. In the app, calls a page's
+ * first figure does not need wait for it (after-first-figure.ts, main.tsx).
+ */
 export const api = createApi({ baseUrl: "" });
+api.use({
+  onRequest({ request }) {
+    if (openedHere()) request.headers.set(OPENED_HERE_HEADER, "1");
+    return request;
+  },
+});

@@ -8,6 +8,7 @@ from typing import NoReturn
 from metrics_book.output.codes import (
     EXPORT_UNSEALED_GENERATION,
     POLICY_TAGS_ROLLBACK_UNRECORDED,
+    ROLLBACK_BEFORE_UPGRADE,
 )
 from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.jobs.publish import (
@@ -106,7 +107,9 @@ def run(context: JobContext) -> None:
             served = context.warehouse.rollback(expected=(current, target))
         except WarehouseRefusal as error:
             abandon_unless_switched(context, target, started_at, actual)
-            if error.code != EXPORT_UNSEALED_GENERATION:
+            # The warehouse refused before switching: say why, never that the
+            # switch may have landed.
+            if error.code not in {EXPORT_UNSEALED_GENERATION, ROLLBACK_BEFORE_UPGRADE}:
                 raise
             record_result(
                 context,

@@ -467,6 +467,12 @@ it("validates the tag catalog once per request, and again for the next request o
     // What the tag keeper re-reads: each dataset the cache keeps, once
     // whatever generations it was read under, and never a failed read.
     expect(placements.kept()).toEqual(["request_share"]);
+
+    // A reader sized for two catalogs keeps the two read last.
+    const two = createPlacementReader(reader, 2);
+    for (const dataset of ["request_share", "orders", "customers"])
+      await two(dataset, runs);
+    expect(two.kept()).toEqual(["orders", "customers"]);
   } finally {
     await reader.end();
     await drop();

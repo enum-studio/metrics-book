@@ -1,3 +1,4 @@
+import { openedHere } from "../api/opened-here";
 import { pageFilters, type FilterSearch, type ShellFilter } from "./filters";
 
 /**
@@ -5,7 +6,10 @@ import { pageFilters, type FilterSearch, type ShellFilter } from "./filters";
  * the same filter. Held by filter name in this browser's localStorage only,
  * with the id of the person whose data the page shows: another person's
  * entry is never read. It never goes to the server and grants nothing, since
- * every query is still decided per person by the api.
+ * every query is still decided per person by the api. An entry a document
+ * another site opened wrote says so, and a document the person opened never
+ * reads it: its values came from an address that site chose, and this
+ * document's answers are compressed (apps/api/src/http/compression.ts).
  */
 export const SHARED_FILTERS_KEY = "mb-shared-filters";
 
@@ -59,6 +63,7 @@ export function readShared(
       return {};
     const entry = parsed as Record<string, unknown>;
     if (entry["person"] !== person) return {};
+    if (entry["opened_elsewhere"] === true && openedHere()) return {};
     return cleanValues(entry["values"]);
   } catch {
     return {};
@@ -81,7 +86,11 @@ export function writeShared(
     else
       storage?.setItem(
         SHARED_FILTERS_KEY,
-        JSON.stringify({ person, values: next }),
+        JSON.stringify({
+          person,
+          values: next,
+          ...(openedHere() ? {} : { opened_elsewhere: true }),
+        }),
       );
   } catch {
     // Full or blocked storage: the page keeps working, unshared.

@@ -61,9 +61,9 @@ same request before.
   served semantic source digest, so a deploy changes every key. The runs in
   force are not in it: a publish or a rollback changes which generation the
   marts views read, never the SQL (A publish, below).
-  - The UTC calendar day is not in it (A new day, below). anfra compiles a
-    relative date such as `last 7 days` to that day's literal dates, but such
-    SQL is never kept.
+  - The UTC calendar day is in it only for SQL that holds through one UTC
+    day (A new day, below). anfra compiles a relative date such as
+    `last 7 days` to that day's literal dates.
   - The key does not hold the principal. Two readers with the same rule values
     send the same input and get the same SQL.
   - Verification is per request, as now, so a cache hit never skips a proof.
@@ -71,8 +71,10 @@ same request before.
 - **On a hit.** `verifyAll(cachedSql)` runs before `/core.query`, exactly as
   today, so this request proves its SQL before execution.
 - **On the stream.** `verifyPlan` proves the streamed SQL as now. On a hit
-  it also requires the streamed SQL to equal the kept SQL. A mismatch drops
-  every batch, evicts the key and answers 503 `compiled_plan_changed`.
+  it also compares the streamed SQL with the kept SQL. A mismatch evicts the
+  key, logs `compiled_plan_changed`, and proves the streamed SQL as a fresh
+  compile's before a row is read; nothing is kept from that run. (Until 12
+  December 2026 it answered 503; see "Keyed by what a dataset reads".)
   - A fresh compile whose run anfra compiles differently is served as before
     this change: the streamed SQL is proved before any row is kept, and
     nothing is kept. A shape anfra compiled differently on every call (a
@@ -177,6 +179,16 @@ the compile, so a hit still compiles; it saves only the run.
   rows' JSON, an hour each. The hour bounds memory, not freshness: the key
   already changes with a publish, a deploy and the UTC day.
 
+### Kept answers by proved SQL and mask set, 11 December 2026
+
+A request's key now finds a header (the SQL anfra ran and its columns); rows
+are found by a second key over the proved SQL, the runs in force, the limits
+the UTC day and the reader's mask set, so mask sets keep rows side by side.
+An entry lives a day at most, since the keys already change with everything
+that changes rows or SQL, and a byte budget sized from the api's heap
+(`answerCacheBytes`, at least 32 MiB) bounds memory. Threat model: "Kept answers by proved SQL and
+mask set".
+
 ## A publish
 
 Changed 11 December 2026. A publish switches the marts views to a new
@@ -205,6 +217,72 @@ the kept answer's key keeps it. If anfra did compile a kept request
 differently on another day, the stream check refuses it once with 503, drops
 it and compiles afresh, as for a publish.
 
+Changed 12 December 2026. Nearly every page of a larger real project filters
+on a relative period, so none of its SQL was kept and a 28-block page compiled
+every block twice on every read. SQL whose query holds through one UTC day
+(the "one day" horizon, below) is now kept under a key that holds the UTC
+day, beside SQL that holds on every day, keyed without it. Sub-day windows,
+`now` and anything the check does not recognize still compile on every read.
+
+- Within 30 seconds of midnight UTC a day-keyed request neither reads nor
+  keeps SQL: anfra could compile its run on the next day.
+- A kept hit whose day ended while it waited to run is served as a fresh
+  compile: the SQL anfra streams is proved before any row is kept, and
+  nothing is kept. Any other mismatch still answers 503.
+- At boot the api compiles again, at most 200 per anfra process, what readers
+  asked for in the last 7 days under another definition or compiler, or under
+  an earlier day for SQL keyed by its day; before midnight it compiles the
+  next day's (Compiled ahead, below). It reads no row.
+- It never holds a decision, mask or row, and every request proves its SQL
+  before anfra runs it, as before.
+
+## A page's filters and relative periods
+
+Changed 12 December 2026. "Fixed page dates" used to mean the page's AQL with
+no structured input and no date but an absolute range. Every block a filter
+bar narrowed, every reader with a row rule, and every query for "last month"
+therefore failed it: a kept answer recompiled on every hit to check its dates,
+100 to 370 ms a block on a larger project.
+
+The check now has two horizons. SQL that holds on every day ("any day") may be
+kept without the day, as compiled SQL is. SQL that holds through one UTC day
+("one day") may be replayed under a key that holds the day, as a kept answer's
+key does. The api sends anfra `timezone: Etc/UTC` with every compile and
+query, which wins over any project default, so anfra expands a relative
+period of a day or coarser to the same dates until midnight UTC
+(`compile-once-probe.test.ts`, case b).
+So a kept answer replays without a compile when its query holds for one day:
+
+- filters that bound a plain field by an absolute date, by `today`,
+  `yesterday` or `tomorrow`, or by a period of days, weeks, months, quarters
+  or years (`last month`, `last 30 days`, `this year`, `2 weeks ago`,
+  `month to date`), with `matches` or a comparison, and null checks;
+- structured input of `is` filters on plain fields, with no modifier or
+  aggregation, whose values are booleans or text that names no time of day:
+  no `@`, no digit next to a letter (`2hours`, `PT2H`, `30m`), no digit
+  outside a whole ISO date or month (`15`, `12/31`, `-1`, `12:30` could count
+  from now), and no word such as `now`, `hour`, `hrs`, `minute`, `noon` or
+  `midnight`. For "any day", a value that names a calendar period (`ytd`,
+  `Monday`, `Jan`, `last month`) is refused too;
+- sorts on plain fields, and date drills to a day, week, month, quarter or
+  year;
+- a table's segment columns: before the explore, one line per segment exactly
+  as `segmentDimension` writes it, `dimension <model>.page_segment_<alias> =
+  coalesce(<plain field>, '');`. No other text ahead of an explore counts.
+
+A window of hours or minutes, `now`, a condition, a filter through a function
+(`| month() == ...`), and anything else this check does not recognize count
+as neither horizon: the hit compiles again and the stream check compares, as
+before. So does a clause with a quote or with unbalanced parentheses, whose
+items cannot be told apart. Unknown means recompile. A name such as "Last Minute Deals" is refused
+with the periods and costs a compile. The answer key's UTC day means a key
+written at 23:59:59 UTC is never read at 00:00.
+
+The check reads text, not anfra's grammar. Should a future anfra read a value
+this check passes as a time of day, a kept answer could repeat that day's
+rows; `compile-once-probe.test.ts` pins the day periods anfra expands, and an
+anfra upgrade reruns it.
+
 ## Shared across processes
 
 Built 11 December 2026 (`apps/api/src/services/compiled-sql-store.ts`). The
@@ -222,23 +300,49 @@ for a fresh Profit page.
 - **Read.** Memory first, then one primary-key read. A hit goes into memory.
 - **Trust.** Postgres is not trusted with what runs. A stored SQL is proved by
   each request like a fresh compile, and anfra must stream the same SQL. A
-  changed row answers 503 `compiled_plan_changed` once; the row is deleted and
-  the next request compiles afresh. So a writer of this table can refuse
-  queries, never change one.
+  changed row is deleted, and that request answers from the SQL anfra runs,
+  proved; the next request compiles afresh. So a writer of this table can
+  refuse queries whose planted SQL fails the proof, never change one.
 - **Bounds.** 5,000 rows and 256 KiB of SQL a row, the evidence table's bound.
   A row nobody read for 7 days is deleted. used_at is written at most hourly.
   Out of backups, like query evidence.
-- **Boot.** Before it serves, the api reads its digest's and compiler's
-  rows into memory, the most recently used first, at most 1,000 and 8 MiB of
+- **Boot.** Before it serves, the api reads its compiler's rows whose digest
+  is their dataset's compile digest now into memory, the most recently used first, at most 1,000 and 8 MiB of
   SQL. Then, one at a time, it compiles a fixed probe for every dataset it
   serves, the most recently used first: anfra's first compile of a dataset in
   a fresh process loads the dataset, 0.1 to 4 seconds on a larger real
   project and about 0.1 seconds after that, and `/core.query` pays it even
   when the api holds the SQL. Then it compiles again up to 200 requests asked in the
-  last day under another digest or compiler: a deploy or an anfra upgrade. A stored request is sent only if
+  last day under another compiler or another digest of their dataset: an
+  anfra upgrade, or a deploy that changed what that dataset reads. A stored request is sent only if
   it passes the checks that precede a reader (valid input, well-formed AQL,
   no reserved name, no passthrough off the list). It waits at most 15 seconds
   and never refuses to start; the rest are compiled by their readers.
+- **Compiled ahead.** Built 12 December 2026 (`compile-ahead.ts`). A cold
+  read should compile nothing on its critical path, so the api compiles
+  before readers ask, and only compiles: no row, decision or mask.
+  - At boot, the stored requests to compile again go one per anfra process
+    at a time (`processes()`, from the process pool), never more at once than
+    one page read's gate (`PAGE_READ_ANFRA_LANES`), so a pass weighs on anfra
+    as one reader does. A compile names no process: the pool sends each to the
+    least busy one. Up to 200 per process and 2,000 in all. A row compiled again or ahead keeps the age of
+    the read it was compiled for, so nothing outlives 7 days unread. The boot waits at most 20 seconds, well
+    inside the healthcheck's minute; the rest go on after it serves, each
+    compile starting only while no reader's query waits for anfra and at
+    least half its slots are free.
+  - From 15 minutes before 00:00 UTC, the api compiles the next day's SQL
+    for every request of the last 7 days keyed by its day, from the next
+    day's start: anfra's `seeds.referenceTime`, set by the engine after
+    admission to 00:00:30 UTC of that day, inside the day and clear of its
+    midnight (readers read the day's key from 00:00:00). A request is kept for tomorrow only when a compile from
+    today's 00:00:30 gives exactly the SQL kept for today, so a reference
+    time that changes more than the dates keeps nothing. The probe's case
+    (c) pins that a compile from any time of a UTC day gives the same SQL.
+    It stops 30 seconds before midnight; what is left is compiled by its
+    readers, as before.
+  - It does not hold a page's planned queries that nobody read yet, nor a
+    row-scoped request, which is never stored. A page's default plan is
+    compiled ahead by the answer warm-up, per reader shape, once it lands.
 - **anfra restarts alone.** A restart by anfra's healthcheck leaves the api
   running and anfra with no dataset loaded. The api's 5-second health check
   reads anfra's `instance_id` from `/core.status`; when a healthy answer
@@ -248,6 +352,40 @@ for a fresh Profit page.
   request never starts it, and a restart seen during one probes once more
   after it.
 - **Row-scoped requests** read and write this process's memory only.
+
+## Keyed by what a dataset reads, 12 December 2026
+
+The served semantic source digest changes with any .aml file, so every deploy
+that changed one definition compiled every page's queries again at boot.
+Compiled SQL is now keyed by the dataset's compile digest instead
+(`dataset_digests` in the catalog, `compileDigest` in `compiled-sql.ts`).
+
+- **What it covers.** The files holding the dataset's own block and every
+  Model and Relationship block its code, SQL or AQL names, and every one
+  those name, to the end: a query model's `{{ #base }}` reads base. Names in
+  a description or label read nothing. Also the warehouse type and settings
+  from `stack.yml`, the dialect anfra compiles for. The catalog reads only
+  plain Model, Dataset and Relationship blocks and refuses `extend`, so no
+  other Dataset feeds a dataset's compile. anfra's version
+  and the week's first day are in the compiler stamp; the timezone is UTC.
+- **What falls back.** A dataset naming a model declared twice, and every
+  dataset when a file under `semantic/` is not read as AML, gets no digest
+  and is keyed by the whole digest, as before.
+- **Kept answers stay on the whole digest.** Their rows follow the SQL, so a
+  definition change that reached a dataset already changes them.
+- **A missed input costs a compile and one run.** If a digest missed an
+  input, the kept SQL differs from what anfra runs. anfra starts that run as
+  it announces its SQL, so it runs once on the warehouse before its proof;
+  the mismatch then drops the kept SQL, logs a warning, and proves anfra's
+  SQL before a row is read, so the reader gets an answer or the proof's
+  refusal. `semantic_source_dataset_digest_security_test.py` guards against
+  misses: a byte changed in any file whose Model or Relationship blocks a
+  dataset's names reach, to the end, must change that dataset's digest, on
+  the example project and on fixtures with standalone relationships and a
+  query model.
+- **Measured.** The example project: 9 datasets, 37 files; a one-file change
+  leaves 81% of datasets' SQL in place. A larger real project: 6 datasets,
+  61 files; 73%.
 
 ## When this stops being right
 

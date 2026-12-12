@@ -144,6 +144,7 @@ import { brandRoutes, publicFontPaths } from "./brand/routes.js";
 import { bodyLimit } from "./http/body-limit.js";
 import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
+import { compression } from "./http/compression.js";
 import { declaredAppCors } from "./http/cors.js";
 import { bearerCredential, isCrossSite } from "./http/same-origin.js";
 import {
@@ -309,6 +310,8 @@ export type AppEnv = {
     auditPrincipal: Principal;
     previewAudited: boolean;
     impersonationPrincipal?: Principal;
+    /** A refusal of 500 or more this request answered, which the request log explains. */
+    refusal?: ServiceError;
   };
 };
 
@@ -398,6 +401,10 @@ export function createApp(
   // at the first middleware, and each middleware added after it is timed.
   app.use(requestTiming((c) => routePath(c, -1)));
   timeEveryMiddleware(app);
+  // Every text answer is compressed for a client that accepts it, around
+  // every other middleware so each reads and writes the plain body
+  // (http/compression.ts).
+  app.use(compression());
   // The browser's headers first, so every answer carries them, a refusal or a
   // 404 too. The log next, so a request turned away is logged. Then the
   // limits, so no route, Better Auth included, reads a longer URL or body, and
@@ -1140,6 +1147,9 @@ export function createApp(
       async (c, path) => {
         const headers = new Headers(c.req.raw.headers);
         headers.set("accept", "application/json");
+        // Read here as text and carried in the HTML, which is compressed on
+        // its own way out (http/compression.ts).
+        headers.set("accept-encoding", "identity");
         return await app.fetch(
           new Request(new URL(path, c.req.url), {
             headers,

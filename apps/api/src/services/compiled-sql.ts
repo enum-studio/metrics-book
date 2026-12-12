@@ -19,7 +19,11 @@ export type CompiledSqlRequest = {
   aql: string;
   /** The input sent to anfra, with the row rules' filters joined. */
   input: QueryTransforms | undefined;
-  /** The served AML, as the catalog publisher recorded it. */
+  /**
+   * The served AML, as the catalog publisher recorded it: for compiled SQL,
+   * the digest of what the dataset's compile reads (compileDigest); for a
+   * kept answer, the whole source's.
+   */
   semanticSourceDigest: string | null;
   /**
    * The runs in force (RunsInForce.stamp): a publish or rollback changes it.
@@ -30,13 +34,36 @@ export type CompiledSqlRequest = {
   runs: string;
   /**
    * anfra compiles a relative date to the dates of its UTC day. A kept
-   * answer's key holds it. Compiled SQL's does not: only SQL that no day
-   * changes is kept, with fixed page dates or no date literal at all, and
-   * anfra must stream the kept SQL to run it (compile-each-query-once.md,
-   * "A new day").
+   * answer's key holds it. Compiled SQL's holds it only for SQL that holds
+   * through one UTC day and not every day (a relative period of a day or
+   * coarser); SQL that no day changes is keyed without it, and anfra must
+   * stream the kept SQL to run it (compile-each-query-once.md, "A new day").
    */
   utcDay: string;
 };
+
+/** What the api reads of the catalog to key a dataset's compiled SQL. */
+export type CompileDigests = {
+  semanticSourceDigest?: string;
+  /** The dataset's own compile digest, when the catalog has one for it. */
+  datasetDigest?(dataset: string): string | undefined;
+};
+
+/**
+ * The digest a dataset's compiled SQL is keyed and stored by: the digest of
+ * what its compile reads, its Dataset, the Models it lists or joins, the
+ * Relationships it names and the warehouse (semantic_source.dataset_digests),
+ * so a deploy that changes only other datasets keeps its SQL. The whole
+ * source's digest where the catalog has none for it, and nothing without
+ * that, so nothing is kept. Kept answers stay keyed by the whole source.
+ */
+export function compileDigest(
+  catalog: CompileDigests,
+  dataset: string,
+): string | undefined {
+  if (catalog.semanticSourceDigest === undefined) return undefined;
+  return catalog.datasetDigest?.(dataset) ?? catalog.semanticSourceDigest;
+}
 
 /**
  * The key of one request's SQL: a SHA-256 over all it is compiled from, the
@@ -45,6 +72,8 @@ export type CompiledSqlRequest = {
  */
 export function compiledSqlKey(
   request: Omit<CompiledSqlRequest, "runs" | "utcDay">,
+  /** The UTC day, for SQL that holds through that day only. */
+  day?: string,
 ): string {
   return createHash("sha256")
     .update(
@@ -53,13 +82,66 @@ export function compiledSqlKey(
         request.aql,
         request.input ?? null,
         request.semanticSourceDigest,
+        ...(day === undefined ? [] : [day]),
       ]),
     )
     .digest("hex");
 }
 
+/** How close to UTC midnight a day-keyed SQL is neither read nor kept. */
+export const DAY_TURN_MS = 30_000;
+
+/**
+ * The UTC day a request's SQL is keyed under, for SQL that holds through that
+ * day only: a relative period of a day or coarser. None for SQL that holds on
+ * every day, for a request that fits neither horizon (only SQL with no date
+ * literal is kept for it, as before), and within DAY_TURN_MS of midnight,
+ * when anfra could compile the run on the next day.
+ */
+export function compiledSqlDay(
+  horizon: { anyDay: boolean; oneDay: boolean },
+  at: number,
+): string | undefined {
+  if (horizon.anyDay || !horizon.oneDay) return undefined;
+  const day = new Date(at);
+  const next = Date.UTC(
+    day.getUTCFullYear(),
+    day.getUTCMonth(),
+    day.getUTCDate() + 1,
+  );
+  return next - at < DAY_TURN_MS ? undefined : utcDayOf(at);
+}
+
 /** The UTC calendar day of `at`, as YYYY-MM-DD. */
 export const utcDayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
+
+/** The UTC day after `at`'s, as YYYY-MM-DD. */
+export const nextUtcDayOf = (at: number) => {
+  const day = new Date(at);
+  return utcDayOf(
+    Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1),
+  );
+};
+
+/**
+ * The horizons a request's SQL holds through, read as a run reads them
+ * (query.ts): on every day, or through one UTC day. Both false without the
+ * served AML's digest or a source with a fixed calendar.
+ */
+export function compiledSqlHorizon(
+  catalog: { semanticSourceDigest?: string; fixedCalendarSource?: boolean },
+  aql: string,
+  input: QueryTransforms | undefined,
+): { anyDay: boolean; oneDay: boolean } {
+  const fixed =
+    catalog.semanticSourceDigest !== undefined &&
+    catalog.fixedCalendarSource === true;
+  const anyDay = fixed && fixedPageDates(aql, input);
+  return {
+    anyDay,
+    oneDay: anyDay || (fixed && fixedPageDates(aql, input, "one_day")),
+  };
+}
 
 /** anfra expands rolling hours and minutes into timestamp literals while
  * compiling. The same AQL can therefore produce new bounds within one UTC
@@ -75,48 +157,179 @@ export const hasIntradayBound = (sql: string): boolean =>
 export const hasCalendarBound = (sql: string): boolean =>
   /\d{4}-\d{2}-\d{2}/u.test(sql);
 
-// A page emits simple field projections, optional date grains and a pair of
-// absolute dates; an alert's period ends before its end date, a page's on it.
-// Recognize only those shapes. An arbitrary query
-// or structured transform can expand calendar periods in other ways.
-const SORT = /^([a-z_]\w*(?:\.[a-z_]\w*)?)\s+(?:asc|desc)$/iu;
+// A page emits simple field projections, optional date grains, date bounds
+// and a few plain filters. Recognize only those shapes. An arbitrary query or
+// structured transform can expand calendar periods in other ways, and what is
+// not recognized is compiled again.
+//
+// Two horizons. "any_day": the SQL is the same on every day, so it may be
+// kept without the day (compiled SQL). "one_day": the SQL is the same all
+// through one UTC day, so it may be replayed under a key that holds the day
+// (kept answers). anfra runs in UTC: a relative period of a day or coarser
+// ("last month", "last 30 days", "this year", "month to date") expands to the
+// same dates until midnight UTC. A window of hours or minutes, or anything not
+// classified here, never counts as either.
+export type DateHorizon = "any_day" | "one_day";
+
+const SORT =
+  /^([a-z_]\w*(?:\.[a-z_]\w*)?)\s+(?:asc|desc)(?:\s+nulls\s+(?:first|last))?$/iu;
 const PROJECTION =
   /^(?:[a-z_]\w*\s*:\s*)?([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s*\|\s*(?:day|week|month|quarter|year)\(\))?$/iu;
-const DATES =
-  /^([a-z_]\w*\.[a-z_]\w*)\s*>=\s*@\d{4}-\d{2}-\d{2}\s*,\s*\1\s*<=?\s*@\d{4}-\d{2}-\d{2}$/iu;
 const CLOCK_FIELD =
-  /(?:^|\.)(?:now|today|yesterday|tomorrow|current_(?:date|time|timestamp)|localtime|localtimestamp)$/iu;
+  /(?:^|\.)(?:now|today|yesterday|tomorrow|current_(?:date|time|timestamp|user|role)|session_user|localtime|localtimestamp)$/iu;
+const FIELD = /^[a-z_]\w*(?:\.[a-z_]\w*)?$/iu;
+const GRAIN = /^(?:day|week|month|quarter|year)$/iu;
+const ABSOLUTE_DATE = /^@\d{4}-\d{2}-\d{2}$/u;
+const DAY_UNIT = String.raw`(?:days?|weeks?|months?|quarters?|years?)`;
+// The relative periods of a day or coarser, as AQL writes them.
+const DAY_PERIOD = new RegExp(
+  String.raw`^@(?:today|yesterday|tomorrow|\(\s*(?:today|yesterday|tomorrow|(?:last|next|this|past)(?:\s+\d{1,4})?\s+${DAY_UNIT}|\d{1,4}\s+${DAY_UNIT}\s+ago|(?:week|month|quarter|year)\s+to\s+date)\s*\))$`,
+  "iu",
+);
+// A date bound, a relative period, or a null check on one plain field.
+const FILTER_ITEM =
+  /^([a-z_]\w*(?:\.[a-z_]\w*)?)\s*(?:(>=|>|<=|<|==)\s*(@\S+|@\([^()]*\))|(matches)\s*(@\S+|@\([^()]*\))|is\s+(?:not\s+)?null)$/iu;
 
-// page-plan emits one qualified absolute range per grouped KPI. The comma
-// inside where belongs to that range; only a closing parenthesis separates
-// it from the next measure. Every character of every measure must match,
-// however many measures the group has: what makes the SQL fixed is each
-// measure's shape, never their count.
-function fixedKpiMeasures(items: string): boolean {
-  const measures = items.split(/(?<=\))\s*,\s*/u);
-  return measures.every((item) => {
-    const measure = /^m\d+: ([a-z_]\w*) \| where\(([^()]*)\)$/u.exec(item);
-    const field = measure?.[1];
-    const date = DATES.exec(measure?.[2] ?? "")?.[1];
-    return (
-      !!field && !!date && !CLOCK_FIELD.test(field) && !CLOCK_FIELD.test(date)
-    );
-  });
+const plainField = (field: string) =>
+  FIELD.test(field) && !CLOCK_FIELD.test(field);
+
+const dateLiteral = (text: string, horizon: DateHorizon) =>
+  ABSOLUTE_DATE.test(text) || (horizon === "one_day" && DAY_PERIOD.test(text));
+
+/**
+ * Splits a clause's items at commas outside parentheses. Text with a quote,
+ * whose parentheses may sit inside a string, or with unbalanced parentheses
+ * gives nothing, and nothing is never fixed.
+ */
+function items(text: string): string[] {
+  if (/["'`]/u.test(text)) return [];
+  const found: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (char === "(") depth++;
+    else if (char === ")") depth--;
+    else if (char === "," && depth === 0) {
+      found.push(text.slice(from, at).trim());
+      from = at + 1;
+    }
+    if (depth < 0) return [];
+  }
+  found.push(text.slice(from).trim());
+  return depth === 0 ? found : [];
 }
 
+// segmentDimension's declaration: an ad hoc dimension that is one plain
+// field with its nulls as the empty string. Nothing else ahead of an explore
+// is recognized.
+const SEGMENT =
+  /^\s*dimension\s+([a-z_]\w*(?:\.[a-z_]\w*)?)\s*=\s*coalesce\(\s*([a-z_]\w*(?:\.[a-z_]\w*)?)\s*,\s*''\s*\)\s*;\s*$/iu;
+
+/** Whether a declaration line is a segment of one plain field. */
+function fixedSegment(line: string): boolean {
+  const found = SEGMENT.exec(line);
+  return (
+    found !== null &&
+    /(?:^|\.)page_segment_\w+$/iu.test(found[1] ?? "") &&
+    plainField(found[2] ?? "")
+  );
+}
+
+/** Whether every filter item is a date bound, a day period or a null check. */
+function fixedFilters(text: string, horizon: DateHorizon): boolean {
+  const all = items(text);
+  return (
+    all.length > 0 &&
+    all.every((item) => {
+      const found = FILTER_ITEM.exec(item);
+      if (!found || !plainField(found[1] ?? "")) return false;
+      if (found[2] !== undefined) return dateLiteral(found[3] ?? "", horizon);
+      // `matches` takes a period, never a bare date: only a day period.
+      if (found[4] !== undefined)
+        return horizon === "one_day" && DAY_PERIOD.test(found[5] ?? "");
+      return true;
+    })
+  );
+}
+
+// page-plan emits one bounded range per grouped KPI, inside where(). Every
+// measure must match, however many the group has: what makes the SQL fixed
+// is each measure's shape, never their count.
+function fixedKpiMeasures(text: string, horizon: DateHorizon): boolean {
+  const all = items(text);
+  return (
+    all.length > 0 &&
+    all.every((item) => {
+      const measure = /^m\d+: ([a-z_]\w*) \| where\((.*)\)$/u.exec(item);
+      return (
+        measure !== null &&
+        !CLOCK_FIELD.test(measure[1] ?? "") &&
+        fixedFilters(measure[2] ?? "", horizon)
+      );
+    })
+  );
+}
+
+// A page's own filters and a reader's row rules arrive as `is` filters on
+// plain fields with literal values. anfra compares those values as data, but
+// on a date field it may read text such as "today", "in 2 hrs" or "2hours" as
+// a time, so a value that could name one is not recognized: a digit next to a
+// letter, `@`, a word of a sub-day time, a digit outside a whole ISO date or
+// month ("15", "12/31", "-1" or "12:30" could count from now, by days or by
+// hours) and, for "any_day", a word of a calendar period. Absolute dates and
+// names are recognized. A value that
+// is only refused costs a compile.
+const MIXED = /@|\d\s*\p{L}|\p{L}\s*\d/u;
+const ISO_DATE = /^\d{4}-\d{2}(?:-\d{2})?$/u;
+const SUB_DAY_WORD =
+  /\b(?:now|noon|midnight|tonight|tmr|hours?|hrs?|minutes?|mins?|seconds?|secs?|current|clock)\b/iu;
+const DAY_WORD =
+  /\b(?:today|yesterday|tomorrow|last|next|this|past|ago|previous|days?|weeks?|weekend|months?|quarters?|years?|fortnight|[wmqy]td|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/iu;
+
+const fixedValue = (value: string | boolean, horizon: DateHorizon) =>
+  typeof value === "boolean" ||
+  (!MIXED.test(value) &&
+    !SUB_DAY_WORD.test(value) &&
+    (!/\d/u.test(value) || ISO_DATE.test(value)) &&
+    (horizon === "one_day" || !DAY_WORD.test(value)));
+
+/** Whether a query's structured input adds no period the horizon cannot hold. */
+function fixedInput(input: QueryTransforms, horizon: DateHorizon): boolean {
+  return (
+    input.conditions.length === 0 &&
+    input.filters.every(
+      (filter) =>
+        filter.operator === "is" &&
+        filter.modifier === undefined &&
+        filter.aggregation === undefined &&
+        plainField(filter.field) &&
+        filter.values.every((value) => fixedValue(value, horizon)),
+    ) &&
+    input.sorts.every((sort) => plainField(sort.field)) &&
+    input.dateDrills.every(
+      (drill) => plainField(drill.field) && GRAIN.test(drill.grain),
+    )
+  );
+}
+
+/**
+ * Whether a query compiles to the same SQL throughout the horizon: on every
+ * day ("any_day", the default), or through one UTC day ("one_day").
+ */
 export function fixedPageDates(
   aql: string,
   input: QueryTransforms | undefined,
+  horizon: DateHorizon = "any_day",
 ): boolean {
-  if (
-    input &&
-    (input.filters.length ||
-      input.conditions.length ||
-      input.dateDrills.length ||
-      input.sorts.length)
-  )
-    return false;
-  const body = /^\s*explore\s*\{([^]*)\}\s*$/iu.exec(aql)?.[1];
+  if (input && !fixedInput(input, horizon)) return false;
+  const lines = aql.trimStart().split("\n");
+  // A table's segment column: a declaration line per segment ahead of the
+  // explore, exactly as page-queries.ts segmentDimension writes it.
+  while (lines.length > 1 && /^\s*dimension\b/iu.test(lines[0] ?? "")) {
+    if (!fixedSegment(lines.shift() ?? "")) return false;
+  }
+  const body = /^\s*explore\s*\{([^]*)\}\s*$/iu.exec(lines.join("\n"))?.[1];
   if (body === undefined) return false;
   const clauses = /\s*(dimensions|measures|filters|sorts)\s*\{([^{}]*)\}/giuy;
   let end = 0;
@@ -125,18 +338,20 @@ export function fixedPageDates(
     if (!clause) return body.slice(end).trim() === "";
     end = clauses.lastIndex;
     const [, name = "", fields = ""] = clause;
-    const items = fields.trim();
+    const text = fields.trim();
     if (name.toLowerCase() === "filters") {
-      if (!DATES.test(items)) return false;
+      if (!fixedFilters(text, horizon)) return false;
       continue;
     }
-    if (name.toLowerCase() === "measures" && items.includes("| where(")) {
-      if (!fixedKpiMeasures(items)) return false;
+    if (name.toLowerCase() === "measures" && text.includes("| where(")) {
+      if (!fixedKpiMeasures(text, horizon)) return false;
       continue;
     }
     const fieldPattern = name.toLowerCase() === "sorts" ? SORT : PROJECTION;
-    for (const item of items.split(",")) {
-      const field = fieldPattern.exec(item.trim())?.[1];
+    const all = items(text);
+    if (all.length === 0) return false;
+    for (const item of all) {
+      const field = fieldPattern.exec(item)?.[1];
       if (!field || CLOCK_FIELD.test(field)) return false;
     }
   }
@@ -156,6 +371,12 @@ export type SharedCompile = {
   input: QueryTransforms | undefined;
   semanticSourceDigest: string;
   utcDay: string;
+  /**
+   * When readers last asked for it, for SQL compiled ahead of them: a row
+   * compiled ahead is as old as the read it was compiled for, so compiling
+   * ahead never keeps a request past the store's 7 days unread.
+   */
+  usedAt?: Date;
 };
 
 /** Where a governed query's compiled SQL is kept: memory, or memory and Postgres. */

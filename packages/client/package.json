@@ -1,6 +1,6 @@
 {
   "name": "@metrics-book/client",
-  "version": "0.5.1",
+  "version": "0.5.3",
   "description": "The typed client of Metrics Book's /api/v1 contract: generated types, an openapi-fetch wrapper and the api's refusals as errors.",
   "license": "Apache-2.0",
   "repository": {

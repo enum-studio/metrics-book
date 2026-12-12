@@ -41,7 +41,13 @@ function send(path: string, body: string) {
   const controller = new AbortController();
   const response = fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      // As the app's client sends it (OPENED_HERE_HEADER, api/client.ts).
+      ...(document.documentElement.hasAttribute("data-opened-here")
+        ? { "x-opened-here": "1" }
+        : {}),
+    },
     body,
     credentials: "include",
     signal: controller.signal,
@@ -91,8 +97,15 @@ function replay(path: string): boolean {
 /** Sends the body the HTML carries, when the app will build the same one. */
 function carried(path: string) {
   if (location.search !== "" || keeps(path)) return;
-  const block = document.getElementById(INLINE_ID);
-  if (block === null) return;
+  // The parser's block is a child of <body> itself; the app, which may have
+  // drawn already, never puts a script there (pages/page-inline.ts).
+  const block = [...document.body.children].find(
+    (child) =>
+      child.id === INLINE_ID &&
+      child.tagName === "SCRIPT" &&
+      child.getAttribute("type") === "application/json",
+  );
+  if (block === undefined) return;
   const inline: unknown = JSON.parse(block.textContent);
   if (typeof inline !== "object" || inline === null) return;
   const body: unknown = Reflect.get(inline, "read");

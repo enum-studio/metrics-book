@@ -17,9 +17,11 @@ import { forgetLastView, LAST_VIEW_KEY } from "../pages/last-view";
  * asked it, filter values included, so every page and filter combination is
  * kept on its own. The answers sit in this tab's sessionStorage, so no other
  * tab reads them. They come back only for the account that kept them,
- * checked against a fresh `/api/v1/me` before anything renders, so another
- * person's sign-in or a view as someone else never shows a previous
- * account's answers. When the version (`/api/v1/cache`) is the one they were
+ * checked against the document's own `/api/v1/me` before anything renders
+ * (the HTML's head preloads it, index.html), so a view as someone else, which
+ * loads a new document, never shows a previous account's answers. A sign-in
+ * as another person from another tab after the head was read is caught at
+ * the next reload; a sign-out, at the next 401. When the version (`/api/v1/cache`) is the one they were
  * read under, an answer inside the project's fresh window is shown without
  * asking the api; otherwise every answer is shown and asked again. Sign-out,
  * an ended session and the start or end of a view remove them
@@ -32,6 +34,9 @@ export const KEPT_FOR_MS = 60 * 60 * 1000;
 
 /** Writes wait this long after a change, so a burst of answers writes once. */
 const WRITE_AFTER_MS = 1000;
+// After that, the write waits for a quiet moment, no longer than this: a
+// page of many charts is still drawing a second after its answers land.
+const IDLE_WAIT_MS = 2000;
 
 /**
  * Queries never kept: whom the tab views as and the version must always be
@@ -354,13 +359,21 @@ export function keepAnswers(
 ) {
   forgotten = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let idle: number | undefined;
   // Whether the client holds anything not yet written since keeping began.
   let unwritten = true;
   const flush = () => {
     clearTimeout(timer);
+    if (idle !== undefined) cancelIdleCallback(idle);
     timer = undefined;
+    idle = undefined;
     unwritten = false;
     write(client, storage, Date.now());
+  };
+  const soon = () => {
+    if (typeof requestIdleCallback === "function")
+      idle = requestIdleCallback(flush, { timeout: IDLE_WAIT_MS });
+    else flush();
   };
   // As the page goes away, only what is not yet written: writing the same
   // answers again would hold up the next page's start, a reload's above all.
@@ -370,12 +383,13 @@ export function keepAnswers(
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" && event.type !== "removed") return;
     unwritten = true;
-    timer ??= setTimeout(flush, WRITE_AFTER_MS);
+    timer ??= setTimeout(soon, WRITE_AFTER_MS);
   });
   window.addEventListener("pagehide", leave);
   return () => {
     unsubscribe();
     clearTimeout(timer);
+    if (idle !== undefined) cancelIdleCallback(idle);
     window.removeEventListener("pagehide", leave);
   };
 }

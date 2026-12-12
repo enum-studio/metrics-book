@@ -41,8 +41,12 @@ from metrics_book.project.domain_exposure import (
 from metrics_book.project.domain_uses import aml_blocks
 from metrics_book.project.domains import DBT_PROJECT, load_domains
 from metrics_book.project.model_domains import model_domains_document
+from metrics_book.project.policy_reads import policy_reads_document
 
 FILE = "model_domains.json"
+# What the project's policies read beyond the question: the api keeps no answer
+# across requests when any policy reads more (project/policy_reads.py).
+POLICY_READS_FILE = "policy_reads.json"
 MANIFEST = "transform/target/manifest.json"
 # dbt compile of a large project on a quiet build host takes well under this.
 COMPILE_SECONDS = 600
@@ -177,6 +181,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(error, file=sys.stderr)
         return 1
     (arguments.output / FILE).write_text(json.dumps(document, separators=(",", ":")))
+    (arguments.output / POLICY_READS_FILE).write_text(
+        policy_reads_document(arguments.root)
+    )
     return 0
 
 

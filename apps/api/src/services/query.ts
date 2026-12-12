@@ -7,6 +7,7 @@ import {
   type QueryMasking,
   recheckStoredMasking,
   createPlacementReader,
+  placementCacheCatalogs,
   requestMasking,
   SOURCE_CHECK_PREFIX,
   STORED_RESULT_REFUSAL,
@@ -93,6 +94,7 @@ import {
   ROW_CAP,
   QUERY_MCP_MAX_BYTES,
   AnfraQueueTimeout,
+  ANSWER_CACHE_BYTES,
   QUERY_ANSWER_BYTES_HELD,
   type SemanticEngine,
   SemanticRefusal,
@@ -103,7 +105,12 @@ import type {
   ShowDataset,
 } from "../semantic/types.js";
 import type { ServiceCode } from "./codes.js";
-import { ServiceError, notFound, unavailable } from "./service-error.js";
+import {
+  ServiceError,
+  auditedAs,
+  notFound,
+  unavailable,
+} from "./service-error.js";
 export {
   ServiceError,
   notFound,
@@ -124,9 +131,11 @@ import { describedMetricTexts, metricText } from "./metric-text.js";
 import { visibleDatasets } from "./visibility.js";
 import type { RateLimiter } from "./rate-limit.js";
 import {
+  compileDigest,
   compiledSqlCache,
+  compiledSqlDay,
+  compiledSqlHorizon,
   compiledSqlKey,
-  fixedPageDates,
   hasCalendarBound,
   hasIntradayBound,
   type CompiledSql,
@@ -146,6 +155,8 @@ export interface DatasetCatalog {
   /** Every dataset the api serves, in no particular order. */
   names(): string[];
   semanticSourceDigest?: string;
+  /** A dataset's own compile digest (compiled-sql.ts, compileDigest). */
+  datasetDigest?(dataset: string): string | undefined;
   fixedCalendarSource?: boolean;
   rowRules?(dataset: string): readonly RowRule[];
   rowJoins?(dataset: string): readonly RowJoin[];
@@ -268,6 +279,12 @@ export type QueryAnswer<Id extends string | null = string> = Omit<
   };
 
 type QueryOptions = NonNullable<Parameters<QueryService["queryDataset"]>[2]>;
+
+/** Runs one anfra call when the caller's gate admits it, holding it until it settles. */
+export type AnfraGate = <T>(
+  call: () => Promise<T>,
+  deadline?: AbortSignal,
+) => Promise<T>;
 function requireStoredAnswer(
   answer: QueryAnswer<string | null>,
 ): asserts answer is QueryAnswer {
@@ -356,6 +373,13 @@ export interface QueryService {
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
       /**
+       * Admits each anfra call this query makes, a compile or a run. A page
+       * read passes one gate for all its queries, so anfra works on a few of
+       * them at a time, top of the page first, while the answers anfra need
+       * not touch run on wider lanes.
+       */
+      anfraGate?: AnfraGate;
+      /**
        * Where a page puts this query: its position, which goes to anfra
        * first among the reader's own, and the page read it belongs to.
        */
@@ -382,20 +406,6 @@ const MAX_LINK = 2048;
 
 type DatasetAction =
   "describe" | "query" | "read_query_result" | "download_query_result";
-
-/** Kept SQL that anfra no longer compiles the same way: a retry compiles afresh. */
-const compiledPlanChanged = () =>
-  new ServiceError(
-    503,
-    "compiled_plan_changed",
-    "The query's definitions or published data changed while it ran. Retry in a few seconds.",
-    5,
-    {
-      field: "aql",
-      rule: "anfra runs the SQL proved for the query before it ran.",
-      suggestion: "Retry in a few seconds.",
-    },
-  );
 
 const auditError = (error: unknown) =>
   error instanceof AnfraQueueTimeout
@@ -1243,7 +1253,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
     maskingKey,
   } = deps;
   const { ui } = deps;
-  const placements = createPlacementReader(pool);
+  // One kept tag catalog per served dataset, so each first reader finds one.
+  const placements = createPlacementReader(
+    pool,
+    placementCacheCatalogs(catalog.names().length),
+  );
   const tagPolicies = deps.tagPolicies ?? catalogTagPolicies(pool);
   const logger = deps.logger ?? createLogger("warn");
   // Compiled SQL lives with the service, as definitions do; its key also
@@ -1251,7 +1265,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
   const compiledSql = deps.compiledSql ?? compiledSqlCache();
   // Answers too, keyed as compiled SQL is and by the limits they were read
   // under; each also names the mask set of the reader that filled it.
-  const queryAnswers = deps.queryAnswers ?? queryAnswerCache();
+  const queryAnswers =
+    deps.queryAnswers ?? queryAnswerCache({ bytes: ANSWER_CACHE_BYTES });
   const now = deps.now ?? Date.now;
   // Definitions change on redeploy: a successful read lives until a later
   // passed catalog sync (governedMetricNames).
@@ -1553,7 +1568,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       status: answer.code,
       ...(answer.cause !== undefined && { error: auditError(answer.cause) }),
     });
-    throw answer;
+    throw auditedAs(answer, requestId);
   }
 
   async function takeRate(
@@ -1695,7 +1710,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         answer.code === "engine_unavailable"
       )
         throw error;
-      throw answer;
+      throw auditedAs(answer, requestId);
     }
     const summary = describeResult(result.value);
     const discard = () => {
@@ -1741,7 +1756,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           reason,
           status: error.code,
         });
-        throw error;
+        throw auditedAs(error, requestId);
       });
     const metadata =
       resourceId === id
@@ -1798,7 +1813,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         bytes: 0,
         status: error instanceof ServiceError ? error.code : "unavailable",
       });
-      throw error;
+      throw error instanceof ServiceError ? auditedAs(error, requestId) : error;
     }
     // The stored answer's tags, decided again for this reader. A tag it shows
     // in the clear that is masked for the reader now refuses the read; the
@@ -1832,7 +1847,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           masking: error.audit,
         }),
       });
-      throw refused;
+      throw auditedAs(refused, requestId);
     }
     return { ...metadata, masking };
   }
@@ -2134,7 +2149,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             rows: 0,
             bytes: 0,
           });
-          throw engineFailure(error);
+          throw auditedAs(engineFailure(error), requestId);
         }
         let rows = 0,
           bytes = 0,
@@ -2320,6 +2335,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         sourceCheck,
         onMasking,
         prepaid,
+        anfraGate,
         boundByExport,
         rowScopeCheck,
         place,
@@ -2723,22 +2739,39 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       maxBytes,
                     })
                   : null;
+              // Compiled SQL is keyed by what this dataset's compile reads,
+              // so a deploy that changes only other datasets keeps it; the
+              // kept answer above stays keyed by the whole source.
+              const sqlDigest = compileDigest(catalog, dataset) ?? null;
+              const compileNow = () =>
+                engine
+                  .compile({ dataset, aql, input, signal: deadline })
+                  .catch(withhold);
               const compile = async () =>
                 (
-                  await engine
-                    .compile({ dataset, aql, input, signal: deadline })
-                    .catch(withhold)
+                  await (anfraGate
+                    ? anfraGate(compileNow, deadline)
+                    : compileNow())
                 ).sql;
               let keptAnswer =
-                answerKey === null ? undefined : queryAnswers.get(answerKey);
-              const fixedDates =
-                catalog.semanticSourceDigest !== undefined &&
-                catalog.fixedCalendarSource === true &&
-                fixedPageDates(aql, input);
+                answerKey === null ? undefined : queryAnswers.header(answerKey);
+              // fixedDates: its SQL holds on every day, kept without the day.
+              // dayDates: its SQL holds through this UTC day, which the kept
+              // answer's key holds: a relative period of a day or coarser
+              // replays without a compile; a window of hours never does. The
+              // compile ahead (compile-ahead.ts) reads them the same way.
+              const { anyDay: fixedDates, oneDay: dayDates } =
+                compiledSqlHorizon(catalog, aql, input);
+              // SQL that holds through this UTC day only is keyed with it,
+              // and is neither read nor kept close to midnight.
+              const sqlDay = compiledSqlDay(
+                { anyDay: fixedDates, oneDay: dayDates },
+                now(),
+              );
               let freshSql: string | undefined;
               if (
                 keptAnswer !== undefined &&
-                !fixedDates &&
+                !dayDates &&
                 hasCalendarBound(keptAnswer.sql)
               ) {
                 freshSql = await compile();
@@ -2759,7 +2792,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 const key =
                   compiledRequest === undefined
                     ? null
-                    : compiledSqlKey(compiledRequest);
+                    : compiledSqlKey(
+                        { ...compiledRequest, semanticSourceDigest: sqlDigest },
+                        sqlDay,
+                      );
                 const kept =
                   freshSql === undefined
                     ? (keptAnswer?.sql ??
@@ -2809,19 +2845,28 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 }
               };
               // A kept answer serves this reader only after the reader's own
-              // proof passed on the kept SQL (above), its own masking was
-              // decided on the kept header, and its mask set is the one the
-              // answer was read under. Its rows are masked for this reader on
-              // the way out, as a run's are. Otherwise anfra runs the query.
+              // proof passed on the kept SQL (above) and its own masking was
+              // decided on the kept header. Its rows are found by the SQL it
+              // proved and its mask set, so they are rows read for this SQL
+              // under this mask set. They are masked for this reader on the
+              // way out, as a run's are. Otherwise anfra runs the query.
               let replayed:
                 Awaited<ReturnType<typeof engine.queryRows>> | undefined;
-              if (keptAnswer !== undefined) {
+              if (keptAnswer !== undefined && compiledRequest !== undefined) {
                 await onHeader(structuredClone(keptAnswer.queryColumns), [
                   ...keptAnswer.fields,
                 ]);
-                if (maskSetOf(masking?.stored() ?? null) === keptAnswer.mask) {
+                const keptRows = queryAnswers.rows({
+                  sql: proved?.sql ?? keptAnswer.sql,
+                  runs: compiledRequest.runs,
+                  utcDay: compiledRequest.utcDay,
+                  limit: rowLimit,
+                  maxBytes,
+                  mask: maskSetOf(masking?.stored() ?? null),
+                });
+                if (keptRows !== undefined) {
                   executionVerified = true;
-                  for (const rows of keptAnswer.batches) {
+                  for (const rows of keptRows) {
                     deadline.throwIfAborted();
                     await onBatch(
                       rows.map((row) => [...row]),
@@ -2840,9 +2885,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               }
               if (replayed === undefined && answerKey !== null)
                 recorder = answerRecorder();
-              const streamed =
-                replayed ??
-                (await engine
+              const runRows = () =>
+                engine
                   .queryRows(
                     principal,
                     {
@@ -2857,20 +2901,33 @@ export function createQueryService(deps: QueryDeps): QueryService {
                         : async (sql: string) => {
                             stream.matched = sql === proved?.sql;
                             // Kept SQL must be the SQL anfra runs. Otherwise the
-                            // answer is refused and the SQL dropped, so the next
-                            // ask compiles afresh: a deploy, a publish or UTC
-                            // midnight came between. A fresh compile that anfra
-                            // compiles differently to run is proved again below,
-                            // as before, and never kept.
-                            if (!stream.matched && proved?.kept) {
+                            // kept SQL is dropped, and the SQL anfra runs is
+                            // proved here, before its first row is read, as a
+                            // fresh compile anfra compiles differently is: this
+                            // request's own proof, and nothing of it kept. A
+                            // deploy or UTC midnight came between, or a dataset
+                            // digest missed an input of its compile; the
+                            // warning shows the last. A proof that refuses the
+                            // SQL refuses the answer, as for any compile.
+                            if (
+                              !stream.matched &&
+                              proved?.kept &&
+                              sqlDay !== undefined &&
+                              utcDayOf(now()) !== sqlDay
+                            ) {
+                              if (proved.key) compiledSql.delete(proved.key);
+                              logger.info(
+                                "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
+                                { dataset, reason: "compiled_day_ended" },
+                              );
+                            } else if (!stream.matched && proved?.kept) {
                               if (proved.key) compiledSql.delete(proved.key);
                               if (answerKey !== null)
                                 queryAnswers.delete(answerKey);
                               logger.warn(
-                                "anfra ran SQL other than the kept SQL proved for it",
+                                "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
                                 { dataset, reason: "compiled_plan_changed" },
                               );
-                              throw compiledPlanChanged();
                             }
                             await proveFirst(sql);
                             executionVerified = true;
@@ -2880,14 +2937,19 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     },
                     onBatch,
                   )
-                  .catch(withhold));
+                  .catch(withhold);
+              const streamed =
+                replayed ??
+                (await (anfraGate ? anfraGate(runRows, deadline) : runRows()));
               // anfra compiled the proved SQL again for this run: keep it.
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.
               const noTimestampBounds = !hasIntradayBound(streamed.sql);
               if (
                 noTimestampBounds &&
-                (fixedDates || !hasCalendarBound(streamed.sql)) &&
+                (fixedDates ||
+                  sqlDay !== undefined ||
+                  !hasCalendarBound(streamed.sql)) &&
                 executionVerified &&
                 stream.matched &&
                 proved?.key &&
@@ -2898,13 +2960,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 compiledSql.set(
                   proved.key,
                   proved.sql,
-                  rowScope === null && compiledRequest?.semanticSourceDigest
+                  rowScope === null && compiledRequest && sqlDigest !== null
                     ? {
                         dataset,
                         aql,
                         input,
-                        semanticSourceDigest:
-                          compiledRequest.semanticSourceDigest,
+                        semanticSourceDigest: sqlDigest,
                         utcDay: compiledRequest.utcDay,
                       }
                     : undefined,
@@ -3001,7 +3062,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   has_more: streamed.has_more,
                   timings: structuredClone(streamed.timings),
                 });
-                if (answer !== undefined) queryAnswers.set(answerKey, answer);
+                if (answer !== undefined && compiledRequest !== undefined)
+                  queryAnswers.keep(answerKey, answer, {
+                    runs: compiledRequest.runs,
+                    utcDay: compiledRequest.utcDay,
+                    limit: rowLimit,
+                    maxBytes,
+                  });
               }
               deadline.throwIfAborted();
               const stored =
@@ -3483,7 +3550,8 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
   if (error instanceof ServiceError) return error;
   if (error instanceof QueryEvidenceUnavailable) {
     if (error.code === "query_evidence_too_large") return sqlTooLarge();
-    return unavailable();
+    // The cause is logged by its name, code and frames, never its message.
+    return unavailable(error);
   }
   if (error instanceof AnswerBudgetFull)
     return new ServiceError(

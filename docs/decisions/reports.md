@@ -471,7 +471,7 @@ report reads and writes to shared stores and access to other step processes.
 The worker runs the driver and browser as uid and gid 1002, without groups or
 capabilities. They cannot read or write the build, marts or backup stores or
 read uid 1000 and 1001 process environments, memory or file descriptors.
-The image seeds the build root at mode 2770 and the marts root at 3770.
+The image seeds the build root at mode 2770 and the marts root at 2750.
 Before dropping root, the entrypoint repairs existing volume roots as their
 owner, through an isolated helper given only public store URIs. Anfra and
 project steps use uid 1000; serve_init, the worker, backup and restore use
