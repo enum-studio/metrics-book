@@ -107,18 +107,129 @@ export function withLeading(
 // back the row it wrote.
 const COLUMNS = `insert into audit_event (principal_kind, principal_id, via, client_id,
   session_id, request_id, action, resource_kind, resource_id, decision, reason,
-  dataset, metrics, aql_hash, sql_hash, rows, bytes, duration_ms, status, error, roles, preview_actor_id, after)
+  dataset, metrics, aql_hash, sql_hash, rows, bytes, duration_ms, status, error, roles, preview_actor_id, after, at)
   values `;
-const WIDTH = 23;
-/** One insert of `count` rows, each row's 23 values in column order. */
+/** Each row's values; the last is how long, in microseconds, it waited to be written. */
+const WIDTH = 24;
+/**
+ * One insert of `count` rows, each row's values in column order. A row's
+ * `at` is Postgres's clock less the time the row waited in the batch, so it
+ * is when the row was recorded, on the same clock as every other row.
+ */
 const insertOf = (count: number) =>
   COLUMNS +
-  Array.from(
-    { length: count },
-    (_, row) =>
-      `(${Array.from({ length: WIDTH }, (_, column) => `$${String(row * WIDTH + column + 1)}`).join(", ")})`,
-  ).join(", ");
-const INSERT = insertOf(1);
+  Array.from({ length: count }, (_, row) => {
+    const at = (column: number) => `$${String(row * WIDTH + column + 1)}`;
+    return `(${Array.from({ length: WIDTH - 1 }, (_, column) => at(column)).join(", ")}, now() - ${at(WIDTH - 1)}::bigint * interval '1 microsecond')`;
+  }).join(", ");
+/**
+ * The most rows one insert carries: Postgres takes at most 65,535 values
+ * in a statement.
+ */
+const BATCH_ROWS = 2000;
+
+/** One caller's rows, written together, in order, or not at all. */
+type Waiting = {
+  rows: unknown[][];
+  recorded: number;
+  done: (error?: AuditUnavailable) => void;
+};
+
+/**
+ * True when Postgres refused the statement itself, so it rolled back and
+ * wrote nothing; false for a lost connection or a failed commit, which may
+ * have committed.
+ */
+function refusedByPostgres(cause: unknown): boolean {
+  if (typeof cause !== "object" || cause === null || !("code" in cause))
+    return false;
+  const { code } = cause;
+  return (
+    typeof code === "string" &&
+    /^[0-9A-Z]{5}$/.test(code) &&
+    !["08", "40", "53", "57", "58", "XX"].includes(code.slice(0, 2))
+  );
+}
+
+/**
+ * Writes rows through `pool` as they are recorded, one insert at a time:
+ * the rows recorded while an insert is being written go together in the
+ * next, so under load one commit carries many readers' rows, and a lone row
+ * is written at once. Every caller waits for the commit that holds its own
+ * rows. Rows keep the order they were recorded in. When Postgres refuses an
+ * insert of several callers' rows, each caller's rows are written again
+ * alone, in order, so one caller's bad row refuses only that caller; when
+ * the connection or the commit fails, every caller in the insert is refused.
+ */
+function batchedInsert(pool: Pool): (rows: unknown[][]) => Promise<void> {
+  const waiting: Waiting[] = [];
+  let writing = false;
+  let scheduled = false;
+  const insert = async (batch: readonly Waiting[]) => {
+    const now = performance.now();
+    const rows = batch.flatMap(({ rows: each, recorded }) =>
+      each.map((values) => [
+        ...values,
+        String(Math.max(0, Math.round((now - recorded) * 1000))),
+      ]),
+    );
+    await pool.query(insertOf(rows.length), rows.flat());
+  };
+  const write = async () => {
+    scheduled = false;
+    if (writing || waiting.length === 0) return;
+    writing = true;
+    const batch: Waiting[] = [];
+    let count = 0;
+    for (
+      let next = waiting[0];
+      next !== undefined &&
+      (batch.length === 0 || count + next.rows.length <= BATCH_ROWS);
+      next = waiting[0]
+    ) {
+      batch.push(next);
+      count += next.rows.length;
+      waiting.shift();
+    }
+    try {
+      await insert(batch);
+      for (const each of batch) each.done();
+    } catch (cause) {
+      if (batch.length === 1 || !refusedByPostgres(cause))
+        for (const each of batch) each.done(new AuditUnavailable({ cause }));
+      else
+        for (const each of batch)
+          await insert([each]).then(
+            () => {
+              each.done();
+            },
+            (alone: unknown) => {
+              each.done(new AuditUnavailable({ cause: alone }));
+            },
+          );
+    } finally {
+      writing = false;
+      if (waiting.length > 0) void write();
+    }
+  };
+  return (rows) =>
+    new Promise<void>((resolve, reject) => {
+      waiting.push({
+        rows,
+        recorded: performance.now(),
+        done: (error) => {
+          if (error === undefined) resolve();
+          else reject(error);
+        },
+      });
+      // The rows recorded in this turn of the event loop go together; a
+      // write already under way takes the next ones as soon as it ends.
+      if (!writing && !scheduled) {
+        scheduled = true;
+        setImmediate(() => void write());
+      }
+    });
+}
 
 // Any adapter can receive a repeated download credential, including inside a resource name.
 function auditValue(value: unknown): unknown {
@@ -132,6 +243,7 @@ function auditValue(value: unknown): unknown {
  * insert and do nothing else. No other pool in the api inserts here.
  */
 export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
+  const write = batchedInsert(auditPool);
   const log: AuditLog = {
     async recordAll(events) {
       if (events.length === 0) return;
@@ -140,11 +252,7 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
         for (const event of events) await log.record(event);
         return;
       }
-      await auditPool
-        .query(insertOf(events.length), events.flatMap(valuesOf))
-        .catch((cause: unknown) => {
-          throw new AuditUnavailable({ cause });
-        });
+      await write(events.map(valuesOf));
     },
     async record(event) {
       const { principal } = event;
@@ -186,9 +294,7 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
           });
         return;
       }
-      await auditPool.query(INSERT, valuesOf(event)).catch((cause: unknown) => {
-        throw new AuditUnavailable({ cause });
-      });
+      await write([valuesOf(event)]);
     },
   };
   return log;

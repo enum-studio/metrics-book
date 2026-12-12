@@ -476,4 +476,108 @@ describe("rows written together", () => {
     ).rejects.toBeInstanceOf(AuditUnavailable);
     expect(await rowsOf([parent, child])).toEqual([]);
   });
+
+  // Several readers' rows recorded at once share one insert and one commit;
+  // each reader waits for the commit that holds its own rows.
+  const counted = (pool: pg.Pool) => {
+    const statements: string[] = [];
+    const log = createAuditLog(
+      new Proxy(pool, {
+        get(target, name, receiver) {
+          if (name !== "query")
+            return Reflect.get(target, name, receiver) as unknown;
+          return (text: string, values: unknown[]) => {
+            statements.push(text);
+            return target.query(text, values);
+          };
+        },
+      }),
+      accessPool,
+    );
+    return { log, statements };
+  };
+
+  it("writes the rows several readers record at once in one insert, in the order recorded, each at its own time", async () => {
+    const ids = Array.from({ length: 6 }, () => randomUUID());
+    requests.push(...ids);
+    const { log, statements } = counted(writer);
+    const before = (await reader.query<{ now: Date }>("select now()")).rows[0]
+      ?.now;
+    // Three readers, each a link row and a decision row written together,
+    // all recorded in the same turn.
+    await Promise.all(
+      [0, 2, 4].map((at) =>
+        recordEach(log, events(ids[at] ?? "", ids[at + 1] ?? "")),
+      ),
+    );
+    expect(statements).toHaveLength(1);
+    const rows = (
+      await reader.query<{ request_id: string; at: Date; id: string }>(
+        "select request_id, at, id from audit_event where request_id=any($1::uuid[]) order by id",
+        [ids],
+      )
+    ).rows;
+    expect(rows.map((row) => row.request_id)).toEqual(ids);
+    for (const row of rows) {
+      expect(row.at.getTime()).toBeGreaterThanOrEqual(before?.getTime() ?? 0);
+      expect(row.at.getTime()).toBeLessThanOrEqual(Date.now() + 60_000);
+    }
+  });
+
+  it("refuses every reader in an insert that could not be committed, and writes none of their rows", async () => {
+    const ids = Array.from({ length: 4 }, () => randomUUID());
+    requests.push(...ids);
+    // Nothing listens on this port: the insert never reaches Postgres.
+    const unreachable = new URL(roleUrl("audit_writer"));
+    unreachable.port = "1";
+    const gone = new pg.Pool({
+      connectionString: unreachable.toString(),
+      connectionTimeoutMillis: 2000,
+    });
+    const { log, statements } = counted(gone);
+    const reads = await Promise.allSettled([
+      recordEach(log, events(ids[0] ?? "", ids[1] ?? "")),
+      recordEach(log, events(ids[2] ?? "", ids[3] ?? "")),
+    ]);
+    await gone.end();
+    expect(statements).toHaveLength(1);
+    for (const read of reads) {
+      expect(read.status).toBe("rejected");
+      if (read.status === "rejected")
+        expect(read.reason).toBeInstanceOf(AuditUnavailable);
+    }
+    expect(await rowsOf(ids)).toEqual([]);
+  });
+
+  it("refuses only the reader whose row Postgres refuses, and writes every other reader's rows once", async () => {
+    const ids = Array.from({ length: 6 }, () => randomUUID());
+    requests.push(...ids);
+    const { log, statements } = counted(writer);
+    const [link, decided] = events(ids[2] ?? "", ids[3] ?? "");
+    if (link === undefined || decided === undefined)
+      throw new Error("no event");
+    const reads = await Promise.allSettled([
+      recordEach(log, events(ids[0] ?? "", ids[1] ?? "")),
+      // The table's check constraint refuses any other decision.
+      recordEach(log, [link, { ...decided, decision: "maybe" as "allow" }]),
+      recordEach(log, events(ids[4] ?? "", ids[5] ?? "")),
+    ]);
+    expect(reads.map((read) => read.status)).toEqual([
+      "fulfilled",
+      "rejected",
+      "fulfilled",
+    ]);
+    const [, refused] = reads;
+    if (refused.status === "rejected")
+      expect(refused.reason).toBeInstanceOf(AuditUnavailable);
+    // One insert for all three, then each reader's rows alone.
+    expect(statements).toHaveLength(4);
+    const rows = await rowsOf(ids);
+    expect(rows.map((row) => row.request_id)).toEqual([
+      ids[0],
+      ids[1],
+      ids[4],
+      ids[5],
+    ]);
+  });
 });
