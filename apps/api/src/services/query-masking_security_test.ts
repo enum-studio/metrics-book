@@ -2846,7 +2846,11 @@ describe("a governed query compiled once", () => {
     expect(changed.masked_fields).toEqual([
       expect.objectContaining({ field: "c", mask: "sha256" }),
     ]);
-    expect(changed.result.records).toEqual(first.result.records);
+    // A limit with no sort lets anfra pick any 20 customers on each run:
+    // each row is checked against every row the viewer may read, masked.
+    expect(changed.result.records).toHaveLength(first.result.records.length);
+    for (const [value] of changed.result.records)
+      if (value !== null) expect(value).toMatch(/^h_[0-9a-f]{16}$/);
     // The kept SQL is gone, and the run's SQL was not kept in its place:
     // the next ask compiles again, and that compile is kept.
     skew = false;
@@ -2854,6 +2858,13 @@ describe("a governed query compiled once", () => {
     expect(asked).toEqual({ rows: 3, compiles: 2 });
     await ask();
     expect(asked).toEqual({ rows: 4, compiles: 2 });
+    const every = new Set(
+      (await everyRow(queries, viewer(), byCustomer)).records.map((row) =>
+        JSON.stringify(row),
+      ),
+    );
+    for (const row of [...first.result.records, ...changed.result.records])
+      expect(every.has(JSON.stringify(row))).toBe(true);
   });
 
   it("refuses the SQL anfra runs before a row is read when it differs from the kept SQL and its proof refuses it", async () => {
@@ -2972,12 +2983,16 @@ describe("a governed query compiled by another api process", () => {
     const second = shared(apiProcess());
     // The changed row is proved, then anfra streams other SQL: that SQL is
     // proved in the same request, answers, and is not kept.
+    // Every country fits under the limit, in whatever order a run gives.
+    const rows = (records: readonly unknown[][]) =>
+      records.map((row) => JSON.stringify(row)).sort();
+    expect(answer.result.records.length).toBeLessThan(20);
     const changed = await ask(second.queries);
-    expect(changed.result.records).toEqual(answer.result.records);
+    expect(rows(changed.result.records)).toEqual(rows(answer.result.records));
     expect(second.asked).toEqual({ rows: 1, compiles: 0 });
     await settled(0);
     const again = await ask(second.queries);
-    expect(again.result.records).toEqual(answer.result.records);
+    expect(rows(again.result.records)).toEqual(rows(answer.result.records));
     expect(second.asked).toEqual({ rows: 2, compiles: 1 });
     await settled(1);
     expect((await stored())[0]?.sql.startsWith("/* changed */")).toBe(false);
@@ -3549,7 +3564,7 @@ describe("a query answer kept in memory", () => {
         queries,
         queryAnswers: cache,
         pagePaths: [],
-        assignedShapes: () => Promise.resolve([]),
+        readerShapes: () => Promise.resolve([]),
         logger: createLogger("error"),
         pauseMs: 0,
         spacingMs: 0,
@@ -3792,7 +3807,22 @@ describe("a query answer kept across a restart", () => {
       const after = apiProcess(store());
       const clearAgain = await ask(after.queries, reader());
       expect(after.asked.rows).toBe(1);
-      expect(clearAgain.result.records).toEqual(clear.result.records);
+      // A limit with no sort lets anfra pick any 20 customers on each run,
+      // so the second answer is checked row by row against every real row:
+      // each is a clear value, none a hash and none from the masked rows.
+      const real = new Set(
+        (await everyRow(after.queries, reader(), byCustomer)).records.map(
+          (row) => JSON.stringify(row),
+        ),
+      );
+      expect(clearAgain.result.records).toHaveLength(
+        clear.result.records.length,
+      );
+      for (const row of clearAgain.result.records) {
+        expect(real.has(JSON.stringify(row))).toBe(true);
+        if (typeof row[0] === "string") expect(rest[0]).not.toContain(row[0]);
+      }
+      expect(hashedOnce(clearAgain.result.records)).toBe(false);
     } finally {
       await served.drop();
     }

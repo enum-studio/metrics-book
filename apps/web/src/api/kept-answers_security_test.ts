@@ -16,7 +16,10 @@ import {
   KEPT_KEY,
   keepAnswers,
   restoreKept,
+  takeProfile,
 } from "./kept-answers";
+import { meQuery } from "./account";
+import { LAST_VIEW_KEY, LAST_VIEW_LAYER } from "../pages/last-view";
 
 const ada: Account = {
   kind: "person",
@@ -25,6 +28,7 @@ const ada: Account = {
   name: "Ada",
   theme: "system",
   may_admin: false,
+  access_version: "v1",
 };
 const bo: Account = { ...ada, id: "person-bo", email: "bo@example.com" };
 
@@ -77,6 +81,26 @@ it("never shows one account's answers to another", async () => {
   expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
 });
 
+it("drops the answers once the account's access has changed", async () => {
+  keptBy(ada);
+  const client = reloadedAs({ ...ada, access_version: "v2" });
+  await restoreKept(client);
+  expect(client.getQueryData(["values", "net_sales"])).toBeUndefined();
+  expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
+});
+
+it("drops a painted page when the account's access has changed", async () => {
+  keptBy(ada);
+  sessionStorage.setItem(LAST_VIEW_KEY, "{}");
+  document.body.insertAdjacentHTML(
+    "afterbegin",
+    `<div id="${LAST_VIEW_LAYER}"></div>`,
+  );
+  await restoreKept(reloadedAs({ ...ada, access_version: "v2" }));
+  expect(document.getElementById(LAST_VIEW_LAYER)).toBeNull();
+  expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
+});
+
 it("drops the answers when the account cannot be confirmed", async () => {
   keptBy(ada);
   // No account in the cache, and the test has no api: /api/v1/me fails.
@@ -107,7 +131,7 @@ it("never keeps whom the tab views as, or data JSON cannot carry", () => {
     owner: string;
     state: { queries: { queryKey: string[] }[] };
   };
-  expect(kept.owner).toBe("person:person-ada");
+  expect(kept.owner).toBe("person:person-ada:v1");
   expect(kept.state.queries.map((query) => query.queryKey[0]).sort()).toEqual([
     "catalog",
     "me",
@@ -165,6 +189,26 @@ it("keeps nothing more once the tab has left its account", () => {
   expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
 });
 
+it("keeps the tab's access when the theme is saved, and forgets all it kept once that access moved", () => {
+  const client = new QueryClient();
+  client.setQueryData(["me"], ada);
+  takeProfile(client, { ...ada, theme: "dark" });
+  expect(client.getQueryData(meQuery.queryKey)).toEqual({
+    ...ada,
+    theme: "dark",
+  });
+
+  keptBy(ada);
+  client.setQueryData(["catalog"], { names: ["net_sales"] });
+  const stop = keepAnswers(client);
+  // An admin changed the reader's access mid-session, then they saved a theme.
+  takeProfile(client, { ...ada, theme: "light", access_version: "v2" });
+  window.dispatchEvent(new Event("pagehide"));
+  stop();
+  expect(client.getQueryData(meQuery.queryKey)?.access_version).toBe("v1");
+  expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
+});
+
 it("never keeps the admin screens or a query read as static", async () => {
   const client = new QueryClient();
   client.setQueryData(["me"], ada);
@@ -180,6 +224,22 @@ it("never keeps the admin screens or a query read as static", async () => {
     state: { queries: { queryKey: string[] }[] };
   };
   expect(kept.state.queries.map((query) => query.queryKey[0])).toEqual(["me"]);
+});
+
+it("never keeps the curation screen's teams, only the person's own home", () => {
+  const client = new QueryClient();
+  client.setQueryData(["me"], ada);
+  client.setQueryData(["curation", "home"], { sections: [] });
+  client.setQueryData(["curation", "teams"], [{ role: "viewer" }]);
+  client.setQueryData(["curation", "team", "viewer"], { sections: [] });
+  client.setQueryData(["curation", "alert-editors"], []);
+  leave(client);
+  const kept = JSON.parse(sessionStorage.getItem(KEPT_KEY) ?? "null") as {
+    state: { queries: { queryKey: string[] }[] };
+  };
+  expect(
+    kept.state.queries.map((query) => query.queryKey.join("/")).sort(),
+  ).toEqual(["curation/home", "me"]);
 });
 
 it("puts back no single answer read more than an hour before", async () => {

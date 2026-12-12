@@ -47,11 +47,13 @@ import {
   createPageRead,
   type PagePartLine,
   type PageReadLine,
+  refusalOf,
 } from "../services/page-read.js";
 import { createPageService } from "../services/pages.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createQueryService, type DatasetCatalog } from "../services/query.js";
 import { createRateLimiter, type RateLimiter } from "../services/rate-limit.js";
+import { ServiceError } from "../services/service-error.js";
 import type { RowJoin, RowRule } from "../services/row-scope.js";
 
 // Each page read's send rule as its route hands it over, read once the
@@ -84,7 +86,8 @@ vi.mock("../http/query-response.js", async (importOriginal) => {
 // visitor, a person and a service account. Every planned query is decided
 // and audited on its own, linked to the read; a row-ruled dataset's queries
 // stay plain filtered selects the row-plan proof accepts; a merged query's
-// masking is decided per reader as each part's own query's is.
+// masking is decided per reader as each part's own query's is, a merged
+// series' windows included.
 
 const SALES = {
   dataset: "ecommerce_sales",
@@ -181,8 +184,11 @@ const pages: PageCatalog = {
         name: "Sales",
         pages: [
           "sales/overview",
+          "sales/trend",
           "sales/weekly",
           "sales/gross",
+          "sales/gross-trend",
+          "sales/year-trend",
           "sales/long",
           "sales/drawn-pivots",
           "sales/pivot",
@@ -208,6 +214,25 @@ const pages: PageCatalog = {
       filters: [],
       sections: [
         { blocks: [{ kpi_tiles: { metrics: [SALES], sparkline: true } }] },
+      ],
+    },
+    // A trend and its prior year: windows no day bucket can share.
+    {
+      ...page("sales/trend", "everyone", [SALES]),
+      sections: [{ blocks: [{ trend: { metrics: [SALES] } }] }],
+    },
+    {
+      ...page("sales/gross-trend", "everyone", [GROSS]),
+      sections: [{ blocks: [{ trend: { metrics: [GROSS] } }] }],
+    },
+    // Thirteen months against a year earlier: windows that share one whole
+    // month, which lies wholly inside both.
+    {
+      ...page("sales/year-trend", "everyone", [SALES]),
+      sections: [
+        {
+          blocks: [{ trend: { metrics: [SALES], grain: "month", window: 13 } }],
+        },
       ],
     },
     page("sales/gross", "everyone", [GROSS]),
@@ -493,9 +518,10 @@ async function readLines(
   path: string,
   requestId = randomUUID(),
   rules: readonly RowRule[] = [],
+  body: Parameters<ReturnType<typeof services>["pageRead"]["start"]>[2] = {},
 ) {
   const { pageRead, sql } = services(rules);
-  const started = await pageRead.start(principal, path, {}, requestId);
+  const started = await pageRead.start(principal, path, body, requestId);
   const lines: PageReadLine[] = [];
   await started.run((line) => {
     lines.push(line);
@@ -1412,6 +1438,157 @@ describe("each planned query", () => {
     ]);
     expect(lines.at(-1)).toMatchObject({ done: true, queries: 1 });
   });
+
+  it.each([
+    ["sales/trend", {}],
+    ["sales/year-trend", { filters: { period: "last_month" } }],
+  ] as const)(
+    "masks each window of a merged series per reader exactly as the window's own query: %s",
+    async (path, search) => {
+      // A trend's period and prior year run as one query of filtered measures;
+      // each window must match its own query's answer, masked_fields included,
+      // or be refused with exactly its own query's refusal, windows that share
+      // a whole month too.
+      await migrator.query(
+        `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
+        [METRIC],
+      );
+      const queries = ownQueries();
+      let rows = 0;
+      const refused: number[] = [];
+      for (const reader of [
+        person(["viewer"]),
+        person(["viewer", "fin_reader"]),
+      ]) {
+        refused.push(0);
+        const { plan, lines } = await readLines(
+          reader,
+          path,
+          undefined,
+          [],
+          search,
+        );
+        expect(plan.queries).toHaveLength(1);
+        expect(plan.queries[0]?.aql).toContain(") or (");
+        expect(plan.queries[0]?.parts.map((part) => part.part).sort()).toEqual([
+          "trend:0:comparison",
+          "trend:0:current",
+        ]);
+        const { pageRead } = services();
+        const started = await pageRead.start(
+          reader,
+          path,
+          search,
+          randomUUID(),
+        );
+        expect(parts(lines)).toHaveLength(2);
+        for (const ask of started.asks) {
+          if (ask.kind !== "own") throw new Error("Expected series asks");
+          const own = await queries
+            .queryDataset(reader, {
+              dataset: ask.dataset,
+              aql: ask.aql,
+              input: ask.input,
+              ...(ask.limit !== undefined && { limit: ask.limit }),
+              ...(ask.page_size !== undefined && { page_size: ask.page_size }),
+            })
+            .catch((error: unknown) => {
+              if (!(error instanceof ServiceError)) throw error;
+              return error;
+            });
+          const line = parts(lines).find((each) => each.part === ask.part);
+          if (line === undefined) throw new Error(`${ask.part} has no line`);
+          if (own instanceof ServiceError) {
+            refused[refused.length - 1] = (refused.at(-1) ?? 0) + 1;
+            if (!("error" in line))
+              throw new Error(
+                `${ask.part} answered where its own query is refused`,
+              );
+            expect(line.error).toEqual(refusalOf(own));
+            continue;
+          }
+          if (!("answer" in line))
+            throw new Error(`${ask.part} was not answered`);
+          expect(line.answer.result).toEqual(own.result);
+          expect(line.answer.total_rows).toBe(own.total_rows);
+          expect(line.answer.masked_fields).toEqual(own.masked_fields);
+          rows += own.result.records.length;
+        }
+        if (path === "sales/year-trend") {
+          // The windows overlap: the earlier ends on or after the later starts.
+          const [earlier, later] = started.asks
+            .flatMap((ask) =>
+              ask.kind === "own" && ask.series ? [ask.series.range] : [],
+            )
+            .sort((a, b) => a.start.localeCompare(b.start));
+          expect(earlier && later && earlier.end >= later.start).toBe(true);
+        }
+      }
+      expect(rows).toBeGreaterThan(0);
+      // The viewer's own window queries are refused, as the date carries fin;
+      // the fin reader's answer.
+      expect(refused).toEqual([2, 0]);
+    },
+  );
+
+  it("refuses each window of a merged series as its own query is refused when its mask forbids the sum", async () => {
+    policies = masking("count_only");
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
+      [METRIC],
+    );
+    const viewer = person(["viewer"]);
+    const { lines } = await readLines(viewer, "sales/trend");
+    const { pageRead } = services();
+    const started = await pageRead.start(
+      viewer,
+      "sales/trend",
+      {},
+      randomUUID(),
+    );
+    for (const ask of started.asks)
+      if (ask.kind === "own")
+        await expect(
+          ownQueries().queryDataset(viewer, {
+            dataset: ask.dataset,
+            aql: ask.aql,
+            input: ask.input,
+          }),
+        ).rejects.toMatchObject({ status: 403, code: "masked_field_use" });
+    expect(
+      parts(lines)
+        .map((line) => [line.part, "error" in line && line.error.code])
+        .sort(),
+    ).toEqual([
+      ["trend:0:comparison", "masked_field_use"],
+      ["trend:0:current", "masked_field_use"],
+    ]);
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 1 });
+  });
+
+  it("keeps a row-ruled dataset's series windows apart, each a plain filtered select", async () => {
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
+    );
+    const denmark = { ...person(["viewer"]), attributes: { markets: ["DK"] } };
+    const { plan, lines, sql } = await readLines(
+      denmark,
+      "sales/gross-trend",
+      randomUUID(),
+      [COUNTRY],
+    );
+    expect(plan.queries).toHaveLength(2);
+    for (const query of plan.queries) {
+      expect(query.aql).not.toContain("where(");
+      expect(query.aql).not.toContain(" or ");
+    }
+    expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
+    expect(sql).toHaveLength(2);
+    for (const each of sql)
+      await expect(
+        verifyRowPlan(each, [{ ...COUNTRY, values: ["DK"] }], JOINS),
+      ).resolves.toBeUndefined();
+  });
 });
 
 describe("a pivot's parts", () => {
@@ -1858,7 +2035,12 @@ describe("a signed-in read", () => {
         },
       ],
     });
-    expect(eager.plan.queries.length - deferred.plan.queries.length).toBe(1);
+    // The comparison may share its sparkline's query, so count the parts.
+    const planned = (plan: typeof eager.plan) =>
+      plan.queries.flatMap((query) => query.parts.map((part) => part.part));
+    expect(planned(eager.plan)).toContain(prior.part);
+    expect(planned(deferred.plan)).not.toContain(prior.part);
+    expect(planned(eager.plan).length - planned(deferred.plan).length).toBe(1);
     expect(parts(lines).map((part) => part.part)).not.toContain(prior.part);
     expect(lines.at(-1)).toMatchObject({
       done: true,

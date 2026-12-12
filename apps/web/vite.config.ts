@@ -48,6 +48,77 @@ function precompress(): Plugin {
 }
 
 const BOOT = "/src/boot.ts";
+const PAGE = "/src/pages/page.tsx";
+/** The modules a page's blocks load on first use (pages/blocks/renderers.ts). */
+const RENDERERS = {
+  line: "/src/charts/line.tsx",
+  markdown: "/src/catalog/markdown/markdown.tsx",
+  custom: "/src/pages/blocks/custom/index.tsx",
+};
+/** The id of the HTML's list of a page screen's code (src/boot.ts reads it). */
+const PAGE_CODE_ID = "mb-page-code";
+
+type Bundle = NonNullable<
+  Parameters<
+    Extract<Plugin["transformIndexHtml"], (...args: never[]) => unknown>
+  >[1]["bundle"]
+>;
+
+/**
+ * A page screen's code that the app's own entry does not load, scripts and
+ * styles: the page route's chunk and every chunk it imports, and each
+ * renderer's beyond that. The app asks for the first once its entry has run
+ * and for a renderer once the page's definition is in; boot.ts starts both
+ * as the HTML arrives, a renderer only when the carried definition uses it.
+ */
+function pageCode(bundle: Bundle): Record<string, string[]> {
+  const chunks = Object.values(bundle).filter(
+    (output) => output.type === "chunk",
+  );
+  const byName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+  const closure = (start: string[]) => {
+    const seen = new Set(start);
+    for (const name of seen)
+      for (const imported of byName.get(name)?.imports ?? [])
+        seen.add(imported);
+    return seen;
+  };
+  const chunkOf = (module: string) => {
+    // The chunk a dynamic import of the module loads: its own, or the
+    // shared one the bundler put it in.
+    const chunk =
+      chunks.find((each) => each.facadeModuleId?.endsWith(module) === true) ??
+      chunks.find((each) => each.moduleIds.some((id) => id.endsWith(module)));
+    if (chunk === undefined)
+      throw new Error(`The build has no chunk for ${module}.`);
+    return chunk.fileName;
+  };
+  const files = (names: Iterable<string>) => {
+    const code = [...names];
+    const styles = code.flatMap((name) => [
+      ...(byName.get(name)?.viteMetadata?.importedCss ?? []),
+    ]);
+    return [...code, ...new Set(styles)].map((name) => `/${name}`);
+  };
+  const loaded = closure(
+    chunks.filter((chunk) => chunk.isEntry).map((chunk) => chunk.fileName),
+  );
+  const page = [...closure([chunkOf(PAGE)])].filter(
+    (name) => !loaded.has(name),
+  );
+  for (const name of page) loaded.add(name);
+  return {
+    page: files(page),
+    ...Object.fromEntries(
+      Object.entries(RENDERERS).map(([renderer, module]) => [
+        renderer,
+        files(
+          [...closure([chunkOf(module)])].filter((name) => !loaded.has(name)),
+        ),
+      ]),
+    ),
+  };
+}
 
 /**
  * Loads the boot script first, before the app's own: it can start the open
@@ -68,6 +139,17 @@ function bootFirst(): Plugin {
       if (context.bundle !== undefined && chunk === undefined)
         throw new Error(`The build has no chunk for ${BOOT}.`);
       return [
+        // Before the boot script, so it is in the document when that runs.
+        ...(context.bundle === undefined
+          ? []
+          : [
+              {
+                tag: "script",
+                attrs: { type: "application/json", id: PAGE_CODE_ID },
+                children: JSON.stringify(pageCode(context.bundle)),
+                injectTo: "head-prepend" as const,
+              },
+            ]),
         {
           tag: "script",
           attrs: {

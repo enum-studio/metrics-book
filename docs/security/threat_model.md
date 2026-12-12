@@ -488,7 +488,8 @@ file and grants no read or write operation.
   filter values and reader included. They are the answers the api already
   decided, audited and masked for that account, as JSON (a page read's Maps
   as entry lists). Never kept: whom the tab views as, the admin screens'
-  people, access, service accounts, recipients and audit, a page read that
+  people, access, service accounts, recipients, audit and team
+  curation (the person's own home is kept), a page read that
   has not finished, and a query read as `staleTime: "static"`, which would
   not be asked again. A reload puts them back only after a fresh
   `/api/v1/me` names the same account, before anything renders; a different
@@ -532,6 +533,46 @@ file and grants no read or write operation.
   version check, the version matches and the mixed answers show as fresh
   until the window ends. This tab's next check, on focus or within a
   minute, sees the other account's version and asks every answer again.
+  Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of
+  up to three pages as it drew them when each settled, all three under 1.5
+  million characters, for the account and build that drew them and for an
+  hour (`apps/web/src/pages/last-view.ts`). The account is kept with its
+  access version: `/api/v1/me` reports `access_version`, the digest of the
+  reader's roles and the attributes row rules and masking read
+  (`apps/api/src/access/reader-shape.ts`, the key the answer warm-up reads
+  by), and the kept answers carry the same owner. On a reload of one of those
+  addresses the boot script (`apps/web/src/boot.ts`) asks `/api/v1/me`, and
+  only when it names the same account with the same access version paints
+  that HTML into an inert, `aria-hidden` layer over the app, marked
+  "Updating…" until the app's own page replaces it; a different account, a
+  changed access version, an answer without one, an ended session (401) or a
+  failed check removes every kept page, and the kept answers go at the app's
+  own check. A tab keeps the access version it started with: a profile
+  answered later, as when the theme is saved, keeps it, and one whose
+  version moved makes the tab forget all it kept. The access version is a
+  16-character digest shared by every reader of the same shape, returned to
+  that reader's browser and to a declared app holding `profile` for them. It
+  names no one; whoever holds it could confirm a guess of that reader's roles
+  and attributes, and learns nothing about anyone else's. It does not move
+  when a policy, a row rule or a policy tag changes in git; a page painted
+  across such a deploy shows numbers the reader could see when it was kept,
+  until the app's own read replaces it. The HTML is the app's own drawing of
+  answers the tab keeps anyway, so it shows nothing a reload of kept
+  answers would not, and it carries the person's name from the shell the
+  same way. It is parsed in a `<template>`, so nothing in it runs or loads
+  while it is checked. Every element that could load or run (scripts,
+  frames, objects, links, `meta`, `base`, styles, forms, media) and every
+  event handler, `href`, `srcset`, `action`, `id`, `name` and `for` is
+  removed when it is kept and again when it is painted, since storage is not
+  trusted; inline styles are set through CSSOM, which the CSP allows, and
+  `default-src 'self'` stops any `url()` in them from reaching another host.
+  The app removes the layer when its own page settles, fails, is refused or
+  is left, and the boot script removes it after 10 seconds whatever
+  happens, so a refused page shows the layer at most until its refusal
+  renders. Sign-out, an ended session's redirect and the start or end of a
+  view remove it with the kept answers, and nothing more is kept on that
+  page. The at-rest risk accepted on 9 December covers it too: the HTML sits
+  in the browser profile like the answers it was drawn from.
   An answer whose screen sets a window of its own (the shell, home tiles,
   filter options) is asked again after every reload, so `fresh_seconds`
   bounds what a reload shows without asking. The version assumes one api
@@ -1830,7 +1871,8 @@ Top/run/diff contain no SQL. A non-disk request id looks like a missing disk id.
 
 Query SQL in query_execution can hold filter literals. Its owner is migrator;
 api_rw reads and inserts only request_id/sql/git_sha. jobs_rw reads and deletes,
-backup_reader reads, and other application roles have no access. Deletion is
+backup_reader holds no SELECT and backups leave its rows out, and other application
+roles have no access. Deletion is
 not restricted to expired rows: a jobs credential can erase recent evidence.
 Audit remains append-only. Reads enforce 30-day expiry independently of cleanup.
 Ops/read plus current dataset query permission allows another person's compiled
@@ -3806,8 +3848,10 @@ every page's default state, and each read REST, MCP, the CLI or a report
 asked at least twice, once for each reader shape: a set of roles and attributes, which
 decides a reader's row rules and mask set. It reads again when a publish,
 rollback, catalog sync or new UTC day changes the runs, catalog or day; a
-reader of a shape not yet warmed has that shape alone warmed. It starts at boot, so a fresh
-deployment's first publish warms every page with no reading history.
+reader of a shape not yet warmed has that shape alone warmed. It starts at
+boot, reading for the shapes of last week's readers, so a restart or deploy
+leaves no reader's pages cold; a fresh deployment with no readers warms
+nothing until someone reads.
 
 - **Every warm read is a governed read.** It goes through the same page read
   and query service a reader's request takes: Cerbos decides it, `audit_event`
@@ -3834,18 +3878,31 @@ deployment's first publish warms every page with no reading history.
   a reader of the same shape and by no reader of another, and that the warm
   reads are decided and audited as the warm-up's own account.
 - **The shapes it learns are bounded and hold no identity.** Shapes come from
-  the access rules (`access/assignments.yml`, or live rows of
-  `access_assignment` when people are managed in the database) and from
-  readers seen since start: people and service accounts reading as
-  themselves, never an export, an impersonation, an alert check or an
-  anonymous reader. Only roles and attributes are kept, at most 200 shapes and
-  500 repeated reads of at most 16 KiB of input each, and a pass reads for at
-  most 50 shapes, the most recently seen first.
+  readers seen since start (people and service accounts reading as themselves,
+  never an export, an impersonation, an alert check or an anonymous reader)
+  and, since 12 December 2026, from `recentReaderShapes`: at most 500 people
+  and service accounts with an allowed dataset read in `audit_event` in the
+  last 7 days, the warm-up's own accounts left out. That audit set includes
+  rows alert tests and exports write under the recipient's id, but a principal
+  only names whose shape to read: a person's shape is resolved now through
+  `public.access_person`, as a token sign-in resolves it, so a banned,
+  pending, revoked or deleted person gives none, and only roles and attributes
+  leave the database (`- 'assignments'`); a service account's is its entry in
+  `access/service_accounts.yml`, or none once removed. So every shape is one a
+  real principal holds now. Nothing of them is logged; the report holds
+  counts. Only roles and attributes are kept, at most 200 shapes and 500
+  repeated reads of at most 16 KiB of input each, and a pass reads for at most
+  50 shapes, the most recently seen first. Before 12 December the assigned
+  shapes sat behind a setting nothing set, so a start warmed no shape.
 - **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
   read's rows in `audit_event`: about pages times shapes times one plus two
-  per query each pass, a pass after each publish, catalog sync and UTC day.
-  The ops query latency budget leaves the warm-up's account out; the usage
-  rollup still counts it as an agent until its own change.
+  per query each pass, a pass after each publish, catalog sync and UTC day. A
+  page read the engine failed (5xx) or the warm account's own rate limit
+  stopped (429) is read again, at most 6 times per shape and page in one
+  generation, the wait doubling from 15 s to 10 minutes, and nothing is read
+  while anfra fails its health check. The ops query latency budget leaves the
+  warm-up's account out; the usage rollup still counts it as an agent until
+  its own change.
 - **It never crowds out readers.** Its reads take the background admission
   lane, behind every reader's, with a pause between reads, and each shape's
   account waits 1.1 s per dataset it read before its next read, under the
@@ -4053,7 +4110,24 @@ the route in `apps/api/src/rest/pages.ts`.
 - **Row-ruled datasets keep plain selects.** On a dataset with row rules,
   asks merge only when they share one date range, and the merged query is a
   plain filtered select with no filtered measures, which the row-plan proof
-  accepts as before. The planner never emits a filtered measure there.
+  accepts as before. The planner never emits a filtered measure there, and
+  never merges a series' windows there.
+- **A merged series widens nothing.** A trend's or sparkline's windows of one
+  block merge into one query only on a dataset without row rules: the same
+  metric, date field, grain and input, a measure filtered to each window and
+  a filter that is exactly their union. It names nothing its windows' own
+  queries do not, so Cerbos decides the same dataset and the masking plan
+  checks the same fields; a masked measure is masked in every window. Windows
+  merge only when no bucket holds dates of two, or every bucket that does lies
+  wholly inside both, so each bucket groups the rows its windows' own queries
+  group. Each part's rows are only its own window's buckets, with its own
+  window's measure (`partAnswer`), and an answer
+  the planner cannot split refuses those parts. The part keeps the merged
+  query's stored result, link and warnings, which hold both windows: the same
+  reader reads both windows on that page, and a stored result answers only
+  the reader it was made for. Tests: `page-read_security_test.ts` (a merged
+  series' masking and refusals per window, windows sharing a whole month
+  included, a row-ruled series kept apart).
 - **A map is bounded and refuses a masked coordinate.** A map reads at most 5,000
   points (2,000 for an anonymous visitor), and a masked latitude or longitude
   refuses the whole map's part with `masked_field_filter` rather than
@@ -5872,7 +5946,7 @@ guard in Phase 7.
   ahead.
   `run_id` references `run`. `jobs_rw` has SELECT, INSERT, UPDATE and DELETE
   to remove obsolete previews; `api_rw` has SELECT only. PUBLIC has no access.
-  `backup_reader` retains SELECT as it does for query results. The backup job
+  `backup_reader` holds MAINTAIN, not SELECT, as for query results. The backup job
   excludes `report_preview` data with `--exclude-table-data`; classification
   tests guard that exclusion. The renderer removes obsolete
   reports and roles after a complete passed batch and upserts one current row

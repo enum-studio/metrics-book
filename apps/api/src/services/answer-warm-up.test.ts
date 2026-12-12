@@ -83,7 +83,7 @@ function harness(
       },
     },
     pagePaths: ["a", "b", "c"],
-    assignedShapes: () => Promise.resolve(shapes),
+    readerShapes: () => Promise.resolve(shapes),
     logger: createLogger("error"),
     pauseMs: 0,
     spacingMs: 0,
@@ -299,6 +299,278 @@ describe("a warm-up pass", () => {
     expect(reads).toEqual([]);
   });
 
+  it("backs off a failing reader-shapes query, logs it once a streak, and starts over once it answers", async () => {
+    let clock = 0;
+    let failing = 4;
+    let asked = 0;
+    const lines: { level: string; msg: string; retry_ms?: number }[] = [];
+    const { warm, reads } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [],
+      () => clock,
+      {
+        readerShapes: () => {
+          asked++;
+          return failing-- > 0
+            ? Promise.reject(new Error("statement timeout"))
+            : Promise.resolve([{ roles: ["viewer"], attributes: {} }]);
+        },
+        logger: createLogger("info", (line) =>
+          lines.push(JSON.parse(line) as (typeof lines)[number]),
+        ),
+      },
+    );
+    // Waits of one poll (15 s), then 30 s, 60 s and 120 s; no look before
+    // its wait has passed runs the query.
+    const at = [0, 15_000, 45_000, 105_000];
+    for (const [index, time] of at.entries()) {
+      clock = time - 1;
+      if (index > 0) expect(await warm.pass()).toBeUndefined();
+      expect(asked).toBe(index);
+      clock = time;
+      expect(await warm.pass()).toBeUndefined();
+      expect(asked).toBe(index + 1);
+    }
+    expect(reads).toEqual([]);
+    clock = 225_000;
+    expect(await warm.pass()).toMatchObject({ shapes: 1, reads: 3 });
+    const said = lines.filter(({ msg }) => msg.includes("reader shapes"));
+    expect(said).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        msg: "answer warm-up could not read reader shapes",
+        retry_ms: 15_000,
+      }),
+      expect.objectContaining({
+        level: "info",
+        msg: "answer warm-up read reader shapes again",
+        failures: 4,
+      }),
+    ]);
+  });
+
+  it("waits at most five minutes between failing reader-shapes queries", async () => {
+    let clock = 0;
+    let asked = 0;
+    const { warm } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [],
+      () => clock,
+      {
+        readerShapes: () => {
+          asked++;
+          return Promise.reject(new Error("down"));
+        },
+      },
+    );
+    for (let round = 0; round < 12; round++) {
+      await warm.pass();
+      clock += 5 * 60_000;
+    }
+    expect(asked).toBe(12);
+  });
+
+  it("reads nothing while anfra is down, and everything once it is up", async () => {
+    let healthy = false;
+    const { warm, reads } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [{ roles: ["viewer"], attributes: {} }],
+      undefined,
+      { engineHealthy: () => Promise.resolve(healthy) },
+    );
+    expect(await warm.pass()).toBeUndefined();
+    expect(reads).toEqual([]);
+    healthy = true;
+    expect(await warm.pass()).toMatchObject({ reads: 3, failed: 0 });
+  });
+
+  it("reads a page the engine failed again, each wait twice the last, until it answers", async () => {
+    let clock = 0;
+    // Page "b" gets an engine error line for one query twice, then answers;
+    // page "c" is refused, which is no failure and is not read again.
+    let failing = 2;
+    const reads: string[] = [];
+    const line = (status: number) => ({
+      block: "0.0",
+      part: "value",
+      error: { status, code: "x", message: "x" },
+    });
+    const { warm } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [{ roles: ["viewer"], attributes: {} }],
+      () => clock,
+      {
+        pollMs: 1_000,
+        pageRead: {
+          start: (_principal, path) => {
+            reads.push(path);
+            return Promise.resolve({
+              plan: { queries: [], refused: [] },
+              run: async (emit: (line: unknown) => Promise<void>) => {
+                if (path === "b" && failing-- > 0) await emit(line(502));
+                if (path === "c") await emit(line(403));
+              },
+            } as never);
+          },
+        },
+      },
+    );
+    expect(await warm.pass()).toMatchObject({
+      reads: 2,
+      failed: 1,
+      retried: 0,
+    });
+    // Not before one poll has passed; then only the failed page.
+    clock = 999;
+    expect(await warm.pass()).toBeUndefined();
+    clock = 1_000;
+    expect(await warm.pass()).toMatchObject({ failed: 1, retried: 1 });
+    expect(reads).toEqual(["a", "b", "c", "b"]);
+    // It failed again: the next wait is two polls.
+    clock = 2_999;
+    expect(await warm.pass()).toBeUndefined();
+    clock = 3_000;
+    expect(await warm.pass()).toMatchObject({
+      reads: 1,
+      failed: 0,
+      retried: 1,
+    });
+    // Answered: nothing is left to read again.
+    clock = 100_000;
+    expect(await warm.pass()).toBeUndefined();
+    expect(reads).toEqual(["a", "b", "c", "b", "b"]);
+  });
+
+  it("forgets the failed reads of a generation once another is served", async () => {
+    const state = { stamp: "served:run_1@t1", viewed: [] };
+    let clock = 0;
+    let fail = true;
+    const reads: string[] = [];
+    const { warm } = harness(
+      state,
+      [{ roles: ["viewer"], attributes: {} }],
+      () => clock,
+      {
+        pollMs: 1_000,
+        pageRead: {
+          start: (_principal, path) => {
+            reads.push(path);
+            return Promise.resolve({
+              plan: { queries: [], refused: [] },
+              run: async (emit: (line: unknown) => Promise<void>) => {
+                if (fail)
+                  await emit({
+                    error: { status: 503, code: "x", message: "x" },
+                  });
+              },
+            } as never);
+          },
+        },
+      },
+    );
+    expect(await warm.pass()).toMatchObject({ failed: 3 });
+    fail = false;
+    state.stamp = "served:run_2@t2";
+    expect(await warm.pass()).toMatchObject({ reads: 3, retried: 0 });
+    clock = 100_000;
+    expect(await warm.pass()).toBeUndefined();
+    expect(reads).toHaveLength(6);
+  });
+
+  /** A page read for the tests below: `lines(path)` are the error lines it sends. */
+  const failingRead =
+    (
+      reads: { path: string; at: number }[],
+      lines: (path: string) => { status: number }[],
+      datasets = 0,
+    ) =>
+    (_principal: Principal, path: string) => {
+      reads.push({ path, at: Date.now() });
+      return Promise.resolve({
+        plan: {
+          queries: Array.from({ length: datasets }, (_, at) => ({
+            dataset: `d${String(at)}`,
+          })),
+          refused: [],
+        },
+        run: async (emit: (line: unknown) => Promise<void>) => {
+          for (const { status } of lines(path))
+            await emit({ error: { status, code: "x", message: "x" } });
+        },
+      } as never);
+    };
+
+  it("spaces a shape's reads by the datasets a failed read paid for", async () => {
+    const reads: { path: string; at: number }[] = [];
+    const { warm } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [{ roles: ["viewer"], attributes: {} }],
+      undefined,
+      {
+        spacingMs: 20,
+        pageRead: { start: failingRead(reads, () => [{ status: 502 }], 3) },
+      },
+    );
+    expect(await warm.pass()).toMatchObject({ failed: 3 });
+    const [first, second] = reads;
+    expect((second?.at ?? 0) - (first?.at ?? 0)).toBeGreaterThanOrEqual(55);
+  });
+
+  it("reads again a page its own rate limit stopped, and gives up after six failures", async () => {
+    let clock = 0;
+    const reads: { path: string; at: number }[] = [];
+    const { warm } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [{ roles: ["viewer"], attributes: {} }],
+      () => clock,
+      {
+        pollMs: 1,
+        pageRead: {
+          start: failingRead(reads, (path) =>
+            path === "a" ? [{ status: 429 }] : [],
+          ),
+        },
+      },
+    );
+    expect(await warm.pass()).toMatchObject({ failed: 1, gave_up: 0 });
+    for (let round = 1; round < 6; round++) {
+      clock += 60_000;
+      expect(await warm.pass()).toMatchObject({ retried: 1, failed: 1 });
+    }
+    // The sixth failure in a row: not kept to read again.
+    expect(reads.filter(({ path }) => path === "a")).toHaveLength(6);
+    clock += 60_000;
+    expect(await warm.pass()).toBeUndefined();
+  });
+
+  it("stops a pass when anfra goes down, and reads the rest once it is back", async () => {
+    let clock = 0;
+    let checks = 0;
+    let downAfter = 2;
+    const reads: { path: string; at: number }[] = [];
+    const { warm } = harness(
+      { stamp: "served:run_1@t1", viewed: [] },
+      [{ roles: ["viewer"], attributes: {} }],
+      () => clock,
+      {
+        pollMs: 1_000,
+        // Up for the look and the first read, then down.
+        engineHealthy: () => Promise.resolve(++checks <= downAfter),
+        pageRead: { start: failingRead(reads, () => []) },
+      },
+    );
+    expect(await warm.pass()).toMatchObject({
+      reads: 1,
+      failed: 0,
+      engine_down: true,
+    });
+    expect(reads.map(({ path }) => path)).toEqual(["a"]);
+    downAfter = Infinity;
+    clock = 1_000;
+    expect(await warm.pass()).toMatchObject({ reads: 2, retried: 2 });
+    expect(reads.map(({ path }) => path)).toEqual(["a", "b", "c"]);
+  });
+
   it("learns no shape from an export, an impersonation, an alert or anyone anonymous", async () => {
     const state = { stamp: "served:run_1@t1", viewed: [] };
     const { warm, reads } = harness(state);
@@ -333,7 +605,7 @@ describe("a warm-up pass", () => {
       },
       queryAnswers: queryAnswerCache(),
       pagePaths: [],
-      assignedShapes: () => Promise.resolve([]),
+      readerShapes: () => Promise.resolve([]),
       logger: createLogger("error"),
       pauseMs: 0,
       spacingMs: 0,
@@ -349,5 +621,38 @@ describe("a warm-up pass", () => {
     warm.repeat(reader, read(large));
     expect(await warm.pass()).toMatchObject({ repeats: 1, reads: 1 });
     expect(asked).toEqual(["twice"]);
+  });
+
+  it("reads the repeated reads an anfra outage kept a pass from at the next look", async () => {
+    const state = { stamp: "served:run_1@t1", viewed: [] };
+    const asked: string[] = [];
+    const healthy = [true, false];
+    const warm = createAnswerWarmUp({
+      pool: fakePool(state),
+      pageRead: { start: () => Promise.reject(new Error("no pages")) },
+      queries: {
+        queryPageDataset: (_principal, input) => {
+          asked.push(input.aql);
+          return Promise.resolve({} as never);
+        },
+      },
+      queryAnswers: queryAnswerCache(),
+      pagePaths: [],
+      readerShapes: () => Promise.resolve([]),
+      // Up for the look, down before the first repeated read; then up.
+      engineHealthy: () => Promise.resolve(healthy.shift() ?? true),
+      logger: createLogger("error"),
+      pauseMs: 0,
+      spacingMs: 0,
+    });
+    const reader = person({ via: "api" });
+    warm.observe(reader);
+    warm.repeat(reader, { dataset: "orders", aql: "twice" });
+    warm.repeat(reader, { dataset: "orders", aql: "twice" });
+    expect(await warm.pass()).toMatchObject({ engine_down: true, reads: 0 });
+    expect(asked).toEqual([]);
+    expect(await warm.pass()).toMatchObject({ repeats: 1, reads: 1 });
+    expect(asked).toEqual(["twice"]);
+    expect(await warm.pass()).toBeUndefined();
   });
 });

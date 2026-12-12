@@ -14,7 +14,6 @@ import {
 } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { startStack } from "../../scripts/check-ui-stack";
-import { loadDespiteNetworkChanges } from "../test-network";
 
 const browserExpect = playwrightExpect.configure({ timeout: 120_000 });
 function ownRoutes(context: BrowserContext) {
@@ -558,6 +557,12 @@ const FLASH_DATED = 9;
  * however long the page took to load. Only the query bucket: a page view also
  * counts a recent_visit bucket for the same person.
  */
+/**
+ * The signed-in person's query tokens. The answer warm-up reads beside them
+ * as its own service account, under its own limit, and is never counted here.
+ */
+const PERSON_QUERIES = "bucket = 'query' and principal_kind = 'person'";
+
 async function fillQueryLimit(pool: ReturnType<typeof deadlinedPool>) {
   const { rows } = await pool.query<{ left: string }>(
     "select 60 - mod(extract(epoch from now()), 60) as left",
@@ -566,10 +571,10 @@ async function fillQueryLimit(pool: ReturnType<typeof deadlinedPool>) {
   if (left < 10)
     await new Promise((resolve) => setTimeout(resolve, left * 1000 + 100));
   await pool.query(
-    "delete from query_rate where bucket = 'query' and window_start < (select max(window_start) from query_rate where bucket = 'query')",
+    `delete from query_rate where ${PERSON_QUERIES} and window_start < (select max(window_start) from query_rate where ${PERSON_QUERIES})`,
   );
   await pool.query(
-    "update query_rate set count = 60, window_start = to_timestamp(floor(extract(epoch from now()) / 60) * 60) where bucket = 'query'",
+    `update query_rate set count = 60, window_start = to_timestamp(floor(extract(epoch from now()) / 60) * 60) where ${PERSON_QUERIES}`,
   );
 }
 
@@ -595,7 +600,7 @@ it("retries a real query limit once, then shows it when the limit still holds", 
     });
     await fillQueryLimit(pool);
     await pool.query(
-      "insert into query_rate (bucket, principal_kind, principal_id, window_start, count) select bucket, principal_kind, principal_id, window_start + interval '1 minute', $1 from query_rate where bucket = 'query'",
+      `insert into query_rate (bucket, principal_kind, principal_id, window_start, count) select bucket, principal_kind, principal_id, window_start + interval '1 minute', $1 from query_rate where ${PERSON_QUERIES}`,
       [60],
     );
     const attempts: {
@@ -642,9 +647,10 @@ it("retries a real query limit once, then shows it when the limit still holds", 
         first.received + first.wait * 1000 - 100,
       );
     }
-    // The api's Retry-After reaches its window's end: every retry counts in the next one.
+    // The api's Retry-After reaches its window's end: every retry counts in
+    // the next one. The answer warm-up's reads count against its own account.
     const counts = await pool.query<{ count: number }>(
-      "select count from query_rate where bucket = 'query' order by window_start",
+      `select count from query_rate where ${PERSON_QUERIES} order by window_start`,
     );
     expect(counts.rows.map((row) => row.count)).toEqual([
       60 + FLASH_DATED,
@@ -887,35 +893,31 @@ it("keeps report legends, numbers and desktop tables inside their space", async 
       viewport: { width: 375, height: 812 },
     });
     try {
-      const { page } = await loadDespiteNetworkChanges(
-        () => context.newPage(),
-        async (opened) => {
-          const frame = opened
-            .frameLocator('iframe[title="Report host"]')
-            .frameLocator("iframe");
-          await stack.freshAllowance();
-          await opened.goto(`/reports/fixtures/ecommerce/${report}.html`);
-          await browserExpect(frame.locator("canvas").first()).toBeVisible({
+      const page = await context.newPage();
+      const frame = page
+        .frameLocator('iframe[title="Report host"]')
+        .frameLocator("iframe");
+      await stack.freshAllowance();
+      await page.goto(`/reports/fixtures/ecommerce/${report}.html`);
+      await browserExpect(frame.locator("canvas").first()).toBeVisible({
+        timeout: 60_000,
+      });
+      await browserExpect
+        .poll(
+          () =>
+            frame.locator(".status.visible").evaluateAll((nodes) =>
+              nodes.map((node) => ({
+                block: node.id,
+                state: node.firstElementChild?.className,
+                message: node.textContent.trim(),
+              })),
+            ),
+          {
+            message: `${report} settles before measuring layout`,
             timeout: 60_000,
-          });
-          await browserExpect
-            .poll(
-              () =>
-                frame.locator(".status.visible").evaluateAll((nodes) =>
-                  nodes.map((node) => ({
-                    block: node.id,
-                    state: node.firstElementChild?.className,
-                    message: node.textContent.trim(),
-                  })),
-                ),
-              {
-                message: `${report} settles before measuring layout`,
-                timeout: 60_000,
-              },
-            )
-            .toEqual([]);
-        },
-      );
+          },
+        )
+        .toEqual([]);
       const inner = page
         .frames()
         .find((candidate) => candidate.url() === "about:srcdoc");

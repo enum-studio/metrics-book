@@ -40,7 +40,9 @@
 #   MB_TEST_CHECKOUTS     the clones' folder, mounted at the same path (the
 #                         installed test container's, else the folder that
 #                         holds this script's checkout)
-#   MB_TEST_SOURCE        the repository commits are cloned from (/srv/mb.git)
+#   MB_TEST_SOURCE        the repository commits are cloned from (the mirror
+#                         this script's checkout was cloned from, else
+#                         /srv/mb.git)
 #   MB_TEST_CONTAINER     the test container's name (metrics-book-test)
 #   MB_TEST_FREE_PERCENT  clean first below this much free disk (20)
 #   MB_TEST_SLOTS         how many runs may go at once (from the host's size)
@@ -57,12 +59,17 @@
 #                         run a full gate below the host's default budget
 set -euo pipefail
 
-source_repository=${MB_TEST_SOURCE:-/srv/mb.git}
 container=${MB_TEST_CONTAINER:-metrics-book-test}
 free_percent=${MB_TEST_FREE_PERCENT:-20}
 # The checkout this script is in. The container runs mb dev clean from it, so
 # it lives under the checkouts folder, where the container sees it.
 tools=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+# The mirror commits are cloned from: the one this script's checkout was
+# cloned from (stack/dev/README.md), so a run on any VM needs no setting.
+# Root's git refuses the owner's checkout; the owner's run reads it again.
+tools_origin=$(git -C "$tools" remote get-url origin 2> /dev/null) || tools_origin=''
+[ -d "$tools_origin" ] || tools_origin=/srv/mb.git
+source_repository=${MB_TEST_SOURCE:-$tools_origin}
 
 # A folder as the kernel sees it: no trailing slash, and its links resolved
 # when it exists.
@@ -151,7 +158,9 @@ install() {
   [ "${1:-}" = --yes ] && confirmed=yes
   check_layout
   [ -d "$source_repository" ] || die "$source_repository does not exist: git clone --mirror the repository there (stack/dev/README.md)"
-  refuse_while_running "replacing the container would stop it"
+  # Every slot, held until install ends: a run in the container would stop
+  # with it, and the runs queued for a slot wait and start on the new one.
+  hold_slots
   local state running=no returning='' address='' pinned=''
   # Only Docker's "No such object" means there is no container; any other
   # failure, such as an unreachable daemon, stops install before it changes
@@ -203,8 +212,6 @@ install() {
   fi
   docker build --file "$tools/stack/dev/test.Dockerfile" --tag "$container" "$tools"
   if [ "$running" = yes ]; then
-    # The build can take minutes, and a run may have started meanwhile.
-    refuse_while_running "it started during the build, and replacing the container would stop it"
     returning=$(inner_restarting)
     stop_inner_daemon
     docker stop --time 60 "$container" > /dev/null
@@ -303,6 +310,22 @@ refuse_while_running() {
     if ! flock --nonblock "$lock" true; then
       die "a run holds $lock; $1. Wait for it to end, then retry"
     fi
+  done
+}
+
+# Takes every slot without waiting, or refuses: install replaces the container
+# only while no run is in it. A run queued for a slot is not in it yet, though
+# it holds its commit's lock, so a paused queue lets install go on.
+hold_slots() {
+  local dir=$checkouts/slots file fd files slots
+  mkdir -p "$dir"
+  # On a line of its own, so a count it cannot work out stops install.
+  slots=$(slot_count)
+  mapfile -t files < <(slot_files "$dir" "$slots")
+  for file in "${files[@]}"; do
+    exec {fd}> "$file"
+    flock --nonblock "$fd" ||
+      die "a run holds ${file##*/}; replacing the container would stop it. test-vm.sh pause --wait holds new runs until the running ones end; run install then, and resume"
   done
 }
 

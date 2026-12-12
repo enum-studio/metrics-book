@@ -172,6 +172,7 @@ async function open(
     name: "Development person",
     email: "dev@metrics-book.test",
     may_admin: true,
+    access_version: "v1",
     theme: "system",
   });
   client.setQueryData(assignmentsQuery.queryKey, {

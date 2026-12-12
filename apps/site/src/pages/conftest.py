@@ -20,16 +20,14 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
-from playwright.sync_api import Browser, Error, Page, Request, sync_playwright
+from playwright.sync_api import Browser, Page, Request, sync_playwright
 
 DIST = Path(__file__).parents[2] / "dist"
 # The same rule as apps/api/src/spa/docs.ts: every <script> without a src.
 SCRIPT = re.compile(r"<script\b([^>]*)>([\s\S]*?)</script\s*>", re.I)
 SRC = re.compile(r"(?:^|\s)src\s*=", re.I)
-NETWORK_CHANGED = "net::ERR_NETWORK_CHANGED"
 # What a test that blocks a request on purpose aborts it with.
 BLOCKED = "net::ERR_BLOCKED_BY_CLIENT"
-LOAD_ATTEMPTS = 3
 
 
 def origin(url: str) -> str:
@@ -69,41 +67,26 @@ class Failures:
             self.failed.append(f"{request.url} ({request.failure})")
 
 
-def retry_when_network_changed(goto: Callable[..., Any]) -> Callable[..., Any]:
-    """Chromium aborts requests when the host gains or loses a network
-    interface, as Docker does all the time during a full run. Goto raises
-    when the document itself is aborted; a stylesheet, font or script that
-    fails the same way leaves a page that loaded unstyled. Load again in
-    both cases. The server is local, so a same-origin request that failed is
-    never legitimate unless a test blocked it on purpose with BLOCKED. The
-    last attempt raises, naming each failed URL, and any other error is
-    raised unchanged.
+def whole_page(goto: Callable[..., Any]) -> Callable[..., Any]:
+    """A same-origin stylesheet, font or script that fails leaves a page that
+    loaded unstyled, and goto does not raise for it. The server is local, so
+    such a failure is never legitimate unless a test blocked it on purpose
+    with BLOCKED: raise naming each failed URL.
     """
 
     @wraps(goto)
     def load(self: Page, url: str, *arguments: Any, **options: Any) -> Any:
-        for attempt in range(LOAD_ATTEMPTS):
-            last = attempt == LOAD_ATTEMPTS - 1
-            with Failures(self) as failures:
-                try:
-                    response = goto(self, url, *arguments, **options)
-                except Error as error:
-                    if NETWORK_CHANGED not in str(error) or last:
-                        raise
-                    continue
-            if not failures.failed:
-                return response
-            if last:
-                raise AssertionError(
-                    f"{url} loaded without: {', '.join(failures.failed)}"
-                )
-        raise AssertionError("unreachable")
+        with Failures(self) as failures:
+            response = goto(self, url, *arguments, **options)
+        if failures.failed:
+            raise AssertionError(f"{url} loaded without: {', '.join(failures.failed)}")
+        return response
 
     return load
 
 
-# Every test navigates with page.goto, so the retry sits on the class.
-Page.goto = retry_when_network_changed(Page.goto)  # type: ignore[method-assign]
+# Every test navigates with page.goto, so the check sits on the class.
+Page.goto = whole_page(Page.goto)  # type: ignore[method-assign]
 
 
 def docs_policy(html: str) -> str:

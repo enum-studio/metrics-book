@@ -203,11 +203,11 @@ it("reads a bare metric name as its label and links it", async () => {
       owners={ownership}
     />,
   );
-  const using = document.querySelector("[data-card-group='using']");
-  expect(using?.textContent).toContain("use Returns paid.");
-  expect(using?.textContent).not.toContain("returns_paid");
+  const usage = document.querySelector("[data-card-group='using']");
+  expect(usage?.textContent).toContain("use Returns paid.");
+  expect(usage?.textContent).not.toContain("returns_paid");
   expect(
-    using?.querySelector('a[href="/catalog/metrics/shop/returns_paid"]'),
+    usage?.querySelector('a[href="/catalog/metrics/shop/returns_paid"]'),
   ).not.toBeNull();
 });
 it("keeps a word with an underscore that names no metric as written", async () => {
@@ -457,6 +457,7 @@ it.each(["visitor", "preview"])(
         name: "Reader",
         theme: "system",
         may_admin: false,
+        access_version: "v1",
       });
     }
     const get = vi.spyOn(api, "GET");

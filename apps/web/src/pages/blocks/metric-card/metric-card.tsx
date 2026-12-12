@@ -81,7 +81,7 @@ export function MetricCardContent({
   const formula = filled(metric.formula) ? metric.formula : null;
   const expression = formula === null ? null : arithmetic(formula);
   const caveats = filled(docs.Caveats) ? docs.Caveats : null;
-  const using = present([
+  const usage = present([
     ["Use for", metric.when_to_use],
     ["Not for", docs["Not for"]],
     ["Decisions", docs.Decisions],
@@ -147,14 +147,14 @@ export function MetricCardContent({
           )}
         </section>
       )}
-      {using.length > 0 && (
+      {usage.length > 0 && (
         <section
           data-card-group="using"
           className="mt-6 border-t border-border pt-5"
         >
           <h4 className="mb-type-heading mb-3 text-ink">Using it</h4>
           <div className="grid min-w-0 grid-cols-1 gap-5 @2xl:grid-cols-2">
-            {using.map(([label, text]) => (
+            {usage.map(([label, text]) => (
               <section key={label} className="min-w-0 break-words">
                 <h5 className="section-title mb-1">{label}</h5>
                 {markdown(text)}

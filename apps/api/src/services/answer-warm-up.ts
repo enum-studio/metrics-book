@@ -1,6 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pageReadRequest } from "@metrics-book/charts/page-queries";
 import type { Principal } from "../access/principal.js";
+import {
+  type ReaderShape,
+  shapeKey,
+  sortedShape as sorted,
+} from "../access/reader-shape.js";
 import type { Logger } from "../log.js";
 import { WARM_ACCOUNT_PREFIX } from "../semantic/query-admission.js";
 import { utcDayOf } from "./compiled-sql.js";
@@ -17,13 +22,14 @@ import { type QueryAnswerCache, servedGeneration } from "./query-answers.js";
 // readers ask"). It reads as
 // each reader shape would, through the same service a reader's request takes:
 // Cerbos decides every read, audit_event records it, the proofs run on the
-// SQL, and the answer's rows go only into this process's memory.
+// SQL, and the answer's rows go only into the kept answers. A read the
+// engine failed is read again later, and nothing is read while anfra is down.
 
 /** A reader's shape: what decides its row rules and its mask set. */
-export type WarmShape = {
-  roles: string[];
-  attributes: Record<string, string[]>;
-};
+export type WarmShape = ReaderShape;
+
+/** One shape's digest, also the access version `/api/v1/me` reports. */
+export { shapeKey };
 
 /** At most this many shapes a pass reads for, the most recently seen first. */
 export const WARM_SHAPES_MAX = 50;
@@ -40,6 +46,20 @@ export const WARM_POLL_MS = 15_000;
 export const WARM_PAUSE_SLOT_MS = 500;
 /** How often a read waiting for live readers to clear looks again. */
 export const WARM_BUSY_RETRY_MS = 100;
+/**
+ * A page read that kept no answer for a query because the engine failed
+ * (an error line of status 500 or more) is read again at a later look, the
+ * wait doubling from one poll up to this, while the generation stays.
+ */
+export const WARM_RETRY_MAX_MS = 10 * 60_000;
+/** At most this many failed page reads wait to be read again; later ones are not kept. */
+export const WARM_RETRIES_MAX = 5_000;
+/**
+ * A page read that failed this many times in a row under one generation is
+ * not read again until the next: about 8 minutes of waits at the default
+ * poll, so a page that always fails costs a few reads, never one per wait.
+ */
+export const WARM_RETRY_TRIES = 6;
 
 /**
  * How a pass paces itself on a host with `slots` anfra queries in flight: the
@@ -86,22 +106,6 @@ export const WARM_REPEAT_INPUT_BYTES = 16 * 1024;
 /** The service account every warm read is decided and audited as. */
 export const WARM_ACCOUNT = WARM_ACCOUNT_PREFIX.slice(0, -1);
 
-const sorted = (shape: WarmShape): WarmShape => ({
-  roles: [...new Set(shape.roles)].sort(),
-  attributes: Object.fromEntries(
-    Object.entries(shape.attributes)
-      .map(([name, values]) => [name, [...new Set(values)].sort()] as const)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-  ),
-});
-
-/** One shape's digest: equal roles and attributes, in any order, are one shape. */
-export const shapeKey = (shape: WarmShape) =>
-  createHash("sha256")
-    .update(JSON.stringify(sorted(shape)))
-    .digest("hex")
-    .slice(0, 16);
-
 /**
  * The principal a warm read is decided as: the warm-up's own service account
  * with one reader shape's roles and attributes. Cerbos sees the same roles
@@ -146,12 +150,21 @@ export type WarmReport = {
   reads: number;
   refused: number;
   failed: number;
+  /** Page reads that failed before, read again in this pass. */
+  retried: number;
+  /** Page reads that failed WARM_RETRY_TRIES times, not read again. */
+  gave_up: number;
+  /** Whether the pass stopped because anfra failed its health check. */
+  engine_down: boolean;
   skipped_shapes: number;
   stopped: boolean;
   ms: number;
 };
 
 export type AnswerWarmUp = ReturnType<typeof createAnswerWarmUp>;
+
+/** One page read for one shape, and how many times in a row it failed. */
+type WarmPair = { shape: WarmShape; path: string; tries: number };
 
 /**
  * The heaviest pages first, so the reads that cost most cold are warm
@@ -209,6 +222,87 @@ export async function warmPageOrder(
   return [...order, ...pagePaths.filter((path) => !order.has(path))];
 }
 
+/**
+ * A reader-shapes query that failed runs again after one poll, the wait
+ * doubling with each failure in a row up to this, and back to none once it
+ * answers.
+ */
+export const WARM_SHAPES_RETRY_MAX_MS = 5 * 60_000;
+/** At most this many recent readers give their shapes to a pass, the most recent first. */
+export const WARM_READERS_MAX = 500;
+
+/** A service account's declared roles and attributes (access/service_accounts.yml). */
+type DeclaredAccount = Pick<WarmShape, "roles" | "attributes">;
+
+/**
+ * The shapes of the people and service accounts who read data in the last 7
+ * days, the most recent first, so a pass at start reads for them before any
+ * of them reads again. A person's shape is their roles and attributes as the
+ * access rules resolve them now (public.access_person, as their sign-in
+ * does); a person no rule admits any more gives none. Only roles and
+ * attributes leave the database, never the matching assignments. A service account's is
+ * what access/service_accounts.yml declares; one removed from it gives none.
+ * The warm-up's own accounts are left out.
+ */
+export async function recentReaderShapes(
+  pool: Queryable,
+  serviceAccounts: ReadonlyMap<string, DeclaredAccount>,
+): Promise<WarmShape[]> {
+  const { rows } = await pool.query<{
+    kind: string;
+    id: string;
+    grant: { roles?: unknown; attributes?: unknown } | null;
+  }>(
+    `with readers as (
+       select principal_kind as kind, principal_id as id, max(at) as last
+         from audit_event
+        where at > now() - interval '7 days'
+          and resource_kind = 'dataset' and decision = 'allow'
+          and principal_kind in ('person', 'service_account')
+          and principal_id not like $1
+        group by principal_kind, principal_id
+        order by last desc
+        limit $2
+     )
+     select kind, id,
+            case when kind = 'person'
+                 then public.access_person(id) - 'assignments' end as grant
+       from readers
+      order by last desc`,
+    [`${WARM_ACCOUNT_PREFIX.replaceAll("_", "\\_")}%`, WARM_READERS_MAX],
+  );
+  const shapes: WarmShape[] = [];
+  for (const { kind, id, grant } of rows) {
+    if (kind === "service_account") {
+      const declared = serviceAccounts.get(id);
+      if (declared !== undefined)
+        shapes.push({
+          roles: [...declared.roles],
+          attributes: declared.attributes,
+        });
+      continue;
+    }
+    const roles = Array.isArray(grant?.roles)
+      ? grant.roles.filter((role): role is string => typeof role === "string")
+      : [];
+    if (roles.length === 0) continue;
+    const attributes = Object.fromEntries(
+      Object.entries(
+        typeof grant?.attributes === "object" && grant.attributes !== null
+          ? grant.attributes
+          : {},
+      ).map(([name, values]) => [
+        name,
+        Array.isArray(values)
+          ? values.filter((value): value is string => typeof value === "string")
+          : [],
+      ]),
+    );
+    shapes.push({ roles, attributes });
+  }
+  return shapes;
+}
+
 export function createAnswerWarmUp(deps: {
   pool: Queryable;
   pageRead: Pick<PageRead, "start">;
@@ -216,8 +310,15 @@ export function createAnswerWarmUp(deps: {
   queryAnswers: QueryAnswerCache;
   /** Every page's path, as the catalog lists them. */
   pagePaths: readonly string[];
-  /** The shapes the access rules give, read at each pass. */
-  assignedShapes: () => Promise<WarmShape[]>;
+  /** The shapes of recent readers (recentReaderShapes), read at each full pass. */
+  readerShapes: () => Promise<WarmShape[]>;
+  /**
+   * Whether anfra answers its health check: a look while it does not reads
+   * nothing, so a pass at start never runs before anfra is up, and a pass
+   * stops when it fails, leaving the rest to be read again. Without it,
+   * always.
+   */
+  engineHealthy?: () => Promise<boolean>;
   logger: Logger;
   /**
    * The anfra admission every query waits in. A read starts only while no
@@ -249,6 +350,16 @@ export function createAnswerWarmUp(deps: {
     { shape: WarmShape; input: QueryInput; count: number }
   >();
   let warmed: string | undefined;
+  // Page reads whose answers the engine failed to give, by shape and page,
+  // read again once `retryAt` has passed; how many times in a row they failed.
+  const retries = new Map<string, WarmPair>();
+  let retryAt = 0;
+  let retryRound = 0;
+  // How many reader-shapes queries in a row failed, and when the next runs.
+  let shapesFailures = 0;
+  let shapesRetryAt = 0;
+  // Whether a pass anfra cut short owes every shape's repeated reads.
+  let repeatsOwed = false;
   // The shapes the last full pass read for, and those first seen since.
   let warmedShapes = new Set<string>();
   const pending = new Map<string, WarmShape>();
@@ -296,11 +407,41 @@ export function createAnswerWarmUp(deps: {
     };
   }
 
-  async function shapes(): Promise<{ list: WarmShape[]; skipped: number }> {
+  /**
+   * The shapes a full pass reads for; undefined when the reader-shapes query
+   * failed, which waits before it runs again and is logged once a streak.
+   */
+  async function shapes(): Promise<
+    { list: WarmShape[]; skipped: number } | undefined
+  > {
+    let readers: WarmShape[];
+    try {
+      readers = await deps.readerShapes();
+    } catch (error) {
+      shapesFailures++;
+      const waitMs = Math.min(
+        WARM_SHAPES_RETRY_MAX_MS,
+        (deps.pollMs ?? WARM_POLL_MS) * 2 ** Math.min(shapesFailures - 1, 20),
+      );
+      shapesRetryAt = now() + waitMs;
+      if (shapesFailures === 1)
+        deps.logger.warn("answer warm-up could not read reader shapes", {
+          error: error instanceof Error ? error.message : String(error),
+          retry_ms: waitMs,
+        });
+      return undefined;
+    }
+    if (shapesFailures > 0)
+      deps.logger.info("answer warm-up read reader shapes again", {
+        failures: shapesFailures,
+      });
+    shapesFailures = 0;
+    shapesRetryAt = 0;
     const all = new Map<string, WarmShape>();
-    // Seen first, the most recent at the front; then what the rules assign.
+    // Seen since start first, the most recent at the front; then the recent
+    // readers before it, which a start has not seen yet.
     for (const [key, shape] of [...seen].reverse()) all.set(key, shape);
-    for (const shape of await deps.assignedShapes()) {
+    for (const shape of readers) {
       const key = shapeKey(shape);
       if (!all.has(key)) all.set(key, sorted(shape));
     }
@@ -329,27 +470,53 @@ export function createAnswerWarmUp(deps: {
 
   async function pass(force = false): Promise<WarmReport | undefined> {
     const started = now();
+    // anfra down reads nothing: every read would fail, and its audit rows
+    // say nothing. The next look tries again.
+    if (deps.engineHealthy !== undefined && !(await deps.engineHealthy()))
+      return undefined;
     const found = await trigger();
     if (found === undefined) return undefined;
     // A new generation, catalog or day reads for every shape; otherwise only
-    // the shapes first seen since, under the generation already warmed.
+    // the shapes first seen since, under the generation already warmed, and
+    // the page reads that failed, once their wait has passed.
     const full = force || found.key !== warmed;
-    if (!full && pending.size === 0) return undefined;
+    const due = !full && retries.size > 0 && now() >= retryAt;
+    if (!full && pending.size === 0 && !due && !repeatsOwed) return undefined;
+    // A full pass waits while a failed reader-shapes query backs off.
+    if (full && now() < shapesRetryAt) return undefined;
     let list: WarmShape[];
     let skipped = 0;
+    let again: WarmPair[] = [];
     if (full) {
       // A new generation's answers replace the old one's: free the old at once.
       deps.queryAnswers.dropOtherRuns(found.runs);
-      ({ list, skipped } = await shapes());
+      const got = await shapes();
+      if (got === undefined) return undefined;
+      ({ list, skipped } = got);
       pending.clear();
+      retries.clear();
+      retryRound = 0;
       warmedShapes = new Set(list.map(shapeKey));
     } else {
       list = [...pending.values()];
       pending.clear();
       for (const shape of list) warmedShapes.add(shapeKey(shape));
+      if (due) {
+        again = [...retries.values()];
+        retries.clear();
+      }
     }
     const listed = new Set(list.map(shapeKey));
     const pages = await warmPageOrder(deps.pool, deps.pagePaths);
+    // Page by page, each for every shape: the most viewed page is warm for
+    // everyone first, and one shape's reads are spread out. A failed read
+    // read again comes after the pages of the shapes first seen.
+    const pairs: WarmPair[] = [
+      ...pages.flatMap((path) =>
+        list.map((shape) => ({ shape, path, tries: 0 })),
+      ),
+      ...again,
+    ];
     const report: WarmReport = {
       trigger: createHash("sha256")
         .update(found.key)
@@ -361,6 +528,9 @@ export function createAnswerWarmUp(deps: {
       reads: 0,
       refused: 0,
       failed: 0,
+      retried: again.length,
+      gave_up: 0,
+      engine_down: false,
       skipped_shapes: skipped,
       stopped: false,
       ms: 0,
@@ -368,28 +538,42 @@ export function createAnswerWarmUp(deps: {
     // When each shape's account may start its next read: a read spends one
     // rate-limit token per dataset it reads, so it waits that many spacings.
     const nextRead = new Map<string, number>();
+    /**
+     * Whether a read failed, as against a refusal a reader of that shape gets
+     * too: the engine failed (500 or more), or the warm account's own rate
+     * limit stopped it (429).
+     */
+    const failedOf = (error: unknown) => {
+      const status = (error as { status?: number }).status;
+      return status === undefined || status >= 500 || status === 429;
+    };
     const settle = async (
       principal: Principal,
       read: () => Promise<number>,
-    ) => {
+    ): Promise<boolean> => {
       const next = nextRead.get(principal.id);
       if (next !== undefined) await wait(next - now());
       await readersFirst();
-      if (stopped) return;
+      if (stopped) return true;
       const at = now();
       let tokens = 1;
+      let ok = true;
       try {
         tokens = await read();
         report.reads++;
       } catch (error) {
+        // A failed read spent its tokens before anfra was asked.
+        tokens = (error as { tokens?: number }).tokens ?? 1;
         // A shape that may not read a page or dataset is refused as a reader
         // of that shape would be; the warm-up goes on with the next.
-        const status = (error as { status?: number }).status;
-        if (status !== undefined && status < 500) report.refused++;
-        else report.failed++;
+        if (failedOf(error)) {
+          report.failed++;
+          ok = false;
+        } else report.refused++;
       }
       nextRead.set(principal.id, at + spacingMs * Math.max(1, tokens));
       await wait(pauseMs);
+      return ok;
     };
     const body = JSON.parse(
       pageReadRequest({
@@ -399,50 +583,98 @@ export function createAnswerWarmUp(deps: {
         parameter: null,
       }),
     ) as Record<string, unknown>;
-    // Page by page, each for every shape: the most viewed page is warm for
-    // everyone first, and one shape's reads are spread out. `parallel` shapes
-    // read at once, a quarter of the host's anfra slots.
-    const principals = list.map(warmPrincipal);
-    outer: for (const path of pages) {
-      for (let at = 0; at < principals.length; at += parallel) {
-        if (stopped) break outer;
-        await Promise.all(
-          principals.slice(at, at + parallel).map((principal) =>
-            settle(principal, async () => {
-              const read = await deps.pageRead.start(
-                principal,
-                path,
-                body,
-                randomUUID(),
-                { interactive: true, stores: () => false },
-              );
-              await read.run(() => undefined);
-              return new Set(read.plan.queries.map((query) => query.dataset))
-                .size;
-            }),
-          ),
-        );
+    // `parallel` reads at once, a quarter of the host's anfra slots. A read
+    // whose engine failed for any query, which the read sends as an error
+    // line and so keeps no answer for, failed: it is read again later. Once
+    // anfra fails its health check the pass stops, and what it had not read
+    // waits to be read again.
+    const failures: WarmPair[] = [];
+    let at = 0;
+    for (; at < pairs.length; at += parallel) {
+      if (stopped) break;
+      if (deps.engineHealthy !== undefined && !(await deps.engineHealthy())) {
+        report.engine_down = true;
+        break;
       }
+      await Promise.all(
+        pairs.slice(at, at + parallel).map(async (pair) => {
+          const principal = warmPrincipal(pair.shape);
+          const ok = await settle(principal, async () => {
+            const read = await deps.pageRead.start(
+              principal,
+              pair.path,
+              body,
+              randomUUID(),
+              { interactive: true, stores: () => false },
+            );
+            const tokens = new Set(
+              read.plan.queries.map((query) => query.dataset),
+            ).size;
+            let failed: { status: number; code: string } | undefined;
+            await read.run((line) => {
+              if ("error" in line && failedOf(line.error))
+                failed ??= line.error;
+            });
+            if (failed !== undefined)
+              throw Object.assign(new Error(failed.code), {
+                status: failed.status,
+                tokens,
+              });
+            return tokens;
+          });
+          if (!ok) failures.push({ ...pair, tries: pair.tries + 1 });
+        }),
+      );
+    }
+    // The heaviest first, so a full list keeps the pages that matter most.
+    for (const pair of [...failures, ...pairs.slice(at)]) {
+      if (pair.tries >= WARM_RETRY_TRIES) {
+        report.gave_up++;
+        continue;
+      }
+      const key = JSON.stringify([shapeKey(pair.shape), pair.path]);
+      if (retries.has(key) || retries.size < WARM_RETRIES_MAX)
+        retries.set(key, pair);
+    }
+    // Each round that leaves failed reads waits twice as long as the last
+    // before reading them again; one that leaves none starts over. A pass for
+    // new shapes alone joins its failures to the wait already set.
+    if (retries.size === 0) retryRound = 0;
+    else if (full || due || retryRound === 0) {
+      retryRound++;
+      retryAt =
+        now() +
+        Math.min(
+          WARM_RETRY_MAX_MS,
+          (deps.pollMs ?? WARM_POLL_MS) * 2 ** Math.min(retryRound - 1, 20),
+        );
     }
     // Repeated reads: REST, MCP and CLI queries and reports asked at least
     // twice, the most asked first, for the shapes this pass reads for.
     const queryPageDataset = deps.queries.queryPageDataset;
-    const again = [...repeats.values()]
+    const asked = [...repeats.values()]
       .filter(
         ({ shape, count }) =>
-          count >= WARM_REPEAT_COUNT && listed.has(shapeKey(shape)),
+          count >= WARM_REPEAT_COUNT &&
+          (repeatsOwed || listed.has(shapeKey(shape))),
       )
       .sort((a, b) => b.count - a.count);
-    report.repeats = again.length;
-    if (queryPageDataset !== undefined)
-      for (const { shape, input } of again) {
+    report.repeats = asked.length;
+    if (queryPageDataset !== undefined && !report.engine_down)
+      for (const { shape, input } of asked) {
         if (stopped) break;
+        if (deps.engineHealthy !== undefined && !(await deps.engineHealthy())) {
+          report.engine_down = true;
+          break;
+        }
         const principal = warmPrincipal(shape);
         await settle(principal, async () => {
           await queryPageDataset(principal, input, { requestId: randomUUID() });
           return 1;
         });
       }
+    // Repeated reads anfra kept this pass from are read at the next look.
+    repeatsOwed = report.engine_down && asked.length > 0;
     // A pass the trigger moved under reads again at the next look.
     const after = await trigger().catch(() => undefined);
     if (after?.key !== found.key) warmed = undefined;

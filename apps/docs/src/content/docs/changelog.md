@@ -9,6 +9,57 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.5 (2026-12-12)
+
+0.5.4 was tagged but never published: its jobs image could not reach the
+CDN for the report preview's files. 0.5.5 ships everything in 0.5.4 with
+that fixed, and a page's first read after a restart is now warm. At every
+api start the warm-up reads the pages of everyone who read data in the last
+seven days, one pass per access shape, behind live readers, and reads again
+what anfra failed. A line chart sets up its zoom when a mouse first arrives,
+and Reset zoom shows after a drag.
+
+Project format 4. To upgrade: `mb upgrade 0.5.5`.
+
+- Fetch the image's preview assets from a jsDelivr mirror when the route fails ([#469](https://github.com/enum-studio/metrics-book/pull/469))
+- Back off a failing reader-shapes query instead of rerunning it every look ([#468](https://github.com/enum-studio/metrics-book/pull/468))
+- Add a line chart's zoom as a mouse arrives, and show Reset zoom after a drag ([#467](https://github.com/enum-studio/metrics-book/pull/467))
+- Warm last week's readers' pages at every api start, and read again what anfra failed ([#466](https://github.com/enum-studio/metrics-book/pull/466))
+
+## 0.5.4 (2026-12-12)
+
+Pages come back sooner after a restart and on first open. Proved answers
+are kept across a restart while the same generation is served, still masked
+and sealed, and weekly trends are now kept like the rest on DuckDB and
+Postgres. The app paints a page as this tab last drew it while it loads,
+marked as updating, and drops that copy when the reader's access changes or
+they sign out. Each served view tells the warehouse its row count, so joins
+filter the fact first. A page read no longer waits on the rate limit, its
+connection pools match the api's query slots, and the read's timing counts
+audit as the time spent waiting on its audit commit. The test image and
+test VM script run more reliably beside other runs.
+
+Project format 4. To upgrade: `mb upgrade 0.5.4`.
+
+- Keep the anfra health check's busy-load test inside the worker's memory ([#464](https://github.com/enum-studio/metrics-book/pull/464))
+- Let install hold every test slot instead of refusing beside queued runs ([#463](https://github.com/enum-studio/metrics-book/pull/463))
+- Count only the person's query tokens in the report query-limit test ([#462](https://github.com/enum-studio/metrics-book/pull/462))
+- Tell Chromium in the test image nothing about network changes ([#461](https://github.com/enum-studio/metrics-book/pull/461))
+- Keep the answers of week trends, on DuckDB and Postgres ([#460](https://github.com/enum-studio/metrics-book/pull/460))
+- Run test-vm.sh as the checkouts folder's owner when started as root ([#459](https://github.com/enum-studio/metrics-book/pull/459))
+- Say in the page plan when a page's compiled SQL is kept ([#458](https://github.com/enum-studio/metrics-book/pull/458))
+- Plant the refused styles in an uncompressed sign-in page ([#457](https://github.com/enum-studio/metrics-book/pull/457))
+- Ask the goals fold test's queries as a real reader ([#456](https://github.com/enum-studio/metrics-book/pull/456))
+- Let the anfra pool pass the outbound-calls security test ([#455](https://github.com/enum-studio/metrics-book/pull/455))
+- Pause and run on the queue the installed test container uses ([#454](https://github.com/enum-studio/metrics-book/pull/454))
+- Keep answers across a restart, masked and under a MAC, while one generation is served ([#453](https://github.com/enum-studio/metrics-book/pull/453))
+- Give test runs every CPU at the lowest weight, and fewer slots while a stack's jobs run ([#452](https://github.com/enum-studio/metrics-book/pull/452))
+- Take the rate limit off a page read's path ([#451](https://github.com/enum-studio/metrics-book/pull/451))
+- Tell each served view its row count so joins filter the fact ([#450](https://github.com/enum-studio/metrics-book/pull/450))
+- Count audit as the time a read waits on its audit commit ([#421](https://github.com/enum-studio/metrics-book/pull/421))
+- Keep as many connections open as the api's sized query slots in the pools every read uses ([#415](https://github.com/enum-studio/metrics-book/pull/415))
+- Paint a page as this tab last drew it while the app loads ([#402](https://github.com/enum-studio/metrics-book/pull/402))
+
 ## 0.5.3 (2026-12-12)
 
 A page's first read after a restart, a deploy or midnight compiles far less.
