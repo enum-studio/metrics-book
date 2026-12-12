@@ -47,6 +47,8 @@ export function isCompileAheadPrincipal(principal: Principal): boolean {
   return (
     principal.kind === "service_account" &&
     principal.id === COMPILE_AHEAD_ACCOUNT &&
+    principal.via === "api" &&
+    principal.client_id === null &&
     principal.roles.length === 0 &&
     Object.keys(principal.attributes).length === 0 &&
     principal.page_export === undefined &&

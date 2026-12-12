@@ -116,13 +116,15 @@ describe("the pages' planner", () => {
     expect(seen.ran).toBe(0);
   });
 
-  it("is not the planner with any role, attribute, credential or export added", () => {
+  it("is not the planner with any role, attribute, route, client, credential or export added", () => {
     const planner = compileAheadPrincipal();
     for (const changed of [
       { ...planner, roles: ["viewer"] },
       { ...planner, attributes: { region: ["eu"] } },
       { ...planner, kind: "person" as const },
       { ...planner, id: `${COMPILE_AHEAD_ACCOUNT}_x` },
+      { ...planner, via: "mcp" as const },
+      { ...planner, client_id: "c" },
       { ...planner, connection: { kind: "api_key" as const, id: "k" } },
       {
         ...planner,
