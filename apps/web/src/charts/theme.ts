@@ -110,8 +110,26 @@ export function readChartTheme(
   };
 }
 
+// The last theme read and what the root looked like then: its attributes
+// name the brand's choices and the shown theme, and palette.css answers by them.
+let lastRead: { key: string; theme: ChartTheme } | undefined;
+
+/**
+ * The chart theme as the page shows it now, read once for every chart: each
+ * read is a style lookup, and a page of many charts would pay it per chart.
+ */
+export function sharedChartTheme(
+  root: Element = document.documentElement,
+): ChartTheme {
+  const key = [...root.attributes]
+    .map(({ name, value }) => `${name}=${value}`)
+    .join("\n");
+  if (lastRead?.key !== key) lastRead = { key, theme: readChartTheme(root) };
+  return lastRead.theme;
+}
+
 /** The chart theme, read again each time the shown theme changes; a chart re-initialises on a new one. */
 export function useChartTheme(): ChartTheme {
   const shown = useShownTheme();
-  return useMemo(() => readChartTheme(), [shown]);
+  return useMemo(() => sharedChartTheme(), [shown]);
 }
