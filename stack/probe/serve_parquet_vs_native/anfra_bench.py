@@ -230,17 +230,28 @@ def cgroup(name: str) -> dict:
     return out
 
 
-def ready(url: str, dataset: str, aql: str) -> None:
+def ready(url: str, dataset: str, aql: str, name: str) -> None:
+    last = "nothing"
     for _ in range(240):
         try:
-            if "error" not in query(url, dataset, aql):
+            answer = query(url, dataset, aql)
+            if "error" not in answer:
                 return
-        except (urllib.error.URLError, ConnectionError, OSError):
+            last = f"answered {answer['error']}"
+        except (urllib.error.URLError, ConnectionError, OSError) as error:
             # Still starting: the port refuses until anfra listens. Retry.
-            time.sleep(0.5)
-            continue
+            last = f"refused {error!r}"
         time.sleep(0.5)
-    raise RuntimeError(f"anfra at {url} never answered")
+    logs = subprocess.run(
+        ["docker", "logs", "--tail", "40", name],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    raise RuntimeError(
+        f"anfra {name} at {url} never answered; last: {last[:600]}\n"
+        f"its log:\n{logs.stdout[-4000:]}{logs.stderr[-4000:]}"
+    )
 
 
 def run_variant(variant: str, url: str, name: str, pages: dict, warm: int) -> dict:
@@ -348,7 +359,10 @@ def main() -> None:
                 )
                 # A trivial query, so every page block still reads cold.
                 ready(
-                    url, first["dataset"], "explore { measures { number_of_orders } }"
+                    url,
+                    first["dataset"],
+                    "explore { measures { number_of_orders } }",
+                    name,
                 )
                 this_round[variant] = {
                     "start_cgroup": cgroup(name),

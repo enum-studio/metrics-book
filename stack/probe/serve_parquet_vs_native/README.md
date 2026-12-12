@@ -29,8 +29,8 @@ frozen catalog. Rounds shuffle the variants; answers are hashed and compared.
   every table with id columns copied `--factor` times with its ids offset per
   copy, written through DuckLake with the build's lake options, and a views
   file written by the runner's own `lake.view_sql`.
-- `vm_run.sh`: the whole run on a VM checkout, factor 145 (about 4.6 GB of
-  Parquet), cleaning up after itself. `summarize.py` prints the medians.
+- `vm_run.sh`: the whole run on a VM checkout, factor 620 (about 4.6 GB of
+  Parquet over the template's build: 7.4 MB a copy), cleaning up after itself. `summarize.py` prints the medians.
 
 On a laptop, over the template's own publish:
 

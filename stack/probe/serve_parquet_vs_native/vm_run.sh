@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 probe=stack/probe/serve_parquet_vs_native
 work="$PWD/.metrics_book/state/probe-serve"
-factor="${FACTOR:-145}"
+factor="${FACTOR:-620}"
 rm -rf "$work/gen" "$work/run" "$work/ext"
 mkdir -p "$work/ext"
 state=$(uv run --frozen --no-sync python apps/web/scripts/check_ui_project.py api-semantic | tail -1)
