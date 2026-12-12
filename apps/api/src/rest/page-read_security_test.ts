@@ -804,7 +804,12 @@ describe("who may read a page's data", () => {
       plan: true,
     });
     expect(answer.status).toBe(200);
-    expect(await answer.json()).toEqual({ queries: [], refused: [] });
+    // The example's definitions are all fixed calendars: dated SQL is kept.
+    expect(await answer.json()).toEqual({
+      queries: [],
+      refused: [],
+      dated_sql: { kept: true },
+    });
   });
 
   it("refuses a read without a credential when the demo is off", async () => {
