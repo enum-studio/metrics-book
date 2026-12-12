@@ -57,8 +57,8 @@ api.use({
   },
   // Whom each answer was read for, before it reaches a screen or the
   // answers the tab keeps (kept-answers.ts).
+  // It only reads: returning nothing leaves the answer as it is.
   onResponse({ response }) {
     noteReader(response);
-    return response;
   },
 });

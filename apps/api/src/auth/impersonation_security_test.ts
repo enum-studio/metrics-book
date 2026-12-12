@@ -234,6 +234,16 @@ it("names on every answer whom it was read for: the person viewed as, then the a
     expect(response.status, path).toBe(200);
     return response.headers.get(ANSWERED_FOR_HEADER);
   };
+  // A data answer: the numbers a tab would keep.
+  const queryReader = async (cookie: string) => {
+    const response = await request("/api/v1/query", cookie, "POST", {
+      dataset: "ecommerce_sales",
+      aql: "explore { measures { total_net_sales_excl_vat } }",
+      limit: 1,
+    });
+    expect(response.status).toBe(200);
+    return response.headers.get(ANSWERED_FOR_HEADER);
+  };
   const profileOf = async (cookie: string) => {
     const body = (await (await request("/api/v1/me", cookie)).json()) as {
       kind: string;
@@ -246,13 +256,13 @@ it("names on every answer whom it was read for: the person viewed as, then the a
   const admin = await profileOf(actorCookie);
   expect(admin).toMatch(new RegExp(`^person:${actor}:[0-9a-f]{16}$`));
   expect(await readerOn("/api/v1/me", actorCookie)).toBe(admin);
-  expect(await readerOn("/api/v1/catalog/tree", actorCookie)).toBe(admin);
+  expect(await queryReader(actorCookie)).toBe(admin);
   const cookie = await enter();
   const viewed = await profileOf(cookie);
   expect(viewed).toMatch(new RegExp(`^person:${target}:[0-9a-f]{16}$`));
   expect(viewed).not.toBe(admin);
   expect(await readerOn("/api/v1/me", cookie)).toBe(viewed);
-  expect(await readerOn("/api/v1/catalog/tree", cookie)).toBe(viewed);
+  expect(await queryReader(cookie)).toBe(viewed);
   const stopped = await request(
     "/api/auth/impersonation/stop",
     cookie,

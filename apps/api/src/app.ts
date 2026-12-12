@@ -442,10 +442,12 @@ export function createApp(
   });
   // Whom an /api/v1 answer was read for, once its route has resolved that: a
   // browser tab keeps answers for one reader only (access/reader-shape.ts).
-  app.use("/api/v1/*", async (c, next) => {
+  // On every path, as the middleware above: a path here would add a route.
+  app.use(async (c, next) => {
     await next();
     const reader = c.var.answeredFor;
-    if (reader !== undefined) c.header(ANSWERED_FOR_HEADER, reader);
+    if (reader !== undefined && c.req.path.startsWith("/api/v1/"))
+      c.header(ANSWERED_FOR_HEADER, reader);
   });
   const observe = deps.opsMetrics?.observe;
   app.use(
