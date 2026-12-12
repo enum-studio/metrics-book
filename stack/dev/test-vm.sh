@@ -37,8 +37,8 @@
 #
 # Settings, all optional:
 #   MB_TEST_CHECKOUTS     the clones' folder, mounted at the same path (the
-#                         folder that holds this script's checkout, such as
-#                         /srv/checkouts for /srv/checkouts/main)
+#                         installed test container's, else the folder that
+#                         holds this script's checkout)
 #   MB_TEST_SOURCE        the repository commits are cloned from (/srv/mb.git)
 #   MB_TEST_CONTAINER     the test container's name (metrics-book-test)
 #   MB_TEST_FREE_PERCENT  clean first below this much free disk (20)
@@ -56,16 +56,32 @@
 #                         run a full gate below the host's default budget
 set -euo pipefail
 
-# The checkout this script is in. The container runs mb dev clean from it, so
-# it lives under the checkouts folder, where the container sees it.
-tools=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
-# A pause or a run with another folder than the one the VM's runs use would
-# go to a queue nobody waits on, so the default is the folder this script's
-# checkout is in, not a fixed path.
-checkouts=${MB_TEST_CHECKOUTS:-$(dirname "$tools")}
 source_repository=${MB_TEST_SOURCE:-/srv/mb.git}
 container=${MB_TEST_CONTAINER:-metrics-book-test}
 free_percent=${MB_TEST_FREE_PERCENT:-20}
+# The checkout this script is in. The container runs mb dev clean from it, so
+# it lives under the checkouts folder, where the container sees it.
+tools=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+
+# A folder as the kernel sees it: no trailing slash, and its links resolved
+# when it exists.
+real_path() {
+  local path=${1%/}
+  if [ -d "${path:-/}" ]; then
+    (cd "${path:-/}" && pwd -P)
+  else
+    echo "${path:-/}"
+  fi
+}
+
+# The folder the installed test container's runs use, from its environment;
+# empty when there is no container. A pause or a run with another folder
+# would go to a queue no run waits on, so this is the default, then the
+# folder this script's checkout is in.
+installed_checkouts=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \
+  "$container" 2> /dev/null | sed -n 's/^MB_TEST_CHECKOUTS=//p' | head -n 1) || installed_checkouts=
+[ -z "$installed_checkouts" ] || installed_checkouts=$(real_path "$installed_checkouts")
+checkouts=$(real_path "${MB_TEST_CHECKOUTS:-${installed_checkouts:-$(dirname "$tools")}}")
 
 # Never fails: a hung-up terminal must not stop the cleanup after a run.
 say() {
@@ -84,9 +100,18 @@ usage() {
 
 check_layout() {
   case "$tools/" in
-    "$checkouts"/*) ;;
+    "${checkouts%/}"/*) ;;
     *) die "this checkout ($tools) must be under $checkouts, where the test container sees it; clone it there (stack/dev/README.md)" ;;
   esac
+}
+
+# Runs, pauses, resumes and cleans act on the installed test container's
+# folder: its queue and its clones. Another folder holds no run here. Only
+# install may move the container to another folder.
+check_queue() {
+  check_layout
+  [ -z "$installed_checkouts" ] || [ "$installed_checkouts" = "$checkouts" ] ||
+    die "the test container uses $installed_checkouts, not $checkouts; unset MB_TEST_CHECKOUTS or set it to $installed_checkouts, or move the container with test-vm.sh install"
 }
 
 # Free disk where Docker keeps images, volumes and build cache, as
@@ -596,7 +621,7 @@ share_host() {
 # A run on the older scripts takes no lock and makes the same names today,
 # so only objects created more than six hours ago go.
 migrate() {
-  check_layout
+  check_queue
   refuse_while_running "a run may be using an api test object"
   local cutoff ids listing name
   # Seconds since the epoch; every creation time is converted to the same.
@@ -805,7 +830,7 @@ run() {
   run_kind=$1 run_exclusive=$2 run_sha=$3 run_jobs_busy=false run_jobs_cpu='' run_jobs_cpus=null
   shift 3
   run_command="$*"
-  check_layout
+  check_queue
   [[ $run_sha =~ ^[0-9a-f]{40}$ ]] || die "$run_sha is not a full 40-character commit"
   local clone=$checkouts/$run_sha
   local lock=$checkouts/$run_sha.lock
@@ -1022,12 +1047,12 @@ fi
 case "${1:-}" in
   pause)
     shift
-    check_layout
+    check_queue
     pause "$@"
     ;;
   resume)
     [ $# -eq 1 ] || usage
-    check_layout
+    check_queue
     resume
     ;;
   install)
@@ -1053,7 +1078,7 @@ case "${1:-}" in
     ;;
   clean)
     shift
-    check_layout
+    check_queue
     sync_tools
     reaper "$@"
     ;;
