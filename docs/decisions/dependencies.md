@@ -64,3 +64,25 @@ Pillow and typing-extensions already belong to the runner's dependency set.
 
 Stops being right if native chart editing or font embedding becomes required,
 or if the export reader changes its authorization or rendering boundary.
+
+## orjson stays out until a release fixes four advisories, 12 December 2026
+
+orjson 3.13.0, the latest release, carries
+[PYSEC-2026-4403](https://osv.dev/vulnerability/PYSEC-2026-4403),
+[PYSEC-2026-4404](https://osv.dev/vulnerability/PYSEC-2026-4404),
+[PYSEC-2026-4405](https://osv.dev/vulnerability/PYSEC-2026-4405) and
+[PYSEC-2026-4406](https://osv.dev/vulnerability/PYSEC-2026-4406):
+key substitution and a use-after-free in `loads`, and two heap overflows in
+`dumps`. No release fixes them, and the shipped osv-scanner config allows no
+ignores. dlt is the only package that requires orjson. It imports it only when
+it is installed and otherwise uses its simplejson path, as it does on PyPy.
+
+The root `pyproject.toml` sets `[tool.uv] exclude-dependencies = ["orjson"]`,
+so `uv.lock`, the runner image and the shipped `jobs_constraints.txt` leave it
+out. No code of ours imports orjson. deepdiff imports it in a `try`, and
+nothing loads mashumaro's orjson codec. The memory-safety bugs sit on the lane
+that serializes source data, which outweighs normalize speed. The pull
+request that made this change measured that cost on the template's sample.
+
+Stops being right once an orjson release fixes all four advisories: then
+remove the `exclude-dependencies` entry and relock.
