@@ -240,6 +240,7 @@ test("a body key off the operation's list is refused, page included", async () =
     { input: {} },
     { cache: { duration: "1h" } },
     { weekStartDay: "sunday" },
+    { timezone: "Asia/Tokyo" },
     { "aql.compiler.version": "v2" },
     {
       input: {
@@ -248,6 +249,15 @@ test("a body key off the operation's list is refused, page included", async () =
         sorts: [],
         dateDrills: [],
         weekStartDay: "sunday",
+      },
+    },
+    {
+      input: {
+        filters: [],
+        conditions: [],
+        sorts: [],
+        dateDrills: [],
+        timezone: "Asia/Tokyo",
       },
     },
   ]) {
@@ -301,7 +311,7 @@ test("a row limit outside 1 to 50,000 is refused before a request leaves", async
     dataset: "ecommerce_sales",
     query: "explore {}",
     lang: "aql",
-    input: { weekStartDay: "monday" },
+    input: { weekStartDay: "monday", timezone: "Etc/UTC" },
   };
   expect(sent()).toEqual([{ ...asked, page_size: ROW_CAP.default }, asked]);
 });
@@ -363,7 +373,7 @@ test("the stream rebuilds its request and preserves one run's complete answer", 
   const answered = await stream("/core.query", STREAM_QUERY, 50000);
   expect(answered).toEqual({ ...queryAnswer, has_more: false });
   expect(sent()).toEqual([
-    { ...STREAM_QUERY, input: { weekStartDay: "monday" } },
+    { ...STREAM_QUERY, input: { weekStartDay: "monday", timezone: "Etc/UTC" } },
   ]);
   expect(received[0]?.url).toBe("/api/core.query");
   expect(received[0]?.headers).toMatchObject({
@@ -1119,7 +1129,10 @@ test.each(["abort", "timeout"])(
     });
     await entered.promise;
     expect(sent()).toEqual([
-      { ...STREAM_QUERY, input: { weekStartDay: "monday" } },
+      {
+        ...STREAM_QUERY,
+        input: { weekStartDay: "monday", timezone: "Etc/UTC" },
+      },
     ]);
     expect(received[0]?.url).toBe("/api/core.query");
     expect(received[0]?.headers.accept).toBe("application/x-ndjson");

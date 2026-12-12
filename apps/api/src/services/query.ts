@@ -2731,14 +2731,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 ).sql;
               let keptAnswer =
                 answerKey === null ? undefined : queryAnswers.get(answerKey);
+              // Its SQL holds on every day: kept without the day.
               const fixedDates =
                 catalog.semanticSourceDigest !== undefined &&
                 catalog.fixedCalendarSource === true &&
                 fixedPageDates(aql, input);
+              // Its SQL holds through this UTC day, which the kept answer's
+              // key holds: a relative period of a day or coarser replays
+              // without a compile; a window of hours never does.
+              const dayDates =
+                fixedDates ||
+                (catalog.semanticSourceDigest !== undefined &&
+                  catalog.fixedCalendarSource === true &&
+                  fixedPageDates(aql, input, "one_day"));
               let freshSql: string | undefined;
               if (
                 keptAnswer !== undefined &&
-                !fixedDates &&
+                !dayDates &&
                 hasCalendarBound(keptAnswer.sql)
               ) {
                 freshSql = await compile();
