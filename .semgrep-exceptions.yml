@@ -36,8 +36,8 @@
   reason: "fchmod to SERVING_DIRECTORY_MODE, 0o750, on the serving folder: group read for the reader, no group or other write. Martin approved on 22 November 2026."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/warehouses/duckdb.py
-  line: "        os.fchmod(parent, GENERATION_MODE)"
-  reason: "fchmod to GENERATION_MODE, 0o2750, on a published generation folder: setgid group read for readers, no group or other write. Martin approved on 22 November 2026."
+  line: "        os.fchmod(staged, GENERATION_MODE)"
+  reason: "fchmod to GENERATION_MODE, 0o2750, on a published generation folder: setgid group read for readers, no group or other write. Martin approved on 22 November 2026. #262 (10 December) moved the call onto the staged generation folder, which is renamed into place after the chmod; the line text changed, the mode and the folder it ends on did not."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/tests/warehouses/published_export_security_test.py
   line: "        os.chmod(folder, 0o755)"

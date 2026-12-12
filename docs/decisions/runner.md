@@ -6,7 +6,8 @@ The jobs image builds sops v3.13.3 and age v1.3.2 with the digest-pinned
 Go 1.27.3 image for each target architecture. Upstream release binaries embed
 fixable HIGH vulnerabilities. The committed tools/go.mod and go.sum pin the
 module graph, including patched go-jose, crypto, net, text and grpc.
-Go's dependency selection requires crypto v0.58.0 and text v0.43.0 with net v0.62.0.
+Go's dependency selection requires crypto v0.60.0 and text v0.44.0 with net v0.64.0,
+which fixes GO-2026-7051 and GO-2026-7052 (12 December 2026).
 Checksum verification refuses lockfile changes. Builds disable CGO and automatic
 toolchain downloads, trim paths and embed fixed versions without a build ID.
 Only binaries reach the runtime. Project images keep their existing copy paths.

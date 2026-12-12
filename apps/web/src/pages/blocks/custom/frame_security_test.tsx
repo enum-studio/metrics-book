@@ -5,7 +5,6 @@ import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { startTestVite } from "../../../test-vite-server";
-import { loadDespiteNetworkChanges } from "../../../test-network";
 import { mountReport } from "../../../reports/host";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -677,26 +676,21 @@ it("requires a real click before the frame may run a declared action", async () 
   try {
     const launched = await chromium.launch();
     browser = launched;
-    // Every action request Chromium sends, on every attempt, counts, so an
-    // action that ran on a load a network change then aborted is not lost.
+    // Every action request Chromium sends counts.
     const context = await launched.newContext();
     const issued: string[] = [];
     context.on("request", (request) => {
       if (request.url().endsWith("/api/v1/actions/add_note"))
         issued.push(request.method());
     });
-    const { page } = await loadDespiteNetworkChanges(
-      () => context.newPage(),
-      async (opened) => {
-        // The block reports its first call on the console, so nothing runs in
-        // the page before it: Playwright's own calls carry a user gesture.
-        const result = opened.waitForEvent("console", {
-          predicate: (message) => message.text().startsWith("block result: "),
-        });
-        await opened.goto(`${vite.origin}/activation-test`);
-        return (await result).text();
-      },
-    );
+    const page = await context.newPage();
+    // The block reports its first call on the console, so nothing runs in
+    // the page before it: Playwright's own calls carry a user gesture.
+    const result = page.waitForEvent("console", {
+      predicate: (message) => message.text().startsWith("block result: "),
+    });
+    await page.goto(`${vite.origin}/activation-test`);
+    await result;
     const frame = page.frameLocator("iframe");
     expect(await frame.locator("body").getAttribute("data-result")).toContain(
       "user activation",
@@ -770,13 +764,8 @@ it("draws a report and a custom block in a frame Chromium sandboxes to allow-scr
   try {
     const launched = await chromium.launch();
     browser = launched;
-    const { page } = await loadDespiteNetworkChanges(
-      () => launched.newPage(),
-      async (opened) => {
-        await opened.goto(`${vite.origin}/kit-basis`);
-        return "";
-      },
-    );
+    const page = await launched.newPage();
+    await page.goto(`${vite.origin}/kit-basis`);
     for (const host of ["report", "block"]) {
       const hostFrame = page.frame({ name: host });
       if (hostFrame === null) throw new Error(`No ${host} host frame`);
