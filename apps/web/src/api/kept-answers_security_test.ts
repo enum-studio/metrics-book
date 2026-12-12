@@ -16,7 +16,10 @@ import {
   KEPT_KEY,
   keepAnswers,
   restoreKept,
+  takeProfile,
 } from "./kept-answers";
+import { meQuery } from "./account";
+import { LAST_VIEW_KEY, LAST_VIEW_LAYER } from "../pages/last-view";
 
 const ada: Account = {
   kind: "person",
@@ -84,6 +87,18 @@ it("drops the answers once the account's access has changed", async () => {
   await restoreKept(client);
   expect(client.getQueryData(["values", "net_sales"])).toBeUndefined();
   expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
+});
+
+it("drops a painted page when the account's access has changed", async () => {
+  keptBy(ada);
+  sessionStorage.setItem(LAST_VIEW_KEY, "{}");
+  document.body.insertAdjacentHTML(
+    "afterbegin",
+    `<div id="${LAST_VIEW_LAYER}"></div>`,
+  );
+  await restoreKept(reloadedAs({ ...ada, access_version: "v2" }));
+  expect(document.getElementById(LAST_VIEW_LAYER)).toBeNull();
+  expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
 });
 
 it("drops the answers when the account cannot be confirmed", async () => {
@@ -171,6 +186,26 @@ it("keeps nothing more once the tab has left its account", () => {
   forgetKept();
   window.dispatchEvent(new Event("pagehide"));
   stop();
+  expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
+});
+
+it("keeps the tab's access when the theme is saved, and forgets all it kept once that access moved", () => {
+  const client = new QueryClient();
+  client.setQueryData(["me"], ada);
+  takeProfile(client, { ...ada, theme: "dark" });
+  expect(client.getQueryData(meQuery.queryKey)).toEqual({
+    ...ada,
+    theme: "dark",
+  });
+
+  keptBy(ada);
+  client.setQueryData(["catalog"], { names: ["net_sales"] });
+  const stop = keepAnswers(client);
+  // An admin changed the reader's access mid-session, then they saved a theme.
+  takeProfile(client, { ...ada, theme: "light", access_version: "v2" });
+  window.dispatchEvent(new Event("pagehide"));
+  stop();
+  expect(client.getQueryData(meQuery.queryKey)?.access_version).toBe("v1");
   expect(sessionStorage.getItem(KEPT_KEY)).toBeNull();
 });
 

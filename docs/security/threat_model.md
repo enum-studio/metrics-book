@@ -546,10 +546,16 @@ file and grants no read or write operation.
   "Updating…" until the app's own page replaces it; a different account, a
   changed access version, an answer without one, an ended session (401) or a
   failed check removes every kept page, and the kept answers go at the app's
-  own check. The access version is a 16-character digest shared by every
-  reader of the same shape and returned only to that reader. It names no
-  one; a reader could confirm a guess of their own roles and attributes
-  against it, and learns nothing about anyone else's. The HTML is the app's own drawing of
+  own check. A tab keeps the access version it started with: a profile
+  answered later, as when the theme is saved, keeps it, and one whose
+  version moved makes the tab forget all it kept. The access version is a
+  16-character digest shared by every reader of the same shape, returned to
+  that reader's browser and to a declared app holding `profile` for them. It
+  names no one; whoever holds it could confirm a guess of that reader's roles
+  and attributes, and learns nothing about anyone else's. It does not move
+  when a policy, a row rule or a policy tag changes in git; a page painted
+  across such a deploy shows numbers the reader could see when it was kept,
+  until the app's own read replaces it. The HTML is the app's own drawing of
   answers the tab keeps anyway, so it shows nothing a reload of kept
   answers would not, and it carries the person's name from the shell the
   same way. It is parsed in a `<template>`, so nothing in it runs or loads

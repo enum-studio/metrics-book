@@ -10,7 +10,7 @@ import { meQuery } from "./account";
 import type { Account } from "./account-reference";
 import { applyFreshWindow, cacheQuery } from "./answer-cache";
 import { forgetEarlyReads } from "../pages/early-read";
-import { forgetLastView, LAST_VIEW_KEY } from "../pages/last-view";
+import { endLastView, forgetLastView, LAST_VIEW_KEY } from "../pages/last-view";
 
 /**
  * A tab keeps its answers across a reload. Each answer is keyed as its screen
@@ -251,8 +251,10 @@ export async function restoreKept(
   ]);
   if (me.status === "rejected" || ownerOf(me.value) !== kept.owner) {
     storage.removeItem(KEPT_KEY);
-    // The screen drawn from them goes too (pages/last-view.ts).
+    // The screen drawn from them goes too (pages/last-view.ts), and so does
+    // a layer the boot script painted before the account or its access moved.
     storage.removeItem(LAST_VIEW_KEY);
+    endLastView();
     return null;
   }
   const version = cache.status === "fulfilled" ? cache.value.version : null;
@@ -289,6 +291,28 @@ export async function restoreKept(
  * away. Called as the tab leaves its account: sign-out, an ended session, the
  * start or end of a view as someone else.
  */
+/**
+ * Takes a fresh profile, as saving the theme answers it, into the tab's
+ * account. The tab keeps the access version it started with, so whatever it
+ * keeps stays under the access it was read with; a profile whose access has
+ * moved since makes the tab forget all it kept, as at sign-out.
+ */
+export function takeProfile(
+  client: QueryClient,
+  person: Account,
+  storage: Storage = sessionStorage,
+) {
+  const held = client.getQueryData(meQuery.queryKey);
+  if (held !== undefined && held.access_version !== person.access_version)
+    forgetKept(storage);
+  client.setQueryData(
+    meQuery.queryKey,
+    held === undefined
+      ? person
+      : { ...person, access_version: held.access_version },
+  );
+}
+
 export function forgetKept(storage: Storage = sessionStorage) {
   forgotten = true;
   storage.removeItem(KEPT_KEY);

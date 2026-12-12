@@ -38,10 +38,10 @@ function drawn(html: string) {
 }
 
 /** Keeps `html` as the screen drawn at the open address. */
-function kept(html: string, at = Date.now()) {
+function kept(html: string, at = Date.now(), me: Account = ME) {
   drawn(html);
   keepLastView(
-    signedIn(),
+    signedIn(me),
     location.pathname + location.search,
     sessionStorage,
     at,
@@ -137,10 +137,14 @@ it("strips what storage holds again, as storage is not trusted", async () => {
   expect(painted?.textContent).toContain("x");
   expect(
     painted?.querySelector(
-      // The mark the boot script adds is styled through CSSOM too.
-      "script,meta,base,iframe,form,button,video,link,animate,[onclick],[style]:not([data-mb-last-view-mark]),[href],[srcset],[formaction],[action],[poster]",
+      "script,meta,base,iframe,form,button,video,link,animate,[onclick],[href],[srcset],[formaction],[action],[poster]",
     ),
   ).toBeNull();
+  // The one styled element is the mark the boot script appends itself.
+  expect([...(painted?.querySelectorAll("[style]") ?? [])]).toEqual([
+    painted?.lastElementChild,
+  ]);
+  expect(painted?.lastElementChild?.textContent).toBe("Updating…");
   for (const element of painted?.querySelectorAll("*") ?? [])
     expect(element.getAttribute("xlink:href")).toBeNull();
   expect(painted?.querySelector("img")?.hasAttribute("src")).toBe(false);
@@ -189,9 +193,11 @@ it("paints nothing once the account's access has changed, and forgets every kept
   expect(layer()).toBeNull();
   expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
 
-  // An answer with no version cannot show the access is unchanged.
-  kept("<p>Kept</p>");
-  await boot({ kind: "person", id: "p-1" });
+  // An answer with no version cannot show the access is unchanged, even
+  // against a page kept without one.
+  const unversioned = { kind: "person", id: "p-1" } as Account;
+  kept("<p>Kept</p>", Date.now(), unversioned);
+  await boot(unversioned);
   expect(layer()).toBeNull();
   expect(sessionStorage.getItem(LAST_VIEW_KEY)).toBeNull();
 });
