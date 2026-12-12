@@ -3796,8 +3796,10 @@ every page's default state, and each read REST, MCP, the CLI or a report
 asked at least twice, once for each reader shape: a set of roles and attributes, which
 decides a reader's row rules and mask set. It reads again when a publish,
 rollback, catalog sync or new UTC day changes the runs, catalog or day; a
-reader of a shape not yet warmed has that shape alone warmed. It starts at boot, so a fresh
-deployment's first publish warms every page with no reading history.
+reader of a shape not yet warmed has that shape alone warmed. It starts at
+boot, reading for the shapes of last week's readers, so a restart or deploy
+leaves no reader's pages cold; a fresh deployment with no readers warms
+nothing until someone reads.
 
 - **Every warm read is a governed read.** It goes through the same page read
   and query service a reader's request takes: Cerbos decides it, `audit_event`
@@ -3824,18 +3826,31 @@ deployment's first publish warms every page with no reading history.
   a reader of the same shape and by no reader of another, and that the warm
   reads are decided and audited as the warm-up's own account.
 - **The shapes it learns are bounded and hold no identity.** Shapes come from
-  the access rules (`access/assignments.yml`, or live rows of
-  `access_assignment` when people are managed in the database) and from
-  readers seen since start: people and service accounts reading as
-  themselves, never an export, an impersonation, an alert check or an
-  anonymous reader. Only roles and attributes are kept, at most 200 shapes and
-  500 repeated reads of at most 16 KiB of input each, and a pass reads for at
-  most 50 shapes, the most recently seen first.
+  readers seen since start (people and service accounts reading as themselves,
+  never an export, an impersonation, an alert check or an anonymous reader)
+  and, since 12 December 2026, from `recentReaderShapes`: at most 500 people
+  and service accounts with an allowed dataset read in `audit_event` in the
+  last 7 days, the warm-up's own accounts left out. That audit set includes
+  rows alert tests and exports write under the recipient's id, but a principal
+  only names whose shape to read: a person's shape is resolved now through
+  `public.access_person`, as a token sign-in resolves it, so a banned,
+  pending, revoked or deleted person gives none, and only roles and attributes
+  leave the database (`- 'assignments'`); a service account's is its entry in
+  `access/service_accounts.yml`, or none once removed. So every shape is one a
+  real principal holds now. Nothing of them is logged; the report holds
+  counts. Only roles and attributes are kept, at most 200 shapes and 500
+  repeated reads of at most 16 KiB of input each, and a pass reads for at most
+  50 shapes, the most recently seen first. Before 12 December the assigned
+  shapes sat behind a setting nothing set, so a start warmed no shape.
 - **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
   read's rows in `audit_event`: about pages times shapes times one plus two
-  per query each pass, a pass after each publish, catalog sync and UTC day.
-  The ops query latency budget leaves the warm-up's account out; the usage
-  rollup still counts it as an agent until its own change.
+  per query each pass, a pass after each publish, catalog sync and UTC day. A
+  page read the engine failed (5xx) or the warm account's own rate limit
+  stopped (429) is read again, at most 6 times per shape and page in one
+  generation, the wait doubling from 15 s to 10 minutes, and nothing is read
+  while anfra fails its health check. The ops query latency budget leaves the
+  warm-up's account out; the usage rollup still counts it as an agent until
+  its own change.
 - **It never crowds out readers.** Its reads take the background admission
   lane, behind every reader's, with a pause between reads, and each shape's
   account waits 1.1 s per dataset it read before its next read, under the

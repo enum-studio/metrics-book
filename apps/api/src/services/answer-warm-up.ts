@@ -244,7 +244,8 @@ type DeclaredAccount = Pick<WarmShape, "roles" | "attributes">;
  * days, the most recent first, so a pass at start reads for them before any
  * of them reads again. A person's shape is their roles and attributes as the
  * access rules resolve them now (public.access_person, as their sign-in
- * does); a person no rule admits any more gives none. A service account's is
+ * does); a person no rule admits any more gives none. Only roles and
+ * attributes leave the database, never the matching assignments. A service account's is
  * what access/service_accounts.yml declares; one removed from it gives none.
  * The warm-up's own accounts are left out.
  */
@@ -269,7 +270,8 @@ export async function recentReaderShapes(
         limit $2
      )
      select kind, id,
-            case when kind = 'person' then public.access_person(id) end as grant
+            case when kind = 'person'
+                 then public.access_person(id) - 'assignments' end as grant
        from readers
       order by last desc`,
     [`${WARM_ACCOUNT_PREFIX.replaceAll("_", "\\_")}%`, WARM_READERS_MAX],
