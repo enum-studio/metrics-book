@@ -255,6 +255,8 @@ it("opens from a metric card link, sets ?metric= and fills the sheet in order", 
   expect(sheet()).toBeNull();
   await click(moveLink() ?? document.body);
   expect(router.state.location.search).toEqual({ metric: "shop.orders" });
+  // The Markdown renderer loads on demand (#345): wait for it to draw.
+  await expect.poll(() => sheet()?.querySelector("[data-loading]")).toBeNull();
   const body = sheet();
   expect(body?.getAttribute("aria-label")).toBe("Orders");
   expect(body?.textContent).toContain("Orders placed.");
@@ -287,6 +289,8 @@ it("holds the sections in the standard's order, each written or Not written yet"
     "Who may see it",
     "Business owner",
   ]);
+  // The Markdown renderer loads on demand (#345): wait for it to draw.
+  await expect.poll(() => sheet()?.querySelector("[data-loading]")).toBeNull();
   const text = (name: string) =>
     sheet()?.querySelector(`section[aria-label="${name}"]`)?.textContent;
   expect(text("Formula")).toContain("the basket");

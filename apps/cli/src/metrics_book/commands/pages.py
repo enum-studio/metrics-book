@@ -2,6 +2,7 @@
 
 import io
 import json
+import time
 from typing import Annotated
 
 import typer
@@ -31,6 +32,8 @@ app = typer.Typer(
 
 # anfra's first timing step; the next step starts when compiling ends.
 FIRST_STEP = "compiling_query"
+# anfra's step for the SQL running in the warehouse, until the query's end.
+EXECUTE_STEP = "executing_query"
 
 
 def _filters(values: list[str] | None) -> dict[str, str | list[str]]:
@@ -64,14 +67,18 @@ def _times(timings: JsonValue) -> dict[str, float | None]:
         assert isinstance(step, dict)
         starts.append((step["step"], step["start_ms"]))
     compile_ms: float | None = None
+    warehouse_ms: float | None = None
     for index, (name, start) in enumerate(starts):
         if name == FIRST_STEP and isinstance(start, int | float):
             following = starts[index + 1][1] if index + 1 < len(starts) else end
             assert isinstance(following, int | float)
             compile_ms = following - start
+        if name == EXECUTE_STEP and isinstance(start, int | float):
+            warehouse_ms = end - start
     return {
         "compile_ms": compile_ms,
         "run_ms": None if compile_ms is None else end - compile_ms,
+        "warehouse_ms": warehouse_ms,
         "total_ms": end,
     }
 
@@ -124,6 +131,25 @@ def _text(data: JsonObject) -> str:
         lines.append(
             f"Refused {cell(part['block'])} {cell(part['part'])}: {cell(error['code'])}"
         )
+    measured = data.get("measured")
+    timing = measured.get("timing") if isinstance(measured, dict) else None
+    if isinstance(timing, dict):
+        lines.append(
+            f"Read {cell(timing['total_ms'])} ms: "
+            f"warehouse {cell(timing['warehouse_ms'])} ms, "
+            f"overhead {cell(timing['overhead_ms'])} ms"
+        )
+        path = timing["critical_path"]
+        stages = timing["stages"]
+        assert isinstance(path, dict) and isinstance(stages, dict)
+        for stage, spent in sorted(path.items(), key=lambda item: -float(str(item[1]))):
+            each = stages.get(stage)
+            calls = (
+                f", {cell(each['count'])} calls, {cell(each['wall_ms'])} ms wall"
+                if isinstance(each, dict)
+                else ""
+            )
+            lines.append(f"   {stage} {cell(spent)} ms{calls}")
     return "\n".join(lines)
 
 
@@ -147,7 +173,10 @@ def plan(
         bool,
         typer.Option(
             "--measure",
-            help="Run the read too and add each query's compile and run time.",
+            help=(
+                "Run the read too: each query's compile, run and warehouse "
+                "time, and where the whole read's time went."
+            ),
         ),
     ] = False,
     url: UrlOption = None,
@@ -159,10 +188,15 @@ def plan(
     priority (0 is the top of the page), the blocks and parts it serves and
     its AQL, plus the parts refused before any query. The plan is decided and
     audited as the read is, for this credential. With --measure the read runs
-    too, charged as a page read, and each query gains anfra's compile and run
-    time in milliseconds. A page that needs more than 40 queries is refused
-    with page.too_many_queries naming the blocks to split; a page this
-    credential may not open answers remote.not_found or remote.forbidden.
+    too, charged as a page read, and each query gains anfra's compile, run and
+    warehouse time in milliseconds. measured.timing says where the read's time
+    went: total_ms, warehouse_ms (SQL running in the warehouse, overlaps counted
+    once), overhead_ms (the rest), each stage's calls and wall time, and
+    critical_path, the total split by the stage running at each instant.
+    measured.client_ms is the read as this command waited for it. A page that
+    needs more than 40 queries is refused with page.too_many_queries naming
+    the blocks to split; a page this credential may not open answers
+    remote.not_found or remote.forbidden.
     Example: mb pages plan management/overview --filter period=last_30_days --json
     """
     body: JsonObject = {"filters": json_value(_filters(filters))}
@@ -176,12 +210,14 @@ def plan(
     assert isinstance(data, dict)
     if measure:
         sink = io.BytesIO()
+        started = time.perf_counter()
         client.call(
             "read_page",
             path_parameters={"path": path},
             body={**body, "plan": False},
             sink=sink,
         )
+        client_ms = round((time.perf_counter() - started) * 1000, 1)
         done, errors = _measured(sink.getvalue())
         stopped = [line for line in errors if "block" not in line]
         if done is None:
@@ -209,8 +245,14 @@ def plan(
             query["measured"] = json_value(
                 {**_times(entry["timings"]), "timings": entry["timings"]}
             )
+        timing = done.get("timing")
         data["measured"] = json_value(
-            {"queries": done["queries"], "refused_parts": len(errors)}
+            {
+                "queries": done["queries"],
+                "refused_parts": len(errors),
+                "client_ms": client_ms,
+                **({"timing": timing} if isinstance(timing, dict) else {}),
+            }
         )
     result: Result = remote_result(
         data, status_code=reply.status_code, request_id=reply.request_id

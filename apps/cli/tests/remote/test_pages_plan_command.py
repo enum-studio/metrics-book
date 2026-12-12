@@ -60,6 +60,19 @@ def timings(compile_ms: int, end_ms: int) -> dict:
     }
 
 
+TIMING = {
+    "total_ms": 120.5,
+    "warehouse_ms": 75,
+    "overhead_ms": 45.5,
+    "stages": {
+        "warehouse": {"count": 2, "wall_ms": 75, "busy_ms": 85},
+        "cerbos": {"count": 3, "wall_ms": 20, "busy_ms": 24},
+    },
+    "critical_path": {"warehouse": 75, "cerbos": 18, "other": 27.5},
+    "spans": 7,
+}
+
+
 def lines(done: bool = True) -> bytes:
     rows = [
         {"block": "0.0", "part": "tile:0:current", "answer": {"result": {}}},
@@ -84,6 +97,7 @@ def lines(done: bool = True) -> bytes:
                         "timings": timings(30, 90),
                     },
                 ],
+                "timing": TIMING,
             }
         )
     else:
@@ -204,17 +218,23 @@ def test_pages_plan_measure_adds_each_querys_compile_and_run_time() -> None:
     assert result.exit_code == 0, result.stdout
     assert "0. shop, priority 0, compile 40 ms, run 15 ms" in result.stdout
     assert "1. shop, priority 4, compile 30 ms, run 60 ms" in result.stdout
+    assert "Read 120.5 ms: warehouse 75 ms, overhead 45.5 ms" in result.stdout
+    assert "   other 27.5 ms\n" in result.stdout
+    assert "   cerbos 18 ms, 3 calls, 20 ms wall" in result.stdout
     assert [body["plan"] for _, body in seen] == [True, False, True, False]
     data = json.loads(measured.stdout)["data"]
     first, second = data["queries"]
     assert first["measured"] == {
         "compile_ms": 40,
         "run_ms": 15,
+        "warehouse_ms": 15,
         "total_ms": 55,
         "timings": timings(40, 55),
     }
     assert second["measured"]["run_ms"] == 60
-    assert data["measured"] == {"queries": 2, "refused_parts": 0}
+    client_ms = data["measured"].pop("client_ms")
+    assert isinstance(client_ms, float) and client_ms >= 0
+    assert data["measured"] == {"queries": 2, "refused_parts": 0, "timing": TIMING}
 
 
 def test_pages_plan_measure_refuses_a_read_that_stopped_early() -> None:

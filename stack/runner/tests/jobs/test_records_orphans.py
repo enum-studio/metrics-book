@@ -119,7 +119,11 @@ def test_chain_continues_after_orphan_failure_even_if_step_recording_fails(
     monkeypatch.setattr(chain, "find_job", job)
     chain.run(
         SimpleNamespace(
-            project=SimpleNamespace(root=tmp_path), args={}, record_step=record_step
+            project=SimpleNamespace(root=tmp_path),
+            args={},
+            record_step=record_step,
+            # The chain checks the served generation before loading (#395).
+            warehouse=SimpleNamespace(refuse_unreadable_served_generation=lambda: None),
         )
     )
     assert called == [

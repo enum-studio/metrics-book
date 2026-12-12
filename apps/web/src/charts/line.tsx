@@ -9,6 +9,7 @@ import { calendarDate } from "../shell/dates";
 import { useEffect, useRef, useState } from "react";
 import { pointTooltip, type Direction } from "./change";
 import { echarts, type ChartOption } from "./echarts";
+import { redrawOnResize } from "./resize";
 import { publishHover, type SeriesScope } from "./hover-sync";
 import {
   placeTooltip,
@@ -369,10 +370,7 @@ export function LineView({
         publishHover(null);
       });
     }
-    const observer = new ResizeObserver(() => {
-      chart.resize();
-    });
-    observer.observe(element);
+    const observer = redrawOnResize(chart, element);
     return () => {
       observer.disconnect();
       element.removeEventListener("pointerdown", pointer, { capture: true });

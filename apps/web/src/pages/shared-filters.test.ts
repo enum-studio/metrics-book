@@ -169,6 +169,22 @@ describe("the browser's copy", () => {
     expect(storage.kept.has(SHARED_FILTERS_KEY)).toBe(false);
   });
 
+  it("keeps what a document another site opened wrote out of one the person opened", () => {
+    const storage = memory();
+    try {
+      // Written where the address came from another site, unmarked.
+      writeShared({ country: ["guess"] }, "ann", storage);
+      expect(readShared("ann", storage)).toEqual({ country: ["guess"] });
+      document.documentElement.setAttribute("data-opened-here", "");
+      expect(readShared("ann", storage)).toEqual({});
+      // The person's own document writes, and reads back, its own values.
+      writeShared({ country: ["DK"] }, "ann", storage);
+      expect(readShared("ann", storage)).toEqual({ country: ["DK"] });
+    } finally {
+      document.documentElement.removeAttribute("data-opened-here");
+    }
+  });
+
   it("reads the old flat format as nothing shared", () => {
     const storage = memory({
       [SHARED_FILTERS_KEY]: JSON.stringify({ country: ["DK"], period: "x" }),

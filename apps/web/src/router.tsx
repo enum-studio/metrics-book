@@ -26,6 +26,7 @@ import { meQuery } from "./api/account";
 import { treeQuery } from "./api/catalog";
 import { ErrorState, Loading } from "./shell/states";
 import { pageQuery, shellQuery } from "./pages/data";
+import { markNavigation } from "./pages/page-timing";
 import { brandQuery } from "./shell/brand";
 import { pathOn, uiOf } from "./shell/ui";
 import { SettingsPreviewOutlet } from "./settings/admin-preview";
@@ -506,6 +507,10 @@ export function createAppRouter(queryClient: QueryClient) {
     void transition.finished.then(clearMorph, clearMorph);
     return transition.updateCallbackDone;
   };
+  // A page load is measured from here once the first page is open (pages/page-timing.ts).
+  router.subscribe("onBeforeNavigate", (event) => {
+    if (event.fromLocation !== undefined) markNavigation();
+  });
   return router;
 }
 

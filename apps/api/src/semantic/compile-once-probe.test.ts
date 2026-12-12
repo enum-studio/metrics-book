@@ -204,6 +204,8 @@ test.each([
   ["last 7 days", "@(last 7 days)"],
   ["today", "@today"],
   ["this month", "@(this month)"],
+  ["last month", "@(last month)"],
+  ["last 30 days", "@(last 30 days)"],
 ])(
   "(b) a relative date filter, %s, compiles to the day's dates, the same for every call that day",
   async (_, literal) => {

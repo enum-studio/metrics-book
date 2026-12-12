@@ -35,6 +35,8 @@ async function show(content: ReactNode) {
     root.render(<RouterProvider router={router} />);
     await router.load();
   });
+  // The Markdown renderer loads on demand (#345): wait for the card to draw.
+  await expect.poll(() => document.querySelector("[data-loading]")).toBeNull();
 }
 const names = "sales orders costs returns profit visits items buyers".split(
   " ",

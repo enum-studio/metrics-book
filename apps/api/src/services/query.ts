@@ -7,6 +7,7 @@ import {
   type QueryMasking,
   recheckStoredMasking,
   createPlacementReader,
+  placementCacheCatalogs,
   requestMasking,
   SOURCE_CHECK_PREFIX,
   STORED_RESULT_REFUSAL,
@@ -82,6 +83,8 @@ import {
   type AuditEvent,
   type AuditLog,
   AuditUnavailable,
+  type QueryLog,
+  withLeading,
 } from "../audit/audit-log.js";
 import type { EngineDetail } from "../semantic/engine-errors.js";
 import {
@@ -127,7 +130,7 @@ import {
   fixedPageDates,
   hasCalendarBound,
   hasIntradayBound,
-  type CompiledSqlCache,
+  type CompiledSql,
   utcDayOf,
 } from "./compiled-sql.js";
 import {
@@ -175,7 +178,7 @@ export type QueryDeps = {
   /** Where tag policies come from; the catalog's policy_tag nodes by default. */
   tagPolicies?: TagPolicies;
   /** Governed queries' compiled SQL; one per service by default. */
-  compiledSql?: CompiledSqlCache;
+  compiledSql?: CompiledSql;
   /** Answers as anfra sent them, before masking; one per service by default. */
   queryAnswers?: QueryAnswerCache;
   /** The clock the compiled SQL's UTC day is read from. */
@@ -284,6 +287,15 @@ export interface QueryService {
    * sends its usual query, which the verifier refuses: it fails closed.
    */
   rowRuled?(dataset: string): boolean;
+  /**
+   * Reads the tag catalogs of `datasets`, or of the datasets whose catalogs
+   * are kept, under today's runs in force into the cache every query's
+   * masking reads them from, as a reader's first query would: a kept catalog
+   * that still holds costs one check. It decides nothing about any reader.
+   * How many it read. It tries every dataset, then rejects if any read
+   * failed, so a keeper backs off; that dataset's next reader reads it.
+   */
+  warmTagCatalogs?(datasets?: readonly string[]): Promise<number>;
   readQueryPage(
     principal: Principal,
     id: string,
@@ -313,13 +325,17 @@ export interface QueryService {
     item?: { input?: QueryInput; rpcId?: string | number },
   ): object;
   describeDataset(principal: Principal, name: string): Promise<ShowDataset>;
+  /**
+   * The query for a caller that reads the answer it is given and nothing
+   * after it: a complete answer that fits one page comes back with a null
+   * result_id and next_cursor, and nothing is written to the result store.
+   * A larger answer, a sorted one, or a page export's is stored as
+   * queryDataset stores it. Access, masking, evidence and audit are the same.
+   */
   queryPageDataset?(
     principal: Principal,
     input: QueryInput,
-    options: Pick<
-      QueryOptions,
-      "requestId" | "responseSignal" | "prepaid" | "anfraGate"
-    >,
+    options: QueryOptions,
   ): Promise<QueryAnswer<string | null>>;
   queryDataset(
     principal: Principal,
@@ -350,6 +366,11 @@ export interface QueryService {
        * not touch run on wider lanes.
        */
       anfraGate?: AnfraGate;
+      /**
+       * Where a page puts this query: its position, which goes to anfra
+       * first among the reader's own, and the page read it belongs to.
+       */
+      place?: { rank?: number; read?: string };
       /**
        * A page export's alert read, under the alert's pinned source receipt
        * and reference date rather than the page's pinned periods. Honoured
@@ -1233,7 +1254,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
     maskingKey,
   } = deps;
   const { ui } = deps;
-  const placements = createPlacementReader(pool);
+  // One kept tag catalog per served dataset, so each first reader finds one.
+  const placements = createPlacementReader(
+    pool,
+    placementCacheCatalogs(catalog.names().length),
+  );
   const tagPolicies = deps.tagPolicies ?? catalogTagPolicies(pool);
   const logger = deps.logger ?? createLogger("warn");
   // Compiled SQL lives with the service, as definitions do; its key also
@@ -1529,9 +1554,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
     name: string,
     reason: string,
     answer: ServiceError,
+    log: AuditLog = audit,
   ): Promise<never> {
     const { id, dataset } = named(name);
-    await audit.record({
+    await log.record({
       principal,
       requestId,
       action,
@@ -1585,9 +1611,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
     name: string,
     auditAction: DatasetAction = action,
     counted = false,
+    /** Where the decision row goes; queryDataset's carries its link row. */
+    log: AuditLog = audit,
+    /**
+     * Given, the allow row's write is only begun on it, and the caller waits
+     * on its written() before anfra is called (queryDataset).
+     */
+    begun?: QueryLog,
   ): Promise<void> {
     const deny = (reason: string, answer: ServiceError) =>
-      refuse(principal, requestId, auditAction, name, reason, answer);
+      refuse(principal, requestId, auditAction, name, reason, answer, log);
     if (!counted) await takeRate(principal, deny);
 
     let reason: string;
@@ -1610,7 +1643,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           (await publishedRowPolicies(pool, catalog, [name])).get(name)
             ?.matches === true)
       ) {
-        await audit.record({
+        const decided: AuditEvent = {
           principal,
           requestId,
           action: auditAction,
@@ -1618,7 +1651,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
           dataset: name,
           decision: "allow",
           status: "decided",
-        });
+        };
+        if (begun) begun.begin(decided);
+        else await log.record(decided);
         return;
       }
       reason = attr === null ? "not_found" : "policy";
@@ -1967,6 +2002,24 @@ export function createQueryService(deps: QueryDeps): QueryService {
   } = {
     weekStarts: engine.weekStarts,
     rowRuled: (dataset) => (catalog.rowRules?.(dataset) ?? []).length > 0,
+    async warmTagCatalogs(datasets = placements.kept()) {
+      if (datasets.length === 0) return 0;
+      const runs = await readRunsInForce(pool);
+      let read = 0;
+      for (const dataset of datasets) {
+        try {
+          await placements(dataset, runs);
+          read += 1;
+        } catch {
+          // Not kept: the dataset's next reader reads it and meets the error.
+        }
+      }
+      if (read < datasets.length)
+        throw new Error(
+          `${String(datasets.length - read)} of ${String(datasets.length)} tag catalogs could not be read`,
+        );
+      return read;
+    },
     readQueryPage: (
       principal,
       id,
@@ -2285,6 +2338,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         anfraGate,
         boundByExport,
         rowScopeCheck,
+        place,
       } = {},
       inline = false,
     ) =>
@@ -2303,16 +2357,22 @@ export function createQueryService(deps: QueryDeps): QueryService {
         if (!unpinned) input = exportScopedInput(principal, dataset, input);
         const requestId = randomUUID();
         // SQL evidence keys each execution by its own ID. Link aggregate reads
-        // without collapsing their queries onto that unique key.
-        if (parentRequestId !== undefined)
-          await audit.record({
-            principal,
-            requestId: parentRequestId,
-            action: "link_query",
-            resource: { kind: "query_request", id: requestId },
-            decision: "allow",
-            status: "linked",
-          });
+        // without collapsing their queries onto that unique key. The link row
+        // is written with the query's decision row, in one statement, before
+        // anfra is called; a query refused before its decision writes it alone.
+        const log = withLeading(
+          audit,
+          parentRequestId === undefined
+            ? undefined
+            : {
+                principal,
+                requestId: parentRequestId,
+                action: "link_query",
+                resource: { kind: "query_request", id: requestId },
+                decision: "allow",
+                status: "linked",
+              },
+        );
         const deadline = AbortSignal.any([
           AbortSignal.timeout(
             principal.kind === "anonymous"
@@ -2321,7 +2381,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
           ),
           ...(responseSignal ? [responseSignal] : []),
         ]);
-        const leave = enterAnonymousQuery();
+        let leave: () => void;
+        try {
+          leave = enterAnonymousQuery();
+        } catch (error) {
+          await log.flush();
+          throw error;
+        }
         let release: (() => void) | undefined;
         let writer: ResultWriter | undefined;
         let staged: ReturnType<typeof stageInlinePage>;
@@ -2346,6 +2412,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
             "query",
             prepaid !== undefined &&
               prepaidReads.get(prepaid)?.principal === principal,
+            log,
+            log,
           );
           const rules = resolvedRowRules(catalog, principal, dataset);
           const rowScope = rowScopeFingerprint(catalog, principal, dataset);
@@ -2372,6 +2440,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               dataset,
               "row_scope_unavailable",
               notFound("not_found"),
+              log,
             );
           }
           let metrics: string[] = [];
@@ -2423,6 +2492,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               error instanceof ServiceError && error.status === 503
                 ? error
                 : unavailable(error),
+              log,
             );
           }
           const confirmRuns = () =>
@@ -2514,6 +2584,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     "Replace the unpaired character with the one you meant, or delete it.",
                 },
               ),
+              log,
             );
           // `mb_source_` names the core's alert source check, which reads no
           // column and so carries no tag. A caller may not name it, alias
@@ -2537,7 +2608,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   suggestion: `Use a name that does not contain ${SOURCE_CHECK_PREFIX}, such as ${reserved.value.slice(SOURCE_CHECK_PREFIX.length).replace(/^[^A-Za-z]+/, "") || "value"}.`,
                 },
               ),
+              log,
             );
+          // The decision row is written before anfra is called (rule 5).
+          await log.written();
           const answer = await engineCall(
             principal,
             requestId,
@@ -2584,14 +2658,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
               )
                 verifyAll = verifyFunctions;
               const columns: StoredColumn[] = [];
+              // Who may take an answer without a stored result is the
+              // caller's to decide (page-read, the services that read their
+              // answer once); a page export's answers are always stored.
               if (
                 inline &&
                 !sort &&
                 !prepareAnswer &&
                 answerMaxBytes === QUERY_REST_MAX_BYTES &&
-                principal.page_export === undefined &&
-                (principal.kind === "anonymous" ||
-                  (principal.kind === "person" && principal.via === "browser"))
+                principal.page_export === undefined
               ) {
                 staged = stageInlinePage(
                   page_size ?? 100,
@@ -2672,14 +2747,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 (await (anfraGate ? anfraGate(compileNow) : compileNow())).sql;
               let keptAnswer =
                 answerKey === null ? undefined : queryAnswers.get(answerKey);
+              // Its SQL holds on every day: kept without the day.
               const fixedDates =
                 catalog.semanticSourceDigest !== undefined &&
                 catalog.fixedCalendarSource === true &&
                 fixedPageDates(aql, input);
+              // Its SQL holds through this UTC day, which the kept answer's
+              // key holds: a relative period of a day or coarser replays
+              // without a compile; a window of hours never does.
+              const dayDates =
+                fixedDates ||
+                (catalog.semanticSourceDigest !== undefined &&
+                  catalog.fixedCalendarSource === true &&
+                  fixedPageDates(aql, input, "one_day"));
               let freshSql: string | undefined;
               if (
                 keptAnswer !== undefined &&
-                !fixedDates &&
+                !dayDates &&
                 hasCalendarBound(keptAnswer.sql)
               ) {
                 freshSql = await compile();
@@ -2704,7 +2788,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 const kept =
                   freshSql === undefined
                     ? (keptAnswer?.sql ??
-                      (key === null ? undefined : compiledSql.get(key)))
+                      (key === null
+                        ? undefined
+                        : await compiledSql.get(key, rowScope === null)))
                     : undefined;
                 const sql = freshSql ?? kept ?? (await compile());
                 proved = { sql, key, kept: kept !== undefined };
@@ -2789,6 +2875,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       input,
                       limit: rowLimit,
                       signal: deadline,
+                      ...(place !== undefined && { place }),
                       verifyPlan: !proveFirst
                         ? verifyFunctions
                         : async (sql: string) => {
@@ -2833,7 +2920,22 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 proved?.key &&
                 !proved.kept
               )
-                compiledSql.set(proved.key, proved.sql);
+                // Shared with every API process only when no row rule shaped
+                // it: a row-scoped input holds the reader's own values.
+                compiledSql.set(
+                  proved.key,
+                  proved.sql,
+                  rowScope === null && compiledRequest?.semanticSourceDigest
+                    ? {
+                        dataset,
+                        aql,
+                        input,
+                        semanticSourceDigest:
+                          compiledRequest.semanticSourceDigest,
+                        utcDay: compiledRequest.utcDay,
+                      }
+                    : undefined,
+                );
               deadline.throwIfAborted();
               if (rowScope === null)
                 await deps.evidence?.record({
@@ -3118,9 +3220,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
           if (!responseSignal || responseSignal.aborted) close();
           onMasking?.(masking?.stored() ?? null);
           return answer;
-        } catch (error) {
+        } catch (caught) {
           close();
           release?.();
+          // A decision row whose write failed answers the request, whatever
+          // else stopped it before anfra: an audit failure is never hidden.
+          const unwritten = await log.written().then(
+            () => undefined,
+            (failure: unknown) => failure,
+          );
+          const error =
+            unwritten instanceof AuditUnavailable ? unwritten : caught;
           await writer?.abort();
           if (storedId)
             await pool.query(
@@ -3458,7 +3568,13 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
       { suggestion: "Retry in a few seconds." },
     );
   if (error instanceof SemanticRefusal && error.reason === "limit")
-    return new ServiceError(400, "invalid_limit", error.message);
+    return new ServiceError(
+      400,
+      "invalid_limit",
+      error.message,
+      undefined,
+      error.detail,
+    );
   // anfra's own message, code and diagnostics go to the caller in detail,
   // redacted of infrastructure and withheld values (semantic/engine-errors.ts).
   const detail = error instanceof AnfraError ? error.detail() : undefined;

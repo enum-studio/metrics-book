@@ -52,9 +52,22 @@ it("reuses neutral metadata until committed lineage content changes", async () =
       select $1, 'dbt_column:oversize.' || repeat('x',960) || n, '[]', '[]' from generate_series(1,1100) n`,
       [run],
     );
+    // A catalog of over a megabyte is kept: its mark, not its size, says
+    // whether it is current.
     const oversize = await read();
     expect(oversize.recorded?.columns.get("oversize")?.size).toBe(1100);
-    expect(await read()).not.toBe(oversize);
+    expect(await read()).toBe(oversize);
+    // One past PLACEMENT_CACHE_BYTES is read anew each time.
+    await writer.query(
+      `insert into policy_tag_lineage_column(run_id,node_id,tags,unfit)
+      select $1, 'dbt_column:overbudget.' || repeat('x',960) || n, '[]', '[]' from generate_series(1,4000) n`,
+      [run],
+    );
+    const overbudget = await read();
+    expect(overbudget.recorded?.columns.get("overbudget")?.size).toBe(4000);
+    expect(await read()).not.toBe(overbudget);
+    // And left to its readers: the tag keeper does not read it whole each pass.
+    expect(placements.kept()).toEqual([]);
     await writer.query(
       "delete from policy_tag_lineage_column where run_id=$1",
       [run],
@@ -80,7 +93,9 @@ it("observes a truncated or restored column table even when its run stays served
       },
     },
   );
-  // This pool owns a session-local copy. TRUNCATE cannot touch another test's lineage.
+  // This pool owns a session-local copy. TRUNCATE cannot touch another
+  // test's lineage. The copy records its writes as the public table's
+  // triggers do (change-marks_security_test.ts proves those).
   const isolated = new pg.Pool({
     connectionString: roleUrl("migrator"),
     max: 1,
@@ -89,6 +104,10 @@ it("observes a truncated or restored column table even when its run stays served
     await isolated.query(
       "create temporary table policy_tag_lineage_column as select * from public.policy_tag_lineage_column where run_id=$1",
       [run],
+    );
+    await isolated.query(
+      `create trigger change_record_write after insert or update or delete or truncate
+       on pg_temp.policy_tag_lineage_column for each statement execute function public.change_record_write('catalog')`,
     );
     const read = createPlacementReader(isolated);
     const runs = await readRunsInForce(isolated);
@@ -147,6 +166,11 @@ it.each(["source", "key"])(
         catalog.marts.get("placement_move")?.get("customer");
       expect(tags(await read())).toEqual(["pii"]);
 
+      // A committed write makes the next read a miss, which marks the
+      // snapshot it reads the catalog in.
+      await writer.query("update catalog_node set attrs=attrs where id=$1", [
+        column,
+      ]);
       // Stop after catalog_node has been read, before the served column is read.
       await writer.query("begin");
       await writer.query(
@@ -223,7 +247,8 @@ it("reads directly within the statement budget when unused tag definitions conta
     expect(result.marts.get("placement_move")?.get("customer")).toEqual([
       "pii",
     ]);
-    expect(await placements("orders", runs)).not.toBe(result);
+    // Definitions no plan uses are not read, so the catalog is kept.
+    expect(await placements("orders", runs)).toBe(result);
     // Small toasted values fit even under the codec's worst-case expansion.
     await db.query(
       `delete from catalog_node where starts_with(id,'policy_tag:placement_wide_') and name<>'placement_wide_1'`,
@@ -438,6 +463,16 @@ it("validates the tag catalog once per request, and again for the next request o
       placements("request_share", broken, page),
     ).rejects.toBeDefined();
     expect(statements.count).toBeGreaterThan(afterFailure);
+
+    // What the tag keeper re-reads: each dataset the cache keeps, once
+    // whatever generations it was read under, and never a failed read.
+    expect(placements.kept()).toEqual(["request_share"]);
+
+    // A reader sized for two catalogs keeps the two read last.
+    const two = createPlacementReader(reader, 2);
+    for (const dataset of ["request_share", "orders", "customers"])
+      await two(dataset, runs);
+    expect(two.kept()).toEqual(["orders", "customers"]);
   } finally {
     await reader.end();
     await drop();

@@ -20,6 +20,8 @@ from metrics_book_runner.identity import (
 from metrics_book_runner.warehouses import WarehouseError
 
 MAX_BYTES = 4 * 1024 * 1024
+# The child's first line, once it has started and before it reads a request.
+READY = b'{"ready":true}'
 
 
 class WarehouseRefusalError(Exception):
@@ -72,13 +74,25 @@ class NativeSession:
         self.pending = bytearray()
         self.started = time.monotonic()
 
-    def call(self, *request: object) -> Any:
-        encoded = json.dumps(request, allow_nan=False).encode() + b"\n"
-        if len(encoded) > MAX_BYTES:
-            raise WarehouseRefusalError("warehouse_child_oversized", len(encoded))
+    def ready(self, timeout: float) -> None:
+        """Waits for the child to start, then starts the session's deadline. A
+        loaded host can take most of a fixed deadline just to start Python and
+        import DuckDB, so the deadline covers the child's work and not its start.
+        The start stays bounded by `deadline` until then: 900 seconds or the
+        benchmark's remaining time. The child reads nothing a step controls
+        before it is ready."""
+        from metrics_book_runner.warehouses.diagnostics import remaining_seconds
+
+        if self._line(memoryview(b"")) != READY:
+            raise malformed("ready")
+        self.started = time.monotonic()
+        self.deadline = self.started + min(timeout, remaining_seconds())
+
+    def _line(self, outgoing: memoryview) -> bytes:
+        """Sends a request, if there is one, and reads one line before the
+        deadline."""
         process = self.process
         assert process.stdin is not None and process.stdout is not None
-        outgoing = memoryview(encoded)
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdin, selectors.EVENT_WRITE)
             selector.register(process.stdout, selectors.EVENT_READ)
@@ -122,6 +136,13 @@ class NativeSession:
                             )
         line, _, rest = self.pending.partition(b"\n")
         self.pending = bytearray(rest)
+        return bytes(line)
+
+    def call(self, *request: object) -> Any:
+        encoded = json.dumps(request, allow_nan=False).encode() + b"\n"
+        if len(encoded) > MAX_BYTES:
+            raise WarehouseRefusalError("warehouse_child_oversized", len(encoded))
+        line = self._line(memoryview(encoded))
         try:
             reply = json.loads(
                 line, object_pairs_hook=unique_object, parse_constant=refuse_constant
@@ -211,9 +232,9 @@ def session(
         os.set_blocking(process.stdin.fileno(), False)
         os.set_blocking(process.stdout.fileno(), False)
         try:
-            yield NativeSession(
-                process, time.monotonic() + min(timeout, remaining_seconds())
-            )
+            child = NativeSession(process, time.monotonic() + remaining_seconds())
+            child.ready(timeout)
+            yield child
         finally:
             try:
                 result = stop_descendants(

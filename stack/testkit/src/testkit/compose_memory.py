@@ -3,22 +3,26 @@ compare limits."""
 
 import re
 
-from metrics_book.sizing import ANFRA, JOBS
+from metrics_book.sizing import ANFRA, API, CERBOS, JOBS, POSTGRES
 
 JOBS_MEMORY = JOBS.memory_expression
 JOBS_CPUS = JOBS.cpus_expression
 ANFRA_MEMORY = ANFRA.memory_expression
 ANFRA_CPUS = ANFRA.cpus_expression
+API_MEMORY = API.memory_expression
+API_CPUS = API.cpus_expression
+POSTGRES_CPUS = POSTGRES.cpus_expression
+CERBOS_CPUS = CERBOS.cpus_expression
 _SIZED = {
     expression: f"{service.floor_memory_mib}m"
-    for service in (JOBS, ANFRA)
+    for service in (JOBS, ANFRA, API)
     for expression in (service.memory_expression,)
 }
 
 
 def memory_mib(value: str) -> int:
-    """A memory limit such as "320m" or "2g" in MiB. The jobs and anfra limits,
-    `${MB_JOBS_MEMORY:-${MB_HOST_JOBS_MEMORY:-<floor>}}` and anfra's alike,
+    """A memory limit such as "320m" or "2g" in MiB. The jobs, anfra and api limits,
+    `${MB_JOBS_MEMORY:-${MB_HOST_JOBS_MEMORY:-<floor>}}` and the others alike,
     resolve to their floor, as on a host nobody sized; any other interpolation
     raises ValueError."""
     value = _SIZED.get(value, value)
