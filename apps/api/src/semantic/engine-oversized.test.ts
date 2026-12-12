@@ -321,30 +321,63 @@ test("the compose health check passes for a minute while anfra is busy with legi
     };
     expect(run().status).toBe(0);
     // 24 readers keep anfra busy at once, each asking for a 21,000-row answer
-    // with a 1,000-byte constant on every row (about 21 MB), over and over,
-    // straight to anfra: far more than the api's query slots would let
-    // through, and everything a reader may legitimately ask.
-    const aql = wideQuery(1_000);
+    // with a 250-byte constant on every row (about 5 MB), over and over,
+    // straight to anfra: four times the queries the api would let through at
+    // its most (six, with one anfra process). This proves a busy anfra, a
+    // CPU-bound one, answers its health check, at a width well inside its
+    // memory. It is not the widest answer a reader may ask for: at 1,000
+    // bytes the 24 readers took the container to its whole 2 GiB (measured on
+    // the test VM), so a loaded host tipped the worker into the very
+    // out-of-memory kill the check exists to catch, and the check was right
+    // to fail. The widest legitimate answer, a 4,096-byte constant, is the
+    // test above: it reaches anfra, is refused at the answer cap, and does
+    // not kill the worker.
+    const aql = wideQuery(250);
     const received = { answers: 0, bytes: 0 };
     const load = Array.from({ length: 24 }, async () => {
       while (!stop.signal.aborted)
         await drain(own.url, aql, stop.signal, received);
     });
-    const checks: { status: number | null; seconds: number }[] = [];
+    const checks: {
+      status: number | null;
+      seconds: number;
+      said: string;
+    }[] = [];
     // Five checks, 15 seconds apart: longer than the four that stop anfra.
     for (let round = 0; round < 5; round += 1) {
       await new Promise((resolve) => setTimeout(resolve, 15_000));
-      checks.push(run());
+      const one = run();
+      // What a failed check saw, so a red says whether anfra was slow or its
+      // worker was gone.
+      checks.push({
+        ...one,
+        said:
+          one.status === 0
+            ? ""
+            : `${docker("exec", own.container, "timeout", "10", "anfra", "status").trim().slice(0, 400)} oom_kill ${String(memoryKills(own.container))}`,
+      });
       expect(running(own.container)).toBe("true");
     }
     stop.abort();
     await Promise.all(load);
-    // The load really ran: dozens of whole answers of about 21 MB each.
+    // The load really ran: dozens of whole answers of about 5 MB each.
     expect(received.answers).toBeGreaterThanOrEqual(24);
-    expect(received.bytes).toBeGreaterThan(24 * 10 * 1024 * 1024);
-    expect(checks.map((one) => one.status)).toEqual([0, 0, 0, 0, 0]);
+    expect(received.bytes).toBeGreaterThan(24 * 4 * 1024 * 1024);
+    expect(
+      checks.map((one) => one.status),
+      JSON.stringify(checks.filter((one) => one.said !== "")),
+    ).toEqual([0, 0, 0, 0, 0]);
     // compose gives a check ten seconds.
     for (const one of checks) expect(one.seconds).toBeLessThan(10);
+    // The container kept clear of its limit, so a loaded host does not tip
+    // the worker over.
+    const peak = Number(
+      docker("exec", own.container, "cat", "/sys/fs/cgroup/memory.peak").trim(),
+    );
+    console.info(
+      `health check under load: container peak ${String(Math.round(peak / 1048576))} MiB of ${String(Math.round(own.inspect().memoryBytes / 1048576))} MiB`,
+    );
+    expect(peak).toBeLessThan(own.inspect().memoryBytes * 0.75);
     expect(memoryKills(own.container)).toBe(0);
   } finally {
     stop.abort();

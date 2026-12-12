@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { Principal } from "../access/principal.js";
 import {
   createPageRead,
+  PAGE_READ_HEAD_START,
+  PAGE_READ_LANES,
+  PAGE_READ_STORING_LANES,
   type PageReadLine,
   type PageReadOptions,
 } from "./page-read.js";
@@ -46,8 +49,23 @@ function answerTo(aql: string): QueryAnswer {
 }
 
 /** A read over fakes that records which query service answered each query. */
-function read(principal: Principal = reader) {
+function read(
+  principal: Principal = reader,
+  calendar: {
+    semanticSourceDigest?: string;
+    fixedCalendarSource?: boolean;
+  } = {},
+) {
   const sent: { stored: boolean; aql: string }[] = [];
+  // How many queries were in the query service at once.
+  const lanes = { running: 0, most: 0 };
+  const held = async <T>(answer: T) => {
+    lanes.running += 1;
+    lanes.most = Math.max(lanes.most, lanes.running);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    lanes.running -= 1;
+    return answer;
+  };
   const limiter = {
     take: () => Promise.resolve({ allowed: true }),
     peek: () => Promise.resolve({ allowed: true }),
@@ -59,11 +77,11 @@ function read(principal: Principal = reader) {
     weekStarts: "monday",
     queryDataset: (_principal, input) => {
       sent.push({ stored: true, aql: input.aql });
-      return Promise.resolve(answerTo(input.aql));
+      return held(answerTo(input.aql));
     },
     queryPageDataset: (_principal, input) => {
       sent.push({ stored: false, aql: input.aql });
-      return Promise.resolve({ ...answerTo(input.aql), result_id: null });
+      return held({ ...answerTo(input.aql), result_id: null });
     },
   };
   const pageRead = createPageRead({
@@ -94,12 +112,13 @@ function read(principal: Principal = reader) {
       }),
     },
     queries,
-    datasets: { rowRules: () => [] },
+    datasets: { rowRules: () => [], ...calendar },
     limiter,
     now: () => new Date("2026-11-15T12:00:00Z"),
   });
   return {
     sent,
+    lanes,
     async run(options?: PageReadOptions) {
       const started = await pageRead.start(
         principal,
@@ -169,6 +188,29 @@ describe("stores", () => {
     expect(tiles.every((query) => !query.stored)).toBe(true);
   });
 
+  it("says in the plan when dated SQL is not kept, and how to make it so", async () => {
+    const { started } = await read().run();
+    expect(started.plan.dated_sql).toMatchObject({
+      kept: false,
+      code: "semantic.sql_not_kept",
+    });
+    expect(started.plan.dated_sql.suggestion).toContain("mb check");
+    expect(
+      started.plan.queries.every((query) => query.sql_kept === "undated_only"),
+    ).toBe(true);
+    const fixed = await read(reader, {
+      semanticSourceDigest: "a".repeat(64),
+      fixedCalendarSource: true,
+    }).run();
+    expect(fixed.started.plan.dated_sql).toEqual({ kept: true });
+    expect(fixed.started.plan.queries.length).toBeGreaterThan(0);
+    expect(
+      fixed.started.plan.queries.every(
+        (query) => query.sql_kept !== "undated_only",
+      ),
+    ).toBe(true);
+  });
+
   it("stores a merged query when any one of its parts is kept", async () => {
     const reading = read();
     const { started } = await reading.run({
@@ -215,5 +257,25 @@ describe("stores", () => {
     await reading.run({ stores: () => false });
     expect(reading.sent.length).toBeGreaterThan(0);
     expect(reading.sent.every((query) => query.stored)).toBe(true);
+  });
+});
+
+describe("lanes", () => {
+  // A stored answer holds one of the api's few result connections until it
+  // finishes, so a read that stores any answer runs no more queries at once
+  // than the read's anfra gate lets through.
+  it("runs a read that stores answers on the gate's lanes and one that stores none wider", async () => {
+    const stored = read();
+    await stored.run();
+    const inline = read();
+    await inline.run({ stores: () => false });
+    expect(stored.sent.length).toBe(inline.sent.length);
+    expect(stored.sent.length).toBeGreaterThan(PAGE_READ_STORING_LANES);
+    expect(stored.lanes.most).toBe(PAGE_READ_STORING_LANES);
+    // PAGE_READ_HEAD_START until the first query settles, then up to
+    // PAGE_READ_LANES; how many overlap after the head start depends on when
+    // each settles.
+    expect(inline.lanes.most).toBeGreaterThan(PAGE_READ_HEAD_START);
+    expect(inline.lanes.most).toBeLessThanOrEqual(PAGE_READ_LANES);
   });
 });

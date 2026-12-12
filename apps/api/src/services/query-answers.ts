@@ -1,11 +1,7 @@
 import { createHash } from "node:crypto";
 import type { MaskingAudit } from "../access/policy-tags.js";
 import type { QueryColumn, QueryTimings } from "../semantic/types.js";
-import {
-  boundedCache,
-  compiledSqlKey,
-  type CompiledSqlRequest,
-} from "./compiled-sql.js";
+import { compiledSqlKey, type CompiledSqlRequest } from "./compiled-sql.js";
 import type { ResultColumn } from "./query-results-store.js";
 
 // A query's answer as anfra sent it, kept in memory so a repeated query skips
@@ -13,19 +9,15 @@ import type { ResultColumn } from "./query-results-store.js";
 // The rows are kept before masking: every request is still decided, audited,
 // proved on the kept SQL and masked for its own reader before a row leaves.
 
-/** At most this many answers, the least recently used out first. */
-export const QUERY_ANSWER_ENTRIES = 500;
 /**
- * An answer lives at most an hour from the run that read it. Its key already
- * changes with a publish, a rollback, a deploy and the UTC day; the hour
- * bounds how long rows sit in memory.
- */
-export const QUERY_ANSWER_TTL_MS = 60 * 60_000;
-/**
- * At most 32 MiB, charged at eight bytes a character of the rows' JSON:
- * parsed rows take about 7.5 times their wire size on the heap (engine.ts).
+ * The kept answers' budget when the caller names none: the 32 MiB every api
+ * has kept since 2 December. The query service passes engine.ts's
+ * ANSWER_CACHE_BYTES, which grows with the api's heap, so with the host.
  */
 export const QUERY_ANSWER_BYTES = 32 * 1024 * 1024;
+/** At most one entry per 64 KiB of the budget, and never fewer than 512. */
+export const answerEntries = (bytes: number) =>
+  Math.max(512, Math.floor(bytes / (64 * 1024)));
 
 export type AnswerRow = (string | boolean | null)[];
 
@@ -128,21 +120,163 @@ export function answerRecorder(budget = QUERY_ANSWER_BYTES) {
   };
 }
 
+/** What a kept answer's header holds: everything but its rows. */
+export type KeptHeader = Omit<KeptAnswer, "batches" | "charge" | "mask">;
+
+type Kept =
+  | { kind: "header"; runs: string; header: KeptHeader; charge: number }
+  | { kind: "rows"; runs: string; batches: AnswerRow[][]; charge: number };
+
+/**
+ * The key of one mask set's rows: the SQL anfra ran (the SQL this reader's own
+ * proofs passed on), the runs in force, the UTC day, the limits, and the
+ * reader's mask set. A reader finds rows only through the SQL it proved, so
+ * its row rules, which anfra compiled into that SQL, select them; its mask set
+ * selects among the readers that share the SQL. The day is here as in the
+ * request's key, for SQL whose dates move with the clock but not its text
+ * (current_date). Equal SQL reads equal rows because every dataset is read
+ * through the one warehouse connection anfra serves (rule 11).
+ */
+export function keptRowsKey(parts: {
+  sql: string;
+  runs: string;
+  utcDay: string;
+  limit: number;
+  maxBytes: number;
+  mask: string;
+}): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        createHash("sha256").update(parts.sql).digest("hex"),
+        parts.runs,
+        parts.utcDay,
+        parts.limit,
+        parts.maxBytes,
+        parts.mask,
+      ]),
+    )
+    .digest("hex");
+}
+
+/**
+ * An entry lives at most a day. The keys already change with everything that
+ * changes rows or SQL; the day bounds how long unmasked rows of a generation
+ * nobody reads again sit in memory.
+ */
+export const QUERY_ANSWER_TTL_MS = 24 * 60 * 60_000;
+
 export type QueryAnswerCache = ReturnType<typeof queryAnswerCache>;
 
+/**
+ * Kept answers in two parts. A request's key (queryAnswerKey) finds a header:
+ * the SQL anfra ran and the columns it sent. The reader proves that SQL and
+ * decides its masking on that header; only then does keptRowsKey, over the
+ * proved SQL and the reader's mask set, find rows. Readers with different
+ * mask sets keep rows side by side instead of replacing each other's.
+ * The byte budget bounds memory, the least recently used out first, and every
+ * entry, with its key, is counted in it: nothing is held outside the budget.
+ * dropOtherRuns frees an old generation's entries at once.
+ */
 export function queryAnswerCache(
   options: {
     entries?: number;
-    ttlMs?: number;
     bytes?: number;
+    ttlMs?: number;
     now?: () => number;
   } = {},
 ) {
-  return boundedCache<KeptAnswer>({
-    entries: options.entries ?? QUERY_ANSWER_ENTRIES,
-    ttlMs: options.ttlMs ?? QUERY_ANSWER_TTL_MS,
-    bytes: options.bytes ?? QUERY_ANSWER_BYTES,
-    charge: (answer) => answer.charge,
-    ...(options.now && { now: options.now }),
-  });
+  const budget = options.bytes ?? QUERY_ANSWER_BYTES;
+  const limit = options.entries ?? answerEntries(budget);
+  const ttlMs = options.ttlMs ?? QUERY_ANSWER_TTL_MS;
+  const now = options.now ?? Date.now;
+  // A Map iterates in insertion order: a read moves its entry to the end.
+  const entries = new Map<string, Kept & { at: number; charged: number }>();
+  let held = 0;
+  const drop = (key: string) => {
+    const entry = entries.get(key);
+    if (entry === undefined) return;
+    entries.delete(key);
+    held -= entry.charged;
+  };
+  const get = (key: string): Kept | undefined => {
+    const entry = entries.get(key);
+    if (entry === undefined) return undefined;
+    if (now() - entry.at >= ttlMs) {
+      drop(key);
+      return undefined;
+    }
+    entries.delete(key);
+    entries.set(key, entry);
+    return entry;
+  };
+  // Keeps the entry, unless it alone takes more than an eighth of the budget;
+  // its key's characters are charged with it.
+  const put = (key: string, kept: Kept) => {
+    drop(key);
+    const charged = kept.charge + key.length * 2;
+    if (charged * 8 > budget) return;
+    entries.set(key, { ...kept, at: now(), charged });
+    held += charged;
+    for (const oldest of entries.keys()) {
+      if (entries.size <= limit && held <= budget) break;
+      drop(oldest);
+    }
+  };
+  return {
+    /** The header kept for a request's key. */
+    header(key: string): KeptHeader | undefined {
+      const kept = get(`h:${key}`);
+      return kept?.kind === "header" ? kept.header : undefined;
+    },
+    /** The rows kept for a proved SQL and a reader's mask set. */
+    rows(parts: Parameters<typeof keptRowsKey>[0]): AnswerRow[][] | undefined {
+      const kept = get(`r:${keptRowsKey(parts)}`);
+      return kept?.kind === "rows" ? kept.batches : undefined;
+    },
+    /** Keeps an answer anfra sent, under the request's key and its mask set. */
+    keep(
+      key: string,
+      answer: KeptAnswer,
+      parts: { runs: string; utcDay: string; limit: number; maxBytes: number },
+    ) {
+      const { batches, charge, mask, ...header } = answer;
+      const headerCharge =
+        (answer.sql.length +
+          JSON.stringify([
+            answer.columns,
+            answer.queryColumns,
+            answer.fields,
+            answer.timings,
+          ]).length) *
+        2;
+      put(`r:${keptRowsKey({ ...parts, sql: answer.sql, mask })}`, {
+        kind: "rows",
+        runs: parts.runs,
+        batches,
+        charge,
+      });
+      put(`h:${key}`, {
+        kind: "header",
+        runs: parts.runs,
+        header,
+        charge: headerCharge,
+      });
+    },
+    /** Forgets a request's header: its SQL no longer holds. */
+    delete(key: string) {
+      drop(`h:${key}`);
+    },
+    /** Frees every entry filled under runs other than these. */
+    dropOtherRuns(runs: string) {
+      for (const [key, entry] of [...entries])
+        if (entry.runs !== runs) drop(key);
+    },
+    get size() {
+      return entries.size;
+    },
+    get bytes() {
+      return held;
+    },
+  };
 }

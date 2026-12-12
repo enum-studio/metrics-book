@@ -22,6 +22,7 @@ from metrics_book_runner.jobs import backup, publish, transform
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.warehouses import load_warehouse
 from metrics_book_runner.warehouses.duckdb import GENERATION_MODE
+from metrics_book_runner.warehouses.lake_generation import CATALOG_COPY
 
 
 def linux_project() -> Path:
@@ -144,6 +145,19 @@ def main() -> None:
         assert files
         for path in files:
             path.chmod(mode)
+    elif isolated and action in {"unseal", "reseal"}:
+        # A generation from before DuckLake has no catalog copy; setting it
+        # aside makes a published one look like that, and reseal puts it back.
+        folder = Path.from_uri(os.environ["MARTS_URI"]) / str(UUID(sys.argv[3]))
+        copy, aside = folder / CATALOG_COPY, folder / f"{CATALOG_COPY}.aside"
+        mode = stat.S_IMODE(folder.stat().st_mode)
+        folder.chmod(mode | stat.S_IWUSR)
+        try:
+            (copy if action == "unseal" else aside).rename(
+                aside if action == "unseal" else copy
+            )
+        finally:
+            folder.chmod(mode)
     elif action == "restore":
         assert os.geteuid() == 1001, "Restore must use the production worker uid"
         identity = subprocess.check_output(

@@ -55,10 +55,12 @@ const RSS = `with recent as (
 select max(peak_rss_bytes)::text as value,count(peak_rss_bytes)::text as count
 from run_step join recent on recent.id=run_step.run_id where ($3='*' or name=$3)`;
 // Numeric interpolation preserves fractional milliseconds without float aggregates.
+// The answer warm-up's reads (answer-warm-up.ts) are not readers' latency.
 const QUERIES = `with samples as (
   select array_agg(duration_ms::numeric order by duration_ms) as durations,
     count(duration_ms) as count,(count(duration_ms)-1)*0.95::numeric as position
   from audit_event where action='query' and status='ok' and decision='allow' and dataset=$3
+    and principal_id not like 'answer\\_warm\\_up\\_%'
     and at >= $1::timestamptz and at < $2::timestamptz and duration_ms is not null
 )
 select (durations[floor(position)::int+1]+(position-floor(position))*

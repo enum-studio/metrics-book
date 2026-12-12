@@ -71,24 +71,52 @@ def test_api_cpu_limit_uses_the_effective_budget_and_honours_a_pin() -> None:
 
 
 @pytest.mark.parametrize(
-    ("host", "api_memory", "slots", "postgres", "cerbos"),
+    ("host", "api_memory", "slots", "processes", "postgres", "cerbos"),
     [
-        # The smallest host keeps every old limit: two anfra queries at once.
-        (Host(7900, 2, "t"), "512m", "2", "1", "0.5"),
-        (Host(16000, 4, "t"), "936m", "5", "1", "1"),
-        (Host(32100, 8, "t"), "1880m", "6", "2", "2"),
-        (Host(64 * GIB, 16, "t"), "2048m", "6", "4", "2"),
-        (Host(800 * GIB, 96, "t"), "2048m", "6", "4", "2"),
+        # The smallest host keeps every old limit: two anfra queries at once
+        # and one anfra.
+        (Host(7900, 2, "t"), "512m", "2", "1", "1", "0.5"),
+        (Host(16000, 4, "t"), "936m", "5", "1", "1", "1"),
+        (Host(32100, 8, "t"), "1880m", "8", "4", "2", "2"),
+        (Host(64 * GIB, 16, "t"), "2048m", "14", "8", "4", "2"),
+        (Host(800 * GIB, 96, "t"), "2048m", "14", "8", "4", "2"),
     ],
 )
 def test_serving_grows_with_the_host_and_the_smallest_keeps_its_limits(
-    host: Host, api_memory: str, slots: str, postgres: str, cerbos: str
+    host: Host,
+    api_memory: str,
+    slots: str,
+    processes: str,
+    postgres: str,
+    cerbos: str,
 ) -> None:
     found = size(host).variables()
     assert found["MB_HOST_API_MEMORY"] == api_memory
     assert found["MB_HOST_API_QUERY_SLOTS"] == slots
+    assert found["MB_HOST_ANFRA_PROCESSES"] == processes
     assert found["MB_HOST_POSTGRES_CPUS"] == postgres
     assert found["MB_HOST_CERBOS_CPUS"] == cerbos
+
+
+@pytest.mark.parametrize("mode", ["share", "cap"])
+def test_anfra_runs_a_process_per_core_within_its_memory(mode: str) -> None:
+    sized = size(Host(64 * GIB, 16, "t"), {"MB_STACK_CPU_MODE": mode})
+    found = sized.variables()
+    anfra = sized.services["anfra"]
+    processes = int(found["MB_HOST_ANFRA_PROCESSES"])
+    assert processes == min(sizing.ANFRA_PROCESSES_MAX, int(anfra["cpus"].value))
+    # compose limits each replica: together they keep anfra's memory.
+    per_process = sizing.memory_mib(found["MB_HOST_ANFRA_MEMORY"], field="m")
+    assert per_process >= sizing.ANFRA_PROCESS_MIN_MIB
+    assert per_process * processes <= anfra["memory_mib"].value
+    # A page reads one query per process at once; slots hold two readers.
+    assert int(found["MB_HOST_API_QUERY_SLOTS"]) <= 2 * processes
+
+
+def test_a_pinned_anfra_stays_one_process() -> None:
+    for pin in ({"MB_ANFRA_MEMORY": "8g"}, {"MB_ANFRA_CPUS": "8"}):
+        found = size(Host(64 * GIB, 16, "t"), pin).variables()
+        assert found["MB_HOST_ANFRA_PROCESSES"] == "1"
 
 
 def test_query_slots_follow_what_the_api_heap_holds() -> None:
@@ -130,6 +158,90 @@ def test_other_containers_shrink_the_budget_and_cap_cores() -> None:
     # Cap mode splits the cores: jobs leaves two to serving, anfra takes half.
     assert shared.services["jobs"]["cpus"].value == 4
     assert shared.services["anfra"]["cpus"].value == 3
+
+
+def neighbours_holding(memory_mib: int, cpus: float = 0.0) -> tuple[Neighbour, ...]:
+    return (
+        Neighbour("tests", memory_mib - 300, cpus, "limit"),
+        Neighbour("cache", 300, 0.0, "usage"),
+    )
+
+
+# A 64 GiB, 16-CPU server keeps a sixteenth, 4 GiB, for the OS and Docker.
+SERVER = Host(64 * GIB, 16, "t")
+LEFT = 60 * GIB
+
+
+def test_a_default_memory_budget_other_containers_leave_too_small_refuses() -> None:
+    """Test containers whose limits add up to more than the host: the default
+    once came out at minus 12 GiB and was used as it was."""
+    others = neighbours_holding(72 * GIB)
+    with pytest.raises(sizing.SizingError) as raised:
+        size(SERVER, neighbours=others, project="acme_metrics")
+    error = raised.value
+    assert (error.kind, error.field, error.value) == (
+        "budget_below_minimum",
+        "MB_STACK_MEMORY",
+        LEFT - 72 * GIB,
+    )
+    assert error.rule
+    # The message names what they hold, measured, and the largest of them.
+    assert f"{72 * GIB} MiB other containers hold" in str(error)
+    assert f"tests {72 * GIB - 300} MiB" in str(error)
+    # A budget set by hand shares the host with them, as the suggestion says.
+    assert error.suggestion == "MB_STACK_MEMORY=6g"
+    assert size(
+        SERVER, {"MB_STACK_MEMORY": "6g"}, neighbours=others, project="acme_metrics"
+    )
+
+
+def test_without_a_project_the_refusal_asks_for_it_rather_than_a_smaller_stack() -> (
+    None
+):
+    """Unnamed, the stack's own containers count as other containers: a smaller
+    budget would shrink a running stack for nothing."""
+    with pytest.raises(sizing.SizingError) as raised:
+        size(SERVER, neighbours=neighbours_holding(72 * GIB))
+    error = raised.value
+    assert (error.kind, error.field, error.value) == (
+        "budget_below_minimum",
+        "MB_STACK_MEMORY",
+        LEFT - 72 * GIB,
+    )
+    assert error.suggestion.startswith("--project-name ")
+    assert "compose project" in str(error)
+    assert "set MB_STACK_MEMORY" in str(error)
+
+
+@pytest.mark.parametrize(
+    ("held", "refused"), [(LEFT - 6 * GIB, False), (LEFT - 6 * GIB + 1, True)]
+)
+def test_the_default_memory_budget_refuses_just_under_the_minimum(
+    held: int, refused: bool
+) -> None:
+    if refused:
+        with pytest.raises(sizing.SizingError, match="needs at least"):
+            size(SERVER, neighbours=neighbours_holding(held), project="acme_metrics")
+    else:
+        result = size(
+            SERVER, neighbours=neighbours_holding(held), project="acme_metrics"
+        )
+        assert result.budget_memory.value == sizing.MIN_BUDGET_MIB
+
+
+@pytest.mark.parametrize(
+    ("claimed", "cpus", "source"),
+    [(14.0, 2, sizing.DEFAULT), (14.5, 2, sizing.CLAMPED), (40.0, 2, sizing.CLAMPED)],
+)
+def test_the_default_cpu_budget_keeps_its_floor_beside_cpu_limits(
+    claimed: float, cpus: int, source: str
+) -> None:
+    """CPU limits are quotas: past the host they make processes wait, never
+    kill them, so neighbours that claim every core leave the stack its floor."""
+    budget = size(SERVER, neighbours=neighbours_holding(GIB, claimed)).budget_cpus
+    assert (budget.value, budget.source) == (cpus, source)
+    if source == sizing.CLAMPED:
+        assert "rounded up, leaves" in budget.rule
 
 
 def test_a_dev_stack_takes_half_the_docker_host_and_never_refuses_it() -> None:
@@ -391,6 +503,11 @@ def test_a_shared_sixteen_core_host_serves_with_half_the_cores() -> None:
     )
     found = shared.variables()
     assert shared.cpu_mode == "cap"
-    assert (found["MB_HOST_ANFRA_CPUS"], found["MB_HOST_JOBS_CPUS"]) == ("8", "14")
+    anfra = shared.services["anfra"]
+    assert (anfra["cpus"].value, found["MB_HOST_JOBS_CPUS"]) == (8, "14")
+    # Its processes split those eight cores, so the cap still holds.
+    processes = int(found["MB_HOST_ANFRA_PROCESSES"])
+    assert processes > 1
+    assert float(found["MB_HOST_ANFRA_CPUS"]) * processes <= 8
     assert (found["MB_HOST_API_CPUS"], found["MB_HOST_POSTGRES_CPUS"]) == ("4", "4")
     assert found["MB_HOST_CERBOS_CPUS"] == "2"

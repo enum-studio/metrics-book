@@ -563,6 +563,7 @@ async function mount(
     name: "Viewer",
     email: "viewer@example.test",
     may_admin: false,
+    access_version: "v1",
     theme: "light",
   });
   seed(client);
@@ -680,6 +681,7 @@ it("shows nothing and asks nothing for a visitor who is not a person", async () 
       name: "",
       email: "",
       may_admin: false,
+      access_version: "v1",
       theme: "system",
     });
   });

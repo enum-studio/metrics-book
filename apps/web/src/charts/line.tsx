@@ -41,17 +41,32 @@ export type Line = {
 };
 /** A note pinned to a category of the first line. */
 export type Marker = { category: string; text: string };
-const zoomedIn = (option: unknown) => {
-  const zooms =
-    typeof option === "object" && option !== null && "dataZoom" in option
-      ? option.dataZoom
-      : [];
-  return (Array.isArray(zooms) ? (zooms as unknown[]) : []).some(
-    (zoom) =>
-      typeof zoom === "object" &&
-      zoom !== null &&
-      (("start" in zoom && typeof zoom.start === "number" && zoom.start > 0) ||
-        ("end" in zoom && typeof zoom.end === "number" && zoom.end < 100)),
+/**
+ * Whether a datazoom event leaves a chart of `points` categories zoomed in.
+ * A drag arrives as a batch naming the window's first and last point
+ * (startValue, endValue), and Reset zoom as percentages (start, end). The
+ * event is the one place that says it: ECharts' getOption leaves out the
+ * zoom the toolbox adds.
+ */
+const zoomedBy = (event: unknown, points: number): boolean => {
+  const batch: unknown =
+    typeof event === "object" && event !== null
+      ? Reflect.get(event, "batch")
+      : undefined;
+  return (Array.isArray(batch) ? (batch as unknown[]) : [event]).some(
+    (each) => {
+      if (typeof each !== "object" || each === null) return false;
+      const at = (key: string, otherwise: number) => {
+        const value: unknown = Reflect.get(each, key);
+        return typeof value === "number" ? value : otherwise;
+      };
+      return (
+        at("startValue", 0) > 0 ||
+        at("endValue", points - 1) < points - 1 ||
+        at("start", 0) > 0 ||
+        at("end", 100) < 100
+      );
+    },
   );
 };
 
@@ -289,22 +304,6 @@ export function LineView({
               );
             },
           },
-          ...(zoomable
-            ? {
-                toolbox: {
-                  show: true,
-                  itemSize: 0,
-                  showTitle: false,
-                  feature: {
-                    dataZoom: {
-                      yAxisIndex: "none",
-                      icon: { zoom: "path://M0,0", back: "path://M0,0" },
-                      brushStyle: { color: roles.current, opacity: 0.12 },
-                    },
-                  },
-                },
-              }
-            : {}),
           xAxis: {
             type: "category",
             data: [...categories],
@@ -333,8 +332,33 @@ export function LineView({
           series,
         };
     chart.setOption(option);
+    // Drag to zoom is ECharts' toolbox data zoom with its toolbar hidden. It
+    // is added as a mouse first arrives, not as the chart draws: on a page of
+    // many charts its brush and toolbox would lay out in every chart while
+    // the load is busiest, for a drag only a mouse makes.
+    let armed = false;
+    const arm = () => {
+      if (armed) return;
+      armed = true;
+      chart.setOption({
+        toolbox: {
+          show: true,
+          itemSize: 0,
+          showTitle: false,
+          feature: {
+            dataZoom: {
+              yAxisIndex: "none",
+              icon: { zoom: "path://M0,0", back: "path://M0,0" },
+              brushStyle: { color: roles.current, opacity: 0.12 },
+            },
+          },
+        },
+      });
+    };
     // Only a mouse drags to zoom; a finger scrolls the page and reads points.
     const selecting = (active: boolean) => {
+      if (active) arm();
+      if (!armed) return;
       chart.dispatchAction({
         type: "takeGlobalCursor",
         key: "dataZoomSelect",
@@ -344,16 +368,14 @@ export function LineView({
     const pointer = (event: PointerEvent) => {
       selecting(event.pointerType === "mouse");
     };
-    // Armed as a mouse arrives, not as the chart draws: on a page of many
-    // charts, arming each one redraws it in the load's busiest moment.
     const enter = (event: PointerEvent) => {
       if (event.pointerType === "mouse") selecting(true);
     };
     if (zoomable) {
       element.addEventListener("pointerenter", enter);
       element.addEventListener("pointerdown", pointer, { capture: true });
-      chart.on("datazoom", () => {
-        setZoomed(zoomedIn(chart.getOption()));
+      chart.on("datazoom", (event) => {
+        setZoomed(zoomedBy(event, categories.length));
       });
     }
     let published = false;

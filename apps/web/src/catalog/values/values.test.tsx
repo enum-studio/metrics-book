@@ -307,6 +307,7 @@ it("shows loading and an empty range without drawing a chart", async () => {
     name: "",
     email: "",
     may_admin: false,
+    access_version: "v1",
     theme: "system",
   });
   client.setQueryData(

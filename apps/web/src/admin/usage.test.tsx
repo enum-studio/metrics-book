@@ -121,6 +121,7 @@ const admin = (client: QueryClient) => {
     name: "Admin",
     email: "admin@example.test",
     may_admin: true,
+    access_version: "v1",
     theme: "light",
   });
 };
