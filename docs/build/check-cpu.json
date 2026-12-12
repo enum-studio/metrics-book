@@ -60,6 +60,7 @@
   "stack_tests: gateways": [0.25160816328768476, 4],
   "stack_tests: images": [0.25160816328768476, 4],
   "stack_tests: other": [0.25160816328768476, 4],
+  "stack_tests: packages": [0.25160816328768476, 4],
   "staging_contracts": [0.8898746513425413, 1],
   "sync_definitions": [0.8345920058942715, 1],
   "template_semantics": [0.823837309078428, 1],

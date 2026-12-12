@@ -424,7 +424,10 @@ STACK_TEST_SHARDS = (
             "warehouse_relay_security_test.py",
         ),
     ),
-    # The static compose, pin and render checks, and the jobs image packages.
+    # The jobs image's package installs, the emulated foreign architecture
+    # included, apart so its minutes under emulation have a deadline of their own.
+    Shard("packages", ("jobs_packages_security_test.py",)),
+    # The static compose, pin and render checks.
     Shard(
         "other",
         (
@@ -434,7 +437,6 @@ STACK_TEST_SHARDS = (
             "dockerfile_syntax_pin_security_test.py",
             "image_pins_security_test.py",
             "image_tools_pin_security_test.py",
-            "jobs_packages_security_test.py",
             "named_build_contexts_security_test.py",
             "step_identity_security_test.py",
             "sync_networks_security_test.py",
