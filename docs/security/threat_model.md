@@ -142,7 +142,7 @@ Allowed through a route out:
 | Configured OIDC discovery and its reviewed redirect targets, `token_endpoint` and `jwks_uri`; hosts may differ; only destinations requiring a route out | `apps/api/src/auth/providers.ts`, `oidcProviderFor`; `apps/api/src/auth/oidc-discovery.ts`, `checkOidcDiscovery`      |
 | `api.github.com` for sync review                                                                                                                        | `apps/api/src/services/sync-review.ts`, `inspectSyncReview`                                                           |
 | Configured Infisical domain, only with the Infisical provider                                                                                           | `stack/secrets/with_secrets.sh`, `infisical` branch's login and export                                                |
-| Configured upstream DNS resolver, including Docker's DNS forwarding path                                                                                | `apps/api/src/http/guarded-fetch.ts`, `resolveAll` uses Node's `Resolver`                                             |
+| Configured upstream DNS resolver, including Docker's DNS forwarding path                                                                                | `apps/api/src/http/guarded-fetch.ts`, `resolveAll` uses Node's `Resolver`; `apps/api/src/semantic/engine.ts`, `resolveEvery` uses Node's `lookup` for ANFRA_URL's own host only |
 | Operator-configured public monitoring origin, only if used and accepted by B6's host-name checks                                                        | `apps/api/src/config.ts`, `readVictoriaMetricsUrl`; `apps/api/src/ops/monitoring-client.ts`, `createMonitoringClient` |
 | Selected embeddings host: `api.openai.com` or `generativelanguage.googleapis.com`                                                                       | `apps/api/src/embedding/embedder.ts`, `createQueryEmbedder`                                                           |
 | Replies on established connections from the trusted reverse proxy, including Traefik on a shared network                                                | `stack/compose.yml`, `services.api.ports`; `apps/docs/src/content/docs/deploy/dokploy-coolify.md`, step 5             |
@@ -3224,7 +3224,7 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   them, on the internal `query` network. The api resolves ANFRA_URL's host,
   which Docker's DNS answers with one address per replica, and sends each
   call to one of those addresses with ANFRA_URL's scheme, port and path
-  (`anfra-processes.ts`). A host given as an address or `localhost` is never
+  (`anfra-processes.ts`; the lookup is `resolveEvery` in `engine.ts`). A host given as an address or `localhost` is never
   resolved. The address comes only from that resolver, never from a request;
   the allowlist, admission, Cerbos and audit run before an address is chosen.
   A target names a replica only from that answer; any other falls back to
