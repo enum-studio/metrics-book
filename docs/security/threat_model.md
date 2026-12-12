@@ -738,7 +738,9 @@ file and grants no read or write operation.
   inside a document another site opened makes a same-origin navigation to an
   address that site chose, and that one answer is compressed. Each guess then
   costs a person's action, where BREACH needs hundreds. The HTML holds no CSRF
-  token or other per-session secret. A bearer credential (the CLI, MCP, a
+  token or other per-session secret. A person's page HTML carries the page's
+  definition, which it asks the api for in process uncompressed, and is itself
+  compressed by the same rule as any other answer. A bearer credential (the CLI, MCP, a
   declared app, a render) is sent only by its own client, a request with no
   cookie or an anonymous principal holds no reader's secret, and a request
   with no `Sec-Fetch-Site`, as a client that is no browser sends, is
