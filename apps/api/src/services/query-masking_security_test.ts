@@ -3317,6 +3317,24 @@ describe("a query answer kept in memory", () => {
     }
   });
 
+  // A KPI tile's sparkline is a week grain: anfra casts the date column to
+  // date beside EXTRACT(DOW) of it, which the replay plan check keeps.
+  it("answers a repeated week grain query without anfra", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const { queries, asked } = answering();
+      const byWeek = `explore { dimensions { w: ${orders}.order_created_date | week() } measures { n: count(${orders}.order_id) } }`;
+      const ask = () =>
+        queries.queryDataset(viewer(), { dataset, aql: byWeek, limit: 20 });
+      const first = await ask();
+      const again = await ask();
+      expect(asked.rows).toBe(1);
+      expect(again.result.records).toEqual(first.result.records);
+    } finally {
+      await served.drop();
+    }
+  });
+
   it("never gives a masked reader the answer a clear reader filled", async () => {
     const served = await serveFlaggedRun(migrator);
     try {
