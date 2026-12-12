@@ -109,6 +109,8 @@ export function sharedCompiledSql(options: {
   logger: Logger;
   now?: () => number;
 }): CompiledSql & {
+  /** The compiler stamp in use, or null while anfra cannot say. */
+  compiler: () => Promise<string | null>;
   warm(): Promise<WarmReport>;
   /** Up to `limit` served datasets, those readers used most recently first. */
   recentDatasets(limit: number): Promise<string[]>;
@@ -351,6 +353,7 @@ export function sharedCompiledSql(options: {
   };
   return {
     ...shared,
+    compiler,
     reprobe,
     aheadOfMidnight,
     scheduleAhead,

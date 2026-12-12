@@ -1838,7 +1838,8 @@ SQL and plan, literals included, on every inspection.
 
 Compiled SQL in compiled_sql is shared by every api process. api_rw reads,
 inserts and deletes rows and updates only sql and used_at; backup_reader holds
-MAINTAIN only, to lock it for a dump, and backups leave its rows out. A row holds SQL, AQL and
+MAINTAIN only, to lock it for a dump (until migration 0130 it also kept the
+SELECT it inherits on every table), and backups leave its rows out. A row holds SQL, AQL and
 input for a request no row rule shaped, so it names no principal and no rule
 value, but it can hold a caller's filter literals, like query_execution. Rows
 are never trusted with what runs: each request proves the stored SQL, and when
@@ -1847,6 +1848,12 @@ before a row is read. A writer of the table can therefore refuse queries whose
 planted SQL fails the proof, and make the warehouse run a request's real
 compile once per planted row, but never change what a query reads ("Compile
 each governed query once", below).
+
+Kept answers in kept_answer are shared by every api process too, under the
+same grants as compiled_sql. A row holds an answer's header, or its rows
+already masked for a mask set that unmasks no tag, so no tagged value sits
+in it in the clear, under a MAC derived from `AUTH_SECRET` that the api
+checks before it serves a row ("Kept answers across a restart", below).
 
 Request inspection rechecks query traces and model dataset permissions on every
 poll. Model checks first require a passed catalog_sync matching the API SHA.
@@ -3730,6 +3737,57 @@ reader before a row leaves; only anfra is skipped.
   what the cache grew past 32 MiB, so every slot's answer still fits. The
   api's memory comes from `mb sizing`. The memory probe measures the 512 MiB
   api, where the budget stays at 32 MiB.
+
+#### Kept answers across a restart, 12 December 2026
+
+Kept answers are also kept in Postgres (`kept_answer`,
+`kept-answer-store.ts`), so the api after a restart or a deploy, and a second
+api process, replays what one read while the same generation is served. Every
+request is still decided by Cerbos, written to `audit_event`, proved on the
+kept SQL and its masking decided on the kept header before a row is found;
+only the warehouse run is skipped.
+
+- **No tagged value at rest in the clear.** Memory keeps rows unmasked; this
+  table keeps them already masked for one mask set, and only for a mask set
+  that unmasks no tag. A reader who unmasks any tag the query reads neither
+  writes nor reads it, and anfra runs that reader's query after a restart.
+  So a row here holds what every reader of that mask set may see, the same
+  exposure as `query_result`'s stored answers, which are kept masked for
+  their owner for 24 hours.
+- **Rows are masked once.** A stored row is sent as stored: masking it again
+  would hash a keyed hash. Its key holds the mask set and a fingerprint of
+  the masking key (a SHA-256 over a fixed prefix and the key, never the
+  key), so rows masked under another key, or for another mask set, are never
+  found. `query-masking_security_test.ts` proves a replay in the next
+  process gives a viewer the same keyed hashes as a run, and a clear reader
+  no masked rows.
+- **Found only as memory finds them.** A header is found by the request's
+  key and the compiler (anfra's version and week start); rows by the SQL the
+  reader proved, the runs in force, the UTC day, the limits and the mask
+  set. A request a row rule shaped neither writes nor reads it, as
+  `compiled_sql` keeps, so readers scoped differently never share rows, nor
+  does a person reassigned mid-generation get their old scope's rows
+  (`query-masking_security_test.ts`). A row is served for 24 hours after it
+  was written at most, whatever reads it; rows of other runs and the least
+  recently used past 256 MiB are deleted. A row that does not parse as
+  written is a miss and is deleted.
+- **Only the api can write a row it will serve.** Stored rows are sent
+  without masking them again, so a row planted with clear values would
+  reach a masked reader as they are. Each row therefore carries an
+  HMAC-SHA256 over its kind, key, compiler, runs and body, under a key
+  HKDF expands from the masking key (so from `AUTH_SECRET`), never the
+  masking HMAC itself, whose outputs readers see. A row whose MAC does not
+  match is a miss and is deleted; without a masking key nothing is kept or
+  read. A writer of the table without `AUTH_SECRET` can delete rows, so cost
+  a warehouse run, and can put back a row the api wrote under the same key,
+  which holds the same answer: the runs and the UTC day are in every key. It
+  cannot add or change one that is served
+  (`kept-answer-store_security_test.ts`).
+- **Who reaches it.** api_rw reads, inserts and deletes rows, and updates
+  only `used_at`. backup_reader holds MAINTAIN only: migration 0130 revokes
+  the SELECT it inherits on every table the migrator makes, on this table
+  and on `compiled_sql`, which kept it since 0127. Backups leave both
+  tables' rows out; `grants_security_test.ts` pins both.
 
 #### Answers warmed before readers ask, 11 December 2026
 
