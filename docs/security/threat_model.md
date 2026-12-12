@@ -730,14 +730,23 @@ file and grants no read or write operation.
   `same-origin` (`markOpenedHere`, `apps/api/src/spa/spa.ts`). A navigation
   carries no such header, and another site's script cannot send one with a
   cookie: CORS never allows credentials to it. A missed request of the app
-  goes uncompressed, never the other way. The HTML holds no CSRF token or
-  other per-session secret. A bearer credential (the CLI, MCP, a declared app,
-  a render) is sent only by its own client, a request with no cookie or an
-  anonymous principal holds no reader's secret, and a request with no
-  `Sec-Fetch-Site`, as a client that is no browser sends, is compressed; every
-  browser the SPA supports sends the header. Tests:
-  `apps/api/src/http/compression_security_test.ts` and
-  `apps/api/src/spa/page-inline_security_test.ts`.
+  goes uncompressed, never the other way. What an unmarked document stores is
+  kept out of a marked one: its shared filters carry `opened_elsewhere`, which
+  a marked document does not read, and it records no early read
+  (`apps/web/src/pages/shared-filters.ts`, `page-read.ts`). A residual risk
+  remains: a person who reloads, signs in again or follows an in-app link
+  inside a document another site opened makes a same-origin navigation to an
+  address that site chose, and that one answer is compressed. Each guess then
+  costs a person's action, where BREACH needs hundreds. The HTML holds no CSRF
+  token or other per-session secret. A bearer credential (the CLI, MCP, a
+  declared app, a render) is sent only by its own client, a request with no
+  cookie or an anonymous principal holds no reader's secret, and a request
+  with no `Sec-Fetch-Site`, as a client that is no browser sends, is
+  compressed; every browser the SPA supports sends the header. Tests:
+  `apps/api/src/http/compression_security_test.ts`,
+  `apps/api/src/spa/page-inline_security_test.ts`,
+  `apps/web/src/api/opened-here.test.ts`,
+  `apps/web/src/pages/shared-filters.test.ts`.
   Screens are sent
   `Cache-Control: no-store`, and an SVG asset
   `default-src 'none'; sandbox`. Tests: `apps/api/src/spa/spa_security_test.ts`,

@@ -97,11 +97,14 @@ async function boot() {
 }
 
 beforeEach(() => {
+  // The person opened this document: the api marked it.
+  document.documentElement.setAttribute("data-opened-here", "");
   window.history.replaceState(null, "", `/pages/${PATH}?period=last_30_days`);
   posted.bodies.length = 0;
   posted.answer = undefined;
 });
 afterEach(() => {
+  document.documentElement.removeAttribute("data-opened-here");
   rememberEarlyReads();
   Reflect.deleteProperty(globalThis, EARLY_READ_GLOBAL);
   localStorage.clear();
@@ -202,6 +205,16 @@ it("records the body the page sends, so the next load of the address can replay 
       at: expect.any(Number) as number,
     },
   });
+});
+
+it("records nothing from a document another site opened", async () => {
+  document.documentElement.removeAttribute("data-opened-here");
+  const client = new QueryClient();
+  await client.query(
+    pageReadQuery(PATH, { period: "last_30_days" }, null, VIEWER),
+  );
+  expect(posted.bodies).toEqual([READ_BODY]);
+  expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
 });
 
 it.each([
