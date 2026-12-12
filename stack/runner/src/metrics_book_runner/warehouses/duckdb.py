@@ -31,12 +31,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
-import dlt
 import duckdb
 import sqlglot
 import yaml
-from dlt.common.destination import Destination, TLoaderFileFormat
-from dlt.destinations.impl.duckdb.configuration import DuckDbCredentials
 from psycopg.sql import SQL, Identifier
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
@@ -140,6 +137,11 @@ from metrics_book_runner.warehouses.model_profile import (
 from metrics_book_runner.warehouses.native_child import RemoteConnection, read_catalog
 
 if TYPE_CHECKING:
+    # dlt is imported where a load uses it: reading a module constant, as the
+    # lane environment does, must not pay for importing dlt.
+    from dlt.common.destination import Destination, TLoaderFileFormat
+    from dlt.destinations.impl.duckdb.configuration import DuckDbCredentials
+
     from metrics_book_runner.context import JobContext
 
 from metrics_book_runner.warehouses.pruning import (
@@ -817,9 +819,11 @@ def resolved_credentials(
     read_only: bool,
     build_threads: int | None = None,
     held_bytes: int = 0,
-) -> DuckDbCredentials:
+) -> "DuckDbCredentials":
     # dlt fills fields left out from DESTINATION__DUCKDB__CREDENTIALS__* unless the
     # credentials arrive resolved, so a project value could reach the load.
+    from dlt.destinations.impl.duckdb.configuration import DuckDbCredentials
+
     credentials = DuckDbCredentials.from_init_value(
         {"database": database, "read_only": read_only}
     )
@@ -935,7 +939,7 @@ class DuckdbWarehouse(PruningWarehouse):
     # which DuckDB parses inside the load child, 20 at a time: 3 GiB at
     # scale 1, more than the jobs container has (docs/decisions/runner.md).
     # From jsonl DuckDB reads each file itself.
-    dlt_loader_file_format: TLoaderFileFormat = "jsonl"
+    dlt_loader_file_format: "TLoaderFileFormat" = "jsonl"
 
     def __init__(
         self,
@@ -1127,7 +1131,9 @@ class DuckdbWarehouse(PruningWarehouse):
             )
         )
 
-    def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
+    def dlt_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
+        import dlt
+
         return dlt.destinations.duckdb(
             credentials=resolved_credentials(
                 str(self.build_path),
@@ -1138,7 +1144,7 @@ class DuckdbWarehouse(PruningWarehouse):
             max_parallel_load_jobs=1,
         )
 
-    def dlt_read_destination(self) -> Destination[Any, Any] | None:
+    def dlt_read_destination(self) -> "Destination[Any, Any] | None":
         # Opening a file that is not there would make it, and read-only refuses
         # a write; no file means nothing has been loaded.
         if not self.build_path.exists():
@@ -1149,10 +1155,12 @@ class DuckdbWarehouse(PruningWarehouse):
             )
         return self._dlt_read_destination()
 
-    def _dlt_read_destination(self) -> Destination[Any, Any] | None:
+    def _dlt_read_destination(self) -> "Destination[Any, Any] | None":
         if not self.build_path.exists():
             return None
         self._refuse_unsafe_build_paths()
+        import dlt
+
         return dlt.destinations.duckdb(
             credentials=resolved_credentials(str(self.build_path), read_only=True)
         )
