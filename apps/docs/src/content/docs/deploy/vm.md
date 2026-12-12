@@ -102,7 +102,7 @@ dc() { docker compose --project-name acme_metrics --env-file /etc/metrics-book/a
 prep() { VICTORIAMETRICS_PASSWORD=configuration-only VICTORIAMETRICS_ADMIN_KEY=configuration-only dc "$@"; }
 ```
 
-To change the sizing, set a setting in `acme.env` with `mb sizing set`, such as `mb sizing set MB_STACK_MEMORY 50% --env-file /etc/metrics-book/acme.env --dry-run --json`, then rerun `mb sizing apply`.
+To change the sizing, set a setting in `acme.env` with `mb sizing set`, such as `mb sizing set MB_STACK_MEMORY 50% --env-file /etc/metrics-book/acme.env --project-name acme_metrics --dry-run --json`, then rerun `mb sizing apply`.
 `MB_STACK_MEMORY` and `MB_STACK_CPUS` set the whole stack's budget, `MB_STACK_CPU_MODE` is `share` or `cap`, and `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS`, `MB_API_MEMORY`, `MB_API_CPUS`, `MB_POSTGRES_CPUS` and `MB_CERBOS_CPUS` pin one service. The API defaults to a quarter of the budget's cores, from 1 to 4, and to a sixteenth of the memory budget, up to 2 GiB; with more memory it runs more warehouse queries at once. Postgres and Cerbos get a quarter of the budget's cores, up to 4 and 2.
 `mb sizing set` refuses a value out of bounds and names one that passes; `mb sizing show --env-file /etc/metrics-book/acme.env --project-name acme_metrics --json` gives each value's source, rule and bounds.
 Never set a memory to `0` or a negative number: `0` makes Compose drop that container's memory limit entirely, and every service must keep a limit.

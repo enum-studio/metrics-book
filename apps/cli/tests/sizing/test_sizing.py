@@ -174,9 +174,15 @@ def test_without_a_project_the_refusal_asks_for_it_rather_than_a_smaller_stack()
     budget would shrink a running stack for nothing."""
     with pytest.raises(sizing.SizingError) as raised:
         size(SERVER, neighbours=neighbours_holding(72 * GIB))
-    assert raised.value.kind == "budget_below_minimum"
-    assert raised.value.suggestion.startswith("--project-name ")
-    assert "compose project" in str(raised.value)
+    error = raised.value
+    assert (error.kind, error.field, error.value) == (
+        "budget_below_minimum",
+        "MB_STACK_MEMORY",
+        LEFT - 72 * GIB,
+    )
+    assert error.suggestion.startswith("--project-name ")
+    assert "compose project" in str(error)
+    assert "set MB_STACK_MEMORY" in str(error)
 
 
 @pytest.mark.parametrize(
@@ -207,7 +213,7 @@ def test_the_default_cpu_budget_keeps_its_floor_beside_cpu_limits(
     budget = size(SERVER, neighbours=neighbours_holding(GIB, claimed)).budget_cpus
     assert (budget.value, budget.source) == (cpus, source)
     if source == sizing.CLAMPED:
-        assert "rounded up" in budget.rule
+        assert "rounded up, leaves" in budget.rule
 
 
 def test_a_dev_stack_takes_half_the_docker_host_and_never_refuses_it() -> None:

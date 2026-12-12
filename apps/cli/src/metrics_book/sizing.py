@@ -570,9 +570,9 @@ def _budget_cpus(
             # never kill them, so the stack keeps its floor beside them.
             rule = (
                 f"the host's {host.cpus} CPUs less the "
-                f"{math.ceil(neighbours_cpus)} other containers' CPU limits "
-                f"claim, rounded up, is under the {floor} the stack needs, "
-                "so it keeps that floor and shares the cores"
+                f"{math.ceil(neighbours_cpus)} CPUs that other containers' limits "
+                f"claim, rounded up, leaves {left}, under the {floor} the stack "
+                "needs, so it keeps that floor and shares the cores"
             )
     raw = settings.get(STACK_CPUS)
     if raw is None:
