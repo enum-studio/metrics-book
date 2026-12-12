@@ -162,6 +162,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.section_generated` | current |
 | `semantic.section_link_unknown` | current |
 | `semantic.section_missing` | current |
+| `semantic.sql_not_kept` | current |
 | `semantic.tag_count` | current |
 | `semantic.tag_value` | current |
 | `semantic.unique_source_other_fact` | current |
@@ -1145,6 +1146,7 @@ Metric reading metadata refuses these forms:
 | semantic.section_comparison | Link a metric in every comparison sentence. |
 | semantic.section_link_unknown | Use an existing dimension or term. The finding suggests the nearest name. |
 | semantic.section_missing | A warning, not a refusal: write the listed sections of a critical or high importance metric. |
+| semantic.sql_not_kept | A warning, not a refusal: an AML token keeps the api from reusing compiled SQL with a date bound, so every page read compiles each query again. Compute the expression in the dbt mart, or use an allowed function. |
 | semantic.moves_with_form | Write [[metric]]: same way, opposite way or either way, followed by a comma and a reason. |
 | semantic.moves_with_repeated | Name each metric once in a Moves with section. |
 | semantic.moves_with_twice | Keep the pair on one metric because the link counts both ways. |

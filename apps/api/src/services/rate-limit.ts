@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import type { Principal } from "../access/principal.js";
 import { hasAnonymousAdmission } from "../http/anonymous-limits.js";
+import { untimed } from "../http/timing.js";
 
 export type RateLimit = { limit: number; windowSeconds: number };
 
@@ -88,11 +89,17 @@ const PEEK = `with window_of as (
 
 const SWEEP =
   "delete from query_rate where window_start < now() - interval '1 day'";
+/** How often an instance sweeps old windows, at most. */
+export const RATE_SWEEP_EVERY_MS = 60_000;
 
 /** Counts in query_rate through the api's own pool, so no instance holds a counter. */
 export function createRateLimiter(
   pool: Pool,
   configured: RateLimit = QUERY_RATE_LIMIT,
+  options: {
+    /** Hears a sweep that failed; the takes it followed are counted already. */
+    onSweepError?: (error: unknown) => void;
+  } = {},
 ): RateLimiter {
   const limitsFor = (
     principal: Principal,
@@ -114,6 +121,28 @@ export function createRateLimiter(
     )
       return REPORT_PREVIEW_RATE_LIMIT;
     return configured;
+  };
+  // Old windows go off the request: a take never waits for the sweep, an
+  // instance runs one at a time and at most once a minute, and one that fails
+  // is reported and tried again by a take after the next minute turns.
+  // Counting is the upsert alone, so a sweep changes no count of the current
+  // window. It runs outside the request, so no reader's timing carries it.
+  let sweptAt = Number.NEGATIVE_INFINITY;
+  let sweeping = false;
+  const sweep = () => {
+    const now = Date.now();
+    if (sweeping || now - sweptAt < RATE_SWEEP_EVERY_MS) return;
+    sweeping = true;
+    sweptAt = now;
+    untimed(() => pool.query(SWEEP)).then(
+      () => {
+        sweeping = false;
+      },
+      (error: unknown) => {
+        sweeping = false;
+        options.onSweepError?.(error);
+      },
+    );
   };
   return {
     async peek(principal, bucket = "query", purpose) {
@@ -150,7 +179,7 @@ export function createRateLimiter(
       const [row] = rows;
       if (row === undefined) throw new Error("the rate limit counted nothing");
       // A principal's first query of a window is when old windows go.
-      if (row.count === 1) await pool.query(SWEEP);
+      if (row.count === 1) sweep();
       return row.count <= limits.limit
         ? { allowed: true }
         : {

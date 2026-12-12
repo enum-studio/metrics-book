@@ -457,6 +457,7 @@ it.each(["visitor", "preview"])(
         name: "Reader",
         theme: "system",
         may_admin: false,
+        access_version: "v1",
       });
     }
     const get = vi.spyOn(api, "GET");

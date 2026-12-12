@@ -7,6 +7,7 @@ makes every report's block stale, though no report changed.
 
 from pathlib import Path
 
+from metrics_book.checks.files import is_test_fixture
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.palettes.reports import project_of
@@ -16,7 +17,9 @@ PALETTES = "{python} -m metrics_book.palettes"
 
 
 def is_palette_input(path: Path) -> bool:
-    return project_of(path) is not None
+    """A project's palette input; a test fixture's is test data, which may be
+    an older project format on purpose."""
+    return not is_test_fixture(path) and project_of(path) is not None
 
 
 def is_report(path: Path) -> bool:

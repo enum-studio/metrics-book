@@ -45,6 +45,14 @@ it("runs implicit calendar conversions in range and array inputs for each reader
     "select (coalesce(nullif(array[timestamp '2020-01-01'], array[timestamp '2020-01-01']), '{now}'))[1]",
     `select coalesce(validity, '["YESTERDAY","tomorrow")') from marts.x`,
     String.raw`select coalesce(dates, '{"to\day"}') from marts.x`,
+    // Postgres reads the word beside an underscore, and joins two strings
+    // with only a line break between them, before any cast.
+    "select greatest(date '2001-02-03', '_now')",
+    "select 1 from marts.x where day >= 'today_'",
+    "select least(timestamptz '2091-02-03', 'Tomorrow_')",
+    "select 1 from marts.x where day >= 'yester'\n  'day'",
+    "select cast(U&'n!006Fw' UESCAPE '!' as timestamp)",
+    "select cast(('to') || ('day') as date)",
   ]) {
     expect(await planFunctionOffList(sql)).toBeUndefined();
     expect(await planFunctionOffList(sql, undefined, "replay")).toBeDefined();
@@ -52,6 +60,86 @@ it("runs implicit calendar conversions in range and array inputs for each reader
   expect(
     await planFunctionOffList("select 'snow' as name", undefined, "replay"),
   ).toBeUndefined();
+});
+
+// anfra's week grain casts a column to date beside an EXTRACT of the same
+// column. EXTRACT binds no text on DuckDB or Postgres (the Postgres test
+// below proves it on a warehouse), so that cast reads no clock word and its
+// answer replays. Any other column cast to a date or time still runs each
+// time.
+it("replays anfra's week grain and runs every other column cast to a date each time", async () => {
+  const week = (cast: string, extract: string) =>
+    `cast(${cast} as date) + ((-mod(cast(extract(dow from ${extract}) as integer) - 1 + 7, 7)) * interval '1' day)`;
+  for (const sql of [
+    `select ${week('"d"."day"', '"d"."day"')} as w, sum("d"."amount") from marts.d as "d" group by 1`,
+    `select ${week('"aql__1"."day"', '"aql__1"."day"')} as w from "aql__1"`,
+    `select ((-mod(cast(extract(dow from "d"."day") as integer) - 1 + 7, 7)) * interval '1' day) + cast("d"."day" as date) as w from marts.d as "d"`,
+    "select interval '7' day as w",
+    "select interval '1 day' as w, interval '2 weeks' as v",
+  ])
+    expect(await planFunctionOffList(sql, undefined, "replay")).toBeUndefined();
+  for (const sql of [
+    `select cast("d"."day" as date) as w from marts.d as "d"`,
+    `select cast("d"."day" as date) as w, extract(dow from "d"."day") as x from marts.d as "d"`,
+    `select ${week('"d"."label"', '"d"."day"')} as w from marts.d as "d"`,
+    `select ${week('"d"."day"', '"day"')} as w from marts.d as "d"`,
+    `select cast("d"."day" as timestamp) + ((-mod(cast(extract(dow from "d"."day") as integer) - 1 + 7, 7)) * interval '1' day) as w from marts.d as "d"`,
+    `select cast("d"."day" as date) + (select extract(dow from "d"."day") from marts.e limit 1) * interval '1' day as w from marts.d as "d"`,
+    `select cast("d"."day" as date[]) + extract(dow from "d"."day") as w from marts.d as "d"`,
+    `select cast(custom."day" as custom.date) + extract(dow from custom."day") as w from custom`,
+    "select interval '1 day 2 hours' as w",
+    "select interval '1 fortnight' as w",
+    "select interval '1day' as w",
+    "select interval 'now' as w",
+    "select cast('1' || '' as interval) as w",
+    // Beside the week grain's EXTRACT, a clock still never replays: the
+    // clock itself, a clock word cast to a date, or a text column cast to a
+    // timestamp.
+    `select ${week("current_date", '"d"."day"')} as w from marts.d as "d"`,
+    `select ${week("'now'", '"d"."day"')} as w from marts.d as "d"`,
+    `select ${week("now()", '"d"."day"')} as w from marts.d as "d"`,
+    `select cast(current_timestamp as date) + extract(dow from "d"."day") as w from marts.d as "d"`,
+    `select cast("d"."label" as timestamp) + ((-mod(cast(extract(dow from "d"."label") as integer) - 1 + 7, 7)) * interval '1' day) as w from marts.d as "d"`,
+  ])
+    expect(await planFunctionOffList(sql, undefined, "replay")).toBeDefined();
+});
+
+// Postgres ends a word at any character but a letter, so 'today10:00' and
+// '10:00today' read the clock as '_now' does (security review, 12 December
+// 2026). Every spelling the source check's security test runs on Postgres
+// (apps/cli/tests/semantic_source_clock_security_test.py), in an implicit
+// comparison and in greatest(), is refused here before an answer is kept.
+it("refuses every spelling of a clock word beside a character that is not a letter", async () => {
+  const letters = /^[A-Za-z]$/u;
+  const beside = [...Array(95).keys()]
+    .map((code) => String.fromCharCode(code + 32))
+    .concat(["\t", "\n", "\r", "\v", "\f"])
+    .filter((character) => !letters.test(character));
+  const spellings: string[] = [];
+  for (const word of ["now", "today", "tomorrow", "yesterday"]) {
+    const title = word.charAt(0).toUpperCase() + word.slice(1);
+    spellings.push(word, word.toUpperCase(), title);
+    for (const time of ["10:00", " 10:00", "1:00"]) {
+      spellings.push(word + time, time.trim() + word);
+    }
+    for (const character of beside) {
+      spellings.push(character + word, word + character);
+    }
+  }
+  const kept: string[] = [];
+  for (const spelling of spellings) {
+    const quoted = `'${spelling.replaceAll("'", "''")}'`;
+    for (const sql of [
+      `select 1 from marts.x where day >= ${quoted}`,
+      `select greatest(date '2001-02-03', ${quoted})`,
+    ]) {
+      if ((await planFunctionOffList(sql, undefined, "replay")) === undefined) {
+        kept.push(sql);
+      }
+    }
+  }
+  expect(spellings.length).toBeGreaterThan(400);
+  expect(kept).toEqual([]);
 });
 
 // The second wall on its own (security review, 6 December 2026): every
@@ -448,6 +536,16 @@ async function everyPlanPasses(engine: SemanticEngine) {
   expect(metricCount).toBeGreaterThan(100);
   expect(unasked).toEqual([]);
   expect(compiled).toBe(queries.length + shapes.length);
+  // The week grain anfra compiles in this dialect is kept for replay.
+  const { sql: week } = await engine.compile({
+    dataset,
+    aql: `explore { dimensions { w: ${order}.order_created_date | week() } measures { ${metrics[0] ?? ""} } }`,
+  });
+  expect(week).toMatch(/extract\s*\(\s*dow/iu);
+  expect(
+    await planFunctionOffList(week, undefined, "replay"),
+    week,
+  ).toBeUndefined();
 }
 
 describe("every plan anfra compiles for the template passes", () => {
@@ -478,6 +576,15 @@ describe("every plan anfra compiles for the template passes", () => {
         connected.rows[0]?.name !== dbname
       )
         throw new Error("Requires the isolated API worker database");
+      // Why the week grain replays: EXTRACT binds no text column, not even
+      // one an untyped literal of a subquery or a CTE gave, so a clock word
+      // can never reach the cast beside it.
+      for (const sql of [
+        "select extract(dow from s) from (values ('today'::text)) as v(s)",
+        "select extract(dow from s) from (select 'today' as s) as v",
+        "with v as (select 'now' as s) select extract(dow from s) from v",
+      ])
+        await expect(owner.query(sql)).rejects.toThrow(/does not exist/u);
       await owner.query(
         "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
       );

@@ -17,6 +17,7 @@ import type { AppEnv } from "../app.js";
 import type { Logger } from "../log.js";
 import { describeError } from "../auth/database-errors.js";
 import { AuditUnavailable } from "../audit/audit-log.js";
+import { loggedRefusal, refusalFields } from "../http/refusal-log.js";
 import {
   toolResult,
   redactCsvCredential,
@@ -439,6 +440,13 @@ export function mcpEndpoint(
             result,
           });
         }
+        // A batch is refused whole, outside toolResult: its one refused
+        // line is written here.
+        if ("info" in services && loggedRefusal(refusal))
+          services.logger.warn("refused", {
+            request_id: c.get("requestId"),
+            ...refusalFields(refusal),
+          });
         const dropped = (entry: unknown) => {
           const parsed = JSONRPCResponseSchema.parse(entry);
           return {

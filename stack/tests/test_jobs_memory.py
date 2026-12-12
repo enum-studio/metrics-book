@@ -40,6 +40,7 @@ SIZED = {
     "MB_HOST_API_CPUS": "2",
     "MB_HOST_API_MEMORY": "1880m",
     "MB_HOST_API_QUERY_SLOTS": "6",
+    "MB_HOST_ANFRA_PROCESSES": "3",
     "MB_HOST_POSTGRES_CPUS": "2",
     "MB_HOST_CERBOS_CPUS": "2",
 }
@@ -88,6 +89,10 @@ def test_sizing_sets_only_the_requested_container_limits(
     )
     slots = services["api"]["environment"]["ANFRA_QUERIES_IN_FLIGHT"]
     assert slots == ("6" if sized else "")
+    # anfra's replicas and the api's count of them come from one variable.
+    processes = 3 if sized else 1
+    assert services["anfra"]["deploy"]["replicas"] == processes
+    assert services["api"]["environment"]["ANFRA_PROCESSES"] == str(processes)
     assert limits(services, "postgres")[1] == (2.0 if sized else 1.0)
     assert limits(services, "cerbos")[1] == (2.0 if sized else 0.5)
     # Weights, reservations and every other setting are fixed.
@@ -95,6 +100,8 @@ def test_sizing_sets_only_the_requested_container_limits(
         for found in (services, baseline):
             del found[name]["deploy"]["resources"]["limits"]
     services["api"]["environment"]["ANFRA_QUERIES_IN_FLIGHT"] = ""
+    services["api"]["environment"]["ANFRA_PROCESSES"] = "1"
+    services["anfra"]["deploy"]["replicas"] = 1
     assert services == baseline
 
 
@@ -156,6 +163,11 @@ def test_every_shipped_compose_file_sizes_the_same_services() -> None:
         assert (
             services["api"]["environment"]["ANFRA_QUERIES_IN_FLIGHT"]
             == "${MB_HOST_API_QUERY_SLOTS:-}"
+        ), path
+        assert (
+            services["api"]["environment"]["ANFRA_PROCESSES"]
+            == services["anfra"]["deploy"]["replicas"]
+            == "${MB_HOST_ANFRA_PROCESSES:-1}"
         ), path
         for name, cpus in (("postgres", POSTGRES_CPUS), ("cerbos", CERBOS_CPUS)):
             assert services[name]["deploy"]["resources"]["limits"]["cpus"] == cpus

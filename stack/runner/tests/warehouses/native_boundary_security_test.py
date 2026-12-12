@@ -165,6 +165,8 @@ def test_serving_views_bind_the_record_schema_not_the_file(
             "select sql from duckdb_views() where schema_name='marts'"
         ).fetchone()[0]
         assert "read_parquet" in sql and "struct_pack" in sql
+        # The row count binds without a file read too.
+        assert "explicit_cardinality" in sql
         assert "getvariable" not in sql and "mb_parquet_schema" not in sql
 
 

@@ -211,6 +211,7 @@ const demoViewer = {
   name: "Anonymous",
   email: "",
   may_admin: false,
+  access_version: "v1",
   theme: "system",
 } as const;
 

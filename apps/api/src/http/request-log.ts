@@ -3,6 +3,7 @@ import type { MiddlewareHandler } from "hono";
 import { routePath } from "hono/route";
 import type { AppEnv } from "../app.js";
 import type { Logger } from "../log.js";
+import { refusalFields } from "./refusal-log.js";
 
 const AUTH_ROUTES = [
   "/api/auth/dev/sign-in",
@@ -86,6 +87,14 @@ export function requestLog(
     await next();
     c.header("X-Request-Id", requestId);
     await observe?.(c.req.raw, c.res);
+    // The api's own failure, explained under both request ids: this one, and
+    // the audit row's (refusal-log.ts names what is never logged).
+    const refusal = c.get("refusal");
+    if (refusal !== undefined)
+      logger.warn("refused", {
+        request_id: requestId,
+        ...refusalFields(refusal),
+      });
     logger.info("request", {
       method: c.req.method,
       // Redact this namespace even when a limit refuses it before routing.

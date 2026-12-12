@@ -8,6 +8,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from metrics_book.checks.cerbos import policy_layout_refusal
+from metrics_book.checks.files import is_test_fixture
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.output import codes
@@ -260,7 +261,7 @@ register(
         "preview_attributes",
         "access",
         words("{python} -m metrics_book.checks.preview_attributes {files}"),
-        lambda path: project_of(path) is not None,
+        lambda path: not is_test_fixture(path) and project_of(path) is not None,
     )
 )
 

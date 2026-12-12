@@ -51,7 +51,15 @@ const SPAN = {
       .sort()
       .at(-1) ?? "",
 };
-const nobody = undefined as unknown as Principal;
+// The engine admits each query by its reader, so the reader is a real one.
+const reader: Principal = {
+  kind: "person",
+  id: "user_1",
+  roles: ["viewer"],
+  attributes: {},
+  via: "api",
+  client_id: null,
+};
 let engine: ReturnType<typeof createSemanticEngine>;
 beforeAll(async () => {
   const anfra = await warmAnfraFixture();
@@ -66,7 +74,7 @@ it.each(CASES)(
   "answers every window of $dataset in one query as one query per window",
   async ({ dataset, metrics, split }) => {
     const run = async (aql: string) =>
-      (await engine.query(nobody, { dataset, aql, answerMaxBytes: 1 << 20 }))
+      (await engine.query(reader, { dataset, aql, answerMaxBytes: 1 << 20 }))
         .result;
     const member = (fields: string[], row: unknown[]) =>
       split === null ? "" : JSON.stringify(row[fields.indexOf("member")]);

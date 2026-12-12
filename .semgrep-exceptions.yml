@@ -1,7 +1,7 @@
 - rule: "no-fetch-outside-guarded-fetcher"
   file: apps/api/src/semantic/engine.ts
-  line: "        const response = await fetch(request);"
-  reason: "The anfra proxy's fetch(request) to the internal anfra service, the one path rule 4 allows; it never takes a user URL. Martin approved on 12 November 2026. 35f8dcd23 (24 November) moved the same call into the streamed-blip retry loop; the line text changed, the request did not."
+  line: "          response = await fetch(request);"
+  reason: "The anfra proxy's fetch(request) to the internal anfra service, the one path rule 4 allows; it never takes a user URL. Martin approved on 12 November 2026. 35f8dcd23 (24 November) moved the same call into the streamed-blip retry loop; #446 (12 December) moved it into a try that records a refused connection, and sends it to one of the anfra service's own addresses, resolved from ANFRA_URL. The line text changed, the request did not."
 - rule: "no-fetch-outside-guarded-fetcher"
   file: apps/web/src/pages/blocks/custom/frame_security_test.tsx
   line: "              await fetch(url);"

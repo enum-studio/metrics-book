@@ -65,6 +65,10 @@ services:
       # How many anfra queries the api runs at once: what mb sizing found its
       # memory holds, else two (apps/api/src/semantic/engine.ts).
       ANFRA_QUERIES_IN_FLIGHT: ${MB_HOST_API_QUERY_SLOTS:-}
+      # How many anfra processes answer at ANFRA_URL's host, anfra's replicas
+      # below: the api spreads queries across them and sizes a page read's
+      # lanes from it (apps/api/src/semantic/anfra-processes.ts).
+      ANFRA_PROCESSES: ${MB_HOST_ANFRA_PROCESSES:-1}
       CERBOS_URL: http://cerbos:3592
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Where the api reads service-account declarations and anonymous policy,
@@ -306,10 +310,15 @@ services:
     # (docs/decisions/runner.md, "The stack's limits follow the host").
     cpu_shares: 2048
     deploy:
+      # anfra 0.25 compiles one query at a time in each process, so mb sizing
+      # runs one per core of anfra's share (docs/decisions/anfra.md, "One anfra
+      # process per core"). Each replica has the same image, hardening,
+      # networks and mounts, and only the api reaches them.
+      replicas: ${MB_HOST_ANFRA_PROCESSES:-1}
       resources:
         # Every query runs here, and anfra documents no memory or thread
-        # setting of its own. Sized with jobs by mb sizing; an operator's
-        # MB_ANFRA_MEMORY and MB_ANFRA_CPUS pin it.
+        # setting of its own. Sized with jobs by mb sizing, per replica; an
+        # operator's MB_ANFRA_MEMORY and MB_ANFRA_CPUS pin one anfra.
         limits:
           memory: "${MB_ANFRA_MEMORY:-${MB_HOST_ANFRA_MEMORY:-2048m}}"
           cpus: "${MB_ANFRA_CPUS:-${MB_HOST_ANFRA_CPUS:-2}}"

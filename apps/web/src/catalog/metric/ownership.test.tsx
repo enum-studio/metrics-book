@@ -108,6 +108,7 @@ it.each([false, true])(
       name: "Reader",
       theme: "system",
       may_admin: true,
+      access_version: "v1",
     });
     client.setQueryData(ownersQuery("shop.sales").queryKey, {
       ...owners,
@@ -179,6 +180,7 @@ it("lets a team lead enter an owner's email without fetching People", () => {
     email: "lead@example.com",
     theme: "system",
     may_admin: false,
+    access_version: "v1",
   });
   client.setQueryData(ownersQuery("shop.sales").queryKey, {
     ...owners,
@@ -214,6 +216,7 @@ it.each([
       name: "Reader",
       theme: "system",
       may_admin: true,
+      access_version: "v1",
     });
     client.setQueryData(ownersQuery("shop.sales").queryKey, {
       ...owners,
@@ -257,6 +260,7 @@ it("shows no follower count in the header at zero", () => {
     name: "Reader",
     theme: "system",
     may_admin: false,
+    access_version: "v1",
   });
   client.setQueryData(ownersQuery("shop.sales").queryKey, {
     ...owners,

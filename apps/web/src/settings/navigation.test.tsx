@@ -23,6 +23,7 @@ it("links directly between personal and workspace settings in the demo", async (
       name: "Public demo",
       email: "",
       may_admin: false,
+      access_version: "v1",
       theme: "system",
     });
   });
@@ -82,6 +83,7 @@ it("uses the existing admin capability to show workspace settings", async () => 
       name: "Workspace admin",
       email: "admin@example.test",
       may_admin: true,
+      access_version: "v1",
       theme: "light",
     });
   });

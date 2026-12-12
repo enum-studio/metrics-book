@@ -148,6 +148,7 @@ export type CliStack = {
   runOpsWorkerOnce(restore?: boolean): Promise<void>;
   prepareOpsJobs(threeRuns?: boolean): Promise<void>;
   setOpsMartMode(run: string, mode: number): Promise<void>;
+  setOpsCatalogCopy(run: string, present: boolean): Promise<void>;
   opsSentinel(): Promise<string[]>;
   opsQueueCount(): Promise<number>;
   waitForOpsJob(job: string): Promise<void>;
@@ -1481,6 +1482,11 @@ export async function startCliStack(
         if (!opsFilesystem)
           throw new Error("DuckDB jobs fixture was not prepared");
         await opsFixture("mart_mode", run, String(mode));
+      },
+      async setOpsCatalogCopy(run, present) {
+        if (!opsFilesystem)
+          throw new Error("DuckDB jobs fixture was not prepared");
+        await opsFixture(present ? "reseal" : "unseal", run);
       },
       async opsQueueCount() {
         const result = await migrator.query<{ count: number }>(

@@ -14,7 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from metrics_book.assets import ASSETS
-from metrics_book.project import SCHEMA_BY_FILE, parse_yaml, validate
+from metrics_book.project import (
+    SCHEMA_BY_FILE,
+    STACK_FILE,
+    parse_stack,
+    parse_yaml,
+    validate,
+)
 from metrics_book.project.domains import (
     Domain,
     first_segment,
@@ -190,14 +196,43 @@ def _sync_examples(project_root: Path) -> list[dict[str, object]]:
     return examples
 
 
+def compile_context(project_root: Path) -> bytes:
+    """What anfra compiles for besides the AML: the warehouse in stack.yml, which
+    anfra's data source names (mbr write-data-source). anfra's version and the
+    week's first day are in the api's compiler stamp, and the timezone is
+    always UTC."""
+    stack = project_root / STACK_FILE
+    warehouse = (
+        parse_stack(stack.read_text(), allow_missing_search=True).warehouse
+        if stack.is_file()
+        else None
+    )
+    return json.dumps(
+        {
+            "warehouse": warehouse.type if warehouse else "duckdb",
+            "settings": dict(warehouse.settings) if warehouse else {},
+        },
+        sort_keys=True,
+        default=str,
+    ).encode()
+
+
 def catalog_json(project_root: Path, *, include_sync_examples: bool = False) -> str:
     """The file's text. ASCII preserves lookalike tags exactly in the image."""
     datasets = dataset_catalog(project_root)
     examples = _sync_examples(project_root) if include_sync_examples else []
-    source = semantic_source_catalog(project_root / SEMANTIC_FOLDER)
+    source = semantic_source_catalog(
+        project_root / SEMANTIC_FOLDER,
+        compile_context=compile_context(project_root),
+    )
     return json.dumps(
         {
             "semantic_source_digest": source.digest,
+            **(
+                {"dataset_digests": dict(source.dataset_digests)}
+                if source.dataset_digests
+                else {}
+            ),
             **({"calendar_replay_version": 1} if source.fixed_calendar_source else {}),
             "datasets": datasets,
             "metrics": metric_documentation(project_root),

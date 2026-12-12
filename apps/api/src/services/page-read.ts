@@ -19,6 +19,7 @@ import { ALERTS_PART, alertRuleNames } from "./alert-names.js";
 import type { AlertService } from "./alerts.js";
 import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { CatalogTreeWithDates } from "./catalog-tree.js";
+import { sqlKept } from "./compiled-sql.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
 import {
   pageAsks,
@@ -46,33 +47,26 @@ import {
 } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 import { ServiceError } from "./service-error.js";
+import {
+  PAGE_READ_ANFRA_LANES,
+  PAGE_READ_HEAD_START,
+  PAGE_READ_LANES,
+  PAGE_READ_STORING_LANES,
+} from "./page-read-lanes.js";
 
 export { ALERTS_PART };
+export {
+  PAGE_READ_ANFRA_LANES,
+  PAGE_READ_HEAD_START,
+  PAGE_READ_LANES,
+  PAGE_READ_STORING_LANES,
+};
 
 // POST /api/v1/pages/{path}/read (docs/specs/2026-12-02-page-query-planner.md,
 // D1, D3, D4 and D7): one read per page. The page is decided as reading it is,
 // its blocks become asks, the planner merges them, and each planned query runs
 // through queryDataset, so Cerbos decides it, the audit records it linked to
 // this read, and it is masked for each reader like every other query.
-
-/**
- * How many of one read's queries anfra works on at once, top of the page
- * first. Fixed, not ANFRA_QUERIES_IN_FLIGHT + 1: that cap is shared by every
- * reader and grows with the host, and one read sending more than three at
- * once made a wide page slower (anfra's compile thread thrashed).
- */
-export const PAGE_READ_ANFRA_LANES = 3;
-
-/**
- * How many of a person's planned queries run at once. Most of a warm
- * query's time is its own checks (Cerbos, masking, the runs in force, the
- * audit), which need not wait for anfra; anfra itself works on at most
- * PAGE_READ_ANFRA_LANES of them at a time, through the read's gate. Until
- * the first query settles only PAGE_READ_ANFRA_LANES run, so the top of the
- * page arrives as soon as it did with fewer lanes (measured paired: eight
- * lanes from the start cut the whole read but delayed the first block).
- */
-export const PAGE_READ_LANES = 8;
 
 export const pageReadInput = z.strictObject({
   /** The page's filter bar, as the page's address holds it. */
@@ -128,10 +122,27 @@ export const pagePlanAnswer = z.object({
       aql: z.string(),
       priority: z.number().int(),
       parts: z.array(planPart),
+      /**
+       * The longest its compiled SQL may be kept for the next read:
+       * every_day (fixed page dates), utc_day (until midnight UTC) or
+       * undated_only (only if it compiles to no date bound). The run keeps
+       * it only if its compiled SQL also has no timestamp bound.
+       */
+      sql_kept: z.enum(["every_day", "utc_day", "undated_only"]),
     }),
   ),
   /** The parts refused before any query, such as a metric the reader may not see. */
   refused: z.array(planPart.extend({ error: refusal })),
+  /**
+   * Whether this deployment keeps compiled SQL with dates in it. When it
+   * does not, an AML token in the definitions stopped it, and every dated
+   * query compiles twice on each read.
+   */
+  dated_sql: z.object({
+    kept: z.boolean(),
+    code: z.literal("semantic.sql_not_kept").optional(),
+    suggestion: z.string().optional(),
+  }),
 });
 export type PagePlanAnswer = z.infer<typeof pagePlanAnswer>;
 
@@ -279,7 +290,10 @@ type Deps = {
     QueryService,
     "queryDataset" | "queryPageDataset" | "weekStarts"
   >;
-  datasets: Pick<DatasetCatalog, "rowRules">;
+  datasets: Pick<
+    DatasetCatalog,
+    "rowRules" | "semanticSourceDigest" | "fixedCalendarSource"
+  >;
   /** Answers the page's alerts blocks inside the read. */
   alerts?: Pick<AlertService, "evaluateInRead">;
   limiter: RateLimiter;
@@ -289,6 +303,23 @@ type Deps = {
   /** How long an anonymous read may run before it stops; tests shorten it. */
   anonymousDeadlineMs?: number;
 };
+
+/** Whether dated compiled SQL is kept here, and how to make it so. */
+function datedSql(
+  catalog: Pick<DatasetCatalog, "semanticSourceDigest" | "fixedCalendarSource">,
+): PagePlanAnswer["dated_sql"] {
+  if (
+    catalog.semanticSourceDigest !== undefined &&
+    catalog.fixedCalendarSource === true
+  )
+    return { kept: true };
+  return {
+    kept: false,
+    code: "semantic.sql_not_kept",
+    suggestion:
+      "Run mb check in the project: its semantic.sql_not_kept warning names the AML token that reads the clock or calls an unlisted function. Rewrite it with fixed dates or a listed function, and deploy.",
+  };
+}
 
 /**
  * What a reader inside the api, never a caller, asks of a read: the
@@ -302,6 +333,12 @@ export type PageReadOptions = {
    * A query none of whose parts is kept is answered without storing it.
    */
   stores?: (part: { block: string; part: string }) => boolean;
+  /**
+   * Plans the read as a person's open page plans it, for the answer warm-up
+   * (answer-warm-up.ts), which reads as a service account for each reader
+   * shape and must plan the queries that shape's people send.
+   */
+  interactive?: boolean;
   /** Which alerts blocks the read answers, for a reader that shows some. */
   alerts?: (block: string) => boolean;
 };
@@ -367,7 +404,7 @@ export function createPageRead(deps: Deps) {
       : found;
     const deferKpiComparisons =
       input.defer_kpi_comparison_series === true &&
-      principal.kind === "person" &&
+      (principal.kind === "person" || options.interactive === true) &&
       principal.page_export === undefined;
     const plan = planPage(asks, {
       deferKpiComparisons,
@@ -487,6 +524,16 @@ export function createPageRead(deps: Deps) {
       requestId: string,
       options: PageReadOptions = {},
     ) {
+      // The opening token is counted while the page is decided and planned,
+      // so its round trip is off the read's path. Nothing runs before it
+      // clears, and a read refused while planning has still been counted.
+      const parsed = pageReadInput.safeParse(raw);
+      const opening =
+        parsed.success && !parsed.data.plan
+          ? openPrepaidRead(deps.limiter, principal)
+          : undefined;
+      // Planning's own refusal answers first; this one is then not needed.
+      opening?.catch(() => undefined);
       const { input, asks, planned, refused, deferred, alerts } = await prepare(
         principal,
         path,
@@ -504,6 +551,7 @@ export function createPageRead(deps: Deps) {
             part,
             priority,
           })),
+          sql_kept: sqlKept(deps.datasets, query.aql, query.input),
         })),
         refused: refused.map(({ block, part, priority, error }) => ({
           block,
@@ -511,12 +559,13 @@ export function createPageRead(deps: Deps) {
           priority,
           error: refusalOf(error),
         })),
+        dated_sql: datedSql(deps.datasets),
       };
       // The opening token pays the first dataset's batch; each further
       // dataset draws one more, as a goals read does. A plan runs nothing.
       const prepaid = input.plan
         ? undefined
-        : await openPrepaidRead(deps.limiter, principal);
+        : await (opening ?? openPrepaidRead(deps.limiter, principal));
       return {
         plan,
         /** The asks the plan answers, each with the query its block runs on its own. */
@@ -742,13 +791,15 @@ export function createPageRead(deps: Deps) {
       if (anonymous) await anonymousLanes(principal, work);
       // A stored answer holds a result connection until it finishes, and a
       // kept answer replays outside the gate, so a read that stores any
-      // answer keeps to the gate's lanes and never holds more than
-      // PAGE_READ_ANFRA_LANES of QUERY_RESULT_CONNECTIONS.
+      // answer never holds more than PAGE_READ_STORING_LANES of
+      // QUERY_RESULT_CONNECTIONS.
       else
         await inPool(
           work,
-          planned.some(storesAnswer) ? PAGE_READ_ANFRA_LANES : PAGE_READ_LANES,
-          PAGE_READ_ANFRA_LANES,
+          planned.some(storesAnswer)
+            ? PAGE_READ_STORING_LANES
+            : PAGE_READ_LANES,
+          PAGE_READ_HEAD_START,
         );
     } finally {
       clearTimeout(deadline);

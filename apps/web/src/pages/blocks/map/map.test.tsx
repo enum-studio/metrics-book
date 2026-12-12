@@ -436,6 +436,7 @@ it("tells an anonymous reader the map holds only the points a table gives them",
       name: "Public demo",
       email: "",
       may_admin: false,
+      access_version: "v1",
       theme: "system",
     });
     client.setQueryData(
