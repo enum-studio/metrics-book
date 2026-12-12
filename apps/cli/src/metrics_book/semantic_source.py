@@ -189,6 +189,11 @@ def calendar_refusal(tokens: list[Token], path: str) -> CalendarRefusal | None:
     return None
 
 
+def _fixed_calendar_source(tokens: list[Token]) -> bool:
+    """Whether one file qualifies; semantic_rules/calendar_replay.py reads it."""
+    return calendar_refusal(tokens, "") is None
+
+
 class SemanticSource(NamedTuple):
     digest: str
     blocks: tuple[AmlBlock, ...]

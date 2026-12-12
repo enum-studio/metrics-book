@@ -3670,7 +3670,9 @@ compile instead of two.
 - **What is kept.** SQL only: never a decision, a mask or a row. The key is a
   SHA-256 of the dataset, the AQL, the input with the row rules' filters
   joined and the served semantic source digest. The UTC day is not in it:
-  only SQL no day changes is kept (fixed page dates, or no date literal).
+  only SQL no day changes is kept (fixed page dates, or no date literal), and
+  only from a source that qualifies for calendar replay (see "No clock read
+  is replayed on a later day" under kept answers).
   The runs in force are not in it either: a publish changes which generation the marts views
   read, not the SQL, and each request proves the SQL by the runs now in
   force. It holds no principal: two readers with the same rule values send the
