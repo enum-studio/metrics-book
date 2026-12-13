@@ -58,7 +58,11 @@ import {
 import { createPageService } from "../services/pages.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createQueryService, type DatasetCatalog } from "../services/query.js";
-import { createRateLimiter, type RateLimiter } from "../services/rate-limit.js";
+import {
+  BROWSER_READ_RATE_LIMIT,
+  createRateLimiter,
+  type RateLimiter,
+} from "../services/rate-limit.js";
 import { ServiceError } from "../services/service-error.js";
 import type { RowJoin, RowRule } from "../services/row-scope.js";
 
@@ -243,6 +247,8 @@ const pages: PageCatalog = {
     },
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
+    // Two datasets: a read of it runs two batches.
+    page("finance/mix", ["finance_viewer"], [SALES, COGS]),
     NAMING_GUIDE,
     {
       ...page("sales/drawn-pivots", "everyone", []),
@@ -309,9 +315,51 @@ const pages: PageCatalog = {
 // An alerts block alone: the net sales rule everyone's datasets carry, the
 // restricted rule on finance's, and a rule no project declares.
 const ALERT_RULES = [RULE.name, "restricted", "no_such_rule"];
-pages.pages.push({
-  ...page("sales/alerts", "everyone", []),
-  sections: [{ blocks: [{ alerts: { rules: ALERT_RULES } }] }],
+pages.pages.push(
+  {
+    ...page("sales/alerts", "everyone", []),
+    sections: [{ blocks: [{ alerts: { rules: ALERT_RULES } }] }],
+  },
+  // Twenty rules, forty alert queries, fill a read's cap: the next block's
+  // one rule is past it.
+  {
+    ...page("sales/many-alerts", "everyone", []),
+    sections: [
+      {
+        blocks: [
+          {
+            alerts: {
+              rules: [
+                RULE.name,
+                ...Array.from(
+                  { length: 19 },
+                  (_, at) => `undeclared_${String(at)}`,
+                ),
+              ],
+            },
+          },
+          { alerts: { rules: [RULE.name] } },
+        ],
+      },
+    ],
+  },
+);
+/** The tokens a principal has drawn from one rate bucket, in every window. */
+const inBucket = async (who: Principal, bucket: string) =>
+  Number(
+    (
+      await pool.query<{ count: number }>(
+        "select coalesce(sum(count),0)::int as count from query_rate where principal_kind=$1 and principal_id=$2 and bucket=$3",
+        [who.kind, who.id, bucket],
+      )
+    ).rows[0]?.count,
+  );
+/** A person signed in through a browser session. */
+const inBrowser = (roles: string[]): Principal => ({
+  ...person(roles),
+  via: "browser",
+  client_id: null,
+  connection: { kind: "session", id: randomUUID() },
 });
 const COUNTRY: RowRule = {
   field: COUNTRY_FIELD,
@@ -1318,6 +1366,105 @@ describe("a read's opening token", () => {
     expect(await counted(reader)).toBe(1);
   });
 
+  it("charges a browser session one browser token a read, and every other credential the query bucket by batch", async () => {
+    const { pageRead, sql } = services([]);
+    const roles = ["viewer", "finance_viewer"];
+    const read = async (who: Principal) => {
+      await (
+        await pageRead.start(who, "finance/mix", {}, randomUUID())
+      ).run(() => undefined);
+    };
+    const browser = inBrowser(roles);
+    await read(browser);
+    await read(browser);
+    // The second read may answer from what the first kept.
+    expect(sql.length).toBeGreaterThanOrEqual(2);
+    expect(await inBucket(browser, "browser_read")).toBe(2);
+    expect(await counted(browser)).toBe(0);
+    // An admin viewing as a person reads as that person, through a real
+    // impersonation: the person read as pays the token, never the admin.
+    const admin = `page-admin-${randomUUID()}`;
+    const member = `page-member-${randomUUID()}`;
+    await migrator.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values
+        ($1,'Admin',$1 || '@example.com','dev',true),
+        ($2,'Member',$2 || '@example.com','dev',true)`,
+      [admin, member],
+    );
+    await migrator.query(
+      `insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at) values
+        ($1 || '@example.com','dev','{admin}','test',$1,now()),
+        ($2 || '@example.com','dev','{viewer,finance_viewer}','test',$2,now())`,
+      [admin, member],
+    );
+    await migrator.query(
+      `insert into session(id,user_id,token,expires_at,updated_at) values
+        ($1,$1,$1,now()+interval '1 hour',now()),
+        ($2,$2,$2,now()+interval '10 minutes',now())`,
+      [admin, member],
+    );
+    const started = await pool.query<{ id: string }>(
+      "select impersonation_start($1,$2,$3) as id",
+      [admin, member, randomUUID()],
+    );
+    const viewedAs: Principal = {
+      kind: "person",
+      id: member,
+      roles,
+      attributes: {},
+      via: "browser",
+      client_id: null,
+      connection: { kind: "session", id: member },
+      impersonation: {
+        id: String(started.rows[0]?.id),
+        actor_person_id: admin,
+        actor_session_id: admin,
+        expires_at: new Date(Date.now() + 900_000).toISOString(),
+      },
+    };
+    // The token is paid as the read plans, under the person read as.
+    await pageRead.start(viewedAs, "finance/mix", {}, randomUUID());
+    expect(await inBucket(viewedAs, "browser_read")).toBe(1);
+    expect(await counted(viewedAs)).toBe(0);
+    const adminPrincipal: Principal = { ...viewedAs, id: admin };
+    expect(await inBucket(adminPrincipal, "browser_read")).toBe(0);
+    expect(await counted(adminPrincipal)).toBe(0);
+    // An OAuth token, an API key and a browser principal with no session
+    // credential pay the query bucket, one token a dataset.
+    const others: Principal[] = [
+      person(roles),
+      {
+        ...person(roles),
+        via: "api",
+        client_id: null,
+        connection: { kind: "api_key", id: randomUUID() },
+      },
+      { ...person(roles), via: "browser", client_id: null },
+    ];
+    for (const who of others) {
+      await read(who);
+      expect(await counted(who)).toBe(2);
+      expect(await inBucket(who, "browser_read")).toBe(0);
+    }
+    // At the browser limit the read is refused before any query runs. The
+    // full count is set in this window and the next, so a window turning
+    // mid test still meets a full one.
+    await migrator.query(
+      `insert into query_rate (principal_kind, principal_id, window_start, count, bucket)
+       select 'person', $1, to_timestamp(floor(extract(epoch from now()) / 60) * 60) + make_interval(secs => step * 60), $2, 'browser_read'
+       from generate_series(0, 1) as step
+       on conflict (bucket, principal_kind, principal_id, window_start) do update set count = excluded.count`,
+      [browser.id, BROWSER_READ_RATE_LIMIT.limit],
+    );
+    const before = sql.length;
+    await expect(read(browser)).rejects.toMatchObject({
+      status: 429,
+      code: "rate_limited",
+    });
+    expect(sql).toHaveLength(before);
+    expect(await counted(browser)).toBe(0);
+  });
+
   it("refuses at the limit before any query, and a read refused while planning still counts", async () => {
     const { pageRead, sql } = services([], {
       limiter: createRateLimiter(pool, { limit: 1, windowSeconds: 86400 }),
@@ -1625,6 +1772,87 @@ describe("an alerts block", () => {
       ))
         expect(row.request).toBe(requestId);
     }
+  });
+
+  it("carries a browser session's alerts on the read's one token, with the same answer and rows, and charges any other caller each value query", async () => {
+    const { pageRead } = services([], { alerts: fixture.service });
+    const readAlerts = async (reader: Principal) => {
+      const requestId = randomUUID();
+      const lines: PageReadLine[] = [];
+      await (
+        await pageRead.start(
+          reader,
+          "sales/alerts",
+          { inline_complete: true },
+          requestId,
+        )
+      ).run((line) => {
+        lines.push(line);
+      });
+      const statuses = await migrator.query<{ status: string }>(
+        `select e.status from audit_event l join audit_event e
+           on e.request_id::text = l.resource_id and e.action = 'query'
+         where l.request_id = $1 and l.action = 'link_query' order by e.status`,
+        [requestId],
+      );
+      return {
+        line: lines.find(
+          (each) => "block" in each && each.part === ALERTS_PART,
+        ),
+        statuses: statuses.rows.map((row) => row.status),
+      };
+    };
+    const browser = inBrowser(["viewer"]);
+    const token = person(["viewer"]);
+    const own = await fixture.service.evaluate(browser, ALERT_RULES);
+    const inRead = await readAlerts(browser);
+    expect(inRead.line).toMatchObject({ alerts: own });
+    // Each value query is still decided and audited, and linked to the read.
+    expect(inRead.statuses.length).toBeGreaterThan(0);
+    expect(
+      inRead.statuses.filter((status) => status === "decided"),
+    ).toHaveLength(inRead.statuses.length / 2);
+    // The route's own evaluation paid its value queries; the read paid one
+    // browser token and nothing more.
+    const routeTokens = inRead.statuses.length / 2;
+    expect(await inBucket(browser, "query")).toBe(routeTokens);
+    expect(await inBucket(browser, "browser_read")).toBe(1);
+    // An OAuth token's read pays each value query, as the route does.
+    const viaToken = await readAlerts(token);
+    expect(viaToken.line).toMatchObject({ alerts: own });
+    expect(await inBucket(token, "query")).toBe(1 + routeTokens);
+    expect(await inBucket(token, "browser_read")).toBe(0);
+  });
+
+  it("refuses an alerts block that would take a read past its alert query cap, and runs the blocks before it", async () => {
+    const { pageRead } = services([], { alerts: fixture.service });
+    const lines: PageReadLine[] = [];
+    const started = await pageRead.start(
+      inBrowser(["viewer"]),
+      "sales/many-alerts",
+      { inline_complete: true },
+      randomUUID(),
+    );
+    expect(started.alerts.map(({ block }) => block)).toEqual(["0.0"]);
+    await started.run((line) => {
+      lines.push(line);
+    });
+    const alertLines = lines.flatMap((line) =>
+      "block" in line && line.part === ALERTS_PART ? [line] : [],
+    );
+    expect(alertLines).toHaveLength(2);
+    expect(alertLines.find((line) => line.block === "0.0")).toHaveProperty(
+      "alerts",
+    );
+    expect(alertLines.find((line) => line.block === "0.1")).toMatchObject({
+      error: {
+        status: 400,
+        code: "page.too_many_queries",
+        field: "rules",
+        value: 42,
+        suggestion: "Move this alerts block to a sub page: 0.1.",
+      },
+    });
   });
 
   it("reads no alerts for an anonymous visitor", async () => {
