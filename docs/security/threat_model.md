@@ -1198,7 +1198,8 @@ file and grants no read or write operation.
   `password_security_test.ts`, `cli-access_security_test.ts`,
   `sign-in-declaration_security_test.ts`.
 - Data requests: `describeDataset` and `queryDataset` count against one
-  per-principal limit of 60 a minute, kept in the `query_rate` table so
+  per-principal limit of 60 a minute (the answer warm-up's own accounts take
+  no token, "Answers warmed before readers ask"), kept in the `query_rate` table so
   every api instance counts the same ones. The count comes before the
   decision, so probing for hidden datasets is limited too. A limiter that
   cannot count refuses the request (503) and says so in the log.
@@ -3923,12 +3924,15 @@ nothing until someone reads.
 
 - **Every warm read is a governed read.** It goes through the same page read
   and query service a reader's request takes: Cerbos decides it, `audit_event`
-  records it before and after anfra, the row plan and masking proofs run on
-  its SQL, and its rate limits apply. Its principal is a service account named
+  records it before and after anfra, and the row plan and masking proofs run
+  on its SQL. Since 13 December 2026 its queries take no `query_rate` token
+  (below). Its principal is a service account named
   `answer_warm_up_<shape digest>` with that shape's roles and attributes and
   no other grant. Both project schemas refuse a declared service account
-  named with that prefix, so no project account shares its rate counters,
-  results or audit rows. Cerbos sees `principal_kind: service_account`, so a
+  named with that prefix, so no project account shares its rate exemption,
+  results or audit rows; `preview-allowance_security_test.ts` proves only a
+  service account under the prefix is let through, only in the query bucket,
+  and that a person with the same id or a name beside the prefix is counted. Cerbos sees `principal_kind: service_account`, so a
   policy that tests the kind or the id can decide differently for it than for
   a person of the shape: that only refuses the warm read, or fills an entry
   under another mask set or SQL that no such person finds. A refused read is
@@ -3965,16 +3969,27 @@ nothing until someone reads.
 - **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
   read's rows in `audit_event`: about pages times shapes times one plus two
   per query each pass, a pass after each publish, catalog sync and UTC day. A
-  page read the engine failed (5xx) or the warm account's own rate limit
-  stopped (429) is read again, at most 6 times per shape and page in one
+  page read the engine failed (5xx) or that something else shed with a 429 is
+  read again, at most 6 times per shape and page in one
   generation, the wait doubling from 15 s to 10 minutes, and nothing is read
   while anfra fails its health check. The ops query latency budget leaves the
   warm-up's account out; the usage rollup still counts it as an agent until
   its own change.
 - **It never crowds out readers.** Its reads take the background admission
-  lane, behind every reader's, with a pause between reads, and each shape's
-  account waits 1.1 s per dataset it read before its next read, under the
-  60 tokens a minute each principal has. A pass while a
+  lane, behind every reader's: a read starts only while no query waits for
+  anfra and at least half its slots are free, at most one page read per two
+  page-read gates' worth of slots runs at once, with a pause between reads.
+  Until 13 December 2026 each shape's account also waited 1.1 s per dataset
+  it read, under the 60 tokens a minute each principal has, which made a pass
+  of 43 pages take 70 s on one shape even when every answer was kept. The
+  query rate limit bounds a caller; the warm-up is the core's own, bounded by
+  pages times shapes (at most 50) per pass, plus at most 500 repeated reads,
+  each paid for twice by its own caller, so it takes no token, and the api's
+  query limiter writes no `query_rate` row for it. Only that limiter turns the
+  exemption on (`warmUncounted`); the API key, download and other limiters
+  count the warm account like any other, and
+  `preview-allowance_security_test.ts` also proves the api's
+  `service_accounts.schema.json` refuses the prefix. A pass while a
   publish is switching waits for the switch; a new generation frees the old
   one's entries (`dropOtherRuns`) before it reads. A reader of a warm read's
   shape may wait for that read once anfra admitted it (below), never while

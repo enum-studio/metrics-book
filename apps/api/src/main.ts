@@ -319,6 +319,7 @@ const audit = timeMethods(createAuditLog(auditPool, limiterPool), "audit", [
 ]);
 const limiter = timeService(
   createRateLimiter(limiterPool, QUERY_RATE_LIMIT, {
+    warmUncounted: true,
     onSweepError: (error) => {
       logger.error("old query rate windows could not be swept", {
         error: String(error),
