@@ -204,8 +204,9 @@ def plan(
     anfra's compile, run and warehouse time in milliseconds. measured.timing
     says where the read's time went: total_ms, warehouse_ms (SQL running in the
     warehouse, overlaps counted once), overhead_ms (the rest), each stage's
-    calls and wall time, and critical_path, the total split by the stage running
-    at each instant. measured.client_ms is the read as this command waited for
+    calls and wall time, and critical_path, the total split by what runs at each
+    instant: warehouse time whole, the rest shared by the work running side by
+    side. measured.client_ms is the read as this command waited for
     it. A page that needs more than 40 queries is refused with
     page.too_many_queries naming the blocks to split; a page this credential may
     not open answers remote.not_found or remote.forbidden.
