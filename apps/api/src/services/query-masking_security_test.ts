@@ -665,10 +665,23 @@ describe("a query answer", () => {
           (typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value)),
       ).toBe(true);
     // The stored result the CSV link reads holds the very rows sent.
-    const stored = await queries.readQueryPage(browser, whole.result_id, {
-      page_size: 1000,
-    });
-    expect(stored.result.records).toEqual(whole.result.records);
+    // Read in at least two pages, so the cursor is followed to the end.
+    const pageSize = Math.min(1000, Math.ceil(whole.total_rows / 2));
+    const stored = [];
+    let pages = 0;
+    for (let cursor: string | null | undefined; cursor !== null;) {
+      const next = await queries.readQueryPage(browser, whole.result_id, {
+        ...(cursor && { cursor }),
+        page_size: pageSize,
+      });
+      expect(next.masked_fields).toEqual(whole.masked_fields);
+      stored.push(...next.result.records);
+      cursor = next.next_cursor;
+      pages += 1;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(stored).toHaveLength(whole.total_rows);
+    expect(stored).toEqual(whole.result.records);
     // A reader paged through the same query sees the same masked rows.
     const paged = await everyRow(queries, viewer(), byCustomer);
     expect(sorted(whole.result.records)).toEqual(sorted(paged.records));

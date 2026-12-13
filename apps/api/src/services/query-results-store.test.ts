@@ -486,8 +486,9 @@ it("withholds a page read's handed-off answer when one of its queued inserts fai
     });
     const result = await writer.finish("sql", { pool, pageSize: 1 });
     expect(result).toMatchObject({ firstPage: [["1"]], pending: true });
-    // The writer's connection dies with three inserts queued on it.
-    await admin.query("select pg_terminate_backend($1)", [held]);
+    // The writer's connection dies with three inserts queued on it. Its own
+    // role may end it; the migrator holds no right to signal other roles.
+    await pool.query("select pg_terminate_backend($1)", [held]);
     await gate.query("rollback");
     await expect(
       waitForPublication(pool, result.id, who),

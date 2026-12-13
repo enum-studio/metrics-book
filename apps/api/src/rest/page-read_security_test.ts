@@ -710,6 +710,15 @@ describe("who may read a page's data", () => {
         stored: parts(lines).filter(
           (line) => "answer" in line && line.answer.result_id !== null,
         ).length,
+        results: [
+          ...new Set(
+            parts(lines).flatMap((line) =>
+              "answer" in line && line.answer.result_id !== null
+                ? [line.answer.result_id]
+                : [],
+            ),
+          ),
+        ],
         audit: rows(audit.rows.filter((row) => row.action !== "link_query")),
         links: audit.rows.filter((row) => row.action === "link_query").length,
         children: rows(children.rows),
@@ -742,7 +751,32 @@ describe("who may read a page's data", () => {
     expect(keeping.answers).toEqual(agent.answers);
     // Every part of the kept query, merged parts too, carries its result.
     expect(keeping.stored).toBe(agent.plan.queries[0]?.parts.length);
-    expect(keeping.children).toEqual(agent.children);
+    // The kept query's own audit row says its stored result was still
+    // publishing when its answer was sent. Every other field of that row,
+    // and every other row, is the unkept read's.
+    expect(keeping.results).toHaveLength(1);
+    const keptResult = await migrator.query<{ aql_hash: string }>(
+      "select aql_hash from query_result where id = $1",
+      [keeping.results[0]],
+    );
+    const own = keeping.children.filter((row) => !agent.children.includes(row));
+    expect(own.map((row) => JSON.parse(row) as unknown)).toEqual([
+      expect.objectContaining({
+        action: "query",
+        status: "ok",
+        reason: "result_pending",
+        aql_hash: keptResult.rows[0]?.aql_hash,
+      }),
+    ]);
+    expect(
+      keeping.children
+        .map((row) =>
+          row === own[0]
+            ? row.replace('"reason":"result_pending"', '"reason":null')
+            : row,
+        )
+        .sort(),
+    ).toEqual(agent.children);
   });
 
   it("answers a person's plan without running it", async () => {
