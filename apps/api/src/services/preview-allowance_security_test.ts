@@ -3,7 +3,9 @@ import pg from "pg";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import type { Principal } from "../access/principal.js";
 import { AnfraQueueTimeout } from "../semantic/engine.js";
-import { createRateLimiter } from "./rate-limit.js";
+import { readFileSync } from "node:fs";
+import { WARM_ACCOUNT_PREFIX } from "../semantic/query-admission.js";
+import { createRateLimiter, QUERY_RATE_LIMIT } from "./rate-limit.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { seedCatalog } from "../../test/catalog-fixture.js";
@@ -167,7 +169,9 @@ it("distinguishes a cancelled queue waiter from an engine deadline", () => {
 });
 
 it("lets only the warm-up's own account query uncounted, and counts its other buckets", async () => {
-  const limiter = createRateLimiter(pool);
+  const limiter = createRateLimiter(pool, QUERY_RATE_LIMIT, {
+    warmUncounted: true,
+  });
   // Past the limit already: the warm account's queries still pass, and add nothing.
   await used(warm, 60);
   expect((await limiter.peek(warm, "query", "dataset_query")).allowed).toBe(
@@ -196,4 +200,24 @@ it("lets only the warm-up's own account query uncounted, and counts its other bu
       (await limiter.take(principal, "query", "dataset_query")).allowed,
     ).toBe(false);
   }
+  // A limiter that does not turn it on, as the API key and download ones,
+  // counts the warm account too.
+  expect((await createRateLimiter(pool).take(warm)).allowed).toBe(false);
+  expect(await counted(warm)).toBe(61);
+});
+
+it("refuses the warm-up's reserved prefix to a project's service account", () => {
+  const schema = JSON.parse(
+    readFileSync(
+      new URL(
+        "../access/schemas/service_accounts.schema.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as { items: { properties: { name: { pattern: string } } } };
+  const name = new RegExp(schema.items.properties.name.pattern, "u");
+  expect(name.test(warm.id)).toBe(false);
+  expect(name.test(`${WARM_ACCOUNT_PREFIX}x`)).toBe(false);
+  expect(name.test("answer_warm_upx")).toBe(true);
 });

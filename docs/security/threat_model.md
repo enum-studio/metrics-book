@@ -3983,8 +3983,13 @@ nothing until someone reads.
   it read, under the 60 tokens a minute each principal has, which made a pass
   of 43 pages take 70 s on one shape even when every answer was kept. The
   query rate limit bounds a caller; the warm-up is the core's own, bounded by
-  pages times shapes (at most 50) per pass, so it takes no token, and the
-  limiter writes no `query_rate` row for it. A pass while a
+  pages times shapes (at most 50) per pass, plus at most 500 repeated reads,
+  each paid for twice by its own caller, so it takes no token, and the api's
+  query limiter writes no `query_rate` row for it. Only that limiter turns the
+  exemption on (`warmUncounted`); the API key, download and other limiters
+  count the warm account like any other, and
+  `preview-allowance_security_test.ts` also proves the api's
+  `service_accounts.schema.json` refuses the prefix. A pass while a
   publish is switching waits for the switch; a new generation frees the old
   one's entries (`dropOtherRuns`) before it reads. A reader of a warm read's
   shape may wait for that read once anfra admitted it (below), never while

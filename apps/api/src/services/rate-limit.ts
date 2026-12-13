@@ -114,6 +114,11 @@ export function createRateLimiter(
   options: {
     /** Hears a sweep that failed; the takes it followed are counted already. */
     onSweepError?: (error: unknown) => void;
+    /**
+     * Lets the answer warm-up's own queries through uncounted (warmQuery):
+     * only the api's one query limiter turns it on.
+     */
+    warmUncounted?: boolean;
   } = {},
 ): RateLimiter {
   const limitsFor = (
@@ -163,7 +168,8 @@ export function createRateLimiter(
     async peek(principal, bucket = "query", purpose) {
       if (principal.kind === "anonymous" && hasAnonymousAdmission())
         return { allowed: true };
-      if (warmQuery(principal, bucket)) return { allowed: true };
+      if (options.warmUncounted === true && warmQuery(principal, bucket))
+        return { allowed: true };
       const limits = limitsFor(principal, bucket, purpose);
       const { rows } = await pool.query<{ count: number; retry_after: number }>(
         PEEK,
@@ -187,7 +193,8 @@ export function createRateLimiter(
         typeof bucketOrFirstRefusal === "string"
           ? bucketOrFirstRefusal
           : "query";
-      if (warmQuery(principal, bucket)) return { allowed: true };
+      if (options.warmUncounted === true && warmQuery(principal, bucket))
+        return { allowed: true };
       const limits = limitsFor(principal, bucket, purpose);
       const { rows } = await pool.query<{ count: number; retry_after: number }>(
         COUNT,
