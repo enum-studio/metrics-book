@@ -623,6 +623,22 @@ describe("who may read a page's data", () => {
       answer: { result_id: expect.any(String) as unknown, next_cursor: null },
     });
     expect(writes).toHaveBeenCalledTimes(1);
+    // The read answers before its stored result publishes: count once it has,
+    // and fail, never pass, if it has not within four seconds.
+    const kept = (legacy[0] as { answer: { result_id: string } }).answer
+      .result_id;
+    for (const until = Date.now() + 4000; ;) {
+      const published = await pool.query(
+        "select 1 from query_result where id = $1 and publication_xid is null",
+        [kept],
+      );
+      if (published.rowCount === 1) break;
+      if (Date.now() > until)
+        throw new Error(
+          `The page read's stored result ${kept} was not published within 4 s`,
+        );
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     expect(await counts(owner)).toEqual({ results: "1", rows: "1" });
   });
 
