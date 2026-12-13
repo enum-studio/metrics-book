@@ -70,6 +70,74 @@ export type TagPolicies = (
   tags: readonly string[],
 ) => Promise<ReadonlyMap<string, TagPolicy>>;
 
+/** One reader's decision on a tag: in the clear, or masked under its policy. */
+export type TagDecided =
+  { unmasked: true } | { unmasked: false; policy: TagPolicy };
+
+/** Cerbos could not decide a tag; `cause` is what decideTags threw. */
+class DecideFailed extends Error {
+  constructor(readonly reason: unknown) {
+    super("The policy tags could not be decided.");
+  }
+}
+
+/**
+ * Decides policy tags for one reader through Cerbos, in batches of 50, and
+ * reads each masked tag's policy. Each tag is asked once per decider, so
+ * the queries of one read that share it, such as a page read's, decide a
+ * tag once rather than once per query. A failed decision is not kept: the
+ * next query to touch the tag asks again.
+ */
+export function readTagDecisions(
+  authorizer: Authorizer,
+  principal: Principal,
+  policies: TagPolicies,
+) {
+  const decided = new Map<string, Promise<TagDecided>>();
+  return async (
+    tags: readonly string[],
+  ): Promise<ReadonlyMap<string, TagDecided>> => {
+    const wanted = [...new Set(tags)];
+    const asked = wanted.filter((tag) => !decided.has(tag));
+    if (asked.length > 0) {
+      const batch = (async () => {
+        const decision = await decideTags(authorizer, principal, asked).catch(
+          (error: unknown) => {
+            throw new DecideFailed(error);
+          },
+        );
+        const read =
+          decision.masked.size === 0
+            ? new Map<string, TagPolicy>()
+            : await policies([...decision.masked]);
+        return { decision, read };
+      })();
+      for (const tag of asked) {
+        const one = batch.then(({ decision, read }): TagDecided =>
+          decision.unmasked.has(tag)
+            ? { unmasked: true }
+            : {
+                unmasked: false,
+                policy: read.get(tag) ?? tagPolicy(tag, null, null),
+              },
+        );
+        decided.set(tag, one);
+        one.catch(() => {
+          if (decided.get(tag) === one) decided.delete(tag);
+        });
+      }
+    }
+    const found = await Promise.all(
+      wanted.map(async (tag) => {
+        const one = decided.get(tag);
+        if (one === undefined) throw new Error(`Tag ${tag} was not asked.`);
+        return [tag, await one] as const;
+      }),
+    );
+    return new Map(found);
+  };
+}
+
 type Columns = Map<string, string[]>;
 /** Where every tag of the catalog sits, names folded to lower case. */
 type TagCatalog = {
@@ -1214,6 +1282,11 @@ export type MaskingContext = {
    * queries share one validated tag catalog (createPlacementReader).
    */
   request?: object;
+  /**
+   * The read's tag decisions for this principal (readTagDecisions), shared
+   * by its queries; absent, the query decides its own.
+   */
+  decisions?: ReturnType<typeof readTagDecisions>;
 };
 
 /**
@@ -1253,26 +1326,24 @@ async function readMasking(
   const unmasked = new Set<string>();
   const masked = new Map<string, TagPolicy>();
   record({ unmasked: [], masked: [] });
+  const decisions =
+    context.decisions ?? readTagDecisions(authorizer, principal, policies);
+  // This query's own tags: those it touches, however the read shares them.
   const decide = async (tags: Iterable<string>) => {
     const asked = [...new Set(tags)].filter(
       (tag) => !unmasked.has(tag) && !masked.has(tag),
     );
     if (asked.length === 0) return;
     // Cerbos failing never unmasks: the request is refused.
-    const decision = await decideTags(authorizer, principal, asked).catch(
-      (error: unknown) => {
-        throw error instanceof InvalidPolicyTag
-          ? invalidPolicyTagRefusal(error)
-          : context.unavailable(error);
-      },
-    );
-    for (const tag of decision.unmasked) unmasked.add(tag);
-    const read =
-      decision.masked.size === 0
-        ? new Map<string, TagPolicy>()
-        : await policies([...decision.masked]);
-    for (const tag of decision.masked)
-      masked.set(tag, read.get(tag) ?? tagPolicy(tag, null, null));
+    const decided = await decisions(asked).catch((error: unknown) => {
+      if (!(error instanceof DecideFailed)) throw error;
+      throw error.reason instanceof InvalidPolicyTag
+        ? invalidPolicyTagRefusal(error.reason)
+        : context.unavailable(error.reason);
+    });
+    for (const [tag, decision] of decided)
+      if (decision.unmasked) unmasked.add(tag);
+      else masked.set(tag, decision.policy);
     record(maskingAudit({ unmasked, masked: new Set(masked.keys()) }));
   };
   // The masked semantic tags of the last plan that sit on no column it reads.

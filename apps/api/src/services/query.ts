@@ -9,6 +9,7 @@ import {
   recheckStoredMasking,
   createPlacementReader,
   placementCacheCatalogs,
+  readTagDecisions,
   requestMasking,
   SOURCE_CHECK_PREFIX,
   STORED_RESULT_REFUSAL,
@@ -134,6 +135,7 @@ import {
 import {
   confirmRunsInForce,
   readRunsInForce,
+  readRunsInForceOnce,
   type RunsInForce,
 } from "./lineage-flags.js";
 import { describedMetricTexts, metricText } from "./metric-text.js";
@@ -1323,6 +1325,35 @@ export function createQueryService(deps: QueryDeps): QueryService {
       readLogs.set(prepaid, log);
     }
     return log;
+  };
+  // One page or goals read's runs in force and tag decisions, shared by its
+  // queries: each query still confirms its own answer and records its own tags.
+  const readShares = new WeakMap<
+    PrepaidRead,
+    {
+      runs: ReturnType<typeof readRunsInForceOnce>;
+      tags: ReturnType<typeof readTagDecisions>;
+    }
+  >();
+  const readShare = (
+    prepaid: PrepaidRead | undefined,
+    principal: Principal,
+  ) => {
+    // Only the read's own receipt, for its own reader, shares them.
+    if (
+      prepaid === undefined ||
+      prepaidReads.get(prepaid)?.principal !== principal
+    )
+      return undefined;
+    let share = readShares.get(prepaid);
+    if (share === undefined) {
+      share = {
+        runs: readRunsInForceOnce(pool),
+        tags: readTagDecisions(authorizer, principal, tagPolicies),
+      };
+      readShares.set(prepaid, share);
+    }
+    return share;
   };
   // Definitions change on redeploy: a successful read lives until a later
   // passed catalog sync (governedMetricNames).
@@ -2543,10 +2574,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
           // The runs in force, read once: the masking reads their lineage,
           // and they are read again after anfra answers, so a publish or
           // rollback that begins in between refuses the answer instead of
-          // serving a generation the masking was not read for.
+          // serving a generation the masking was not read for. A page or
+          // goals read's queries share the reads (readRunsInForceOnce).
           let inForce: RunsInForce | undefined;
+          const share = readShare(prepaid, principal);
           try {
-            inForce = await readRunsInForce(pool);
+            inForce = await (share?.runs.before() ?? readRunsInForce(pool));
             masking = await requestMasking({
               placements,
               db: pool,
@@ -2561,8 +2594,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
               unavailable,
               runsInForce: inForce,
               ...(sourceCheck !== undefined && { sourceCheck }),
-              // A page or goals read's queries share one validated catalog.
+              // A page or goals read's queries share one validated catalog,
+              // and decide each tag once.
               ...(prepaid !== undefined && { request: prepaid }),
+              ...(share !== undefined && { decisions: share.tags }),
             });
           } catch (error) {
             if (error instanceof AuditUnavailable) throw error;
@@ -2584,7 +2619,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
           const confirmRuns = () =>
             inForce === undefined
               ? Promise.resolve()
-              : confirmRunsInForce(pool, inForce);
+              : share !== undefined
+                ? share.runs.confirm(inForce)
+                : confirmRunsInForce(pool, inForce);
           // The native functions the dataset's own definitions name through a
           // passthrough, read with them below; none until they are read.
           let governedNatives: ReadonlySet<string> = new Set();
