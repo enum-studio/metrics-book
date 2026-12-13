@@ -203,7 +203,7 @@ const pages: PageCatalog = {
           "sales/alerts",
         ],
       },
-      { name: "Finance", pages: ["finance/costs"] },
+      { name: "Finance", pages: ["finance/costs", "finance/margin"] },
       { name: "Metrics Book", book: true, pages: [NAMING_GUIDE.path] },
     ],
     filters: [
@@ -243,6 +243,21 @@ const pages: PageCatalog = {
     },
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
+    // Two datasets, the second's block after three of the first, so a read
+    // of it pays two batches and the second's query waits for a lane.
+    {
+      ...page("finance/margin", ["finance_viewer"], []),
+      sections: [
+        {
+          blocks: [
+            { kpi_tiles: { metrics: [SALES] } },
+            { trend: { metrics: [SALES] } },
+            { trend: { metrics: [SALES], grain: "month", window: 13 } },
+            { kpi_tiles: { metrics: [COGS] } },
+          ],
+        },
+      ],
+    },
     NAMING_GUIDE,
     {
       ...page("sales/drawn-pivots", "everyone", []),
@@ -1316,6 +1331,68 @@ describe("a read's opening token", () => {
     expect(sql).toHaveLength(1);
     expect(takes).toBe(1);
     expect(await counted(reader)).toBe(1);
+  });
+
+  it("pays every planned dataset's batch before its first query runs", async () => {
+    const counting = createRateLimiter(pool, {
+      limit: 1000,
+      windowSeconds: 86400,
+    });
+    // How many queries had gone to the engine when each token was asked.
+    const asked: number[] = [];
+    const { pageRead, sql } = services([], {
+      limiter: {
+        peek: (...args) => counting.peek(...args),
+        take(...args) {
+          asked.push(sql.length);
+          return counting.take(...args);
+        },
+      },
+    });
+    const reader = person(["viewer", "finance_viewer"]);
+    const lines: PageReadLine[] = [];
+    await (
+      await pageRead.start(reader, "finance/margin", {}, randomUUID())
+    ).run((line) => {
+      lines.push(line);
+    });
+    expect(lines.at(-1)).toMatchObject({ done: true });
+    // The opening token while planning, the second dataset's as the read
+    // starts, before any query has run, though its own query waits for a
+    // lane behind the first dataset's: each dataset pays once.
+    expect(asked).toEqual([0, 0]);
+    expect(await counted(reader)).toBe(2);
+  });
+
+  it("reads the latest catalog sync once for all of a read's queries", async () => {
+    const { pageRead, sql } = services([]);
+    const reader = person(["viewer", "finance_viewer"]);
+    const read = async () => {
+      await (
+        await pageRead.start(reader, "finance/margin", {}, randomUUID())
+      ).run(() => undefined);
+    };
+    // Warm the definitions, then count a read's sync reads alone.
+    await read();
+    const statements: string[] = [];
+    const query = pool.query.bind(pool) as (...request: unknown[]) => unknown;
+    (pool as { query: unknown }).query = (...request: unknown[]) => {
+      statements.push(String(request[0]));
+      return query(...request);
+    };
+    const before = sql.length;
+    try {
+      await read();
+    } finally {
+      // The prototype's query again, for every later test.
+      delete (pool as { query?: unknown }).query;
+    }
+    expect(sql.length - before).toBeGreaterThan(1);
+    expect(
+      statements.filter((text) =>
+        text.startsWith("select id from catalog_sync where status = 'passed'"),
+      ),
+    ).toHaveLength(1);
   });
 
   it("refuses at the limit before any query, and a read refused while planning still counts", async () => {

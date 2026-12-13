@@ -72,9 +72,9 @@ const COUNT = `with window_of as (
     select to_timestamp(floor(extract(epoch from now()) / $3::int) * $3::int) as start
   )
   insert into query_rate (principal_kind, principal_id, window_start, count, bucket)
-  select $1, $2, start, 1, $4 from window_of
+  select $1, $2, start, $5::int, $4 from window_of
   on conflict (bucket, principal_kind, principal_id, window_start)
-  do update set count = query_rate.count + 1
+  do update set count = query_rate.count + $5::int
   returning count, ceil(extract(epoch from
     (window_start + make_interval(secs => $3::int) - now())))::int as retry_after`;
 
@@ -144,6 +144,78 @@ export function createRateLimiter(
       },
     );
   };
+  // Takes of one counter that wait while its upsert is in flight go in the
+  // next upsert together, which adds them all at once; each take still gets
+  // its own place in the window's count, so each is allowed or refused
+  // exactly as it would be alone, one after the other. A lone take is
+  // counted at once, with no timer. A take that waits behind a statement in
+  // flight would have waited on that statement's row lock anyway; if that
+  // statement fails, the take is refused with it, never sent after it.
+  type Waiting = {
+    resolve: (count: { count: number; retry_after: number }) => void;
+    reject: (error: unknown) => void;
+  };
+  const counters = new Map<string, { waiting: Waiting[] }>();
+  const count = (
+    principal: Principal,
+    windowSeconds: number,
+    bucket: RateBucket,
+  ): Promise<{ count: number; retry_after: number }> => {
+    const key = JSON.stringify([
+      bucket,
+      principal.kind,
+      principal.id,
+      windowSeconds,
+    ]);
+    const { promise, resolve, reject } = Promise.withResolvers<{
+      count: number;
+      retry_after: number;
+    }>();
+    const running = counters.get(key);
+    if (running) {
+      running.waiting.push({ resolve, reject });
+      return promise;
+    }
+    const counter = { waiting: [{ resolve, reject }] };
+    counters.set(key, counter);
+    queueMicrotask(() => {
+      void (async () => {
+        while (counter.waiting.length > 0) {
+          const group = counter.waiting.splice(0);
+          try {
+            const { rows } = await pool.query<{
+              count: number;
+              retry_after: number;
+            }>(COUNT, [
+              principal.kind,
+              principal.id,
+              windowSeconds,
+              bucket,
+              group.length,
+            ]);
+            const [row] = rows;
+            if (row === undefined)
+              throw new Error("the rate limit counted nothing");
+            // The group's takes in the order they asked: the first holds
+            // the count before the group's, plus one.
+            group.forEach((take, at) => {
+              take.resolve({
+                count: row.count - group.length + 1 + at,
+                retry_after: row.retry_after,
+              });
+            });
+          } catch (error) {
+            // The takes that waited behind a failed count are refused with
+            // it, so none waits longer than one statement's deadline.
+            for (const take of [...group, ...counter.waiting.splice(0)])
+              take.reject(error);
+          }
+        }
+        counters.delete(key);
+      })();
+    });
+    return promise;
+  };
   return {
     async peek(principal, bucket = "query", purpose) {
       if (principal.kind === "anonymous" && hasAnonymousAdmission())
@@ -172,12 +244,7 @@ export function createRateLimiter(
           ? bucketOrFirstRefusal
           : "query";
       const limits = limitsFor(principal, bucket, purpose);
-      const { rows } = await pool.query<{ count: number; retry_after: number }>(
-        COUNT,
-        [principal.kind, principal.id, limits.windowSeconds, bucket],
-      );
-      const [row] = rows;
-      if (row === undefined) throw new Error("the rate limit counted nothing");
+      const row = await count(principal, limits.windowSeconds, bucket);
       // A principal's first query of a window is when old windows go.
       if (row.count === 1) sweep();
       return row.count <= limits.limit

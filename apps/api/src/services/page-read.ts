@@ -840,6 +840,14 @@ export function createPageRead(deps: Deps) {
       if (deferred.length) await send({ deferred });
       for (const { block, part, error } of refused)
         await send({ block, part, error: refusalOf(error) });
+      // Every planned dataset's batch is paid now, in plan order and together,
+      // so a later batch's token is not a round trip on its first query's
+      // path; its queries still wait for it to clear. A read stopped early
+      // has paid for the batches it planned.
+      for (const dataset of new Set(planned.map((query) => query.dataset)))
+        void payPrepaidBatch(prepaid, principal, dataset).catch(
+          () => undefined,
+        );
       // Top of the page first: an alerts block takes its place among the
       // planned queries by its priority, and the rank of the query after it.
       const work: (() => Promise<void>)[] = [];
