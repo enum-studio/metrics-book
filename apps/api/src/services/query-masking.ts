@@ -914,15 +914,14 @@ async function placementDigest(
     .map(([relation, models]) => [relation, [...models].sort()] as const)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
   const tags = [...catalog.all].sort();
-  // Every tag the catalog places, its own tags included, read once in this
-  // snapshot: the policies the queries mask by are the ones digested here.
+  // Every tag the catalog places, read once in this snapshot: the policies
+  // the queries mask by are exactly the ones digested here, and a tag outside
+  // the digest has none, so it reads as deny.
   const found = await db.query<{
     name: string;
     description: string | null;
     attrs: unknown;
-  }>(TAG_POLICIES_STATEMENT, [
-    [...new Set([...tags, ...[...catalog.own.values()].flat()])],
-  ]);
+  }>(TAG_POLICIES_STATEMENT, [tags]);
   for (const row of found.rows)
     catalog.policies.set(
       row.name,
