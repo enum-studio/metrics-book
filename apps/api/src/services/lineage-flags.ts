@@ -130,7 +130,10 @@ export async function confirmRunsInForce(
  * refuses each answer whose runs changed, on a read that began after the
  * query asked: one already running when it asks never counts, and every
  * query that asks while one runs shares the next, which starts once it
- * settles. A failed read is not shared.
+ * settles. A failed read is not shared. A query that starts after a switch
+ * but before any confirming read has seen it reads a stale `before`, and
+ * its confirm refuses it, retryably: a few more refusals around a publish,
+ * never an answer served under the wrong runs.
  */
 export function readRunsInForceOnce(db: Queryable) {
   let latest: Promise<RunsInForce> | undefined;

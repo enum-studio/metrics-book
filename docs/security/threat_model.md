@@ -3558,6 +3558,21 @@ from runtime resolution to the merge.
   rows anfra has already read. Residual: the guarantee rests on the runner
   writing the intent before it switches; a warehouse switched by hand, outside
   the runner, is not seen.
+- **One page or goals read shares its runs in force and tag decisions, 13
+  December 2026.** The queries of one page or goals read, for the reader who
+  opened it (its prepaid receipt and principal), share their reads instead of
+  making them per query (`readRunsInForceOnce`, `readTagDecisions`). A query's
+  masking reads the newest runs in force the read has seen; each answer is
+  still confirmed on a read of `RUNS_IN_FORCE` that began after its header or
+  last row arrived, and queries that ask while one such read runs share the
+  next. Cerbos decides each tag once per read; a masked tag's policy is
+  shared only under the placement digest of the catalog the query was masked
+  by, which covers the policy, so no answer is masked or kept under a policy
+  read for another catalog. Each query still records only the tags it
+  touched, and a malformed tag refuses only the query that names it. The
+  guarantee above is unchanged. Residual: a query that starts after a switch,
+  before any confirming read has seen it, masks by the old runs and is
+  refused retryably, so a publish refuses a few more queries than before.
 - **Residuals, 29 November 2026.** Three gaps stay open by decision. First, the
   check for Jinja that branches on production state is a heuristic: it strips
   `config()` blocks, reads project macros only, and does not see what
