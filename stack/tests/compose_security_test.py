@@ -1264,6 +1264,17 @@ STAGE_AFTER_DBT_PACKAGES = "FROM scratch AS private_state\n"
             "RUN <<X\nEOF\nX\n",
             id="lone-carriage-return-mount",
         ),
+        # BuildKit starts a heredoc at << followed by space, tab or CR; one only
+        # this parser saw would hide the copy behind it.
+        *(
+            pytest.param(
+                "",
+                f"RUN cat <<{gap}A\nRUN <<B\nA\nCOPY --from=1 / /x\n"
+                "RUN cat <<C\nB\nC\n",
+                id=f"heredoc-after-{name}",
+            )
+            for gap, name in ((" ", "space"), ("\t", "tab"), ("\r", "carriage-return"))
+        ),
         pytest.param("", "COPY --from=${STAGE} / /x\n", id="braced-variable"),
         pytest.param("", "COPY --from=$STAGE / /x\n", id="variable"),
         pytest.param("", "RUN echo ${DBT_PACKAGES_IMAGE}\n", id="read-elsewhere"),
