@@ -395,6 +395,9 @@ if __name__ == "__main__":
 """
 
 
+# Its tags and containers are its own, so it runs beside the file's other
+# cases on a worker of its own rather than after them.
+@pytest.mark.xdist_group("jobs_packages_two_architectures")
 def test_documented_lock_installs_on_both_jobs_architectures(
     subprocess: ModuleType, project: Path, base: str, tmp_path: Path
 ) -> None:
