@@ -7,6 +7,7 @@
 # has run. `mb build` builds it with the project as the build context:
 #
 #   docker build -f jobs.Dockerfile --build-arg BASE_IMAGE=<the core's jobs image> \
+#     --build-arg DBT_PACKAGES_IMAGE=<the core's jobs image> \
 #     --build-arg GIT_SHA=<the project's commit> \
 #     --build-arg WAREHOUSE_TYPE=<warehouse.type of stack.yml> \
 #     --build-arg INFISICAL=<with, when stack.yml names the infisical provider> \
@@ -16,6 +17,12 @@
 # what is copied below. BASE_IMAGE has no default on purpose, so a build without
 # it stops at FROM; the check that flags an empty default is off for that.
 ARG BASE_IMAGE
+# The image the dbt packages stage runs on, on the build host's own platform: it
+# fetches source files only, so a build for another architecture runs its apt
+# and git natively (14 s, against 352 s under arm64 emulation). mb build passes
+# the core's jobs image, as for BASE_IMAGE; the two-architecture package test
+# passes its native core. No default, like BASE_IMAGE.
+ARG DBT_PACKAGES_IMAGE
 ARG INFISICAL=without
 
 # The pip that installs a project's lock, with its bytecode: the base image ships
@@ -25,7 +32,7 @@ ARG INFISICAL=without
 FROM --platform=$BUILDPLATFORM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS pip
 RUN python3 -I -m compileall -q -j0 /usr/local/lib/python3.13/site-packages/pip
 
-FROM ${BASE_IMAGE} AS dbt_packages
+FROM --platform=$BUILDPLATFORM ${DBT_PACKAGES_IMAGE} AS dbt_packages
 USER 0:0
 RUN printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261101T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' > /etc/apt/sources.list.d/debian.sources \
   && apt-get update && apt-get install -y --no-install-recommends git=1:2.47.3-0+deb13u1 \
