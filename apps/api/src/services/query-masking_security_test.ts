@@ -23,7 +23,11 @@ import type { Principal } from "../access/principal.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
-import { createQueryService, wholeAnswersHeld } from "./query.js";
+import {
+  createQueryService,
+  openPrepaidRead,
+  wholeAnswersHeld,
+} from "./query.js";
 import { type AnswerFlights, answerFlights } from "./answer-flights.js";
 import { auditRequestOf, ServiceError } from "./service-error.js";
 import { readRunsInForce, RUNS_IN_FORCE } from "./lineage-flags.js";
@@ -1889,6 +1893,81 @@ describe("a publish whose switch lands before its record (wave 4c round 5)", () 
         await served.drop();
       }
     });
+
+  // A page or goals read's queries share their runs in force (13 December
+  // 2026): a switch during the read must still refuse every answer the
+  // shared masking does not cover, the straddling one and one that starts
+  // on the read's stale runs alike.
+  it("refuses, in a page read, every answer whose shared runs in force changed", async () => {
+    const served = await serveFlaggedRun(migrator);
+    const switching = switchDuringQuery(engine, migrator, {
+      columns: { [COUNTRY]: { tags: ["pii"] } },
+      when: "query",
+    });
+    try {
+      const { queries } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        switching.engine,
+      );
+      const principal = viewer();
+      const prepaid = await openPrepaidRead(
+        createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+        principal,
+      );
+      const again = `explore { dimensions { t: ${orders}.shipping_country_code } measures { m: count(${orders}.order_id) } }`;
+      const answers = await Promise.allSettled(
+        [byCountry, again].map((aql) =>
+          queries.queryDataset(principal, { dataset, aql }, { prepaid }),
+        ),
+      );
+      expect(switching.runs).toHaveLength(1);
+      // The query anfra ran first straddles the switch and is refused. The
+      // other is refused too, or, had it read the new runs, masks by them:
+      // never served clear under the served run's masks.
+      expect(answers.some(({ status }) => status === "rejected")).toBe(true);
+      for (const answer of answers)
+        if (answer.status === "rejected")
+          expect(answer.reason).toMatchObject({
+            status: 503,
+            code: "unavailable",
+            retryAfter: 5,
+            field: "run_id",
+            value: served.run,
+          });
+        else {
+          expect(answer.value.masked_fields).toEqual([
+            expect.objectContaining({ tag: "pii" }),
+          ]);
+          expect(hashed(answer.value.result.records)).toBe(true);
+        }
+      // A refused answer kept nothing.
+      expect(
+        (
+          await migrator.query(
+            "select count(*)::int as n from query_result where principal_id = $1",
+            [principal.id],
+          )
+        ).rows[0],
+      ).toEqual({
+        n: answers.filter(({ status }) => status === "fulfilled").length,
+      });
+      // The next read masks by the run now in force.
+      const retried = await services().queries.queryDataset(viewer(), {
+        dataset,
+        aql: byCountry,
+      });
+      expect(retried.masked_fields).toEqual([
+        expect.objectContaining({ field: "s", tag: "pii" }),
+      ]);
+      expect(hashed(retried.result.records)).toBe(true);
+    } finally {
+      await switching.drop();
+      await served.drop();
+    }
+  });
 
   it("checks an unqualified column against its own select, whatever alias the plan gives (round 6 general L1, security L2)", async () => {
     const served = await serveFlaggedRun(migrator, {}, { omit: [COUNTRY] });

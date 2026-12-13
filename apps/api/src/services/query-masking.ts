@@ -9,6 +9,7 @@ import type { Principal } from "../access/principal.js";
 import {
   decideTags,
   InvalidPolicyTag,
+  POLICY_TAG_PATTERN,
   maskingAudit,
   type MaskingAudit,
 } from "../access/policy-tags.js";
@@ -69,6 +70,104 @@ export type MaskedField = {
 export type TagPolicies = (
   tags: readonly string[],
 ) => Promise<ReadonlyMap<string, TagPolicy>>;
+
+/** One reader's decision on a tag: in the clear, or masked under its policy. */
+export type TagDecided =
+  { unmasked: true } | { unmasked: false; policy: TagPolicy };
+
+/** Cerbos could not decide a tag; `cause` is what decideTags threw. */
+class DecideFailed extends Error {
+  constructor(readonly reason: unknown) {
+    super("The policy tags could not be decided.");
+  }
+}
+
+/**
+ * Decides policy tags for one reader through Cerbos, in batches of 50, and
+ * reads each masked tag's policy. The queries of one read that share a
+ * decider, such as a page read's, ask Cerbos about a tag once rather than
+ * once per query. A policy is shared only under the placement digest of the
+ * catalog the query was masked by: the digest covers each tag's policy, so
+ * a query never applies a policy read for another catalog than the one its
+ * answer is kept under. Each query's tags are checked before any is shared,
+ * so a malformed tag refuses only the query that names it. A failed
+ * decision or read is not kept: the next query to touch the tag asks again.
+ */
+export function readTagDecisions(
+  authorizer: Authorizer,
+  principal: Principal,
+  policies: TagPolicies,
+) {
+  // Whether the reader sees each tag in the clear.
+  const decided = new Map<string, Promise<boolean>>();
+  // Each masked tag's policy, by the catalog digest it was read for.
+  const read = new Map<string, Promise<TagPolicy>>();
+  const share = <T>(
+    kept: Map<string, Promise<T>>,
+    key: string,
+    one: Promise<T>,
+  ) => {
+    kept.set(key, one);
+    one.catch(() => {
+      if (kept.get(key) === one) kept.delete(key);
+    });
+  };
+  return async (
+    tags: readonly string[],
+    digest: string,
+  ): Promise<ReadonlyMap<string, TagDecided>> => {
+    const wanted = [...new Set(tags)];
+    for (const tag of wanted)
+      if (!POLICY_TAG_PATTERN.test(tag))
+        throw new DecideFailed(new InvalidPolicyTag(tag));
+    const asked = wanted.filter((tag) => !decided.has(tag));
+    if (asked.length > 0) {
+      const decision = decideTags(authorizer, principal, asked).catch(
+        (error: unknown) => {
+          throw new DecideFailed(error);
+        },
+      );
+      for (const tag of asked)
+        share(
+          decided,
+          tag,
+          decision.then(({ unmasked }) => unmasked.has(tag)),
+        );
+    }
+    const clear = await Promise.all(
+      wanted.map((tag) => {
+        const one = decided.get(tag);
+        if (one === undefined) throw new Error(`Tag ${tag} was not asked.`);
+        return one;
+      }),
+    );
+    const masked = wanted.filter((_, index) => clear[index] !== true);
+    const key = (tag: string) => JSON.stringify([digest, tag]);
+    const unread = masked.filter((tag) => !read.has(key(tag)));
+    if (unread.length > 0) {
+      const found = policies(unread);
+      for (const tag of unread)
+        share(
+          read,
+          key(tag),
+          found.then((each) => each.get(tag) ?? tagPolicy(tag, null, null)),
+        );
+    }
+    const decidedPolicies = await Promise.all(
+      masked.map(async (tag) => [tag, await read.get(key(tag))] as const),
+    );
+    const out = new Map<string, TagDecided>();
+    wanted.forEach((tag, index) => {
+      if (clear[index] === true) out.set(tag, { unmasked: true });
+    });
+    for (const [tag, policy] of decidedPolicies)
+      out.set(tag, {
+        unmasked: false,
+        policy: policy ?? tagPolicy(tag, null, null),
+      });
+    return out;
+  };
+}
 
 type Columns = Map<string, string[]>;
 /** Where every tag of the catalog sits, names folded to lower case. */
@@ -1214,6 +1313,11 @@ export type MaskingContext = {
    * queries share one validated tag catalog (createPlacementReader).
    */
   request?: object;
+  /**
+   * The read's tag decisions for this principal (readTagDecisions), shared
+   * by its queries; absent, the query decides its own.
+   */
+  decisions?: ReturnType<typeof readTagDecisions>;
 };
 
 /**
@@ -1253,26 +1357,26 @@ async function readMasking(
   const unmasked = new Set<string>();
   const masked = new Map<string, TagPolicy>();
   record({ unmasked: [], masked: [] });
+  const decisions =
+    context.decisions ?? readTagDecisions(authorizer, principal, policies);
+  // This query's own tags: those it touches, however the read shares them.
   const decide = async (tags: Iterable<string>) => {
     const asked = [...new Set(tags)].filter(
       (tag) => !unmasked.has(tag) && !masked.has(tag),
     );
     if (asked.length === 0) return;
     // Cerbos failing never unmasks: the request is refused.
-    const decision = await decideTags(authorizer, principal, asked).catch(
+    const decided = await decisions(asked, catalog.digest).catch(
       (error: unknown) => {
-        throw error instanceof InvalidPolicyTag
-          ? invalidPolicyTagRefusal(error)
-          : context.unavailable(error);
+        if (!(error instanceof DecideFailed)) throw error;
+        throw error.reason instanceof InvalidPolicyTag
+          ? invalidPolicyTagRefusal(error.reason)
+          : context.unavailable(error.reason);
       },
     );
-    for (const tag of decision.unmasked) unmasked.add(tag);
-    const read =
-      decision.masked.size === 0
-        ? new Map<string, TagPolicy>()
-        : await policies([...decision.masked]);
-    for (const tag of decision.masked)
-      masked.set(tag, read.get(tag) ?? tagPolicy(tag, null, null));
+    for (const [tag, decision] of decided)
+      if (decision.unmasked) unmasked.add(tag);
+      else masked.set(tag, decision.policy);
     record(maskingAudit({ unmasked, masked: new Set(masked.keys()) }));
   };
   // The masked semantic tags of the last plan that sit on no column it reads.
