@@ -9,6 +9,28 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.9 (2026-12-13)
+
+A signed-in person can click through pages as fast as they like: a browser
+page read now costs one token from its own budget of 240 a minute, instead
+of one per dataset from the shared query limit. API keys, MCP, the CLI and
+service accounts keep the per-query limit. After a publish, the answer
+warm-up reads pages side by side without query rate spacing, so kept answers
+are ready in seconds instead of more than a minute. A query is masked by the
+tag policies its own catalog digest covers. Tables sort faster.
+
+Project format 4. To upgrade: `mb upgrade 0.5.9`.
+
+- Sort a table's rows on keys worked out once per row ([#509](https://github.com/enum-studio/metrics-book/pull/509))
+- Read the answer warm-up's pages side by side, without query rate spacing ([#508](https://github.com/enum-studio/metrics-book/pull/508))
+- Open each glass test page with the reader's whole query allowance, after its rail and look.css ([#507](https://github.com/enum-studio/metrics-book/pull/507))
+- Pass a caller's own error through the artifact root and served generations ([#506](https://github.com/enum-studio/metrics-book/pull/506))
+- Mask a query by the tag policies its catalog digest covers ([#505](https://github.com/enum-studio/metrics-book/pull/505))
+- Read Dockerfiles the way BuildKit does in the pin and dbt stage guards ([#504](https://github.com/enum-studio/metrics-book/pull/504))
+- Let a signed-in browser click through pages without a 429 ([#503](https://github.com/enum-studio/metrics-book/pull/503))
+- Draw the focus ring without look.css and let glass frost the stuck filter bar ([#502](https://github.com/enum-studio/metrics-book/pull/502))
+- Restore every lineage table the rollback refusal case clears ([#499](https://github.com/enum-studio/metrics-book/pull/499))
+
 ## 0.5.8 (2026-12-13)
 
 A page read spends less time on checks. Its queries share one read of the
