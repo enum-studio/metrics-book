@@ -64,6 +64,7 @@ def test_images_have_only_the_named_shared_directory_setgid_bits(
         recipe = (REPOSITORY / "stack/project/jobs.Dockerfile").read_text()
         for name, value in {
             "BASE_IMAGE": uid_image,
+            "DBT_PACKAGES_IMAGE": uid_image,
             "SECRETS_PROVIDER": "env",
             "SECRET_NAMES": "MB_TEST_SOURCE_TOKEN",
             "SERVE_INIT_SECRET_NAMES": "WAREHOUSE_READER_DATABASE_URL",

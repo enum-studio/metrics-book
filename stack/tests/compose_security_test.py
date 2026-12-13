@@ -1101,11 +1101,30 @@ def test_every_dockerfile_base_and_frontend_is_pinned(flags: str) -> None:
             source.splitlines()[0],
         ), name
         if "/project/" in name:
-            for variable in ("BASE_IMAGE", "JOBS_IMAGE"):
+            for variable in ("BASE_IMAGE", "JOBS_IMAGE", "DBT_PACKAGES_IMAGE"):
                 if "${" + variable + "}" in source:
                     assert f"ARG {variable}\n" in source, name
                     assert not re.search(rf"^ARG {variable}=", source, re.M), name
                     stages.add("${" + variable + "}")
+            if "DBT_PACKAGES_IMAGE" in source:
+                # The dbt packages image runs one stage, which no stage builds
+                # on, and only the packages it fetched leave it.
+                assert name.endswith("/project/jobs.Dockerfile"), name
+                assert re.findall(r"^FROM .*DBT_PACKAGES_IMAGE.*$", source, re.M) == [
+                    "FROM --platform=$BUILDPLATFORM ${DBT_PACKAGES_IMAGE} "
+                    "AS dbt_packages"
+                ], name
+                assert (
+                    len(re.findall(r"(?im)^\s*FROM\s.*\sAS\s+dbt_packages\s*$", source))
+                    == 1
+                ), name
+                assert not re.search(
+                    r"(?im)^\s*FROM\s+(?:--\S+\s+)*dbt_packages\b", source
+                ), name
+                assert re.findall(r"(?i)from=dbt_packages\b.*$", source, re.M) == [
+                    "from=dbt_packages --chown=1000:1000 "
+                    "/project/transform/dbt_packages /project/transform/dbt_packages"
+                ], name
         for line in source.splitlines():
             if line.startswith("# syntax="):
                 assert DIGEST_PINNED.search(line), (name, line)
