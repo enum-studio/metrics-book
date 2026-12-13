@@ -1409,6 +1409,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       runs: ReturnType<typeof readRunsInForceOnce>;
       tags: ReturnType<typeof readTagDecisions>;
       sync: () => Promise<string | null>;
+      rowPolicy: (dataset: string) => Promise<boolean>;
     }
   >();
   const readShare = (
@@ -1427,6 +1428,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         runs: readRunsInForceOnce(pool),
         tags: readTagDecisions(authorizer, principal, tagPolicies),
         sync: latestSyncOnce(),
+        rowPolicy: rowPolicyOnce(),
       };
       readShares.set(prepaid, share);
     }
@@ -1456,6 +1458,34 @@ export function createQueryService(deps: QueryDeps): QueryService {
   const relationshipReads = new Map<string, RelationshipEntry>();
   const LATEST_SYNC =
     "select id from catalog_sync where status = 'passed' order by finished_at desc nulls last, started_at desc limit 1";
+  /**
+   * Whether the published catalog's row policy of a dataset matches the
+   * one this api was built with (publishedRowPolicies).
+   */
+  const rowPolicyMatches = async (dataset: string) =>
+    (await publishedRowPolicies(pool, catalog, [dataset])).get(dataset)
+      ?.matches === true;
+  /**
+   * One read's row policy check of each dataset, read when its first query
+   * is decided and shared by the rest, as the latest sync is: a publish
+   * during the read is refused by each query's runs-in-force confirm. A
+   * failed read is not shared: the next query reads again.
+   */
+  const rowPolicyOnce = () => {
+    const reads = new Map<string, Promise<boolean>>();
+    return (dataset: string) => {
+      let reading = reads.get(dataset);
+      if (reading === undefined) {
+        const mine = rowPolicyMatches(dataset);
+        reading = mine;
+        reads.set(dataset, mine);
+        mine.catch(() => {
+          if (reads.get(dataset) === mine) reads.delete(dataset);
+        });
+      }
+      return reading;
+    };
+  };
   /** The latest passed catalog sync, null for none. */
   const latestSync = async () =>
     (await pool.query<{ id: string }>(LATEST_SYNC)).rows[0]?.id ?? null;
@@ -1809,6 +1839,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
      * on its written() before anfra is called (queryDataset).
      */
     begun?: QueryLog,
+    /** A page or goals read's shared row policy check (readShare). */
+    rowPolicy: (dataset: string) => Promise<boolean> = rowPolicyMatches,
   ): Promise<void> {
     const deny = (reason: string, answer: ServiceError) =>
       refuse(principal, requestId, auditAction, name, reason, answer, log);
@@ -1830,9 +1862,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       if (
         attr !== null &&
         allowed === true &&
-        (action === "describe" ||
-          (await publishedRowPolicies(pool, catalog, [name])).get(name)
-            ?.matches === true)
+        (action === "describe" || (await rowPolicy(name)))
       ) {
         const decided: AuditEvent = {
           principal,
@@ -2640,6 +2670,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               prepaidReads.get(prepaid)?.principal === principal,
             log,
             log,
+            readShare(prepaid, principal)?.rowPolicy,
           );
           const rules = resolvedRowRules(catalog, principal, dataset);
           const rowScope = rowScopeFingerprint(catalog, principal, dataset);

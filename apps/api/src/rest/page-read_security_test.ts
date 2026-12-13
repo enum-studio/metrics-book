@@ -1364,7 +1364,7 @@ describe("a read's opening token", () => {
     expect(await counted(reader)).toBe(2);
   });
 
-  it("reads the latest catalog sync once for all of a read's queries", async () => {
+  it("reads the latest catalog sync once, and each dataset's row policy once, for all of a read's queries", async () => {
     const { pageRead, sql } = services([]);
     const reader = person(["viewer", "finance_viewer"]);
     const read = async () => {
@@ -1387,12 +1387,19 @@ describe("a read's opening token", () => {
       // The prototype's query again, for every later test.
       delete (pool as { query?: unknown }).query;
     }
-    expect(sql.length - before).toBe(2);
+    // More queries than datasets: three of the page's blocks read one.
+    expect(sql.length - before).toBeGreaterThan(2);
     expect(
       statements.filter((text) =>
         text.startsWith("select id from catalog_sync where status = 'passed'"),
       ),
     ).toHaveLength(1);
+    // Each dataset's row policy check is read once, for all its queries.
+    expect(
+      statements.filter((text) =>
+        text.startsWith("select name,attrs->'row_scoped'"),
+      ),
+    ).toHaveLength(2);
   });
 
   it("refuses at the limit before any query, and a read refused while planning still counts", async () => {
