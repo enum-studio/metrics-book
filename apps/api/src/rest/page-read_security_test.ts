@@ -1422,7 +1422,8 @@ describe("a read's opening token", () => {
         expires_at: new Date(Date.now() + 900_000).toISOString(),
       },
     };
-    await read(viewedAs);
+    // The token is paid as the read plans, under the person read as.
+    await pageRead.start(viewedAs, "finance/mix", {}, randomUUID());
     expect(await inBucket(viewedAs, "browser_read")).toBe(1);
     expect(await counted(viewedAs)).toBe(0);
     const adminPrincipal: Principal = { ...viewedAs, id: admin };
