@@ -1592,30 +1592,44 @@ describe("a read as someone else", () => {
     }
   });
 
-  it("still refuses every write an impersonation might try to record", async () => {
-    const { member } = await viewingAs(["viewer"]);
+  it("records a link row only while the impersonation lasts, and refuses every write action", async () => {
+    const { member, id } = await viewingAs(["viewer"]);
+    const record = (action: string) =>
+      pool.query("select impersonation_record($1,$2,$3)", [
+        member,
+        randomUUID(),
+        JSON.stringify({
+          action,
+          resource_kind: "query_request",
+          resource_id: randomUUID(),
+          decision: "allow",
+          status: "linked",
+        }),
+      ]);
+    await record("link_query");
+    // The api's own write actions, each refused under an impersonation.
     for (const action of [
-      "access_apply",
-      "record_apply",
-      "alert_rule_write",
-      "team_alert_apply",
-      "curation_apply",
-      "question_answer",
+      "create",
+      "remove",
+      "run",
+      "dry_run",
+      "export",
+      "discard",
+      "set_notification_settings",
+      "revoke_connection",
+      "sign_out_everywhere",
+      "team_alert_decision",
+      "access_create",
       "sign_in",
     ])
-      await expect(
-        pool.query("select impersonation_record($1,$2,$3)", [
-          member,
-          randomUUID(),
-          JSON.stringify({
-            action,
-            resource_kind: "dataset",
-            resource_id: "ecommerce_sales",
-            decision: "allow",
-            status: "ok",
-          }),
-        ]),
-      ).rejects.toMatchObject({ code: "42501" });
+      await expect(record(action)).rejects.toMatchObject({ code: "42501" });
+    await pool.query("select impersonation_end($1::uuid,$2,$3::uuid)", [
+      id,
+      "return",
+      randomUUID(),
+    ]);
+    // An ended impersonation records nothing, a link row included.
+    await expect(record("link_query")).rejects.toThrow();
   });
 });
 

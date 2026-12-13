@@ -1,7 +1,8 @@
--- An impersonated page or goals read links each of its queries to the read
--- with a link_query row, which impersonation_record now accepts. It is a read
--- action: every write action is still refused, so impersonation stays read
--- only (auth/impersonation.ts, rest/page-read_security_test.ts).
+-- A read that links each of its queries to itself with a link_query row (a
+-- metric values read, and a page or goals read in the service) can now do so
+-- under an impersonation: impersonation_record accepts link_query, a read
+-- action. Every write action is still refused, so impersonation stays read
+-- only (auth/impersonation-guard.ts, rest/page-read_security_test.ts).
 grant create on schema public to access_owner;
 set local role access_owner;
 create or replace function public.impersonation_record(target_session text, request uuid, event jsonb) returns void
