@@ -1381,6 +1381,53 @@ describe("a read's opening token", () => {
     expect(sql.length).toBeGreaterThanOrEqual(2);
     expect(await inBucket(browser, "browser_read")).toBe(2);
     expect(await counted(browser)).toBe(0);
+    // An admin viewing as a person reads as that person, through a real
+    // impersonation: the person read as pays the token, never the admin.
+    const admin = `page-admin-${randomUUID()}`;
+    const member = `page-member-${randomUUID()}`;
+    await migrator.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values
+        ($1,'Admin',$1 || '@example.com','dev',true),
+        ($2,'Member',$2 || '@example.com','dev',true)`,
+      [admin, member],
+    );
+    await migrator.query(
+      `insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at) values
+        ($1 || '@example.com','dev','{admin}','test',$1,now()),
+        ($2 || '@example.com','dev','{viewer,finance_viewer}','test',$2,now())`,
+      [admin, member],
+    );
+    await migrator.query(
+      `insert into session(id,user_id,token,expires_at,updated_at) values
+        ($1,$1,$1,now()+interval '1 hour',now()),
+        ($2,$2,$2,now()+interval '10 minutes',now())`,
+      [admin, member],
+    );
+    const started = await pool.query<{ id: string }>(
+      "select impersonation_start($1,$2,$3) as id",
+      [admin, member, randomUUID()],
+    );
+    const viewedAs: Principal = {
+      kind: "person",
+      id: member,
+      roles,
+      attributes: {},
+      via: "browser",
+      client_id: null,
+      connection: { kind: "session", id: member },
+      impersonation: {
+        id: String(started.rows[0]?.id),
+        actor_person_id: admin,
+        actor_session_id: admin,
+        expires_at: new Date(Date.now() + 900_000).toISOString(),
+      },
+    };
+    await read(viewedAs);
+    expect(await inBucket(viewedAs, "browser_read")).toBe(1);
+    expect(await counted(viewedAs)).toBe(0);
+    const adminPrincipal: Principal = { ...viewedAs, id: admin };
+    expect(await inBucket(adminPrincipal, "browser_read")).toBe(0);
+    expect(await counted(adminPrincipal)).toBe(0);
     // An OAuth token, an API key and a browser principal with no session
     // credential pay the query bucket, one token a dataset.
     const others: Principal[] = [
