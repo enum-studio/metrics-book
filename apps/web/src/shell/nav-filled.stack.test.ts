@@ -50,6 +50,9 @@ async function open(path: string): Promise<Page> {
   return page;
 }
 
+/** The rail marks the current item once the app has drawn the page; a tree goes after it. */
+const CURRENT_ITEM = '.navigation-sidebar .nav-item[aria-current="page"]';
+
 /** The text of each sidebar row drawn on the accent. */
 function filled(page: Page) {
   return page.evaluate(() => {
@@ -75,31 +78,33 @@ it("fills the settings page's row, not the account row beside it", async () => {
 
 it("fills a current tree row instead of its section, with its focus and count still seen", async () => {
   const page = await open("/catalog");
+  await page.waitForSelector(CURRENT_ITEM);
   // A tree under the current rail item, its rows as tree.tsx draws them.
-  await page.evaluate((row) => {
-    const item = document.querySelector(
-      '.navigation-sidebar .nav-item[aria-current="page"]',
-    );
-    const tree = document.createElement("div");
-    for (const [label, here] of [
-      ["Net sales", false],
-      ["Gross margin", true],
-    ] as const) {
-      const link = document.createElement("a");
-      link.className = `${row} outline-none focus-visible:ring-2 focus-visible:ring-accent`;
-      link.href = "#";
-      link.textContent = label;
-      if (here) {
-        link.setAttribute("aria-current", "page");
-        const badge = document.createElement("span");
-        badge.className = "badge";
-        badge.textContent = "3";
-        link.append(badge);
+  await page.evaluate(
+    ([row, current]) => {
+      const item = document.querySelector(current);
+      const tree = document.createElement("div");
+      for (const [label, here] of [
+        ["Net sales", false],
+        ["Gross margin", true],
+      ] as const) {
+        const link = document.createElement("a");
+        link.className = `${row} outline-none focus-visible:ring-2 focus-visible:ring-accent`;
+        link.href = "#";
+        link.textContent = label;
+        if (here) {
+          link.setAttribute("aria-current", "page");
+          const badge = document.createElement("span");
+          badge.className = "badge";
+          badge.textContent = "3";
+          link.append(badge);
+        }
+        tree.append(link);
       }
-      tree.append(link);
-    }
-    item?.parentElement?.after(tree);
-  }, NAV_ROW);
+      item?.parentElement?.after(tree);
+    },
+    [NAV_ROW, CURRENT_ITEM] as const,
+  );
   await expect.poll(() => filled(page)).toEqual(["Gross margin3"]);
 
   // From the row above with Tab, so the focus is a keyboard's (:focus-visible).
@@ -126,16 +131,18 @@ it("fills a current tree row instead of its section, with its focus and count st
 it("shows the focus ring on a filled row whose folder item takes the focus", async () => {
   // Any page whose rail item is current works: the tree is placed after it.
   const page = await open("/catalog/datasets");
+  await page.waitForSelector(CURRENT_ITEM);
   // A folder tree as sidebar-folders.tsx draws one: the item takes focus, its link is the row.
-  await page.evaluate((row) => {
-    const item = document.querySelector(
-      '.navigation-sidebar .nav-item[aria-current="page"]',
-    );
-    const tree = document.createElement("ul");
-    tree.setAttribute("role", "tree");
-    tree.innerHTML = `<li role="treeitem" tabindex="0" class="outline-none [&:focus-visible>div>a]:ring-2 [&:focus-visible>div>a]:ring-accent"><div><a class="${row}" href="#" aria-current="page">Weekly sales</a></div></li>`;
-    item?.parentElement?.after(tree);
-  }, NAV_ROW);
+  await page.evaluate(
+    ([row, current]) => {
+      const item = document.querySelector(current);
+      const tree = document.createElement("ul");
+      tree.setAttribute("role", "tree");
+      tree.innerHTML = `<li role="treeitem" tabindex="0" class="outline-none [&:focus-visible>div>a]:ring-2 [&:focus-visible>div>a]:ring-accent"><div><a class="${row}" href="#" aria-current="page">Weekly sales</a></div></li>`;
+      item?.parentElement?.after(tree);
+    },
+    [NAV_ROW, CURRENT_ITEM] as const,
+  );
   await expect.poll(() => filled(page)).toEqual(["Weekly sales"]);
   const folder = page.locator('li[role="treeitem"]', {
     hasText: "Weekly sales",

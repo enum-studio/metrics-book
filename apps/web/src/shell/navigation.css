@@ -68,8 +68,8 @@
     :focus-visible > div > .nav-row[aria-current="page"]
   ) {
   box-shadow: var(--shadow-none);
-  outline: var(--mb-focus-width) solid var(--mb-accent);
-  outline-offset: var(--mb-focus-offset);
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset, 2px);
 }
 
 /* A brand's large items (rail.items): body text in 44 px rows, 20 px icons. */

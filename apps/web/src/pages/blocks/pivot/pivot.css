@@ -50,8 +50,8 @@
   }
 }
 .mb-pivot:focus-visible {
-  outline: var(--mb-focus-width) solid var(--mb-accent);
-  outline-offset: calc(var(--mb-focus-width) * -1);
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: calc(var(--mb-focus-width, 2px) * -1);
 }
 .mb-pivot table {
   border-collapse: separate;
