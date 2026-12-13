@@ -682,9 +682,10 @@ describe("who may read a page's data", () => {
         [requestId],
       );
       // Each query's own decision and data rows sit under the child request
-      // its link_query row names; compare them without that random id.
+      // its link_query row names; compare them without that random id, with
+      // their bytes and masking record.
       const children = await migrator.query<Record<string, unknown>>(
-        "select action, resource_kind, resource_id, decision, reason, dataset, metrics, aql_hash, sql_hash, rows, status, error from audit_event where request_id::text in (select resource_id from audit_event where request_id::text=$1 and action='link_query')",
+        "select action, resource_kind, resource_id, decision, reason, dataset, metrics, aql_hash, sql_hash, rows, bytes, after, status, error from audit_event where request_id::text in (select resource_id from audit_event where request_id::text=$1 and action='link_query')",
         [requestId],
       );
       const rows = (each: readonly Record<string, unknown>[]) =>
