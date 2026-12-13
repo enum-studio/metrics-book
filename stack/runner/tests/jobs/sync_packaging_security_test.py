@@ -125,6 +125,7 @@ def test_git_is_only_a_package_build_dependency(
                 "--target=dbt_packages",
                 "--file=" + str(dockerfile),
                 "--build-arg=BASE_IMAGE=" + uid_image,
+                "--build-arg=DBT_PACKAGES_IMAGE=" + uid_image,
                 "--build-arg=WAREHOUSE_TYPE=duckdb",
                 str(root),
             ]
@@ -173,6 +174,7 @@ def test_git_is_only_a_package_build_dependency(
             "build",
             "--file=" + str(dockerfile),
             "--build-arg=BASE_IMAGE=" + uid_image,
+            "--build-arg=DBT_PACKAGES_IMAGE=" + uid_image,
             "--build-arg=WAREHOUSE_TYPE=duckdb",
             "--tag=" + image,
             str(root),
@@ -942,5 +944,6 @@ def test_package_build_agrees_on_empty_declarations(
         "--target=dbt_packages",
         "--file=" + str(REPOSITORY / "stack/project/jobs.Dockerfile"),
         "--build-arg=BASE_IMAGE=" + uid_image,
+        "--build-arg=DBT_PACKAGES_IMAGE=" + uid_image,
         str(root),
     )

@@ -182,20 +182,28 @@ describe("a page export principal's query", () => {
   it("stores the answer of the read that stores nothing for other callers, under the export", async () => {
     const queries = await services();
     const scoped = await exporter(await person(), []);
+    // A page read asks for its answers to publish in the background; an
+    // export's never does, so its release finds every answer published.
     const answer = await queries.queryPageDataset?.(
       scoped,
       { dataset, aql: count },
-      {},
+      { publishInBackground: true },
     );
     if (!answer) throw new Error("Missing queryPageDataset");
     // The export's release rechecks every answer it stored; an answer not
     // stored would escape that recheck.
     expect(answer.result_id).toEqual(expect.any(String));
-    const stored = await migrator.query<{ page_export_id: string | null }>(
-      "select page_export_id from query_result where id = $1",
+    expect(answer.csv_status).toBeUndefined();
+    const stored = await migrator.query<{
+      page_export_id: string | null;
+      publication_xid: string | null;
+    }>(
+      "select page_export_id, publication_xid from query_result where id = $1",
       [answer.result_id],
     );
-    expect(stored.rows).toEqual([{ page_export_id: scoped.page_export?.id }]);
+    expect(stored.rows).toEqual([
+      { page_export_id: scoped.page_export?.id, publication_xid: null },
+    ]);
   });
 
   it("keeps the caller's own conditions beside the export's", async () => {

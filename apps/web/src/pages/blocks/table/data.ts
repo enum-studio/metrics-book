@@ -5,6 +5,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { api, read } from "../../../api/client";
+import { resultPage } from "../../../api/result-page";
 import { treeQuery } from "../../../api/catalog";
 import {
   metricDefinition,
@@ -151,15 +152,7 @@ async function collectTable(
   add(answer.result);
   let cursor = answer.next_cursor;
   while (answer.result_id !== null && cursor !== null) {
-    const next = await read(
-      api.GET("/api/v1/query-results/{id}", {
-        signal,
-        params: {
-          path: { id: answer.result_id },
-          query: { cursor, page_size: 1000 },
-        },
-      }),
-    );
+    const next = await resultPage(answer.result_id, cursor, 1000, signal);
     add(next.result);
     cursor = next.next_cursor;
   }

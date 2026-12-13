@@ -1,3 +1,7 @@
+import {
+  PAGE_READ_RESULT_WRITERS,
+  resultWriterSlots,
+} from "./page-read-lanes.js";
 import { describe, expect, it } from "vitest";
 import { inOrder, inPool, priorityGate } from "./priority-gate.js";
 
@@ -171,5 +175,41 @@ describe("inOrder", () => {
     ]);
     expect(lateDone).toBe(true);
     expect(() => inOrder(outcomes)).toThrow("first");
+  });
+});
+
+describe("a page read's result writer slots", () => {
+  it("lets at most three writers hold a slot, hands a freed slot to the longest waiter, and drops an aborted wait", async () => {
+    const slots = resultWriterSlots();
+    const never = new AbortController().signal;
+    const held = await Promise.all([1, 2, 3].map(() => slots.acquire(never)));
+    expect(PAGE_READ_RESULT_WRITERS).toBe(3);
+    const gaveUp = new AbortController();
+    const abandoned = slots.acquire(gaveUp.signal);
+    const order: string[] = [];
+    const later = slots.acquire(never).then((free) => {
+      order.push("later");
+      return free;
+    });
+    gaveUp.abort(new Error("stopped"));
+    await expect(abandoned).rejects.toThrow("stopped");
+    await Promise.resolve();
+    expect(order).toEqual([]);
+    held[0]?.();
+    // Releasing twice frees one slot, not two.
+    held[0]?.();
+    const free = await later;
+    expect(order).toEqual(["later"]);
+    let fourth = false;
+    const waiting = slots.acquire(never).then((release) => {
+      fourth = true;
+      return release;
+    });
+    await Promise.resolve();
+    expect(fourth).toBe(false);
+    free();
+    (await waiting)();
+    held[1]?.();
+    held[2]?.();
   });
 });

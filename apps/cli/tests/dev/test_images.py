@@ -339,6 +339,7 @@ def test_a_project_builds_its_four_images_on_the_release_it_pins(
     assert build_args(runs[0]) == {
         **sops,
         "BASE_IMAGE": f"ghcr.io/enum-studio/metrics-book-jobs:{__version__}",
+        "DBT_PACKAGES_IMAGE": f"ghcr.io/enum-studio/metrics-book-jobs:{__version__}",
         "GIT_SHA": COMMIT,
         "WAREHOUSE_TYPE": "duckdb",
         "ANONYMOUS_ACCESS": "",

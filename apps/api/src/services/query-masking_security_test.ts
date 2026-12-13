@@ -23,7 +23,11 @@ import type { Principal } from "../access/principal.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
-import { createQueryService, openPrepaidRead } from "./query.js";
+import {
+  createQueryService,
+  openPrepaidRead,
+  wholeAnswersHeld,
+} from "./query.js";
 import { type AnswerFlights, answerFlights } from "./answer-flights.js";
 import { auditRequestOf, ServiceError } from "./service-error.js";
 import { readRunsInForce, RUNS_IN_FORCE } from "./lineage-flags.js";
@@ -647,6 +651,58 @@ describe("a query answer", () => {
     expect(lines).toHaveLength(first.total_rows + 1);
     for (const line of lines.slice(1))
       expect(line).toMatch(/^(h_[0-9a-f]{16})?,\d+$/);
+  });
+
+  it("masks every row of a browser's whole answer as the stored pages are, and records the whole answer in the audit", async () => {
+    const { queries } = services();
+    const browser: Principal = {
+      ...viewer(),
+      via: "browser",
+      connection: { kind: "session", id: "masking-session" },
+    };
+    const request = { dataset, aql: byCustomer, limit: 5000, page_size: 7 };
+    const whole = await queries.queryPageDataset?.(browser, request, {
+      publishInBackground: true,
+    });
+    if (!whole?.result_id) throw new Error("Missing stored whole answer");
+    expect(whole.next_cursor).toBeNull();
+    expect(whole.result.records.length).toBe(whole.total_rows);
+    expect(whole.result.records.length).toBeGreaterThan(7);
+    expect(whole.masked_fields?.map((each) => each.tag)).toEqual(["pii"]);
+    for (const [value] of whole.result.records)
+      expect(
+        value === null ||
+          (typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value)),
+      ).toBe(true);
+    // The stored result the CSV link reads holds the very rows sent.
+    // Read in at least two pages, so the cursor is followed to the end.
+    const pageSize = Math.min(1000, Math.ceil(whole.total_rows / 2));
+    const stored = [];
+    let pages = 0;
+    for (let cursor: string | null | undefined; cursor !== null;) {
+      const next = await queries.readQueryPage(browser, whole.result_id, {
+        ...(cursor && { cursor }),
+        page_size: pageSize,
+      });
+      expect(next.masked_fields).toEqual(whole.masked_fields);
+      stored.push(...next.result.records);
+      cursor = next.next_cursor;
+      pages += 1;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(stored).toHaveLength(whole.total_rows);
+    expect(stored).toEqual(whole.result.records);
+    // A reader paged through the same query sees the same masked rows.
+    const paged = await everyRow(queries, viewer(), byCustomer);
+    expect(sorted(whole.result.records)).toEqual(sorted(paged.records));
+    const audited = await migrator.query<{ rows: number; after: unknown }>(
+      "select rows, after from audit_event where request_id = $1 and action = 'query' and status = 'ok'",
+      [whole.request_id],
+    );
+    expect(audited.rows).toEqual([
+      { rows: whole.total_rows, after: expect.anything() as unknown },
+    ]);
+    expect(wholeAnswersHeld()).toBe(0);
   });
 
   it("refuses a filter, a sort or a breakdown the mask does not hold before anfra streams any row", async () => {

@@ -411,6 +411,161 @@ it("hands off an MCP page while its final write is held and publishes every CSV 
   }
 });
 
+it("sends a page read's inserts without waiting and hands off its answer while they are held", async () => {
+  const who = { ...owner, via: "browser" as const };
+  const writer = await store.create(who, {
+    dataset: "page-handoff",
+    columns: columns.slice(0, 1),
+    aqlHash: "a",
+    firstPageSize: 2,
+    allowHandoff: true,
+  });
+  const gate = await admin.connect();
+  try {
+    await gate.query("begin");
+    await gate.query("lock table query_result_row in share mode");
+    const appended = (async () => {
+      for (const value of ["1", "2", "3", "4"]) await writer.append([[value]]);
+    })();
+    // Every append returns while Postgres holds the first insert.
+    await Promise.race([
+      appended,
+      delay(1000).then(() => {
+        throw new Error("A page read's append waited for its insert");
+      }),
+    ]);
+    const result = await Promise.race([
+      writer.finish("sql", { pool, pageSize: 2 }),
+      delay(1000).then(() => {
+        throw new Error("Handoff waited for the held inserts");
+      }),
+    ]);
+    expect(result).toMatchObject({ firstPage: [["1"], ["2"]], pending: true });
+    expect(await store.csv(result.id, who)).toBeUndefined();
+    await gate.query("rollback");
+    await waitForPublication(pool, result.id, who);
+    const csv = await store.csv(result.id, who);
+    if (!csv) throw new Error("Missing ready CSV");
+    let body = "";
+    for await (const chunk of csv.body) body += new TextDecoder().decode(chunk);
+    expect(body).toBe("amount\r\n1\r\n2\r\n3\r\n4\r\n");
+  } finally {
+    await gate.query("rollback");
+    gate.release();
+    await writer.abort();
+  }
+});
+
+it("withholds a page read's handed-off answer when one of its queued inserts fails", async () => {
+  const who = { ...owner, via: "browser" as const };
+  const writerPool = new pg.Pool({
+    connectionString: roleUrl("api_rw"),
+    max: 4,
+  });
+  writerPool.on("error", () => {});
+  const isolated = createQueryResultStore(writerPool);
+  const writer = await isolated.create(who, {
+    dataset: "page-failed",
+    columns: columns.slice(0, 1),
+    aqlHash: "a",
+    firstPageSize: 1,
+    allowHandoff: true,
+  });
+  const gate = await admin.connect();
+  try {
+    await gate.query("begin");
+    await gate.query("lock table query_result_row in share mode");
+    for (const value of ["1", "2", "3"]) await writer.append([[value]]);
+    const held = await vi.waitFor(async () => {
+      const waiting = await admin.query<{ pid: number }>(
+        "select pid from pg_locks where relation = 'query_result_row'::regclass and not granted",
+      );
+      const pid = waiting.rows[0]?.pid;
+      if (pid === undefined) throw new Error("No insert is held yet");
+      return pid;
+    });
+    const result = await writer.finish("sql", { pool, pageSize: 1 });
+    expect(result).toMatchObject({ firstPage: [["1"]], pending: true });
+    // The writer's connection dies with three inserts queued on it. Its own
+    // role may end it; the migrator holds no right to signal other roles.
+    await pool.query("select pg_terminate_backend($1)", [held]);
+    await gate.query("rollback");
+    await expect(
+      waitForPublication(pool, result.id, who),
+    ).rejects.toMatchObject({ code: "result_publication_failed" });
+    expect(await isolated.csv(result.id, who)).toBeUndefined();
+    expect(
+      (
+        await admin.query(
+          "select 1 from query_result_row where result_id = $1",
+          [result.id],
+        )
+      ).rowCount,
+    ).toBe(0);
+  } finally {
+    await gate.query("rollback");
+    gate.release();
+    await writer.abort().catch(() => undefined);
+    await writerPool.end();
+  }
+});
+
+it("publishes synchronously unless two result connections stay free", async () => {
+  const who = { ...owner, via: "browser" as const };
+  const small = new pg.Pool({ connectionString: roleUrl("api_rw"), max: 2 });
+  try {
+    const writer = await createQueryResultStore(small).create(who, {
+      dataset: "page-crowded",
+      columns: columns.slice(0, 1),
+      aqlHash: "a",
+      firstPageSize: 1,
+      allowHandoff: true,
+    });
+    await writer.append([["1"], ["2"]]);
+    const result = await writer.finish("sql", { pool, pageSize: 1 });
+    expect(result.pending).toBeUndefined();
+    expect(
+      (
+        await pool.query<{ publication_xid: string | null }>(
+          "select publication_xid from query_result where id = $1",
+          [result.id],
+        )
+      ).rows,
+    ).toEqual([{ publication_xid: null }]);
+  } finally {
+    await small.end();
+  }
+});
+
+it("waits for each insert of a writer that may not hand off", async () => {
+  const writer = await store.create(owner, {
+    dataset: "no-handoff",
+    columns: columns.slice(0, 1),
+    aqlHash: "a",
+  });
+  const gate = await admin.connect();
+  let append: Promise<void> | undefined;
+  try {
+    await gate.query("begin");
+    await gate.query("lock table query_result_row in share mode");
+    append = writer.append([["1"]]);
+    await vi.waitFor(async () => {
+      const locks = await admin.query(
+        "select 1 from pg_locks where relation = 'query_result_row'::regclass and not granted",
+      );
+      expect(locks.rowCount).toBeGreaterThan(0);
+    });
+    expect(
+      await Promise.race([append.then(() => "producer"), delay(100, "held")]),
+    ).toBe("held");
+  } finally {
+    await gate.query("rollback");
+    gate.release();
+    await append;
+    await writer.abort();
+  }
+});
+
 it("bounds pending jobs per owner, resumes a sorted prefix, and restricts publication to the writer", async () => {
   const who = { ...owner, via: "mcp" as const };
   const gate = await admin.connect();

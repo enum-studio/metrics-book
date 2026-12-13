@@ -417,6 +417,7 @@ def _project_layer_commands(
         },
         "jobs": {
             "BASE_IMAGE": core.jobs,
+            "DBT_PACKAGES_IMAGE": core.jobs,
             "GIT_SHA": commit,
             "WAREHOUSE_TYPE": project.stack.warehouse.type,
             "INFISICAL": infisical,
