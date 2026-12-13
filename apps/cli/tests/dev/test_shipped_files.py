@@ -288,9 +288,9 @@ def test_each_project_image_builds_as_a_non_root_user(
             "0:0",
             expected,
         ]
-        builder = text.split("FROM ${BASE_IMAGE} AS dbt_packages\n", 1)[1].split(
-            "FROM scratch", 1
-        )[0]
+        builder = text.split(
+            "FROM --platform=$BUILDPLATFORM ${DBT_PACKAGES_IMAGE} AS dbt_packages\n", 1
+        )[1].split("FROM scratch", 1)[0]
         assert builder.index("USER 1000:1000") < builder.index("dbt deps")
         assert (
             "USER 0:0\nRUN chown -R 0:0 /project/access && "
