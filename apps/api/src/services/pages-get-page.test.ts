@@ -1,0 +1,137 @@
+import { afterEach, expect, it } from "vitest";
+import type { Authorizer } from "../access/authorize.js";
+import type { PageCatalog } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import { createPageService } from "./pages.js";
+
+// The authorizer sends every question a request asks in one turn of the event
+// loop as one Cerbos check (access/authorize.ts). These tests record the turn
+// each question is asked in, so "the same turn" is "the same check".
+
+const person = {
+  kind: "person",
+  id: "u1",
+  roles: ["viewer"],
+  attributes: {},
+  via: "browser",
+  client_id: null,
+} satisfies Principal;
+
+// Only the fields getPage reads; the schema is proved in page-catalog.test.ts.
+const overview = {
+  path: "overview",
+  title: "Overview",
+  kind: "dashboard",
+  parameter: null,
+  parent: null,
+  subpages: [],
+  audience: "everyone",
+  sections: [],
+};
+
+let ticking = false;
+afterEach(() => {
+  ticking = false;
+});
+
+function service(
+  refused: ReadonlySet<string> = new Set(),
+  failing: ReadonlySet<string> = new Set(),
+) {
+  let turn = 0;
+  ticking = true;
+  const tick = () => {
+    turn++;
+    if (ticking) setImmediate(tick);
+  };
+  setImmediate(tick);
+  const asked: { kind: string; action: string; turn: number }[] = [];
+  const authorizer = {
+    authorize: (
+      _who: Principal,
+      action: string,
+      resources: { kind: string; id: string }[],
+    ) => {
+      for (const { kind } of resources) asked.push({ kind, action, turn });
+      // An answer arrives in a later turn, as Cerbos's does.
+      return new Promise<boolean[]>((resolve, reject) =>
+        setImmediate(() => {
+          if (resources.some(({ kind }) => failing.has(kind)))
+            reject(new Error("Cerbos could not answer"));
+          else resolve(resources.map(({ id }) => !refused.has(id)));
+        }),
+      );
+    },
+  } as unknown as Authorizer;
+  const audit: AuditLog = { record: () => Promise.resolve() };
+  const pages = {
+    shell: { groups: [], filters: [], exports: [], csv: true },
+    pages: [overview],
+    actions: [
+      { name: "close", entity: "order", roles: ["viewer"], target: {} },
+    ],
+    record_types: [],
+    goals: [],
+  } as unknown as PageCatalog;
+  const pageService = createPageService({
+    pages,
+    pool: {
+      query: () => Promise.resolve({ rows: [{ dataset: "sales" }] }),
+    },
+    authorizer,
+    catalog: {
+      names: () => ["profit", "sales"],
+      attributes: () => Promise.resolve({}),
+    },
+    catalogService: {},
+    audit,
+  } as unknown as Parameters<typeof createPageService>[0]);
+  return { pageService, asked };
+}
+
+it("asks the page and the reader's datasets and actions in one check", async () => {
+  const { pageService, asked } = service();
+  await pageService.getPage(person, "overview");
+  const page = asked.filter(({ kind }) => kind === "page");
+  const rest = asked.filter(({ kind }) => kind !== "page");
+  expect(page).toHaveLength(1);
+  expect(rest.map(({ kind, action }) => `${kind}:${action}`).sort()).toEqual([
+    "action:run",
+    "dataset:describe",
+    "dataset:describe",
+    "dataset:query",
+    "dataset:query",
+  ]);
+  expect(new Set(asked.map(({ turn }) => turn))).toEqual(
+    new Set([page[0]?.turn]),
+  );
+});
+
+it("answers a refused page as missing though the questions asked with it failed", async () => {
+  const { pageService } = service(
+    new Set(["page:overview"]),
+    new Set(["dataset", "action"]),
+  );
+  await expect(pageService.getPage(person, "overview")).rejects.toMatchObject({
+    status: 404,
+    code: "page_not_found",
+  });
+});
+
+it("decides a report preview's page before it asks about any dataset", async () => {
+  const { pageService, asked } = service(new Set(["page:overview"]));
+  const observed: string[][] = [];
+  const preview = {
+    ...person,
+    observePreviewCatalog: (datasets: string[]) => {
+      observed.push(datasets);
+      return Promise.resolve();
+    },
+  } satisfies Principal;
+  await expect(pageService.getPage(preview, "overview")).rejects.toMatchObject({
+    status: 404,
+  });
+  expect(asked.map(({ kind }) => kind)).toEqual(["page"]);
+  expect(observed).toEqual([]);
+});
