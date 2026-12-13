@@ -1097,12 +1097,24 @@ file and grants no read or write operation.
   takes the opening token and returns a receipt that `queryDataset` honours
   only for the principal it was minted for, kept in a module-private WeakMap,
   so a forged receipt pays its own token; `payPrepaidBatch` draws one more
-  token for each batch after the first. Two services import them, each under
+  token for each batch after the first. Two services open them, each under
   its own cap on queries: `services/goals.ts`, at most 120 queries a read
   (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
   `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
-  dataset. So a signed-in principal pays one limiter token for each distinct
-  dataset a page read queries. A page read takes its opening token while it
+  dataset, and for a browser session's read it also runs an alerts block's
+  value queries on its receipt (`AlertRead.query`). So a signed-in principal
+  pays one limiter token for each distinct dataset a page read queries. A person reading through a browser session
+  (`via: "browser"` with a session credential, an impersonated read included,
+  counted for the person it reads as) draws on their own `browser_read`
+  bucket instead, 240 a minute (`BROWSER_READ_RATE_LIMIT`): a page read takes
+  one token whatever its datasets, and a goals read pays by batch there as
+  it would in the `query` bucket. So clicking quickly through pages with the
+  next page prefetched is never refused, while the `query` bucket stays at 60 for
+  their ad hoc queries, search and `GET /api/v1/alerts`; an alerts block's
+  value queries inside a read ride on its token. Each read is still held to
+  its own query caps, and every query in it decided by Cerbos and audited. An API key,
+  an OAuth token (MCP, `mb`) and a service account pay the `query` bucket by
+  batch as before; an anonymous visitor is bounded by admission. A page read takes its opening token while it
   decides and plans the page, and runs nothing until the token clears; a read
   refused while planning has still paid it, a hidden page and a missing one
   alike, and answers with planning's own refusal. The delete of windows
@@ -1198,9 +1210,10 @@ file and grants no read or write operation.
   `password_security_test.ts`, `cli-access_security_test.ts`,
   `sign-in-declaration_security_test.ts`.
 - Data requests: `describeDataset` and `queryDataset` count against one
-  per-principal limit of 60 a minute (the answer warm-up's own accounts take
-  no token, "Answers warmed before readers ask"), kept in the `query_rate` table so
-  every api instance counts the same ones. The count comes before the
+  per-principal limit of 60 a minute (a browser session's page and goals
+  reads draw on `browser_read` instead, above, and the answer warm-up's own
+  accounts take no token, "Answers warmed before readers ask"), kept in the
+  `query_rate` table so every api instance counts the same ones. The count comes before the
   decision, so probing for hidden datasets is limited too. A limiter that
   cannot count refuses the request (503) and says so in the log.
 - MCP clients: PKCE S256 only; `resource` required and bound into `aud`;
@@ -4269,10 +4282,19 @@ the route in `apps/api/src/rest/pages.ts`.
 - **Bounds.** A read runs at most 40 queries and refuses a page that needs
   more with `page.too_many_queries` before any query runs. It pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
-  dataset and each further dataset draws one more, as a goals read does.
-  An alerts block's value queries are outside both: each pays its own
-  token, as through `GET /api/v1/alerts` (B3, "Alerts evaluated as the
-  viewer"). `"plan": true` runs nothing and draws no limiter token for a
+  dataset and each further dataset draws one more, as a goals read does. A
+  browser session's read pays one `browser_read` token for the whole read,
+  its alerts block's value queries included (B1, the api's query limits).
+  An alerts block's value queries are outside the 40-query cap and have
+  their own: a read runs at most 40 alert queries (`MAX_PAGE_ALERT_QUERIES`,
+  two a rule, the period and its comparison), and an alerts block that would
+  take it past them is refused with `page.too_many_queries` and runs nothing,
+  the blocks above it still read. In a browser session's read the value
+  queries pay their datasets' batches on the read's one `browser_read`
+  token and their rows join the read's audit; for any other caller each
+  pays its own `query` token, as through `GET /api/v1/alerts` (B3, "Alerts
+  evaluated as the viewer"). Either way each rule and each value query is
+  decided by Cerbos and audited as the route does it. `"plan": true` runs nothing and draws no limiter token for a
   signed-in caller. An anonymous caller's plan is still a page read to admission: it
   takes the address's query token like any other read of the route.
 - **Admission is held for the stream's life.** An anonymous read's queries run
@@ -8797,6 +8819,7 @@ every way of naming a hidden object.
 | Owner deliberately opens their own data                                                                                 | a stock Dockerfile build argument, an anonymous-file mount, a compose volume override, a changed mb or a custom Dockerfile can bypass the check                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | every route requires the explicit flag; the check guards mistakes, not the owner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Public demo exposes old warehouse rows                                                                                  | the file checks and template labels do not inspect warehouse contents; converting a real project in place can retain rows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | deploy the demo with a fresh volume; the file check prevents mistakes and does not inspect rows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | B1: a flood of anonymous requests refuses sign-ins and token requests with 503 while it lasts                           | every request of Better Auth's counted routes writes a count on the count pool, which a flood fills; anonymous preview refusals also use that count pool and reach the audit pool and table up to 60 rows per trusted address and 300 across all addresses per rolling minute; junk credentials are unverified and get the same bounds; the counts then wait out their deadline and are refused, and nobody is let through uncounted                                                                                                                                                                                                                                                           | the count pool is not the one that checks tokens, so a token already issued keeps working until the flood saturates the api process itself; each refused count costs one deadlined statement; no proxy rate limit is configured today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| B1: one person's browser session reads up to 240 pages a minute                                                         | a person clicking through pages with the next page prefetched must not be refused; each page read is capped at 40 queries and 40 alert queries before any runs, and every query is decided by Cerbos and audited, so a scripted session (its own cookie or a stolen one) can ask up to 19,200 queries a minute where the per-batch count allowed 2,400, and write two `audit_event` rows for each, cached answers included                                                                                                                                                                                                                                                                     | query admission shares the anfra lanes fairly between readers, so other people keep their share, but the session's interactive lane can delay agent and background work; anfra and the warehouse cap what runs at once; a goals read still pays by batch; the bucket is the person's own, so a session that hits it refuses only itself                                                                                                                                                                                                                                                                                                                                                                                           |
 | B1: Better Auth's metadata and key set are served without a limit                                                       | `/.well-known/**` and `/jwks` are public documents that every client fetches, so they are not counted                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `/jwks` writes nothing (the signing key exists before the api listens); each request is one read on the main pool                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B1: every SPA asset request reads the session                                                                           | each `/assets/:name` request checks the session and its person, like a screen, so no file of the app reaches someone signed out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | one session read on the main pool per asset; a signed-in browser keeps an asset a year (`private, immutable`, hashed names), so it asks again only after a deploy                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | A CLI sign-in ends with the browser session that approved it                                                            | its tokens carry that session's `sid`, so the facts a sign-in proved are never more than a day old                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | at most 24 h; `mb login` again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -10473,7 +10496,8 @@ the request, as every data read does.
 A goals read draws on the query rate bucket once per dataset batch: a batch is
 one dataset and date column, or one dataset, date column and split dimension.
 The first batch is paid by the read's opening token, so a read costs one token
-per batch it runs and at least one. A receipt, held in a module-private
+per batch it runs and at least one. A goals read through a browser session
+pays the same batches from the `browser_read` bucket. A receipt, held in a module-private
 `WeakMap` and never returned, lets `queryDataset` skip its own count for a
 query the goals service has already paid for; it is bound to one principal and
 one request and is unforgeable. Every query is still decided by Cerbos, masked
