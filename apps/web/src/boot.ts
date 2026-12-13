@@ -58,6 +58,8 @@ function send(path: string, body: string) {
     },
     body,
     credentials: "include",
+    // Ahead of the page's code, which the browser also asks for at once.
+    priority: "high",
     signal: controller.signal,
   });
   response.catch(() => undefined);
@@ -238,27 +240,43 @@ function renderersCarried(code: Record<string, unknown>, path: string) {
 function start() {
   if (!location.pathname.startsWith(PAGES)) return;
   const code = pageCode();
-  preload(code?.page);
   const path = openPath();
+  // The read first: it goes out ahead of the page's code, which the api
+  // answers in turn on the same connection.
   const replayed = path === undefined || replay(path);
   // The data block follows the app's scripts in the HTML: this script runs
   // as soon as it arrives, so it waits for the document when it is early.
-  const arrived = () => {
-    if (path === undefined) return;
+  const read = () => {
     try {
-      if (!replayed) carried(path);
+      if (path !== undefined && !replayed) carried(path);
     } catch {
       // Storage blocked or a block unreadable: the app reads as always.
     }
+  };
+  const renderers = () => {
     try {
-      if (code !== undefined) renderersCarried(code, path);
+      if (path !== undefined && code !== undefined)
+        renderersCarried(code, path);
     } catch {
       // A block unreadable: each block loads its own code, as always.
     }
   };
-  if (document.readyState === "loading")
-    document.addEventListener("DOMContentLoaded", arrived, { once: true });
-  else arrived();
+  if (document.readyState === "loading") {
+    // The read waits for its data block; the page's code need not.
+    preload(code?.page);
+    document.addEventListener(
+      "DOMContentLoaded",
+      () => {
+        read();
+        renderers();
+      },
+      { once: true },
+    );
+  } else {
+    read();
+    preload(code?.page);
+    renderers();
+  }
 }
 
 try {
