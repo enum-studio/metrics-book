@@ -515,10 +515,14 @@ it("records concurrent evidence in one insert and refuses only a batch's own bad
       }),
       batched.record({ request_id: kept[1] ?? "", sql: "select 'kept'" }),
     ];
-    await first;
-    await second;
-    await rejectsSafely(duplicate, "query_evidence_unavailable");
-    await rejectsSafely(tooLarge, "query_evidence_too_large");
+    // Every caller's promise is handled at once: whichever row settles
+    // first, none is left unhandled while another is awaited.
+    await Promise.all([
+      first,
+      second,
+      rejectsSafely(duplicate, "query_evidence_unavailable"),
+      rejectsSafely(tooLarge, "query_evidence_too_large"),
+    ]);
     // The batch, then each of its four rows alone.
     expect(statements).toHaveLength(5);
     expect(
