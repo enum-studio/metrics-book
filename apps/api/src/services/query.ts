@@ -518,7 +518,7 @@ async function takeToken(
  * keep paying the query bucket by batch. An impersonated read is a browser
  * read too, counted for the person it reads as.
  */
-const readsInBrowser = (principal: Principal) =>
+export const readsInBrowser = (principal: Principal) =>
   principal.kind === "person" &&
   principal.via === "browser" &&
   principal.connection?.kind === "session";

@@ -19,7 +19,9 @@ import {
 } from "./alerts-arithmetic.js";
 import {
   notFound,
+  payPrepaidBatch,
   ServiceError,
+  type PrepaidRead,
   type QueryService,
   type DatasetCatalog,
 } from "./query.js";
@@ -31,12 +33,16 @@ export type AlertWindow = { rule: string; metric: string; period: string };
 /**
  * A page read an alerts block is answered in: its decisions and value
  * queries are filed under the read's request, and its queries take the
- * block's place among the read's. Each value query still pays its own
- * rate-limit token, as it does through GET /api/v1/alerts.
+ * block's place among the read's. Given the read's receipt (a browser
+ * session's read, whose one token pays all its batches), each value query
+ * pays its dataset's batch on it, and its rows join the read's audit;
+ * otherwise each pays its own rate-limit token, as it does through
+ * GET /api/v1/alerts.
  */
 export type AlertRead = {
   requestId: string;
   place: { rank: number; read: string };
+  prepaid?: PrepaidRead;
   /** The read's result writer slots, which its value queries share. */
   resultWriters?: ResultWriterSlots;
 };
@@ -131,6 +137,8 @@ export function createAlertService({
       ReturnType<NonNullable<QueryService["queryPageDataset"]>>
     >;
     try {
+      if (read?.prepaid !== undefined)
+        await payPrepaidBatch(read.prepaid, principal, rule.metric.dataset);
       answer = await unstoredQuery(queries)(
         principal,
         {
@@ -143,6 +151,7 @@ export function createAlertService({
           ...(read !== undefined && {
             requestId: read.requestId,
             place: read.place,
+            ...(read.prepaid !== undefined && { prepaid: read.prepaid }),
             ...(read.resultWriters !== undefined && {
               resultWriters: read.resultWriters,
             }),

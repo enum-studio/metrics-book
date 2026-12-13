@@ -315,9 +315,51 @@ const pages: PageCatalog = {
 // An alerts block alone: the net sales rule everyone's datasets carry, the
 // restricted rule on finance's, and a rule no project declares.
 const ALERT_RULES = [RULE.name, "restricted", "no_such_rule"];
-pages.pages.push({
-  ...page("sales/alerts", "everyone", []),
-  sections: [{ blocks: [{ alerts: { rules: ALERT_RULES } }] }],
+pages.pages.push(
+  {
+    ...page("sales/alerts", "everyone", []),
+    sections: [{ blocks: [{ alerts: { rules: ALERT_RULES } }] }],
+  },
+  // Twenty rules, forty alert queries, fill a read's cap: the next block's
+  // one rule is past it.
+  {
+    ...page("sales/many-alerts", "everyone", []),
+    sections: [
+      {
+        blocks: [
+          {
+            alerts: {
+              rules: [
+                RULE.name,
+                ...Array.from(
+                  { length: 19 },
+                  (_, at) => `undeclared_${String(at)}`,
+                ),
+              ],
+            },
+          },
+          { alerts: { rules: [RULE.name] } },
+        ],
+      },
+    ],
+  },
+);
+/** The tokens a principal has drawn from one rate bucket, in every window. */
+const inBucket = async (who: Principal, bucket: string) =>
+  Number(
+    (
+      await pool.query<{ count: number }>(
+        "select coalesce(sum(count),0)::int as count from query_rate where principal_kind=$1 and principal_id=$2 and bucket=$3",
+        [who.kind, who.id, bucket],
+      )
+    ).rows[0]?.count,
+  );
+/** A person signed in through a browser session. */
+const inBrowser = (roles: string[]): Principal => ({
+  ...person(roles),
+  via: "browser",
+  client_id: null,
+  connection: { kind: "session", id: randomUUID() },
 });
 const COUNTRY: RowRule = {
   field: COUNTRY_FIELD,
@@ -1327,26 +1369,12 @@ describe("a read's opening token", () => {
   it("charges a browser session one browser token a read, and every other credential the query bucket by batch", async () => {
     const { pageRead, sql } = services([]);
     const roles = ["viewer", "finance_viewer"];
-    const inBucket = async (who: Principal, bucket: string) =>
-      Number(
-        (
-          await pool.query<{ count: number }>(
-            "select coalesce(sum(count),0)::int as count from query_rate where principal_kind=$1 and principal_id=$2 and bucket=$3",
-            [who.kind, who.id, bucket],
-          )
-        ).rows[0]?.count,
-      );
     const read = async (who: Principal) => {
       await (
         await pageRead.start(who, "finance/mix", {}, randomUUID())
       ).run(() => undefined);
     };
-    const browser: Principal = {
-      ...person(roles),
-      via: "browser",
-      client_id: null,
-      connection: { kind: "session", id: randomUUID() },
-    };
+    const browser = inBrowser(roles);
     await read(browser);
     await read(browser);
     expect(sql).toHaveLength(4);
@@ -1585,6 +1613,87 @@ describe("an alerts block", () => {
       ))
         expect(row.request).toBe(requestId);
     }
+  });
+
+  it("carries a browser session's alerts on the read's one token, with the same answer and rows, and charges any other caller each value query", async () => {
+    const { pageRead } = services([], { alerts: fixture.service });
+    const readAlerts = async (reader: Principal) => {
+      const requestId = randomUUID();
+      const lines: PageReadLine[] = [];
+      await (
+        await pageRead.start(
+          reader,
+          "sales/alerts",
+          { inline_complete: true },
+          requestId,
+        )
+      ).run((line) => {
+        lines.push(line);
+      });
+      const statuses = await migrator.query<{ status: string }>(
+        `select e.status from audit_event l join audit_event e
+           on e.request_id::text = l.resource_id and e.action = 'query'
+         where l.request_id = $1 and l.action = 'link_query' order by e.status`,
+        [requestId],
+      );
+      return {
+        line: lines.find(
+          (each) => "block" in each && each.part === ALERTS_PART,
+        ),
+        statuses: statuses.rows.map((row) => row.status),
+      };
+    };
+    const browser = inBrowser(["viewer"]);
+    const token = person(["viewer"]);
+    const own = await fixture.service.evaluate(browser, ALERT_RULES);
+    const inRead = await readAlerts(browser);
+    expect(inRead.line).toMatchObject({ alerts: own });
+    // Each value query is still decided and audited, and linked to the read.
+    expect(inRead.statuses.length).toBeGreaterThan(0);
+    expect(
+      inRead.statuses.filter((status) => status === "decided"),
+    ).toHaveLength(inRead.statuses.length / 2);
+    // The route's own evaluation paid its value queries; the read paid one
+    // browser token and nothing more.
+    const routeTokens = inRead.statuses.length / 2;
+    expect(await inBucket(browser, "query")).toBe(routeTokens);
+    expect(await inBucket(browser, "browser_read")).toBe(1);
+    // An OAuth token's read pays each value query, as the route does.
+    const viaToken = await readAlerts(token);
+    expect(viaToken.line).toMatchObject({ alerts: own });
+    expect(await inBucket(token, "query")).toBe(1 + routeTokens);
+    expect(await inBucket(token, "browser_read")).toBe(0);
+  });
+
+  it("refuses an alerts block that would take a read past its alert query cap, and runs the blocks before it", async () => {
+    const { pageRead } = services([], { alerts: fixture.service });
+    const lines: PageReadLine[] = [];
+    const started = await pageRead.start(
+      inBrowser(["viewer"]),
+      "sales/many-alerts",
+      { inline_complete: true },
+      randomUUID(),
+    );
+    expect(started.alerts.map(({ block }) => block)).toEqual(["0.0"]);
+    await started.run((line) => {
+      lines.push(line);
+    });
+    const alertLines = lines.flatMap((line) =>
+      "block" in line && line.part === ALERTS_PART ? [line] : [],
+    );
+    expect(alertLines).toHaveLength(2);
+    expect(alertLines.find((line) => line.block === "0.0")).toHaveProperty(
+      "alerts",
+    );
+    expect(alertLines.find((line) => line.block === "0.1")).toMatchObject({
+      error: {
+        status: 400,
+        code: "page.too_many_queries",
+        field: "rules",
+        value: 42,
+        suggestion: "Move this alerts block to a sub page: 0.1.",
+      },
+    });
   });
 
   it("reads no alerts for an anonymous visitor", async () => {

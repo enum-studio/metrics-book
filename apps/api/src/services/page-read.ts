@@ -40,6 +40,7 @@ import type { PageAnswer } from "./pages.js";
 import {
   openPrepaidRead,
   payPrepaidBatch,
+  readsInBrowser,
   type DatasetCatalog,
   type PrepaidRead,
   type QueryAnswer,
@@ -821,6 +822,9 @@ export function createPageRead(deps: Deps) {
               requestId,
               place: { rank, read: requestId },
               resultWriters: writers,
+              // A browser session's read paid one token for all of it, its
+              // alerts' value queries included; any other caller pays each.
+              ...(readsInBrowser(principal) && { prepaid }),
             },
             signal,
           ),
@@ -898,6 +902,10 @@ export type PageRead = ReturnType<typeof createPageRead>;
  * route refuses them. A block that names no rule reads nothing: the screen
  * asks for one.
  */
+/** Alert value queries one page read may run: two a rule, the period and its comparison. */
+export const MAX_PAGE_ALERT_QUERIES = 40;
+const ALERT_QUERIES_PER_RULE = 2;
+
 function alertsBlocks(
   sections: readonly {
     blocks: readonly Readonly<Record<string, unknown>>[];
@@ -906,6 +914,9 @@ function alertsBlocks(
 ): AlertsBlock[] {
   const found: AlertsBlock[] = [];
   let priority = 0;
+  // Alert queries of the blocks read so far, top of the page first: a block
+  // that would take the read past its cap is refused, and runs nothing.
+  let alertQueries = 0;
   for (const [sectionIndex, section] of sections.entries())
     for (const [blockIndex, entry] of section.blocks.entries()) {
       const block = `${String(sectionIndex)}.${String(blockIndex)}`;
@@ -925,6 +936,29 @@ function alertsBlocks(
             : [];
       if (names.length === 0) continue;
       const rules = alertRuleNames.safeParse(names.join(","));
+      if (rules.success) {
+        const asks = rules.data.length * ALERT_QUERIES_PER_RULE;
+        if (alertQueries + asks > MAX_PAGE_ALERT_QUERIES) {
+          found.push({
+            block,
+            priority: at,
+            refused: new ServiceError(
+              400,
+              "page.too_many_queries",
+              "This page's alerts need more queries than one page read may run.",
+              undefined,
+              {
+                field: "rules",
+                value: alertQueries + asks,
+                rule: `A page read runs at most ${String(MAX_PAGE_ALERT_QUERIES)} alert queries, ${String(ALERT_QUERIES_PER_RULE)} a rule.`,
+                suggestion: `Move this alerts block to a sub page: ${block}.`,
+              },
+            ),
+          });
+          continue;
+        }
+        alertQueries += asks;
+      }
       found.push(
         rules.success
           ? { block, priority: at, rules: rules.data }
