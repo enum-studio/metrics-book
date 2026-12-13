@@ -1362,6 +1362,116 @@ describe("a read's opening token", () => {
   });
 });
 
+describe("a read as someone else", () => {
+  /** A real impersonation, made as the admin's view-as button makes it. */
+  async function viewingAs(roles: string[]) {
+    const admin = `page-admin-${randomUUID()}`;
+    const member = `page-member-${randomUUID()}`;
+    await migrator.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values
+        ($1,'Admin',$1 || '@example.com','dev',true),
+        ($2,'Member',$2 || '@example.com','dev',true)`,
+      [admin, member],
+    );
+    await migrator.query(
+      `insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at) values
+        ($1 || '@example.com','dev','{admin}','test',$1,now()),
+        ($2 || '@example.com','dev',$3::text[],'test',$2,now())`,
+      [admin, member, roles],
+    );
+    await migrator.query(
+      `insert into session(id,user_id,token,expires_at,updated_at) values
+        ($1,$1,$1,now()+interval '1 hour',now()),
+        ($2,$2,$2,now()+interval '10 minutes',now())`,
+      [admin, member],
+    );
+    const started = await pool.query<{ id: string }>(
+      "select impersonation_start($1,$2,$3) as id",
+      [admin, member, randomUUID()],
+    );
+    const id = String(started.rows[0]?.id);
+    const principal: Principal = {
+      kind: "person",
+      id: member,
+      roles,
+      attributes: {},
+      via: "browser",
+      client_id: null,
+      connection: { kind: "session", id: member },
+      impersonation: {
+        id,
+        actor_person_id: admin,
+        actor_session_id: admin,
+        expires_at: new Date(Date.now() + 900_000).toISOString(),
+      },
+    };
+    return { principal, admin, member, id };
+  }
+
+  it("reads a page's queries, each decided, linked and recorded on the impersonation", async () => {
+    const { pageRead, sql } = services([]);
+    const { principal, admin, id } = await viewingAs(["viewer"]);
+    const requestId = randomUUID();
+    const lines: PageReadLine[] = [];
+    await (
+      await pageRead.start(principal, "sales/overview", {}, requestId)
+    ).run((line) => {
+      lines.push(line);
+    });
+    expect(lines.at(-1)).toMatchObject({ done: true });
+    expect(lines.filter((line) => "error" in line)).toEqual([]);
+    expect(sql.length).toBeGreaterThan(0);
+    // The read's link rows and each query's decision carry the admin as the
+    // actor and the impersonation they read under.
+    const links = await migrator.query<{
+      resource_id: string;
+      actor_person_id: string | null;
+      impersonation_id: string | null;
+    }>(
+      "select resource_id, actor_person_id, impersonation_id::text from audit_event where request_id=$1 and action='link_query'",
+      [requestId],
+    );
+    expect(links.rows.length).toBeGreaterThan(0);
+    for (const link of links.rows) {
+      expect(link).toMatchObject({
+        actor_person_id: admin,
+        impersonation_id: id,
+      });
+      const decided = await migrator.query<{ status: string }>(
+        "select status from audit_event where request_id::text=$1 and action='query' and impersonation_id::text=$2 order by at",
+        [link.resource_id, id],
+      );
+      expect(decided.rows.map((row) => row.status)).toContain("decided");
+    }
+  });
+
+  it("still refuses every write an impersonation might try to record", async () => {
+    const { member } = await viewingAs(["viewer"]);
+    for (const action of [
+      "access_apply",
+      "record_apply",
+      "alert_rule_write",
+      "team_alert_apply",
+      "curation_apply",
+      "question_answer",
+      "sign_in",
+    ])
+      await expect(
+        pool.query("select impersonation_record($1,$2,$3)", [
+          member,
+          randomUUID(),
+          JSON.stringify({
+            action,
+            resource_kind: "dataset",
+            resource_id: "ecommerce_sales",
+            decision: "allow",
+            status: "ok",
+          }),
+        ]),
+      ).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
 describe("the route around the stream", () => {
   it("keeps the default send rule for the plan and a refusal, and leaves only the stream to its own", async () => {
     const target = services().app();
