@@ -101,7 +101,8 @@ const INSPECT = `select request.id,request.job,request.args->>'target' as target
   coalesce(run.job='rollback' and run.error in (
     'RollbackError: rollback_run_changed',
     'RollbackError: export_unsealed_generation',
-    'RollbackError: rollback_before_upgrade'
+    'RollbackError: rollback_before_upgrade',
+    'RollbackError: policy_tags.rollback_unrecorded'
   ),false) as rollback_refused
   from job_request request left join run on run.id=request.run_id and run.job=request.job
   left join lateral (

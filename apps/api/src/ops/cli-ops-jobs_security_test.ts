@@ -242,6 +242,72 @@ async function passingLeaves({
       expect(lakeRefused.document?.refusals).toEqual([lakeRefusal]);
       expect(await stack.opsSentinel()).toEqual(before);
       await stack.setOpsCatalogCopy(target, true);
+      // A generation the policy tag lineage step never recorded, in a
+      // project that declares a tag: the refusal, never a generic failure.
+      const kept = z
+        .object({ lineage: z.array(z.unknown()), flags: z.array(z.unknown()) })
+        .parse(
+          (
+            await opsTestQuery(
+              stack,
+              `select
+                (select coalesce(jsonb_agg(l),'[]') from policy_tag_lineage l where run_id = any($1::uuid[])) as lineage,
+                (select coalesce(jsonb_agg(f),'[]') from policy_tag_lineage_flag f where run_id = any($1::uuid[])) as flags`,
+              [[target, expected]],
+            )
+          ).rows[0],
+        );
+      await opsTestQuery(
+        stack,
+        "delete from policy_tag_lineage where run_id=$1",
+        [target],
+      );
+      await opsTestQuery(
+        stack,
+        `insert into policy_tag_lineage (run_id,declares_tags,flagged) values ($1,true,0)
+          on conflict (run_id) do update set declares_tags=true`,
+        [expected],
+      );
+      const unrecorded = await enqueueAs(stack, person, "rollback", expected);
+      expect(unrecorded.status).toBe(202);
+      const lineageRequest = opsRequest.parse(await unrecorded.json());
+      await expect(stack.runOpsWorkerOnce()).rejects.toThrow(
+        "Worker outcome: RollbackError: policy_tags.rollback_unrecorded",
+      );
+      const lineageRefused = await stack.run(
+        ["ops", "request", lineageRequest.request_id, "--json"],
+        person,
+      );
+      expect(lineageRefused.exitCode).toBe(1);
+      const lineageRefusal = {
+        code: "policy_tags.rollback_unrecorded",
+        field: "target_run_id",
+        value: target,
+        rule: "A rollback serves only a run its policy_tag_lineage step recorded: every data exit refuses a served run with no record in a project that declares a policy tag.",
+        suggestion:
+          "Publish a new run with mb run chain instead; generations from before the lineage step, or missing from the run ledger, cannot be rolled back to.",
+      };
+      expect(lineageRefused.document?.data).toMatchObject({
+        status: "failed",
+        result: { checks: [{ ...lineageRefusal, passed: false }] },
+      });
+      expect(lineageRefused.document?.refusals).toEqual([lineageRefusal]);
+      expect(await stack.opsSentinel()).toEqual(before);
+      await opsTestQuery(
+        stack,
+        "delete from policy_tag_lineage where run_id = any($1::uuid[])",
+        [[target, expected]],
+      );
+      await opsTestQuery(
+        stack,
+        "insert into policy_tag_lineage select * from jsonb_populate_recordset(null::policy_tag_lineage,$1)",
+        [JSON.stringify(kept.lineage)],
+      );
+      await opsTestQuery(
+        stack,
+        "insert into policy_tag_lineage_flag select * from jsonb_populate_recordset(null::policy_tag_lineage_flag,$1)",
+        [JSON.stringify(kept.flags)],
+      );
     }
     const queued = accepted(
       await stack.run(["ops", ...args, "--wait", "0", "--json"], person),
