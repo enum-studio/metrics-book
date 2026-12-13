@@ -14,13 +14,19 @@ def artifacts(path: Path) -> JobContext:
     return cast(JobContext, SimpleNamespace(build_artifacts_uri=path.as_uri()))
 
 
-def test_a_callers_own_error_passes_through_the_artifact_root(tmp_path: Path) -> None:
+@pytest.mark.parametrize("create", [False, True])
+def test_a_callers_own_error_passes_through_the_artifact_root(
+    tmp_path: Path, create: bool
+) -> None:
     # What the caller raises inside its with, such as its own write running out
     # of disk, is the caller's, never "artifact directory is missing or unsafe".
     root = tmp_path / "artifacts"
     root.mkdir(mode=0o700)
     raised = TimeoutError("the caller's own wait")
-    with pytest.raises(TimeoutError) as caught, root_directory(artifacts(root)):
+    with (
+        pytest.raises(TimeoutError) as caught,
+        root_directory(artifacts(root), create=create),
+    ):
         raise raised
     assert caught.value is raised
     assert caught.value.__context__ is None
