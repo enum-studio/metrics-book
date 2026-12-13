@@ -4133,9 +4133,10 @@ the route in `apps/api/src/rest/pages.ts`.
   that refusal; the rest of the page still reads.
 - **Its audit rows go out together, and nothing leaves before them.** The
   read's queries write their rows through one batched log
-  (`batchedAuditLog`, keyed by the read's prepaid receipt): rows recorded
-  while an insert is in flight go in the next one, so a page of many queries
-  makes a few inserts, not one per row. Only the read's own receipt, for its
+  (`batchedAuditLog`, keyed by the read's prepaid receipt): the rows
+  recorded in one turn of the event loop go in one insert, which starts at
+  once and waits behind no other, so queries that finish together share a
+  round trip. Only the read's own receipt, for its
   own reader, shares its log; every other caller writes as before. A query
   still waits for its decision row before anfra. Its result row is handed to
   the read instead of held in the query's lane: the read sends none of that
