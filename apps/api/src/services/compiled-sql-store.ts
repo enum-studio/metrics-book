@@ -396,7 +396,7 @@ export function sharedCompiledSql(options: {
   };
   // The pages' planned reads: kept in this process and in the store, a day
   // short of deletion, behind readers.
-  const plannedDeps = () => ({
+  const plannedDeps = (stop: () => boolean = stopped) => ({
     engine,
     catalog,
     get: keptUnread,
@@ -406,7 +406,7 @@ export function sharedCompiledSql(options: {
     },
     ...(options.admission && { admission: options.admission }),
     now,
-    stop: stopped,
+    stop,
   });
   const planned = (requests: readonly AheadRequest[]) =>
     admittedAll(requests).map((request) => ({
@@ -436,17 +436,25 @@ export function sharedCompiledSql(options: {
       compileAhead(plannedDeps(), planned(requests), "today"),
     compilePlannedTomorrow: async (requests) => {
       const all = planned(requests);
+      // Stops at the day's turn, as compileNextDay does: what is left is the
+      // new day's, which its readers compile.
+      const turn = Date.parse(`${nextUtcDayOf(now())}T00:00:00.000Z`);
+      const untilTurn = () => closed || now() >= turn - DAY_TURN_MS;
       const dayKeyed = (request: AheadRequest) => {
         const horizon = compiledSqlHorizon(catalog, request.aql, request.input);
         return horizon.oneDay && !horizon.anyDay;
       };
       const reports = [
         await compileAhead(
-          plannedDeps(),
+          plannedDeps(untilTurn),
           all.filter((request) => !dayKeyed(request)),
           "today",
         ),
-        await compileAhead(plannedDeps(), all.filter(dayKeyed), "tomorrow"),
+        await compileAhead(
+          plannedDeps(untilTurn),
+          all.filter(dayKeyed),
+          "tomorrow",
+        ),
       ];
       return {
         asked: reports.reduce((sum, each) => sum + each.asked, 0),

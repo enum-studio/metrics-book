@@ -4053,7 +4053,11 @@ compile instead of two.
   plans every page's default read as a person's open page plans it and
   compiles each query it sends, planned and deferred (`compile-pages-ahead.ts`).
   Once in the 15 minutes before 00:00 UTC it plans them again as of the next
-  day, whose periods end on that day, and compiles those queries the same way.
+  day, whose periods end on that day, and compiles those queries the same way:
+  SQL with fixed dates under its key without a day, and SQL keyed by its day
+  from the next day's start with the api's own reference time and the
+  same-SQL check, as the compile before midnight UTC does. It stops at the
+  day's turn.
   - *As whom.* `compile_ahead`, a service account with no roles and no
     attributes, so no row rule and no mask set. Both project schemas refuse a
     declared service account of that name, and no credential resolves to it.
@@ -4088,8 +4092,10 @@ compile instead of two.
     rows, so the planner never shows as a reader.
     `compile-pages-ahead_security_test.ts` pins the principal, both refusals,
     the planner's own services on a real page with no audit row and no
-    query, the trigger and the rows; `compiled-sql-store.test.ts` pins the
-    boot order, the budget, the rows' age and the readers-first lane. That a
+    query, the trigger, the once-a-day midnight pass planned as of the next
+    day, and the rows; `compiled-sql-store.test.ts` pins the boot order, the
+    budget, the rows' age, the readers-first lane and the next day's keys a
+    reader after midnight finds in this process and another. That a
     row-ruled reader keys and proves its own SQL is pinned by
     `query-masking_security_test.ts`.
 - **After anfra restarts.** The api's health check reads anfra's
