@@ -709,6 +709,68 @@ describe("a page read's audit rows", () => {
     expect(refused.stored).toBe(0);
   });
 
+  it("refuses a read whose result rows' insert fails before its stored result's publication settles", async () => {
+    const { promise: held, resolve: release } =
+      Promise.withResolvers<undefined>();
+    const { audit } = gated((rows) => {
+      if (resultRow(rows))
+        throw new AuditUnavailable({ cause: new Error("the insert failed") });
+    });
+    const browser: Principal = { ...person(["viewer"]), via: "browser" };
+    const { pageRead, resultStore } = services([], { audit });
+    // Every stored result's writer settles only once released.
+    const create = resultStore.create.bind(resultStore);
+    vi.spyOn(resultStore, "create").mockImplementation(async (...request) => {
+      const writer = await create(...request);
+      return {
+        ...writer,
+        settled: async () => {
+          await writer.settled();
+          await held;
+        },
+      };
+    });
+    const stored = async () =>
+      (
+        await pool.query(
+          "select 1 from query_result where principal_kind = 'person' and principal_id = $1",
+          [browser.id],
+        )
+      ).rowCount;
+    try {
+      const started = await pageRead.start(
+        browser,
+        "sales/drawn-pivots",
+        { inline_complete: true },
+        randomUUID(),
+      );
+      const lines: PageReadLine[] = [];
+      const outcome = await Promise.race([
+        started
+          .run((line) => {
+            lines.push(line);
+          })
+          .then(
+            () => "answered",
+            (error: unknown) => error,
+          ),
+        new Promise((resolve) => setTimeout(resolve, 5000, "still waiting")),
+      ]);
+      expect(outcome).toBeInstanceOf(AuditUnavailable);
+      expect(parts(lines).filter((line) => "answer" in line)).toEqual([]);
+      expect(lines.some((line) => "done" in line)).toBe(false);
+    } finally {
+      release(undefined);
+    }
+    // Settled, the stored result nothing links to goes: fail, never pass,
+    // if it has not within four seconds.
+    for (const until = Date.now() + 4000; (await stored()) !== 0;) {
+      if (Date.now() > until)
+        throw new Error("The refused read's stored result is still there");
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  });
+
   const decisionRow = (rows: readonly AuditEvent[]) =>
     rows.some((row) => row.action === "query" && row.status === "decided");
 
