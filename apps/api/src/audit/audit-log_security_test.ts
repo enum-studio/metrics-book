@@ -505,47 +505,38 @@ describe("rows written together", () => {
       return { log, statements };
     };
 
-    it("writes the rows recorded in one turn in one insert, and those recorded while it is in flight in the next", async () => {
+    it("writes the rows recorded in one turn in one insert, and starts the next turn's insert without waiting for it", async () => {
       const ids = Array.from({ length: 8 }, () => randomUUID());
       requests.push(...ids);
       const { promise: hold, resolve: release } =
         Promise.withResolvers<undefined>();
       const { log, statements } = counted(hold);
       const batched = batchedAuditLog(log);
-      const pair = (at: number) => events(ids[at] ?? "", ids[at + 1] ?? "");
+      const pair = (at: number) =>
+        batched.recordAll?.(events(ids[at] ?? "", ids[at + 1] ?? "")) ??
+        Promise.reject(new Error("no recordAll"));
       // Two queries' link and decision rows in one turn: one insert.
-      const first = [
-        batched.recordAll?.(pair(0)),
-        batched.recordAll?.(pair(2)),
-      ];
-      await new Promise((resolve) => setImmediate(resolve));
-      expect(statements).toEqual([4]);
-      // Recorded while it is held: all in the next insert, in order.
-      const next = [batched.recordAll?.(pair(4)), batched.recordAll?.(pair(6))];
-      let settled = 0;
-      for (const each of [...first, ...next])
-        void each?.finally(() => {
-          settled += 1;
+      const first = [pair(0), pair(2)];
+      let firstSettled = 0;
+      for (const each of first)
+        void each.finally(() => {
+          firstSettled += 1;
         });
       await new Promise((resolve) => setImmediate(resolve));
       expect(statements).toEqual([4]);
-      expect(await rowsOf(ids)).toEqual([]);
+      // Recorded while the first is held: their own insert, at once.
+      const next = [pair(4), pair(6)];
+      await Promise.all(next);
+      expect(statements).toEqual([4, 4]);
+      const written = await rowsOf(ids);
+      expect(written.map((row) => row.request_id)).toEqual(ids.slice(4));
       // No caller is answered while the insert holding its rows is held.
-      expect(settled).toBe(0);
+      expect(firstSettled).toBe(0);
       release(undefined);
-      await Promise.all([...first, ...next]);
+      await Promise.all(first);
       expect(statements).toEqual([4, 4]);
       const rows = await rowsOf(ids);
-      expect(rows.map((row) => row.request_id)).toEqual([
-        ids[0],
-        ids[1],
-        ids[2],
-        ids[3],
-        ids[4],
-        ids[5],
-        ids[6],
-        ids[7],
-      ]);
+      expect(rows.map((row) => row.request_id).sort()).toEqual([...ids].sort());
     });
 
     it("refuses every caller of a failed insert and every row recorded after it, writing none of them", async () => {

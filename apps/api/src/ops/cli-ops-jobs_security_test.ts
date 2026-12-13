@@ -244,19 +244,30 @@ async function passingLeaves({
       await stack.setOpsCatalogCopy(target, true);
       // A generation the policy tag lineage step never recorded, in a
       // project that declares a tag: the refusal, never a generic failure.
-      const kept = z
-        .object({ lineage: z.array(z.unknown()), flags: z.array(z.unknown()) })
-        .parse(
-          (
-            await opsTestQuery(
-              stack,
-              `select
-                (select coalesce(jsonb_agg(l),'[]') from policy_tag_lineage l where run_id = any($1::uuid[])) as lineage,
-                (select coalesce(jsonb_agg(f),'[]') from policy_tag_lineage_flag f where run_id = any($1::uuid[])) as flags`,
-              [[target, expected]],
-            )
-          ).rows[0],
-        );
+      // Deleting a lineage record cascades to its flags and columns, so all
+      // three are kept and put back as they were.
+      const lineageTables = [
+        "policy_tag_lineage",
+        "policy_tag_lineage_flag",
+        "policy_tag_lineage_column",
+      ];
+      const lineageRows = async () => {
+        const rows: Record<string, unknown[]> = {};
+        for (const table of lineageTables)
+          rows[table] = z
+            .object({ rows: z.array(z.unknown()) })
+            .parse(
+              (
+                await opsTestQuery(
+                  stack,
+                  `select coalesce(jsonb_agg(r order by r::text),'[]') as rows from ${table} r where run_id = any($1::uuid[])`,
+                  [[target, expected]],
+                )
+              ).rows[0],
+            ).rows;
+        return rows;
+      };
+      const kept = await lineageRows();
       await opsTestQuery(
         stack,
         "delete from policy_tag_lineage where run_id=$1",
@@ -298,16 +309,13 @@ async function passingLeaves({
         "delete from policy_tag_lineage where run_id = any($1::uuid[])",
         [[target, expected]],
       );
-      await opsTestQuery(
-        stack,
-        "insert into policy_tag_lineage select * from jsonb_populate_recordset(null::policy_tag_lineage,$1)",
-        [JSON.stringify(kept.lineage)],
-      );
-      await opsTestQuery(
-        stack,
-        "insert into policy_tag_lineage_flag select * from jsonb_populate_recordset(null::policy_tag_lineage_flag,$1)",
-        [JSON.stringify(kept.flags)],
-      );
+      for (const table of lineageTables)
+        await opsTestQuery(
+          stack,
+          `insert into ${table} select * from jsonb_populate_recordset(null::${table},$1)`,
+          [JSON.stringify(kept[table])],
+        );
+      expect(await lineageRows()).toEqual(kept);
     }
     const queued = accepted(
       await stack.run(["ops", ...args, "--wait", "0", "--json"], person),

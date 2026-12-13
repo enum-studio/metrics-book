@@ -2155,6 +2155,33 @@ it("charges one query token per goals read, however many queries it runs", async
   });
 }, 60_000);
 
+it("charges a browser session's goals read by batch from its browser bucket, and nothing from the query bucket", async () => {
+  const { goals } = application(fixture.datasets, NOW, undefined, dayLimit(60));
+  const browserTokens = async (id: string) =>
+    Number(
+      (
+        await migrator.query<{ count: number }>(
+          "select coalesce(sum(count),0)::int as count from query_rate where principal_id=$1 and bucket='browser_read'",
+          [id],
+        )
+      ).rows[0]?.count,
+    );
+  const token = person(["viewer"]);
+  const browser: Principal = {
+    ...person(["viewer"]),
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: randomUUID() },
+  };
+  await goals(token, { year: 2026 });
+  await goals(browser, { year: 2026 });
+  const batches = await counted(token.id);
+  expect(batches).toBeGreaterThan(0);
+  expect(await browserTokens(browser.id)).toBe(batches);
+  expect(await counted(browser.id)).toBe(0);
+  expect(await browserTokens(token.id)).toBe(0);
+});
+
 it("refuses the 61st goals read of a window with 429 and the audit row a refusal writes", async () => {
   const { goals } = application(fixture.datasets, NOW, undefined, dayLimit(60));
   const caller = person(["viewer"]);

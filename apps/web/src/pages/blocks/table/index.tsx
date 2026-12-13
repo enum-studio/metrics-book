@@ -51,8 +51,27 @@ import {
   type SignedInPageViewer,
 } from "../../viewer";
 
-const text = (value: unknown) =>
-  value === null || value === undefined ? "" : recordText({ value });
+// A value's text as recordText writes one field, without building a record
+// for it: a sort and a search call this for every row many times.
+const text = (value: unknown): string => {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  // Undefined for a function or symbol, which recordText writes as "".
+  const json = JSON.stringify(value) as string | undefined;
+  return json ?? "";
+};
+/** A row's sort value, worked out once rather than at every comparison. */
+type SortKey = { text: string; number: number | null };
+const sortKey = (value: unknown): SortKey => {
+  const shown = text(value);
+  const number = shown === "" ? Number.NaN : Number(shown);
+  return { text: shown, number: Number.isFinite(number) ? number : null };
+};
+// Numbers compare as numbers when both sides are one, anything else as text.
+const compareKeys = (a: SortKey, b: SortKey) =>
+  a.number !== null && b.number !== null
+    ? a.number - b.number
+    : a.text.localeCompare(b.text);
 const label = (name: string) => sentence(name.split(/[.:]/).at(-1) ?? name);
 /** A metric value the number formats can draw: a number, or decimal text. */
 const numeric = (value: unknown): value is number | `${number}` =>
@@ -210,36 +229,30 @@ export default function Table(props: BlockProps) {
       answer.data !== undefined &&
       (rows.length === 0 || (declared.length > 1 && printed.length === 1)),
   );
+  const sought = term.toLowerCase();
   const searched = rows.filter(
     (row) =>
       declared.some(
         (column) =>
           column.kind === "dimension" &&
-          text(row[column.name]).toLowerCase().includes(term.toLowerCase()),
+          text(row[column.name]).toLowerCase().includes(sought),
       ) ||
       (shownLabel !== undefined &&
-        text(row[shownLabel]).toLowerCase().includes(term.toLowerCase())),
+        text(row[shownLabel]).toLowerCase().includes(sought)),
   );
   const selected = searched.filter(
     (row) =>
       choices.find((choice) => choice.value === segment)?.matches(row) ?? true,
   );
-  const compare = (left: unknown, right: unknown) => {
-    const a = text(left),
-      b = text(right);
-    return a !== "" &&
-      b !== "" &&
-      Number.isFinite(Number(a)) &&
-      Number.isFinite(Number(b))
-      ? Number(a) - Number(b)
-      : a.localeCompare(b);
-  };
   const ordered = (list: TableRow[], value: (row: TableRow) => unknown) =>
-    [...list].sort(
-      (left, right) =>
-        (descending ? -1 : 1) * compare(value(left), value(right)) ||
-        compare(left[key], right[key]),
-    );
+    list
+      .map((row) => ({ row, by: sortKey(value(row)), tie: sortKey(row[key]) }))
+      .sort(
+        (left, right) =>
+          (descending ? -1 : 1) * compareKeys(left.by, right.by) ||
+          compareKeys(left.tie, right.tie),
+      )
+      .map((entry) => entry.row);
   const key = answer.data?.key ?? text(inputs.rows);
   const sorted = ordered(selected, (row) => row[sort]);
   const size = typeof inputs.page_size === "number" ? inputs.page_size : 50;

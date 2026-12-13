@@ -82,11 +82,23 @@ def root_directory(context: JobContext, *, create: bool = False) -> Iterator[int
     path = Path(unquote(uri.path))
     if uri.scheme != "file" or uri.netloc or uri.query or uri.fragment:
         raise ArtifactError("BUILD_ARTIFACTS_URI must be a local file URI")
-    with directory(path, create=create) as descriptor:
-        info = os.fstat(descriptor)
-        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
-            raise ArtifactError("artifact root must be runner-owned with mode 0700")
-        yield descriptor
+    # What the caller raises inside its with passes through as the caller
+    # raised it, never as the root's own error.
+    caller: BaseException | None = None
+    try:
+        with directory(path, create=create) as descriptor:
+            info = os.fstat(descriptor)
+            if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                raise ArtifactError("artifact root must be runner-owned with mode 0700")
+            try:
+                yield descriptor
+            except BaseException as error:
+                caller = error
+                raise
+    except ArtifactError as error:
+        if caller is not None and raised_by_caller(error, caller):
+            reraise(caller)
+        raise
 
 
 def read_bytes(descriptor: int, name: str, *, private: bool = False) -> bytes:

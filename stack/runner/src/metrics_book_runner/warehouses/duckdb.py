@@ -2176,42 +2176,58 @@ class DuckdbWarehouse(PruningWarehouse):
         """The generation publish installs: an earlier attempt's, checked again, or a
         new one built in private staging from the lake's latest snapshot."""
         if os.path.lexists(run_directory / lake_generation.RECORD_FILE):
-            with directory(run_directory.absolute()) as parent:
-                try:
-                    previous = read_publication(parent)
-                    recorded = lake.marts_from_record(previous, names)
-                except (ArtifactError, ValueError, RecursionError):
-                    raise WarehouseError("export_unavailable") from None
-                recorded_digests = {
-                    name: [str(item["sha256"]) for item in previous["files"][name]]
-                    for name in names
-                }
-                captured = [
-                    {
-                        "mart": name,
-                        "file": f"{index}.parquet",
-                        "path": [name, f"{index}.parquet"],
-                        "size": item.size,
-                        "hash": True,
+            # What the caller raises inside its with passes through as the
+            # caller raised it, never as the generation folder's error.
+            caller: BaseException | None = None
+            try:
+                with directory(run_directory.absolute()) as parent:
+                    try:
+                        previous = read_publication(parent)
+                        recorded = lake.marts_from_record(previous, names)
+                    except (ArtifactError, ValueError, RecursionError):
+                        raise WarehouseError("export_unavailable") from None
+                    recorded_digests = {
+                        name: [str(item["sha256"]) for item in previous["files"][name]]
+                        for name in names
                     }
-                    for name in exports
-                    for index, item in enumerate(recorded[name].files)
-                ]
-                if captured:
-                    # The copies a sync reads are checked against their digests again.
-                    found = self._copy(
-                        "hash", parent, None, captured, published_owner()
-                    )
-                    if any(
-                        found[f"{name}/{index}.parquet"]["sha256"]
-                        != recorded_digests[name][index]
+                    captured = [
+                        {
+                            "mart": name,
+                            "file": f"{index}.parquet",
+                            "path": [name, f"{index}.parquet"],
+                            "size": item.size,
+                            "hash": True,
+                        }
                         for name in exports
-                        for index in range(len(recorded_digests[name]))
-                    ):
-                        raise publication_changed(run_directory)
-                yield Built(
-                    recorded, previous.get("snapshot"), recorded_digests, previous
-                )
+                        for index, item in enumerate(recorded[name].files)
+                    ]
+                    if captured:
+                        # The copies a sync reads are checked against their
+                        # digests again.
+                        found = self._copy(
+                            "hash", parent, None, captured, published_owner()
+                        )
+                        if any(
+                            found[f"{name}/{index}.parquet"]["sha256"]
+                            != recorded_digests[name][index]
+                            for name in exports
+                            for index in range(len(recorded_digests[name]))
+                        ):
+                            raise publication_changed(run_directory)
+                    try:
+                        yield Built(
+                            recorded,
+                            previous.get("snapshot"),
+                            recorded_digests,
+                            previous,
+                        )
+                    except BaseException as error:
+                        caller = error
+                        raise
+            except ArtifactError as error:
+                if caller is not None and raised_by_caller(error, caller):
+                    reraise(caller)
+                raise
             return
         if os.path.lexists(run_directory):
             raise publication_changed(run_directory)

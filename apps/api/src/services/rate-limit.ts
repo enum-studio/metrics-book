@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 import type { Principal } from "../access/principal.js";
 import { hasAnonymousAdmission } from "../http/anonymous-limits.js";
 import { untimed } from "../http/timing.js";
+import { WARM_ACCOUNT_PREFIX } from "../semantic/query-admission.js";
 
 export type RateLimit = { limit: number; windowSeconds: number };
 
@@ -32,6 +33,18 @@ export const QUESTION_VERIFY_RATE_LIMIT: RateLimit = {
   limit: 20,
   windowSeconds: 3600,
 };
+/**
+ * Tokens a signed-in person's browser reads may take in a minute: a page
+ * read takes one whatever its datasets, four a second, a click every half
+ * second with the next page's prefetch; a goals read takes one a batch.
+ * Each read is still bounded by its own query caps, and every query in it
+ * is decided and audited. Its own bucket, so navigating never spends the
+ * query limit that a person's ad hoc queries, search and alerts draw on.
+ */
+export const BROWSER_READ_RATE_LIMIT: RateLimit = {
+  limit: 240,
+  windowSeconds: 60,
+};
 /** Visits a person may record in a minute: every resource page they open. */
 export const RECENT_VISIT_RATE_LIMIT: RateLimit = {
   limit: 120,
@@ -43,7 +56,22 @@ export type RateBucket =
   | "question"
   | "question_answer"
   | "question_verify"
-  | "recent_visit";
+  | "recent_visit"
+  | "browser_read";
+
+/**
+ * Whether a take is the answer warm-up's own query (answer-warm-up.ts): a
+ * service account under the prefix the service account schema refuses to
+ * any declared account, so only the core reads as one. Its reads are paced by
+ * the background admission lane, behind every reader, and bounded by pages
+ * times shapes per pass; Cerbos still decides each and audit_event records
+ * it. A query-rate count would only space them out (docs/decisions/semantic.md,
+ * "Answers warmed before readers ask").
+ */
+const warmQuery = (principal: Principal, bucket: RateBucket) =>
+  bucket === "query" &&
+  principal.kind === "service_account" &&
+  principal.id.startsWith(WARM_ACCOUNT_PREFIX);
 
 export type Taken =
   { allowed: true } | { allowed: false; retryAfter: number; first?: boolean };
@@ -99,6 +127,11 @@ export function createRateLimiter(
   options: {
     /** Hears a sweep that failed; the takes it followed are counted already. */
     onSweepError?: (error: unknown) => void;
+    /**
+     * Lets the answer warm-up's own queries through uncounted (warmQuery):
+     * only the api's one query limiter turns it on.
+     */
+    warmUncounted?: boolean;
   } = {},
 ): RateLimiter {
   const limitsFor = (
@@ -111,6 +144,7 @@ export function createRateLimiter(
     if (bucket === "question_answer") return QUESTION_ANSWER_RATE_LIMIT;
     if (bucket === "question_verify") return QUESTION_VERIFY_RATE_LIMIT;
     if (bucket === "recent_visit") return RECENT_VISIT_RATE_LIMIT;
+    if (bucket === "browser_read") return BROWSER_READ_RATE_LIMIT;
     if (
       configured === QUERY_RATE_LIMIT &&
       purpose === "dataset_query" &&
@@ -220,6 +254,8 @@ export function createRateLimiter(
     async peek(principal, bucket = "query", purpose) {
       if (principal.kind === "anonymous" && hasAnonymousAdmission())
         return { allowed: true };
+      if (options.warmUncounted === true && warmQuery(principal, bucket))
+        return { allowed: true };
       const limits = limitsFor(principal, bucket, purpose);
       const { rows } = await pool.query<{ count: number; retry_after: number }>(
         PEEK,
@@ -243,6 +279,8 @@ export function createRateLimiter(
         typeof bucketOrFirstRefusal === "string"
           ? bucketOrFirstRefusal
           : "query";
+      if (options.warmUncounted === true && warmQuery(principal, bucket))
+        return { allowed: true };
       const limits = limitsFor(principal, bucket, purpose);
       const row = await count(principal, limits.windowSeconds, bucket);
       // A principal's first query of a window is when old windows go.

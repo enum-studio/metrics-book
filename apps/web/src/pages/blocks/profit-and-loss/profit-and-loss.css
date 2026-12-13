@@ -35,8 +35,8 @@
   overscroll-behavior-x: contain;
 }
 .mb-pl:focus-visible {
-  outline: var(--mb-focus-width) solid var(--mb-accent);
-  outline-offset: calc(var(--mb-focus-width) * -1);
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: calc(var(--mb-focus-width, 2px) * -1);
 }
 .mb-pl table {
   --mb-pl-change: 6.5rem;
@@ -157,8 +157,8 @@
   background: var(--mb-state-hover);
 }
 .mb-pl-fold:focus-visible {
-  outline: var(--mb-focus-width) solid var(--mb-accent);
-  outline-offset: var(--mb-focus-offset);
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset, 2px);
 }
 .mb-pl-fold > svg {
   transition: transform var(--mb-duration-short) var(--mb-ease);
@@ -175,8 +175,8 @@
   text-underline-offset: 0.2em;
 }
 .mb-pl-link:focus-visible {
-  outline: var(--mb-focus-width) solid var(--mb-accent);
-  outline-offset: var(--mb-focus-offset);
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset, 2px);
   border-radius: var(--radius-control);
 }
 /* The period's total is the column a reader comes for. */

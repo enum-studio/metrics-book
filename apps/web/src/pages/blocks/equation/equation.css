@@ -20,8 +20,8 @@
   }
 
   [data-equation-card]:has(> .equation-link:focus-visible) {
-    outline: var(--mb-focus-width) solid var(--mb-accent);
-    outline-offset: var(--mb-focus-offset);
+    outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+    outline-offset: var(--mb-focus-offset, 2px);
   }
 
   /* Another control in the card stays on top of the stretched link. */
