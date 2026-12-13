@@ -28,6 +28,7 @@ from image_pins_security_test import (
     STAGE_CHOICES,
     STAGE_VARIABLES,
     instructions,
+    read_dockerfile,
     unquote,
     words,
 )
@@ -1150,7 +1151,7 @@ def dbt_packages_problems(source: str) -> list[str]:
                 references.append(fields[0])
         for reference in references:
             for value in stage_values(reference):
-                if "$" in value or value.isdigit():
+                if "$" in value or re.fullmatch(r"[+-]?[0-9]+", value):
                     problems.append(f"stage reference by {value}: {line}")
                 elif value.lower() == "dbt_packages":
                     exits.append(line)
@@ -1198,7 +1199,8 @@ def test_every_dockerfile_base_and_frontend_is_pinned(flags: str) -> None:
                 assert re.findall(r"(?i)from=dbt_packages\b.*$", source, re.M) == [
                     DBT_PACKAGES_EXIT[len("COPY --") :]
                 ], name
-                assert dbt_packages_problems(source) == [], name
+                # BuildKit ends a line on LF alone, so the parser reads the bytes.
+                assert dbt_packages_problems(read_dockerfile(root / name)) == [], name
         for line in source.splitlines():
             if line.startswith("# syntax="):
                 assert DIGEST_PINNED.search(line), (name, line)
@@ -1247,6 +1249,21 @@ STAGE_AFTER_DBT_PACKAGES = "FROM scratch AS private_state\n"
             "", "RUN --mount=from=Dbt_Packages,target=/x true\n", id="mount-case"
         ),
         pytest.param("", "COPY --from=1 / /x\n", id="index"),
+        pytest.param("", "COPY --from=+1 / /x\n", id="signed-index"),
+        # BuildKit reads a lone CR as part of the comment, so the heredoc that
+        # newline translation would see never starts.
+        pytest.param(
+            "",
+            "# note\rRUN cat <<EOF\nCOPY --from=1 /project/transform /x\n"
+            "RUN <<X\nEOF\nX\n",
+            id="lone-carriage-return",
+        ),
+        pytest.param(
+            "",
+            "# note\rRUN cat <<EOF\nRUN --mount=from=1,target=/m true\n"
+            "RUN <<X\nEOF\nX\n",
+            id="lone-carriage-return-mount",
+        ),
         pytest.param("", "COPY --from=${STAGE} / /x\n", id="braced-variable"),
         pytest.param("", "COPY --from=$STAGE / /x\n", id="variable"),
         pytest.param("", "RUN echo ${DBT_PACKAGES_IMAGE}\n", id="read-elsewhere"),
@@ -1270,7 +1287,7 @@ STAGE_AFTER_DBT_PACKAGES = "FROM scratch AS private_state\n"
     ],
 )
 def test_the_dbt_packages_image_stays_in_its_stage(stage: str, step: str) -> None:
-    source = JOBS_DOCKERFILE.read_text()
+    source = read_dockerfile(JOBS_DOCKERFILE)
     assert dbt_packages_problems(source) == []
     assert source.count(STAGE_AFTER_DBT_PACKAGES) == 1
     assert source.count(DBT_PACKAGES_EXIT + "\n") == 1
