@@ -15,6 +15,7 @@ import {
   type PivotPart,
 } from "@metrics-book/charts/page-queries";
 import { api, ApiError, read } from "../../../api/client";
+import { resultPage } from "../../../api/result-page";
 import {
   metricDefinition,
   pageRead,
@@ -121,14 +122,11 @@ export const pivotPartQuery = (
         let partial = !add(answer.result);
         let cursor = partial ? null : answer.next_cursor;
         while (answer.result_id !== null && cursor !== null) {
-          const next = await read(
-            api.GET("/api/v1/query-results/{id}", {
-              signal,
-              params: {
-                path: { id: answer.result_id },
-                query: { cursor, page_size: built.page_size },
-              },
-            }),
+          const next = await resultPage(
+            answer.result_id,
+            cursor,
+            built.page_size,
+            signal,
           );
           if (!add(next.result)) partial = true;
           cursor = partial ? null : next.next_cursor;

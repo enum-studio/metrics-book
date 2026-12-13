@@ -52,6 +52,7 @@ import {
   PAGE_READ_HEAD_START,
   PAGE_READ_LANES,
   PAGE_READ_STORING_LANES,
+  resultWriterSlots,
 } from "./page-read-lanes.js";
 
 export { ALERTS_PART };
@@ -672,6 +673,8 @@ export function createPageRead(deps: Deps) {
       );
     // The query nearest the top of the page reaches anfra first.
     const gate = priorityGate(PAGE_READ_ANFRA_LANES);
+    // Its stored answers, published or publishing, hold at most these.
+    const writers = resultWriterSlots();
     // An answer whose result row is still being written waits here, not in
     // its lane, and its parts go once the row commits. A failed insert of
     // the read's rows, or a send that fails, stops the read: nothing more is
@@ -716,6 +719,9 @@ export function createPageRead(deps: Deps) {
               },
               anfraGate: gate(index, signal),
               place: { rank: index, read: requestId },
+              // A stored answer is sent before its stored result lands.
+              publishInBackground: true,
+              resultWriters: writers,
             },
           );
           timings.push({
@@ -811,7 +817,11 @@ export function createPageRead(deps: Deps) {
           alerts: await deps.alerts.evaluateInRead(
             principal,
             alerts.rules,
-            { requestId, place: { rank, read: requestId } },
+            {
+              requestId,
+              place: { rank, read: requestId },
+              resultWriters: writers,
+            },
             signal,
           ),
         };

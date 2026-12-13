@@ -68,6 +68,8 @@ function read(
 ) {
   const order: string[] = [];
   const calls: { rules: readonly string[]; read: AlertRead }[] = [];
+  // The result writer slots each query was given.
+  const writers = new Set<unknown>();
   const limiter = {
     take: () => Promise.resolve({ allowed: true }),
     peek: () => Promise.resolve({ allowed: true }),
@@ -77,8 +79,9 @@ function read(
     "queryDataset" | "queryPageDataset" | "weekStarts"
   > = {
     weekStarts: "monday",
-    queryDataset: (_principal, input) => {
+    queryDataset: (_principal, input, options) => {
       order.push("query");
+      writers.add(options?.resultWriters);
       return Promise.resolve(answerTo(input.aql));
     },
   };
@@ -127,6 +130,7 @@ function read(
   return {
     order,
     calls,
+    writers,
     async run(
       principal: Principal = reader,
       input: PageReadInput = {},
@@ -187,10 +191,16 @@ describe("an alerts block in the page read", () => {
     // Each takes the read's request and the rank of the query after it, so
     // anfra runs it where the page draws it. No read token: each value query
     // pays its own, as through GET /api/v1/alerts.
+    // Its value queries share the read's result writer slots, the very
+    // ones its other queries hold, so the read stays within them.
+    expect(page.writers.size).toBe(1);
+    const [slots] = page.writers;
+    expect(slots).toBeDefined();
     for (const { read: carried } of page.calls) {
       expect(carried).toEqual({
         requestId: "request-1",
         place: { rank: carried.place.rank, read: "request-1" },
+        resultWriters: slots,
       });
     }
     // The first follows the tiles' query; the last follows every query.
