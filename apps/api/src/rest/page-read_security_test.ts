@@ -207,7 +207,7 @@ const pages: PageCatalog = {
           "sales/alerts",
         ],
       },
-      { name: "Finance", pages: ["finance/costs"] },
+      { name: "Finance", pages: ["finance/costs", "finance/margin"] },
       { name: "Metrics Book", book: true, pages: [NAMING_GUIDE.path] },
     ],
     filters: [
@@ -247,6 +247,21 @@ const pages: PageCatalog = {
     },
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
+    // Two datasets, the second's block after three of the first, so a read
+    // of it pays two batches and the second's query waits for a lane.
+    {
+      ...page("finance/margin", ["finance_viewer"], []),
+      sections: [
+        {
+          blocks: [
+            { kpi_tiles: { metrics: [SALES] } },
+            { trend: { metrics: [SALES] } },
+            { trend: { metrics: [SALES], grain: "month", window: 13 } },
+            { kpi_tiles: { metrics: [COGS] } },
+          ],
+        },
+      ],
+    },
     // Two datasets: a read of it runs two batches.
     page("finance/mix", ["finance_viewer"], [SALES, COGS]),
     NAMING_GUIDE,
@@ -1364,6 +1379,106 @@ describe("a read's opening token", () => {
     expect(sql).toHaveLength(1);
     expect(takes).toBe(1);
     expect(await counted(reader)).toBe(1);
+  });
+
+  it("pays every planned dataset's batch before its first query runs", async () => {
+    const counting = createRateLimiter(pool, {
+      limit: 1000,
+      windowSeconds: 86400,
+    });
+    // How many queries had gone to the engine when each token was asked.
+    const asked: number[] = [];
+    const { pageRead, sql } = services([], {
+      limiter: {
+        peek: (...args) => counting.peek(...args),
+        take(...args) {
+          asked.push(sql.length);
+          return counting.take(...args);
+        },
+      },
+    });
+    const reader = person(["viewer", "finance_viewer"]);
+    const lines: PageReadLine[] = [];
+    await (
+      await pageRead.start(reader, "finance/margin", {}, randomUUID())
+    ).run((line) => {
+      lines.push(line);
+    });
+    expect(lines.at(-1)).toMatchObject({ done: true });
+    // The opening token while planning, the second dataset's as the read
+    // starts, before any query has run, though its own query waits for a
+    // lane behind the first dataset's: each dataset pays once.
+    expect(asked).toEqual([0, 0]);
+    expect(await counted(reader)).toBe(2);
+  });
+
+  it("reads the latest catalog sync once, and each dataset's row policy once, for all of a read's queries", async () => {
+    const { pageRead, sql } = services([]);
+    const reader = person(["viewer", "finance_viewer"]);
+    const read = async () => {
+      await (
+        await pageRead.start(reader, "finance/margin", {}, randomUUID())
+      ).run(() => undefined);
+    };
+    // A fresh service: no answer it keeps spares a query the path that
+    // checks its definitions against the latest sync.
+    const statements: string[] = [];
+    const query = pool.query.bind(pool) as (...request: unknown[]) => unknown;
+    (pool as { query: unknown }).query = (...request: unknown[]) => {
+      statements.push(String(request[0]));
+      return query(...request);
+    };
+    const before = sql.length;
+    try {
+      await read();
+    } finally {
+      // The prototype's query again, for every later test.
+      delete (pool as { query?: unknown }).query;
+    }
+    // More queries than datasets: three of the page's blocks read one.
+    expect(sql.length - before).toBeGreaterThan(2);
+    expect(
+      statements.filter((text) =>
+        text.startsWith("select id from catalog_sync where status = 'passed'"),
+      ),
+    ).toHaveLength(1);
+    // Each dataset's row policy check is read once, for all its queries.
+    expect(
+      statements.filter((text) =>
+        text.startsWith("select name,attrs->'row_scoped'"),
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("refuses every query of a dataset whose published row policy disagrees, though the read checks it once", async () => {
+    // The image holds a row rule for the sales dataset while the published
+    // catalog says it is not row scoped: every one of its queries in the
+    // read is refused, not only the first, and the costs dataset answers.
+    const reader = {
+      ...person(["viewer", "finance_viewer"]),
+      attributes: { markets: ["DK"] },
+    };
+    const { pageRead, sql } = services([COUNTRY]);
+    const started = await pageRead.start(
+      reader,
+      "finance/margin",
+      {},
+      randomUUID(),
+    );
+    const sales = started.plan.queries.filter(
+      (query) => query.dataset === SALES.dataset,
+    );
+    expect(sales.length).toBeGreaterThan(1);
+    const lines: PageReadLine[] = [];
+    await started.run((line) => {
+      lines.push(line);
+    });
+    const answered = parts(lines).filter((line) => !("error" in line));
+    const refused = parts(lines).filter((line) => "error" in line);
+    expect(answered.length).toBeGreaterThan(0);
+    expect(refused.length).toBeGreaterThanOrEqual(3);
+    // Only the costs dataset's queries reached the engine.
+    expect(sql).toHaveLength(started.plan.queries.length - sales.length);
   });
 
   it("charges a browser session one browser token a read, and every other credential the query bucket by batch", async () => {
