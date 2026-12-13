@@ -2,8 +2,9 @@
 
 Status: proposed, 13 December 2026. Design only: nothing is built. It
 changes load-bearing rule 4, so it waits for Martin's go-ahead before any
-code. A security review of the design (Opus, 13 December) approved it with
-changes; every finding is folded in below.
+code. A security review of the design (Opus, 13 December) approved it
+after its findings were folded in below. The built code gets its own
+security review, against the tests listed at the end.
 
 ## The point
 
@@ -165,9 +166,10 @@ in memory and in `compiled_sql` (a new `columns` text column, capped like
 
 1. **Before sending.** The compile columns' names must equal the SQL's output
    names, exactly and in order, from the plan parse the proofs already do. A
-   mismatch keeps `lang: "aql"` for this key for the rest of the process.
-   This keeps a shape that always mismatches from costing a second warehouse
-   run on every read.
+   mismatch keeps `lang: "aql"` for this key for the rest of the process, and
+   so does a plan parse that cannot name every output (a `*`, or an
+   expression without a name). This keeps a shape that always mismatches
+   from costing a second warehouse run on every read.
 2. **Merged as anfra merges them.** The answer's columns take the compile's
    metadata by name and the types (`arrow_type`, `db_type`) from the run's
    header, as `describeColumns` does.
@@ -175,7 +177,8 @@ in memory and in `compiled_sql` (a new `columns` text column, capped like
    exactly the compile columns' names, in order and byte for byte, with no
    case folding. The existing duplicate and row-width checks in `parse.ts`
    (`validateQueryRows`) still run. A mismatch refuses the answer, deletes
-   the row, and the request reruns as `lang: "aql"`.
+   the row, adds the key to the same process-wide list as check 1, and the
+   request reruns as `lang: "aql"`.
 
 Every consumer takes the merged columns: masking, the result writer, the
 audit's `metrics` list, date grains and the kept-answer header.
@@ -255,7 +258,10 @@ Each `compiled_sql` row carries an HMAC-SHA256, as `kept_answer` does
 - **Message.** A domain tag, then a canonical serialisation of the key,
   compiler, dataset, AQL, input, compile digest, UTC day, data source,
   columns and SQL. `input` is jsonb, which Postgres rewrites, so the MAC is
-  over the canonical form the api wrote, not the stored text.
+  over a canonical form, not the stored text: sorted keys, no whitespace and
+  one fixed way of writing numbers. At read time the api rebuilds the same
+  bytes from the parsed value; a form that drifted would make every row a
+  miss, a cost but no exposure.
 - **Check.** `timingSafeEqual`, under the current key only, never a list of
   past keys. The MAC is checked before any `memory.set` from Postgres: the
   boot preload, a read on a miss, and anything `keptUnread` feeds. A row
@@ -281,7 +287,7 @@ compute, and the writer can also read every row.
 | Change a stored row | No: refused or replaced | No | No: the MAC covers every field |
 | Move a row to another key | No | No | No: the key is in the MAC |
 | Put back a row the api wrote, same key | Same SQL, nothing gained | Nothing: not run as SQL | Same SQL, unless the key missed an input: below |
-| Put back a row the api deleted for a mismatch | anfra replaces it again | Nothing | Refused: the process denylists it (below) |
+| Put back a row the api deleted for a mismatch | anfra replaces it again | Nothing | Refused in this process; served at most once per new process until its background compile catches it |
 | Delete rows | Costs a compile | Costs a compile | Costs a compile |
 | Make a query refuse | Yes, with SQL that fails the proof | Yes | No: a failed MAC is a miss, never proved |
 
@@ -314,20 +320,24 @@ runs and the digest of the whole served source. Compiled SQL is keyed by the
 narrower per-dataset compile digest. So the check stays, off the critical
 path:
 
-- **A background compile.** The first time a process sends SQL that came
-  from Postgres, and the first time it sends any key, it also asks anfra to
-  compile that key after the answer is sent. It runs behind readers through
-  the admission lanes and is audited like the compile ahead
-  (`compile_ahead`, resource `compiled_sql`). The compile ahead cannot do
-  this check: it skips a key it already holds.
+- **A background compile.** The first time a process sends SQL it did not
+  compile for this same request (SQL read from Postgres, or held in memory
+  from an earlier request), it also asks anfra to compile that key after the
+  answer is sent. A key this request just compiled is not checked: anfra
+  would return the same SQL. The compile runs behind readers through the
+  admission lanes and is audited like the compile ahead (`compile_ahead`,
+  resource `compiled_sql`): one audit row per batch of keys checked, naming
+  their count and the mismatches, never an input. A key a row rule shaped is
+  never written to `compiled_sql` by it. The compile ahead cannot do this
+  check: it skips a key it already holds.
 - **On a mismatch** the api deletes the row and its kept answers, upserts
   anfra's fresh SQL with its MAC, logs `compiled_plan_changed`, and adds
   `(key, sha256(old sql))` to an in-process denylist for the life of the
   process. A writer who puts the old row back with its valid MAC finds it
   refused: denylisted SQL is a miss.
-- **Compiler and day.** Memory entries carry the compiler stamp and anfra's
-  instance id, and are dropped when either changes, so an anfra upgrade
-  under a running api sends no old compiler's SQL. Day-keyed SQL compiled
+- **Compiler and day.** Memory entries carry the compiler stamp, and every
+  entry is dropped when the stamp changes or any anfra process restarts, so
+  an anfra upgrade under a running api sends no old compiler's SQL. Day-keyed SQL compiled
   just before UTC midnight is not sent after it: the `DAY_TURN_MS` guard
   that `compiledSqlDay` applies to stored SQL applies to SQL runs too.
 
