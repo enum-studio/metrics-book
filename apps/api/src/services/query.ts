@@ -3599,7 +3599,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                             "delete from query_result where id = $1 and principal_kind = $2 and principal_id = $3",
                             [unlinked, principal.kind, principal.id],
                           );
-                        })().catch(() => undefined);
+                        })().catch((failure: unknown) => {
+                          pool.emit("error", failure);
+                        });
                       throw error;
                     });
                     // Handled here too: a query that throws after handing it
