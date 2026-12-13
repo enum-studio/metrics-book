@@ -655,6 +655,60 @@ describe("a page read's audit rows", () => {
     expect(lines.some((line) => "done" in line)).toBe(false);
   });
 
+  it("sends a browser's complete answer none of its rows when an insert of its result rows fails", async () => {
+    // A browser's complete read: an inline part, and a drawn pivot whose
+    // answer is sent whole while its stored result publishes behind it.
+    const readAs = async (audit: AuditLog) => {
+      const browser: Principal = { ...person(["viewer"]), via: "browser" };
+      const { pageRead } = services([], { audit });
+      const started = await pageRead.start(
+        browser,
+        "sales/drawn-pivots",
+        { inline_complete: true },
+        randomUUID(),
+      );
+      const lines: PageReadLine[] = [];
+      const ran = await started
+        .run((line) => {
+          lines.push(line);
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      const stored = await pool.query(
+        "select 1 from query_result where principal_kind = 'person' and principal_id = $1",
+        [browser.id],
+      );
+      return { ran, lines, stored: stored.rowCount };
+    };
+    // Recorded, the same read sends every row of both parts: the refusal
+    // below is of this path.
+    const sent = await readAs(gated(() => undefined).audit);
+    expect(sent.ran).toBeUndefined();
+    const answers = parts(sent.lines).flatMap((line) =>
+      "answer" in line ? [line.answer] : [],
+    );
+    expect(answers.map((answer) => answer.result_id !== null)).toEqual(
+      expect.arrayContaining([true, false]),
+    );
+    for (const answer of answers) {
+      expect(answer.result.records.length).toBeGreaterThan(0);
+      expect(answer.result.records).toHaveLength(answer.total_rows);
+    }
+    const refused = await readAs(
+      gated((rows) => {
+        if (resultRow(rows))
+          throw new AuditUnavailable({ cause: new Error("the insert failed") });
+      }).audit,
+    );
+    expect(refused.ran).toBeInstanceOf(AuditUnavailable);
+    expect(parts(refused.lines).filter((line) => "answer" in line)).toEqual([]);
+    expect(refused.lines.some((line) => "done" in line)).toBe(false);
+    // Never on record, so its stored result is gone too, once published.
+    expect(refused.stored).toBe(0);
+  });
+
   const decisionRow = (rows: readonly AuditEvent[]) =>
     rows.some((row) => row.action === "query" && row.status === "decided");
 
