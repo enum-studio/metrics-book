@@ -58,7 +58,11 @@ import {
 import { createPageService } from "../services/pages.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createQueryService, type DatasetCatalog } from "../services/query.js";
-import { createRateLimiter, type RateLimiter } from "../services/rate-limit.js";
+import {
+  BROWSER_READ_RATE_LIMIT,
+  createRateLimiter,
+  type RateLimiter,
+} from "../services/rate-limit.js";
 import { ServiceError } from "../services/service-error.js";
 import type { RowJoin, RowRule } from "../services/row-scope.js";
 
@@ -243,6 +247,8 @@ const pages: PageCatalog = {
     },
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
+    // Two datasets: a read of it runs two batches.
+    page("finance/mix", ["finance_viewer"], [SALES, COGS]),
     NAMING_GUIDE,
     {
       ...page("sales/drawn-pivots", "everyone", []),
@@ -1316,6 +1322,70 @@ describe("a read's opening token", () => {
     expect(sql).toHaveLength(1);
     expect(takes).toBe(1);
     expect(await counted(reader)).toBe(1);
+  });
+
+  it("charges a browser session one browser token a read, and every other credential the query bucket by batch", async () => {
+    const { pageRead, sql } = services([]);
+    const roles = ["viewer", "finance_viewer"];
+    const inBucket = async (who: Principal, bucket: string) =>
+      Number(
+        (
+          await pool.query<{ count: number }>(
+            "select coalesce(sum(count),0)::int as count from query_rate where principal_kind=$1 and principal_id=$2 and bucket=$3",
+            [who.kind, who.id, bucket],
+          )
+        ).rows[0]?.count,
+      );
+    const read = async (who: Principal) => {
+      await (
+        await pageRead.start(who, "finance/mix", {}, randomUUID())
+      ).run(() => undefined);
+    };
+    const browser: Principal = {
+      ...person(roles),
+      via: "browser",
+      client_id: null,
+      connection: { kind: "session", id: randomUUID() },
+    };
+    await read(browser);
+    await read(browser);
+    expect(sql).toHaveLength(4);
+    expect(await inBucket(browser, "browser_read")).toBe(2);
+    expect(await counted(browser)).toBe(0);
+    // An OAuth token, an API key and a browser principal with no session
+    // credential pay the query bucket, one token a dataset.
+    const others: Principal[] = [
+      person(roles),
+      {
+        ...person(roles),
+        via: "api",
+        client_id: null,
+        connection: { kind: "api_key", id: randomUUID() },
+      },
+      { ...person(roles), via: "browser", client_id: null },
+    ];
+    for (const who of others) {
+      await read(who);
+      expect(await counted(who)).toBe(2);
+      expect(await inBucket(who, "browser_read")).toBe(0);
+    }
+    // At the browser limit the read is refused before any query runs. The
+    // full count is set in this window and the next, so a window turning
+    // mid test still meets a full one.
+    await migrator.query(
+      `insert into query_rate (principal_kind, principal_id, window_start, count, bucket)
+       select 'person', $1, to_timestamp(floor(extract(epoch from now()) / 60) * 60) + make_interval(secs => step * 60), $2, 'browser_read'
+       from generate_series(0, 1) as step
+       on conflict (bucket, principal_kind, principal_id, window_start) do update set count = excluded.count`,
+      [browser.id, BROWSER_READ_RATE_LIMIT.limit],
+    );
+    const before = sql.length;
+    await expect(read(browser)).rejects.toMatchObject({
+      status: 429,
+      code: "rate_limited",
+    });
+    expect(sql).toHaveLength(before);
+    expect(await counted(browser)).toBe(0);
   });
 
   it("refuses at the limit before any query, and a read refused while planning still counts", async () => {

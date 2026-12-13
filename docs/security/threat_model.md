@@ -1102,7 +1102,16 @@ file and grants no read or write operation.
   (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
   `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
   dataset. So a signed-in principal pays one limiter token for each distinct
-  dataset a page read queries. A page read takes its opening token while it
+  dataset a page read queries. A person reading through a browser session
+  (`via: "browser"` with a session credential, an impersonated read included)
+  is the exception: each page or goals read takes one token from their own
+  `browser_read` bucket, 240 a minute (`BROWSER_READ_RATE_LIMIT`), and its
+  batches draw nothing more, so clicking quickly through pages with the next
+  page prefetched is never refused while the `query` bucket stays at 60 for
+  their ad hoc queries, search and alerts. Each read is still held to its own
+  query cap, and every query in it decided by Cerbos and audited. An API key,
+  an OAuth token (MCP, `mb`) and a service account pay the `query` bucket by
+  batch as before; an anonymous visitor is bounded by admission. A page read takes its opening token while it
   decides and plans the page, and runs nothing until the token clears; a read
   refused while planning has still paid it, a hidden page and a missing one
   alike, and answers with planning's own refusal. The delete of windows
@@ -4242,7 +4251,9 @@ the route in `apps/api/src/rest/pages.ts`.
 - **Bounds.** A read runs at most 40 queries and refuses a page that needs
   more with `page.too_many_queries` before any query runs. It pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
-  dataset and each further dataset draws one more, as a goals read does.
+  dataset and each further dataset draws one more, as a goals read does. A
+  browser session's read pays one `browser_read` token for the whole read
+  instead (B1, the api's query limits).
   An alerts block's value queries are outside both: each pays its own
   token, as through `GET /api/v1/alerts` (B3, "Alerts evaluated as the
   viewer"). `"plan": true` runs nothing and draws no limiter token for a
@@ -10446,7 +10457,8 @@ the request, as every data read does.
 A goals read draws on the query rate bucket once per dataset batch: a batch is
 one dataset and date column, or one dataset, date column and split dimension.
 The first batch is paid by the read's opening token, so a read costs one token
-per batch it runs and at least one. A receipt, held in a module-private
+per batch it runs and at least one. A goals read through a browser session
+pays one `browser_read` token for the whole read, as a page read does. A receipt, held in a module-private
 `WeakMap` and never returned, lets `queryDataset` skip its own count for a
 query the goals service has already paid for; it is bound to one principal and
 one request and is unforgeable. Every query is still decided by Cerbos, masked

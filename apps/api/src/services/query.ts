@@ -488,10 +488,17 @@ type Prepaid = {
 };
 const prepaidReads = new WeakMap<object, Prepaid>();
 
-async function takeToken(limiter: RateLimiter, principal: Principal) {
+async function takeToken(
+  limiter: RateLimiter,
+  principal: Principal,
+  bucket: "query" | "browser_read" = "query",
+) {
   let taken: Awaited<ReturnType<RateLimiter["take"]>>;
   try {
-    taken = await limiter.take(principal, "query", "dataset_query");
+    taken =
+      bucket === "browser_read"
+        ? await limiter.take(principal, bucket)
+        : await limiter.take(principal, bucket, "dataset_query");
   } catch (cause) {
     throw unavailable(cause);
   }
@@ -504,14 +511,36 @@ async function takeToken(limiter: RateLimiter, principal: Principal) {
     );
 }
 
-/** Takes the read's opening token and returns the receipt its batches draw on. */
+/**
+ * A signed-in person reading through a browser session: their page and
+ * goals reads pay one token a read from the browser bucket. An API key,
+ * an OAuth token (MCP, `mb`), a service account and an anonymous visitor
+ * keep paying the query bucket by batch. An impersonated read is a browser
+ * read too, counted for the person it reads as.
+ */
+const readsInBrowser = (principal: Principal) =>
+  principal.kind === "person" &&
+  principal.via === "browser" &&
+  principal.connection?.kind === "session";
+
+/**
+ * Takes the read's opening token and returns the receipt its batches draw
+ * on. A browser read's one token pays all its batches; any other caller's
+ * opening token pays its first batch, and each further batch draws one more.
+ */
 export async function openPrepaidRead(
   limiter: RateLimiter,
   principal: Principal,
 ): Promise<PrepaidRead> {
-  await takeToken(limiter, principal);
+  const browser = readsInBrowser(principal);
+  await takeToken(limiter, principal, browser ? "browser_read" : "query");
   const receipt = Object.freeze({ kind: "prepaid_read" as const });
-  prepaidReads.set(receipt, { principal, limiter, credit: 1, paid: new Map() });
+  prepaidReads.set(receipt, {
+    principal,
+    limiter,
+    credit: browser ? Number.POSITIVE_INFINITY : 1,
+    paid: new Map(),
+  });
   return receipt;
 }
 

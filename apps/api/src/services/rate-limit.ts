@@ -32,6 +32,18 @@ export const QUESTION_VERIFY_RATE_LIMIT: RateLimit = {
   limit: 20,
   windowSeconds: 3600,
 };
+/**
+ * Page and goals reads a signed-in person may open in their browser in a
+ * minute, one token a read whatever its datasets: four a second, a click
+ * every half second with the next page's prefetch. Each read is still
+ * bounded by its own query cap, and every query in it is decided and
+ * audited. Its own bucket, so navigating never spends the query limit that
+ * a person's ad hoc queries, search and alerts draw on.
+ */
+export const BROWSER_READ_RATE_LIMIT: RateLimit = {
+  limit: 240,
+  windowSeconds: 60,
+};
 /** Visits a person may record in a minute: every resource page they open. */
 export const RECENT_VISIT_RATE_LIMIT: RateLimit = {
   limit: 120,
@@ -43,7 +55,8 @@ export type RateBucket =
   | "question"
   | "question_answer"
   | "question_verify"
-  | "recent_visit";
+  | "recent_visit"
+  | "browser_read";
 
 export type Taken =
   { allowed: true } | { allowed: false; retryAfter: number; first?: boolean };
@@ -111,6 +124,7 @@ export function createRateLimiter(
     if (bucket === "question_answer") return QUESTION_ANSWER_RATE_LIMIT;
     if (bucket === "question_verify") return QUESTION_VERIFY_RATE_LIMIT;
     if (bucket === "recent_visit") return RECENT_VISIT_RATE_LIMIT;
+    if (bucket === "browser_read") return BROWSER_READ_RATE_LIMIT;
     if (
       configured === QUERY_RATE_LIMIT &&
       purpose === "dataset_query" &&
