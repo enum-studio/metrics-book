@@ -9,6 +9,24 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.7 (2026-12-13)
+
+A page opens sooner. A signed-in browser gets a page read's whole answer in
+the response, and the stored copy for CSV links is published after it, off
+the reader's path. A page screen's code loads as two files instead of
+dozens, and its data read is sent first. A page read writes its audit rows
+together. Jobs images start faster with precompiled bytecode.
+
+Project format 4. To upgrade: `mb upgrade 0.5.7`.
+
+- Fetch dbt packages on the build host's own platform ([#494](https://github.com/enum-studio/metrics-book/pull/494))
+- Send a signed-in browser's page read its whole answer and publish the stored copy after ([#493](https://github.com/enum-studio/metrics-book/pull/493))
+- Ship the standard library's and pip's bytecode in the jobs images ([#492](https://github.com/enum-studio/metrics-book/pull/492))
+- Compile the emulated core's bytecode natively and give the packages test its own part ([#491](https://github.com/enum-studio/metrics-book/pull/491))
+- Load a page screen's code in a few chunks, and send its read first ([#490](https://github.com/enum-studio/metrics-book/pull/490))
+- Pass a caller's own error through the published readers unchanged ([#488](https://github.com/enum-studio/metrics-book/pull/488))
+- Write a page read's audit rows together and send each answer once its row commits ([#487](https://github.com/enum-studio/metrics-book/pull/487))
+
 ## 0.5.6 (2026-12-13)
 
 A page's first read compiles half as much. Every page's default queries are

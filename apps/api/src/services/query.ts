@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { timed, untimed } from "../http/timing.js";
 import { waitForPublication } from "./query-publication.js";
+import type { ResultWriterSlots } from "./page-read-lanes.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import {
   catalogTagPolicies,
@@ -104,6 +105,7 @@ import {
   QUERY_MCP_MAX_BYTES,
   AnfraQueueTimeout,
   ANSWER_CACHE_BYTES,
+  ANSWER_HEAP_EXPANSION,
   QUERY_ANSWER_BYTES_HELD,
   type SemanticEngine,
   SemanticRefusal,
@@ -210,6 +212,11 @@ export type QueryDeps = {
   keptAnswers?: KeptAnswerStore;
   /** The clock the compiled SQL's UTC day is read from. */
   now?: () => number;
+  /**
+   * Overrides a whole browser answer's bounds in serialized bytes, each and
+   * together; for tests that prove the fallback to pages.
+   */
+  wholeAnswerBytes?: { each: number; together: number };
 };
 
 export type QueryInput = {
@@ -428,6 +435,21 @@ export interface QueryService {
        * dataset and query it was minted for.
        */
       rowScopeCheck?: RowScopeCheck;
+      /**
+       * A page read's answer: once its rows are read, proved, decided,
+       * audited and masked, it is answered with its first page while the
+       * stored result is published in the background, as an MCP query's is
+       * (decisions/semantic.md). A later page or CSV request waits for that
+       * publication. A signed-in reader's only: never an anonymous one's or a
+       * page export's.
+       */
+      publishInBackground?: boolean;
+      /**
+       * A page read's writer slots: the query takes one before it opens a
+       * result writer and gives it back once the writer holds no result
+       * connection, its background publication settled.
+       */
+      resultWriters?: ResultWriterSlots;
     },
   ): Promise<QueryAnswer>;
 }
@@ -527,6 +549,59 @@ export async function payPrepaidBatch(
 export const QUERY_SEND_GRACE_MS = 5000;
 export const QUERY_MINIMUM_SEND_BYTES_PER_SECOND = 256 * 1024;
 const ANSWER_SHARE = QUERY_ANSWER_BYTES_HELD / 2;
+
+type WholeCell = string | boolean | null;
+// A signed-in browser read's whole answer is sent in the read, not paged
+// from its stored result, since the browser reads every page of it at once
+// (decisions/semantic.md). Each at most what one principal's held-answer
+// share admits, in serialized bytes; together at most a quarter of the heap
+// the api's sizing gives kept answers, and never less than one. Past either,
+// the answer is paged as before.
+const WHOLE_ANSWER_MAX_BYTES = ANSWER_SHARE / 2;
+const WHOLE_ANSWERS_BYTES = Math.max(
+  WHOLE_ANSWER_MAX_BYTES,
+  // Rows take about ANSWER_HEAP_EXPANSION times their serialized bytes on
+  // the heap, which is what the kept answers' sizing counts.
+  Math.floor(ANSWER_CACHE_BYTES / 4 / ANSWER_HEAP_EXPANSION),
+);
+/** Serialized bytes of whole answers being gathered now, for tests. */
+export const wholeAnswersHeld = () => wholeAnswersBytes;
+let wholeAnswersBytes = 0;
+function wholeAnswer(
+  bounds = { each: WHOLE_ANSWER_MAX_BYTES, together: WHOLE_ANSWERS_BYTES },
+) {
+  let rows: WholeCell[][] | undefined = [];
+  let bytes = 0;
+  const release = () => {
+    wholeAnswersBytes -= bytes;
+    bytes = 0;
+    rows = undefined;
+  };
+  return {
+    /** Keeps the batch, or gives the whole answer up past either bound. */
+    add(batch: readonly (readonly WholeCell[])[]) {
+      if (rows === undefined) return;
+      let added = 0;
+      for (const row of batch)
+        added += Buffer.byteLength(JSON.stringify(row)) + 1;
+      if (
+        bytes + added > bounds.each ||
+        wholeAnswersBytes + added > bounds.together
+      ) {
+        release();
+        return;
+      }
+      wholeAnswersBytes += added;
+      bytes += added;
+      for (const row of batch) rows.push([...row]);
+    },
+    /** Every row, or undefined once given up or released. */
+    get rows(): WholeCell[][] | undefined {
+      return rows;
+    },
+    release,
+  };
+}
 export const QUERY_BUDGET_RETRY_SECONDS = Math.ceil(
   QUERY_SEND_GRACE_MS / 1000 +
     ANSWER_SHARE / 2 / QUERY_MINIMUM_SEND_BYTES_PER_SECOND,
@@ -2419,6 +2494,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
         boundByExport,
         rowScopeCheck,
         place,
+        publishInBackground = false,
+        resultWriters,
       } = {},
       inline = false,
     ) =>
@@ -2477,6 +2554,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
         let unlistenFlight: (() => void) | undefined;
         let writer: ResultWriter | undefined;
         let staged: ReturnType<typeof stageInlinePage>;
+        let whole: ReturnType<typeof wholeAnswer> | undefined;
+        // The read's writer slot, held until the writer's connection is free.
+        let writerSlot: (() => void) | undefined;
         let storedId: string | undefined;
         let storedRows = 0,
           storedBytes = 0;
@@ -2766,12 +2846,29 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 principal.via === "mcp" &&
                 prepareAnswer !== undefined &&
                 answerMaxBytes === QUERY_MCP_MAX_BYTES;
+              const handoff =
+                mcpHandoff ||
+                (publishInBackground &&
+                  principal.kind !== "anonymous" &&
+                  principal.page_export === undefined);
+              // A browser that asked for a complete answer gets every row of
+              // it, masked as the stored rows are, while those publish.
+              if (
+                inline &&
+                handoff &&
+                !sort &&
+                principal.kind === "person" &&
+                principal.via === "browser"
+              )
+                whole = wholeAnswer(deps.wholeAnswerBytes);
               const openWriter = async () => {
+                if (writer === undefined && writerSlot === undefined)
+                  writerSlot = await resultWriters?.acquire(deadline);
                 const active = (writer ??= await results.create(principal, {
                   dataset,
                   aqlHash: requestedHash,
                   columns,
-                  allowHandoff: mcpHandoff,
+                  allowHandoff: handoff,
                   ...(!sort && { firstPageSize: page_size ?? 100 }),
                   rowScope,
                   // Read when the answer is finished, after every tag it
@@ -2944,6 +3041,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   masking && !masked ? masking.mask(received) : received;
                 signal.throwIfAborted();
                 lease.signal.throwIfAborted();
+                whole?.add(rows);
                 if (!staged?.append(rows)) {
                   const active = await openWriter();
                   if (signal.aborted || lease.signal.aborted) {
@@ -3274,7 +3372,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       await openWriter()
                     ).finish(
                       sha256(streamed.sql),
-                      mcpHandoff
+                      handoff
                         ? { pool, pageSize: page_size ?? 100, sort }
                         : undefined,
                     );
@@ -3308,9 +3406,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   isMeasure: column.isMeasure || metrics.has(column.fieldName),
                 }));
               }
+              // Every stored row, when the read kept them all.
+              let wholeRows =
+                stored.id !== null && whole?.rows?.length === stored.totalRows
+                  ? whole.rows
+                  : undefined;
               const firstPage = (size = page_size ?? 100) => {
+                if (wholeRows !== undefined) size = wholeRows.length;
                 const held =
-                  stored.id === null ? stored.completePage : stored.firstPage;
+                  stored.id === null
+                    ? stored.completePage
+                    : (wholeRows ?? stored.firstPage);
                 if (held === undefined) {
                   if (stored.id === null)
                     throw new Error("Missing inline rows");
@@ -3411,35 +3517,58 @@ export function createQueryService(deps: QueryDeps): QueryService {
               )
                 throw new AnswerTooLarge(pageBytes(), answerMaxBytes);
               const sqlHash = answer.sql_hash;
-              const rows = answer.result.records.length;
-              answers.set(answer, {
-                sizing: new WeakRef(answer),
-                mcp: answerMaxBytes === QUERY_MCP_MAX_BYTES,
-                principal: `${principal.kind}:${principal.id}`,
-                dropped: (code) =>
-                  audit.record({
-                    principal,
-                    requestId,
-                    action: "query",
-                    resource: { kind: "dataset", id: dataset },
-                    dataset,
-                    aqlHash: requestedHash,
-                    ...(rowScope === null && { sqlHash }),
-                    rows,
-                    decision: "allow",
-                    status: code,
-                  }),
-              });
+              const register = (sent: typeof answer) => {
+                const rows = sent.result.records.length;
+                answers.set(sent, {
+                  sizing: new WeakRef(sent),
+                  mcp: answerMaxBytes === QUERY_MCP_MAX_BYTES,
+                  principal: `${principal.kind}:${principal.id}`,
+                  dropped: (code) =>
+                    audit.record({
+                      principal,
+                      requestId,
+                      action: "query",
+                      resource: { kind: "dataset", id: dataset },
+                      dataset,
+                      aqlHash: requestedHash,
+                      ...(rowScope === null && { sqlHash }),
+                      rows,
+                      decision: "allow",
+                      status: code,
+                    }),
+                });
+              };
+              register(answer);
               if (prepareAnswer) {
                 requireStoredAnswer(answer);
                 release = await prepareAnswer(answer, lease.signal);
               } else {
-                release = bufferQueryAnswer(
-                  answer,
-                  Buffer.byteLength(JSON.stringify(answer)),
-                  lease.signal,
-                );
+                try {
+                  release = bufferQueryAnswer(
+                    answer,
+                    Buffer.byteLength(JSON.stringify(answer)),
+                    lease.signal,
+                  );
+                } catch (error) {
+                  // A whole answer the held budget cannot take now is paged.
+                  if (
+                    !(error instanceof AnswerBudgetFull) ||
+                    wholeRows === undefined
+                  )
+                    throw error;
+                  wholeRows = undefined;
+                  whole?.release();
+                  first = await firstPage();
+                  answer = build();
+                  register(answer);
+                  release = bufferQueryAnswer(
+                    answer,
+                    Buffer.byteLength(JSON.stringify(answer)),
+                    lease.signal,
+                  );
+                }
               }
+              whole?.release();
               return answer;
             },
             (result) => ({
@@ -3457,16 +3586,22 @@ export function createQueryService(deps: QueryDeps): QueryService {
               ...(okWritten !== undefined &&
                 prepaid !== undefined && {
                   handOff: (written: Promise<void>) => {
-                    const committed = written.catch(async (error: unknown) => {
-                      // Not on record, so never answered: nothing links
-                      // to the stored result, which goes as on any failure.
-                      if (storedId)
-                        await pool
-                          .query(
+                    const committed = written.catch((error: unknown) => {
+                      // Not on record, so never answered: the read fails
+                      // now. Nothing links to the stored result, which goes
+                      // as on any failure, once a background publication of
+                      // it has settled.
+                      const unlinked = storedId;
+                      if (unlinked)
+                        void (async () => {
+                          await writer?.settled().catch(() => undefined);
+                          await pool.query(
                             "delete from query_result where id = $1 and principal_kind = $2 and principal_id = $3",
-                            [storedId, principal.kind, principal.id],
-                          )
-                          .catch(() => undefined);
+                            [unlinked, principal.kind, principal.id],
+                          );
+                        })().catch((failure: unknown) => {
+                          pool.emit("error", failure);
+                        });
                       throw error;
                     });
                     // Handled here too: a query that throws after handing it
@@ -3505,7 +3640,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
           unlistenFlight?.();
           flightLead?.end();
           staged?.take();
+          whole?.release();
           leave();
+          const free = writerSlot;
+          if (free !== undefined) {
+            if (writer === undefined) free();
+            else void writer.settled().then(free);
+          }
         }
       }),
   };

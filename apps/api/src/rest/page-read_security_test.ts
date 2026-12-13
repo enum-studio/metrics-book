@@ -655,6 +655,134 @@ describe("a page read's audit rows", () => {
     expect(lines.some((line) => "done" in line)).toBe(false);
   });
 
+  it("sends a browser's complete answer none of its rows when an insert of its result rows fails", async () => {
+    // A browser's complete read: an inline part, and a drawn pivot whose
+    // answer is sent whole while its stored result publishes behind it.
+    const readAs = async (audit: AuditLog) => {
+      const browser: Principal = { ...person(["viewer"]), via: "browser" };
+      const { pageRead } = services([], { audit });
+      const started = await pageRead.start(
+        browser,
+        "sales/drawn-pivots",
+        { inline_complete: true },
+        randomUUID(),
+      );
+      const lines: PageReadLine[] = [];
+      const ran = await started
+        .run((line) => {
+          lines.push(line);
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      const stored = async () =>
+        (
+          await pool.query(
+            "select 1 from query_result where principal_kind = 'person' and principal_id = $1",
+            [browser.id],
+          )
+        ).rowCount;
+      return { ran, lines, stored };
+    };
+    // Recorded, the same read sends every row of both parts: the refusal
+    // below is of this path.
+    const sent = await readAs(gated(() => undefined).audit);
+    expect(sent.ran).toBeUndefined();
+    const answers = parts(sent.lines).flatMap((line) =>
+      "answer" in line ? [line.answer] : [],
+    );
+    expect(answers.map((answer) => answer.result_id !== null)).toEqual(
+      expect.arrayContaining([true, false]),
+    );
+    for (const answer of answers) {
+      expect(answer.result.records.length).toBeGreaterThan(0);
+      expect(answer.result.records).toHaveLength(answer.total_rows);
+    }
+    const refused = await readAs(
+      gated((rows) => {
+        if (resultRow(rows))
+          throw new AuditUnavailable({ cause: new Error("the insert failed") });
+      }).audit,
+    );
+    expect(refused.ran).toBeInstanceOf(AuditUnavailable);
+    expect(parts(refused.lines).filter((line) => "answer" in line)).toEqual([]);
+    expect(refused.lines.some((line) => "done" in line)).toBe(false);
+    // Never on record, so its stored result goes too, once published: fail,
+    // never pass, if it has not within four seconds.
+    for (const until = Date.now() + 4000; (await refused.stored()) !== 0;) {
+      if (Date.now() > until)
+        throw new Error("The refused read's stored result is still there");
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  });
+
+  it("refuses a read whose result rows' insert fails before its stored result's publication settles", async () => {
+    const { promise: held, resolve: release } =
+      Promise.withResolvers<undefined>();
+    const { audit } = gated((rows) => {
+      if (resultRow(rows))
+        throw new AuditUnavailable({ cause: new Error("the insert failed") });
+    });
+    const browser: Principal = { ...person(["viewer"]), via: "browser" };
+    const { pageRead, resultStore } = services([], { audit });
+    // Every stored result's writer settles only once released.
+    const create = resultStore.create.bind(resultStore);
+    vi.spyOn(resultStore, "create").mockImplementation(async (...request) => {
+      const writer = await create(...request);
+      return {
+        ...writer,
+        settled: async () => {
+          await writer.settled();
+          await held;
+        },
+      };
+    });
+    const stored = async () =>
+      (
+        await pool.query(
+          "select 1 from query_result where principal_kind = 'person' and principal_id = $1",
+          [browser.id],
+        )
+      ).rowCount;
+    try {
+      const started = await pageRead.start(
+        browser,
+        "sales/drawn-pivots",
+        // The drawn pivot alone: its query's result row is the one refused.
+        { inline_complete: true, blocks: ["0.1"] },
+        randomUUID(),
+      );
+      const lines: PageReadLine[] = [];
+      const outcome = await Promise.race([
+        started
+          .run((line) => {
+            lines.push(line);
+          })
+          .then(
+            () => "answered",
+            (error: unknown) => error,
+          ),
+        new Promise((resolve) => setTimeout(resolve, 5000, "still waiting")),
+      ]);
+      expect(outcome).toBeInstanceOf(AuditUnavailable);
+      expect(parts(lines).filter((line) => "answer" in line)).toEqual([]);
+      expect(lines.some((line) => "done" in line)).toBe(false);
+      // Refused while its stored result still waits to settle: the read
+      // reached that result's handover, and did not wait for it.
+      expect(await stored()).toBe(1);
+    } finally {
+      release(undefined);
+    }
+    // Settled, the stored result nothing links to goes: fail, never pass,
+    // if it has not within four seconds.
+    for (const until = Date.now() + 4000; (await stored()) !== 0;) {
+      if (Date.now() > until)
+        throw new Error("The refused read's stored result is still there");
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  });
+
   const decisionRow = (rows: readonly AuditEvent[]) =>
     rows.some((row) => row.action === "query" && row.status === "decided");
 
@@ -790,6 +918,22 @@ describe("who may read a page's data", () => {
       answer: { result_id: expect.any(String) as unknown, next_cursor: null },
     });
     expect(writes).toHaveBeenCalledTimes(1);
+    // The read answers before its stored result publishes: count once it has,
+    // and fail, never pass, if it has not within four seconds.
+    const kept = (legacy[0] as { answer: { result_id: string } }).answer
+      .result_id;
+    for (const until = Date.now() + 4000; ;) {
+      const published = await pool.query(
+        "select 1 from query_result where id = $1 and publication_xid is null",
+        [kept],
+      );
+      if (published.rowCount === 1) break;
+      if (Date.now() > until)
+        throw new Error(
+          `The page read's stored result ${kept} was not published within 4 s`,
+        );
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     expect(await counts(owner)).toEqual({ results: "1", rows: "1" });
   });
 
@@ -849,9 +993,10 @@ describe("who may read a page's data", () => {
         [requestId],
       );
       // Each query's own decision and data rows sit under the child request
-      // its link_query row names; compare them without that random id.
+      // its link_query row names; compare them without that random id, with
+      // their bytes and masking record.
       const children = await migrator.query<Record<string, unknown>>(
-        "select action, resource_kind, resource_id, decision, reason, dataset, metrics, aql_hash, sql_hash, rows, status, error from audit_event where request_id::text in (select resource_id from audit_event where request_id::text=$1 and action='link_query')",
+        "select action, resource_kind, resource_id, decision, reason, dataset, metrics, aql_hash, sql_hash, rows, bytes, after, status, error from audit_event where request_id::text in (select resource_id from audit_event where request_id::text=$1 and action='link_query')",
         [requestId],
       );
       const rows = (each: readonly Record<string, unknown>[]) =>
@@ -877,6 +1022,15 @@ describe("who may read a page's data", () => {
         stored: parts(lines).filter(
           (line) => "answer" in line && line.answer.result_id !== null,
         ).length,
+        results: [
+          ...new Set(
+            parts(lines).flatMap((line) =>
+              "answer" in line && line.answer.result_id !== null
+                ? [line.answer.result_id]
+                : [],
+            ),
+          ),
+        ],
         audit: rows(audit.rows.filter((row) => row.action !== "link_query")),
         links: audit.rows.filter((row) => row.action === "link_query").length,
         children: rows(children.rows),
@@ -909,7 +1063,32 @@ describe("who may read a page's data", () => {
     expect(keeping.answers).toEqual(agent.answers);
     // Every part of the kept query, merged parts too, carries its result.
     expect(keeping.stored).toBe(agent.plan.queries[0]?.parts.length);
-    expect(keeping.children).toEqual(agent.children);
+    // The kept query's own audit row says its stored result was still
+    // publishing when its answer was sent. Every other field of that row,
+    // and every other row, is the unkept read's.
+    expect(keeping.results).toHaveLength(1);
+    const keptResult = await migrator.query<{ aql_hash: string }>(
+      "select aql_hash from query_result where id = $1",
+      [keeping.results[0]],
+    );
+    const own = keeping.children.filter((row) => !agent.children.includes(row));
+    expect(own.map((row) => JSON.parse(row) as unknown)).toEqual([
+      expect.objectContaining({
+        action: "query",
+        status: "ok",
+        reason: "result_pending",
+        aql_hash: keptResult.rows[0]?.aql_hash,
+      }),
+    ]);
+    expect(
+      keeping.children
+        .map((row) =>
+          row === own[0]
+            ? row.replace('"reason":"result_pending"', '"reason":null')
+            : row,
+        )
+        .sort(),
+    ).toEqual(agent.children);
   });
 
   it("answers a person's plan without running it", async () => {

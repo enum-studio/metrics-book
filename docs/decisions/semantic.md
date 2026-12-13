@@ -528,6 +528,40 @@ same URL while the bearer is valid. An interrupted writer or a publication
 that misses its 20-second deadline returns `result_publication_failed`.
 Run the query again to get a new result in that case.
 
+A signed-in reader's page read publishes the same way, so a stored answer no
+longer sits on the read's critical path. Its writer sends each row insert
+while the warehouse streams, holding at most 8 MiB of them unanswered (in
+UTF-8 JSON; the heap can hold about twice that), and the answer goes out once
+its rows are read, proved, decided, audited and masked. The receipt then
+publishes the stored result in the background, under the same admission (one
+pending per owner, four in the deployment), and only while two of the four
+result connections are free when it finishes. Otherwise it publishes
+synchronously, its inserts still sent while the warehouse streams. One page
+read holds at most three result writers at once, its alert queries and a
+writer still publishing included, so one page read always leaves the others a result connection; a
+further stored answer waits for one of its slots. A page or CSV request waits for the
+publication as an MCP reader's does: up to four seconds, or `result_pending`
+at once while the waiter caps (four per owner, 32 per process) are full.
+
+A browser reads every page of a table, pivot or map straight after the first,
+so for a signed-in browser read the stored result was a detour on the way to
+the screen. With `inline_complete`, an answer whose part needs no stored
+result (a drawn pivot does) instead carries every row, past `page_size` too, with
+a null `next_cursor`, when the rows come to at most 4 MiB of serialized JSON
+(half of one principal's held-answer share) and the process has room: whole
+answers being gathered share a quarter of the heap the sizing gives kept
+answers, counted at 7.5 heap bytes per serialized byte and never less than
+one whole answer, and the answer must
+still fit the held-answer budget. Past either,
+or when the budget is full, it arrives as its first page with a cursor, never
+cut short. Its `result_id` then serves the CSV link alone. The rows are the
+same masked rows the stored result holds, and the audit records the whole
+answer. The SPA asks again for a page that answers `result_pending`, at most
+five times. An anonymous reader and a page export still finish synchronously
+and are paged. On the sample project a warm read of a large orders table
+spent 800 to 900 ms of its 1.2 to 1.4 s writing the stored result before the
+page saw its first row.
+
 The receipt holds the writer's PostgreSQL transaction id. Other API replicas
 can see whether publication committed or rolled back even after a restart.
 While pending, the receipt has an expired timestamp so older API versions

@@ -1,5 +1,7 @@
 import type { QueryAnswer } from "./query.js";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { resultWriterSlots } from "./page-read-lanes.js";
 import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
 import { person } from "../../test/catalog-fixture.js";
 
@@ -59,6 +61,24 @@ it("evaluates real grouped data through the same query service as the viewer", a
       Number(group.compared) !== 0;
     expect(group.triggered).toBe(comparable);
     if (!comparable) expect(group.change).toBeNull();
+  }
+});
+
+it("runs an alerts block's value queries within its page read's result writer slots", async () => {
+  const slots = resultWriterSlots();
+  const asked = vi.spyOn(fixture.queries, "queryPageDataset");
+  try {
+    const read = randomUUID();
+    await fixture.service.evaluateInRead(person(["viewer"]), [RULE.name], {
+      requestId: read,
+      place: { rank: 0, read },
+      resultWriters: slots,
+    });
+    expect(asked).toHaveBeenCalled();
+    for (const [, , options] of asked.mock.calls)
+      expect(options.resultWriters).toBe(slots);
+  } finally {
+    asked.mockRestore();
   }
 });
 

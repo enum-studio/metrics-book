@@ -189,7 +189,7 @@ export const ANSWER_CACHE_BYTES = answerCacheBytes(
 // Answers in flight share the heap the api has beyond what it holds with no
 // answer being built and what the kept answers grew past their floor; parsing
 // expands an answer's wire bytes about 7.5 times.
-const ANSWER_HEAP_EXPANSION = 7.5;
+export const ANSWER_HEAP_EXPANSION = 7.5;
 const admission = createQueryAdmission({
   units: ANFRA_QUERIES_IN_FLIGHT,
   heapBytes: Math.max(
