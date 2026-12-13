@@ -258,6 +258,7 @@ out by its Docker tests and test count, and the next quiet run replaces it.
 | `pytest stack/runner: lanes` | the rest | 435 | estimated |
 | `stack_tests: images` | the API image's file cases and the Cerbos restart proof | 323 | split from the 730 s of one run by the 4 December release gate's per-file time (44%); that run took 1,833 s at its deadline |
 | `stack_tests: gateways` | the cloud images and the warehouse gateway and relay stacks | 298 | the same split (41%) |
+| `stack_tests: packages` | jobs_packages_security_test.py, the emulated foreign architecture included | 660 | measured alone on a 12-CPU test VM, 12 December 2026: its two-architecture case 499 s with a warm build cache, the file's other cases 163 s in a full run |
 | `stack_tests: other` | the rest of stack/tests | 109 | the same split (15%) |
 | `pytest_agent_evals: tasks` | test_tasks.py | 287 | the 513 s first split of test_tasks.py, shared with `wholesale` by test count (84 of 151 tests); the 5 December release gate stopped the whole file at its 1,800 s deadline |
 | `pytest_agent_evals: wholesale` | test_wholesale_task.py | 226 | the same split (67 of 151 tests) |

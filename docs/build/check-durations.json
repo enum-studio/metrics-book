@@ -68,6 +68,7 @@
   "stack_tests: gateways": 298.14,
   "stack_tests: images": 322.53,
   "stack_tests: other": 108.88,
+  "stack_tests: packages": 660.0,
   "staging_contracts": 29.757,
   "sync_definitions": 5.429,
   "template_semantics": 303.004,
