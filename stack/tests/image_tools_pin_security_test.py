@@ -120,6 +120,15 @@ def test_project_pip_mount_uses_the_runtime_base(path: str) -> None:
         text,
     )
     assert mounts == ["pip"]
+    # Every mount onto pip's path, whatever the order of its fields, is that one.
+    onto_pip = [
+        mount
+        for mount in re.findall(r"--mount=(\S+)", text)
+        if "target=/usr/local/lib/python3.13/site-packages/pip" in mount.split(",")
+    ]
+    assert len(onto_pip) == 1
+    # BuildKit reads stage names in any case, so one stage alone is named pip.
+    assert len(re.findall(r"(?im)^\s*FROM\s.*\sAS\s+pip\s*$", text)) == 1
     # The pip stage is the runtime's own base with pip's bytecode compiled, and
     # nothing else: no other instruction can change what the mount supplies.
     stage = re.findall(r"^FROM (.+) AS pip\n((?:(?!FROM ).*\n)*)", text, re.M)
