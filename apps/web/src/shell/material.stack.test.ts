@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { startStack } from "../../scripts/check-ui-stack";
+import { navigation, startStack } from "../../scripts/check-ui-stack";
 
 // Each test opens a page of the seeded stack; under load that outlasts five seconds.
 vi.setConfig({ testTimeout: 30_000 });
@@ -78,6 +78,11 @@ async function openWith(
   }: Open,
 ): Promise<Page> {
   if (!stack || !browser) throw new Error("Stack did not start");
+  // Each page read spends several of the person's 60 queries a minute, and the
+  // file opens the dashboard a dozen times: each page starts with the whole
+  // allowance, as check-ui's shots do, so a refused read never stands in for
+  // a missing frost. The limit itself is unchanged.
+  await stack.freshAllowance();
   const context = await browser.newContext({
     baseURL: stack.baseURL,
     storageState: stack.storageState,
@@ -101,11 +106,25 @@ async function openWith(
     await context.route(`**/brand/${name}`, (route) =>
       route.fulfill({ contentType: "text/css", body }),
     );
+  // A Playwright wait gives up before the test does, so a hang names its step.
+  context.setDefaultTimeout(20_000);
   const page = await context.newPage();
   await page.goto(path);
   await page.waitForSelector(`:root[data-material="${material}"] main`, {
     state: "attached",
   });
+  // The rail (phone bar, side navigation, the command menu's keys) waits on its
+  // own read of the brand and can arrive after main: a sample or a key press
+  // before it finds no rail.
+  await navigation(page);
+  // data-material comes from brand.json, the glass's tokens from look.css,
+  // which can land later: a frame between them draws no glass.
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--mb-focus-width")
+        .trim() !== "",
+  );
   return page;
 }
 
