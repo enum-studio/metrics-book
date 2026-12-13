@@ -3616,10 +3616,16 @@ from runtime resolution to the merge.
   exactly. The policy, the placement and the digest are now one snapshot, so
   an answer is masked by exactly the policies of the digest it is kept
   under. A kept catalog holds its policies while its change mark holds, as
-  it holds its placement. A tag the snapshot has no node for reads as deny,
-  as before. `QueryDeps.tagPolicies` still replaces the catalog's policies,
-  for tests; a policy it reads is shared within a read only under the digest
-  it was read for.
+  it holds its placement. It reads the policies of the tags its digest
+  covers and no others, so a tag outside the digest, like a tag the snapshot
+  has no node for, reads as deny. `QueryDeps.tagPolicies` still replaces the
+  catalog's policies, for tests; a policy it reads is shared within a read
+  only under the digest it was read for. Residual: a record or action narrow
+  (`narrowMasking`, from `records.ts` and `actions.ts`) still reads its
+  policies on the pool after its tags' snapshot. Narrows are not replayed by
+  digest, so no stored answer is kept under a policy apart from its digest;
+  at worst one export's note masks under a newer policy than its query
+  blocks. Reading those policies in the narrow's snapshot closes it.
 - **Residuals, 29 November 2026.** Three gaps stay open by decision. First, the
   check for Jinja that branches on production state is a heuristic: it strips
   `config()` blocks, reads project macros only, and does not see what
