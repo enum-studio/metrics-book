@@ -397,13 +397,18 @@ def test_a_callers_own_error_passes_through_a_folder_with_no_record(
     assert caught.value.__context__ is None
 
 
-def test_a_callers_own_error_passes_through_a_served_and_a_resumed_generation(
-    duckdb_warehouse: DuckdbWarehouse,
-) -> None:
-    warehouse = duckdb_warehouse
+def published_run(warehouse: DuckdbWarehouse) -> str:
     run = str(uuid4())
     built_lake(warehouse, orders(7))
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    return run
+
+
+def test_a_callers_own_error_passes_through_a_served_generation(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    warehouse = duckdb_warehouse
+    run = published_run(warehouse)
     raised = TimeoutError("the caller's own wait")
     with (
         pytest.raises(TimeoutError) as caught,
@@ -415,8 +420,15 @@ def test_a_callers_own_error_passes_through_a_served_and_a_resumed_generation(
         raise raised
     assert caught.value is raised
     assert caught.value.__context__ is None
-    # A publish that resumes this run checks the generation again; what its own
+
+
+def test_a_callers_own_error_passes_through_a_resumed_generation(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    # A publish that resumes a run checks its generation again; what its own
     # block raises is its own, as on a first attempt.
+    warehouse = duckdb_warehouse
+    run = published_run(warehouse)
     raised = TimeoutError("the publish's own wait")
     with (
         pytest.raises(TimeoutError) as caught,
