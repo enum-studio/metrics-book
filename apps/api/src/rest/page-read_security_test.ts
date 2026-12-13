@@ -676,11 +676,14 @@ describe("a page read's audit rows", () => {
           () => undefined,
           (error: unknown) => error,
         );
-      const stored = await pool.query(
-        "select 1 from query_result where principal_kind = 'person' and principal_id = $1",
-        [browser.id],
-      );
-      return { ran, lines, stored: stored.rowCount };
+      const stored = async () =>
+        (
+          await pool.query(
+            "select 1 from query_result where principal_kind = 'person' and principal_id = $1",
+            [browser.id],
+          )
+        ).rowCount;
+      return { ran, lines, stored };
     };
     // Recorded, the same read sends every row of both parts: the refusal
     // below is of this path.
@@ -705,8 +708,79 @@ describe("a page read's audit rows", () => {
     expect(refused.ran).toBeInstanceOf(AuditUnavailable);
     expect(parts(refused.lines).filter((line) => "answer" in line)).toEqual([]);
     expect(refused.lines.some((line) => "done" in line)).toBe(false);
-    // Never on record, so its stored result is gone too, once published.
-    expect(refused.stored).toBe(0);
+    // Never on record, so its stored result goes too, once published: fail,
+    // never pass, if it has not within four seconds.
+    for (const until = Date.now() + 4000; (await refused.stored()) !== 0;) {
+      if (Date.now() > until)
+        throw new Error("The refused read's stored result is still there");
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  });
+
+  it("refuses a read whose result rows' insert fails before its stored result's publication settles", async () => {
+    const { promise: held, resolve: release } =
+      Promise.withResolvers<undefined>();
+    const { audit } = gated((rows) => {
+      if (resultRow(rows))
+        throw new AuditUnavailable({ cause: new Error("the insert failed") });
+    });
+    const browser: Principal = { ...person(["viewer"]), via: "browser" };
+    const { pageRead, resultStore } = services([], { audit });
+    // Every stored result's writer settles only once released.
+    const create = resultStore.create.bind(resultStore);
+    vi.spyOn(resultStore, "create").mockImplementation(async (...request) => {
+      const writer = await create(...request);
+      return {
+        ...writer,
+        settled: async () => {
+          await writer.settled();
+          await held;
+        },
+      };
+    });
+    const stored = async () =>
+      (
+        await pool.query(
+          "select 1 from query_result where principal_kind = 'person' and principal_id = $1",
+          [browser.id],
+        )
+      ).rowCount;
+    try {
+      const started = await pageRead.start(
+        browser,
+        "sales/drawn-pivots",
+        // The drawn pivot alone: its query's result row is the one refused.
+        { inline_complete: true, blocks: ["0.1"] },
+        randomUUID(),
+      );
+      const lines: PageReadLine[] = [];
+      const outcome = await Promise.race([
+        started
+          .run((line) => {
+            lines.push(line);
+          })
+          .then(
+            () => "answered",
+            (error: unknown) => error,
+          ),
+        new Promise((resolve) => setTimeout(resolve, 5000, "still waiting")),
+      ]);
+      expect(outcome).toBeInstanceOf(AuditUnavailable);
+      expect(parts(lines).filter((line) => "answer" in line)).toEqual([]);
+      expect(lines.some((line) => "done" in line)).toBe(false);
+      // Refused while its stored result still waits to settle: the read
+      // reached that result's handover, and did not wait for it.
+      expect(await stored()).toBe(1);
+    } finally {
+      release(undefined);
+    }
+    // Settled, the stored result nothing links to goes: fail, never pass,
+    // if it has not within four seconds.
+    for (const until = Date.now() + 4000; (await stored()) !== 0;) {
+      if (Date.now() > until)
+        throw new Error("The refused read's stored result is still there");
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
   });
 
   const decisionRow = (rows: readonly AuditEvent[]) =>

@@ -3586,18 +3586,22 @@ export function createQueryService(deps: QueryDeps): QueryService {
               ...(okWritten !== undefined &&
                 prepaid !== undefined && {
                   handOff: (written: Promise<void>) => {
-                    const committed = written.catch(async (error: unknown) => {
-                      // Not on record, so never answered: nothing links
-                      // to the stored result, which goes as on any failure,
-                      // once a background publication of it has settled.
-                      await writer?.settled().catch(() => undefined);
-                      if (storedId)
-                        await pool
-                          .query(
+                    const committed = written.catch((error: unknown) => {
+                      // Not on record, so never answered: the read fails
+                      // now. Nothing links to the stored result, which goes
+                      // as on any failure, once a background publication of
+                      // it has settled.
+                      const unlinked = storedId;
+                      if (unlinked)
+                        void (async () => {
+                          await writer?.settled().catch(() => undefined);
+                          await pool.query(
                             "delete from query_result where id = $1 and principal_kind = $2 and principal_id = $3",
-                            [storedId, principal.kind, principal.id],
-                          )
-                          .catch(() => undefined);
+                            [unlinked, principal.kind, principal.id],
+                          );
+                        })().catch((failure: unknown) => {
+                          pool.emit("error", failure);
+                        });
                       throw error;
                     });
                     // Handled here too: a query that throws after handing it
