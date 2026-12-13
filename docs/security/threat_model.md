@@ -3567,12 +3567,18 @@ from runtime resolution to the merge.
   last row arrived, and queries that ask while one such read runs share the
   next. Cerbos decides each tag once per read; a masked tag's policy is
   shared only under the placement digest of the catalog the query was masked
-  by, which covers the policy, so no answer is masked or kept under a policy
-  read for another catalog. Each query still records only the tags it
-  touched, and a malformed tag refuses only the query that names it. The
-  guarantee above is unchanged. Residual: a query that starts after a switch,
-  before any confirming read has seen it, masks by the old runs and is
-  refused retryably, so a publish refuses a few more queries than before.
+  by, and is read after that catalog, so no answer is masked under a policy
+  older than the digest it is kept under. Each query still records only the
+  tags it touched, and a malformed tag refuses only the query that names it.
+  The guarantee above is unchanged. Residuals: a query that starts after a
+  switch, before any confirming read has seen it, masks by the old runs and
+  is refused retryably, so a publish refuses a few more queries than before.
+  And, as before this change, the policy is a separate read from the
+  digest's snapshot: a catalog sync that commits between them masks the
+  answer under the newer policy while it is kept under the older digest. A
+  stored answer is then refused by the next digest, unless the policy
+  reverts exactly before it is replayed. Reading the policies in the
+  digest's own snapshot closes this.
 - **Residuals, 29 November 2026.** Three gaps stay open by decision. First, the
   check for Jinja that branches on production state is a heuristic: it strips
   `config()` blocks, reads project macros only, and does not see what
