@@ -686,11 +686,16 @@ export function createPageRead(deps: Deps) {
       failed ??= { error };
       stopped.abort();
     };
+    // Each planned dataset's payment, begun as the read starts (below).
+    const payments = new Map<string, Promise<void>>();
     const run = (query: PlannedQuery, index: number) => async () => {
       if (sent.overflow) return;
       signal.throwIfAborted();
       try {
-        await payPrepaidBatch(prepaid, principal, query.dataset);
+        // A payment refused as the read started refuses the dataset's
+        // queries with it, and takes no second token.
+        await (payments.get(query.dataset) ??
+          payPrepaidBatch(prepaid, principal, query.dataset));
         // Each answer's lease ends once its parts are sent.
         const child = new AbortController();
         let handed = false;
@@ -844,10 +849,12 @@ export function createPageRead(deps: Deps) {
       // so a later batch's token is not a round trip on its first query's
       // path; its queries still wait for it to clear. A read stopped early
       // has paid for the batches it planned.
-      for (const dataset of new Set(planned.map((query) => query.dataset)))
-        void payPrepaidBatch(prepaid, principal, dataset).catch(
-          () => undefined,
-        );
+      for (const dataset of new Set(planned.map((query) => query.dataset))) {
+        const payment = payPrepaidBatch(prepaid, principal, dataset);
+        // Awaited by the dataset's queries; a refusal is theirs to answer.
+        payment.catch(() => undefined);
+        payments.set(dataset, payment);
+      }
       // Top of the page first: an alerts block takes its place among the
       // planned queries by its priority, and the rank of the query after it.
       const work: (() => Promise<void>)[] = [];

@@ -1372,8 +1372,8 @@ describe("a read's opening token", () => {
         await pageRead.start(reader, "finance/margin", {}, randomUUID())
       ).run(() => undefined);
     };
-    // Warm the definitions, then count a read's sync reads alone.
-    await read();
+    // A fresh service: no answer it keeps spares a query the path that
+    // checks its definitions against the latest sync.
     const statements: string[] = [];
     const query = pool.query.bind(pool) as (...request: unknown[]) => unknown;
     (pool as { query: unknown }).query = (...request: unknown[]) => {
@@ -1387,7 +1387,7 @@ describe("a read's opening token", () => {
       // The prototype's query again, for every later test.
       delete (pool as { query?: unknown }).query;
     }
-    expect(sql.length - before).toBeGreaterThan(1);
+    expect(sql.length - before).toBe(2);
     expect(
       statements.filter((text) =>
         text.startsWith("select id from catalog_sync where status = 'passed'"),

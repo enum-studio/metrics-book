@@ -1102,7 +1102,9 @@ file and grants no read or write operation.
   (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
   `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
   dataset. So a signed-in principal pays one limiter token for each distinct
-  dataset a page read queries. A page read takes its opening token while it
+  dataset a page read plans: a page read pays every planned dataset's batch
+  as it starts, and a dataset's queries wait for its payment and are refused
+  with it. A page read takes its opening token while it
   decides and plans the page, and runs nothing until the token clears; a read
   refused while planning has still paid it, a hidden page and a missing one
   alike, and answers with planning's own refusal. The delete of windows
@@ -3614,6 +3616,16 @@ from runtime resolution to the merge.
   stored answer is then refused by the next digest, unless the policy
   reverts exactly before it is replayed. Reading the policies in the
   digest's own snapshot closes this.
+  The read also shares one read of the latest passed catalog sync, which
+  validates the cached dataset definitions, the governed metric names and
+  the natives they allow (`governedMetricNames`), and the relationships the
+  join warnings read. A redeploy whose catalog sync passes during a read
+  reaches the read's later queries only at the next read: until then they
+  check against the definitions of the sync the read began under, as the
+  api did for every query between a redeploy and its catalog sync before.
+  Caller passthroughs are checked against `BOUND_PLAN_FUNCTIONS` alone, so a
+  native a new definition adds is not reachable by a caller in that window.
+  Keying these caches on the semantic source digest closes it.
 - **Residuals, 29 November 2026.** Three gaps stay open by decision. First, the
   check for Jinja that branches on production state is a heuristic: it strips
   `config()` blocks, reads project macros only, and does not see what
