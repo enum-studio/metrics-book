@@ -1120,8 +1120,16 @@ warm-up reads for reader shapes it knows, so neither covered such a page.
   unchanged, so one compile serves every reader without a row rule.
 - **When.** At boot, inside the boot compile's 20 seconds and before the
   stored requests, and after each passed catalog sync or change of the runs
-  in force, looked at every 15 seconds. It plans a page and starts a compile
-  only while no reader waits for anfra.
+  in force, looked at every 15 seconds. Once in the 15 minutes before 00:00
+  UTC it plans every page as of the next day and compiles those queries: a
+  page's periods end on its day, so each day's reads are new queries, and
+  without this pass the day's first reader compiled them all (13 api
+  compiles and 3.0 s on a 13-query page in a running api on a quiet 12-core
+  test VM). SQL with fixed dates is kept now under its key without a day;
+  SQL keyed by its day is compiled from the next day's start, as the
+  midnight compile of stored requests does. A deploy inside that window
+  compiles the next day's again. It plans a page and starts a compile only
+  while no reader waits for anfra.
 - **What it keeps.** Each page query's SQL, stored as if read six days ago:
   it never outranks what readers asked, and a page nobody reads leaves the
   store after a day unless a pass compiles it again.

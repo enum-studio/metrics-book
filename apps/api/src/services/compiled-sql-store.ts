@@ -145,6 +145,15 @@ export function sharedCompiledSql(options: {
    * catalog sync. Each passes the checks a stored request passes first.
    */
   compilePlanned(requests: readonly AheadRequest[]): Promise<AheadReport>;
+  /**
+   * Before 00:00 UTC: compiles the pages' reads as the next day plans them,
+   * whose dates move with the day. SQL that holds on every day is kept now
+   * under its key without a day; SQL keyed by its day is compiled from the
+   * next day's start and kept under that day, as compileNextDay does.
+   */
+  compilePlannedTomorrow(
+    requests: readonly AheadRequest[],
+  ): Promise<AheadReport>;
   /** Up to `limit` served datasets, those readers used most recently first. */
   recentDatasets(limit: number): Promise<string[]>;
   /**
@@ -385,6 +394,25 @@ export function sharedCompiledSql(options: {
     );
     aheadTimer.unref();
   };
+  // The pages' planned reads: kept in this process and in the store, a day
+  // short of deletion, behind readers.
+  const plannedDeps = () => ({
+    engine,
+    catalog,
+    get: keptUnread,
+    keep: async (key: string, sql: string, kept: SharedCompile) => {
+      memory.set(key, sql);
+      await store(key, sql, kept);
+    },
+    ...(options.admission && { admission: options.admission }),
+    now,
+    stop: stopped,
+  });
+  const planned = (requests: readonly AheadRequest[]) =>
+    admittedAll(requests).map((request) => ({
+      ...request,
+      usedAt: plannedUsedAt(now()),
+    }));
   return {
     ...shared,
     compiler,
@@ -405,25 +433,31 @@ export function sharedCompiledSql(options: {
     recentDatasets: async (limit) =>
       (await probeOrder(pool, catalog)).slice(0, limit),
     compilePlanned: (requests) =>
-      compileAhead(
-        {
-          engine,
-          catalog,
-          get: keptUnread,
-          keep: async (key, sql, shared) => {
-            memory.set(key, sql);
-            await store(key, sql, shared);
-          },
-          ...(options.admission && { admission: options.admission }),
-          now,
-          stop: stopped,
-        },
-        admittedAll(requests).map((request) => ({
-          ...request,
-          usedAt: plannedUsedAt(now()),
-        })),
-        "today",
-      ),
+      compileAhead(plannedDeps(), planned(requests), "today"),
+    compilePlannedTomorrow: async (requests) => {
+      const all = planned(requests);
+      const dayKeyed = (request: AheadRequest) => {
+        const horizon = compiledSqlHorizon(catalog, request.aql, request.input);
+        return horizon.oneDay && !horizon.anyDay;
+      };
+      const reports = [
+        await compileAhead(
+          plannedDeps(),
+          all.filter((request) => !dayKeyed(request)),
+          "today",
+        ),
+        await compileAhead(plannedDeps(), all.filter(dayKeyed), "tomorrow"),
+      ];
+      return {
+        asked: reports.reduce((sum, each) => sum + each.asked, 0),
+        present: reports.reduce((sum, each) => sum + each.present, 0),
+        kept: reports.reduce((sum, each) => sum + each.kept, 0),
+        skipped: reports.reduce((sum, each) => sum + each.skipped, 0),
+        moved: reports.reduce((sum, each) => sum + each.moved, 0),
+        stopped: reports.some((each) => each.stopped),
+        ms: reports.reduce((sum, each) => sum + each.ms, 0),
+      };
+    },
     warm: (planned) =>
       warmCompiledSql(
         {
