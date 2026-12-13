@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 import type { Principal } from "../access/principal.js";
 import { hasAnonymousAdmission } from "../http/anonymous-limits.js";
 import { untimed } from "../http/timing.js";
+import { WARM_ACCOUNT_PREFIX } from "../semantic/query-admission.js";
 
 export type RateLimit = { limit: number; windowSeconds: number };
 
@@ -44,6 +45,20 @@ export type RateBucket =
   | "question_answer"
   | "question_verify"
   | "recent_visit";
+
+/**
+ * Whether a take is the answer warm-up's own query (answer-warm-up.ts): a
+ * service account under the prefix the service account schema refuses to
+ * any declared account, so only the core reads as one. Its reads are paced by
+ * the background admission lane, behind every reader, and bounded by pages
+ * times shapes per pass; Cerbos still decides each and audit_event records
+ * it. A query-rate count would only space them out (docs/decisions/semantic.md,
+ * "Answers warmed before readers ask").
+ */
+const warmQuery = (principal: Principal, bucket: RateBucket) =>
+  bucket === "query" &&
+  principal.kind === "service_account" &&
+  principal.id.startsWith(WARM_ACCOUNT_PREFIX);
 
 export type Taken =
   { allowed: true } | { allowed: false; retryAfter: number; first?: boolean };
@@ -148,6 +163,7 @@ export function createRateLimiter(
     async peek(principal, bucket = "query", purpose) {
       if (principal.kind === "anonymous" && hasAnonymousAdmission())
         return { allowed: true };
+      if (warmQuery(principal, bucket)) return { allowed: true };
       const limits = limitsFor(principal, bucket, purpose);
       const { rows } = await pool.query<{ count: number; retry_after: number }>(
         PEEK,
@@ -171,6 +187,7 @@ export function createRateLimiter(
         typeof bucketOrFirstRefusal === "string"
           ? bucketOrFirstRefusal
           : "query";
+      if (warmQuery(principal, bucket)) return { allowed: true };
       const limits = limitsFor(principal, bucket, purpose);
       const { rows } = await pool.query<{ count: number; retry_after: number }>(
         COUNT,

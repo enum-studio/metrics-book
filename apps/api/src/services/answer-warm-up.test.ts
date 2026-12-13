@@ -86,7 +86,6 @@ function harness(
     readerShapes: () => Promise.resolve(shapes),
     logger: createLogger("error"),
     pauseMs: 0,
-    spacingMs: 0,
     ...(now !== undefined && { now }),
     ...extra,
   });
@@ -213,12 +212,13 @@ describe("a warm-up pass", () => {
   it("paces itself from the host's anfra slots", () => {
     expect(warmPacing(1)).toEqual({ pauseMs: 500, parallel: 1 });
     expect(warmPacing(2)).toEqual({ pauseMs: 250, parallel: 1 });
-    // A page read runs up to three queries: a quarter of the slots is one
-    // read below 12 slots.
+    // A page read runs up to three queries: half the slots is one read below
+    // 12 slots.
     expect(warmPacing(8)).toEqual({ pauseMs: 63, parallel: 1 });
-    expect(warmPacing(16)).toEqual({ pauseMs: 31, parallel: 1 });
-    expect(warmPacing(24)).toEqual({ pauseMs: 21, parallel: 2 });
-    expect(warmPacing(64)).toEqual({ pauseMs: 8, parallel: 5 });
+    expect(warmPacing(12)).toEqual({ pauseMs: 42, parallel: 2 });
+    expect(warmPacing(16)).toEqual({ pauseMs: 31, parallel: 2 });
+    expect(warmPacing(24)).toEqual({ pauseMs: 21, parallel: 4 });
+    expect(warmPacing(64)).toEqual({ pauseMs: 8, parallel: 10 });
     // Not a slot count: one slot's pacing, never NaN.
     for (const slots of [Number.NaN, 0, -3, Number.POSITIVE_INFINITY])
       expect(warmPacing(slots)).toEqual({ pauseMs: 500, parallel: 1 });
@@ -250,9 +250,10 @@ describe("a warm-up pass", () => {
   it.each([
     [2, 1],
     [8, 1],
-    [24, 2],
+    [12, 2],
+    [24, 4],
   ])(
-    "reads at most a quarter of %i slots' worth of queries at once",
+    "reads at most half of %i slots' worth of queries at once",
     async (slots, most) => {
       let inFlight = 0;
       let peak = 0;
@@ -500,20 +501,43 @@ describe("a warm-up pass", () => {
       } as never);
     };
 
-  it("spaces a shape's reads by the datasets a failed read paid for", async () => {
-    const reads: { path: string; at: number }[] = [];
+  it("reads one shape's pages side by side, with no wait between them", async () => {
+    let open = 0;
+    let most = 0;
+    const paths: string[] = [];
     const { warm } = harness(
       { stamp: "served:run_1@t1", viewed: [] },
       [{ roles: ["viewer"], attributes: {} }],
       undefined,
       {
-        spacingMs: 20,
-        pageRead: { start: failingRead(reads, () => [{ status: 502 }], 3) },
+        parallel: 3,
+        pageRead: {
+          start: (_principal: Principal, path: string) => {
+            paths.push(path);
+            open++;
+            most = Math.max(most, open);
+            return Promise.resolve({
+              plan: {
+                queries: [{ dataset: "d0" }, { dataset: "d1" }],
+                refused: [],
+              },
+              // Every read is still open when the next starts.
+              run: async () => {
+                await new Promise((resolve) => setTimeout(resolve, 20));
+                open--;
+              },
+            } as never);
+          },
+        },
       },
     );
-    expect(await warm.pass()).toMatchObject({ failed: 3 });
-    const [first, second] = reads;
-    expect((second?.at ?? 0) - (first?.at ?? 0)).toBeGreaterThanOrEqual(55);
+    const started = Date.now();
+    expect(await warm.pass()).toMatchObject({ reads: 3, failed: 0 });
+    expect(most).toBe(3);
+    expect(paths.sort()).toEqual(["a", "b", "c"]);
+    // One shape's three reads of two datasets each, at once: no spacing by
+    // the datasets they read, which was 1.1 s a dataset.
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 
   it("reads again a page its own rate limit stopped, and gives up after six failures", async () => {
@@ -608,7 +632,6 @@ describe("a warm-up pass", () => {
       readerShapes: () => Promise.resolve([]),
       logger: createLogger("error"),
       pauseMs: 0,
-      spacingMs: 0,
     });
     const reader = person({ via: "api" });
     const read = (aql: string) => ({ dataset: "orders", aql });
@@ -643,7 +666,6 @@ describe("a warm-up pass", () => {
       engineHealthy: () => Promise.resolve(healthy.shift() ?? true),
       logger: createLogger("error"),
       pauseMs: 0,
-      spacingMs: 0,
     });
     const reader = person({ via: "api" });
     warm.observe(reader);

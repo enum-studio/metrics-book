@@ -1217,11 +1217,18 @@ default state ahead of time, once per reader shape, into the kept answers
   just after a start is not one more run beside the warm-up's. It joins only a
   run anfra admitted, never one still queued in the background lane, and
   never a read whose answer cannot be kept.
-- **How hard.** One read at a time, page by page with each page read for
-  every shape, in the background admission lane, with a 250 ms pause between
-  reads, and each shape waits 1.1 s per dataset it read before its next read,
-  under the 60 tokens a minute each principal has. Each read is decided, audited and rate
-  limited as its own service account.
+- **How hard.** Page by page with each page read for every shape, in the
+  background admission lane, with a pause of 500 ms divided by the anfra
+  slots between reads. A read starts only while no query waits for anfra and
+  half the slots are free, and up to one read per two page-read gates' worth
+  of slots runs at once: one below 12 slots, four at 24. Each read is decided
+  and audited as its own service account, which takes no query rate token.
+  Until 13 December 2026 each shape waited 1.1 s per dataset it read, under
+  the 60 tokens a minute each principal has, and read one page at a time. A
+  pass of 43 pages took 70 to 77 s on a larger real project, and the pass
+  after the catalog sync that follows each publish took as long, though a
+  sync that changes no definition changes no kept answer's key (the runs, the
+  dataset's compile digest and the day).
 
 When this stops being right: when the shapes outgrow 50, when a pass takes
 longer than the time between publishes, or when anfra keeps results of its
