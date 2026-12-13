@@ -4,7 +4,6 @@ import { waitForPublication } from "./query-publication.js";
 import type { ResultWriterSlots } from "./page-read-lanes.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import {
-  catalogTagPolicies,
   type MaskedField,
   type QueryMasking,
   recheckStoredMasking,
@@ -199,7 +198,11 @@ export type QueryDeps = {
   ui: Ui;
   /** The HMAC key of sha256 masks, from AUTH_SECRET; without it they refuse. */
   maskingKey?: Buffer;
-  /** Where tag policies come from; the catalog's policy_tag nodes by default. */
+  /**
+   * Where tag policies come from, for tests. By default a query masks by the
+   * catalog's policy_tag nodes as its tag catalog read them, in the snapshot
+   * of its digest.
+   */
   tagPolicies?: TagPolicies;
   /** Governed queries' compiled SQL; one per service by default. */
   compiledSql?: CompiledSql;
@@ -1403,7 +1406,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
     pool,
     placementCacheCatalogs(catalog.names().length),
   );
-  const tagPolicies = deps.tagPolicies ?? catalogTagPolicies(pool);
+  // Absent, a query masks by the policies its tag catalog read in the
+  // snapshot of its digest.
+  const tagPolicies = deps.tagPolicies;
   const logger = deps.logger ?? createLogger("warn");
   // Compiled SQL lives with the service, as definitions do; its key also
   // holds the served AML, the runs in force and the UTC day.
@@ -2701,7 +2706,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               placements,
               db: pool,
               authorizer,
-              policies: tagPolicies,
+              ...(tagPolicies !== undefined && { policies: tagPolicies }),
               principal,
               dataset,
               key: maskingKey,

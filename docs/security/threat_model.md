@@ -1211,8 +1211,9 @@ file and grants no read or write operation.
   `sign-in-declaration_security_test.ts`.
 - Data requests: `describeDataset` and `queryDataset` count against one
   per-principal limit of 60 a minute (a browser session's page and goals
-  reads draw on `browser_read` instead, above), kept in the `query_rate` table so
-  every api instance counts the same ones. The count comes before the
+  reads draw on `browser_read` instead, above, and the answer warm-up's own
+  accounts take no token, "Answers warmed before readers ask"), kept in the
+  `query_rate` table so every api instance counts the same ones. The count comes before the
   decision, so probing for hidden datasets is limited too. A limiter that
   cannot count refuses the request (503) and says so in the log.
 - MCP clients: PKCE S256 only; `resource` required and bound into `aud`;
@@ -3613,20 +3614,32 @@ from runtime resolution to the merge.
   masking reads the newest runs in force the read has seen; each answer is
   still confirmed on a read of `RUNS_IN_FORCE` that began after its header or
   last row arrived, and queries that ask while one such read runs share the
-  next. Cerbos decides each tag once per read; a masked tag's policy is
-  shared only under the placement digest of the catalog the query was masked
-  by, and is read after that catalog, so no answer is masked under a policy
-  older than the digest it is kept under. Each query still records only the
-  tags it touched, and a malformed tag refuses only the query that names it.
-  The guarantee above is unchanged. Residuals: a query that starts after a
+  next. Cerbos decides each tag once per read. Each query still records only
+  the tags it touched, and a malformed tag refuses only the query that names
+  it. The guarantee above is unchanged. Residual: a query that starts after a
   switch, before any confirming read has seen it, masks by the old runs and
   is refused retryably, so a publish refuses a few more queries than before.
-  And, as before this change, the policy is a separate read from the
-  digest's snapshot: a catalog sync that commits between them masks the
-  answer under the newer policy while it is kept under the older digest. A
-  stored answer is then refused by the next digest, unless the policy
-  reverts exactly before it is replayed. Reading the policies in the
-  digest's own snapshot closes this.
+- **A query masks by the policies its digest covers, 13 December 2026.** The
+  tag catalog reads each tag's policy (`policy_tag` nodes) in the snapshot
+  its placement digest is read in, and keeps it on the catalog
+  (`TagCatalog.policies`); a query masks every tag it touches by the policy
+  of the catalog it was masked by. Before, the policy was a separate read
+  after the catalog's snapshot: a catalog sync that committed between the two
+  masked the answer under the newer policy while it was kept under the older
+  digest, and a stored copy replayed wrongly if the policy then reverted
+  exactly. The policy, the placement and the digest are now one snapshot, so
+  an answer is masked by exactly the policies of the digest it is kept
+  under. A kept catalog holds its policies while its change mark holds, as
+  it holds its placement. It reads the policies of the tags its digest
+  covers and no others, so a tag outside the digest, like a tag the snapshot
+  has no node for, reads as deny. `QueryDeps.tagPolicies` still replaces the
+  catalog's policies, for tests; a policy it reads is shared within a read
+  only under the digest it was read for. Residual: a record or action narrow
+  (`narrowMasking`, from `records.ts` and `actions.ts`) still reads its
+  policies on the pool after its tags' snapshot. Narrows are not replayed by
+  digest, so no stored answer is kept under a policy apart from its digest;
+  at worst one export's note masks under a newer policy than its query
+  blocks. Reading those policies in the narrow's snapshot closes it.
 - **Residuals, 29 November 2026.** Three gaps stay open by decision. First, the
   check for Jinja that branches on production state is a heuristic: it strips
   `config()` blocks, reads project macros only, and does not see what
@@ -3924,12 +3937,15 @@ nothing until someone reads.
 
 - **Every warm read is a governed read.** It goes through the same page read
   and query service a reader's request takes: Cerbos decides it, `audit_event`
-  records it before and after anfra, the row plan and masking proofs run on
-  its SQL, and its rate limits apply. Its principal is a service account named
+  records it before and after anfra, and the row plan and masking proofs run
+  on its SQL. Since 13 December 2026 its queries take no `query_rate` token
+  (below). Its principal is a service account named
   `answer_warm_up_<shape digest>` with that shape's roles and attributes and
   no other grant. Both project schemas refuse a declared service account
-  named with that prefix, so no project account shares its rate counters,
-  results or audit rows. Cerbos sees `principal_kind: service_account`, so a
+  named with that prefix, so no project account shares its rate exemption,
+  results or audit rows; `preview-allowance_security_test.ts` proves only a
+  service account under the prefix is let through, only in the query bucket,
+  and that a person with the same id or a name beside the prefix is counted. Cerbos sees `principal_kind: service_account`, so a
   policy that tests the kind or the id can decide differently for it than for
   a person of the shape: that only refuses the warm read, or fills an entry
   under another mask set or SQL that no such person finds. A refused read is
@@ -3966,16 +3982,27 @@ nothing until someone reads.
 - **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
   read's rows in `audit_event`: about pages times shapes times one plus two
   per query each pass, a pass after each publish, catalog sync and UTC day. A
-  page read the engine failed (5xx) or the warm account's own rate limit
-  stopped (429) is read again, at most 6 times per shape and page in one
+  page read the engine failed (5xx) or that something else shed with a 429 is
+  read again, at most 6 times per shape and page in one
   generation, the wait doubling from 15 s to 10 minutes, and nothing is read
   while anfra fails its health check. The ops query latency budget leaves the
   warm-up's account out; the usage rollup still counts it as an agent until
   its own change.
 - **It never crowds out readers.** Its reads take the background admission
-  lane, behind every reader's, with a pause between reads, and each shape's
-  account waits 1.1 s per dataset it read before its next read, under the
-  60 tokens a minute each principal has. A pass while a
+  lane, behind every reader's: a read starts only while no query waits for
+  anfra and at least half its slots are free, at most one page read per two
+  page-read gates' worth of slots runs at once, with a pause between reads.
+  Until 13 December 2026 each shape's account also waited 1.1 s per dataset
+  it read, under the 60 tokens a minute each principal has, which made a pass
+  of 43 pages take 70 s on one shape even when every answer was kept. The
+  query rate limit bounds a caller; the warm-up is the core's own, bounded by
+  pages times shapes (at most 50) per pass, plus at most 500 repeated reads,
+  each paid for twice by its own caller, so it takes no token, and the api's
+  query limiter writes no `query_rate` row for it. Only that limiter turns the
+  exemption on (`warmUncounted`); the API key, download and other limiters
+  count the warm account like any other, and
+  `preview-allowance_security_test.ts` also proves the api's
+  `service_accounts.schema.json` refuses the prefix. A pass while a
   publish is switching waits for the switch; a new generation frees the old
   one's entries (`dropOtherRuns`) before it reads. A reader of a warm read's
   shape may wait for that read once anfra admitted it (below), never while
