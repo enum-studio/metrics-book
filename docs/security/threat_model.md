@@ -3600,20 +3600,26 @@ from runtime resolution to the merge.
   masking reads the newest runs in force the read has seen; each answer is
   still confirmed on a read of `RUNS_IN_FORCE` that began after its header or
   last row arrived, and queries that ask while one such read runs share the
-  next. Cerbos decides each tag once per read; a masked tag's policy is
-  shared only under the placement digest of the catalog the query was masked
-  by, and is read after that catalog, so no answer is masked under a policy
-  older than the digest it is kept under. Each query still records only the
-  tags it touched, and a malformed tag refuses only the query that names it.
-  The guarantee above is unchanged. Residuals: a query that starts after a
+  next. Cerbos decides each tag once per read. Each query still records only
+  the tags it touched, and a malformed tag refuses only the query that names
+  it. The guarantee above is unchanged. Residual: a query that starts after a
   switch, before any confirming read has seen it, masks by the old runs and
   is refused retryably, so a publish refuses a few more queries than before.
-  And, as before this change, the policy is a separate read from the
-  digest's snapshot: a catalog sync that commits between them masks the
-  answer under the newer policy while it is kept under the older digest. A
-  stored answer is then refused by the next digest, unless the policy
-  reverts exactly before it is replayed. Reading the policies in the
-  digest's own snapshot closes this.
+- **A query masks by the policies its digest covers, 13 December 2026.** The
+  tag catalog reads each tag's policy (`policy_tag` nodes) in the snapshot
+  its placement digest is read in, and keeps it on the catalog
+  (`TagCatalog.policies`); a query masks every tag it touches by the policy
+  of the catalog it was masked by. Before, the policy was a separate read
+  after the catalog's snapshot: a catalog sync that committed between the two
+  masked the answer under the newer policy while it was kept under the older
+  digest, and a stored copy replayed wrongly if the policy then reverted
+  exactly. The policy, the placement and the digest are now one snapshot, so
+  an answer is masked by exactly the policies of the digest it is kept
+  under. A kept catalog holds its policies while its change mark holds, as
+  it holds its placement. A tag the snapshot has no node for reads as deny,
+  as before. `QueryDeps.tagPolicies` still replaces the catalog's policies,
+  for tests; a policy it reads is shared within a read only under the digest
+  it was read for.
 - **Residuals, 29 November 2026.** Three gaps stay open by decision. First, the
   check for Jinja that branches on production state is a heuristic: it strips
   `config()` blocks, reads project macros only, and does not see what
