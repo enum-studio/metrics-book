@@ -1,4 +1,10 @@
 import { DEFAULT_UI } from "../services/ui.js";
+import {
+  type AuditEvent,
+  type AuditLog,
+  AuditUnavailable,
+  recordEach,
+} from "../audit/audit-log.js";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { Server } from "node:http";
@@ -394,6 +400,24 @@ const ownQueries = () =>
  * each query's SQL. `before` may hold the engine's `n`th query (from 0) until
  * its promise settles or the query's signal aborts.
  */
+/** `engine`, each method call named in `calls` first when it is given. */
+function watchedEngine(
+  calls: string[] | undefined,
+  engine: SemanticEngine,
+): SemanticEngine {
+  if (calls === undefined) return engine;
+  return new Proxy(engine, {
+    get(target, name, receiver) {
+      const value = Reflect.get(target, name, receiver) as unknown;
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        calls.push(String(name));
+        return (value as (...each: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+}
+
 function services(
   rules: readonly RowRule[] = [],
   {
@@ -404,6 +428,8 @@ function services(
     failEmit,
     alerts,
     limiter = createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    audit = fixture.audit,
+    engineCalls,
   }: {
     before?: (n: number) => Promise<unknown> | undefined;
     anonymousAnswerBytes?: number;
@@ -415,6 +441,10 @@ function services(
     alerts?: Pick<AlertService, "evaluateInRead">;
     /** Counts the read's own tokens. */
     limiter?: RateLimiter;
+    /** Where the read's queries write their audit rows. */
+    audit?: AuditLog;
+    /** Each engine method the read's queries call, by name, as called. */
+    engineCalls?: string[];
   } = {},
 ) {
   const datasets: DatasetCatalog = {
@@ -432,8 +462,8 @@ function services(
     results: resultStore,
     catalog: datasets,
     authorizer,
-    audit: fixture.audit,
-    engine: {
+    audit,
+    engine: watchedEngine(engineCalls, {
       ...engine,
       queryRows: async (
         ...request: Parameters<SemanticEngine["queryRows"]>
@@ -458,7 +488,7 @@ function services(
         sql.push(answer.sql);
         return answer;
       },
-    },
+    }),
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     publicBaseUrl: new URL(BASE),
     maskingKey: maskingKey("4e".repeat(32)),
@@ -546,6 +576,143 @@ const read = (
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
+
+// A page read's queries write their rows through one batched log, and a lane
+// hands an answer on before its result row commits: the answer's parts are
+// sent only once it has, and a failed insert refuses the rest of the read.
+describe("a page read's audit rows", () => {
+  /** fixture.audit, every insert's rows seen first and passed through `gate`. */
+  function gated(gate: (rows: readonly AuditEvent[]) => Promise<void> | void) {
+    const inserts: (readonly AuditEvent[])[] = [];
+    const write = async (rows: readonly AuditEvent[]) => {
+      inserts.push(rows);
+      await gate(rows);
+      await recordEach(fixture.audit, rows);
+    };
+    const audit: AuditLog = {
+      record: (event) => write([event]),
+      recordAll: (events) => write(events),
+    };
+    return { audit, inserts };
+  }
+  const resultRow = (rows: readonly AuditEvent[]) =>
+    rows.some((row) => row.action === "query" && row.status === "ok");
+
+  it("sends no part of an answer before its result row commits, then every part", async () => {
+    const { promise: held, resolve: release } =
+      Promise.withResolvers<undefined>();
+    const { promise: seen, resolve: saw } = Promise.withResolvers<undefined>();
+    const { audit, inserts } = gated(async (rows) => {
+      if (!resultRow(rows)) return;
+      saw(undefined);
+      await held;
+    });
+    const { pageRead } = services([], { audit });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    const ran = started.run((line) => {
+      lines.push(line);
+    });
+    await seen;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(parts(lines)).toEqual([]);
+    release(undefined);
+    await ran;
+    expect(parts(lines).length).toBeGreaterThan(0);
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 2 });
+    // Every query wrote its link, decision and result rows.
+    const rows = inserts.flat();
+    const queried = rows.filter((row) => row.action === "query");
+    expect(queried.filter((row) => row.status === "decided")).toHaveLength(2);
+    expect(queried.filter((row) => row.status === "ok")).toHaveLength(2);
+    expect(rows.filter((row) => row.action === "link_query")).toHaveLength(2);
+  });
+
+  it("refuses the whole read when an insert of its rows fails, sending no answer", async () => {
+    const { audit } = gated((rows) => {
+      if (resultRow(rows))
+        throw new AuditUnavailable({ cause: new Error("the insert failed") });
+    });
+    const { pageRead } = services([], { audit });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await expect(
+      started.run((line) => {
+        lines.push(line);
+      }),
+    ).rejects.toBeInstanceOf(AuditUnavailable);
+    expect(parts(lines).filter((line) => "answer" in line)).toEqual([]);
+    expect(lines.some((line) => "done" in line)).toBe(false);
+  });
+
+  const decisionRow = (rows: readonly AuditEvent[]) =>
+    rows.some((row) => row.action === "query" && row.status === "decided");
+
+  it("reaches anfra for no query before its decision row commits", async () => {
+    const { promise: held, resolve: release } =
+      Promise.withResolvers<undefined>();
+    const { promise: seen, resolve: saw } = Promise.withResolvers<undefined>();
+    const { audit } = gated(async (rows) => {
+      if (!decisionRow(rows)) return;
+      saw(undefined);
+      await held;
+    });
+    const engineCalls: string[] = [];
+    const { pageRead } = services([], { audit, engineCalls });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    const ran = started.run((line) => {
+      lines.push(line);
+    });
+    await seen;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(engineCalls).toEqual([]);
+    release(undefined);
+    await ran;
+    // Released, the same read reaches anfra: the check above could fail.
+    expect(engineCalls.length).toBeGreaterThan(0);
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 2 });
+  });
+
+  it("refuses the whole read when an insert of its decision rows fails", async () => {
+    const { audit } = gated((rows) => {
+      if (decisionRow(rows))
+        throw new AuditUnavailable({ cause: new Error("the insert failed") });
+    });
+    const engineCalls: string[] = [];
+    const { pageRead } = services([], { audit, engineCalls });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await expect(
+      started.run((line) => {
+        lines.push(line);
+      }),
+    ).rejects.toBeInstanceOf(AuditUnavailable);
+    expect(engineCalls).toEqual([]);
+    expect(parts(lines)).toEqual([]);
+    expect(lines.some((line) => "done" in line)).toBe(false);
+  });
+});
 
 describe("who may read a page's data", () => {
   it("streams a person's page and refuses a page their roles do not open", async () => {

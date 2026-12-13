@@ -196,7 +196,19 @@ def test_each_project_image_takes_its_base_from_an_argument(
         assert "\nUSER 0\nRUN ln -s " in stages[-1]
     else:
         assert stages[-1].startswith("${BASE_IMAGE}\n")
-    assert "@sha256" not in "\n".join(re.findall(r"^FROM .*$", text, re.M))
+    # No stage pins an image of its own, but jobs' pip stage: the runtime's own
+    # base (stack/tests/image_tools_pin_security_test.py holds it to that), so
+    # the pip that installs a project's lock carries its bytecode.
+    pinned = [
+        line for line in re.findall(r"^FROM .*$", text, re.M) if "@sha256" in line
+    ]
+    runtime = (
+        (repo_root / "stack/runner/Dockerfile").read_text().rsplit("\nFROM ", 1)[1]
+    )
+    base = runtime.split("\n", 1)[0]
+    assert pinned == (
+        [f"FROM --platform=$BUILDPLATFORM {base} AS pip"] if service == "jobs" else []
+    )
 
 
 @pytest.mark.parametrize("service", SERVICES)

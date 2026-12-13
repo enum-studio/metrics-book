@@ -24,6 +24,7 @@ import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
 import { createQueryService, wholeAnswersHeld } from "./query.js";
+import { type AnswerFlights, answerFlights } from "./answer-flights.js";
 import { auditRequestOf, ServiceError } from "./service-error.js";
 import { readRunsInForce, RUNS_IN_FORCE } from "./lineage-flags.js";
 import { requestMasking } from "./query-masking.js";
@@ -40,6 +41,7 @@ import {
   type AnswerWarmUp,
   createAnswerWarmUp,
   observing,
+  warmPrincipal,
 } from "./answer-warm-up.js";
 
 // Spec decisions 3, 4 and 6 on real Postgres, Cerbos and anfra: the caller
@@ -120,6 +122,9 @@ function services(
   now?: () => number,
   // Kept answers in Postgres, across a restart: none unless a case is about them.
   keptAnswers?: KeptAnswerStore,
+  // The reads in flight that readers join; the service's own unless a case
+  // watches them.
+  flights?: AnswerFlights,
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
@@ -154,6 +159,7 @@ function services(
     ...(compiledSql && { compiledSql }),
     ...(now && { now }),
     ...(keptAnswers && { keptAnswers }),
+    ...(flights && { answerFlights: flights }),
     ...(!catalog && {
       tagPolicies: () =>
         Promise.resolve(
@@ -3406,6 +3412,203 @@ describe("a query answer kept in memory", () => {
     }
   });
 
+  // A reader that asks while anfra runs the same read for its shape, as a
+  // reader just after a start does while the warm-up reads, waits for that
+  // read instead of running its own.
+  describe("asked while anfra runs it", () => {
+    // The first read anfra runs waits for `release`, then answers or fails;
+    // `admitted` false holds it before its lane admits it, as a warm read
+    // queued behind live readers is held.
+    const held = ({ fail = false, admitted = true } = {}) => {
+      const entered = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      let calls = 0;
+      const inner: SemanticEngine = {
+        ...engine,
+        queryRows: async (principal, input, onBatch) => {
+          if (calls++ === 0) {
+            if (admitted) input.onAdmitted?.();
+            entered.resolve(undefined);
+            await release.promise;
+            if (fail) throw new Error("anfra stopped");
+          }
+          return engine.queryRows(principal, input, onBatch);
+        },
+      };
+      return { inner, entered, release };
+    };
+    // The service's flights, telling the case when a reader waits on one.
+    const watched = () => {
+      const flights = answerFlights();
+      const joined = Promise.withResolvers<undefined>();
+      const watching: AnswerFlights = {
+        lead: (key) => flights.lead(key),
+        running: (key) => {
+          const flight = flights.running(key);
+          if (flight !== undefined) joined.resolve(undefined);
+          return flight;
+        },
+        get size() {
+          return flights.size;
+        },
+      };
+      return { flights: watching, joined };
+    };
+    const ask = (
+      queries: ReturnType<typeof services>["queries"],
+      principal: Principal,
+      aql = byCustomer,
+    ) => queries.queryDataset(principal, { dataset, aql, limit: 20 });
+    const answeringWith = (inner: SemanticEngine, flights: AnswerFlights) =>
+      services(
+        sha256,
+        [],
+        false,
+        undefined,
+        inner,
+        queryAnswerCache(),
+        undefined,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        flights,
+      );
+
+    it("joins it, then decides, audits and masks the answer it kept as its own", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights, joined } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const lead = viewer();
+        const follower = viewer();
+        const first = ask(queries, lead);
+        await entered.promise;
+        const second = ask(queries, follower);
+        await joined.promise;
+        release.resolve(undefined);
+        const [a, b] = await Promise.all([first, second]);
+        // One run for both readers.
+        expect(asked).toEqual({ rows: 1, compiles: 1 });
+        expect(b.result.records).toEqual(a.result.records);
+        expect(hashed(b.result.records)).toBe(true);
+        expect(b.masked_fields).toEqual([
+          expect.objectContaining({ field: "c", tag: "pii", mask: "sha256" }),
+        ]);
+        expect(await audited(lead)).toEqual(["decided", "ok"]);
+        expect(await audited(follower)).toEqual(["decided", "ok"]);
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("joins the warm-up's read for its shape, and is served under its own decision and masking", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights, joined } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const warm = warmPrincipal({ roles: ["viewer"], attributes: {} });
+        const person = viewer();
+        const first = ask(queries, warm);
+        await entered.promise;
+        const second = ask(queries, person);
+        await joined.promise;
+        release.resolve(undefined);
+        const [, answer] = await Promise.all([first, second]);
+        expect(asked.rows).toBe(1);
+        expect(hashed(answer.result.records)).toBe(true);
+        expect(await audited(person)).toEqual(["decided", "ok"]);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("never waits for a read its lane has not admitted yet", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held({ admitted: false });
+        const { flights } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const first = ask(queries, viewer());
+        await entered.promise;
+        // Answered while the first read is still queued: its own run.
+        const own = await ask(queries, viewer());
+        expect(hashed(own.result.records)).toBe(true);
+        expect(asked.rows).toBe(2);
+        release.resolve(undefined);
+        await first;
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("never makes a reader of another shape wait for it", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const first = ask(queries, viewer());
+        await entered.promise;
+        // Answered while the viewer's read is still held: another shape,
+        // another mask set, its own run, in the clear.
+        const clear = await ask(queries, reader());
+        expect(clearValues(clear.result.records)).toBe(true);
+        expect(asked.rows).toBe(2);
+        release.resolve(undefined);
+        const masked = await first;
+        expect(hashed(masked.result.records)).toBe(true);
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("never waits for a read whose answer cannot be kept", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        // A window of hours is never kept, so it leads no flight.
+        const hours = `explore { measures { n: count(${orders}.order_id) } filters { ${orders}.order_created_timestamp matches @(last 2 minutes) } }`;
+        const first = ask(queries, viewer(), hours);
+        await entered.promise;
+        await ask(queries, viewer(), hours);
+        expect(asked.rows).toBe(2);
+        release.resolve(undefined);
+        await first;
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("runs its own read when the read it joined fails", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held({ fail: true });
+        const { flights, joined } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const first = ask(queries, viewer());
+        await entered.promise;
+        const second = ask(queries, viewer());
+        await joined.promise;
+        release.resolve(undefined);
+        await expect(first).rejects.toThrow();
+        const answer = await second;
+        expect(hashed(answer.result.records)).toBe(true);
+        expect(asked.rows).toBe(2);
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+  });
+
   it("never gives a masked reader the answer a clear reader filled", async () => {
     const served = await serveFlaggedRun(migrator);
     try {
@@ -3575,6 +3778,13 @@ describe("a query answer kept in memory", () => {
   });
 
   it("warms a repeated read after a publish for its reader's shape alone, deciding and auditing every warm read", async () => {
+    // Warm reads of earlier cases in this file are audited too: count this
+    // case's own, every warm-up account's, from its start.
+    const began = (
+      await pool.query<{ id: string }>(
+        "select coalesce(max(id), 0)::text as id from audit_event",
+      )
+    ).rows[0]?.id;
     const first = await serveFlaggedRun(migrator);
     let second: Awaited<ReturnType<typeof serveFlaggedRun>> | undefined;
     const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
@@ -3661,8 +3871,8 @@ describe("a query answer kept in memory", () => {
         decision: string;
         status: string;
       }>(
-        "select principal_kind, decision, status from audit_event where principal_id like 'answer_warm_up_%' and action = 'query' and dataset = $1 order by id",
-        [dataset],
+        "select principal_kind, decision, status from audit_event where principal_id like 'answer_warm_up_%' and action = 'query' and dataset = $1 and id > $2 order by id",
+        [dataset, began],
       );
       expect(warmed.rows).toEqual([
         {

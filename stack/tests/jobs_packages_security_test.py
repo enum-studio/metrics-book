@@ -360,8 +360,46 @@ def test_scanner_extracts_the_hashed_project_lock(
     )
 
 
+# The emulated core's venv is built as source. Bytecode is the same on every
+# architecture, so the host's Python compiles it, natively, into the core the
+# emulated load child runs: importing dlt from source under emulation was most
+# of the test (230 of its 400 seconds). Production images compile it at build.
+NATIVE_BYTECODE = """\
+ARG NATIVE
+ARG FOREIGN
+FROM ${FOREIGN} AS foreign
+FROM --platform=$BUILDPLATFORM ${NATIVE} AS compile
+USER 0
+COPY --from=foreign /app/.venv/lib/python3.13/site-packages /site-packages
+COPY compile.py /compile.py
+RUN ["/usr/local/bin/python3", "-I", "/compile.py"]
+FROM foreign
+COPY --from=compile /out/ /app/.venv/lib/python3.13/site-packages/
+"""
+COMPILE = """\
+import compileall
+import pathlib
+import shutil
+
+if __name__ == "__main__":
+    compileall.compile_dir(
+        "/site-packages",
+        quiet=2,
+        workers=0,
+        invalidation_mode=compileall.py_compile.PycInvalidationMode.CHECKED_HASH,
+    )
+    root, out = pathlib.Path("/site-packages"), pathlib.Path("/out")
+    out.mkdir()
+    for cache in root.rglob("__pycache__"):
+        shutil.copytree(cache, out / cache.relative_to(root), dirs_exist_ok=True)
+"""
+
+
+# Its tags and containers are its own, so it runs beside the file's other
+# cases on a worker of its own rather than after them.
+@pytest.mark.xdist_group("jobs_packages_two_architectures")
 def test_documented_lock_installs_on_both_jobs_architectures(
-    subprocess: ModuleType, project: Path, base: str
+    subprocess: ModuleType, project: Path, base: str, tmp_path: Path
 ) -> None:
     from metrics_book.checks.python_packages import compile_command
 
@@ -405,9 +443,14 @@ def test_documented_lock_installs_on_both_jobs_architectures(
     native = successful("image", "inspect", "--format={{.Architecture}}", base)
     native = native.strip()
 
+    (tmp_path / "bytecode").mkdir()
+    (tmp_path / "bytecode/Dockerfile").write_text(NATIVE_BYTECODE)
+    (tmp_path / "bytecode/compile.py").write_text(COMPILE)
+
     def install(architecture: str) -> str:
         image, platform = f"{PREFIX}:{architecture}", f"linux/{architecture}"
         core = base if architecture == native else f"{PREFIX}:{architecture}-core"
+        source = f"{PREFIX}:{architecture}-source"
         try:
             if core != base:
                 successful(
@@ -422,8 +465,20 @@ def test_documented_lock_installs_on_both_jobs_architectures(
                     "-f",
                     "stack/runner/Dockerfile",
                     "-t",
-                    core,
+                    source,
                     ".",
+                )
+                successful(
+                    "build",
+                    "--platform",
+                    platform,
+                    "--build-arg",
+                    f"NATIVE={base}",
+                    "--build-arg",
+                    f"FOREIGN={source}",
+                    "-t",
+                    core,
+                    str(tmp_path / "bytecode"),
                 )
             successful(
                 "build",
@@ -438,6 +493,10 @@ def test_documented_lock_installs_on_both_jobs_architectures(
                 image,
                 str(project),
             )
+            built = successful(
+                "image", "inspect", "--format", "{{.Architecture}}", image
+            ).strip()
+            assert built == architecture, (image, built)
             return run(
                 image,
                 "from pathlib import Path; "
@@ -446,7 +505,7 @@ def test_documented_lock_installs_on_both_jobs_architectures(
                 stem=f"{PREFIX}-{architecture}",
             )
         finally:
-            for tag in (image, core) if core != base else (image,):
+            for tag in (image, core, source) if core != base else (image,):
                 if docker("image", "inspect", tag).returncode == 0:
                     successful("image", "rm", tag)
 

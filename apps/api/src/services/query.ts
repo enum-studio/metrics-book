@@ -81,10 +81,18 @@ import { NAME } from "../access/catalog.js";
 import { linkTo, type LinkTarget } from "./links.js";
 import type { Ui } from "./ui.js";
 import type { Principal } from "../access/principal.js";
+import { accessVersion } from "../access/reader-shape.js";
+import {
+  type AnswerFlightLead,
+  type AnswerFlights,
+  answerFlights,
+  joinFlight,
+} from "./answer-flights.js";
 import {
   type AuditEvent,
   type AuditLog,
   AuditUnavailable,
+  batchedAuditLog,
   type QueryLog,
   withLeading,
 } from "../audit/audit-log.js";
@@ -195,6 +203,8 @@ export type QueryDeps = {
   compiledSql?: CompiledSql;
   /** Answers as anfra sent them, before masking; one per service by default. */
   queryAnswers?: QueryAnswerCache;
+  /** The reads of answers anfra is running, to join; one per service by default. */
+  answerFlights?: AnswerFlights;
   /**
    * Answers kept in Postgres across a restart, masked for a mask set that
    * unmasks no tag; none by default.
@@ -364,6 +374,11 @@ export interface QueryService {
     input: QueryInput,
     options: QueryOptions,
   ): Promise<QueryAnswer<string | null>>;
+  /**
+   * Why an audit insert of this prepaid read failed, once one has. Its rows
+   * go out together, so one failed insert refuses the whole read.
+   */
+  readAuditFailure?(prepaid: PrepaidRead): Error | undefined;
   queryDataset(
     principal: Principal,
     input: QueryInput,
@@ -386,6 +401,15 @@ export interface QueryService {
       onMasking?: (decision: StoredMasking | null) => void;
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
+      /**
+       * Given with `prepaid`, the query does not wait for its result row to
+       * be written: it hands the write's commit to this callback and returns
+       * the answer. The caller then sends nothing of the answer before that
+       * promise resolves, and refuses the whole read if it rejects (rule 5).
+       * A page read passes it, so its lanes go on to the next query while the
+       * rows of several queries are written in one insert.
+       */
+      okWritten?: (written: Promise<void>) => void;
       /**
        * Admits each anfra call this query makes, a compile or a run. A page
        * read passes one gate for all its queries, so anfra works on a few of
@@ -1349,8 +1373,32 @@ export function createQueryService(deps: QueryDeps): QueryService {
   // under; each also names the mask set of the reader that filled it.
   const queryAnswers =
     deps.queryAnswers ?? queryAnswerCache({ bytes: ANSWER_CACHE_BYTES });
+  const flights = deps.answerFlights ?? answerFlights();
   const keptAnswers = deps.keptAnswers;
   const now = deps.now ?? Date.now;
+  // One audit log per page or goals read: its queries' rows are written
+  // together, a few inserts per read instead of one per row.
+  const readLogs = new WeakMap<
+    PrepaidRead,
+    ReturnType<typeof batchedAuditLog>
+  >();
+  const readLog = (
+    prepaid: PrepaidRead | undefined,
+    principal: Principal,
+  ): AuditLog => {
+    // Only the read's own receipt, for its own reader, shares its log.
+    if (
+      prepaid === undefined ||
+      prepaidReads.get(prepaid)?.principal !== principal
+    )
+      return audit;
+    let log = readLogs.get(prepaid);
+    if (log === undefined) {
+      log = batchedAuditLog(audit);
+      readLogs.set(prepaid, log);
+    }
+    return log;
+  };
   // Definitions change on redeploy: a successful read lives until a later
   // passed catalog sync (governedMetricNames).
   const governedNames = new Map<
@@ -1770,7 +1818,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
     call: () => Promise<T>,
     describeResult: (result: T) => Partial<AuditEvent> = () => ({}),
     signal?: AbortSignal,
+    /**
+     * Where the result row goes, and, given `handOff`, who waits for it:
+     * the call returns once the row is begun and `handOff` holds its commit.
+     */
+    resultRow?: {
+      log: AuditLog;
+      handOff?: (written: Promise<void>) => void;
+    },
   ): Promise<T> {
+    const log = resultRow?.log ?? audit;
     const started = performance.now();
     const took = () => Math.round(performance.now() - started);
     let result: { value: T } | undefined;
@@ -1778,7 +1835,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       result = { value: await call() };
     } catch (error) {
       const answer = engineFailure(error, principal);
-      await audit.record({
+      await log.record({
         ...event,
         principal,
         requestId,
@@ -1806,17 +1863,26 @@ export function createQueryService(deps: QueryDeps): QueryService {
     };
     if (signal?.aborted) discard();
     else signal?.addEventListener("abort", discard, { once: true });
-    await audit
-      .record({
-        ...event,
-        ...summary,
-        principal,
-        requestId,
-        decision: "allow",
-        durationMs: took(),
-        status: "ok",
-      })
-      .finally(() => signal?.removeEventListener("abort", discard));
+    const written = log.record({
+      ...event,
+      ...summary,
+      principal,
+      requestId,
+      decision: "allow",
+      durationMs: took(),
+      status: "ok",
+    });
+    // Handed on only while the result is still wanted: an aborted call
+    // waits for its row here and throws below, as it always has.
+    if (resultRow?.handOff !== undefined && signal?.aborted !== true) {
+      // The caller sends nothing of the result before this commits.
+      void written.catch(() => undefined);
+      resultRow.handOff(written);
+      signal?.removeEventListener("abort", discard);
+    } else
+      await written.finally(() =>
+        signal?.removeEventListener("abort", discard),
+      );
     const completed = result;
     signal?.throwIfAborted();
     return completed.value;
@@ -2079,7 +2145,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
 
   const implementation: Omit<
     QueryService,
-    "queryDataset" | "queryPageDataset"
+    "queryDataset" | "queryPageDataset" | "readAuditFailure"
   > & {
     queryDataset(
       principal: Principal,
@@ -2423,6 +2489,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         sourceCheck,
         onMasking,
         prepaid,
+        okWritten,
         anfraGate,
         boundByExport,
         rowScopeCheck,
@@ -2450,8 +2517,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
         // without collapsing their queries onto that unique key. The link row
         // is written with the query's decision row, in one statement, before
         // anfra is called; a query refused before its decision writes it alone.
+        // A page or goals read's rows go out together (batchedAuditLog).
+        const rowLog = readLog(prepaid, principal);
         const log = withLeading(
-          audit,
+          rowLog,
           parentRequestId === undefined
             ? undefined
             : {
@@ -2479,6 +2548,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
           throw error;
         }
         let release: (() => void) | undefined;
+        // This request's read of an answer, which readers of its shape join,
+        // and the listener that ends it with the request's deadline.
+        let flightLead: AnswerFlightLead | undefined;
+        let unlistenFlight: (() => void) | undefined;
         let writer: ResultWriter | undefined;
         let staged: ReturnType<typeof stageInlinePage>;
         let whole: ReturnType<typeof wholeAnswer> | undefined;
@@ -2871,11 +2944,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 keptAnswers?.enabled === true
                   ? keptAnswers
                   : undefined;
+              // A read of this answer for a reader of this shape that anfra is
+              // running, such as the warm-up's after a start: wait for it,
+              // then look up what it kept, through this reader's own proof
+              // and masking below. A reader of another shape never waits.
+              const flightKey =
+                answerKey === null
+                  ? null
+                  : `${answerKey}:${accessVersion(principal)}`;
+              const flight =
+                flightKey === null ? undefined : flights.running(flightKey);
+              if (flight !== undefined) await joinFlight(flight, deadline);
               let keptAnswer =
                 answerKey === null
                   ? undefined
                   : (queryAnswers.header(answerKey) ??
                     (await keptStore?.header(answerKey)));
+
               // fixedDates: its SQL holds on every day, kept without the day.
               // dayDates: its SQL holds through this UTC day, which the kept
               // answer's key holds: a relative period of a day or coarser
@@ -2949,6 +3034,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 if (!executionVerified) throw notFound("not_found");
                 // Kept as anfra sent it; every reader's rows are masked below.
                 recorder?.add(received);
+                // Too large to keep: whoever waits runs its own now.
+                if (recorder?.over) flightLead?.end({ kept: false });
                 // Masked here, before the batch is kept, stored or paged.
                 const rows =
                   masking && !masked ? masking.mask(received) : received;
@@ -3021,8 +3108,39 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   };
                 }
               }
-              if (replayed === undefined && answerKey !== null)
+              if (replayed === undefined && answerKey !== null) {
                 recorder = answerRecorder();
+                // anfra runs it: this request leads its key, unless another
+                // read does or the answer cannot be kept, as a window of
+                // hours never is. Readers join it once anfra admits the run,
+                // and stop waiting when its deadline ends it.
+                if (
+                  flightKey !== null &&
+                  !(proved !== undefined && hasIntradayBound(proved.sql))
+                ) {
+                  const lead = flights.lead(flightKey);
+                  if (lead !== undefined) {
+                    flightLead = lead;
+                    const end = () => {
+                      lead.end();
+                    };
+                    deadline.addEventListener("abort", end, { once: true });
+                    unlistenFlight = () => {
+                      deadline.removeEventListener("abort", end);
+                    };
+                  }
+                }
+              }
+              // The SQL anfra runs is known: an unproved read becomes joinable
+              // now, and a read bounded in hours keeps nothing, so whoever
+              // waits for it runs its own.
+              const planKnown =
+                (check: (sql: string) => Promise<void>) =>
+                async (sql: string) => {
+                  if (hasIntradayBound(sql)) flightLead?.end({ kept: false });
+                  else if (proved === undefined) flightLead?.start();
+                  await check(sql);
+                };
               const runRows = () =>
                 engine
                   .queryRows(
@@ -3034,46 +3152,54 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       limit: rowLimit,
                       signal: deadline,
                       ...(place !== undefined && { place }),
-                      verifyPlan: !proveFirst
-                        ? verifyFunctions
-                        : async (sql: string) => {
-                            stream.matched = sql === proved?.sql;
-                            // Kept SQL must be the SQL anfra runs. Otherwise the
-                            // kept SQL is dropped, and the SQL anfra runs is
-                            // proved here, before its first row is read, as a
-                            // fresh compile anfra compiles differently is: this
-                            // request's own proof, and nothing of it kept. A
-                            // deploy or UTC midnight came between, or a dataset
-                            // digest missed an input of its compile; the
-                            // warning shows the last. A proof that refuses the
-                            // SQL refuses the answer, as for any compile.
-                            if (
-                              !stream.matched &&
-                              proved?.kept &&
-                              sqlDay !== undefined &&
-                              utcDayOf(now()) !== sqlDay
-                            ) {
-                              if (proved.key) compiledSql.delete(proved.key);
-                              logger.info(
-                                "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
-                                { dataset, reason: "compiled_day_ended" },
-                              );
-                            } else if (!stream.matched && proved?.kept) {
-                              if (proved.key) compiledSql.delete(proved.key);
-                              if (answerKey !== null) {
-                                queryAnswers.delete(answerKey);
-                                keptStore?.delete(answerKey);
+                      verifyPlan: planKnown(
+                        !proveFirst
+                          ? verifyFunctions
+                          : async (sql: string) => {
+                              stream.matched = sql === proved?.sql;
+                              // Kept SQL must be the SQL anfra runs. Otherwise the
+                              // kept SQL is dropped, and the SQL anfra runs is
+                              // proved here, before its first row is read, as a
+                              // fresh compile anfra compiles differently is: this
+                              // request's own proof, and nothing of it kept. A
+                              // deploy or UTC midnight came between, or a dataset
+                              // digest missed an input of its compile; the
+                              // warning shows the last. A proof that refuses the
+                              // SQL refuses the answer, as for any compile.
+                              if (
+                                !stream.matched &&
+                                proved?.kept &&
+                                sqlDay !== undefined &&
+                                utcDayOf(now()) !== sqlDay
+                              ) {
+                                if (proved.key) compiledSql.delete(proved.key);
+                                logger.info(
+                                  "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
+                                  { dataset, reason: "compiled_day_ended" },
+                                );
+                              } else if (!stream.matched && proved?.kept) {
+                                if (proved.key) compiledSql.delete(proved.key);
+                                if (answerKey !== null) {
+                                  queryAnswers.delete(answerKey);
+                                  keptStore?.delete(answerKey);
+                                }
+                                logger.warn(
+                                  "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
+                                  { dataset, reason: "compiled_plan_changed" },
+                                );
                               }
-                              logger.warn(
-                                "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
-                                { dataset, reason: "compiled_plan_changed" },
-                              );
-                            }
-                            await proveFirst(sql);
-                            executionVerified = true;
-                          },
+                              await proveFirst(sql);
+                              executionVerified = true;
+                            },
+                      ),
                       onHeader,
                       maxBytes,
+                      // Its turn at anfra came: readers of its key may join
+                      // a read whose SQL was proved; an unproved one waits
+                      // for its SQL (planKnown).
+                      onAdmitted: () => {
+                        if (proved !== undefined) flightLead?.start();
+                      },
                     },
                     onBatch,
                   )
@@ -3085,6 +3211,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.
               const noTimestampBounds = !hasIntradayBound(streamed.sql);
+              // Whether this run's answer was kept for the readers after it.
+              let answerKept = false;
               if (
                 noTimestampBounds &&
                 (fixedDates ||
@@ -3209,7 +3337,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     limit: rowLimit,
                     maxBytes,
                   };
-                  queryAnswers.keep(answerKey, answer, parts);
+                  answerKept = queryAnswers.keep(answerKey, answer, parts);
                   // Kept across a restart too, masked for this mask set,
                   // only when it shows no tagged value in the clear.
                   if (
@@ -3234,6 +3362,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   }
                 }
               }
+              // Whoever waits for this read looks it up now, or runs its own.
+              flightLead?.end({ kept: answerKept });
               deadline.throwIfAborted();
               const stored =
                 staged && !streamed.has_more
@@ -3451,6 +3581,33 @@ export function createQueryService(deps: QueryDeps): QueryService {
               metrics,
             }),
             responseSignal,
+            {
+              log: rowLog,
+              ...(okWritten !== undefined &&
+                prepaid !== undefined && {
+                  handOff: (written: Promise<void>) => {
+                    const committed = written.catch(async (error: unknown) => {
+                      // Not on record, so never answered: nothing links
+                      // to the stored result, which goes as on any failure,
+                      // once a background publication of it has settled.
+                      await writer?.settled().catch(() => undefined);
+                      if (storedId)
+                        await pool
+                          .query(
+                            "delete from query_result where id = $1 and principal_kind = $2 and principal_id = $3",
+                            [storedId, principal.kind, principal.id],
+                          )
+                          .catch(() => undefined);
+                      throw error;
+                    });
+                    // Handled here too: a query that throws after handing it
+                    // on leaves no one to wait on it, and an unhandled
+                    // rejection would end the process.
+                    void committed.catch(() => undefined);
+                    okWritten(committed);
+                  },
+                }),
+            },
           );
           if (!responseSignal || responseSignal.aborted) close();
           onMasking?.(masking?.stored() ?? null);
@@ -3476,6 +3633,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
             throw error.cause;
           throw error;
         } finally {
+          unlistenFlight?.();
+          flightLead?.end();
           staged?.take();
           whole?.release();
           leave();
@@ -3500,6 +3659,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     },
     queryPageDataset: (principal, input, options) =>
       implementation.queryDataset(principal, input, options, true),
+    readAuditFailure: (prepaid) => readLogs.get(prepaid)?.failure(),
   };
 }
 

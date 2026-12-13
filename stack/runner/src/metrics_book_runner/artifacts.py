@@ -9,7 +9,7 @@ import stat
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
@@ -57,6 +57,23 @@ def directory(
         raise ArtifactError("artifact directory is missing or unsafe") from error
     finally:
         os.close(descriptor)
+
+
+def raised_by_caller(error: BaseException, caller: BaseException | None) -> bool:
+    """Whether error is what a caller raised inside a with, or directory()'s
+    ArtifactError for it: directory() turns an OSError raised in its block into
+    one, with the caller's error as its cause."""
+    return caller is not None and (error is caller or error.__cause__ is caller)
+
+
+def reraise(error: BaseException) -> NoReturn:
+    """Raise a caller's error again as the caller raised it, its own context kept
+    rather than the handler's."""
+    context, suppressed = error.__context__, error.__suppress_context__
+    try:
+        raise error
+    finally:
+        error.__context__, error.__suppress_context__ = context, suppressed
 
 
 @contextmanager

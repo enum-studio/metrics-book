@@ -78,6 +78,36 @@ it("starts the page screen's code and the code its carried blocks draw with", as
   ]);
 });
 
+it("sends the page's read at high priority before it starts any code", async () => {
+  window.history.replaceState(null, "", "/pages/sales/overview");
+  list();
+  const element = document.createElement("script");
+  element.type = "application/json";
+  element.id = "mb-page";
+  element.textContent = JSON.stringify({
+    path: "sales/overview",
+    status: 200,
+    read: "{}",
+    answer: { filters: [], sections: [{ blocks: [{ trend: {} }] }] },
+  });
+  document.body.append(element);
+  const sent: [string, RequestInit | undefined, number][] = [];
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    sent.push([url, init, document.head.querySelectorAll("link").length]);
+    return new Promise(() => undefined);
+  });
+  await boot();
+  expect(sent).toHaveLength(1);
+  const [url, init, linksBefore] = sent[0] ?? [];
+  expect(url).toBe("/api/v1/pages/sales%2Foverview/read");
+  expect(init?.priority).toBe("high");
+  expect(linksBefore).toBe(0);
+  expect(preloaded().map(([, , href]) => href)).toEqual([
+    ...CODE.page,
+    ...CODE.line,
+  ]);
+});
+
 it("starts no renderer for a definition of another page, and nothing off a page", async () => {
   window.history.replaceState(null, "", "/pages/sales/overview");
   list();

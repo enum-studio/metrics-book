@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { brotliCompress, constants, gzip } from "node:zlib";
 import type { Plugin } from "vite";
 import { configDefaults, defineConfig } from "vitest/config";
+import { chunkGroups } from "./src/chunk-groups";
 
 const brotli = promisify(brotliCompress);
 const gzipped = promisify(gzip);
@@ -199,18 +200,10 @@ export default defineConfig({
       // The boot script is an entry of its own, so nothing else joins it.
       input: { index: "index.html", boot: `.${BOOT}` },
       output: {
-        // Code reachable through static imports of the entry loads on every
-        // screen. Keep it together while leaving route-only imports lazy.
-        manualChunks(id, graph) {
-          if (id.endsWith(BOOT)) return undefined;
-          // A Set visits newly added importers once, including in cycles.
-          const importers = new Set([id]);
-          for (const importer of importers) {
-            const info = graph.getModuleInfo(importer);
-            if (info?.isEntry) return "app-start";
-            for (const parent of info?.importers ?? []) importers.add(parent);
-          }
-        },
+        // Every file is a request the api answers in turn, beside the open
+        // page's read: a page screen loads a few chunks, not one per shared
+        // module (GROUPS).
+        codeSplitting: { groups: chunkGroups(BOOT, PAGE, RENDERERS) },
       },
     },
   },
