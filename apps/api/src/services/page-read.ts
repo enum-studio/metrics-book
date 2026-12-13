@@ -905,16 +905,16 @@ export function createPageRead(deps: Deps) {
 }
 export type PageRead = ReturnType<typeof createPageRead>;
 
+/** Alert value queries one page read may run: two a rule, the period and its comparison. */
+export const MAX_PAGE_ALERT_QUERIES = 40;
+const ALERT_QUERIES_PER_RULE = 2;
+
 /**
  * The page's alerts blocks, top of the page first, each with the rules it
  * names as the screen sends them to `GET /api/v1/alerts`, and refused as that
  * route refuses them. A block that names no rule reads nothing: the screen
  * asks for one.
  */
-/** Alert value queries one page read may run: two a rule, the period and its comparison. */
-export const MAX_PAGE_ALERT_QUERIES = 40;
-const ALERT_QUERIES_PER_RULE = 2;
-
 function alertsBlocks(
   sections: readonly {
     blocks: readonly Readonly<Record<string, unknown>>[];

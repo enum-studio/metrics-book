@@ -34,12 +34,12 @@ export const QUESTION_VERIFY_RATE_LIMIT: RateLimit = {
   windowSeconds: 3600,
 };
 /**
- * Page and goals reads a signed-in person may open in their browser in a
- * minute, one token a read whatever its datasets: four a second, a click
- * every half second with the next page's prefetch. Each read is still
- * bounded by its own query cap, and every query in it is decided and
- * audited. Its own bucket, so navigating never spends the query limit that
- * a person's ad hoc queries, search and alerts draw on.
+ * Tokens a signed-in person's browser reads may take in a minute: a page
+ * read takes one whatever its datasets, four a second, a click every half
+ * second with the next page's prefetch; a goals read takes one a batch.
+ * Each read is still bounded by its own query caps, and every query in it
+ * is decided and audited. Its own bucket, so navigating never spends the
+ * query limit that a person's ad hoc queries, search and alerts draw on.
  */
 export const BROWSER_READ_RATE_LIMIT: RateLimit = {
   limit: 240,
