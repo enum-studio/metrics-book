@@ -37,6 +37,13 @@
   border-block-end: 0;
   margin-block-end: var(--density-gap);
   padding-block: 0 var(--space-2);
+}
+
+/* The bar takes the page's ground. `:where` keeps this at one class, so
+   once the bar sticks under `material: glass`, material.css's glass ground
+   (html:root, 0,3,1) wins over it, as that file intends. */
+:where([data-dashboard-heading] ~ .page-controls > [data-filter-sentinel])
+  + .page-filters {
   background: var(--mb-page);
 }
 

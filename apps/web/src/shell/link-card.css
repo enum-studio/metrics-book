@@ -30,8 +30,8 @@
 }
 
 .link-card:has(:is(.link-card-target, .data-title .row-link):focus-visible) {
-  outline: var(--mb-focus-width) solid var(--mb-accent);
-  outline-offset: var(--mb-focus-offset);
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset, 2px);
 }
 
 /* Every other control in the card keeps its own click, above the box. */
@@ -86,8 +86,8 @@
 .data-table
   tr.link-card
   :is(.link-card-target, .data-title .row-link):focus-visible::after {
-  outline: var(--mb-focus-width) solid var(--mb-accent);
-  outline-offset: calc(var(--mb-focus-width) * -1);
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: calc(var(--mb-focus-width, 2px) * -1);
 }
 
 /* As a card (`.data-table` in styles.css) the row is a box again and wears
@@ -98,7 +98,7 @@
     tr.link-card:has(
       :is(.link-card-target, .data-title .row-link):focus-visible
     ) {
-    outline: var(--mb-focus-width) solid var(--mb-accent);
+    outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
   }
 
   .data-table
@@ -113,7 +113,7 @@
     tr.link-card:has(
       :is(.link-card-target, .data-title .row-link):focus-visible
     ) {
-    outline: var(--mb-focus-width) solid var(--mb-accent);
+    outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
   }
 
   .data-table
