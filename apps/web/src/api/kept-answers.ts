@@ -11,6 +11,7 @@ import type { Account } from "./account-reference";
 import { applyFreshWindow, cacheQuery } from "./answer-cache";
 import { forgetEarlyReads } from "../pages/early-read";
 import { endLastView, forgetLastView, LAST_VIEW_KEY } from "../pages/last-view";
+import { onReader } from "./reader";
 
 /**
  * A tab keeps its answers across a reload. Each answer is keyed as its screen
@@ -21,7 +22,11 @@ import { endLastView, forgetLastView, LAST_VIEW_KEY } from "../pages/last-view";
  * (the HTML's head preloads it, index.html), so a view as someone else, which
  * loads a new document, never shows a previous account's answers. A sign-in
  * as another person from another tab after the head was read is caught at
- * the next reload; a sign-out, at the next 401. When the version (`/api/v1/cache`) is the one they were
+ * the next reload; a sign-out, at the next 401. Every answer names whom it
+ * was read for, and a tab keeps answers for one reader only: a second reader,
+ * as when a view as another person starts or ends in another tab of the same
+ * session, makes it forget all it kept until the page goes away, so nothing
+ * read as one person is kept under another. When the version (`/api/v1/cache`) is the one they were
  * read under, an answer inside the project's fresh window is shown without
  * asking the api; otherwise every answer is shown and asked again. Sign-out,
  * an ended session and the start or end of a view remove them
@@ -55,6 +60,9 @@ const NEVER_KEPT = new Set([
 
 /** Set once the tab leaves its account: nothing is kept after that. */
 let forgotten = false;
+
+/** Whom the tab's answers were read for, once one has said. */
+let reader: string | undefined;
 
 type Kept = {
   owner: string;
@@ -331,9 +339,15 @@ export function forgetKept(storage: Storage = sessionStorage) {
 
 function write(client: QueryClient, storage: Storage, now: number) {
   const me = client.getQueryData(meQuery.queryKey);
-  // A cleared client has signed out: what was kept goes with it.
+  // A cleared client has signed out: what was kept goes with it. Answers
+  // read for someone other than the account they would be kept under are
+  // not kept for it.
   if (forgotten || me === undefined) {
     storage.removeItem(KEPT_KEY);
+    return;
+  }
+  if (reader !== undefined && reader !== ownerOf(me)) {
+    forgetKept(storage);
     return;
   }
   const stored = new Map<string, unknown>();
@@ -392,6 +406,15 @@ export function keepAnswers(
   storage: Storage = sessionStorage,
 ) {
   forgotten = false;
+  reader = undefined;
+  // A second reader, or one the tab's account is not: what this tab holds
+  // is not that account's alone, so none of it is kept.
+  const stopReading = onReader((seen) => {
+    reader ??= seen;
+    const me = client.getQueryData(meQuery.queryKey);
+    if (seen !== reader || (me !== undefined && seen !== ownerOf(me)))
+      forgetKept(storage);
+  });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let idle: number | undefined;
   // Whether the client holds anything not yet written since keeping began.
@@ -422,6 +445,7 @@ export function keepAnswers(
   window.addEventListener("pagehide", leave);
   return () => {
     unsubscribe();
+    stopReading();
     clearTimeout(timer);
     if (idle !== undefined) cancelIdleCallback(idle);
     window.removeEventListener("pagehide", leave);

@@ -60,6 +60,8 @@ export type PageInline = {
   status: number;
   answer: unknown;
   read?: string;
+  /** Whom the definition was read for (`x-answered-for`). */
+  reader?: string;
 };
 
 /**
