@@ -9,6 +9,32 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.6 (2026-12-13)
+
+A page's first read compiles half as much. Every page's default queries are
+compiled ahead at start and after each publish, so the first reader skips the
+api's own compile, and a series is read together with its comparison window
+in one query: the template's profit page plans 9 queries instead of 13. A
+reader who asks for an answer the warm-up is already reading joins that read.
+A page's code starts downloading as its HTML arrives. The security scanners
+pass again apart from orjson, which has no fixed release.
+
+Project format 4. To upgrade: `mb upgrade 0.5.6`.
+
+- Let a reader join a read of the same answer that is already running ([#486](https://github.com/enum-studio/metrics-book/pull/486))
+- Compile every page's default read ahead, so a page's first reader skips the api's compile ([#485](https://github.com/enum-studio/metrics-book/pull/485))
+- Clone test VM runs from the mirror the VM's own checkout came from ([#484](https://github.com/enum-studio/metrics-book/pull/484))
+- Name the answer caches among the tables the backup reader cannot read ([#482](https://github.com/enum-studio/metrics-book/pull/482))
+- Clear gitleaks, patch css-what and x/net, and let semgrep read every file ([#480](https://github.com/enum-studio/metrics-book/pull/480))
+- Read a series' overlapping windows in one query ([#479](https://github.com/enum-studio/metrics-book/pull/479))
+- Read a series and its comparison window in one query ([#478](https://github.com/enum-studio/metrics-book/pull/478))
+- Start a page's code as its HTML arrives, not after the app's script runs ([#477](https://github.com/enum-studio/metrics-book/pull/477))
+- Leave test fixtures out of three project checks, and give eslint the heap --all needs ([#476](https://github.com/enum-studio/metrics-book/pull/476))
+- Never keep the curation screen's answers ([#475](https://github.com/enum-studio/metrics-book/pull/475))
+- Load each test page once now that the test image's Chromium ignores network changes ([#474](https://github.com/enum-studio/metrics-book/pull/474))
+- Reserve ANFRA_PROCESSES for the core so a project cannot set it ([#473](https://github.com/enum-studio/metrics-book/pull/473))
+- Read the ops jobs test's served values from one fixture process per stack ([#472](https://github.com/enum-studio/metrics-book/pull/472))
+
 ## 0.5.5 (2026-12-12)
 
 0.5.4 was tagged but never published: its jobs image could not reach the

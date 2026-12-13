@@ -1098,6 +1098,45 @@ The generated lists below name every silent unchanged pair. Brace notation
 
 <!-- filter-oracle:end -->
 
+## Pages compiled ahead, 12 December 2026
+
+A cold read of a page nobody read under the current definitions compiled each
+query twice on its critical path: the api's own compile, which proves the SQL
+before anfra runs anything, then anfra's compile inside `/core.query`. On the
+template's Profit page after a restart with the compiled SQL emptied, that
+was 26 compiles for 13 queries and 0.7 to 1.3 s of compile on a 2.3 to 2.9 s
+read. The boot recompile only replays stored requests, and the answer
+warm-up reads for reader shapes it knows, so neither covered such a page.
+
+- **What it compiles.** Every page's default read, planned as a person's open
+  page plans it, planned and deferred queries both, then compiled only
+  (`apps/api/src/services/compile-pages-ahead.ts`). No row is read and no
+  answer kept.
+- **As whom.** `compile_ahead`, a reserved service account with no roles and
+  no attributes, through catalog and page services of its own that decide and
+  audit for it alone (`docs/security/threat_model.md`, "Every page's default
+  read, planned ahead"). It is not a person's shape: the compiled SQL key
+  holds no mask set, and an unscoped reader's key holds the page's input
+  unchanged, so one compile serves every reader without a row rule.
+- **When.** At boot, inside the boot compile's 20 seconds and before the
+  stored requests, and after each passed catalog sync or change of the runs
+  in force, looked at every 15 seconds. It plans a page and starts a compile
+  only while no reader waits for anfra.
+- **What it keeps.** Each page query's SQL, stored as if read six days ago:
+  it never outranks what readers asked, and a page nobody reads leaves the
+  store after a day unless a pass compiles it again.
+- **On record.** One `audit_event` row a pass, action `compile_ahead`, written
+  when the pass settles, with `status` `error` if it stopped on one. No usage
+  count reads it.
+
+What it leaves: anfra still compiles each query inside `/core.query`, hit or
+miss, 42 to 611 ms a query on Profit. Only anfra can remove that, by running
+SQL the caller proved or waiting for the caller's proof before it runs.
+
+When this stops being right: when anfra runs proved SQL or keeps its own
+compiles across processes (check its roadmap), or when a project's pages
+send more queries than one pass's budget, 200 per anfra process.
+
 ## Answers warmed before readers ask, 11 December 2026
 
 The first read after a publish, a catalog sync, a new UTC day or a restart used
@@ -1138,6 +1177,12 @@ default state ahead of time, once per reader shape, into the kept answers
   so it is not read again. Until 12 December 2026 a failed read counted as
   warm, and a pass at start that ran before anfra answered left every page
   cold until the next publish.
+- **A reader asking while it reads.** A reader whose answer a read of its
+  shape is computing at anfra waits for that read, then is served what it
+  kept, through its own proof and masking (`answer-flights.ts`). So a reader
+  just after a start is not one more run beside the warm-up's. It joins only a
+  run anfra admitted, never one still queued in the background lane, and
+  never a read whose answer cannot be kept.
 - **How hard.** One read at a time, page by page with each page read for
   every shape, in the background admission lane, with a 250 ms pause between
   reads, and each shape waits 1.1 s per dataset it read before its next read,

@@ -1871,7 +1871,8 @@ Top/run/diff contain no SQL. A non-disk request id looks like a missing disk id.
 
 Query SQL in query_execution can hold filter literals. Its owner is migrator;
 api_rw reads and inserts only request_id/sql/git_sha. jobs_rw reads and deletes,
-backup_reader reads, and other application roles have no access. Deletion is
+backup_reader holds no SELECT and backups leave its rows out, and other application
+roles have no access. Deletion is
 not restricted to expired rows: a jobs credential can erase recent evidence.
 Audit remains append-only. Reads enforce 30-day expiry independently of cleanup.
 Ops/read plus current dataset query permission allows another person's compiled
@@ -3907,7 +3908,41 @@ nothing until someone reads.
   account waits 1.1 s per dataset it read before its next read, under the
   60 tokens a minute each principal has. A pass while a
   publish is switching waits for the switch; a new generation frees the old
-  one's entries (`dropOtherRuns`) before it reads.
+  one's entries (`dropOtherRuns`) before it reads. A reader of a warm read's
+  shape may wait for that read once anfra admitted it (below), never while
+  it waits in the background lane.
+
+#### Readers join a read in flight, 12 December 2026
+
+A request that finds no kept answer and runs anfra leads a flight
+(`apps/api/src/services/answer-flights.ts`), keyed by the kept answer's key
+and the reader's access version (`accessVersion`, its roles and attributes).
+Once anfra admits that run past its lane's queue, a reader with the same key
+waits for it instead of running the same query beside it, as a reader does
+while the warm-up reads after a start.
+
+- **Joining changes when, never what.** The flight carries no rows, header
+  or SQL. A joiner was decided by Cerbos, audited and had its masking
+  decided before it waits. Afterwards it looks up the kept answer like any
+  later reader: through its own proof of the kept SQL and the rows of its own
+  mask set, masked on the way out.
+- **A shape does not decide the mask set.** Cerbos sees a principal's kind
+  and id too, so the warm-up's account and a person of the same shape can
+  decide differently. Then the person finds no rows of its mask set and runs
+  its own read. The shape decides only who waits for whom.
+- **Bounded.** A joiner waits at most to its own deadline. The flight ends
+  when the leader keeps its answer, stops, fails, or reaches its own deadline.
+  A read whose answer cannot be kept is not joined: one proved before it runs
+  leads no flight when its SQL is bounded in hours, and one not proved becomes
+  joinable only once anfra sends the SQL it runs, ending its flight if that
+  SQL is bounded in hours; rows past the keep budget end it too. For 60 s
+  after a read that kept nothing, readers of its key run their own. A lead
+  whose run anfra has not admitted, such as a warm read queued behind live
+  readers, passes to the next read of the key. A joiner whose leader kept
+  nothing runs its own read with what is left of its deadline.
+- **Accepted: a reader can tell that a reader of its own shape, or the
+  warm-up, is running the same query now**, from how soon it is answered.
+  That is activity, never data, and extends "a hit is faster" above.
 
 #### One compile for a governed query, 2 December 2026
 
@@ -4012,6 +4047,49 @@ compile instead of two.
   stored row: if anfra runs anything else the next day, the row is dropped
   and the reader's answer comes from the SQL anfra runs, proved. Row-scoped requests
   are not stored, so they are not compiled ahead.
+- **Every page's default read, planned ahead.** At boot, inside the same 20
+  seconds and before the stored requests, and again after each passed catalog
+  sync or change of the runs in force (looked at every 15 seconds), the api
+  plans every page's default read as a person's open page plans it and
+  compiles each query it sends, planned and deferred (`compile-pages-ahead.ts`).
+  - *As whom.* `compile_ahead`, a service account with no roles and no
+    attributes, so no row rule and no mask set. Both project schemas refuse a
+    declared service account of that name, and no credential resolves to it.
+  - *Decided and audited apart.* It plans through report, model test,
+    catalog and page services of its own, built by `createPagePlanner`, which
+    takes no query service and no audit log. They decide with
+    `planningAuthorizer`, which allows every question the planner asks,
+    holds no admin permission and throws for any other principal, and write
+    to `planningAudit`, which keeps no row and throws for any other
+    principal. So it plans a page as the page's widest reader would, and may
+    compile SQL of a page or metric a given reader may not see. That SQL is
+    the definitions' alone: no row rule is joined and the page's defaults
+    come from git. It is stored as a run's is, and a reader reaches it only
+    under the key its own decided and audited request makes, then proves it
+    before anfra runs it. Accepted: `compiled_sql` holds SQL of pages no
+    reader opened, which tells a reader of that table no more than the
+    definitions in git do.
+  - *Compiles only.* Its page read plans (`plan: true`) and never runs; its
+    query service rejects any call. Each request passes the checks a stored
+    request passes, then `compile-ahead.ts` compiles it behind readers and
+    keeps it by a run's rules. No row is read and no answer is kept. Its
+    rows are stored as read six days ago, so they never outrank a reader's
+    row in the boot's probes, read-back or recompiles, and a page nobody
+    reads leaves the table after a day.
+  - *Behind readers.* It plans a page only while no reader's query waits for
+    anfra, and compiles under the same rule.
+  - *One audit row a pass.* `audit_event` gets one row a pass, action
+    `compile_ahead`, resource `compiled_sql` `pages:<boot|catalog|publish>`,
+    with the queries compiled in `rows`, written when the pass settles (the
+    boot's may settle after the api serves). A pass that stops on an error
+    writes `status` `error`. Usage counts `describe`, `query` and `view`
+    rows, so the planner never shows as a reader.
+    `compile-pages-ahead_security_test.ts` pins the principal, both refusals,
+    the planner's own services on a real page with no audit row and no
+    query, the trigger and the rows; `compiled-sql-store.test.ts` pins the
+    boot order, the budget, the rows' age and the readers-first lane. That a
+    row-ruled reader keys and proves its own SQL is pinned by
+    `query-masking_security_test.ts`.
 - **After anfra restarts.** The api's health check reads anfra's
   `instance_id` from `/core.status`, the allowlisted status call. When a
   healthy answer carries a new one, anfra restarted while the api kept
@@ -4053,6 +4131,22 @@ the route in `apps/api/src/rest/pages.ts`.
   whatever the query service keeps for any query (the kept compile of a
   governed query, the stored result). A part refused by its query carries
   that refusal; the rest of the page still reads.
+- **Its audit rows go out together, and nothing leaves before them.** The
+  read's queries write their rows through one batched log
+  (`batchedAuditLog`, keyed by the read's prepaid receipt): rows recorded
+  while an insert is in flight go in the next one, so a page of many queries
+  makes a few inserts, not one per row. Only the read's own receipt, for its
+  own reader, shares its log; every other caller writes as before. A query
+  still waits for its decision row before anfra. Its result row is handed to
+  the read instead of held in the query's lane: the read sends none of that
+  answer's parts before the row commits, and a query that stops after handing
+  it on leaves a handled promise, never an unhandled rejection. One failed
+  insert, of decision or result rows, refuses every row in it and every row
+  after it, and refuses the whole read: it sends nothing more and fails,
+  where a single query's audit failure used to refuse only that query's
+  parts (rule 5). Parts already sent belonged to rows already committed.
+  Tests: `audit-log_security_test.ts` ("a read's batched log") and
+  `page-read_security_test.ts` ("a page read's audit rows").
 - **AQL comes from page definitions only.** The body holds the page's filter
   values, an entity value and `plan`. Filters the page does not declare are
   ignored; period and comparison come from fixed lists and become computed
@@ -4066,7 +4160,24 @@ the route in `apps/api/src/rest/pages.ts`.
 - **Row-ruled datasets keep plain selects.** On a dataset with row rules,
   asks merge only when they share one date range, and the merged query is a
   plain filtered select with no filtered measures, which the row-plan proof
-  accepts as before. The planner never emits a filtered measure there.
+  accepts as before. The planner never emits a filtered measure there, and
+  never merges a series' windows there.
+- **A merged series widens nothing.** A trend's or sparkline's windows of one
+  block merge into one query only on a dataset without row rules: the same
+  metric, date field, grain and input, a measure filtered to each window and
+  a filter that is exactly their union. It names nothing its windows' own
+  queries do not, so Cerbos decides the same dataset and the masking plan
+  checks the same fields; a masked measure is masked in every window. Windows
+  merge only when no bucket holds dates of two, or every bucket that does lies
+  wholly inside both, so each bucket groups the rows its windows' own queries
+  group. Each part's rows are only its own window's buckets, with its own
+  window's measure (`partAnswer`), and an answer
+  the planner cannot split refuses those parts. The part keeps the merged
+  query's stored result, link and warnings, which hold both windows: the same
+  reader reads both windows on that page, and a stored result answers only
+  the reader it was made for. Tests: `page-read_security_test.ts` (a merged
+  series' masking and refusals per window, windows sharing a whole month
+  included, a row-ruled series kept apart).
 - **A map is bounded and refuses a masked coordinate.** A map reads at most 5,000
   points (2,000 for an anonymous visitor), and a masked latitude or longitude
   refuses the whole map's part with `masked_field_filter` rather than
@@ -5885,7 +5996,7 @@ guard in Phase 7.
   ahead.
   `run_id` references `run`. `jobs_rw` has SELECT, INSERT, UPDATE and DELETE
   to remove obsolete previews; `api_rw` has SELECT only. PUBLIC has no access.
-  `backup_reader` retains SELECT as it does for query results. The backup job
+  `backup_reader` holds MAINTAIN, not SELECT, as for query results. The backup job
   excludes `report_preview` data with `--exclude-table-data`; classification
   tests guard that exclusion. The renderer removes obsolete
   reports and roles after a complete passed batch and upserts one current row

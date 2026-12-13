@@ -85,6 +85,23 @@ export type AheadAdmission = {
   state: () => { freeUnits: number; waiting: number };
 };
 
+/**
+ * Resolves once no reader's query waits for anfra and at least half its
+ * slots are free, or once `stop` says so; at once without an admission.
+ */
+export async function readersIdle(
+  admission: AheadAdmission | undefined,
+  stop: () => boolean = () => false,
+  retryMs: number = AHEAD_BUSY_RETRY_MS,
+): Promise<void> {
+  if (admission === undefined) return;
+  while (!stop()) {
+    const { freeUnits, waiting } = admission.state();
+    if (waiting === 0 && freeUnits * 2 >= admission.slots) return;
+    await new Promise((resolve) => setTimeout(resolve, retryMs).unref());
+  }
+}
+
 export type AheadReport = {
   /** Requests the pass was given. */
   asked: number;
@@ -156,15 +173,7 @@ export async function compileAhead(
     compileDigest(deps.catalog, request.dataset) ?? "";
   const stop = deps.stop ?? (() => false);
   const retry = deps.busyRetryMs ?? AHEAD_BUSY_RETRY_MS;
-  const readersFirst = async () => {
-    const admission = deps.admission;
-    if (admission === undefined) return;
-    while (!stop()) {
-      const { freeUnits, waiting } = admission.state();
-      if (waiting === 0 && freeUnits * 2 >= admission.slots) return;
-      await new Promise((resolve) => setTimeout(resolve, retry).unref());
-    }
-  };
+  const readersFirst = () => readersIdle(deps.admission, stop, retry);
   const today = utcDayOf(started);
   const tomorrow = nextUtcDayOf(started);
   const compile = async (request: AheadRequest, referenceTime?: string) =>

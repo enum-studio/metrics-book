@@ -1,4 +1,10 @@
 import { DEFAULT_UI } from "../services/ui.js";
+import {
+  type AuditEvent,
+  type AuditLog,
+  AuditUnavailable,
+  recordEach,
+} from "../audit/audit-log.js";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { Server } from "node:http";
@@ -47,11 +53,13 @@ import {
   createPageRead,
   type PagePartLine,
   type PageReadLine,
+  refusalOf,
 } from "../services/page-read.js";
 import { createPageService } from "../services/pages.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createQueryService, type DatasetCatalog } from "../services/query.js";
 import { createRateLimiter, type RateLimiter } from "../services/rate-limit.js";
+import { ServiceError } from "../services/service-error.js";
 import type { RowJoin, RowRule } from "../services/row-scope.js";
 
 // Each page read's send rule as its route hands it over, read once the
@@ -84,7 +92,8 @@ vi.mock("../http/query-response.js", async (importOriginal) => {
 // visitor, a person and a service account. Every planned query is decided
 // and audited on its own, linked to the read; a row-ruled dataset's queries
 // stay plain filtered selects the row-plan proof accepts; a merged query's
-// masking is decided per reader as each part's own query's is.
+// masking is decided per reader as each part's own query's is, a merged
+// series' windows included.
 
 const SALES = {
   dataset: "ecommerce_sales",
@@ -181,8 +190,11 @@ const pages: PageCatalog = {
         name: "Sales",
         pages: [
           "sales/overview",
+          "sales/trend",
           "sales/weekly",
           "sales/gross",
+          "sales/gross-trend",
+          "sales/year-trend",
           "sales/long",
           "sales/drawn-pivots",
           "sales/pivot",
@@ -208,6 +220,25 @@ const pages: PageCatalog = {
       filters: [],
       sections: [
         { blocks: [{ kpi_tiles: { metrics: [SALES], sparkline: true } }] },
+      ],
+    },
+    // A trend and its prior year: windows no day bucket can share.
+    {
+      ...page("sales/trend", "everyone", [SALES]),
+      sections: [{ blocks: [{ trend: { metrics: [SALES] } }] }],
+    },
+    {
+      ...page("sales/gross-trend", "everyone", [GROSS]),
+      sections: [{ blocks: [{ trend: { metrics: [GROSS] } }] }],
+    },
+    // Thirteen months against a year earlier: windows that share one whole
+    // month, which lies wholly inside both.
+    {
+      ...page("sales/year-trend", "everyone", [SALES]),
+      sections: [
+        {
+          blocks: [{ trend: { metrics: [SALES], grain: "month", window: 13 } }],
+        },
       ],
     },
     page("sales/gross", "everyone", [GROSS]),
@@ -369,6 +400,24 @@ const ownQueries = () =>
  * each query's SQL. `before` may hold the engine's `n`th query (from 0) until
  * its promise settles or the query's signal aborts.
  */
+/** `engine`, each method call named in `calls` first when it is given. */
+function watchedEngine(
+  calls: string[] | undefined,
+  engine: SemanticEngine,
+): SemanticEngine {
+  if (calls === undefined) return engine;
+  return new Proxy(engine, {
+    get(target, name, receiver) {
+      const value = Reflect.get(target, name, receiver) as unknown;
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        calls.push(String(name));
+        return (value as (...each: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+}
+
 function services(
   rules: readonly RowRule[] = [],
   {
@@ -379,6 +428,8 @@ function services(
     failEmit,
     alerts,
     limiter = createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    audit = fixture.audit,
+    engineCalls,
   }: {
     before?: (n: number) => Promise<unknown> | undefined;
     anonymousAnswerBytes?: number;
@@ -390,6 +441,10 @@ function services(
     alerts?: Pick<AlertService, "evaluateInRead">;
     /** Counts the read's own tokens. */
     limiter?: RateLimiter;
+    /** Where the read's queries write their audit rows. */
+    audit?: AuditLog;
+    /** Each engine method the read's queries call, by name, as called. */
+    engineCalls?: string[];
   } = {},
 ) {
   const datasets: DatasetCatalog = {
@@ -407,8 +462,8 @@ function services(
     results: resultStore,
     catalog: datasets,
     authorizer,
-    audit: fixture.audit,
-    engine: {
+    audit,
+    engine: watchedEngine(engineCalls, {
       ...engine,
       queryRows: async (
         ...request: Parameters<SemanticEngine["queryRows"]>
@@ -433,7 +488,7 @@ function services(
         sql.push(answer.sql);
         return answer;
       },
-    },
+    }),
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     publicBaseUrl: new URL(BASE),
     maskingKey: maskingKey("4e".repeat(32)),
@@ -493,9 +548,10 @@ async function readLines(
   path: string,
   requestId = randomUUID(),
   rules: readonly RowRule[] = [],
+  body: Parameters<ReturnType<typeof services>["pageRead"]["start"]>[2] = {},
 ) {
   const { pageRead, sql } = services(rules);
-  const started = await pageRead.start(principal, path, {}, requestId);
+  const started = await pageRead.start(principal, path, body, requestId);
   const lines: PageReadLine[] = [];
   await started.run((line) => {
     lines.push(line);
@@ -520,6 +576,143 @@ const read = (
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
+
+// A page read's queries write their rows through one batched log, and a lane
+// hands an answer on before its result row commits: the answer's parts are
+// sent only once it has, and a failed insert refuses the rest of the read.
+describe("a page read's audit rows", () => {
+  /** fixture.audit, every insert's rows seen first and passed through `gate`. */
+  function gated(gate: (rows: readonly AuditEvent[]) => Promise<void> | void) {
+    const inserts: (readonly AuditEvent[])[] = [];
+    const write = async (rows: readonly AuditEvent[]) => {
+      inserts.push(rows);
+      await gate(rows);
+      await recordEach(fixture.audit, rows);
+    };
+    const audit: AuditLog = {
+      record: (event) => write([event]),
+      recordAll: (events) => write(events),
+    };
+    return { audit, inserts };
+  }
+  const resultRow = (rows: readonly AuditEvent[]) =>
+    rows.some((row) => row.action === "query" && row.status === "ok");
+
+  it("sends no part of an answer before its result row commits, then every part", async () => {
+    const { promise: held, resolve: release } =
+      Promise.withResolvers<undefined>();
+    const { promise: seen, resolve: saw } = Promise.withResolvers<undefined>();
+    const { audit, inserts } = gated(async (rows) => {
+      if (!resultRow(rows)) return;
+      saw(undefined);
+      await held;
+    });
+    const { pageRead } = services([], { audit });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    const ran = started.run((line) => {
+      lines.push(line);
+    });
+    await seen;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(parts(lines)).toEqual([]);
+    release(undefined);
+    await ran;
+    expect(parts(lines).length).toBeGreaterThan(0);
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 2 });
+    // Every query wrote its link, decision and result rows.
+    const rows = inserts.flat();
+    const queried = rows.filter((row) => row.action === "query");
+    expect(queried.filter((row) => row.status === "decided")).toHaveLength(2);
+    expect(queried.filter((row) => row.status === "ok")).toHaveLength(2);
+    expect(rows.filter((row) => row.action === "link_query")).toHaveLength(2);
+  });
+
+  it("refuses the whole read when an insert of its rows fails, sending no answer", async () => {
+    const { audit } = gated((rows) => {
+      if (resultRow(rows))
+        throw new AuditUnavailable({ cause: new Error("the insert failed") });
+    });
+    const { pageRead } = services([], { audit });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await expect(
+      started.run((line) => {
+        lines.push(line);
+      }),
+    ).rejects.toBeInstanceOf(AuditUnavailable);
+    expect(parts(lines).filter((line) => "answer" in line)).toEqual([]);
+    expect(lines.some((line) => "done" in line)).toBe(false);
+  });
+
+  const decisionRow = (rows: readonly AuditEvent[]) =>
+    rows.some((row) => row.action === "query" && row.status === "decided");
+
+  it("reaches anfra for no query before its decision row commits", async () => {
+    const { promise: held, resolve: release } =
+      Promise.withResolvers<undefined>();
+    const { promise: seen, resolve: saw } = Promise.withResolvers<undefined>();
+    const { audit } = gated(async (rows) => {
+      if (!decisionRow(rows)) return;
+      saw(undefined);
+      await held;
+    });
+    const engineCalls: string[] = [];
+    const { pageRead } = services([], { audit, engineCalls });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    const ran = started.run((line) => {
+      lines.push(line);
+    });
+    await seen;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(engineCalls).toEqual([]);
+    release(undefined);
+    await ran;
+    // Released, the same read reaches anfra: the check above could fail.
+    expect(engineCalls.length).toBeGreaterThan(0);
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 2 });
+  });
+
+  it("refuses the whole read when an insert of its decision rows fails", async () => {
+    const { audit } = gated((rows) => {
+      if (decisionRow(rows))
+        throw new AuditUnavailable({ cause: new Error("the insert failed") });
+    });
+    const engineCalls: string[] = [];
+    const { pageRead } = services([], { audit, engineCalls });
+    const started = await pageRead.start(
+      person(["viewer"]),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await expect(
+      started.run((line) => {
+        lines.push(line);
+      }),
+    ).rejects.toBeInstanceOf(AuditUnavailable);
+    expect(engineCalls).toEqual([]);
+    expect(parts(lines)).toEqual([]);
+    expect(lines.some((line) => "done" in line)).toBe(false);
+  });
+});
 
 describe("who may read a page's data", () => {
   it("streams a person's page and refuses a page their roles do not open", async () => {
@@ -1412,6 +1605,157 @@ describe("each planned query", () => {
     ]);
     expect(lines.at(-1)).toMatchObject({ done: true, queries: 1 });
   });
+
+  it.each([
+    ["sales/trend", {}],
+    ["sales/year-trend", { filters: { period: "last_month" } }],
+  ] as const)(
+    "masks each window of a merged series per reader exactly as the window's own query: %s",
+    async (path, search) => {
+      // A trend's period and prior year run as one query of filtered measures;
+      // each window must match its own query's answer, masked_fields included,
+      // or be refused with exactly its own query's refusal, windows that share
+      // a whole month too.
+      await migrator.query(
+        `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
+        [METRIC],
+      );
+      const queries = ownQueries();
+      let rows = 0;
+      const refused: number[] = [];
+      for (const reader of [
+        person(["viewer"]),
+        person(["viewer", "fin_reader"]),
+      ]) {
+        refused.push(0);
+        const { plan, lines } = await readLines(
+          reader,
+          path,
+          undefined,
+          [],
+          search,
+        );
+        expect(plan.queries).toHaveLength(1);
+        expect(plan.queries[0]?.aql).toContain(") or (");
+        expect(plan.queries[0]?.parts.map((part) => part.part).sort()).toEqual([
+          "trend:0:comparison",
+          "trend:0:current",
+        ]);
+        const { pageRead } = services();
+        const started = await pageRead.start(
+          reader,
+          path,
+          search,
+          randomUUID(),
+        );
+        expect(parts(lines)).toHaveLength(2);
+        for (const ask of started.asks) {
+          if (ask.kind !== "own") throw new Error("Expected series asks");
+          const own = await queries
+            .queryDataset(reader, {
+              dataset: ask.dataset,
+              aql: ask.aql,
+              input: ask.input,
+              ...(ask.limit !== undefined && { limit: ask.limit }),
+              ...(ask.page_size !== undefined && { page_size: ask.page_size }),
+            })
+            .catch((error: unknown) => {
+              if (!(error instanceof ServiceError)) throw error;
+              return error;
+            });
+          const line = parts(lines).find((each) => each.part === ask.part);
+          if (line === undefined) throw new Error(`${ask.part} has no line`);
+          if (own instanceof ServiceError) {
+            refused[refused.length - 1] = (refused.at(-1) ?? 0) + 1;
+            if (!("error" in line))
+              throw new Error(
+                `${ask.part} answered where its own query is refused`,
+              );
+            expect(line.error).toEqual(refusalOf(own));
+            continue;
+          }
+          if (!("answer" in line))
+            throw new Error(`${ask.part} was not answered`);
+          expect(line.answer.result).toEqual(own.result);
+          expect(line.answer.total_rows).toBe(own.total_rows);
+          expect(line.answer.masked_fields).toEqual(own.masked_fields);
+          rows += own.result.records.length;
+        }
+        if (path === "sales/year-trend") {
+          // The windows overlap: the earlier ends on or after the later starts.
+          const [earlier, later] = started.asks
+            .flatMap((ask) =>
+              ask.kind === "own" && ask.series ? [ask.series.range] : [],
+            )
+            .sort((a, b) => a.start.localeCompare(b.start));
+          expect(earlier && later && earlier.end >= later.start).toBe(true);
+        }
+      }
+      expect(rows).toBeGreaterThan(0);
+      // The viewer's own window queries are refused, as the date carries fin;
+      // the fin reader's answer.
+      expect(refused).toEqual([2, 0]);
+    },
+  );
+
+  it("refuses each window of a merged series as its own query is refused when its mask forbids the sum", async () => {
+    policies = masking("count_only");
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
+      [METRIC],
+    );
+    const viewer = person(["viewer"]);
+    const { lines } = await readLines(viewer, "sales/trend");
+    const { pageRead } = services();
+    const started = await pageRead.start(
+      viewer,
+      "sales/trend",
+      {},
+      randomUUID(),
+    );
+    for (const ask of started.asks)
+      if (ask.kind === "own")
+        await expect(
+          ownQueries().queryDataset(viewer, {
+            dataset: ask.dataset,
+            aql: ask.aql,
+            input: ask.input,
+          }),
+        ).rejects.toMatchObject({ status: 403, code: "masked_field_use" });
+    expect(
+      parts(lines)
+        .map((line) => [line.part, "error" in line && line.error.code])
+        .sort(),
+    ).toEqual([
+      ["trend:0:comparison", "masked_field_use"],
+      ["trend:0:current", "masked_field_use"],
+    ]);
+    expect(lines.at(-1)).toMatchObject({ done: true, queries: 1 });
+  });
+
+  it("keeps a row-ruled dataset's series windows apart, each a plain filtered select", async () => {
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
+    );
+    const denmark = { ...person(["viewer"]), attributes: { markets: ["DK"] } };
+    const { plan, lines, sql } = await readLines(
+      denmark,
+      "sales/gross-trend",
+      randomUUID(),
+      [COUNTRY],
+    );
+    expect(plan.queries).toHaveLength(2);
+    for (const query of plan.queries) {
+      expect(query.aql).not.toContain("where(");
+      expect(query.aql).not.toContain(" or ");
+    }
+    expect(parts(lines).map((line) => "answer" in line)).toEqual([true, true]);
+    expect(sql).toHaveLength(2);
+    for (const each of sql)
+      await expect(
+        verifyRowPlan(each, [{ ...COUNTRY, values: ["DK"] }], JOINS),
+      ).resolves.toBeUndefined();
+  });
 });
 
 describe("a pivot's parts", () => {
@@ -1858,7 +2202,12 @@ describe("a signed-in read", () => {
         },
       ],
     });
-    expect(eager.plan.queries.length - deferred.plan.queries.length).toBe(1);
+    // The comparison may share its sparkline's query, so count the parts.
+    const planned = (plan: typeof eager.plan) =>
+      plan.queries.flatMap((query) => query.parts.map((part) => part.part));
+    expect(planned(eager.plan)).toContain(prior.part);
+    expect(planned(deferred.plan)).not.toContain(prior.part);
+    expect(planned(eager.plan).length - planned(deferred.plan).length).toBe(1);
     expect(parts(lines).map((part) => part.part)).not.toContain(prior.part);
     expect(lines.at(-1)).toMatchObject({
       done: true,
