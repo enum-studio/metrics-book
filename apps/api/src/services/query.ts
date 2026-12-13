@@ -1509,9 +1509,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
       ?.matches === true;
   /**
    * One read's row policy check of each dataset, read when its first query
-   * is decided and shared by the rest, as the latest sync is: a publish
-   * during the read is refused by each query's runs-in-force confirm. A
-   * failed read is not shared: the next query reads again.
+   * is decided and shared by the rest, as the latest sync is. A catalog sync
+   * during the read that newly marks a dataset row scoped, or changes its
+   * digest, refuses the read's later queries only at the next read; a
+   * publish is still refused by the confirm of each query whose masking read
+   * came before it. A failed read is not shared: the next query reads again.
    */
   const rowPolicyOnce = () => {
     const reads = new Map<string, Promise<boolean>>();

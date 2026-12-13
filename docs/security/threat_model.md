@@ -1102,8 +1102,7 @@ file and grants no read or write operation.
   (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
   `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
   dataset, and for a browser session's read it also runs an alerts block's
-  value queries on its receipt (`AlertRead.query`). So a signed-in principal
-  pays one limiter token for each distinct dataset a page read plans: a page read pays every planned dataset's batch as it starts, and a dataset's queries wait for its payment and are refused with it. A person reading through a browser session
+  value queries on its receipt (`AlertRead.query`). So a caller outside a browser session pays one limiter token for each distinct dataset a page read plans: a page read pays every planned dataset's batch as it starts, and a dataset's queries wait for its payment and are refused with it. A person reading through a browser session
   (`via: "browser"` with a session credential, an impersonated read included,
   counted for the person it reads as) draws on their own `browser_read`
   bucket instead, 240 a minute (`BROWSER_READ_RATE_LIMIT`): a page read takes
@@ -3628,7 +3627,13 @@ from runtime resolution to the merge.
   api did for every query between a redeploy and its catalog sync before.
   Caller passthroughs are checked against `BOUND_PLAN_FUNCTIONS` alone, so a
   native a new definition adds is not reachable by a caller in that window.
-  Keying these caches on the semantic source digest closes it.
+  Each dataset's published row policy check (`publishedRowPolicies`) is
+  shared the same way: a catalog sync during the read that newly marks a
+  dataset row scoped, or changes its digest, refuses the read's later queries
+  only at the next read, for at most the read's remaining queries (40 for a
+  page, 120 for goals), as the gap between a publish and its catalog sync
+  already allowed for every query.
+  Keying these caches on the semantic source digest closes both.
 - **A query masks by the policies its digest covers, 13 December 2026.** The
   tag catalog reads each tag's policy (`policy_tag` nodes) in the snapshot
   its placement digest is read in, and keeps it on the catalog

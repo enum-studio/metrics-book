@@ -1450,6 +1450,37 @@ describe("a read's opening token", () => {
     ).toHaveLength(2);
   });
 
+  it("refuses every query of a dataset whose published row policy disagrees, though the read checks it once", async () => {
+    // The image holds a row rule for the sales dataset while the published
+    // catalog says it is not row scoped: every one of its queries in the
+    // read is refused, not only the first, and the costs dataset answers.
+    const reader = {
+      ...person(["viewer", "finance_viewer"]),
+      attributes: { markets: ["DK"] },
+    };
+    const { pageRead, sql } = services([COUNTRY]);
+    const started = await pageRead.start(
+      reader,
+      "finance/margin",
+      {},
+      randomUUID(),
+    );
+    const sales = started.plan.queries.filter(
+      (query) => query.dataset === SALES.dataset,
+    );
+    expect(sales.length).toBeGreaterThan(1);
+    const lines: PageReadLine[] = [];
+    await started.run((line) => {
+      lines.push(line);
+    });
+    const answered = parts(lines).filter((line) => !("error" in line));
+    const refused = parts(lines).filter((line) => "error" in line);
+    expect(answered.length).toBeGreaterThan(0);
+    expect(refused.length).toBeGreaterThanOrEqual(3);
+    // Only the costs dataset's queries reached the engine.
+    expect(sql).toHaveLength(started.plan.queries.length - sales.length);
+  });
+
   it("charges a browser session one browser token a read, and every other credential the query bucket by batch", async () => {
     const { pageRead, sql } = services([]);
     const roles = ["viewer", "finance_viewer"];
