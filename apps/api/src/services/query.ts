@@ -481,8 +481,10 @@ export type PrepaidRead = { readonly kind: "prepaid_read" };
 type Prepaid = {
   principal: Principal;
   limiter: RateLimiter;
-  /** The read's opening token covers its first batch. */
+  /** The read's opening token covers its first batch, or all of a whole read's. */
   credit: number;
+  /** The bucket the read's tokens come from. */
+  bucket: "query" | "browser_read";
   /** Each batch's payment, held from the moment it starts so concurrent first queries share one. */
   paid: Map<string, Promise<void>>;
 };
@@ -513,10 +515,10 @@ async function takeToken(
 
 /**
  * A signed-in person reading through a browser session: their page and
- * goals reads pay one token a read from the browser bucket. An API key,
- * an OAuth token (MCP, `mb`), a service account and an anonymous visitor
- * keep paying the query bucket by batch. An impersonated read is a browser
- * read too, counted for the person it reads as.
+ * goals reads draw on the browser bucket. An API key, an OAuth token (MCP,
+ * `mb`), a service account and an anonymous visitor keep paying the query
+ * bucket. An impersonated read is a browser read too, counted for the
+ * person it reads as.
  */
 export const readsInBrowser = (principal: Principal) =>
   principal.kind === "person" &&
@@ -525,20 +527,26 @@ export const readsInBrowser = (principal: Principal) =>
 
 /**
  * Takes the read's opening token and returns the receipt its batches draw
- * on. A browser read's one token pays all its batches; any other caller's
- * opening token pays its first batch, and each further batch draws one more.
+ * on. The opening token pays the first batch, and each further batch draws
+ * one more, from the browser bucket for a browser session's read and the
+ * query bucket for any other. `whole` is a page read's: its queries are
+ * capped at 40 before any runs, so a browser session's one token pays all
+ * its batches. A goals read runs up to 120 queries over as many batches,
+ * so it pays by batch in either bucket.
  */
 export async function openPrepaidRead(
   limiter: RateLimiter,
   principal: Principal,
+  whole = false,
 ): Promise<PrepaidRead> {
-  const browser = readsInBrowser(principal);
-  await takeToken(limiter, principal, browser ? "browser_read" : "query");
+  const bucket = readsInBrowser(principal) ? "browser_read" : "query";
+  await takeToken(limiter, principal, bucket);
   const receipt = Object.freeze({ kind: "prepaid_read" as const });
   prepaidReads.set(receipt, {
     principal,
     limiter,
-    credit: browser ? Number.POSITIVE_INFINITY : 1,
+    credit: bucket === "browser_read" && whole ? Number.POSITIVE_INFINITY : 1,
+    bucket,
     paid: new Map(),
   });
   return receipt;
@@ -565,7 +573,7 @@ export async function payPrepaidBatch(
     state.paid.set(batch, Promise.resolve());
     return;
   }
-  const payment = takeToken(state.limiter, principal);
+  const payment = takeToken(state.limiter, principal, state.bucket);
   state.paid.set(batch, payment);
   try {
     await payment;

@@ -46,6 +46,7 @@ import {
   type QueryAnswer,
   type QueryService,
 } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
 import type { RateLimiter } from "./rate-limit.js";
 import { ServiceError } from "./service-error.js";
 import {
@@ -532,7 +533,7 @@ export function createPageRead(deps: Deps) {
       const parsed = pageReadInput.safeParse(raw);
       const opening =
         parsed.success && !parsed.data.plan
-          ? openPrepaidRead(deps.limiter, principal)
+          ? openPrepaidRead(deps.limiter, principal, true)
           : undefined;
       // Planning's own refusal answers first; this one is then not needed.
       opening?.catch(() => undefined);
@@ -567,7 +568,7 @@ export function createPageRead(deps: Deps) {
       // dataset draws one more, as a goals read does. A plan runs nothing.
       const prepaid = input.plan
         ? undefined
-        : await (opening ?? openPrepaidRead(deps.limiter, principal));
+        : await (opening ?? openPrepaidRead(deps.limiter, principal, true));
       return {
         plan,
         /**
@@ -824,7 +825,15 @@ export function createPageRead(deps: Deps) {
               resultWriters: writers,
               // A browser session's read paid one token for all of it, its
               // alerts' value queries included; any other caller pays each.
-              ...(readsInBrowser(principal) && { prepaid }),
+              ...(readsInBrowser(principal) && {
+                query: async (asker, input, options) => {
+                  await payPrepaidBatch(prepaid, asker, input.dataset);
+                  return unstoredQuery(deps.queries)(asker, input, {
+                    ...options,
+                    prepaid,
+                  });
+                },
+              }),
             },
             signal,
           ),

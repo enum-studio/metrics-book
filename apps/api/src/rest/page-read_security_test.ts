@@ -1380,6 +1380,19 @@ describe("a read's opening token", () => {
     expect(sql).toHaveLength(4);
     expect(await inBucket(browser, "browser_read")).toBe(2);
     expect(await counted(browser)).toBe(0);
+    // An admin viewing as this person is counted for the person read as.
+    const viewedAs: Principal = {
+      ...inBrowser(roles),
+      impersonation: {
+        id: randomUUID(),
+        actor_person_id: "page-admin",
+        actor_session_id: randomUUID(),
+        expires_at: new Date(Date.now() + 900_000).toISOString(),
+      },
+    };
+    await read(viewedAs);
+    expect(await inBucket(viewedAs, "browser_read")).toBe(1);
+    expect(await counted(viewedAs)).toBe(0);
     // An OAuth token, an API key and a browser principal with no session
     // credential pay the query bucket, one token a dataset.
     const others: Principal[] = [
