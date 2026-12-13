@@ -9,6 +9,23 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.8 (2026-12-13)
+
+A page read spends less time on checks. Its queries share one read of the
+runs in force and one decision per policy tag, instead of each query asking
+again; every query still confirms, masks and audits its own answer. Audit
+inserts no longer wait behind each other. A read whose audit insert fails
+is refused at once. A browser tab keeps answers for one reader only, so a
+view as someone else never shows under the admin.
+
+Project format 4. To upgrade: `mb upgrade 0.5.8`.
+
+- Start each turn's audit insert at once instead of behind the one in flight ([#500](https://github.com/enum-studio/metrics-book/pull/500))
+- Refuse a rollback to an unrecorded lineage target in mb ops ([#498](https://github.com/enum-studio/metrics-book/pull/498))
+- Read a page's runs in force and tag decisions once per read ([#497](https://github.com/enum-studio/metrics-book/pull/497))
+- Refuse a page read at once when its audit insert fails ([#496](https://github.com/enum-studio/metrics-book/pull/496))
+- Keep a tab's answers for one reader, so a view as someone else never lands under the admin ([#471](https://github.com/enum-studio/metrics-book/pull/471))
+
 ## 0.5.7 (2026-12-13)
 
 A page opens sooner. A signed-in browser gets a page read's whole answer in
