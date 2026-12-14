@@ -8,7 +8,9 @@ import { roleUrl, cerbosUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
+import { createQueryResultStore } from "./query-results-store.js";
 import { createRateLimiter } from "./rate-limit.js";
+import { DEFAULT_UI } from "./ui.js";
 import { deadlinedPool } from "./deadlined-pool.js";
 import { createOpsRuntime } from "./ops-runtime.js";
 
@@ -338,12 +340,14 @@ it.each(["timeout", "transport", "wrapped_timeout"])(
 );
 
 it("loads anfra's datasets again in the background when anfra restarts or comes up after the api, never on an unhealthy answer", async () => {
+  const shown: string[] = [];
   const compiled: string[] = [];
   const anfra = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk: Buffer) => (body += chunk.toString()));
     request.on("end", () => {
       if (request.url?.includes("compile")) compiled.push(body);
+      if (request.url?.includes("show")) shown.push(body);
       response
         .writeHead(200, { "content-type": "application/json" })
         .end(JSON.stringify({ sql: "select 1" }));
@@ -392,6 +396,15 @@ it("loads anfra's datasets again in the background when anfra restarts or comes 
     });
     expect(compiled[0]).toContain("restart_probe_dataset");
     await runtime.refreshHealth();
+    // What anfra shows of a dataset is asked again of a new process only.
+    const queries = runtime.queryService(
+      createQueryResultStore(limiterPool),
+      new URL("http://localhost"),
+      undefined,
+      DEFAULT_UI,
+    );
+    await queries.warmDefinitions?.(["restart_probe_dataset"]);
+    expect(shown).toHaveLength(1);
     answer = { ok: false, instance: "b" };
     await runtime.refreshHealth();
     await settle();
@@ -400,10 +413,12 @@ it("loads anfra's datasets again in the background when anfra restarts or comes 
     await runtime.refreshHealth();
     await vi.waitFor(() => {
       expect(compiled).toHaveLength(2);
+      expect(shown).toHaveLength(2);
     });
     await runtime.refreshHealth();
     await settle();
     expect(compiled).toHaveLength(2);
+    expect(shown).toHaveLength(2);
   } finally {
     anfra.closeAllConnections();
     await runtime.close();

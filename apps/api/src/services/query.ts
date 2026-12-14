@@ -352,6 +352,15 @@ export interface QueryService {
    * failed, so a keeper backs off; that dataset's next reader reads it.
    */
   warmTagCatalogs?(datasets?: readonly string[]): Promise<number>;
+  /**
+   * Reads the definitions of `datasets` from anfra, as each one's first query
+   * would, unless they are kept for the latest passed catalog sync. Without
+   * datasets, those of the last call that named some. It stops at the first
+   * anfra does not answer. How many of them it found kept or read.
+   */
+  warmDefinitions?(datasets?: readonly string[]): Promise<number>;
+  /** Drops every kept definition: anfra restarted, and may serve others. */
+  forgetDefinitions?(): void;
   readQueryPage(
     principal: Principal,
     id: string,
@@ -1455,6 +1464,28 @@ export function filterReaches(
   );
 }
 
+/** What `work` gives, or nothing once `signal` aborts; `work` goes on. */
+async function untilAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+): Promise<T | undefined> {
+  if (signal.aborted) return undefined;
+  let left: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<undefined>((resolve) => {
+        left = () => {
+          resolve(undefined);
+        };
+        signal.addEventListener("abort", left, { once: true });
+      }),
+    ]);
+  } finally {
+    if (left) signal.removeEventListener("abort", left);
+  }
+}
+
 export function createQueryService(deps: QueryDeps): QueryService {
   const {
     catalog,
@@ -1553,11 +1584,20 @@ export function createQueryService(deps: QueryDeps): QueryService {
   };
   // Definitions change on redeploy: a successful read lives until a later
   // passed catalog sync (governedMetricNames).
-  const governedNames = new Map<
+  // anfra restarting drops them too: a deploy replaces anfra before its
+  // catalog sync passes, and the new anfra may serve other definitions.
+  type Governed = {
+    names: ReadonlySet<string>;
+    /** Absent when anfra could not be asked: nothing is allowed by it then. */
+    definition?: ShowDataset;
+  };
+  const governedKept = new Map<string, Governed & { sync: string | null }>();
+  // The read in flight of a dataset, which every query under its sync shares.
+  const governedReads = new Map<
     string,
-    { names: ReadonlySet<string>; sync: string | null }
+    { sync: string | null; done: Promise<Governed> }
   >();
-  const definitions = new Map<string, ShowDataset>();
+  let definitionsWarmed: readonly string[] = [];
   // The catalog job writes these after each publish. An api that starts first
   // sees none, and a catalog an older runner wrote names no uncatalogued joins,
   // so such a read stays out of the cache and the next query retries. A cached
@@ -1697,50 +1737,92 @@ export function createQueryService(deps: QueryDeps): QueryService {
     return entry;
   }
 
-  async function governedMetricNames(
+  /**
+   * What anfra shows of a dataset now, under the sync the caller read. One
+   * call answers everyone who asks under that sync while it runs. It is kept
+   * only if no later read began and anfra did not restart meanwhile, so an
+   * old answer that lands late never replaces a newer one.
+   */
+  function readDefinitions(
     dataset: string,
-    signal: AbortSignal,
-    latest: () => Promise<string | null> = latestSync,
-  ): Promise<ReadonlySet<string>> {
-    // A read holds for the passed catalog sync it was taken under, as
-    // relationships do: a publish or redeploy writes a new sync, and the next
-    // query reads the definitions, and the natives they allow, again. When
-    // the sync cannot be read, nothing cached is trusted.
-    let sync: string | null | undefined;
+    sync: string | null,
+  ): Promise<Governed> {
+    const running = governedReads.get(dataset);
+    if (running !== undefined && running.sync === sync) return running.done;
+    // On no caller's signal: the one who leaves must not end it for the rest.
+    const mine = { sync, done: showDefinitions(dataset) };
+    governedReads.set(dataset, mine);
+    void mine.done.then((read) => {
+      if (governedReads.get(dataset) !== mine) return;
+      governedReads.delete(dataset);
+      // A failed read keeps nothing, so nothing stale allows a native.
+      if (read.definition === undefined) governedKept.delete(dataset);
+      else governedKept.set(dataset, { ...read, sync });
+    });
+    return mine.done;
+  }
+
+  /** Never throws: what cannot be read allows nothing. */
+  async function showDefinitions(
+    dataset: string,
+    signal?: AbortSignal,
+  ): Promise<Governed> {
     try {
-      sync = await latest();
-    } catch {
-      sync = undefined;
-    }
-    const cached = governedNames.get(dataset);
-    if (cached !== undefined && sync !== undefined && cached.sync === sync)
-      return cached.names;
-    try {
-      const { object } = await engine.show({ dataset, signal });
+      const { object } = await engine.show({
+        dataset,
+        ...(signal && { signal }),
+      });
       if (object.kind !== "dataset")
         throw new Error("anfra did not return dataset definitions");
-      const names = new Set(
-        (object.metrics ?? []).map((metric) => metric.name),
-      );
-      if (sync === undefined) governedNames.delete(dataset);
-      else governedNames.set(dataset, { names, sync });
-      definitions.set(dataset, object);
-      return names;
+      return {
+        names: new Set((object.metrics ?? []).map((metric) => metric.name)),
+        definition: object,
+      };
     } catch {
-      // A stale read allows nothing: the plan wall then refuses what only
-      // the dataset's definitions allowed.
-      governedNames.delete(dataset);
-      definitions.delete(dataset);
       // Statistics do not decide the answer, and the next query can retry.
       logger.warn("Could not read governed metric names for query statistics", {
         dataset,
       });
-      return new Set<string>();
+      return { names: new Set<string>() };
     }
+  }
+
+  async function governedMetricNames(
+    dataset: string,
+    signal: AbortSignal,
+    latest: () => Promise<string | null> = latestSync,
+  ): Promise<Governed> {
+    // A read holds for the passed catalog sync it was taken under, as
+    // relationships do: a publish or redeploy writes a new sync, and the next
+    // query reads the definitions, and the natives they allow, again. When
+    // the sync cannot be read, nothing kept is trusted and nothing is kept or
+    // shared. A read that failed allows nothing: the plan wall then refuses
+    // what only the dataset's definitions allowed.
+    let sync: string | null;
+    try {
+      sync = await latest();
+    } catch {
+      governedKept.delete(dataset);
+      return showDefinitions(dataset, signal);
+    }
+    const kept = governedKept.get(dataset);
+    if (kept !== undefined && kept.sync === sync) return kept;
+    // Someone else's read may have failed for a reason of its own moment, so
+    // this query asks once itself before it goes without.
+    const shared = governedReads.get(dataset)?.sync === sync;
+    const read = await untilAborted(readDefinitions(dataset, sync), signal);
+    if (read?.definition === undefined && shared && !signal.aborted)
+      return (
+        (await untilAborted(readDefinitions(dataset, sync), signal)) ?? {
+          names: new Set<string>(),
+        }
+      );
+    return read ?? { names: new Set<string>() };
   }
 
   async function unappliedFields(
     dataset: string,
+    definition: ShowDataset | undefined,
     plan: ReturnType<typeof warningPlan>,
     columns: QueryColumn[],
     repeats: (name: string) => boolean,
@@ -1748,7 +1830,6 @@ export function createQueryService(deps: QueryDeps): QueryService {
   ): Promise<QueryWarning[]> {
     const started = performance.now();
     if (plan.unchecked) return [notChecked(plan.unchecked)];
-    const definition = definitions.get(dataset);
     if (!definition) return [incompleteWarnings()];
     const metricNames = new Set(definition.metrics?.map(({ name }) => name));
     const requested = columns.filter(
@@ -2365,6 +2446,33 @@ export function createQueryService(deps: QueryDeps): QueryService {
   } = {
     weekStarts: engine.weekStarts,
     rowRuled: (dataset) => (catalog.rowRules?.(dataset) ?? []).length > 0,
+    async warmDefinitions(datasets = definitionsWarmed) {
+      definitionsWarmed = datasets;
+      if (datasets.length === 0) return 0;
+      const sync = await latestSync();
+      let kept = 0;
+      for (const dataset of datasets) {
+        if (governedKept.get(dataset)?.sync !== sync) {
+          const read = await readDefinitions(dataset, sync);
+          if (read.definition === undefined) {
+            // anfra may be down: the rest wait for the next call, which asks
+            // for this one last, so one broken dataset holds up no other.
+            definitionsWarmed = [
+              ...datasets.filter((each) => each !== dataset),
+              dataset,
+            ];
+            break;
+          }
+        }
+        kept += 1;
+      }
+      return kept;
+    },
+    forgetDefinitions() {
+      governedKept.clear();
+      // A read in flight answers those who wait for it and is not kept.
+      governedReads.clear();
+    },
     async warmTagCatalogs(datasets = placements.kept()) {
       if (datasets.length === 0) return 0;
       const runs = await readRunsInForce(pool);
@@ -3022,15 +3130,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
               const offList = passthroughOffList(aql, callerInput);
               if (offList) throw passthroughNotAllowed(offList);
               // Resolve definitions before the result writer opens a transaction.
-              const governed = await governedMetricNames(
+              const { names: governed, definition } = await governedMetricNames(
                 dataset,
                 deadline,
                 share?.sync,
               );
               deadline.throwIfAborted();
-              governedNatives = datasetPassthroughNatives(
-                definitions.get(dataset),
-              );
+              governedNatives = datasetPassthroughNatives(definition);
               // A definition naming a native that reads beyond its arguments
               // is refused before anfra runs it, not after: proved like a
               // caller's passthrough. So is every plan of a dataset whose
@@ -3039,7 +3145,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // recheck, and review M2, 6 December 2026).
               if (
                 verifyAll === undefined &&
-                (definitions.get(dataset) === undefined ||
+                (definition === undefined ||
                   [...governedNatives].some(readsBeyondArguments))
               )
                 verifyAll = verifyFunctions;
@@ -3752,7 +3858,6 @@ export function createQueryService(deps: QueryDeps): QueryService {
               storedRows = stored.totalRows;
               storedBytes = stored.bytes;
               let warningColumns = streamed.queryColumns;
-              const definition = definitions.get(dataset);
               // anfra 0.14.2 marks shorthand metrics and model measures as adhoc dimensions.
               if (
                 definition &&
@@ -3834,6 +3939,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 warnings.push(
                   ...(await unappliedFields(
                     dataset,
+                    definition,
                     plan,
                     streamed.queryColumns,
                     (name) => {

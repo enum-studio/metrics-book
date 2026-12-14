@@ -138,6 +138,9 @@ export function createOpsRuntime(deps: {
   let downAtBoot = false;
   let running: Promise<void> | undefined;
   let closed = false;
+  // What the query services keep of what anfra showed, read again whenever a
+  // process is new: a deploy may have given it other definitions.
+  const anfraReplaced: (() => void)[] = [];
   const answerStores: KeptAnswerStore[] = [];
   const checkEngine = (retry = true): Promise<void> =>
     probe().then(
@@ -169,6 +172,7 @@ export function createOpsRuntime(deps: {
             // What memory holds may be another compiler's SQL.
             if (!first) compiledSql.anfraRestarted();
             void compiledSql.reprobe(each.address || undefined);
+            for (const replaced of anfraReplaced) replaced();
           }
           anfraInstances.set(each.address, each.instance);
         }
@@ -267,7 +271,7 @@ export function createOpsRuntime(deps: {
         logger: deps.logger,
       });
       answerStores.push(keptAnswers);
-      return createQueryService({
+      const queries = createQueryService({
         ...(queryAnswers && { queryAnswers }),
         keptAnswers,
         ...(maskingKey && { maskingKey }),
@@ -284,6 +288,12 @@ export function createOpsRuntime(deps: {
         compiledSql,
         evidence: createQueryEvidence(evidencePool, deps.gitSha),
       });
+      anfraReplaced.push(() => {
+        queries.forgetDefinitions?.();
+        // A read that fails leaves it to the next query, or the next notice.
+        queries.warmDefinitions?.().catch(() => undefined);
+      });
+      return queries;
     },
     /**
      * Before the api serves: loads the SQL parser every proof uses, then reads

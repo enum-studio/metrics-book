@@ -107,6 +107,7 @@ import { guardedFetch } from "./http/guarded-fetch.js";
 import { createCatalogService } from "./services/catalog.js";
 import { keepCatalogGraphWarm } from "./services/catalog-graph.js";
 import {
+  aheadOfListening,
   keepTagCatalogsWarm,
   warmPlanProofs,
 } from "./services/masking-warm.js";
@@ -1083,22 +1084,30 @@ tagListenerPool.on("error", (error) => {
     error: String(error),
   });
 });
-const tagKeeper = keepTagCatalogsWarm(
-  queries,
-  await ops.recentDatasets(placementCacheCatalogs(catalog.names().length)),
-  {
-    listener: () => tagListenerPool.connect(),
-    failed: (error) => {
-      if (Date.now() - tagFailureLogged < 60_000) return;
-      tagFailureLogged = Date.now();
-      logger.warn(
-        "the tag catalogs could not be read ahead; readers read them",
-        { error: String(error) },
-      );
-    },
-  },
+const servedDatasets = await ops.recentDatasets(
+  placementCacheCatalogs(catalog.names().length),
 );
+// Every query waits for its dataset's definitions, which anfra shows. The
+// keeper reads them again after a catalog sync, and the ops runtime after
+// anfra restarts; a failure leaves them to the dataset's first query.
+const definitionsWarm = queries.warmDefinitions?.(servedDatasets);
+definitionsWarm?.catch(() => undefined);
+const tagKeeper = keepTagCatalogsWarm(queries, servedDatasets, {
+  listener: () => tagListenerPool.connect(),
+  failed: (error) => {
+    if (Date.now() - tagFailureLogged < 60_000) return;
+    tagFailureLogged = Date.now();
+    logger.warn("the tag catalogs could not be read ahead; readers read them", {
+      error: String(error),
+    });
+  },
+});
 await tagKeeper.ready;
+// Today's kept plans are parsed and proved, and the definitions read, before
+// the first reader comes: beside one, the parsing holds up that reader's
+// sign-in and Postgres calls. It costs about 0.4 s of start, 2 s at most.
+const proofWarm = warmPlanProofs(ops.takePreloadedSql());
+await aheadOfListening([proofWarm.done, Promise.resolve(definitionsWarm)]);
 const server = serve(
   {
     fetch: app.fetch,
@@ -1114,10 +1123,6 @@ const server = serve(
 // a catalog sync or a new UTC day changes what the kept answers hold.
 answerWarmUp.start();
 pagesAhead.start();
-
-// Today's kept plans are parsed and proved once more after the api listens,
-// so its first readers find them parsed. It yields between plans.
-const proofWarm = warmPlanProofs(ops.takePreloadedSql());
 
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
