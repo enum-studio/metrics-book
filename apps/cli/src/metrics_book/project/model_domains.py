@@ -403,33 +403,39 @@ def compiled_reads(manifest: Manifest) -> list[CompiledRead]:
     dialect = manifest_dialect(manifest)
     found: list[CompiledRead] = []
     for unique_id, node in sorted(entries.items()):
-        code = node.get("compiled_code")
-        if node.get("resource_type") not in COMPILED_KINDS or not isinstance(code, str):
+        if node.get("resource_type") not in COMPILED_KINDS:
             continue
         path = node.get("original_file_path")
         file = path if isinstance(path, str) else None
         key = node_id(node) or unique_id
-        reads = sql_reads(code, dialect)
-        if reads is None:
-            found.append(CompiledRead(unique_id, None, (), file, key))
-            continue
-        for read in reads:
-            if read.function is not None:
-                if read.refused is not None:
-                    found.append(
-                        CompiledRead(
-                            unique_id, read.spelling, (), file, key, read.refused
-                        )
-                    )
+        # An incremental model has one SQL per branch (`dialect.compile_project`).
+        for code in (
+            node.get("compiled_code"),
+            node.get("compiled_code_incremental"),
+        ):
+            if not isinstance(code, str):
                 continue
-            targets = (
-                _matches(entries, read.schema, read.name) if read.schema else set()
-            )
-            found.append(
-                CompiledRead(
-                    unique_id, read.spelling, tuple(sorted(targets)), file, key
+            reads = sql_reads(code, dialect)
+            if reads is None:
+                found.append(CompiledRead(unique_id, None, (), file, key))
+                continue
+            for read in reads:
+                if read.function is not None:
+                    if read.refused is not None:
+                        found.append(
+                            CompiledRead(
+                                unique_id, read.spelling, (), file, key, read.refused
+                            )
+                        )
+                    continue
+                targets = (
+                    _matches(entries, read.schema, read.name) if read.schema else set()
                 )
-            )
+                found.append(
+                    CompiledRead(
+                        unique_id, read.spelling, tuple(sorted(targets)), file, key
+                    )
+                )
     return found
 
 

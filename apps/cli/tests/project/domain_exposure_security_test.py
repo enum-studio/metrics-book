@@ -473,6 +473,14 @@ LEAKS = {
         "select * from {% if execute %}{{ source('hr', 'salaries') }}"
         "{% else %}{{ source('shop', 'orders') }}{% endif %}\n"
     ),
+    # Read on a later run alone: the first build's SQL never names it.
+    "incremental_leak": (
+        "{{ config(materialized='incremental') }}\n"
+        "select * from {{ source('shop', 'orders') }}\n"
+        "{% if is_incremental() %}\n"
+        "union all select * from {{ pay_relation() }}\n"
+        "{% endif %}\n"
+    ),
 }
 
 

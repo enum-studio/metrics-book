@@ -11,6 +11,7 @@ import json
 import math
 import re
 import subprocess
+import sys
 from collections.abc import Sequence
 from dataclasses import replace
 from itertools import pairwise
@@ -160,10 +161,15 @@ def sql_refusals(sql: str, dialect: str, field: str) -> list[Refusal]:
 
 
 def offline_compile(
-    original: Harness, *arguments: str, check: bool = True
+    original: Harness,
+    *arguments: str,
+    check: bool = True,
+    select: str | None = None,
+    relations: str = "none",
 ) -> subprocess.CompletedProcess[str]:
     """dbt compile of the project's own package, with every route to a warehouse
-    closed and dbt's introspection and relation cache off."""
+    closed and dbt's introspection and relation cache off. `relations` is what a
+    relation lookup answers, `none` or `exists` (`offline_cli`)."""
     configuration = yaml.safe_load((original.project / "dbt_project.yml").read_text())
     harness = replace(
         original,
@@ -174,22 +180,52 @@ def offline_compile(
             "NO_PROXY": "",
             "DBT_POPULATE_CACHE": "false",
             "DBT_INTROSPECT": "false",
+            "MB_OFFLINE_RELATIONS": relations,
         },
     )
-    return harness.dbt(
-        "compile",
-        *arguments,
-        "--no-introspect",
-        "--no-populate-cache",
-        "--select",
-        f"package:{configuration['name']}",
+    return harness.run(
+        [
+            sys.executable,
+            "-m",
+            "metrics_book.dbt_rules.offline_cli",
+            "compile",
+            *arguments,
+            "--no-introspect",
+            "--no-populate-cache",
+            "--select",
+            select or f"package:{configuration['name']}",
+        ],
+        what="dbt compile",
         check=check,
     )
 
 
 def compile_project(harness: Harness) -> Document:
+    """The manifest of an offline compile. An incremental model is compiled as
+    on its first build and again as on a later run: what the later run's SQL
+    reads is in `compiled_code_incremental`, so no branch goes unchecked."""
     offline_compile(harness)
-    manifest: Document = json.loads((harness.target / "manifest.json").read_text())
+    path = harness.target / "manifest.json"
+    manifest: Document = json.loads(path.read_text())
+    package = manifest["metadata"]["project_name"]
+    incremental = [
+        unique_id
+        for unique_id, node in manifest["nodes"].items()
+        if node["package_name"] == package
+        and node["config"].get("materialized") == "incremental"
+    ]
+    if incremental:
+        offline_compile(
+            harness,
+            select=f"package:{package},config.materialized:incremental",
+            relations="exists",
+        )
+        later = json.loads(path.read_text())["nodes"]
+        for unique_id in incremental:
+            node = manifest["nodes"][unique_id]
+            code = later[unique_id].get("compiled_code")
+            if code != node.get("compiled_code"):
+                node["compiled_code_incremental"] = code
     return manifest
 
 
@@ -276,7 +312,9 @@ def project_refusals(
                     "project_name"
                 ] and node["resource_type"] in {"model", "test"}:
                     field = f"{project / node['original_file_path']}:{node['name']}"
-                    failures.extend(sql_refusals(node["compiled_code"], dialect, field))
+                    for key in ("compiled_code", "compiled_code_incremental"):
+                        if key in node:
+                            failures.extend(sql_refusals(node[key], dialect, field))
     except (RefusalError, ProjectError) as error:
         return as_refusal(error).refusals
     except HarnessTimeoutError as error:
