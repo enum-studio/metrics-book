@@ -50,6 +50,9 @@ is, also with a page filter such as one country set, on an entity page and in a
 page export. A metric that carries a masked tag itself and a filter on a masked
 column are still refused.
 
+A figure a query computes from a metric, such as a share or a sum of two, now
+follows the policy tags of each metric it names, as the metric alone does.
+
 ## 0.5.12 (2026-12-14)
 
 A page nobody has read yet opens in about half the time. anfra used to compile

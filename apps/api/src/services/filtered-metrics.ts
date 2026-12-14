@@ -144,6 +144,7 @@ export function filteredMetrics(
   const bounds = (text: string) =>
     Array.from(text.matchAll(BOUNDS), ([, field = ""]) => field);
   filtered.push(...bounds(query.filters));
+  const shared = [...new Set(filtered)];
   const found = new Map<string, FilteredMetric>();
   const aliases = new Set<string>();
   const whole = new Set<string>();
@@ -165,7 +166,7 @@ export function filteredMetrics(
       continue;
     }
     const own = Array.from(limits.matchAll(LIMIT), ([, field = ""]) => field);
-    const fields = new Set([...own, ...bounds(range), ...filtered]);
+    const fields = new Set([...own, ...bounds(range), ...shared]);
     found.set(alias, { metric, fields: [...fields] });
   }
   if (query.sorts.some((alias) => !aliases.has(alias))) return none;
