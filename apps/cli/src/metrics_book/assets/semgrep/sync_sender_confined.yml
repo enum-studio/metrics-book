@@ -95,7 +95,7 @@ rules:
         - "/stack/runner/src/metrics_book_runner/warehouses/__init__.py" # Published input ACL check child.
         - "/stack/runner/src/metrics_book_runner/warehouses/duckdb.py" # Killable publish copy child.
         - "/stack/runner/src/metrics_book_runner/warehouses/native.py" # Native parser child.
-        # uid 1000 lake catalog parser child (DuckLake spec D4). Asked of Martin in the pull request that adds it.
+        # uid 1000 lake catalog parser child (DuckLake spec D4). Martin approved on 14 December 2026.
         - "/stack/runner/src/metrics_book_runner/warehouses/lake_catalog.py"
     pattern-either:
       - patterns:

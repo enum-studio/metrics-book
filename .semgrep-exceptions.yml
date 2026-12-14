@@ -61,64 +61,64 @@
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/jobs/kit_preview.py
   line: "            os.fchmod(folder, 0o700)"
-  reason: "fchmod to 0o700, owner only, on a preview output folder after fstat shows this uid owns it; it tightens permissions. Asked of Martin in the pull request that adds it."
+  reason: "fchmod to 0o700, owner only, on a preview output folder after fstat shows this uid owns it; it tightens permissions. Martin approved on 14 December 2026."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/jobs/load.py
   line: "            os.fchmod(descriptor, SCRATCH_ROOT_MODE)"
-  reason: "fchmod to SCRATCH_ROOT_MODE, 0o2750, on the worker's load scratch root, worker only: setgid group 1000 so a load child can enter it and add nothing, no other bits. Asked of Martin in the pull request that adds it."
+  reason: "fchmod to SCRATCH_ROOT_MODE, 0o2750, on the worker's load scratch root, worker only: setgid group 1000 so a load child can enter it and add nothing, no other bits. Martin approved on 14 December 2026."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/jobs/load.py
   line: "        os.fchmod(descriptor, PACKAGE_FOLDER_MODE)"
-  reason: "fchmod to PACKAGE_FOLDER_MODE, 0o2770, on one load package's folder, worker only: the load child of group 1000 writes its package there by design, no other bits. Asked of Martin in the pull request that adds it."
+  reason: "fchmod to PACKAGE_FOLDER_MODE, 0o2770, on one load package's folder, worker only: the load child of group 1000 writes its package there by design, no other bits. Martin approved on 14 December 2026."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/jobs/load.py
   line: "            os.fchmod(work_fd, LOAD_FOLDER_MODE)"
-  reason: "fchmod to LOAD_FOLDER_MODE, 0o3770, on one load's folder, worker only: setgid group 1000 and sticky, so the load child adds entries and renames none of the worker's, no other bits. Asked of Martin in the pull request that adds it."
+  reason: "fchmod to LOAD_FOLDER_MODE, 0o3770, on one load's folder, worker only: setgid group 1000 and sticky, so the load child adds entries and renames none of the worker's, no other bits. Martin approved on 14 December 2026."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/store_permissions.py
   line: "        os.chmod(name, 0o700, dir_fd=parent, follow_symlinks=False)"
-  reason: "chmod to 0o700, owner only, on a step's own folder by name, without following a link, before its inode is checked, and only on macOS where only the unit tests run; it tightens permissions. Asked of Martin in the pull request that adds it."
+  reason: "chmod to 0o700, owner only, on a step's own folder by name, without following a link, before its inode is checked, and only on macOS where only the unit tests run; it tightens permissions. Martin approved on 14 December 2026."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/store_permissions.py
   line: '            os.chmod(f"/proc/self/fd/{held}", 0o700)'
-  reason: "chmod to 0o700, owner only, through the held descriptor of a step's own folder after its inode and owner are checked; it tightens permissions. Asked of Martin in the pull request that adds it."
+  reason: "chmod to 0o700, owner only, through the held descriptor of a step's own folder after its inode and owner are checked; it tightens permissions. Martin approved on 14 December 2026."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/warehouses/lake_generation.py
   line: "            os.fchmod(descriptor, FOLDER_MODE)"
-  reason: "fchmod to FOLDER_MODE, 0o2750, on a sealed mart folder of a published generation, made 0o700 first: setgid group read for the serving reader, no group or other write, as GENERATION_MODE in duckdb.py. Asked of Martin in the pull request that adds it."
+  reason: "fchmod to FOLDER_MODE, 0o2750, on a sealed mart folder of a published generation, made 0o700 first: setgid group read for the serving reader, no group or other write, as GENERATION_MODE in duckdb.py. Martin approved on 14 December 2026."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/tests/jobs/kit_preview_security_test.py
   line: "    os.chmod(base, 0o777)"
-  reason: "The test plants a 0o777 output folder to prove kit_preview narrows it to 0o700; no production code. Asked of Martin in the pull request that adds it."
+  reason: "The test plants a 0o777 output folder to prove kit_preview narrows it to 0o700; no production code. Martin approved on 14 December 2026."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/tests/warehouses/serving_probe.py
   line: "                lambda: os.chmod(directory, 0o2770),"
-  reason: "An attack the serving probe expects the step's uid to be refused: widening a sealed mart folder. Test code only; the probe asserts the chmod fails. Asked of Martin in the pull request that adds it."
+  reason: "An attack the serving probe expects the step's uid to be refused: widening a sealed mart folder. Test code only; the probe asserts the chmod fails. Martin approved on 14 December 2026."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/tests/warehouses/serving_probe.py
   line: "                lambda: os.chmod(target, 0o660),"
-  reason: "An attack the serving probe expects the step's uid to be refused: widening a sealed Parquet file. Test code only; the probe asserts the chmod fails. Asked of Martin in the pull request that adds it."
+  reason: "An attack the serving probe expects the step's uid to be refused: widening a sealed Parquet file. Test code only; the probe asserts the chmod fails. Martin approved on 14 December 2026."
 - rule: "runner-network-confined"
   file: stack/runner/src/metrics_book_runner/warehouses/lake_step.py
   line: "import socket"
-  reason: "The lake step's side of its channel to the supervisor: it imports socket only to wrap the local socketpair end it inherits. It reaches no network and opens no other socket. Asked of Martin in the pull request that adds it."
+  reason: "The lake step's side of its channel to the supervisor: it imports socket only to wrap the local socketpair end it inherits. It reaches no network and opens no other socket. Martin approved on 14 December 2026."
 - rule: "runner-network-confined"
   file: stack/runner/src/metrics_book_runner/warehouses/lake_step.py
   line: "        self.socket = socket.socket(fileno=descriptor)"
-  reason: "Wraps the inherited descriptor of the local socketpair the supervisor made for this step; no address, no connect, no network. Asked of Martin in the pull request that adds it."
+  reason: "Wraps the inherited descriptor of the local socketpair the supervisor made for this step; no address, no connect, no network. Martin approved on 14 December 2026."
 - rule: "runner-network-confined"
   file: stack/runner/src/metrics_book_runner/warehouses/lake_steps.py
   line: "import socket"
-  reason: "The supervisor's side of the lake step channel: it imports socket only for socket.socketpair, a local pair with no address. It reaches no network. Asked of Martin in the pull request that adds it."
+  reason: "The supervisor's side of the lake step channel: it imports socket only for socket.socketpair, a local pair with no address. It reaches no network. Martin approved on 14 December 2026."
 - rule: "runner-network-confined"
   file: stack/runner/src/metrics_book_runner/warehouses/lake_steps.py
   line: "    supervisor, child = socket.socketpair()"
-  reason: "A local socketpair between the supervisor and its uid 1000 lake step, like schedule.py's AF_UNIX socket; it has no address and reaches no network. lake_channel_security_test.py proves what the supervisor serves over it. Asked of Martin in the pull request that adds it."
+  reason: "A local socketpair between the supervisor and its uid 1000 lake step, like schedule.py's AF_UNIX socket; it has no address and reaches no network. lake_channel_security_test.py proves what the supervisor serves over it. Martin approved on 14 December 2026."
 - rule: "no-fetch-outside-guarded-fetcher"
   file: apps/web/src/boot.ts
   line: "  const response = fetch(url, {"
-  reason: "The SPA's boot code runs in the person's browser, where the guarded fetcher does not exist. It reads a page from the api that served it, at the relative same-origin URL /api/v1/pages/<path>/read with the path encodeURIComponent-encoded, as brand.ts reads brand.json. Asked of Martin in the pull request that adds it."
+  reason: "The SPA's boot code runs in the person's browser, where the guarded fetcher does not exist. It reads a page from the api that served it, at the relative same-origin URL /api/v1/pages/<path>/read with the path encodeURIComponent-encoded, as brand.ts reads brand.json. Martin approved on 14 December 2026."
 - rule: "no-fetch-outside-guarded-fetcher"
   file: apps/web/src/boot.ts
   line: '  const response = await fetch("/api/v1/me", { credentials: "include" });'
-  reason: "The SPA's boot code runs in the person's browser, where the guarded fetcher does not exist. It reads the fixed relative same-origin URL /api/v1/me from the api that served it, as brand.ts reads brand.json. Asked of Martin in the pull request that adds it."
+  reason: "The SPA's boot code runs in the person's browser, where the guarded fetcher does not exist. It reads the fixed relative same-origin URL /api/v1/me from the api that served it, as brand.ts reads brand.json. Martin approved on 14 December 2026."
