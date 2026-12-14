@@ -150,6 +150,35 @@ it("reads a page's definition and data once the pointer rests, both marked, and 
   expect(openings()).toEqual([]);
 });
 
+it("reads no data for an entity page with no entity chosen, and does for one entity", async () => {
+  const entity = { name: "product", dimension: "products.sku" };
+  const { answer } = served;
+  served.answer = async (request) => {
+    const path = decodeURIComponent(new URL(request.url).pathname);
+    const response = await answer?.(request);
+    if (response === undefined) throw new Error("no answer set");
+    if (path.endsWith("/read")) return response;
+    const value = path.slice(path.lastIndexOf("/") + 1);
+    return Response.json({
+      ...((await response.json()) as object),
+      parameter: { ...entity, value },
+    });
+  };
+  at("a").setAttribute("href", "/pages/products/[product]");
+  at("b").setAttribute("href", "/pages/products/sku-1");
+  pointer("pointerover", "a");
+  await rest();
+  expect(asked.map(({ path }) => path)).toEqual([
+    "/api/v1/pages/products/[product]",
+  ]);
+  pointer("pointerout", "a", "b");
+  pointer("pointerover", "b");
+  await rest();
+  expect(reads().map(({ path }) => path)).toEqual([
+    "/api/v1/pages/products/sku-1/read",
+  ]);
+});
+
 it("asks for nothing when the pointer only crosses a link, or a finger touches it", async () => {
   pointer("pointerover", "a");
   await rest(REST_MS / 2);

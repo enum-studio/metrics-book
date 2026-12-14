@@ -180,6 +180,9 @@ function startRead(
 ) {
   const page = client.getQueryData(pageQuery(path).queryKey);
   if (page === undefined || hover.read !== undefined) return;
+  // An entity page at its own path, products/[product], has no entity to read.
+  const { parameter: entity } = page;
+  if (entity !== null && entity.value === `[${entity.name}]`) return;
   // The filters the page will arrive with (use-filters.ts).
   const declared = shell.filters.filter(({ name }) =>
     page.filters.includes(name),
@@ -189,7 +192,7 @@ function startRead(
   const filters = Object.fromEntries(
     Object.entries(search).filter(([name]) => page.filters.includes(name)),
   );
-  const parameter = page.parameter?.value ?? null;
+  const parameter = entity?.value ?? null;
   const options = pageReadQuery(path, filters, parameter, `person:${person}`);
   const hash = hashKey(options.queryKey);
   const query = client.getQueryCache().get(hash);
