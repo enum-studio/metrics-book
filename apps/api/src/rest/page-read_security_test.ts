@@ -1719,7 +1719,10 @@ describe("a read ahead of a click", () => {
         after,
       }));
     expect(decided(prefetch)).toEqual(decided(plain));
-    expect(JSON.stringify(prefetch)).toContain("masked");
+    expect(prefetch.map((row) => row.after)).toContainEqual({
+      unmasked: [],
+      masked: ["fin"],
+    });
     expect(plain.map((row) => row.prefetch_id)).toEqual(plain.map(() => null));
     expect(new Set(prefetch.map((row) => row.prefetch_id)).size).toBe(1);
     expect(prefetch[0]?.prefetch_id).not.toBeNull();
