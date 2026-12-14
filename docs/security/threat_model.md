@@ -4384,8 +4384,15 @@ the route in `apps/api/src/rest/pages.ts`.
   settle. The stream applies the query send rule to the client's reading:
   after the 5-second grace a client must take 256 KiB a second of what waits
   for it, or the read aborts. Time spent waiting for queries does not count,
-  so a slow query cannot be mistaken for a slow reader. The plan and every
-  refusal are ordinary JSON answers and keep the default query send rule.
+  so a slow query cannot be mistaken for a slow reader. Lines that land while
+  one is on their way go on together as one chunk; each line's allowance
+  counts every byte handed over before it, time waits once however many lines
+  wait, and once the stream aborts nothing still queued is written
+  (`http/query-response.test.ts`). The line that stops a read past its byte
+  cap goes on its own once the queries settle, so the slot stays held while
+  the lines before it wait for the client (`page-read_security_test.ts`).
+  The plan and every refusal are ordinary JSON answers and keep the default
+  query send rule.
 - **An anonymous read ends within 15 seconds.** Its whole run, refused parts
   and queries included, has one deadline (`ANONYMOUS_PAGE_DEADLINE_MS`, the
   page export's too). When it passes, the running queries stop, and once they
