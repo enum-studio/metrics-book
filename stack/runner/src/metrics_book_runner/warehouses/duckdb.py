@@ -2337,6 +2337,10 @@ class DuckdbWarehouse(PruningWarehouse):
             digests[name][index] = str(found["sha256"])
         return digests
 
+    @staticmethod
+    def _let_readers_in(staged: int) -> None:
+        os.fchmod(staged, GENERATION_MODE)
+
     def _place_tables(
         self,
         staged: int,
@@ -2355,7 +2359,7 @@ class DuckdbWarehouse(PruningWarehouse):
         serve_tables.refuse_without_room(marts, self.lake.folder, generation)
         # The step identity reads what it will read once the run is published; it
         # can change none of it, and the catalog copy stays the supervisor's own.
-        os.fchmod(staged, GENERATION_MODE)
+        self._let_readers_in(staged)
         with serve_tables.built(marts, generation, self.lake.folder, resources) as (
             work,
             size,
@@ -2541,7 +2545,7 @@ class DuckdbWarehouse(PruningWarehouse):
             )
         for folder in built.folders.values():
             os.fsync(folder)
-        os.fchmod(staged, GENERATION_MODE)
+        self._let_readers_in(staged)
         os.fsync(staged)
         failure: OSError | None = None
         with directory(self.marts.resolve().absolute()) as root:
