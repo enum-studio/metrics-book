@@ -75,11 +75,15 @@ export const breakdownRead = (
           );
           const at = (name: string) => answer.result.fields.indexOf(name);
           const category = at("category");
+          // A count over entities no category holds answers a row of nothing.
+          const rows = answer.result.records.filter((row) =>
+            row.some((value) => value !== null),
+          );
           for (const { index, metric } of group.tiles) {
             const value = at(`value_${String(index)}`);
             parts.set(index, {
               values: new Map(
-                answer.result.records.map((row) => [
+                rows.map((row) => [
                   breakdownLabel(row[category]),
                   numberCell(row[value]),
                 ]),

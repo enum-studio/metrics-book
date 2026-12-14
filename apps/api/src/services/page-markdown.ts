@@ -1083,6 +1083,10 @@ export function createPageMarkdown(deps: Deps) {
           return note;
         }
         const { fields, records } = answer.result;
+        // A count over entities no category holds answers a row of nothing.
+        const rows = records.filter((row) =>
+          row.some((value) => value !== null),
+        );
         const at = (row: readonly unknown[], name: string) =>
           row[fields.indexOf(name)];
         if (answer.has_more) {
@@ -1105,7 +1109,7 @@ export function createPageMarkdown(deps: Deps) {
             : [
                 markdownTable(
                   [heading, ...tiles.map((tile) => tile.metric)],
-                  records.map((row) => [
+                  rows.map((row) => [
                     breakdownLabel(at(row, "category")),
                     ...tiles.map(({ index, metric: name }) =>
                       pivotText(

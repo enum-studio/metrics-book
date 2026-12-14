@@ -1637,6 +1637,7 @@ it("asks for a breakdown only once it is shown, and gives every row of the answe
         fields: ["category", "value_0", "value_1"],
         records: [
           [null, "500", "0.4"],
+          [null, null, null],
           ["", "100", "0.4"],
           ["hotel", "600", "0.4"],
         ],
