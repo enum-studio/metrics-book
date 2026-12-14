@@ -37,7 +37,10 @@ export class QueryAdmissionWait extends Error {
   }
 }
 
-/** The warm-up's service accounts (services/answer-warm-up.ts): read last. */
+/**
+ * The warm-up's service accounts (services/answer-warm-up.ts): read last, and
+ * left out of usage by usage_rollup(), which names the prefix too.
+ */
 export const WARM_ACCOUNT_PREFIX = "answer_warm_up_";
 
 export function laneOf(principal: Principal): QueryLane {

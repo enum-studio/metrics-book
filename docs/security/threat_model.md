@@ -3996,8 +3996,9 @@ only the warehouse run is skipped.
 #### Answers warmed before readers ask, 11 December 2026
 
 `answer-warm-up.ts` fills the kept answers above before people ask. It reads
-every page's default state, and each read REST, MCP, the CLI or a report
-asked at least twice, once for each reader shape: a set of roles and attributes, which
+the badges of the rail and the key numbers of the home as that shape's shell
+and catalog list them, every page's default state, and each read REST, MCP,
+the CLI or a report asked at least twice, once for each reader shape: a set of roles and attributes, which
 decides a reader's row rules and mask set. It reads again when a publish,
 rollback, catalog sync or new UTC day changes the runs, catalog or day; a
 reader of a shape not yet warmed has that shape alone warmed. It starts at
@@ -4008,14 +4009,18 @@ nothing until someone reads.
 - **Every warm read is a governed read.** It goes through the same page read
   and query service a reader's request takes: Cerbos decides it, `audit_event`
   records it before and after anfra, and the row plan and masking proofs run
-  on its SQL. Since 13 December 2026 its queries take no `query_rate` token
+  on its SQL. A badge is read through the query service and a key number
+  through the metric values service, as `/api/v1/query` and
+  `/api/v1/metrics/{name}/values` read them. Since 13 December 2026 its queries take no `query_rate` token
   (below). Its principal is a service account named
   `answer_warm_up_<shape digest>` with that shape's roles and attributes and
   no other grant. Both project schemas refuse a declared service account
   named with that prefix, so no project account shares its rate exemption,
   results or audit rows; `preview-allowance_security_test.ts` proves only a
   service account under the prefix is let through, only in the query bucket,
-  and that a person with the same id or a name beside the prefix is counted. Cerbos sees `principal_kind: service_account`, so a
+  and that a person with the same id or a name beside the prefix is counted.
+  `usage_rollup()` leaves the same accounts out of usage counts, since nobody
+  asked for what they read. Cerbos sees `principal_kind: service_account`, so a
   policy that tests the kind or the id can decide differently for it than for
   a person of the shape: that only refuses the warm read, or fills an entry
   under another mask set or SQL that no such person finds. A refused read is
@@ -4050,11 +4055,13 @@ nothing until someone reads.
   50 shapes, the most recently seen first. Before 12 December the assigned
   shapes sat behind a setting nothing set, so a start warmed no shape.
 - **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
-  read's rows in `audit_event`: about pages times shapes times one plus two
-  per query each pass, a pass after each publish, catalog sync and UTC day. A
-  page read the engine failed (5xx) or that something else shed with a 429 is
-  read again, at most 6 times per shape and page in one
-  generation, the wait doubling from 15 s to 10 minutes, and nothing is read
+  read's rows in `audit_event`: about pages times shapes times one plus three
+  per query each pass. For each shape add three for the rail and the home,
+  four per badge, and for each of at most 8 key numbers one plus three per
+  query, two queries each or at most 9 under row rules. A pass follows each
+  publish, catalog sync and UTC day. A page read the engine failed (5xx) or
+  that something else shed with a 429 is read again, at most 6 times per shape
+  and page in one generation, the wait doubling from 15 s to 10 minutes, and nothing is read
   while anfra fails its health check. The ops query latency budget leaves the
   warm-up's account out; the usage rollup still counts it as an agent until
   its own change.
@@ -4062,11 +4069,15 @@ nothing until someone reads.
   lane, behind every reader's: a read starts only while no query waits for
   anfra and at least half its slots are free, at most one page read per two
   page-read gates' worth of slots runs at once, with a pause between reads.
+  Badges are read one after another, their definitions too, and key numbers
+  go through a query service that runs one query at a time over every shape
+  (`oneAtATime`), since a tile under row rules sends up to eight together.
   Until 13 December 2026 each shape's account also waited 1.1 s per dataset
   it read, under the 60 tokens a minute each principal has, which made a pass
   of 43 pages take 70 s on one shape even when every answer was kept. The
   query rate limit bounds a caller; the warm-up is the core's own, bounded by
-  pages times shapes (at most 50) per pass, plus at most 500 repeated reads,
+  pages, the badges `shell.yml` declares and 8 key numbers, times shapes (at
+  most 50) per pass, plus at most 500 repeated reads,
   each paid for twice by its own caller, so it takes no token, and the api's
   query limiter writes no `query_rate` row for it. Only that limiter turns the
   exemption on (`warmUncounted`); the API key, download and other limiters
@@ -4216,8 +4227,9 @@ compile instead of two.
 - **Every page's default read, planned ahead.** At boot, inside the same 20
   seconds and before the stored requests, and again after each passed catalog
   sync or change of the runs in force (looked at every 15 seconds), the api
-  plans every page's default read as a person's open page plans it and
-  compiles each query it sends, planned and deferred (`compile-pages-ahead.ts`).
+  plans the rail's badges and every page's default read as a person's open
+  page plans it and compiles each query it sends, planned and deferred
+  (`compile-pages-ahead.ts`).
   Once in the 15 minutes before 00:00 UTC it plans them again as of the next
   day, whose periods end on that day, and compiles those queries the same way:
   SQL with fixed dates under its key without a day, and SQL keyed by its day
@@ -10877,6 +10889,17 @@ MCP `ask_question` tool are added in later waves and extend this section.
   counts. No route or tool returns it (enforced in the services of later
   waves). Impersonated reads and alert previews are not counted, so an
   admin's investigation does not show as the person's use.
+- **A recorded visit is the reader's own word.** A page's reads in the app
+  come from `record_visit` rows, which any person can write for an address
+  they choose, 120 a minute. The rollup counts one only when that person has
+  an allowed `view` of that page in the browser, from a day before it to five
+  minutes after it, so a visit cannot name a page they were refused, make up a
+  page or add anyone but its own person. Someone can still inflate the reads of
+  a page they may open, as they could by reloading it, and can count as a
+  reader of it once more just after midnight UTC. Paths are compared by segment
+  and never read as a pattern, and each person's pages are gathered once a run,
+  without nested loops, so neither an odd file name nor a flood of visits stops
+  the rollup.
 - **Threats left to the services.** Who may see a question, a usage count or
   `search_miss` is decided per request in the services through Cerbos, not by
   these grants: `api_rw` can read every row of these tables.

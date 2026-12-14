@@ -374,6 +374,12 @@ For the semantic layer:
 - A metric goes in the dataset of its domain (`semantic/datasets/`), over a
   hidden measure on the mart's model (`semantic/models/`). Its `domain:` tag may
   nest, `domain:sales.orders`, and the catalog's tree shows each part as a level.
+- One metric, many fields: a breakdown is never a metric. Query the metric by a
+  field, `explore { dimensions { <model>.<field> } measures { <metric> } }`, and
+  give a page the same two in a `table`, `pivot` or `trend`. Never add
+  `number_of_orders_by_channel`, `number_of_web_orders` or a mart per breakdown;
+  add the missing field instead. `mb check` warns with
+  `semantic.breakdown_metric` and names the metric and field to use.
 - `mb check` refuses a `tier:north_star` or `tier:driver` metric that no golden
   query asks for; add one to `semantic/golden_queries/<dataset>.yml`.
 - `unique(<dimension>.<field>)` broken down by a second dimension that several
@@ -1492,7 +1498,11 @@ nothing. A refusal carries the api's own `code`, `field`, `value`, `rule` and
 - `mb usage metric dataset.name --json` counts who read a resource in 30 days,
   as numbers only: people, agents, reads, the door they came through and teams
   with at least 3 readers. `mb usage KIND` lists every visible resource of a
-  kind. As an admin, `mb usage --json --range 30d` returns the Usage report:
+  kind. A page opened in the app counts once a visit; up to 0.5.11 a visit
+  counted about twice, and the server's own warm-up reads counted as an agent's.
+  Those counts are kept, so do not read the drop in page, metric, dataset and
+  agent counts at that upgrade as lost readers: people are counted as before.
+  As an admin, `mb usage --json --range 30d` returns the Usage report:
   read a lot and documented little, not read in 90 days, searches that found
   nothing with the fix, agent tools and teams. Use it to add missing names in a
   pull request.

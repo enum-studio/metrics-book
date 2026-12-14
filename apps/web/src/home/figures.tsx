@@ -3,6 +3,10 @@ import {
   roundsToZero,
   type NumberBrand,
 } from "@metrics-book/charts";
+import {
+  HOME_TILE_VIEW,
+  KEY_NUMBERS_MAX,
+} from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { changeArrow } from "../charts/change";
 import { useMemo } from "react";
@@ -59,7 +63,7 @@ function Change({
 }
 
 /** Metric tiles past this many, in pin order, draw no number. */
-export const VALUE_TILES = 8;
+export const VALUE_TILES = KEY_NUMBERS_MAX;
 
 /**
  * Each values read is one governed query from the reader's per-minute quota,
@@ -100,7 +104,7 @@ export function PinnedFigure({
   const view =
     block === undefined
       ? undefined
-      : { ...resolveView(block, {}), compare: "last_year" as const };
+      : { ...resolveView(block, {}), ...HOME_TILE_VIEW };
   const values = useQuery({
     ...valuesQuery(target, view ?? {}),
     queryFn: ({ signal }) =>
