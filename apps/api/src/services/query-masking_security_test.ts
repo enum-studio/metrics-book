@@ -1551,12 +1551,15 @@ describe("a metric limited by dates inside the query", () => {
     // A date dimension the catalog does not list.
     const unlisted = "dim_ecommerce_high_level__dates.calendar_date";
     const aql = explore(`m0: ${metric} | where(${range(unlisted)})`);
+    // The same date in the query's own filters, beside a listed one.
+    const beside = `explore { measures { ${one} } filters { ${range(unlisted)} } }`;
     await withNodes([metricNode()], [], async () => {
-      expect(await refusal(ask(aql, viewer()))).toMatchObject({
-        status: 403,
-        code: "masked_field_use",
-        value: "pii",
-      });
+      for (const each of [aql, beside])
+        expect(await refusal(ask(each, viewer())), each).toMatchObject({
+          status: 403,
+          code: "masked_field_use",
+          value: "pii",
+        });
     });
     const listed = {
       id: `dimension:${unlisted}`,
@@ -1565,7 +1568,8 @@ describe("a metric limited by dates inside the query", () => {
       attrs: {},
     };
     await withNodes([metricNode(), listed], [], async () => {
-      await expect(ask(aql, viewer())).resolves.toBeDefined();
+      for (const each of [aql, beside])
+        await expect(ask(each, viewer()), each).resolves.toBeDefined();
     });
     // A structured filter's field is held to the same.
     const channel = { field: `${orders}.channel`, operator: "is" };

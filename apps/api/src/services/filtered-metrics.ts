@@ -24,13 +24,14 @@ const MEASURE = String.raw`(?:w\d+)?m\d+: ${NAME} \| where\(${RANGE}\)`;
 const EXPLORE = new RegExp(
   String.raw`^explore \{ (?:dimensions \{ (bucket|member): ${FIELD}(?: \| (?:day|week|month)\(\))? \} )?` +
     String.raw`measures \{ (through: max\(${FIELD}\), )?(${MEASURE}(?:, ${MEASURE})*) \}` +
-    String.raw`(?: filters \{ (?:${RANGE}|${WINDOW}(?: or ${WINDOW})*) \})?` +
+    String.raw`(?: filters \{ (${RANGE}|${WINDOW}(?: or ${WINDOW})*) \})?` +
     String.raw`(?: sorts \{ bucket asc \})? \}$`,
 );
 const MEASURES = new RegExp(
   String.raw`(\w+): (${NAME}) \| where\((${FIELD}) >= ${DAY}, (${FIELD}) <= ${DAY}\)`,
   "g",
 );
+const BOUNDS = new RegExp(`(${FIELD}) [<>]= ${DAY}`, "g");
 const PLAIN = new RegExp(`^${FIELD}$`);
 // An export's pinned periods of one date field (page-export-periods.ts).
 const PERIODS = new RegExp(
@@ -68,8 +69,8 @@ function inputFields(input: QueryTransforms): string[] | undefined {
 /**
  * Each output that is one filtered metric, by its exact alias. Beside them
  * the query may hold only the bucket or split and the freshness probe goals
- * reads, which are no filtered metric. Structured input applies to every
- * output, so its fields join each one's. Other text, other input, an alias
+ * reads, which are no filtered metric. The query's own filters and structured
+ * input apply to every output, so their fields join each one's. Other text, other input, an alias
  * used twice and a metric named like an alias, which the query could have
  * defined, give an empty map.
  */
@@ -80,8 +81,9 @@ export function filteredMetrics(
   const none = new Map<string, FilteredMetric>();
   const filtered = input === undefined ? [] : inputFields(input);
   if (filtered === undefined) return none;
-  const [, dimension, probe, measures] = EXPLORE.exec(aql) ?? [];
+  const [, dimension, probe, measures, clause = ""] = EXPLORE.exec(aql) ?? [];
   if (measures === undefined) return none;
+  for (const [, field = ""] of clause.matchAll(BOUNDS)) filtered.push(field);
   const found = new Map<string, FilteredMetric>();
   const aliases = new Set([
     ...(dimension === undefined ? [] : [dimension]),

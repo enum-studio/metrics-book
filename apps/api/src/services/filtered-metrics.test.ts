@@ -67,6 +67,16 @@ describe("the filtered metrics of a query", () => {
     ).toEqual({ m0: { metric: M, fields: ["a.b", "c.d"] } });
   });
 
+  it("names every field the query's own filters read", () => {
+    for (const filters of [
+      "a.b >= @2026-06-01, c.d <= @2026-06-30",
+      `(${DATE} >= @2025-06-01 and a.b <= @2025-06-30) or (c.d >= @2026-06-01 and ${DATE} <= @2026-06-30)`,
+    ])
+      expect(
+        read(`explore { measures { ${ONE} } filters { ${filters} } }`),
+      ).toEqual({ m0: { metric: M, fields: [DATE, "a.b", "c.d"] } });
+  });
+
   it.each([
     ["the metric alone", `m0: ${M}`],
     ["a chained where", `${ONE} | where(${PRIOR})`],
