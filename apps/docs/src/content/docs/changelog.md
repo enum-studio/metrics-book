@@ -37,6 +37,9 @@ entity page's keys, and `mb page list --json` gives `entity_label`. An entity
 page that `shell.yml` already lists was left out of the sidebar until now and
 shows after the upgrade.
 
+A `table` or `map` link to an entity page encodes the row's key once. A key
+with a colon, a space or another special character opened an empty page.
+
 ## 0.5.11 (2026-12-14)
 
 A warm page read spends less CPU on checks. A masked query's plan proof is

@@ -527,6 +527,20 @@ it("opens on the declared sort and direction, and keeps each table's sort its ow
   });
 });
 
+it("encodes a linked row's key once", async () => {
+  await showTables(
+    [{ ...PLAIN, rows: "shop.id", link: "sales/[partner]" }],
+    () => ({
+      ...answerOf([{ "shop.id": "org:1 $& b", sales: 5 }]),
+      key: "shop.id",
+    }),
+  );
+  const href = document
+    .querySelector("[data-block=table] tbody a")
+    ?.getAttribute("href");
+  expect(decodeURIComponent(href ?? "")).toBe("/pages/sales/org:1 $& b");
+});
+
 it("sorts by the row key when the declared sort names it, even with a label", async () => {
   const labelled = {
     ...PLAIN,

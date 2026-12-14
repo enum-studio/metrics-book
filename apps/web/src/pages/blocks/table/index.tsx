@@ -26,6 +26,7 @@ import { StatusChip } from "../../../shell/status-chip";
 import { sentence, readable } from "../../../shell/text";
 import { accountQueryReference } from "../../../api/account-reference";
 import { pagesSearch } from "../../../url-state";
+import { linkedPage } from "../../entity";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
 import { ActionDrawer } from "../records/action-drawer";
@@ -581,10 +582,7 @@ export default function Table(props: BlockProps) {
                   className={`link ${LINK_CARD_TARGET}`}
                   to="/pages/$"
                   params={{
-                    _splat: inputs.link.replace(
-                      /\[[^\]]+\]/,
-                      encodeURIComponent(text(row[key])),
-                    ),
+                    _splat: linkedPage(inputs.link, text(row[key])),
                   }}
                   search={(previous) => pagesSearch(previous)}
                 >

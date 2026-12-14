@@ -159,6 +159,7 @@ it("never opens what another person opened last", async () => {
 
 it("reads no entity until the switcher opens, then switches by keyboard and keeps the tab", async () => {
   const tab = "sales/[partner]/usage";
+  reply = () => records([["P-1", "Alder Gym"]]);
   const { router, client } = await openAt(
     "/pages/sales/P-1/usage?period=last_month",
     (client) => {
@@ -171,7 +172,22 @@ it("reads no entity until the switcher opens, then switches by keyboard and keep
   );
   const list = client.getQueryCache().find(entitiesQuery(CHOOSING));
   expect(list).toBeUndefined();
-  expect(switcher()?.textContent).toBe("PartnerP-1");
+  // Opened from a link, it reads the one name, once the page is idle.
+  expect(switcher()?.textContent).toBe("Partner");
+  await vi.waitFor(() => {
+    expect(switcher()?.textContent).toBe("PartnerAlder Gym");
+  });
+  expect(
+    asked.filter(({ url }) => url.endsWith("/api/v1/query")),
+  ).toMatchObject([
+    {
+      body: {
+        input: {
+          filters: [{ field: "partners.partner_id", values: ["P-1"] }],
+        },
+      },
+    },
+  ]);
   client.setQueryData(entitiesQuery(CHOOSING).queryKey, answer(PARTNERS));
   act(() => switcher()?.click());
   expect(document.activeElement).toBe(field());
@@ -239,6 +255,14 @@ it("stays current in the sidebar on every entity, with the tabs of the open one"
   await openAt("/pages/sales/overview", seeded);
   expect(link()?.getAttribute("aria-current")).toBeNull();
   expect(tabs()).toEqual([]);
+});
+
+it("shows the key where the name cannot be read", async () => {
+  reply = () => ({ error: "unavailable" });
+  await openAt("/pages/sales/P-1", seed(SEEDS));
+  await vi.waitFor(() => {
+    expect(switcher()?.textContent).toBe("PartnerP-1");
+  });
 });
 
 const run = (parameter = CHOOSING, search?: string) =>

@@ -16,6 +16,7 @@ import {
   withEntity,
 } from "./entity";
 import type { FilterSearch } from "./filters";
+import { whenIdle } from "./last-view";
 import { lastEntity } from "./shared-filters";
 import { useSharedPerson } from "./use-filters";
 
@@ -165,8 +166,21 @@ export function EntitySwitcher(props: PickerProps) {
   const { parameter } = props;
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const client = useQueryClient();
   const name = useEntityName(parameter);
   const what = sentence(parameter.name);
+  // Opened from a link, the address holds only the key. The name is read once
+  // the browser is idle, so it never waits in front of the page's own numbers.
+  const unnamed = name === undefined;
+  const { value } = parameter;
+  useEffect(() => {
+    if (!unnamed) return;
+    return whenIdle(() => {
+      // A name it cannot read leaves the key on show.
+      client.query(entityQuery(parameter, value)).catch(() => undefined);
+    });
+    // The page's definition and the key decide the query.
+  }, [client, unnamed, value]);
   return (
     <>
       <button
@@ -176,7 +190,7 @@ export function EntitySwitcher(props: PickerProps) {
         data-entity-switcher
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`${what}: ${name}. Switch`}
+        aria-label={name === undefined ? what : `${what}: ${name}. Switch`}
         title={parameter.value}
         onClick={() => {
           setOpen(!open);

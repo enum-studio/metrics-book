@@ -12,6 +12,10 @@ export type Entity = { key: string; name: string };
 export const withEntity = (path: string, name: string, key: string) =>
   path.replace(`[${name}]`, () => key);
 
+/** The page a block's `link` opens for a key. The router encodes it. */
+export const linkedPage = (link: string, key: string) =>
+  link.replace(/\[[^\]]+\]/u, () => key);
+
 /** The entity page a tab belongs to: partners/[partner]/usage is under partners/[partner]. */
 export const entityHead = (path: string) =>
   path.slice(0, path.indexOf("]") + 1);
@@ -96,16 +100,19 @@ export const entityQuery = (parameter: EntityParameter, key: string) =>
   ]);
 
 /**
- * The open entity's name where this tab already read it, from the list it was
- * picked in or the check before it opened; otherwise its key. It asks nothing.
+ * The open entity's name, from what this tab has read; undefined until it has,
+ * and the key where it has no name to show. The switcher asks for it.
  */
-export function useEntityName(parameter: Page["parameter"]): string {
-  const { data } = useQuery({
+export function useEntityName(
+  parameter: Page["parameter"],
+): string | undefined {
+  const { data, isPending } = useQuery({
     ...entityQuery(
       parameter ?? { name: "", dimension: "", value: "" },
       parameter?.value ?? "",
     ),
     enabled: false,
   });
+  if (parameter?.choices !== undefined && isPending) return undefined;
   return data?.entities[0]?.name ?? parameter?.value ?? "";
 }
