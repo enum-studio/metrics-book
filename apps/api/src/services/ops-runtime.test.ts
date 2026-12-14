@@ -426,9 +426,13 @@ it("counts the anfra processes that should run and do not answer, one Docker no 
   const auditPool = deadlinedPool(roleUrl("audit_writer"));
   const limiterPool = deadlinedPool(roleUrl("api_rw"));
   const up = (address: string) => ({ address, ok: true, instance: address });
+  let end: (state: { ok: boolean }) => void = () => undefined;
+  const unanswered = new Promise<{ ok: boolean }>((resolve) => {
+    end = resolve;
+  });
   let answer: () => ReturnType<
     NonNullable<Parameters<typeof createOpsRuntime>[0]["healthProbe"]>
-  > = () => new Promise(() => undefined);
+  > = () => unanswered;
   const start = () =>
     createOpsRuntime({
       weekStarts: "monday",
@@ -493,6 +497,8 @@ it("counts the anfra processes that should run and do not answer, one Docker no 
     await runtime.refreshHealth();
     expect(runtime.anfraDown()).toBe(0);
   } finally {
+    // Closing waits for the check still running.
+    end({ ok: true });
     await Promise.all([runtime.close(), unknown.close()]);
     await Promise.all([
       auditPool.end(),
