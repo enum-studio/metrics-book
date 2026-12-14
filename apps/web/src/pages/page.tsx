@@ -27,7 +27,12 @@ import { ExportMenu } from "./export-menu";
 import { exportFormat } from "./export-formats";
 import { pageAlertChoices } from "./metric-alert-choices";
 import { ClearFilters, usePageFilters, useSharedFilters } from "./use-filters";
-import { PageReadContext, pageReadQuery, refreshRead } from "./page-read";
+import {
+  PageReadContext,
+  pageReadQuery,
+  refreshRead,
+  takeReadAhead,
+} from "./page-read";
 import { endLastView, keepLastView, whenIdle } from "./last-view";
 import { watchPageTiming } from "./page-timing";
 import { usePageViewer } from "./viewer";
@@ -85,24 +90,25 @@ export default function PageScreen() {
     page.data?.parameter?.value ?? null,
     viewer ?? null,
   );
+  const started =
+    reading && shared.settled && values !== undefined && viewer !== undefined;
   useQuery({
     ...readOptions,
     // Blocks listen to the read themselves; the page only starts it.
     notifyOnChangeProps: [],
-    ...(!(
-      reading &&
-      shared.settled &&
-      values !== undefined &&
-      viewer !== undefined
-    ) && {
-      enabled: false,
-    }),
+    ...(!started && { enabled: false }),
   });
   // Present opens on the live page's read: a failed or stale one reads again.
   const client = useQueryClient();
   const presenting = search.export === "present";
   const readKey = readOptions.queryKey;
   const readHash = hashKey(readKey);
+  // After the read's own observer, so a read made ahead of the click is
+  // already joined when the page says it took it (prefetch.ts).
+  useEffect(() => {
+    if (started) takeReadAhead(client, readKey);
+    // The hash names the key.
+  }, [started, client, readHash]);
   useEffect(() => {
     if (presenting) refreshRead(client, readKey);
     // Only on opening Present or a new key, which the hash names; a new

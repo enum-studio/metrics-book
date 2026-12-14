@@ -1,5 +1,5 @@
 {
-  "id": "4dacf9fc-b848-4f2f-94bc-0a16011dd91e",
+  "id": "d59dd036-acdf-4a6d-80ba-bef0ed4c844d",
   "prevId": "68b81e81-8904-4e14-9b77-ae47a29b6316",
   "version": "7",
   "dialect": "postgresql",
@@ -1250,6 +1250,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "prefetch_id": {
+          "name": "prefetch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -1345,6 +1351,38 @@
           "method": "btree",
           "with": {}
         },
+        "audit_event_prefetch_id_idx": {
+          "name": "audit_event_prefetch_id_idx",
+          "columns": [
+            {
+              "expression": "prefetch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"audit_event\".\"prefetch_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "audit_event_open_prefetch_uidx": {
+          "name": "audit_event_open_prefetch_uidx",
+          "columns": [
+            {
+              "expression": "prefetch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"audit_event\".\"action\" = 'open_prefetch'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "audit_event_at_id_idx": {
           "name": "audit_event_at_id_idx",
           "columns": [
@@ -1414,6 +1452,10 @@
         "audit_event_sync_result_check": {
           "name": "audit_event_sync_result_check",
           "value": "(\"audit_event\".\"action\"='sync_result')=(\"audit_event\".\"sync_grant_id\" is not null)"
+        },
+        "audit_event_open_prefetch_check": {
+          "name": "audit_event_open_prefetch_check",
+          "value": "\"audit_event\".\"action\" <> 'open_prefetch' or \"audit_event\".\"prefetch_id\" is not null"
         },
         "audit_event_decision_check": {
           "name": "audit_event_decision_check",
@@ -5165,7 +5207,7 @@
         },
         "personal_alert_rule_condition": {
           "name": "personal_alert_rule_condition",
-          "value": "octet_length(\"personal_alert_rule\".\"condition\"::text)<=256 and (\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'above')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_most')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above','at_most',\"personal_alert_rule\".\"condition\"->'at_most') and\n          (\"personal_alert_rule\".\"condition\"->>'at_most')::numeric > (\"personal_alert_rule\".\"condition\"->>'above')::numeric\n        else false end)) or\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'below')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_least')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below','at_least',\"personal_alert_rule\".\"condition\"->'at_least') and\n          (\"personal_alert_rule\".\"condition\"->>'at_least')::numeric < (\"personal_alert_rule\".\"condition\"->>'below')::numeric\n        else false end)) or\n      (jsonb_typeof(\"personal_alert_rule\".\"condition\"->'change')='string' and \"personal_alert_rule\".\"condition\"->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and\n      \"personal_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"personal_alert_rule\".\"condition\"=jsonb_build_object('change',\"personal_alert_rule\".\"condition\"->'change','against',\"personal_alert_rule\".\"condition\"->'against'))\n    ) is true"
+          "value": "octet_length(\"personal_alert_rule\".\"condition\"::text)<=256 and (\n      (jsonb_typeof(\"personal_alert_rule\".\"condition\"->'above')='number' and \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above')) or\n      (jsonb_typeof(\"personal_alert_rule\".\"condition\"->'below')='number' and \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below')) or\n      (jsonb_typeof(\"personal_alert_rule\".\"condition\"->'change')='string' and \"personal_alert_rule\".\"condition\"->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and\n      \"personal_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"personal_alert_rule\".\"condition\"=jsonb_build_object('change',\"personal_alert_rule\".\"condition\"->'change','against',\"personal_alert_rule\".\"condition\"->'against'))\n    ) is true"
         }
       },
       "isRLSEnabled": false
@@ -9397,7 +9439,7 @@
         },
         "team_alert_rule_condition": {
           "name": "team_alert_rule_condition",
-          "value": "octet_length(\"team_alert_rule\".\"condition\"::text)<=256 and (\n      (\n      jsonb_typeof(\"team_alert_rule\".\"condition\"->'above')='number' and (\n        \"team_alert_rule\".\"condition\"=jsonb_build_object('above',\"team_alert_rule\".\"condition\"->'above') or\n        case when jsonb_typeof(\"team_alert_rule\".\"condition\"->'at_most')='number' then\n          \"team_alert_rule\".\"condition\"=jsonb_build_object('above',\"team_alert_rule\".\"condition\"->'above','at_most',\"team_alert_rule\".\"condition\"->'at_most') and\n          (\"team_alert_rule\".\"condition\"->>'at_most')::numeric > (\"team_alert_rule\".\"condition\"->>'above')::numeric\n        else false end)) or\n      (\n      jsonb_typeof(\"team_alert_rule\".\"condition\"->'below')='number' and (\n        \"team_alert_rule\".\"condition\"=jsonb_build_object('below',\"team_alert_rule\".\"condition\"->'below') or\n        case when jsonb_typeof(\"team_alert_rule\".\"condition\"->'at_least')='number' then\n          \"team_alert_rule\".\"condition\"=jsonb_build_object('below',\"team_alert_rule\".\"condition\"->'below','at_least',\"team_alert_rule\".\"condition\"->'at_least') and\n          (\"team_alert_rule\".\"condition\"->>'at_least')::numeric < (\"team_alert_rule\".\"condition\"->>'below')::numeric\n        else false end)) or\n      (jsonb_typeof(\"team_alert_rule\".\"condition\"->'change')='string' and \"team_alert_rule\".\"condition\"->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and\n      \"team_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"team_alert_rule\".\"condition\"=jsonb_build_object('change',\"team_alert_rule\".\"condition\"->'change','against',\"team_alert_rule\".\"condition\"->'against'))\n    ) is true"
+          "value": "octet_length(\"team_alert_rule\".\"condition\"::text)<=256 and (\n      (jsonb_typeof(\"team_alert_rule\".\"condition\"->'above')='number' and \"team_alert_rule\".\"condition\"=jsonb_build_object('above',\"team_alert_rule\".\"condition\"->'above')) or\n      (jsonb_typeof(\"team_alert_rule\".\"condition\"->'below')='number' and \"team_alert_rule\".\"condition\"=jsonb_build_object('below',\"team_alert_rule\".\"condition\"->'below')) or\n      (jsonb_typeof(\"team_alert_rule\".\"condition\"->'change')='string' and \"team_alert_rule\".\"condition\"->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and\n      \"team_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"team_alert_rule\".\"condition\"=jsonb_build_object('change',\"team_alert_rule\".\"condition\"->'change','against',\"team_alert_rule\".\"condition\"->'against'))\n    ) is true"
         }
       },
       "isRLSEnabled": false

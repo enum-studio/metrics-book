@@ -863,6 +863,108 @@ it("finds a visit's page among a day of reads without reading them all for each 
   expect(rows).toEqual([{ keys: 20, reads: 0 }]);
 });
 
+it("counts what the browser read ahead of a click only once the person opened the page", async () => {
+  const area = `ahead_${suffix}`;
+  const write = (
+    page: string,
+    action: "view" | "query" | "open_prefetch" | "record_visit",
+    prefetch: string | null = null,
+    who = alice,
+  ) => {
+    const data = action === "query";
+    const kind = { query: "dataset", record_visit: "recent_visit" } as const;
+    return migrator.query(
+      `insert into audit_event(principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status,dataset,metrics,prefetch_id)
+        values('person',$1,'browser',$2,$3,$4,$5,'allow','ok',$6,$7,$8)`,
+      [
+        who,
+        randomUUID(),
+        action,
+        action === "query" || action === "record_visit" ? kind[action] : "page",
+        data ? `${area}_${page}` : `page:${area}/${page}`,
+        data ? `${area}_${page}` : null,
+        data ? ["orders"] : null,
+        prefetch,
+      ],
+    );
+  };
+  /** A hover's rows: the definition under one name, the data under another. */
+  const hover = async (page: string) => {
+    const read = randomUUID();
+    await write(page, "view", randomUUID());
+    await write(page, "view", read);
+    await write(page, "query", read);
+    return read;
+  };
+  const rollup = () => jobs.query("select usage_rollup('0 seconds')");
+  /** Reads and people of each page and of its metric. */
+  const counted = async () =>
+    Object.fromEntries(
+      (
+        await migrator.query<{ key: string; reads: number; people: number }>(
+          `select resource_key as key, sum(reads)::integer as reads, sum(people)::integer as people
+            from usage_day where resource_kind in ('page','metric') and resource_key like $1 group by 1`,
+          [`${area}%`],
+        )
+      ).rows.map(({ key, reads, people }) => [
+        key.slice(area.length),
+        [reads, people],
+      ]),
+    );
+  const once = (page: string) => ({
+    [`/${page}`]: [1, 1],
+    [`_${page}.orders`]: [1, 1],
+  });
+
+  // Hovered and left: no read and no person.
+  await hover("hovered");
+  // Hovered, then opened before any rollup.
+  const opened = await hover("opened");
+  await write("opened", "open_prefetch", opened);
+  await write("opened", "record_visit");
+  // Opened while the read's rows were still being written.
+  const early = randomUUID();
+  await write("early", "view", early);
+  await write("early", "open_prefetch", early);
+  await write("early", "record_visit");
+  await write("early", "query", early);
+  // Clicked before its data was asked for: the page read for itself.
+  await write("half", "view", randomUUID());
+  await write("half", "view");
+  await write("half", "query");
+  await write("half", "record_visit");
+  // A lost opening: the visit still counts, the figures it showed do not.
+  await hover("lost");
+  await write("lost", "record_visit");
+  // Someone else saying so opens nothing.
+  await write("theirs", "open_prefetch", await hover("theirs"), bob);
+  const late = await hover("late");
+  await rollup();
+  const first = {
+    ...once("opened"),
+    ...once("early"),
+    ...once("half"),
+    "/lost": [1, 1],
+  };
+  expect(await counted()).toEqual(first);
+
+  // Opened after a rollup had passed its rows: counted then, and only once.
+  await write("late", "open_prefetch", late);
+  await write("late", "record_visit");
+  await rollup();
+  await rollup();
+  expect(await counted()).toEqual({ ...first, ...once("late") });
+
+  // A second opening of one prefetch is refused by the database.
+  expect(await refusal(write("late", "open_prefetch", late))).toMatchObject({
+    code: "23505",
+    constraint: "audit_event_open_prefetch_uidx",
+  });
+  expect(await refusal(write("late", "open_prefetch"))).toMatchObject({
+    constraint: "audit_event_open_prefetch_check",
+  });
+});
+
 it("matches the visits of many people before anything has analyzed their rows", async () => {
   // 5,000 people, 20 pages and 4 visits each: pairing every visit with every
   // page anyone read is 2 billion looks, and minutes past the limit below.

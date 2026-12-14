@@ -42,7 +42,7 @@ it("adds the range to both alert tables and goes down only once none is left", a
         personal('{"above":50,"at_most":100}'),
       ).rejects.toMatchObject({ code: "23514" });
 
-      await run("drizzle/0135_alert_condition_range.sql");
+      await run("drizzle/0136_alert_condition_range.sql");
       for (const insert of [personal, team]) {
         await insert('{"above":50,"at_most":100}');
         await insert('{"below":50,"at_least":10}');
@@ -65,7 +65,7 @@ it("adds the range to both alert tables and goes down only once none is left", a
       ]);
 
       await expect(
-        run("drizzle/down/0135_alert_condition_range.sql"),
+        run("drizzle/down/0136_alert_condition_range.sql"),
       ).rejects.toThrow(/still has a range/);
       // A rule edited back to a plain threshold still has the range in its history.
       const edited = await owner.query<{ id: string }>(
@@ -80,16 +80,16 @@ it("adds the range to both alert tables and goes down only once none is left", a
           `delete from ${table} where jsonb_exists(condition,'at_most') or jsonb_exists(condition,'at_least')`,
         );
       await expect(
-        run("drizzle/down/0135_alert_condition_range.sql"),
+        run("drizzle/down/0136_alert_condition_range.sql"),
       ).rejects.toThrow(/history still holds a range/);
       await owner.query(`delete from team_alert_rule where id=$1`, [
         edited.rows[0]?.id,
       ]);
-      await run("drizzle/down/0135_alert_condition_range.sql");
+      await run("drizzle/down/0136_alert_condition_range.sql");
       await expect(
         personal('{"above":50,"at_most":100}'),
       ).rejects.toMatchObject({ code: "23514" });
-      await run("drizzle/0135_alert_condition_range.sql");
+      await run("drizzle/0136_alert_condition_range.sql");
       await personal('{"above":50,"at_most":100}');
     },
   );

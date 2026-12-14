@@ -1,4 +1,4 @@
--- Reverses 0135: a threshold alert has one bound again. A rule that carries a second
+-- Reverses 0136: a threshold alert has one bound again. A rule that carries a second
 -- bound has no older form, so this stops while one exists. Editing a rule back to a plain
 -- threshold is not enough: its change history keeps the range, and the older API reads that
 -- history strictly. Delete the rule instead: the older API then lists the team's alerts, and

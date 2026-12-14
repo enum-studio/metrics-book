@@ -23,6 +23,13 @@ export type QueryAdmissionRequest = {
   heapBytes: number;
   /** The page read it belongs to, if any, for the head start. */
   read?: string;
+  /**
+   * The read ahead of a click it belongs to, if any. Nobody asked for it yet,
+   * so it goes only while no other query waits and at least half the units
+   * and heap stay free after it, however long it has waited, until hurry()
+   * says the person clicked.
+   */
+  prefetch?: string;
   signal: AbortSignal;
 };
 
@@ -66,7 +73,7 @@ type Waiter = QueryAdmissionRequest & {
  * of it. Under contention lanes go in order (with aging), readers in a lane
  * take turns one query at a time, and within a reader the lowest rank goes
  * first; while several readers wait, each holds at most an equal share of the
- * heap.
+ * heap. A read ahead of a click goes after all of them and leaves half free.
  */
 export function createQueryAdmission(
   capacity: { units: number; heapBytes: number },
@@ -84,6 +91,14 @@ export function createQueryAdmission(
   // Readers in the order they were last served; the least recent goes first.
   const served = new Map<string, number>();
   let turn = 0;
+  // Reads ahead whose page the person opened; the oldest is forgotten first.
+  const hurried = new Set<string>();
+  const ahead = ({ prefetch }: QueryAdmissionRequest) =>
+    prefetch !== undefined && !hurried.has(prefetch);
+  /** Whether a read ahead would leave readers half of everything. */
+  const sparesHalf = (waiter: Waiter) =>
+    (freeUnits - 1) * 2 >= capacity.units &&
+    (freeHeap - waiter.heapBytes) * 2 >= capacity.heapBytes;
 
   const laneIndex = (waiter: Waiter, at: number) =>
     Math.max(
@@ -100,15 +115,17 @@ export function createQueryAdmission(
 
   function next(): Waiter | undefined {
     const at = now();
+    const asked = [...waiting].filter((waiter) => !ahead(waiter));
+    const inLine = asked.length > 0 ? asked : [...waiting].filter(sparesHalf);
     const waitingReaders = new Set<string>();
-    for (const waiter of waiting) waitingReaders.add(waiter.reader);
+    for (const waiter of inLine) waitingReaders.add(waiter.reader);
     const readers = new Set(waitingReaders);
     for (const reader of heldBy.keys()) readers.add(reader);
     const share = capacity.heapBytes / readers.size;
     // Each reader's turn is fixed by when it was last served, then by its
     // earliest waiter, so the order below is total.
     const firstSince = new Map<string, number>();
-    for (const waiter of waiting)
+    for (const waiter of inLine)
       firstSince.set(
         waiter.reader,
         Math.min(firstSince.get(waiter.reader) ?? Infinity, waiter.since),
@@ -119,7 +136,7 @@ export function createQueryAdmission(
         served.get(waiter.reader) ?? -1,
         firstSince.get(waiter.reader) ?? 0,
       ] as const;
-    const queue = [...waiting].sort((a, b) => {
+    const queue = inLine.sort((a, b) => {
       const [left, right] = [key(a), key(b)];
       for (let i = 0; i < left.length; i++)
         if (left[i] !== right[i]) return (left[i] ?? 0) - (right[i] ?? 0);
@@ -212,9 +229,26 @@ export function createQueryAdmission(
     });
   }
 
+  /** The person opened the page a read ahead was made for: it is theirs now. */
+  function hurry(prefetch: string) {
+    hurried.delete(prefetch);
+    hurried.add(prefetch);
+    if (hurried.size > SETTLED_READS_KEPT)
+      hurried.delete(hurried.values().next().value ?? "");
+    pump();
+  }
+
   return {
     admit,
-    /** What a test or the ops page reads: free units and heap, and waiters. */
-    state: () => ({ freeUnits, freeHeap, waiting: waiting.size }),
+    hurry,
+    /**
+     * What background work looks at before it starts: free units and heap, and
+     * who waits. A read ahead of a click is nobody waiting.
+     */
+    state: () => ({
+      freeUnits,
+      freeHeap,
+      waiting: [...waiting].filter((waiter) => !ahead(waiter)).length,
+    }),
   };
 }
