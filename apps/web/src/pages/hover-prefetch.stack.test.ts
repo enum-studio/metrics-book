@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { join } from "node:path";
-import { chromium, type Browser } from "@playwright/test";
+import { chromium, type Browser, type Request } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { startStack } from "../../scripts/check-ui-stack";
 import { deadlinedPool } from "../../../api/src/services/deadlined-pool";
@@ -51,11 +51,25 @@ it("counts nothing for a hover, and one visit for a hover then a click and for a
      * has not. A page's read comes in pieces, and leaving early cancels it.
      */
     const landed = async (suffix: string) => {
-      const request = await page.waitForEvent("requestfinished", {
-        predicate: (each) =>
-          decodeURIComponent(new URL(each.url()).pathname).endsWith(suffix),
-        timeout: 60_000,
-      });
+      const asks = (each: Request) =>
+        decodeURIComponent(new URL(each.url()).pathname).endsWith(suffix);
+      const request = await Promise.race([
+        page.waitForEvent("requestfinished", {
+          predicate: asks,
+          timeout: 60_000,
+        }),
+        // Chromium reports a `no-store` body the app read to its end through
+        // a stream reader as aborted. One really cut short would be asked for
+        // again on the click, which the list of requests below refuses.
+        page.waitForEvent("requestfailed", {
+          predicate: async (each) =>
+            asks(each) &&
+            suffix.endsWith("/read") &&
+            each.failure()?.errorText === "net::ERR_ABORTED" &&
+            (await each.response())?.status() === 200,
+          timeout: 60_000,
+        }),
+      ]);
       const response = await request.response();
       if (response === null) throw new Error(`No answer for ${suffix}`);
       return response;
