@@ -85,7 +85,7 @@ Nothing waits for the call. If it is lost, the visit still counts and the
 figures it showed do not. We chose that over counting a hover, because a
 metric nobody looked at must not look used.
 
-Rolling back migration `0134_page_prefetch` drops the mark and keeps the rows.
+Rolling back migration `0135_page_prefetch` drops the mark and keeps the rows.
 Its check on `open_prefetch` rows is added `NOT VALID`, so a later upgrade
 passes over the openings left without their id.
 

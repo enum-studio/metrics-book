@@ -37,7 +37,7 @@ A CSV read asks Cerbos for `query`; there is no separate export permission.
 
 ## The proxy to anfra
 
-Only `apps/api/src/semantic/` talks to anfra. It passes a short list of operations: show, query, compile, lineage, search, validate, status and version. Queries must be AQL. Raw SQL, ingest and anfra's export operation never reach anfra. The proxy drops the caller's cookies, sets a timeout, caps rows at 1,000 for API and MCP callers unless asked for up to 50,000, and rate limits each caller.
+Only `apps/api/src/semantic/` talks to anfra. It passes a short list of operations: show, query, compile, lineage, search, validate, status and version. A caller's query must be AQL. After anfra has compiled it and the API has checked the SQL, the API may send anfra that same SQL to run. SQL from a caller, a file or the database, ingest and anfra's export operation never reach anfra. The proxy drops the caller's cookies, sets a timeout, caps rows at 1,000 for API and MCP callers unless asked for up to 50,000, and rate limits each caller.
 
 ## Audit
 

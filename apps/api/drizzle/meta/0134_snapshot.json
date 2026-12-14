@@ -1,5 +1,5 @@
 {
-  "id": "ecf08d89-3e91-4ca3-8f1d-f290de0e5d58",
+  "id": "68b81e81-8904-4e14-9b77-ae47a29b6316",
   "prevId": "59817f71-bf76-4911-9cd0-b991cc0a6f2e",
   "version": "7",
   "dialect": "postgresql",
@@ -1250,12 +1250,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "prefetch_id": {
-          "name": "prefetch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -1351,38 +1345,6 @@
           "method": "btree",
           "with": {}
         },
-        "audit_event_prefetch_id_idx": {
-          "name": "audit_event_prefetch_id_idx",
-          "columns": [
-            {
-              "expression": "prefetch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"audit_event\".\"prefetch_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "audit_event_open_prefetch_uidx": {
-          "name": "audit_event_open_prefetch_uidx",
-          "columns": [
-            {
-              "expression": "prefetch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"audit_event\".\"action\" = 'open_prefetch'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "audit_event_at_id_idx": {
           "name": "audit_event_at_id_idx",
           "columns": [
@@ -1452,10 +1414,6 @@
         "audit_event_sync_result_check": {
           "name": "audit_event_sync_result_check",
           "value": "(\"audit_event\".\"action\"='sync_result')=(\"audit_event\".\"sync_grant_id\" is not null)"
-        },
-        "audit_event_open_prefetch_check": {
-          "name": "audit_event_open_prefetch_check",
-          "value": "\"audit_event\".\"action\" <> 'open_prefetch' or \"audit_event\".\"prefetch_id\" is not null"
         },
         "audit_event_decision_check": {
           "name": "audit_event_decision_check",
@@ -2917,6 +2875,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "clock_timestamp()"
+        },
+        "data_source": {
+          "name": "data_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "columns": {
+          "name": "columns",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mac": {
+          "name": "mac",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -2956,6 +2932,10 @@
         "compiled_sql_bytes_check": {
           "name": "compiled_sql_bytes_check",
           "value": "octet_length(\"compiled_sql\".\"sql\") <= 262144 and octet_length(\"compiled_sql\".\"aql\") <= 65536 and (\"compiled_sql\".\"input\" is null or octet_length(\"compiled_sql\".\"input\"::text) <= 65536)"
+        },
+        "compiled_sql_run_check": {
+          "name": "compiled_sql_run_check",
+          "value": "(\"compiled_sql\".\"mac\" is null or \"compiled_sql\".\"mac\" ~ '^[0-9a-f]{64}$') and (\"compiled_sql\".\"columns\" is null or octet_length(\"compiled_sql\".\"columns\") <= 65536) and (\"compiled_sql\".\"data_source\" is null or char_length(\"compiled_sql\".\"data_source\") between 1 and 200)"
         }
       },
       "isRLSEnabled": false

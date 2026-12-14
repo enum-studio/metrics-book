@@ -15,7 +15,7 @@ const statements = async (file: string) =>
 it("goes down and up again with opened prefetches in the log", async () => {
   await withMigrationDatabase(
     "page_prefetch_round_trip",
-    "0133_page_visit_once",
+    "0134_compiled_sql_mac",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       const run = async (file: string) => {
@@ -41,15 +41,15 @@ it("goes down and up again with opened prefetches in the log", async () => {
       };
       await write("view", "page");
       expect(await reads()).toEqual([{ reads: 1, people: 1 }]);
-      await run("drizzle/0134_page_prefetch.sql");
+      await run("drizzle/0135_page_prefetch.sql");
       const prefetch = randomUUID();
       await write("view", "page", prefetch);
       await write("open_prefetch", "page", prefetch);
       await write("record_visit", "recent_visit");
       expect(await reads()).toEqual([{ reads: 1, people: 1 }]);
 
-      await run("drizzle/down/0134_page_prefetch.sql");
-      await run("drizzle/0134_page_prefetch.sql");
+      await run("drizzle/down/0135_page_prefetch.sql");
+      await run("drizzle/0135_page_prefetch.sql");
       await write("record_visit", "recent_visit");
       expect(await reads()).toEqual([{ reads: 2, people: 1 }]);
       // New rows are still held to it.

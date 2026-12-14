@@ -336,6 +336,7 @@ const limiter = timeService(
 const monitoring = createMonitoringClient(config.victoriaMetricsUrl);
 const warehouse = resourceWarehouse(config.projectRoot);
 const ops = createOpsRuntime({
+  maskingKey: maskingKey(config.authSecret),
   admitWarehouseQuery: cloudQueryAdmission(warehouse, pool),
   admission: anfraAdmission,
   databaseUrl: config.databaseUrl,

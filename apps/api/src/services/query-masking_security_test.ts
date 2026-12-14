@@ -1,3 +1,4 @@
+import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
@@ -21,7 +22,11 @@ import {
   pool,
 } from "../../test/service-account.js";
 import type { Principal } from "../access/principal.js";
-import type { SemanticEngine } from "../semantic/engine.js";
+import {
+  CompiledColumnsChanged,
+  type SemanticEngine,
+} from "../semantic/engine.js";
+import { RunnableSql } from "../semantic/runnable-sql.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
 import {
@@ -39,7 +44,12 @@ import { createQueryResultStore } from "./query-results-store.js";
 import { type QueryAnswerCache, queryAnswerCache } from "./query-answers.js";
 import { keptAnswerStore, type KeptAnswerStore } from "./kept-answer-store.js";
 import { createRateLimiter } from "./rate-limit.js";
-import { compiledSqlCache, type CompiledSql } from "./compiled-sql.js";
+import {
+  compiledSqlCache,
+  type CompiledRecheck,
+  type CompiledSql,
+  type KeptSql,
+} from "./compiled-sql.js";
 import { sharedCompiledSql } from "./compiled-sql-store.js";
 import { createLogger } from "../log.js";
 import {
@@ -138,14 +148,13 @@ function services(
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
-    ...inner,
+    ...eachRun(inner, (run, principal, input, onBatch) => {
+      asked.rows++;
+      return run(principal, input, onBatch);
+    }),
     compile: (input) => {
       asked.compiles++;
       return inner.compile(compileAs ? { ...input, aql: compileAs } : input);
-    },
-    queryRows: (principal, input, onBatch) => {
-      asked.rows++;
-      return inner.queryRows(principal, input, onBatch);
     },
   };
   const queries = createQueryService({
@@ -2907,6 +2916,8 @@ describe("a governed query compiled once", () => {
   it("answers as before, and keeps nothing, when anfra runs a fresh compile differently", async () => {
     const skewed: SemanticEngine = {
       ...engine,
+      // anfra runs other AQL than was asked: only a run of AQL can.
+      runCompiled: undefined,
       queryRows: (principal, input, onBatch) =>
         engine.queryRows(
           principal,
@@ -2970,6 +2981,8 @@ describe("a governed query compiled once", () => {
     let skew = false;
     const skewed: SemanticEngine = {
       ...engine,
+      // anfra runs other AQL than was asked: only a run of AQL can.
+      runCompiled: undefined,
       queryRows: (principal, input, onBatch) =>
         engine.queryRows(
           principal,
@@ -3018,6 +3031,8 @@ describe("a governed query compiled once", () => {
     let batches = 0;
     const skewed: SemanticEngine = {
       ...engine,
+      // anfra runs other AQL than was asked: only a run of AQL can.
+      runCompiled: undefined,
       queryRows: (principal, input, onBatch) =>
         engine.queryRows(
           principal,
@@ -3047,8 +3062,8 @@ describe("a governed query compiled once", () => {
   });
 });
 
-// One api process's compiled SQL, kept in Postgres, read by another. The
-// stored SQL never runs: each reader proves it, and anfra must stream it.
+// One api process's compiled SQL, kept in Postgres, read by another. Each
+// reader proves it, and it runs only under the MAC the api stored it with.
 describe("a governed query compiled by another api process", () => {
   const apiProcess = () =>
     sharedCompiledSql({
@@ -3057,6 +3072,7 @@ describe("a governed query compiled by another api process", () => {
       engine,
       catalog: { semanticSourceDigest: fixtureSemanticDigest() },
       logger: createLogger("error", () => undefined),
+      maskingKey: key,
     });
   const stored = async () =>
     (
@@ -3111,7 +3127,7 @@ describe("a governed query compiled by another api process", () => {
     expect(second.asked).toEqual({ rows: 0, compiles: 0 });
   });
 
-  it("drops a stored plan anfra does not run, and answers from the SQL anfra runs, proved", async () => {
+  it("drops a stored plan changed in Postgres before it runs, and answers from the SQL anfra compiles, proved", async () => {
     await clear();
     const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
     const ask = (queries: ReturnType<typeof services>["queries"]) =>
@@ -3124,20 +3140,19 @@ describe("a governed query compiled by another api process", () => {
       [dataset],
     );
     const second = shared(apiProcess());
-    // The changed row is proved, then anfra streams other SQL: that SQL is
-    // proved in the same request, answers, and is not kept.
+    // The changed row fails its MAC: it is dropped before it is proved or
+    // run, and the request answers from a compile of its own.
     // Every country fits under the limit, in whatever order a run gives.
     const rows = (records: readonly unknown[][]) =>
       records.map((row) => JSON.stringify(row)).sort();
     expect(answer.result.records.length).toBeLessThan(20);
     const changed = await ask(second.queries);
     expect(rows(changed.result.records)).toEqual(rows(answer.result.records));
-    expect(second.asked).toEqual({ rows: 1, compiles: 0 });
-    await settled(0);
+    expect(second.asked).toEqual({ rows: 1, compiles: 1 });
+    await settled(1);
     const again = await ask(second.queries);
     expect(rows(again.result.records)).toEqual(rows(answer.result.records));
     expect(second.asked).toEqual({ rows: 2, compiles: 1 });
-    await settled(1);
     expect((await stored())[0]?.sql.startsWith("/* changed */")).toBe(false);
   });
 
@@ -3180,6 +3195,499 @@ describe("a governed query compiled by another api process", () => {
         [`dataset:${dataset}`],
       );
     }
+  });
+});
+
+// AGENTS.md rule 4's exception end to end: the governed read sends anfra the
+// SQL anfra compiled for it, after the same decision, proofs and audit, and
+// answers, masks and audits exactly as a run of the AQL does.
+describe("SQL anfra compiled, run without compiling it again", () => {
+  const apiProcess = () =>
+    sharedCompiledSql({
+      memory: compiledSqlCache(),
+      pool,
+      engine,
+      catalog: {
+        semanticSourceDigest: fixtureSemanticDigest(),
+        fixedCalendarSource: true,
+      },
+      logger: createLogger("error", () => undefined),
+      maskingKey: key,
+    });
+  /** The engine, saying how each run was sent: as AQL, or as whose SQL. */
+  const watched = (over: Partial<SemanticEngine> = {}) => {
+    const ran: string[] = [];
+    const inputs: (QueryTransforms | undefined)[] = [];
+    const { runCompiled } = engine;
+    if (runCompiled === undefined) throw new Error("runCompiled is missing");
+    const inner: SemanticEngine = {
+      ...engine,
+      queryRows: (...args) => {
+        ran.push("aql");
+        return engine.queryRows(...args);
+      },
+      runCompiled: (...args) => {
+        ran.push(`sql ${args[1].run.origin}`);
+        inputs.push(args[1].input);
+        return runCompiled(...args);
+      },
+      ...over,
+    };
+    return { inner, ran, inputs };
+  };
+  const serving = (
+    inner: SemanticEngine,
+    store?: CompiledSql,
+    rules: (name: string) => readonly RowRule[] = () => [],
+  ) =>
+    services(
+      sha256,
+      [],
+      false,
+      undefined,
+      inner,
+      undefined,
+      rules,
+      true,
+      store,
+    );
+  const settled = async (count: number) => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const { rows } = await migrator.query("select 1 from compiled_sql");
+      if (rows.length === count) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(`expected ${String(count)} stored compiles`);
+  };
+  const auditRows = async (principal: Principal) =>
+    (
+      await migrator.query<Record<string, unknown>>(
+        `select action, decision, status, dataset, metrics, aql_hash, sql_hash,
+                rows, after
+           from audit_event where principal_id = $1 order by id`,
+        [principal.id],
+      )
+    ).rows;
+  const sales = `explore { dimensions { c: ${orders}.customer_id } measures { v: total_net_sales_excl_vat } }`;
+  const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+  beforeEach(async () => {
+    await migrator.query("delete from compiled_sql");
+  });
+
+  it.each([
+    ["masked", viewer],
+    ["clear", reader],
+  ])(
+    "answers, types, masks and audits a %s reader as a run of the AQL does",
+    async (shown, who) => {
+      const asSql = watched();
+      const asAql = watched({ runCompiled: undefined });
+      const [one, two] = [who(), who()];
+      const left = await everyRow(serving(asSql.inner).queries, one, sales);
+      const right = await everyRow(serving(asAql.inner).queries, two, sales);
+      expect(asSql.ran).toEqual(["sql compiled"]);
+      expect(asAql.ran).toEqual(["aql"]);
+      expect(left.records.length).toBeGreaterThan(10);
+      expect(sorted(left.records)).toEqual(sorted(right.records));
+      expect(left.first.columns).toEqual(right.first.columns);
+      expect(left.first.masked_fields).toEqual(right.first.masked_fields);
+      expect(left.first.sql_hash).toBe(right.first.sql_hash);
+      const hashed = left.records.filter(
+        ([c]) => typeof c === "string" && /^h_[0-9a-f]{16}$/u.test(c),
+      ).length;
+      if (shown === "masked") expect(hashed).toBeGreaterThan(10);
+      else expect(hashed).toBe(0);
+      const audited = await auditRows(one);
+      expect(audited).toEqual(await auditRows(two));
+      // The header of a SQL run names no metric: the compile's columns do.
+      expect(
+        audited.some((row) =>
+          (row.metrics as string[] | null)?.includes(
+            "total_net_sales_excl_vat",
+          ),
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it("runs another process's SQL after this reader's own proof, and compiles it again once afterwards", async () => {
+    const first = watched();
+    await serving(first.inner, apiProcess()).queries.queryDataset(reader(), {
+      dataset,
+      aql: byCustomer,
+      limit: 20,
+    });
+    await settled(1);
+    const second = watched();
+    const store = apiProcess();
+    const { queries, asked } = serving(second.inner, store);
+    const rows = await everyRow(queries, viewer(), byCustomer);
+    expect(second.ran).toEqual(["sql stored"]);
+    expect(asked).toEqual({ rows: 1, compiles: 0 });
+    expect(
+      rows.records.every(
+        ([c]) => c === null || (typeof c === "string" && c.startsWith("h_")),
+      ),
+    ).toBe(true);
+    await store.settled();
+    // A reader the plan is refused for is refused before anfra is asked.
+    const filtered = `explore { dimensions { s: ${orders}.shipping_country_code } filters { ${orders}.customer_id == 'c_0' } }`;
+    await queries.queryDataset(reader(), { dataset, aql: filtered, limit: 5 });
+    const ran = second.ran.length;
+    expect(
+      await refusal(
+        queries.queryDataset(viewer(), { dataset, aql: filtered, limit: 5 }),
+      ),
+    ).toMatchObject({ status: 403, code: "masked_field_filter" });
+    expect(second.ran).toHaveLength(ran);
+  });
+
+  it("under row rules runs only SQL this process compiled, never a planted or stored one", async () => {
+    await migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', true, 'semantic_source_digest', $2::text) where id = $1",
+      [`dataset:${dataset}`, fixtureSemanticDigest()],
+    );
+    try {
+      const rule: RowRule = {
+        field: `${orders}.shipping_country_code`,
+        attribute: "countries",
+        table: `marts.${orders}`,
+        column: "shipping_country_code",
+      };
+      const rules = (name: string) => (name === dataset ? [rule] : []);
+      const scoped = (): Principal => ({
+        ...viewer(),
+        attributes: { countries: ["DK"] },
+      });
+      const ask = (
+        queries: ReturnType<typeof services>["queries"],
+        who = scoped(),
+      ) => queries.queryDataset(who, { dataset, aql: byCountry, limit: 100 });
+      const kept = new Map<string, KeptSql>();
+      const own = watched();
+      const answer = await ask(
+        serving(
+          own.inner,
+          {
+            get: (at) => kept.get(at),
+            set: (at, sql) => void kept.set(at, sql),
+            delete: (at) => void kept.delete(at),
+            recheck: () => undefined,
+          },
+          rules,
+        ).queries,
+      );
+      expect(own.ran).toEqual(["sql compiled"]);
+      const [entry] = kept.values();
+      if (entry?.run === undefined) throw new Error("expected a kept compile");
+      expect([...new Set(answer.result.records.map(([s]) => s))]).toEqual([
+        "DK",
+      ]);
+      // The same SQL as if it came from Postgres, after a restart or planted.
+      const request = { dataset, aql: byCountry };
+      let captured: Parameters<SemanticEngine["queryRows"]>[1] | undefined;
+      const planted = watched({
+        queryRows: (principal, input, onBatch) => {
+          captured = input;
+          planted.ran.push("aql");
+          return engine.queryRows(principal, input, onBatch);
+        },
+      });
+      const { run, sql } = entry;
+      const stored = {
+        sql,
+        at: performance.now(),
+        origin: "stored" as const,
+        run: RunnableSql.fromStore(
+          { ...request, input: own.inputs[0] },
+          sql,
+          run.columns,
+        ),
+      };
+      const again = await ask(
+        serving(
+          planted.inner,
+          {
+            get: () => stored,
+            set: () => undefined,
+            delete: () => undefined,
+            recheck: () => undefined,
+          },
+          rules,
+        ).queries,
+      );
+      expect(planted.ran).toEqual(["aql"]);
+      // It was the row rule alone that kept the SQL back.
+      expect(
+        captured !== undefined &&
+          stored.run.compiledFor({ ...request, input: captured.input }),
+      ).toBe(true);
+      expect(sorted(again.result.records)).toEqual(
+        sorted(answer.result.records),
+      );
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",
+        [`dataset:${dataset}`],
+      );
+    }
+  });
+
+  it("runs a query with a limit: directive as AQL, with the rows AQL gives", async () => {
+    const { inner, ran } = watched();
+    const limited = await serving(inner).queries.queryDataset(reader(), {
+      dataset,
+      aql: `${byCustomer} limit: 3`,
+    });
+    expect(ran).toEqual(["aql"]);
+    expect(limited.total_rows).toBe(3);
+  });
+
+  it("runs the AQL, for this key from now on, when the compile's columns are not the SQL's", async () => {
+    const { inner, ran } = watched({
+      compile: async (input) => {
+        const { run, ...answer } = await engine.compile(input);
+        if (run === undefined) throw new Error("expected columns");
+        return {
+          ...answer,
+          run: RunnableSql.fromCompile(
+            { dataset: input.dataset, aql: input.aql, input: input.input },
+            answer.sql,
+            run.columns.map((column) => ({ ...column, name: "renamed" })),
+          ),
+        };
+      },
+    });
+    const { queries } = serving(inner);
+    const ask = () =>
+      queries.queryDataset(viewer(), { dataset, aql: byCountry, limit: 100 });
+    const first = await ask();
+    expect(first.result.fields).toEqual(["s", "n"]);
+    await ask();
+    expect(ran).toEqual(["aql", "aql"]);
+  });
+
+  it("runs the AQL, proved again, when anfra answers the SQL under other columns", async () => {
+    let refused = 0;
+    const { inner, ran } = watched({
+      runCompiled: () => {
+        refused += 1;
+        return Promise.reject(new CompiledColumnsChanged());
+      },
+    });
+    const { queries } = serving(inner);
+    const ask = () => everyRow(queries, viewer(), byCustomer);
+    const { records } = await ask();
+    expect(records.length).toBeGreaterThan(10);
+    expect(
+      records.every(
+        ([c]) => c === null || (typeof c === "string" && c.startsWith("h_")),
+      ),
+    ).toBe(true);
+    await ask();
+    expect(refused).toBe(1);
+    expect(ran).toEqual(["aql", "aql"]);
+  });
+
+  it("runs SQL whose window moves with the clock as AQL", async () => {
+    const { inner, ran } = watched();
+    await serving(inner).queries.queryDataset(reader(), {
+      dataset,
+      aql: `explore { measures { n: count(${orders}.order_id) } filters { ${orders}.order_created_timestamp matches @(last 2 minutes) } }`,
+    });
+    expect(ran).toEqual(["aql"]);
+  });
+
+  it("runs a period's SQL only on the UTC day it was compiled for, and never near its turn", async () => {
+    let at = Date.UTC(2026, 11, 11, 12);
+    // The day can end between this request's compile and its run.
+    let turns = false;
+    const { inner, ran } = watched({
+      compile: async (input) => {
+        const answer = await engine.compile(input);
+        if (turns) at = Date.UTC(2026, 11, 12, 0, 0, 1);
+        return answer;
+      },
+    });
+    const { queries } = services(
+      sha256,
+      [],
+      false,
+      undefined,
+      inner,
+      undefined,
+      undefined,
+      true,
+      undefined,
+      () => at,
+    );
+    const date = `${orders}.order_created_date`;
+    const read = (filter: string) =>
+      queries.queryDataset(reader(), {
+        dataset,
+        aql: `explore { measures { n: count(${orders}.order_id) } filters { ${filter} } }`,
+      });
+    // A period of days, and one no horizon reads, whose SQL is never kept.
+    for (const filter of [
+      `${date} matches @(last month)`,
+      `${date} | month() == @2026-08-01`,
+    ]) {
+      ran.length = 0;
+      turns = false;
+      at = Date.UTC(2026, 11, 11, 12);
+      await read(filter);
+      at = Date.UTC(2026, 11, 11, 23, 59, 45);
+      await read(filter);
+      at = Date.UTC(2026, 11, 11, 13);
+      turns = true;
+      await read(`${filter}, ${date} >= @2020-01-01`);
+      expect(ran, filter).toEqual(["sql compiled", "aql", "aql"]);
+    }
+  });
+
+  it("runs held SQL as AQL when nothing would compile it again afterwards", async () => {
+    const kept = new Map<string, KeptSql>();
+    const store: CompiledSql = {
+      get: (at) => kept.get(at),
+      set: (at, sql) => void kept.set(at, sql),
+      delete: (at) => void kept.delete(at),
+    };
+    const { inner, ran } = watched();
+    const { queries } = serving(inner, store);
+    const ask = () =>
+      queries.queryDataset(reader(), { dataset, aql: byCountry, limit: 100 });
+    await ask();
+    await ask();
+    expect(ran).toEqual(["sql compiled", "aql"]);
+  });
+
+  it("keeps an answer of held SQL across a restart only once anfra compiled the same SQL again", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const first = watched();
+      await serving(first.inner, apiProcess()).queries.queryDataset(reader(), {
+        dataset,
+        aql: byCustomer,
+        limit: 100,
+      });
+      await settled(1);
+      for (const same of [true, false]) {
+        const persisted: (string | boolean | null)[][] = [];
+        const deleted: string[] = [];
+        const checks: CompiledRecheck[] = [];
+        const store = apiProcess();
+        const { queries, asked } = services(
+          sha256,
+          [],
+          false,
+          undefined,
+          watched().inner,
+          queryAnswerCache(),
+          undefined,
+          true,
+          { ...store, recheck: (check) => void checks.push(check) },
+          undefined,
+          {
+            enabled: true,
+            header: () => Promise.resolve(undefined),
+            rows: () => Promise.resolve(undefined),
+            keep: (_at, _kept, _parts, rows) =>
+              void persisted.push(...rows.flat()),
+            delete: (at) => void deleted.push(at),
+            flush: () => Promise.resolve(),
+          },
+        );
+        const ask = () =>
+          queries.queryDataset(viewer(), {
+            dataset,
+            aql: byCustomer,
+            limit: 100,
+          });
+        await ask();
+        expect(asked).toEqual({ rows: 1, compiles: 0 });
+        expect(checks).toHaveLength(1);
+        expect(persisted).toEqual([]);
+        checks[0]?.settled?.(same);
+        expect(deleted).toHaveLength(same ? 0 : 1);
+        // Persisted late, and masked all the same: a masked reader gets these
+        // rows as they are.
+        expect(persisted.length > 10).toBe(same);
+        expect(
+          persisted.every(
+            ([c]) =>
+              c === null ||
+              (typeof c === "string" && /^h_[0-9a-f]{16}$/u.test(c)),
+          ),
+        ).toBe(true);
+        // Dropped from memory too: the next read runs.
+        await ask();
+        expect(asked.rows).toBe(same ? 1 : 2);
+      }
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("keeps no answer of a compile anfra restarted under while it ran", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      for (const stale of [false, true]) {
+        const { inner, ran } = watched();
+        const { queries, asked } = services(
+          sha256,
+          [],
+          false,
+          undefined,
+          inner,
+          queryAnswerCache(),
+          undefined,
+          true,
+          { ...apiProcess(), stale: () => stale },
+        );
+        const ask = () =>
+          queries.queryDataset(viewer(), {
+            dataset,
+            aql: byCustomer,
+            limit: 100,
+          });
+        await ask();
+        expect(ran).toEqual(["sql compiled"]);
+        await ask();
+        expect(asked.rows).toBe(stale ? 2 : 1);
+        await migrator.query("delete from compiled_sql");
+      }
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("sends no caller's SQL, language or data source, wherever the caller puts it", async () => {
+    const sent: string[] = [];
+    const { inner } = watched({
+      runCompiled: (principal, input, onBatch) => {
+        sent.push(input.run.sql);
+        if (engine.runCompiled === undefined) throw new Error("missing");
+        return engine.runCompiled(principal, input, onBatch);
+      },
+    });
+    const { queries } = serving(inner);
+    const evil = `select customer_id as c from marts.${orders}`;
+    for (const input of [
+      { dataset, aql: evil },
+      { dataset, aql: evil, lang: "sql", data_source: "serve" },
+      { dataset, aql: `${byCountry}; ${evil}` },
+      { dataset, aql: byCountry, input: { query: evil, lang: "sql" } },
+    ])
+      await refusal(
+        queries.queryDataset(
+          admin(),
+          input as Parameters<typeof queries.queryDataset>[1],
+        ),
+      );
+    expect(sent.filter((sql) => sql.includes(evil))).toEqual([]);
+    expect(
+      await refusal(queries.queryDataset(admin(), { dataset, aql: evil })),
+    ).toBeInstanceOf(Error);
   });
 });
 
@@ -3349,6 +3857,8 @@ describe("a query answer kept in memory", () => {
       let skew: ((aql: string) => string) | undefined;
       const midnight: SemanticEngine = {
         ...engine,
+        // anfra runs other AQL than was asked: only a run of AQL can.
+        runCompiled: undefined,
         queryRows: (principal, input, onBatch) => {
           if (skew === undefined)
             return engine.queryRows(principal, input, onBatch);
@@ -3508,18 +4018,15 @@ describe("a query answer kept in memory", () => {
       const entered = Promise.withResolvers<undefined>();
       const release = Promise.withResolvers<undefined>();
       let calls = 0;
-      const inner: SemanticEngine = {
-        ...engine,
-        queryRows: async (principal, input, onBatch) => {
-          if (calls++ === 0) {
-            if (admitted) input.onAdmitted?.();
-            entered.resolve(undefined);
-            await release.promise;
-            if (fail) throw new Error("anfra stopped");
-          }
-          return engine.queryRows(principal, input, onBatch);
-        },
-      };
+      const inner = eachRun(engine, async (run, principal, input, onBatch) => {
+        if (calls++ === 0) {
+          if (admitted) input.onAdmitted?.();
+          entered.resolve(undefined);
+          await release.promise;
+          if (fail) throw new Error("anfra stopped");
+        }
+        return run(principal, input, onBatch);
+      });
       return { inner, entered, release };
     };
     // The service's flights, telling the case when a reader waits on one.
@@ -4199,6 +4706,8 @@ describe("a query answer kept in memory", () => {
     try {
       const skewed: SemanticEngine = {
         ...engine,
+        // anfra runs other AQL than was asked: only a run of AQL can.
+        runCompiled: undefined,
         queryRows: (principal, input, onBatch) =>
           engine.queryRows(
             principal,

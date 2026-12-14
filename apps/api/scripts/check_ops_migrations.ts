@@ -90,7 +90,7 @@ const FUNCTION_ONLY_MIGRATIONS = new Set([
 // must say so there and stay unvalidated in the catalog, and every other
 // constraint must be validated.
 const NOT_VALID = new Set([
-  // 0134: a rollback leaves openings without their id, and the audit log is the
+  // 0135: a rollback leaves openings without their id, and the audit log is the
   // one table that only grows.
   "audit_event_open_prefetch_check",
 ]);
@@ -229,7 +229,8 @@ const tags = [
   "0131_browser_read_limit",
   "0132_impersonated_read_links",
   "0133_page_visit_once",
-  "0134_page_prefetch",
+  "0134_compiled_sql_mac",
+  "0135_page_prefetch",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

@@ -90,7 +90,16 @@ Break one and it is a security or correctness bug, not a style issue.
 3. The database is the authority on what is valid: constraints refuse a
    bad write; no second validator.
 4. anfra is reachable only from the api, through the allowlist in
-   `apps/api/src/semantic/`. Raw SQL and `ingest` never reach it.
+   `apps/api/src/semantic/`. `ingest` never reaches it, and no SQL from a
+   caller, a file or the database does. The one exception is `runCompiled` on
+   the streamed governed read. It sends, on the dataset's own data source, only
+   SQL that anfra's `/core.query.compile` returned for the request's full
+   compile key: dataset, AQL, input with row rules joined, the dataset's
+   compile digest, compiler, and the UTC day where the SQL depends on it. That
+   SQL is either compiled by this api process or read back under a MAC only the
+   api can make, and runs only after this request's row-plan, masking and
+   function proofs passed on exactly that SQL
+   (`docs/specs/2026-12-13-run-compiled-sql.md`).
 5. Every data request is decided by Cerbos before it reaches anfra and written to
    `audit_event`, report queries included. The SPA, the CLI, MCP and service
    accounts reach data through the same service layer. A sync is a data request:
