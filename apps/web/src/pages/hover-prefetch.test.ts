@@ -1,0 +1,306 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryObserver, hashKey } from "@tanstack/react-query";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { applyFreshWindow } from "../api/answer-cache";
+import { meQuery } from "../shell/theme";
+import { viewingQuery } from "../shell/viewing";
+import { pageQuery, shellQuery } from "./data";
+import { prefetchOnRest, REST_MS } from "./hover-prefetch";
+import { pageReadQuery, takeReadAhead } from "./page-read";
+import { forgetHovers, PREFETCH_HEADER, PREFETCH_HELD_MS } from "./prefetch";
+
+type Asked = {
+  method: string;
+  path: string;
+  mark: string | null;
+  body: string;
+};
+const served = vi.hoisted(() => ({
+  answer: undefined as ((request: Request) => Promise<Response>) | undefined,
+}));
+vi.mock("../api/client", async (importOriginal) => {
+  type ClientModule = typeof import("../api/client");
+  const original = await importOriginal<ClientModule>();
+  return {
+    ...original,
+    openedHere: () => true,
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => {
+        if (served.answer === undefined) throw new Error("no answer set");
+        return served.answer(request);
+      },
+    }),
+  };
+});
+
+const definition = (path: string) => ({
+  path,
+  title: path,
+  filters: ["period"],
+  parameter: null,
+  sections: [],
+});
+const DONE = `${JSON.stringify({ done: true, queries: 0 })}\n`;
+
+let asked: Asked[];
+let aborted: string[];
+/** How the api answers a marked data read; a test may hold or refuse it. */
+let answerAhead: () => Promise<Response>;
+let client: QueryClient;
+let stop: () => void;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  asked = [];
+  aborted = [];
+  answerAhead = () => Promise.resolve(new Response(DONE));
+  served.answer = async (request) => {
+    const path = decodeURIComponent(new URL(request.url).pathname);
+    const mark = request.headers.get(PREFETCH_HEADER);
+    asked.push({
+      method: request.method,
+      path,
+      mark,
+      body: await request.text(),
+    });
+    request.signal.addEventListener("abort", () => aborted.push(path));
+    if (path.endsWith("/opened")) return Response.json({ opened: true });
+    if (path.endsWith("/read"))
+      return mark === null ? new Response(DONE) : answerAhead();
+    return Response.json(definition(path.replace("/api/v1/pages/", "")));
+  };
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  applyFreshWindow(client, 300);
+  client.setQueryData(meQuery.queryKey, { kind: "person", id: "p1" } as never);
+  client.setQueryData(viewingQuery.queryKey, null);
+  client.setQueryData(shellQuery.queryKey, {
+    groups: [],
+    filters: [{ name: "period", kind: "period" }],
+  } as never);
+  document.body.innerHTML = `<a id="a" href="/pages/sales/a">A</a>
+    <a id="b" href="/pages/sales/b?period=last_7_days"><span id="in-b">B</span></a>`;
+  stop = prefetchOnRest(client);
+});
+afterEach(() => {
+  stop();
+  forgetHovers();
+  client.clear();
+  served.answer = undefined;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const at = (id: string) => document.getElementById(id) as HTMLElement;
+const pointer = (type: string, id: string, to?: string, kind = "mouse") => {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    relatedTarget: to === undefined ? document.body : at(to),
+  });
+  Object.defineProperty(event, "pointerType", { value: kind });
+  at(id).dispatchEvent(event);
+};
+const rest = (ms = REST_MS + 50) => vi.advanceTimersByTimeAsync(ms);
+const click = (id: string, init: MouseEventInit = {}) => {
+  const event = new MouseEvent("click", {
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  event.preventDefault();
+  at(id).dispatchEvent(event);
+};
+const reads = () => asked.filter(({ path }) => path.endsWith("/read"));
+const openings = () => asked.filter(({ path }) => path.endsWith("/opened"));
+
+/** What the page does once it is open: its definition, its read, then the taking. */
+async function open(path: string, filters: Record<string, string> = {}) {
+  void client.query(pageQuery(path)).catch(() => undefined);
+  await rest(0);
+  const options = pageReadQuery(path, filters, null, "person:p1");
+  const observer = new QueryObserver(client, options);
+  const leave = observer.subscribe(() => undefined);
+  takeReadAhead(client, options.queryKey);
+  await rest(10);
+  return { observer, leave, hash: hashKey(options.queryKey) };
+}
+
+it("reads a page's definition and data once the pointer rests, both marked, and counts nothing", async () => {
+  pointer("pointerover", "a");
+  await rest(REST_MS - 10);
+  expect(asked).toEqual([]);
+  await rest();
+  expect(asked.map(({ path }) => path)).toEqual([
+    "/api/v1/pages/sales/a",
+    "/api/v1/pages/sales/a/read",
+  ]);
+  const marks = asked.map(({ mark }) => mark);
+  expect(marks.every((mark) => mark !== null)).toBe(true);
+  expect(new Set(marks).size).toBe(2);
+  await rest(PREFETCH_HELD_MS * 2);
+  expect(openings()).toEqual([]);
+});
+
+it("asks for nothing when the pointer only crosses a link, or a finger touches it", async () => {
+  pointer("pointerover", "a");
+  await rest(REST_MS / 2);
+  pointer("pointerout", "a");
+  pointer("pointerover", "b", undefined, "touch");
+  await rest(1000);
+  expect(asked).toEqual([]);
+});
+
+it("stops the read when the pointer leaves without a click", async () => {
+  answerAhead = () => new Promise(() => undefined);
+  pointer("pointerover", "a");
+  await rest();
+  expect(reads()).toHaveLength(1);
+  pointer("pointerout", "a");
+  await rest(10);
+  expect(aborted).toEqual(["/api/v1/pages/sales/a/read"]);
+  expect(client.isFetching()).toBe(0);
+});
+
+it("keeps reading while the pointer moves inside one link", async () => {
+  answerAhead = () => new Promise(() => undefined);
+  pointer("pointerover", "b");
+  await rest();
+  pointer("pointerout", "b", "in-b");
+  pointer("pointerover", "in-b");
+  await rest();
+  expect(aborted).toEqual([]);
+  expect(reads()).toHaveLength(1);
+});
+
+it("has at most one read ahead at a time", async () => {
+  answerAhead = () => new Promise(() => undefined);
+  pointer("pointerover", "a");
+  await rest();
+  pointer("pointerout", "a", "b");
+  pointer("pointerover", "b");
+  await rest();
+  expect(reads()).toHaveLength(2);
+  expect(aborted).toEqual(["/api/v1/pages/sales/a/read"]);
+  expect(client.isFetching()).toBe(1);
+});
+
+it("joins a read in flight on a click, then says once which reads the page took", async () => {
+  let land: (answer: Response) => void = () => undefined;
+  answerAhead = () => new Promise((resolve) => (land = resolve));
+  pointer("pointerover", "b");
+  await rest();
+  click("b");
+  pointer("pointerout", "b");
+  const { observer } = await open("sales/b", { period: "last_7_days" });
+  expect(aborted).toEqual([]);
+  // Nothing waits on the opening, and it waits for the rows it names.
+  expect(openings()).toEqual([]);
+  land(new Response(DONE));
+  await rest(10);
+  expect(observer.getCurrentResult().data?.phase).toBe("done");
+  expect(reads()).toHaveLength(1);
+  expect(openings()).toHaveLength(1);
+  const [page, read] = asked;
+  expect(JSON.parse(openings()[0]?.body ?? "")).toEqual({
+    definition: page?.mark,
+    read: { prefetch: read?.mark, filters: { period: "last_7_days" } },
+  });
+});
+
+it("shows a finished read without a second one, even in a project that keeps no answer", async () => {
+  applyFreshWindow(client, 0);
+  pointer("pointerover", "a");
+  await rest();
+  click("a");
+  const { observer } = await open("sales/a");
+  expect(observer.getCurrentResult().data?.phase).toBe("done");
+  expect(reads()).toHaveLength(1);
+});
+
+it("reads for itself, with no error shown, when the api had no room for the read ahead", async () => {
+  let refuse: (answer: Response) => void = () => undefined;
+  answerAhead = () => new Promise((resolve) => (refuse = resolve));
+  pointer("pointerover", "a");
+  await rest();
+  click("a");
+  const { observer } = await open("sales/a");
+  refuse(new Response(null, { status: 204 }));
+  await rest(10);
+  expect(observer.getCurrentResult().status).toBe("success");
+  expect(reads().map(({ mark }) => mark !== null)).toEqual([true, false]);
+  // Only the definition came from the hover; the page's own read counts itself.
+  expect(JSON.parse(openings()[0]?.body ?? "")).toEqual({
+    definition: asked[0]?.mark,
+  });
+});
+
+it("leaves no trace of a refused read nobody clicked", async () => {
+  answerAhead = () => Promise.resolve(new Response(null, { status: 204 }));
+  pointer("pointerover", "a");
+  await rest();
+  expect(reads()).toHaveLength(1);
+  expect(client.getQueriesData({ queryKey: ["pages", "read"] })).toEqual([]);
+});
+
+it("drops a read made for other filters than the page opens with", async () => {
+  answerAhead = () => new Promise(() => undefined);
+  pointer("pointerover", "a");
+  await rest();
+  click("a");
+  await open("sales/a", { period: "last_30_days" });
+  expect(aborted).toEqual(["/api/v1/pages/sales/a/read"]);
+  expect(reads().at(-1)?.mark).toBeNull();
+  expect(JSON.parse(openings()[0]?.body ?? "")).toEqual({
+    definition: asked[0]?.mark,
+  });
+});
+
+it("gives way to a page's own read", async () => {
+  answerAhead = () => new Promise(() => undefined);
+  pointer("pointerover", "a");
+  await rest();
+  await open("sales/c");
+  expect(aborted).toEqual(["/api/v1/pages/sales/a/read"]);
+});
+
+it("waits until the tab asks for nothing", async () => {
+  let land: (value: string) => void = () => undefined;
+  void client.query({
+    queryKey: ["busy"],
+    queryFn: () => new Promise<string>((resolve) => (land = resolve)),
+  });
+  pointer("pointerover", "a");
+  await rest(1000);
+  expect(asked).toEqual([]);
+  land("done");
+  await rest(300);
+  expect(reads()).toHaveLength(1);
+});
+
+it("reads nothing ahead on save-data, in a view as someone else, or for a visitor", async () => {
+  vi.stubGlobal("navigator", { connection: { saveData: true } });
+  pointer("pointerover", "a");
+  await rest();
+  pointer("pointerout", "a");
+  vi.unstubAllGlobals();
+  client.setQueryData(viewingQuery.queryKey, "ended");
+  pointer("pointerover", "a");
+  await rest();
+  pointer("pointerout", "a");
+  client.setQueryData(viewingQuery.queryKey, null);
+  client.setQueryData(meQuery.queryKey, { kind: "anonymous" } as never);
+  pointer("pointerover", "a");
+  await rest();
+  expect(asked).toEqual([]);
+});
+
+it("loads an unclicked page again once the hover is forgotten, so a later visit counts itself", async () => {
+  pointer("pointerover", "a");
+  await rest();
+  pointer("pointerout", "a");
+  await rest(PREFETCH_HELD_MS + 10);
+  asked.length = 0;
+  await open("sales/a");
+  expect(asked.map(({ mark }) => mark)).toEqual([null, null]);
+  expect(openings()).toEqual([]);
+});

@@ -12,6 +12,13 @@ import {
   pageReadInput,
   type PageRead,
 } from "../services/page-read.js";
+import {
+  openedAnswer,
+  openedInput,
+  type OpenedPages,
+  PREFETCH_HEADER,
+  prefetching,
+} from "../services/page-prefetch.js";
 import { holdAnonymousAdmission } from "../http/anonymous-limits.js";
 import {
   streamedQueryResponse,
@@ -31,7 +38,14 @@ import {
   callers,
 } from "./validation.js";
 // Who may call these: any credential the resource takes
-callers("any", "get_shell", "get_cache", "read_page", "get_page");
+callers(
+  "any",
+  "get_shell",
+  "get_cache",
+  "read_page",
+  "get_page",
+  "open_prefetched_page",
+);
 
 const metric = z.object({ metric: z.string(), dataset: z.string() });
 const exportsAnswer = z.array(z.enum(["present", "markdown", "pdf", "pptx"]));
@@ -206,6 +220,7 @@ export function pageRoutes(
   pages: ReturnType<typeof createPageService>,
   read: PageRead | undefined,
   logger: Logger,
+  opened?: OpenedPages,
 ) {
   const routes = new Hono<RestEnv>();
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
@@ -245,18 +260,51 @@ export function pageRoutes(
     validate("param", reportInput),
     validate("query", emptyQuery),
     (c) =>
-      answer(c, async () =>
-        c.json(
+      answer(c, async () => {
+        const { path } = c.req.valid("param");
+        return c.json(
           await pages.getPage(
-            c.get("principal"),
-            c.req.valid("param").path,
+            prefetching(
+              c.get("principal"),
+              c.req.header(PREFETCH_HEADER),
+              path,
+            ),
+            path,
             c.get("requestId"),
           ),
           200,
           { "cache-control": "no-store" },
-        ),
-      ),
+        );
+      }),
   );
+  if (opened !== undefined)
+    routes.post(
+      "/pages/:path{.+}/opened",
+      credential,
+      describe(
+        "open_prefetched_page",
+        {
+          summary: "Record that a page read ahead was opened",
+          description:
+            "A browser that read a page ahead of a click, naming the read in X-Page-Prefetch, sends this once the person opens the page, so usage counts the visit. It is taken once, from the same person, page and filters, within a minute. Anything else is ignored and answers opened: false.",
+        },
+        openedAnswer,
+      ),
+      validate("param", reportInput),
+      validate("query", emptyQuery),
+      validate("json", openedInput),
+      (c) =>
+        answer(c, async () =>
+          c.json(
+            await opened.record(
+              c.get("principal"),
+              c.req.valid("param").path,
+              c.get("requestId"),
+              c.req.valid("json"),
+            ),
+          ),
+        ),
+    );
   // The path is greedy: Hono's trie router, which the api runs, takes one
   // match of the pattern, and a lazy one stops at a segment that only starts
   // with "read", so guides/reading-a-metric-name found no route.
@@ -274,6 +322,10 @@ export function pageRoutes(
       describeRoute({
         operationId: "read_page",
         responses: {
+          204: {
+            description:
+              "A read ahead of a click (X-Page-Prefetch) that the person's read allowance has no room for. Nothing was read; open the page as usual.",
+          },
           200: {
             description:
               'With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}. For a signed-in reader, an alerts block sends {block, part: "alerts", alerts}, the rules as GET /api/v1/alerts answers them, or its refusal. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. For a signed-in browser read with "inline_complete": true, an answer within 4 MiB of rows arrives whole, unless its part needs a stored result (a drawn pivot): result.records holds every row, past page_size too, and next_cursor is null; its result_id names the stored result its CSV link reads, which can still be publishing (csv_status "pending"). A larger answer, or one the api has no room to hold, arrives as its first page with a cursor. A planned table answer can include table_layout with its dataset, key and field aliases. The final line is {done: true, queries, timings}; for a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes.',
@@ -298,15 +350,27 @@ export function pageRoutes(
             answer(c, async () => {
               const input = c.req.valid("json");
               const requestId = c.get("requestId");
-              const principal = c.get("principal");
-              const started = await timed("page_plan", () =>
-                read.start(
-                  principal,
-                  c.req.valid("param").path,
-                  input,
-                  requestId,
-                ),
+              const { path } = c.req.valid("param");
+              const principal = prefetching(
+                c.get("principal"),
+                c.req.header(PREFETCH_HEADER),
+                path,
+                input,
               );
+              const started = await timed("page_plan", () =>
+                read.start(principal, path, input, requestId),
+              ).catch((error: unknown) => {
+                // Nobody asked for a read ahead of a click, so none is told
+                // it was refused: the page's own read follows if they click.
+                if (
+                  principal.prefetch !== undefined &&
+                  error instanceof ServiceError &&
+                  error.status === 429
+                )
+                  return undefined;
+                throw error;
+              });
+              if (started === undefined) return c.body(null, 204);
               if (input.plan)
                 return c.json(started.plan, 200, {
                   "cache-control": "no-store",

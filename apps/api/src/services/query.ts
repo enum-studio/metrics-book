@@ -502,7 +502,11 @@ async function takeToken(
   try {
     taken =
       bucket === "browser_read"
-        ? await limiter.take(principal, bucket)
+        ? await limiter.take(
+            principal,
+            bucket,
+            principal.prefetch && "prefetch",
+          )
         : await limiter.take(principal, bucket, "dataset_query");
   } catch (cause) {
     throw unavailable(cause);

@@ -403,6 +403,9 @@ export const auditEvent = pgTable(
     durationMs: integer("duration_ms"),
     status: text("status"),
     error: text("error"),
+    // Every row of one read the browser made ahead of a click, and the row
+    // that says the person then opened the page (services/page-prefetch.ts).
+    prefetchId: uuid("prefetch_id"),
   },
   (table) => [
     check(
@@ -439,6 +442,17 @@ export const auditEvent = pgTable(
       table.status,
       table.dataset,
       table.at,
+    ),
+    index("audit_event_prefetch_id_idx")
+      .on(table.prefetchId)
+      .where(sql`${table.prefetchId} is not null`),
+    // A prefetch is opened once, however often the browser says so.
+    uniqueIndex("audit_event_open_prefetch_uidx")
+      .on(table.prefetchId)
+      .where(sql`${table.action} = 'open_prefetch'`),
+    check(
+      "audit_event_open_prefetch_check",
+      sql`${table.action} <> 'open_prefetch' or ${table.prefetchId} is not null`,
     ),
     // The admin audit read pages newest first by (at, id).
     index("audit_event_at_id_idx").on(table.at, table.id),

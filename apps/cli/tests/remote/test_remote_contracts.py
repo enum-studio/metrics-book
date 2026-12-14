@@ -161,6 +161,10 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     cache_operations = {"get_cache"}
     assert cache_operations <= operations
     assert not cache_operations & wire._ALLOWED
+    # The browser says which page it read ahead was opened; the CLI reads none ahead.
+    opened_operations = {"open_prefetched_page"}
+    assert opened_operations <= operations
+    assert not opened_operations & wire._ALLOWED
     pipeline_operations = {
         "list_catalog_sources",
         "list_catalog_syncs",
@@ -246,6 +250,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         - model_tree_operations
         - home_operations
         - cache_operations
+        - opened_operations
         - pipeline_operations
         - label_operations
         - personal_operations

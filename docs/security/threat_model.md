@@ -10863,6 +10863,27 @@ MCP `ask_question` tool are added in later waves and extend this section.
   counts. No route or tool returns it (enforced in the services of later
   waves). Impersonated reads and alert previews are not counted, so an
   admin's investigation does not show as the person's use.
+- **A read ahead of a click is a full read.** A browser may read a page while
+  the pointer rests on its link (`docs/decisions/page_prefetch.md`). The
+  `X-Page-Prefetch` header marks it, and only a person's own browser session
+  can set the mark: a token, a service account, a visitor and an impersonated
+  view that send it are read and counted as ever. The credential check, Cerbos
+  decisions, row rules, masking, proofs and audit rows are those of the page's
+  own read. The mark takes away only: it puts the read in the background lane,
+  holds it to the first 120 of the person's 240 `browser_read` tokens, and
+  keeps its rows out of usage counts. `audit_event.prefetch_id` names its rows,
+  so the log shows which reads nobody had clicked for. Over the reserve it
+  answers 204 and plans and runs nothing.
+- **Reporting a page as opened.** `POST /api/v1/pages/{path}/opened` checks its
+  own credential, and only the same person's browser session, page and filters
+  make the id it looks for, a SHA-256 over all of them and the browser's
+  UUID. It takes an allowed page view under a minute old, once (a unique
+  index), writes one `open_prefetch` row, and returns only whether it did, so
+  it names no page the caller could not already read. It draws on the
+  `recent_visit` allowance. Accepted: a person who writes their own requests
+  can mark reads and never report them, which keeps those reads out of usage
+  counts. The counts are advice; every row is still in the audit log under
+  their name.
 - **Threats left to the services.** Who may see a question, a usage count or
   `search_miss` is decided per request in the services through Cerbos, not by
   these grants: `api_rw` can read every row of these tables.

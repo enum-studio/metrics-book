@@ -630,6 +630,116 @@ it("rolls allowed reads up into usage_read and usage_day, once, and purges past 
   ]);
 });
 
+it("counts a page the browser read ahead only once the person opened it", async () => {
+  const dataset = `ahead_${suffix}`;
+  const write = async (
+    fields: {
+      action?: string;
+      status?: string;
+      who?: string;
+      via?: string;
+      prefetch?: string;
+    },
+    path: string,
+  ) => {
+    const data = fields.action === "query";
+    await migrator.query(
+      `insert into audit_event(principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status,dataset,metrics,prefetch_id)
+        values('person',$1,$2,$3,$4,$5,$6,'allow',$7,$8,$9,$10)`,
+      [
+        fields.who ?? alice,
+        fields.via ?? "browser",
+        randomUUID(),
+        fields.action ?? "view",
+        data ? "dataset" : "page",
+        data ? `${dataset}_${path}` : `page:${dataset}/${path}`,
+        fields.status ?? "ok",
+        data ? `${dataset}_${path}` : null,
+        data ? ["orders"] : null,
+        fields.prefetch ?? null,
+      ],
+    );
+  };
+  /** The rows a visit writes: the definition, then the data read's two. */
+  const visit = async (path: string, ahead?: [string, string]) => {
+    await write({ prefetch: ahead?.[0] }, path);
+    await write({ status: "planned", prefetch: ahead?.[1] }, path);
+    await write({ action: "query", prefetch: ahead?.[1] }, path);
+  };
+  const open = (path: string, prefetch: string, who = alice) =>
+    write({ action: "open_prefetch", prefetch, who }, path);
+  const rollup = () => jobs.query("select usage_rollup('0 seconds')");
+  const reads = async () =>
+    Object.fromEntries(
+      (
+        await migrator.query<{ key: string; reads: number }>(
+          `select resource_key as key, sum(reads)::integer as reads from usage_read
+            where resource_key like $1 and resource_kind in ('page','metric') group by 1`,
+          [`${dataset}%`],
+        )
+      ).rows.map(({ key, reads }) => [key, reads]),
+    );
+  const pair = (): [string, string] => [randomUUID(), randomUUID()];
+  const counted = (path: string, page: number, metric = page) => ({
+    [`${dataset}/${path}`]: page,
+    [`${dataset}_${path}.orders`]: metric,
+  });
+
+  // A plain click: its definition and its data are one visit.
+  await visit("plain");
+  // Hovered and left: nothing.
+  await visit("hovered", pair());
+  // Hovered, then opened, before any rollup.
+  const opened = pair();
+  await visit("opened", opened);
+  for (const id of opened) await open("opened", id);
+  // Opened while its rows were still being written: the order is the other way.
+  const early = pair();
+  for (const id of early) await open("early", id);
+  await visit("early", early);
+  // Only the definition was taken; the page then read for itself.
+  const half = pair();
+  await visit("half", half);
+  await open("half", half[0]);
+  await write({ status: "planned" }, "half");
+  await write({ action: "query" }, "half");
+  // Someone else saying so opens nothing.
+  const theirs = pair();
+  await visit("theirs", theirs);
+  for (const id of theirs) await open("theirs", id, bob);
+  const late = pair();
+  await visit("late", late);
+  await rollup();
+  const first = {
+    ...counted("plain", 1),
+    ...counted("opened", 1),
+    ...counted("early", 1),
+    ...counted("half", 1),
+  };
+  expect(await reads()).toEqual(first);
+
+  // Opened after a rollup had passed its rows: counted then, and only once.
+  for (const id of late) await open("late", id);
+  await rollup();
+  await rollup();
+  const all = { ...first, ...counted("late", 1) };
+  expect(await reads()).toEqual(all);
+
+  // A second opening of one prefetch is refused by the database.
+  expect(await refusal(open("late", late[0]))).toMatchObject({
+    code: "23505",
+    constraint: "audit_event_open_prefetch_uidx",
+  });
+  expect(
+    await refusal(write({ action: "open_prefetch" }, "late")),
+  ).toMatchObject({ constraint: "audit_event_open_prefetch_check" });
+
+  // A read planned outside a browser has no definition load: it still counts.
+  await write({ via: "api", status: "planned" }, "plain");
+  await rollup();
+  expect(await reads()).toEqual({ ...all, ...counted("plain", 2, 1) });
+});
+
 it("refuses a search miss that is not normalized or is too long", async () => {
   for (const query of ["Churn", " churn", "two  spaces", "x".repeat(81), ""])
     expect(

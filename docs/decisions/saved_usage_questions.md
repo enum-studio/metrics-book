@@ -79,6 +79,11 @@ exists for distinct counts only and is kept 90 days.
   holds no read, so the chip reads "Not read since <history_since>", and the
   report's `not_read_90d.since` is 90 days back or `history_since`, whichever
   is later, with nothing listed before the first rollup.
+- A page view is a page a person opened. One the browser read ahead on hover
+  counts only once it is opened, and one visit counts once, from migration
+  `0133_page_prefetch` on. Before it, a browser visit counted the page's
+  definition and its data read, and each filter change again. Earlier counts
+  stay as they were (`docs/decisions/page_prefetch.md`).
 - Teams fold into "Other" under three readers. Accepted (L1): `people_30d`
   minus the listed teams can show that a folded group holds one or two
   people. It is a count, never a name, so no reader is identified.

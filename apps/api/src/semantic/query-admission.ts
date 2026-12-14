@@ -48,6 +48,8 @@ export function laneOf(principal: Principal): QueryLane {
   )
     return "background";
   if (principal.via === "alert_check") return "background";
+  // Read ahead of a click nobody may make: behind every reader who waits.
+  if (principal.prefetch !== undefined) return "background";
   if (principal.via === "browser") return "interactive";
   return "agent";
 }

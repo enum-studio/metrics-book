@@ -142,6 +142,10 @@ def command(
     tools and teams. With KIND KEY, the usage of one resource; with KIND alone,
     the reads of every resource of that kind.
 
+    A page counts when a person opens it, once a visit; one the browser read
+    ahead on hover and nobody opened does not. Until 0.5.11 a visit in the
+    browser counted at least twice, and those counts stay as they were.
+
     Example: mb usage metric sales.net_sales --json
     """
     client = remote_client(url)
