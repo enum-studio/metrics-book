@@ -110,6 +110,32 @@ const list = renderToStaticMarkup(
         </LinkCard>
       ))}
     </ul>
+    <div className="mt-8 max-w-[300px]" data-matrix-list>
+      <DataTable
+        label="Brands"
+        matrix
+        head={["Brand", "Net sales", "Orders", "Average order value"]}
+      >
+        {["Nordlys", "Havn"].map((brand) => (
+          <DataRow
+            key={brand}
+            linked
+            cells={[
+              <a
+                key="name"
+                href={`/catalog/brands/${brand}`}
+                className={LINK_CARD_TARGET}
+              >
+                {brand}
+              </a>,
+              "€1,284,220.50",
+              "10,422",
+              "€123.22",
+            ]}
+          />
+        ))}
+      </DataTable>
+    </div>
   </main>,
 );
 
@@ -237,6 +263,38 @@ describe("a list whose rows open as a whole", () => {
         ).toBe(1);
         await tab.mouse.click(covers.x, covers.y);
         await tab.waitForURL(`${origin}/catalog/datasets/orders`);
+      } finally {
+        await tab.close();
+      }
+    },
+  );
+
+  it.each(WIDTHS)(
+    "at %i px a matrix scrolled to its end still opens by any cell, and rings what it shows of the row",
+    async (width) => {
+      const tab = await open(width);
+      try {
+        const frame = tab.locator("[data-matrix-list] .table-frame");
+        await frame.scrollIntoViewIfNeeded();
+        await frame.evaluate((element) => {
+          element.scrollLeft = element.scrollWidth;
+        });
+        const last = await centreOf(
+          tab,
+          "[data-matrix-list] tr.data-row td:last-child",
+        );
+        expect(await hit(tab, last)).toEqual({ tag: "a", text: "Nordlys" });
+        const spans = await frame.evaluate((element) => {
+          const link = element.querySelector("a");
+          if (!link) throw new Error("No link");
+          return (
+            Number.parseFloat(getComputedStyle(link, "::after").width) -
+            element.clientWidth
+          );
+        });
+        expect(Math.abs(spans)).toBeLessThanOrEqual(1);
+        await tab.mouse.click(last.x, last.y);
+        await tab.waitForURL(`${origin}/catalog/brands/Nordlys`);
       } finally {
         await tab.close();
       }

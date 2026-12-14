@@ -1,0 +1,202 @@
+/*
+ * A list whose rows are compared column by column (`DataTable` with
+ * `matrix`): it stays a table at every width. Where its columns do not fit,
+ * its frame scrolls sideways with the first column held at the left edge, as
+ * the pivot does (pages/blocks/pivot/pivot.css), so a narrow list never
+ * turns into cards and never widens the page.
+ */
+@layer theme, base, kit, components, utilities;
+
+@layer components {
+  /* The wrapper wears the border, so the fade at the frame's edge leaves it. */
+  .data-matrix {
+    container: data-table / inline-size;
+    overflow: hidden;
+    border: 1px solid var(--mb-border);
+    border-radius: var(--mb-radius-control);
+    background: var(--mb-surface);
+  }
+
+  .data-matrix > .table-frame {
+    overflow: auto;
+    overscroll-behavior-x: contain;
+    border: 0;
+    border-radius: var(--radius-none);
+    background: var(--mb-surface);
+  }
+
+  .data-matrix > .table-frame:focus-visible {
+    outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+    outline-offset: calc(var(--mb-focus-width, 2px) * -1);
+  }
+
+  /* Below 1024 the kit draws a divided list; a matrix takes its table back. */
+  .data-matrix table {
+    display: table;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .data-matrix thead {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+
+  .data-matrix tbody {
+    display: table-row-group;
+  }
+
+  .data-matrix tr {
+    display: table-row;
+  }
+
+  .data-matrix tbody tr {
+    height: var(--mb-density-row);
+    padding: 0;
+    border: 0;
+  }
+
+  .data-matrix tbody tr:not(:hover) {
+    background: var(--mb-surface);
+  }
+
+  .data-matrix tbody tr:hover {
+    background: color-mix(
+      in srgb,
+      var(--mb-ink) var(--mb-state-hover),
+      var(--mb-surface)
+    );
+  }
+
+  .data-matrix tbody tr > :is(th, td) {
+    display: table-cell;
+    padding: calc(var(--mb-density-pad) * 0.5)
+      calc(var(--mb-density-pad) * 0.75);
+    border-bottom: 1px solid var(--mb-border);
+    font-weight: 400;
+  }
+
+  .data-matrix tbody tr:last-child > :is(th, td) {
+    border-bottom: 0;
+  }
+
+  .data-matrix tbody tr > .mb-table-num {
+    text-align: right;
+  }
+
+  /* A heading breaks between words, so a column is as wide as its values. */
+  .data-matrix thead th,
+  .data-matrix thead th button {
+    white-space: normal;
+    vertical-align: bottom;
+    line-height: 1.25;
+  }
+
+  .data-matrix thead th button {
+    text-align: inherit;
+  }
+
+  /* The sorted column says which way, as the select over a card list does.
+     It is drawn, not read: the header announces its own `aria-sort`. */
+  .data-matrix thead th[aria-sort] button::after {
+    content: "\a0\2193";
+    content: "\a0\2193" / "";
+  }
+
+  .data-matrix thead th[aria-sort="ascending"] button::after {
+    content: "\a0\2191";
+    content: "\a0\2191" / "";
+  }
+
+  /* The first column stays in view as the rest scrolls, over its row's ground. */
+  .data-matrix tr > :first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    border-inline-end: 1px solid var(--data-matrix-rule, transparent);
+  }
+
+  .data-matrix thead tr > :first-child {
+    z-index: 3;
+  }
+
+  .data-matrix tbody tr > :first-child {
+    background: inherit;
+  }
+
+  /* Short of room, values keep one line and the rows' names wrap in less
+     than half the frame, so there is always a column of values beside them. */
+  @container data-table (width < 56rem) {
+    .data-matrix tbody td {
+      white-space: nowrap;
+    }
+
+    .data-matrix .data-title-text {
+      width: max-content;
+      max-width: min(12rem, 40cqw);
+    }
+
+    /* Two words a line, so a heading of three takes two lines, not three. */
+    .data-matrix thead th button {
+      min-width: 4rem;
+    }
+  }
+
+  /* A finger sorts by the heading and opens by the row. */
+  @media (pointer: coarse), (width < 640px) {
+    .data-matrix thead th button {
+      min-height: var(--tap);
+    }
+
+    .data-matrix tbody tr {
+      height: var(--tap);
+    }
+  }
+
+  /* While more columns lie to the right, the frame fades at that edge and a
+     rule divides the held column. Both follow the scroll, so a list that
+     fits draws neither; a browser without scroll timelines draws no fade and
+     keeps the rule. */
+  @keyframes data-matrix-held {
+    from,
+    to {
+      --data-matrix-rule: var(--mb-border);
+    }
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    .data-matrix > .table-frame {
+      --data-matrix-rule: var(--mb-border);
+    }
+  }
+
+  @supports (animation-timeline: scroll()) {
+    .data-matrix > .table-frame {
+      mask-image: linear-gradient(
+        to right,
+        var(--mask-opaque) calc(100% - var(--edge-end)),
+        transparent
+      );
+      animation:
+        edge-fade linear both,
+        data-matrix-held linear both;
+      animation-timeline: scroll(self inline);
+    }
+  }
+
+  @media print {
+    .data-matrix,
+    .data-matrix > .table-frame {
+      overflow: visible;
+      mask-image: none;
+      animation: none;
+    }
+
+    .data-matrix tr > :first-child {
+      position: static;
+    }
+  }
+}
