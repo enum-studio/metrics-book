@@ -592,24 +592,20 @@ export function createPageService({
               type.entity === undefined ? [] : [type.entity],
             ),
           ]);
-          const pageIndependent = async () =>
-            Promise.allSettled([
+          const pageIndependent = async () => {
+            // Built before any question starts: an entry that cannot become
+            // a resource refuses the lot, with nothing left running.
+            const actions = pages.actions.map(actionResource);
+            const types = pages.record_types.map((type) =>
+              recordTypeResource(type),
+            );
+            return Promise.allSettled([
               visibleDatasets(authorizer, catalog, principal),
               queriesAnyway
                 ? visibleDatasets(authorizer, catalog, principal, "query")
                 : undefined,
-              authorizeInChunks(
-                authorizer,
-                principal,
-                "run",
-                pages.actions.map(actionResource),
-              ),
-              authorizeInChunks(
-                authorizer,
-                principal,
-                "read",
-                pages.record_types.map((type) => recordTypeResource(type)),
-              ),
+              authorizeInChunks(authorizer, principal, "run", actions),
+              authorizeInChunks(authorizer, principal, "read", types),
               Promise.allSettled(
                 [...entities].map(async (entity) => ({
                   entity,
@@ -620,12 +616,22 @@ export function createPageService({
                 })),
               ).then(inOrder),
             ]);
+          };
           const early =
             principal.observePreviewCatalog || principal.page_export
               ? undefined
               : pageIndependent();
           early?.catch(() => undefined);
-          const { page, value } = await resolvePage(principal, path);
+          let chosen: Awaited<ReturnType<typeof resolvePage>>;
+          try {
+            chosen = await resolvePage(principal, path);
+          } catch (error) {
+            // A missing or refused page answers once what was asked with it
+            // has settled, so no read outlives the answer.
+            await early?.catch(() => undefined);
+            throw error;
+          }
+          const { page, value } = chosen;
           const hasCustom = page.sections.some((section) =>
             section.blocks.some((block) =>
               Object.entries(block).some(

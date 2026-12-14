@@ -38,6 +38,9 @@ afterEach(() => {
 function service(
   refused: ReadonlySet<string> = new Set(),
   failing: ReadonlySet<string> = new Set(),
+  actions: unknown[] = [
+    { name: "close", entity: "order", roles: ["viewer"], target: {} },
+  ],
 ) {
   let turn = 0;
   ticking = true;
@@ -68,9 +71,7 @@ function service(
   const pages = {
     shell: { groups: [], filters: [], exports: [], csv: true },
     pages: [overview],
-    actions: [
-      { name: "close", entity: "order", roles: ["viewer"], target: {} },
-    ],
+    actions,
     record_types: [],
     goals: [],
   } as unknown as PageCatalog;
@@ -134,4 +135,30 @@ it("decides a report preview's page before it asks about any dataset", async () 
   });
   expect(asked.map(({ kind }) => kind)).toEqual(["page"]);
   expect(observed).toEqual([]);
+});
+
+it("answers a refused page as missing when an action cannot be asked about, with nothing else asked", async () => {
+  // An action without a target cannot become a resource (actionResource).
+  const { pageService, asked } = service(
+    new Set(["page:overview"]),
+    new Set(),
+    [{ name: "close", entity: "order", roles: ["viewer"] }],
+  );
+  await expect(pageService.getPage(person, "overview")).rejects.toMatchObject({
+    status: 404,
+    code: "page_not_found",
+  });
+  expect(asked.map(({ kind }) => kind)).toEqual(["page"]);
+});
+
+it("decides a page export's page before it asks about any dataset", async () => {
+  const { pageService, asked } = service(new Set(["page:overview"]));
+  const exporting = {
+    ...person,
+    page_export: {},
+  } as unknown as Principal;
+  await expect(
+    pageService.getPage(exporting, "overview"),
+  ).rejects.toMatchObject({ status: 404 });
+  expect(asked.map(({ kind }) => kind)).toEqual(["page"]);
 });
