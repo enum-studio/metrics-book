@@ -1,6 +1,7 @@
 import { forbidden, type Plugin } from "../../../reports/host";
 import { api, read } from "../../../api/client";
 import type { operations } from "../../../api/schema";
+import { entityPagePath } from "../../filters";
 import type { BlockProps } from "../types";
 
 type ActionBody =
@@ -38,12 +39,40 @@ function actionBody(value: unknown): ActionBody {
     return { record_id: value.record_id, fields };
   throw new Error("Invalid action entity");
 }
-let actionPending = false;
+/** One click lets a block act once: run an action, or open its linked page. */
+let clickSpent = false;
 
 function releaseActivation() {
   if (navigator.userActivation.isActive)
     requestAnimationFrame(releaseActivation);
-  else actionPending = false;
+  else clickSpent = false;
+}
+
+// A record's key is text; a page's address holds no control character.
+const KEY = /^[^\p{Cc}]{1,512}$/u;
+
+/**
+ * Opens the block's declared `link` at one key. The block names the key only:
+ * the page file names the page, so a script can neither choose another page
+ * nor an address, and it takes a click, as an action does.
+ */
+export function openLinkedPage(
+  link: unknown,
+  key: unknown,
+  open: (page: string) => void,
+) {
+  if (typeof link !== "string")
+    throw forbidden("This block declares no link to open");
+  const text = typeof key === "number" ? String(key) : key;
+  if (typeof text !== "string" || !KEY.test(text))
+    throw forbidden("Open a linked page with the record's key");
+  if (clickSpent || !navigator.userActivation.isActive)
+    throw forbidden(
+      "Opening a page requires transient user activation on the page",
+    );
+  clickSpent = true;
+  requestAnimationFrame(releaseActivation);
+  open(entityPagePath(link, text));
 }
 
 export async function runBlockAction(
@@ -58,11 +87,11 @@ export async function runBlockAction(
     !actions.includes(request.name)
   )
     throw new Error("This action is not declared on the page");
-  if (actionPending || !navigator.userActivation.isActive)
+  if (clickSpent || !navigator.userActivation.isActive)
     throw forbidden(
       "This action requires transient user activation on the page",
     );
-  actionPending = true;
+  clickSpent = true;
   try {
     return await read(
       api.POST("/api/v1/actions/{name}", {
@@ -83,6 +112,7 @@ export function blockPlugin(
   data: unknown,
   actions: readonly string[],
   datasets: readonly string[] = [],
+  open: (page: string) => void = () => undefined,
 ): Plugin {
   const settings = JSON.stringify({ ...props, data }).replaceAll(
     "<",
@@ -100,6 +130,12 @@ export function blockPlugin(
           frame: true,
           handler: (request: unknown, { signal }) =>
             runBlockAction(actions, request, signal),
+        },
+        open: {
+          frame: true,
+          handler: (key: unknown) => {
+            openLinkedPage(props.inputs?.link, key, open);
+          },
         },
       },
       middleware: [
@@ -122,7 +158,7 @@ export function blockPlugin(
       setup: `var __anfraPlugin = { default(context) {
       context.window.addEventListener("error", () => context.emit("failure", true));
       context.window.addEventListener("unhandledrejection", () => context.emit("failure", true));
-      context.provide({ ...${settings}, action: (name, body) => context.call("block.action", {name, body}) });
+      context.provide({ ...${settings}, action: (name, body) => context.call("block.action", {name, body}), open: (key) => context.call("block.open", key) });
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;
         context.window.document.documentElement.classList.toggle("dark", theme.scheme === "dark");

@@ -1,9 +1,18 @@
 import type { NumberBrand } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { mountReport, type Datasets } from "../../../reports/host";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
+import { pagesSearch } from "../../../url-state";
 import { BlockFailure } from "../state";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
@@ -61,6 +70,17 @@ export function CustomFrame({
     }),
     [props.filters, props.parameter, props.width, props.inputs],
   );
+  const navigate = useNavigate();
+  const open = useCallback(
+    (page: string) => {
+      void navigate({
+        to: "/pages/$",
+        params: { _splat: page },
+        search: (previous) => pagesSearch(previous),
+      });
+    },
+    [navigate],
+  );
   const scheme = useRef(props.theme);
   scheme.current = props.theme;
   useEffect(() => {
@@ -88,7 +108,9 @@ export function CustomFrame({
       false,
       brand,
       {
-        plugins: [blockPlugin(shared, data, actions, Object.keys(datasets))],
+        plugins: [
+          blockPlugin(shared, data, actions, Object.keys(datasets), open),
+        ],
         queryInput: (dataset) => ({
           ...scopedInput(shared.filters.input, shared.parameter),
           conditions: [
@@ -117,6 +139,7 @@ export function CustomFrame({
     actions,
     brand,
     dateConditions,
+    open,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);

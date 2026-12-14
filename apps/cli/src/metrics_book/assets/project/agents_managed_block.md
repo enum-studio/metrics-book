@@ -1104,6 +1104,11 @@ A `custom` block is 320 px high unless it sets `height` (160 to 2000). For a
 report that prints on one A4 page, draw it as one `custom` block with
 `height: 1008` and set `exports: [pdf]` on the page: one format shows as a
 `Download PDF` button instead of the Export menu.
+Give a `custom` block `link: stores/[store]` to let it open that entity page:
+from a click, `Anfra.block.open(key)` opens the page for the key at its own
+address with the page's filters. The block names only the key. One click opens
+one page or runs one action. `mb check` refuses a link that is not an entity
+page of the project (`pages.unknown_page`).
 
 ### The Metrics Book
 
