@@ -4018,7 +4018,9 @@ nothing until someone reads.
   named with that prefix, so no project account shares its rate exemption,
   results or audit rows; `preview-allowance_security_test.ts` proves only a
   service account under the prefix is let through, only in the query bucket,
-  and that a person with the same id or a name beside the prefix is counted. Cerbos sees `principal_kind: service_account`, so a
+  and that a person with the same id or a name beside the prefix is counted.
+  `usage_rollup()` leaves the same accounts out of usage counts, since nobody
+  asked for what they read. Cerbos sees `principal_kind: service_account`, so a
   policy that tests the kind or the id can decide differently for it than for
   a person of the shape: that only refuses the warm read, or fills an entry
   under another mask set or SQL that no such person finds. A refused read is
@@ -10887,6 +10889,17 @@ MCP `ask_question` tool are added in later waves and extend this section.
   counts. No route or tool returns it (enforced in the services of later
   waves). Impersonated reads and alert previews are not counted, so an
   admin's investigation does not show as the person's use.
+- **A recorded visit is the reader's own word.** A page's reads in the app
+  come from `record_visit` rows, which any person can write for an address
+  they choose, 120 a minute. The rollup counts one only when that person has
+  an allowed `view` of that page in the browser, from a day before it to five
+  minutes after it, so a visit cannot name a page they were refused, make up a
+  page or add anyone but its own person. Someone can still inflate the reads of
+  a page they may open, as they could by reloading it, and can count as a
+  reader of it once more just after midnight UTC. Paths are compared by segment
+  and never read as a pattern, and each person's pages are gathered once a run,
+  without nested loops, so neither an odd file name nor a flood of visits stops
+  the rollup.
 - **Threats left to the services.** Who may see a question, a usage count or
   `search_miss` is decided per request in the services through Cerbos, not by
   these grants: `api_rw` can read every row of these tables.

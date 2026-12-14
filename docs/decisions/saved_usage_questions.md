@@ -69,6 +69,52 @@ is set only when `asked_via` is `mcp`. `docs_closed_by` is set exactly when
 Services never return `usage_read.principal_id`, on any route or tool. It
 exists for distinct counts only and is kept 90 days.
 
+## What a page view is
+
+A page opened in the app counts one read for each visit. The app records a
+visit, `POST /api/v1/me/recents`, once each time it shows a page, and
+`usage_rollup()` counts those rows (`record_visit` in `audit_event`).
+
+Until 0.5.11 it counted every allowed `view` of a page. A browser writes one
+for the page's definition and one for its data, and another on each filter
+change, so one visit counted about twice. It also writes none when the tab
+still holds the answers, so a return within the fresh window did not count at
+all. Counting only the definition would have kept that second fault.
+
+- **The same people.** Anyone with a `view` row still counts as a person that
+  day. If the app never recorded their visit, as when they leave before the
+  page has drawn, `usage_read.reads` is 0 and `usage_day` counts one read. A
+  return to a page after midnight UTC, drawn from the tab's own answers, now
+  adds that person to the new day.
+- **The page they were let into.** A visit counts only for a page its person
+  has an allowed `view` of, from a day before the visit to five minutes after
+  it: the page at that very address, else the entity page it belongs to, under
+  its own path, `customers/[id]`. Without one it counts nothing, so a made-up
+  visit adds no page its person was refused and nobody but that person. In one
+  batch, a page read both before and after that time can count too; its person
+  did read it.
+- **One step with nested loops off.** The rollup runs on rows nothing has
+  analyzed yet. On a low estimate Postgres paired every visit with every page
+  anyone read, and a day of 5,000 people did not finish in a minute. The match
+  is a statement of its own with `enable_nestloop` off, put back after it. Off
+  for the whole function, it would make the sync lookup read all of
+  `audit_event`.
+- **Other doors.** The API, the CLI and MCP record no visits, and each of
+  their page reads counts as before.
+- **The warm-up reads for nobody.** The api reads pages on its own so the next
+  reader finds the answers ready (`docs/decisions/semantic.md`, "Answers
+  warmed before readers ask"). It does so as service accounts named
+  `answer_warm_up_...`, a name the project schemas refuse. Those reads counted
+  as an agent's, which made a metric nobody opened look used. `usage_rollup()`
+  now leaves them out of every count; their rows stay in the audit log. Any
+  other service account counts as before.
+- **The past.** Migration `0133_page_visit_once` changes no count already
+  made. Page reads in the app are about half as many from the upgrade on, and
+  metric, dataset and agent counts fall by what the warm-up had added.
+  A comparison across it shows a drop that no reader caused. Warm-up reads
+  already counted stay too, so a metric only the warm-up read can be missing
+  from "not read in 90 days" for up to 90 days after the upgrade.
+
 ## What the counts claim
 
 - `computed_through` is `usage_rollup_state.rolled_at`, when the rollup last
