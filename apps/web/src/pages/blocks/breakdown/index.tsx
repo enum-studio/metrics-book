@@ -7,10 +7,10 @@ import {
 import {
   BREAKDOWN_SHOWN,
   breakdownCategories,
+  breakdownColours,
   breakdownForm,
   pivotHeading,
   tileBreakdown,
-  type Breakdown,
 } from "@metrics-book/charts/page-queries";
 import { useQueries } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
@@ -99,7 +99,12 @@ export function useTileBreakdowns(
     })),
   });
   const categories = new Map<string, string[]>();
-  const categoriesOf = ({ by, order }: Breakdown) => {
+  // A tile over a dataset with row rules comes without the order: the tiles
+  // beside it say it, so a category has one place and colour on all of them.
+  const orderOf = (by: string) =>
+    declared.find((each) => each?.by === by && each.order.length > 0)?.order ??
+    [];
+  const categoriesOf = (by: string) => {
     let found = categories.get(by);
     if (found === undefined) {
       // Every tile split by this dimension, whatever its dataset, so a
@@ -118,7 +123,7 @@ export function useTileBreakdowns(
         .find((tile) => tile?.splits);
       found = breakdownCategories(
         [...new Set(tiles.flatMap(({ values }) => [...values.keys()]))],
-        order,
+        orderOf(by),
         // The first tile on the page that the dimension splits ranks them.
         (category) => ranked?.values.get(category) ?? 0,
       );
@@ -136,24 +141,17 @@ export function useTileBreakdowns(
     const by = breakdown.by;
     if (tile?.splits === false) return { state: "unsplit", by };
     if (tile?.cut) return { state: "cut", by };
-    const all = categoriesOf(breakdown);
-    const undeclared = all.filter((each) => !breakdown.order.includes(each));
-    // A declared value keeps its colour while others come and go. Past the
-    // palette that would leave late ones grey, so there the place decides.
-    const fixed = breakdown.order.length <= BREAKDOWN_SHOWN;
+    const all = categoriesOf(by);
+    const colours = breakdownColours(all, orderOf(by));
     return {
       state: "parts",
       by,
       // A category another tile has and this one lacks keeps its row, so the
       // tiles' rows line up and a missing number reads as missing.
-      parts: all.map((category, place) => ({
+      parts: all.map((category) => ({
         category,
         value: tile?.values.get(category) ?? null,
-        colour: !fixed
-          ? place
-          : breakdown.order.includes(category)
-            ? breakdown.order.indexOf(category)
-            : breakdown.order.length + undeclared.indexOf(category),
+        colour: colours.get(category) ?? BREAKDOWN_SHOWN,
       })),
     };
   });

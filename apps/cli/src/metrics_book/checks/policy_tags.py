@@ -113,6 +113,8 @@ def project_of(path: Path) -> Path | None:
                 return root
             if top == "semantic" and path.suffix == ".aml":
                 return root
+            if relative == Path("semantic") / METRIC_VALUES:
+                return root
             if top == "records" and path.suffix == ".yml":
                 return root
             return None
@@ -351,11 +353,14 @@ def _dimension_tags(
     catalog sync reads it."""
     every = list(blocks)
     models = {block.name: block for block in every if block.kind == "model"}
+    # A dimension written in a dataset goes by the dataset's name in
+    # metric_values.yml and by its model's elsewhere.
     dimensions = {
-        f"{field.model or block.name}.{field.name}": field
+        f"{owner}.{field.name}": field
         for block in every
         for field in block.fields
         if field.kind == "dimension"
+        for owner in (block.name, field.model or block.name)
     }
     by_owner: dict[str, dict[str, DbtColumn]] = {}
     for column in columns:
@@ -374,7 +379,7 @@ def _dimension_tags(
         field = dimensions.get(dimension)
         if field is None:
             return set()
-        model, _, _ = dimension.partition(".")
+        model = field.model or dimension.partition(".")[0]
         block = models.get(model)
         table = MART_TABLE.search(block.table_name or "") if block else None
         mart = by_owner.get((table.group(1) or table.group(2)) if table else model, {})
@@ -400,8 +405,8 @@ def _value_order_tagged(
     """Refuses an order over the values of a dimension that carries a policy
     tag. The order reaches every reader of a page as written, where a query
     would mask the same values."""
-    path = root / METRIC_VALUES
-    order = read_metric_values(root).get("value_order")
+    path = root / "semantic" / METRIC_VALUES
+    order = read_metric_values(root / "semantic").get("value_order")
     for dimension in sorted(order) if isinstance(order, dict) else ():
         tags = sorted(tags_of(dimension))
         if not tags:
@@ -440,7 +445,7 @@ def _narrow_by_tagged(
     records = root / "records"
     if not names or not records.is_dir():
         return
-    breakdowns = _breakdown_targets(read_metric_values(root))
+    breakdowns = _breakdown_targets(read_metric_values(root / "semantic"))
     for path in sorted(records.glob("*.yml")):
         try:
             text = path.read_text()

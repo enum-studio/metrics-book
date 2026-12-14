@@ -997,6 +997,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-14: `policy_tags.value_order_tagged` added. `mb check` refuses a
   `value_order` in `semantic/metric_values.yml` over a dimension carrying a
   policy tag, since the order is sent with the page unmasked.
+- 2026-12-14: `policy_tags.split_by_tagged` now reads
+  `semantic/metric_values.yml`. It read a path no project has, so a budget
+  split by a tagged dimension gave no warning. It may now show one; a warning
+  does not fail `mb check`.
 - 2026-12-14: `pages.breakdown_not_offered` added. `mb check` refuses a tile
   whose `breakdown` its metric does not offer in `semantic/metric_values.yml`,
   and names the ones it does.
