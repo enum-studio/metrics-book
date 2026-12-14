@@ -211,14 +211,14 @@ it("names flags and separates the description sections", () => {
     "Not the same as": "Out of stock, which has no units.",
   });
 });
-it("lists long terms from the tree alone, with real paths, unique other names and letter jumps", async () => {
+it("lists long terms from the tree alone, with real paths, and unique other names", async () => {
   const { client } = await show(TermsList, { tree: catalog });
   expect(
     document
       .querySelector('nav[aria-label="Breadcrumb"] a')
       ?.getAttribute("href"),
   ).toBe("/catalog");
-  const rows = [...document.querySelectorAll("dl > div")];
+  const rows = [...document.querySelectorAll("ul > li.link-card")];
   expect(rows.map((row) => row.querySelector("a")?.textContent)).toEqual([
     "Cohort",
     "Dead stock",
@@ -226,11 +226,6 @@ it("lists long terms from the tree alone, with real paths, unique other names an
     "Out of stock",
   ]);
   expect(rows[1]?.textContent).toContain("Unsold inventory");
-  expect(rows[1]?.textContent).toContain("Also called Unsold inventory");
-  expect(
-    document.querySelector('nav[aria-label="Jump to a letter"] a[href="#D"]'),
-  ).not.toBeNull();
-  expect(document.getElementById("D")?.textContent).toContain("Dead stock");
   expect(
     client
       .getQueryCache()
@@ -362,7 +357,7 @@ it("omits raw field names and case variants from aliases on both screens", async
   ];
   const entry = { ...field, aliases };
   await show(TermsList, { tree: { ...catalog, terms: [entry] } });
-  expect(document.querySelector("dl > div")?.textContent).toContain(
+  expect(document.querySelector("li.link-card p")?.textContent).toBe(
     "Also called Unsold inventory",
   );
   act(() => root?.unmount());

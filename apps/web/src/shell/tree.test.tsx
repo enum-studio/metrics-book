@@ -281,7 +281,7 @@ const MODELS: Model[] = [
 
 describe("the catalog tree", () => {
   it.each([
-    ["/catalog/metrics/shop/net_sales/values", "Catalog"],
+    ["/catalog/metrics/shop/net_sales/values", "Metrics"],
     ["/catalog/data-sources", "Data sources"],
     ["/catalog/reverse-etl", "Reverse ETL"],
   ])("marks the current workspace section on %s", async (path, current) => {
@@ -295,6 +295,7 @@ describe("the catalog tree", () => {
       // Guides holds the core's guides, so it shows in every project.
       "Guides",
       "Pages",
+      "Metrics",
       "Datasets",
       "dbt models",
       "Data sources",
@@ -308,7 +309,7 @@ describe("the catalog tree", () => {
       ),
     ).toEqual([current]);
     expect(document.querySelector("aside [role=tree]") !== null).toBe(
-      current === "Catalog",
+      current === "Metrics",
     );
   });
 
