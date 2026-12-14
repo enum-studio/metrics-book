@@ -37,7 +37,10 @@ const metric = {
     periods: ["3m", "12m"],
     breakdowns: { country: "shop.country", channel: "shop.channel" },
   },
-} as unknown as Pick<Metric, "name" | "format" | "values" | "tags">;
+} as unknown as Pick<
+  Metric,
+  "name" | "format" | "values" | "tags" | "data_freshness"
+>;
 const BUDGET: BudgetBlock = {
   record_type: "budget",
   grains: ["month", "quarter", "year"],
@@ -829,9 +832,73 @@ describe("rows that fold", () => {
     expect(groupRows()[2]?.querySelectorAll("td")[2]?.textContent).toContain(
       "600",
     );
+    // The rest of the year as totals leaves the split months as they are.
+    await open(
+      [...each("DK"), ...each("SE"), record("2026-10-01", "900")],
+      true,
+    );
+    expect(monthCell("Variance", 7)).toContain("200");
+    // A quarter for one value alone holds each of its months for that value.
+    await open(
+      [record("2026-07-01", "900", { country: "DK" }, "quarter")],
+      true,
+    );
+    expect(groupRows()[2]?.querySelectorAll("td")[2]?.textContent).toBe("");
+    await open(
+      [
+        record("2026-07-01", "900", { country: "DK" }, "quarter"),
+        record("2026-07-01", "600", { country: "SE" }, "quarter"),
+      ],
+      true,
+    );
+    expect(groupRows()[2]?.querySelectorAll("td")[2]?.textContent).toContain(
+      "1,500",
+    );
     // Without knowing what each value sold, there is no comparison to trust.
     await open([...each("DK"), ...each("SE")], false);
     expect(monthCell("Variance", 7)).toBe("");
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(container.textContent).toContain(
+          "Targets set by country show no variance here",
+        );
+      });
+    });
+  });
+
+  it("draws no target line from half a split, and calls the year partly set", async () => {
+    const months = Array.from(
+      { length: 12 },
+      (_, at) => `2025-${String(at + 1).padStart(2, "0")}-01`,
+    );
+    const total = actuals(months.map((month) => [month, 1000]));
+    const each = (value: string) =>
+      months.map((month) => record(month, "400", { country: value }));
+    const open = async (records: BudgetRecord[]) => {
+      seed(2025, records, total, { trend: total });
+      client.setQueryData(
+        actualsQuery({ ...request(2025), member: "shop.country" }).queryKey,
+        actuals([], [], {
+          DK: months.map((month) => [month, 600]),
+          SE: months.map((month) => [month, 300]),
+          // Sales that name no country can have no target of their own.
+          null: months.map((month) => [month, 100]),
+        }),
+      );
+      await show({ year: 2025, by: "total" });
+      return {
+        chart: container
+          .querySelector("[data-plan-chart]")
+          ?.getAttribute("data-lines"),
+        year: container.querySelector("[data-year-total]")?.textContent,
+      };
+    };
+    const half = await open(each("DK"));
+    expect(half.chart).not.toContain("Target");
+    expect(half.year).toContain("partly set");
+    const full = await open([...each("DK"), ...each("SE")]);
+    expect(full.chart).toContain("Target");
+    expect(full.year).not.toContain("partly set");
   });
 
   it("counts a level's value set by day, though its days differ", async () => {
@@ -921,7 +988,7 @@ describe("a block pasted into a split", () => {
       "SE Apr 2027": "60",
       "SE May 2027": "2",
     });
-    expect(container.textContent).not.toContain("had no editable target");
+    expect(container.textContent).not.toContain("Not filled in");
   });
 
   it("turns months by values over when it fits no other way", async () => {
@@ -1056,7 +1123,7 @@ describe("a block pasted into a split", () => {
         "SE Feb 2027": "20",
       });
       // The total was left out as the preview said, so nothing is amiss.
-      expect(container.textContent).not.toContain("had no editable target");
+      expect(container.textContent).not.toContain("Not filled in");
     },
   );
 
@@ -1157,6 +1224,22 @@ describe("a column pasted down the year", () => {
     expect(filled()).toEqual({});
     expect(container.textContent).toContain(
       "Paste one column of targets, with a row for each month.",
+    );
+  });
+
+  it("names what it could not fill in", async () => {
+    seed(2027, [
+      ...Array.from({ length: 31 }, (_, at) =>
+        record(`2027-03-${String(at + 1).padStart(2, "0")}`, "1", {}, "day"),
+      ),
+    ]);
+    await show({ year: 2027 }, { budget: DAILY });
+    await pasteInto("Target Feb 2027", "1\n2\n3\n");
+    await click("Fill in");
+    expect(input("Target Feb 2027")?.value).toBe("1");
+    expect(input("Target Apr 2027")?.value).toBe("3");
+    expect(container.textContent).toContain(
+      "Not filled in, because it takes no target here: Mar 2027.",
     );
   });
 
@@ -1943,11 +2026,29 @@ describe("a month's days", () => {
       sold,
       { grain: "day", month: 5, trend: sold },
     );
-    await show({ year: 2026, grain: "day", month: 5 }, { budget: DAILY });
-    const last = groupRows().at(-1)?.querySelectorAll("td");
-    expect(last?.[0]?.textContent).toContain("70");
-    expect(last?.[1]?.textContent).toContain("72");
-    expect(last?.[2]?.textContent).toContain("2");
+    const last = async (updated: string, complete = true) => {
+      Object.assign(metric, {
+        data_freshness: {
+          complete,
+          inputs: [{ loaded_at: updated, source_updated_at: updated }],
+        },
+      });
+      await show({ year: 2026, grain: "day", month: 5 }, { budget: DAILY });
+      return [...(groupRows().at(-1)?.querySelectorAll("td") ?? [])].map(
+        (cell) => cell.textContent,
+      );
+    };
+    try {
+      const [target, actual, gap] = await last("2026-11-30T04:00:00Z");
+      expect(target).toContain("70");
+      expect(actual).toContain("72");
+      expect(gap).toContain("2");
+      // A late load leaves the last day unknown, which is no day without sales.
+      expect((await last("2026-05-31T04:00:00Z"))[2]).toBe("Not yet");
+      expect((await last("2026-11-30T04:00:00Z", false))[2]).toBe("Not yet");
+    } finally {
+      Reflect.deleteProperty(metric, "data_freshness");
+    }
   });
 
   it("shows a month set by day as their sum, and puts it back to one target", async () => {

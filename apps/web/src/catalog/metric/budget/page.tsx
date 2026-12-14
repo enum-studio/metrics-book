@@ -1,3 +1,4 @@
+import { dataThrough, isPartial as hasGaps } from "../../data-freshness";
 import {
   differenceRoundsToZero,
   formatDifference,
@@ -90,9 +91,6 @@ function refusalText(error: ApiError) {
     .filter((part): part is string => typeof part === "string" && part !== "")
     .join(". ");
 }
-
-const daysAfter = (day: string, count: number) =>
-  new Date(Date.parse(day) + count * 86_400_000).toISOString().slice(0, 10);
 
 const PLAN_NOTE = "From the plan data";
 
@@ -216,7 +214,10 @@ export function BudgetView({
   now = new Date(),
 }: {
   dataset: string;
-  metric: Pick<Metric, "name" | "format" | "values" | "tags">;
+  metric: Pick<
+    Metric,
+    "name" | "format" | "values" | "tags" | "data_freshness"
+  >;
   budget: BudgetBlock;
   search: BudgetState;
   onSearch: (patch: BudgetState) => void;
@@ -302,21 +303,6 @@ export function BudgetView({
     ...actualsQuery({ ...request, ...shown, member: null, plan: hasPlan }),
     enabled: date !== null && by !== null && hasPlan,
   });
-  // Targets entered by a split, seen in total: what each value sold says
-  // whether their sum can stand for the whole metric.
-  const sold = useQuery({
-    ...actualsQuery({
-      ...request,
-      ...shown,
-      member: typeof entered === "string" ? (breakdowns[entered] ?? "") : "",
-      plan: false,
-    }),
-    enabled:
-      date !== null &&
-      by === null &&
-      typeof entered === "string" &&
-      entered in breakdowns,
-  });
   // The chart is by day for a month's days and else by month, whatever the
   // grain; at those two grains it is the grid's own read.
   const trend = useQuery({
@@ -371,6 +357,24 @@ export function BudgetView({
     [records.data, periods],
   );
   const longer = useMemo(() => longerTargets(held, periods), [held, periods]);
+  // Targets entered by a split, seen in total: what each value sold says
+  // whether their sum can stand for the whole metric.
+  const splitBy =
+    by === null
+      ? ([
+          ...model.levels.values(),
+          ...[...held.values()].flat().map(dimensionOf),
+        ].find((level) => level !== null && level in breakdowns) ?? null)
+      : null;
+  const sold = useQuery({
+    ...actualsQuery({
+      ...request,
+      ...shown,
+      member: splitBy === null ? "" : (breakdowns[splitBy] ?? ""),
+      plan: false,
+    }),
+    enabled: date !== null && splitBy !== null,
+  });
   // What is typed belongs to the view it was typed in: a draft holds a value
   // and a day, and the same day starts a month, a quarter and a year. So the
   // browser's Back never turns a day's draft into a month's target.
@@ -389,7 +393,7 @@ export function BudgetView({
   const [review, setReview] = useState<WriteAnswer | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // A pasted block that fits both ways round waits for the person to say which.
+  // A pasted block waits here until the person has seen where it would go.
   const [asking, setAsking] = useState<Pasted | null>(null);
   // Groups a person has folded or unfolded; the rest stand as they begin.
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -469,7 +473,11 @@ export function BudgetView({
     setAnswered(view);
     reset();
   }
-  const edit = (key: string, text: string) => {
+  /** A percentage without its sign, which the field shows itself. */
+  const unsigned = (text: string) =>
+    percent ? text.replace(/\s*%\s*$/u, "") : text;
+  const edit = (key: string, entry: string) => {
+    const text = unsigned(entry);
     const next = new Map(drafts);
     if (text === (storedText(key) ?? "")) next.delete(key);
     else next.set(key, text);
@@ -693,11 +701,13 @@ export function BudgetView({
   const latestActual =
     [...(grid.data?.total.keys() ?? [])].sort().at(-1) ?? today;
   const notYet: Cell = { kind: "text", text: "Not yet", tone: "muted" };
-  // A month that is over can end on a day without sales, which is not ahead.
-  const loadedTo = daysAfter(latestActual, 7);
+  // A day without rows is one without sales only once the load has passed it.
+  const loaded =
+    metric.data_freshness && !hasGaps(metric.data_freshness)
+      ? dataThrough(metric.data_freshness)?.slice(0, 10)
+      : undefined;
   const isFuture = (period: Period) =>
-    period.from > latestActual &&
-    (period.from > loadedTo || period.to >= daysAfter(today, -7));
+    period.from > latestActual && (loaded === undefined || period.to >= loaded);
   // Ahead of time there is nothing to compare with, so the targets stand alone.
   const begun = periods.some(
     (period) => period.from <= today || grid.data?.total.has(period.from),
@@ -766,10 +776,10 @@ export function BudgetView({
   };
   /**
    * Whether a period's target is entered by a split and leaves out a value
-   * that sold: its sum is then no target for the whole metric. Not knowing
-   * what each value sold counts as leaving one out.
+   * that sold: its sum is then no target for the whole metric. Undefined
+   * while it is not known what each value sold.
    */
-  const isPartial = (period: Period): boolean => {
+  const isPartial = (period: Period): boolean | undefined => {
     const parts = holding(period);
     const [part] = parts;
     const level =
@@ -781,12 +791,15 @@ export function BudgetView({
     const members =
       level === by
         ? grid.data?.members
-        : level === entered
+        : level === splitBy
           ? sold.data?.members
           : undefined;
-    if (members === undefined) return true;
+    if (members === undefined) return undefined;
     return [...members].some(
       ([value, series]) =>
+        // Sales that name no value can have no target of their own.
+        value !== "null" &&
+        value !== "" &&
         (series.get(period.from) ?? 0) !== 0 &&
         !(parts.length > 0
           ? heldFor(period, value)
@@ -852,7 +865,7 @@ export function BudgetView({
           by === null
             ? grid.data?.total.get(from)
             : grid.data?.members.get(value)?.get(from),
-          by === null && isPartial(period) ? null : shown,
+          by === null && isPartial(period) !== false ? null : shown,
         ),
       },
     ];
@@ -870,6 +883,7 @@ export function BudgetView({
     let whole = true;
     let around: string | null = null;
     for (const period of some) {
+      if (by === null && isPartial(period) === true) whole = false;
       const parts = holding(period);
       if (parts.length === 0) {
         const { text, plan } = totalOf(period);
@@ -885,7 +899,13 @@ export function BudgetView({
           whole = false;
         continue;
       }
-      if (!heldFor(period)) whole = false;
+      if (
+        !heldFor(period) ||
+        (by !== null &&
+          parts.some((part) => dimensionOf(part) === by) &&
+          model.values.some((value) => !heldFor(period, value)))
+      )
+        whole = false;
       for (const part of parts) {
         if (counted.has(part.id)) continue;
         counted.add(part.id);
@@ -918,7 +938,11 @@ export function BudgetView({
         ? undefined
         : actuals.reduce((sum, value) => sum + value, 0),
       // Part of a target, or part of the actuals, is no comparison.
-      whole && !isFuture(last) && !some.some(isPartial) ? text : null,
+      whole &&
+        !isFuture(last) &&
+        some.every((period) => isPartial(period) === false)
+        ? text
+        : null,
     );
   };
   const at = periods.map((period, column) => ({ period, column }));
@@ -937,7 +961,7 @@ export function BudgetView({
                   period,
                   totalCell(period),
                   grid.data?.total.get(period.from),
-                  isPartial(period) ? null : totalOf(period).text,
+                  isPartial(period) === false ? totalOf(period).text : null,
                 ),
               }
             : {}),
@@ -986,19 +1010,21 @@ export function BudgetView({
 
   const place = (pasted: Pasted, reading: Reading) => {
     const next = new Map(drafts);
-    let lost = 0;
+    const lost: string[] = [];
     linesOf(pasted.block, reading).forEach((cells, line) => {
       const value = pasted.values[line];
       cells.forEach((text, column) => {
-        // The field shows the sign itself.
-        const entry = percent ? text.replace(/\s*%\s*$/u, "") : text;
+        const entry = unsigned(text);
         const period = pasted.periods[column];
         const cell =
           value === undefined || period === undefined
             ? undefined
             : inputCell(value, period);
         if (cell?.kind !== "input") {
-          lost += 1;
+          if (text !== "")
+            lost.push(
+              [value, period?.label].filter(Boolean).join(" ") || "One more",
+            );
           return;
         }
         if (entry === (storedText(cell.key) ?? "")) next.delete(cell.key);
@@ -1007,16 +1033,20 @@ export function BudgetView({
     });
     setDrafts(next);
     reset();
-    if (lost > 0)
+    if (lost.length > 0)
       setNotice(
-        `${String(lost)} pasted ${lost === 1 ? "cell" : "cells"} had no editable target.`,
+        `Not filled in, because ${lost.length === 1 ? "it takes" : "they take"} no target here: ${lost.slice(0, 3).join(", ")}${lost.length > 3 ? ` and ${String(lost.length - 3)} more` : ""}.`,
       );
   };
 
-  const paste = (block: string[][], line: number, column: number) => {
+  const paste = (copied: string[][], line: number, column: number) => {
     reset();
     const what = (by ?? "").replaceAll("_", " ");
-    const width = Math.max(0, ...block.map((row) => row.length));
+    const width = Math.max(0, ...copied.map((row) => row.length));
+    // A short row ends in blanks, so every reading fills in the same cells.
+    const block = copied.map((row) =>
+      Array.from({ length: width }, (_, at) => row[at] ?? ""),
+    );
     // One cell has one place, whatever is still to load.
     if (listing && (width > 1 || block.length > 1)) {
       setNotice(
@@ -1225,6 +1255,20 @@ export function BudgetView({
     () => (byDay ? periods : periodsOf(year, "month")),
     [byDay, periods, year],
   );
+  // Half a split's target is no line to hold the whole metric against.
+  const undrawn = drawnPeriods
+    .filter((period) =>
+      byDay || grain === "month"
+        ? isPartial(period) !== false
+        : (records.data ?? []).some(
+            (record) =>
+              dimensionOf(record) !== null &&
+              (record.from ?? "") <= period.to &&
+              (record.to ?? "") >= period.from,
+          ),
+    )
+    .map(({ from }) => from)
+    .join();
   const trendLines = useMemo(() => {
     const lines: Line[] = [
       {
@@ -1236,7 +1280,9 @@ export function BudgetView({
     const planned = drawnPeriods.map((period) => {
       if (hasPlan) return trend.data?.plan.get(period.from) ?? null;
       const text = targetOf(records.data ?? [], period, budget.kind);
-      return text === null ? null : Number(text);
+      return text === null || undrawn.split(",").includes(period.from)
+        ? null
+        : Number(text);
     });
     if (hasPlan || planned.some((value) => value !== null))
       lines.push({
@@ -1245,7 +1291,7 @@ export function BudgetView({
         plan: true,
       });
     return lines;
-  }, [drawnPeriods, trend.data, hasPlan, records.data, budget.kind]);
+  }, [drawnPeriods, trend.data, hasPlan, records.data, budget.kind, undrawn]);
   const categories = useMemo(
     () => drawnPeriods.map((period) => period.label),
     [drawnPeriods],
@@ -1522,6 +1568,13 @@ export function BudgetView({
       {(grid.isError || trend.isError) && (
         <p role="alert" className="text-worse">
           The actual values could not be read.
+        </p>
+      )}
+      {sold.isError && splitBy !== null && (
+        <p role="alert" className="text-worse">
+          Targets set by {splitBy.replaceAll("_", " ")} show no variance here,
+          because the actual values by {splitBy.replaceAll("_", " ")} could not
+          be read.
         </p>
       )}
       {open && known.isError && (
