@@ -35,7 +35,9 @@ What was tried and left out:
 
 How publish makes them:
 
-1. It seals the generation's Parquet as before, in private staging.
+1. It seals the generation's Parquet as before, in private staging, then opens
+   that folder to group 1000 for reading. That lets the child in step 3 read it,
+   and anfra too, before the run is published (`docs/security/threat_model.md`).
 2. It refuses with `build.disk_floor` unless twice the run's Parquet is free
    above the floor, on the lake's disk and on the marts' disk, and both
    amounts when one disk holds them.

@@ -5859,7 +5859,14 @@ field, the measured value, the rule and a suggestion.
 These size, space, owner and live-builder refusals also apply without syncs:
 every served mart needs the same protection from later build steps.
 
-Private staging keeps a step from opening a copy before installation. A lock on
+The staging folder is 0700 until every mart in it is sealed. When the run also
+gets a table file, the folder then opens to group 1000 for reading, because the
+uid 1000 child that writes that file reads the sealed Parquet. anfra runs as the
+same user and group, so a taken-over anfra could read a run before it is
+published, and one whose publish is then refused. Neither can write there, the
+catalog copy stays 0600, and nothing else is in the folder yet. A publish killed
+in that window leaves the folder readable to the same group until it is removed.
+Put nothing in staging that group 1000 must not read. A lock on
 the staging folder lives as long as its publish or copy child. Worker start,
 prune and model diagnostics remove staging nobody holds, and the storage report
 counts what remains. They skip names a step planted in the root.
