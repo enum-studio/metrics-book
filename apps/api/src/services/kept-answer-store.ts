@@ -297,7 +297,8 @@ export function keptAnswerStore(options: {
       parts: StoredRowsParts,
       rows: AnswerRow[][],
     ) {
-      dropped.delete(key);
+      // A key deleted here stays unread from Postgres for its minute: its
+      // delete may still wait in the queue, and memory holds the new answer.
       if (macKey === undefined || pending >= PENDING_WRITES) return;
       // The stamp the answer was compiled under, read now, not at write time:
       // a stamp that changes while the write waits never labels this SQL.
