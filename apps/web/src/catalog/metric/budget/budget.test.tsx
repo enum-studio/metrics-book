@@ -700,6 +700,10 @@ describe("a block pasted into a split", () => {
     expect(container.textContent).toContain(
       "the country values are still loading",
     );
+    // One cell copied from a spreadsheet ends in a line break.
+    await pasteInto("DK Jan 2027", "5\r\n");
+    expect(filled()).toEqual({ "DK Jan 2027": "5" });
+    await click("Discard changes");
     read.reject(new Error("down"));
     await vi.waitFor(() => {
       expect(container.textContent).toContain("Some values may be missing");

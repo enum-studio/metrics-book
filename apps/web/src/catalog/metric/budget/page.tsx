@@ -334,7 +334,9 @@ export function BudgetView({
   // A split's lines are known once both reads are in. Until then a pasted
   // block cannot be told apart, and after a failure it never is for certain.
   const listing =
-    by !== null && date !== null && (grid.isPending || known.isLoading);
+    by !== null &&
+    date !== null &&
+    (grid.isPending || (open && member !== null && known.isPending));
   const unlisted =
     by !== null && (date === null || grid.isError || (open && known.isError));
   const model = useMemo(
@@ -823,14 +825,15 @@ export function BudgetView({
   const paste = (block: string[][], line: number, column: number) => {
     reset();
     const what = (by ?? "").replaceAll("_", " ");
-    if (listing) {
+    const width = Math.max(0, ...block.map((row) => row.length));
+    // One cell has one place, whatever is still to load.
+    if (listing && (width > 1 || block.length > 1)) {
       setNotice(
         `Nothing was pasted, because the ${what} values are still loading. Paste again once they show.`,
       );
       return;
     }
     const columns = begun ? 3 : 1;
-    const width = Math.max(0, ...block.map((row) => row.length));
     const readings = readingsOf(block, {
       lines: lines.length - line,
       periods: periods.length - column,
