@@ -453,7 +453,12 @@ export function BudgetView({
     replace(
       target.by,
       target.records.map(({ id }) => id),
-      writtenOut(target, budget.kind, budget.scale),
+      // To the cent: a day's share is read and changed by a person.
+      writtenOut(
+        target,
+        budget.kind,
+        percent ? budget.scale : Math.min(budget.scale, 2),
+      ),
     );
   };
   /** One target for a period in place of those of its days or months. */
@@ -864,7 +869,8 @@ export function BudgetView({
       : []),
   ];
   const invalid = changed.some(({ key }) => problemFor(key) !== undefined);
-  // An answer that arrives after the person moved on belongs to no view here.
+  // A review that arrives after the person moved on belongs to no view here. A
+  // save did or did not happen wherever they are, so they always hear of it.
   const viewNow = useRef(view);
   useEffect(() => {
     viewNow.current = view;
@@ -886,14 +892,18 @@ export function BudgetView({
         if (viewNow.current === view) setReview(answer);
       } else {
         setDraft((now) => (now?.view === view ? null : now));
-        if (viewNow.current === view) {
-          setReview(null);
-          setSaved(true);
-        }
+        if (viewNow.current === view) setReview(null);
+        setSaved(true);
         await client.invalidateQueries({ queryKey: ["budget", "records"] });
       }
     } catch (error) {
-      if (viewNow.current !== view) return;
+      if (viewNow.current !== view) {
+        if (!dryRun)
+          setFailure(
+            `The targets you were saving when you left their view are not saved. ${error instanceof ApiError ? refusalText(error) : error instanceof Error ? error.message : String(error)}`,
+          );
+        return;
+      }
       setReview(null);
       if (!(error instanceof ApiError)) {
         setFailure(error instanceof Error ? error.message : String(error));
@@ -1108,8 +1118,9 @@ export function BudgetView({
         </p>
       )}
       {/* What was reviewed or is being saved is what was typed, so nothing
-          changes until the answer is in. */}
-      <fieldset disabled={busy} className="min-w-0 space-y-5">
+          changes until the answer is in. Not a disabled fieldset: Chrome can
+          give the table's container no size inside one. */}
+      <div data-entry inert={busy} aria-busy={busy} className="space-y-5">
         {budget.can_set &&
           longer
             .filter(({ records: [first] }) => !replacing.has(first?.id ?? ""))
@@ -1153,7 +1164,7 @@ export function BudgetView({
           onEdit={edit}
           onPaste={paste}
         />
-      </fieldset>
+      </div>
       {(grid.isError || trend.isError) && (
         <p role="alert" className="text-worse">
           The actual values could not be read.
@@ -1168,7 +1179,7 @@ export function BudgetView({
           data-save-bar
           // While there are changes the bar stays in view: the days run past
           // the screen, and what they add up to is what is being decided.
-          className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${editing ? "sticky bottom-0 z-10 border-t border-border bg-surface pt-3 pb-[calc(var(--spacing)*3+var(--safe-bottom,0px))]" : ""}`}
+          className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${editing ? "sticky bottom-0 z-10 border-t border-border bg-surface pt-3 pb-[calc(var(--space-3)+var(--safe-bottom,0px))]" : ""}`}
         >
           <div className="min-w-0 flex-1 basis-64 space-y-1">
             {total}
@@ -1302,6 +1313,8 @@ export default function MetricBudget() {
         <p className="mt-4 text-ink-secondary">This metric takes no target.</p>
       ) : (
         <BudgetView
+          // A draft belongs to its metric: jumping to another starts afresh.
+          key={qualifiedMetricName(dataset, result.data.name)}
           dataset={dataset}
           metric={result.data}
           budget={budget}

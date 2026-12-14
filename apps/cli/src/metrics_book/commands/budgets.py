@@ -106,7 +106,9 @@ def owner_roles(project: Path, metric: str) -> dict[str, object]:
     allowed: set[str] = set()
     for d in read_writes(project, "actions"):
         action = d.document if isinstance(d.document, dict) else {}
-        if d.name == "set_budget":
+        target = action.get("target")
+        writes = target.get("records") if isinstance(target, dict) else None
+        if d.name == "set_budget" and writes in {each.name for each in listing}:
             # `owners: true` names every owner; without it the file's roles do.
             allowed = set(map(str, action.get("roles") or []))
             if action.get("owners") is True:

@@ -708,7 +708,12 @@ def test_owners_leaves_out_a_role_the_action_is_closed_to(shop: Path) -> None:
 
 
 def test_owners_says_so_when_no_action_sets_the_target(shop: Path) -> None:
-    (shop / "actions/set_budget.yml").unlink()
-    result = CliRunner().invoke(app, ["budgets", "owners", "total_net_sales_excl_vat"])
-    assert result.exit_code == 0, result.output
-    assert "total_net_sales_excl_vat: no one can set it" in result.output
+    path = shop / "actions/set_budget.yml"
+    arguments = ["budgets", "owners", "total_net_sales_excl_vat"]
+    # An action that writes another type sets no target.
+    path.write_text(path.read_text().replace("records: budget", "records: annotation"))
+    for _ in range(2):
+        result = CliRunner().invoke(app, arguments)
+        assert result.exit_code == 0, result.output
+        assert "total_net_sales_excl_vat: no one can set it" in result.output
+        path.unlink(missing_ok=True)

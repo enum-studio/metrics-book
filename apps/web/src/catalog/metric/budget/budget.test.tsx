@@ -1119,6 +1119,15 @@ describe("a month's days", () => {
     });
   });
 
+  it("shares a month to the cent, whatever decimals a target may hold", async () => {
+    seedJune([record("2027-06-01", "100")]);
+    await show(JUNE, { budget: { ...DAILY, scale: 4 } });
+    await click("Set Jun 2027 by day");
+    expect(input("Target Tue 1 Jun")?.value).toBe("3.33");
+    expect(input("Target Wed 30 Jun")?.value).toBe("3.43");
+    expect(daysTotal()).toBe("Jun 2027: 100, was 100");
+  });
+
   it("writes a month's target out over its days, and replaces it in one write", async () => {
     seedJune([record("2027-06-01", "900000")]);
     await show(JUNE, { budget: DAILY });
@@ -1469,8 +1478,10 @@ describe("a month's days", () => {
       }) as ReturnType<typeof api.POST>,
     );
     await type("Target Jan 2027", "100");
-    const held = () => input("Target Feb 2027")?.matches(":disabled");
+    const held = () => input("Target Feb 2027")?.closest("[inert]") !== null;
     expect(held()).toBe(false);
+    // Chrome can give the table no size inside a fieldset.
+    expect(container.querySelector("table")?.closest("fieldset")).toBeNull();
     await click("Review changes");
     expect(held()).toBe(true);
     await act(async () => {
@@ -1501,6 +1512,28 @@ describe("a month's days", () => {
     });
     expect(button("Save 1 target")).toBeUndefined();
     expect(container.querySelector("[data-review]")).toBeNull();
+  });
+
+  it("says a save failed even after the view has changed", async () => {
+    seed(2027, []);
+    await show({ year: 2027 });
+    const post = vi.spyOn(api, "POST").mockResolvedValue(answer(1));
+    await type("Target Jan 2027", "100");
+    await click("Review changes");
+    let fail: (error: Error) => void = () => undefined;
+    post.mockReturnValue(
+      new Promise((_, reject) => {
+        fail = reject;
+      }) as ReturnType<typeof api.POST>,
+    );
+    await click("Save 1 target");
+    await show({ year: 2027, grain: "quarter" });
+    await act(async () => {
+      fail(new Error("The server did not answer."));
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("are not saved.");
+    expect(container.textContent).toContain("The server did not answer.");
   });
 
   it("tells an owner the action is kept for others", async () => {
