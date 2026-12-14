@@ -56,7 +56,8 @@ def main() -> None:
     )
     with duckdb.connect() as connection:
         connection.execute(
-            f"copy (select i from range(5) t(i)) to '{MARTS_STORE}' (format parquet)"
+            "copy (select i from range(5) t(i)) "
+            "to '/data/marts/preview-reader-probe.parquet' (format parquet)"
         )
     MARTS_STORE.chmod(0o640)
     observations = []

@@ -116,7 +116,7 @@ export function keepTagCatalogsWarm(
     client.on("error", lost);
     listener = client;
     try {
-      await client.query(`listen ${CATALOG_CHANGE_CHANNEL}`);
+      await client.query("listen catalog_change");
     } catch (error) {
       // A lost connection may have dropped it already, with its own report.
       if (listener === client) {
@@ -146,7 +146,7 @@ export function keepTagCatalogsWarm(
       if (!client) return;
       let broken = true;
       try {
-        await client.query(`unlisten ${CATALOG_CHANGE_CHANNEL}`);
+        await client.query("unlisten catalog_change");
         broken = false;
       } catch {
         // Released as broken: the pool closes it.

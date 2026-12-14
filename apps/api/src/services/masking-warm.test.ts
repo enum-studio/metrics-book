@@ -229,7 +229,7 @@ describe(`channel ${CATALOG_CHANGE_CHANNEL}`, () => {
   /** Resolves on the next notice on the channel, or false after two seconds. */
   async function listening() {
     const client = await api.connect();
-    await client.query(`listen ${CATALOG_CHANGE_CHANNEL}`);
+    await client.query("listen catalog_change");
     const next = () =>
       new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => {
@@ -246,7 +246,7 @@ describe(`channel ${CATALOG_CHANGE_CHANNEL}`, () => {
     return {
       next,
       close: async () => {
-        await client.query(`unlisten ${CATALOG_CHANGE_CHANNEL}`);
+        await client.query("unlisten catalog_change");
         client.release();
       },
     };

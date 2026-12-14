@@ -38,8 +38,7 @@ def verdict_marts(built: Path) -> duckdb.DuckDBPyConnection:
     database (lake.PLAIN_FILE), attached under the lake's alias. The catalog's
     marts are a real lake; these load no extension."""
     connection = duckdb.connect(config=dict(lake.CLOSED))
-    path = str(built.parent / lake.PLAIN_FILE).replace("'", "''")
-    connection.execute(f"attach '{path}' as {lake.ALIAS} (read_only)")
+    lake.attach_plain(connection, built.parent / lake.PLAIN_FILE, read_only=True)
     return connection
 
 

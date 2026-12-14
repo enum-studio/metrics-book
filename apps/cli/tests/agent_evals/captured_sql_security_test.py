@@ -532,15 +532,15 @@ def test_wholesale_capture_decisions(tmp_path: Path, mode: str) -> None:
         / runpy.run_path(str(CORE / "stack/agent_evals/execute.py"))["MARTS_FILE"]
     )
     with duckdb.connect(str(verdict_marts)) as database:
-        database.execute(f"create schema {lake.SCHEMA}")
+        database.execute("create schema marts")
 
     def marts_of(path: Path) -> "duckdb.DuckDBPyConnection":
         if path == catalog:
             connection = lake.connect(lake.folder_of(catalog))
         else:
             connection = duckdb.connect()
-            connection.execute(f"attach '{verdict_marts}' as {lake.ALIAS}")
-        connection.execute(f"use {lake.ALIAS}")
+            lake.attach_plain(connection, verdict_marts)
+        connection.execute("use lake")
         return connection
 
     for path in (catalog, warehouse):
