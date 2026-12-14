@@ -659,8 +659,8 @@ it("counts one read for each visit a browser makes to a page, and every person w
       ],
     );
   };
-  const visit = (page: string, who = alice) =>
-    write({ page, who, action: "record_visit" });
+  const visit = (page: string, who = alice, when?: string) =>
+    write({ page, who, action: "record_visit", ...(when && { when }) });
   /** The rows the api writes as a page opens: definition, data, then the visit. */
   const click = async (page: string, who = alice) => {
     await write({ page, who });
@@ -709,6 +709,25 @@ it("counts one read for each visit a browser makes to a page, and every person w
   await write({ page: "old", when: "now() - interval '2 days'" });
   await visit("old");
   await visit("no-such-page");
+  // The page of the very address goes before the entity page beside it, as the
+  // api picks it, whichever was read last.
+  await click("partners/new");
+  await write({ page: "partners/[id]" });
+  await visit("partners/P-1");
+  await visit("partners/new");
+  // A path is never read as a pattern: one that would not parse as one, one
+  // that would match another page, and one that would not match itself.
+  await write({ page: "sales (EU/[id]" });
+  await visit("sales (EU/S+1");
+  await write({ page: "v1.2/[id]" });
+  await visit("v1x2/q");
+  await visit("v1.2/a/b");
+  await visit("v1.2/");
+  await click("regions (EU)");
+  // Read before midnight UTC and come back to after it: a reader on each day.
+  const midnight = "date_trunc('day', now(), 'UTC')";
+  await write({ page: "late", when: `${midnight} - interval '1 minute'` });
+  await visit("late", alice, midnight);
   await rollup();
   const first = {
     agent: [1, 0],
@@ -716,7 +735,13 @@ it("counts one read for each visit a browser makes to a page, and every person w
     back: [2, 1],
     click: [1, 1],
     "customers/[id]": [1, 1],
+    "partners/[id]": [1, 1],
+    "partners/new": [2, 1],
+    "regions (EU)": [1, 1],
+    "sales (EU/[id]": [1, 1],
+    "v1.2/[id]": [1, 1],
     filtered: [1, 1],
+    late: [2, 2],
     left: [1, 1],
     old: [1, 1],
     theirs: [1, 1],
@@ -733,6 +758,37 @@ it("counts one read for each visit a browser makes to a page, and every person w
   await visit("click");
   await rollup();
   expect(await counted()).toEqual({ ...first, click: [2, 1] });
+});
+
+it("finds a visit's page among a day of reads without reading them all for each visit", async () => {
+  const who = `${alice}-many`;
+  await migrator.query(
+    `insert into audit_event(principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status)
+      select 'person',$1,'browser',gen_random_uuid(),'view','page','page:many/'||(n % 20),'allow','ok' from generate_series(1,10000) n
+      union all
+      select 'person',$1,'browser',gen_random_uuid(),'record_visit','recent_visit','page:none/'||n,'allow','ok' from generate_series(1,500) n`,
+    [who],
+  );
+  // Rows read, not time: one look at every read for each visit is 5 million.
+  const client = await jobs.connect();
+  try {
+    await client.query("begin");
+    await client.query("select usage_rollup('0 seconds')");
+    const { rows } = await client.query<{ read: number }>(
+      `select (seq_tup_read + coalesce(idx_tup_fetch, 0))::integer as read
+        from pg_stat_xact_user_tables where relname = 'audit_event'`,
+    );
+    await client.query("commit");
+    expect(rows[0]?.read).toBeGreaterThan(10_000);
+    expect(rows[0]?.read).toBeLessThan(500_000);
+  } finally {
+    client.release();
+  }
+  const { rows } = await migrator.query<{ keys: number; reads: number }>(
+    "select count(*)::integer as keys, sum(reads)::integer as reads from usage_read where principal_id=$1",
+    [who],
+  );
+  expect(rows).toEqual([{ keys: 20, reads: 0 }]);
 });
 
 it("counts what the browser read ahead of a click only once the person opened the page", async () => {

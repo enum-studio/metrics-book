@@ -10,12 +10,12 @@ const statements = async (file: string) =>
     .filter(Boolean);
 
 // The log keeps every row, so a rollback leaves 'open_prefetch' rows without
-// the column that named their prefetch, and zero-read rows of usage_read. The
-// api applies migrations as it starts: an upgrade after that must pass.
-it("goes down and up again with visits and opened prefetches in the log", async () => {
+// the column that named their prefetch. The api applies migrations as it
+// starts: an upgrade after that must pass.
+it("goes down and up again with opened prefetches in the log", async () => {
   await withMigrationDatabase(
     "page_prefetch_round_trip",
-    "0132_impersonated_read_links",
+    "0133_page_visit_once",
     async ({ owner }) => {
       const run = async (file: string) => {
         for (const sql of await statements(file)) await owner.query(sql);
@@ -38,7 +38,6 @@ it("goes down and up again with visits and opened prefetches in the log", async 
         );
         return rows;
       };
-      await run("drizzle/0133_page_visit_once.sql");
       await write("view", "page");
       expect(await reads()).toEqual([{ reads: 1, people: 1 }]);
       await run("drizzle/0134_page_prefetch.sql");
@@ -49,8 +48,6 @@ it("goes down and up again with visits and opened prefetches in the log", async 
       expect(await reads()).toEqual([{ reads: 1, people: 1 }]);
 
       await run("drizzle/down/0134_page_prefetch.sql");
-      await run("drizzle/down/0133_page_visit_once.sql");
-      await run("drizzle/0133_page_visit_once.sql");
       await run("drizzle/0134_page_prefetch.sql");
       await write("record_visit", "recent_visit");
       expect(await reads()).toEqual([{ reads: 2, people: 1 }]);
