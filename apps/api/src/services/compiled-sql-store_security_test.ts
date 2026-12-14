@@ -142,26 +142,26 @@ describe("a stored compile", () => {
   });
 
   it.each([
-    ["sql", "'select secret as n from marts.other'"],
-    ["sql", "sql || ' '"],
-    ["columns", `replace(columns, 'order_count', 'customer_id')`],
-    ["columns", "null"],
-    ["data_source", "'other'"],
-    ["data_source", "null"],
-    ["dataset", "'ecommerce_profit'"],
-    ["aql", "aql || ' '"],
-    ["input", "null"],
-    ["input", `'{"filters":[]}'::jsonb`],
-    ["semantic_source_digest", `repeat('b', 64)`],
-    ["utc_day", "utc_day + 1"],
-    ["mac", "null"],
-    ["mac", `repeat('0', 64)`],
-    ["mac", `translate(mac, '0123456789abcdef', '123456789abcdef0')`],
+    "update compiled_sql set sql = 'select secret as n from marts.other'",
+    "update compiled_sql set sql = sql || ' '",
+    "update compiled_sql set columns = replace(columns, 'order_count', 'customer_id')",
+    "update compiled_sql set columns = null",
+    "update compiled_sql set data_source = 'other'",
+    "update compiled_sql set data_source = null",
+    "update compiled_sql set dataset = 'ecommerce_profit'",
+    "update compiled_sql set aql = aql || ' '",
+    "update compiled_sql set input = null",
+    `update compiled_sql set input = '{"filters":[]}'::jsonb`,
+    "update compiled_sql set semantic_source_digest = repeat('b', 64)",
+    "update compiled_sql set utc_day = utc_day + 1",
+    "update compiled_sql set mac = null",
+    "update compiled_sql set mac = repeat('0', 64)",
+    "update compiled_sql set mac = translate(mac, '0123456789abcdef', '123456789abcdef0')",
   ])(
-    "with %s changed to %s is never held, is deleted and says why without its SQL",
-    async (column, value) => {
+    "after %s is never held, is deleted and says why without its SQL",
+    async (change) => {
       const key = await storedRow();
-      await migrator.query(`update compiled_sql set ${column} = ${value}`);
+      await migrator.query(change);
       const reader = apiProcess();
       expect(await reader.store.get(key)).toBeUndefined();
       await settled(0);
