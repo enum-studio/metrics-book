@@ -387,9 +387,11 @@ describe("held SQL that ran without a compile", () => {
     });
     failing.store.recheck(read("failed"));
     await failing.store.settled();
+    // Nor is one still waiting when the store closes forgotten.
+    failing.store.recheck(read("waiting"));
     await failing.store.close();
     failing.store.recheck(read("closed"));
-    expect(told).toEqual(["failed false", "closed false"]);
+    expect(told).toEqual(["failed false", "waiting false", "closed false"]);
   });
 
   it("of a row-scoped request is never written to Postgres by the check", async () => {
@@ -418,6 +420,7 @@ describe("held SQL that ran without a compile", () => {
     own.store.anfraRestarted();
     expect(await own.store.get(key, false)).toBeUndefined();
     // Compiled before the restart, kept after it: neither held nor stored.
+    expect(own.store.stale(key, before)).toBe(true);
     own.store.set(key, before, asked);
     await delay(100);
     expect(await own.store.get(key, false)).toBeUndefined();

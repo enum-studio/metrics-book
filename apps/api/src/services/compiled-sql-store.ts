@@ -244,6 +244,7 @@ export function sharedCompiledSql(options: {
   rechecked?: (report: RecheckReport) => Promise<void>;
 }): CompiledSql & {
   recheck(check: CompiledRecheck): void;
+  stale(key: string, kept: KeptSql): boolean;
   /**
    * An anfra process restarted: what memory holds may be another compiler's,
    * so it is dropped, and the compiler is read again.
@@ -317,8 +318,10 @@ export function sharedCompiledSql(options: {
   };
   // SQL anfra replaced here does not come back through a read that compiled
   // it before the check and ends after it.
+  const stale = (key: string, kept: KeptSql) =>
+    kept.at <= forgotten || isRefused(key, kept.sql);
   const remember = (key: string, kept: KeptSql) => {
-    if (kept.at > forgotten && !isRefused(key, kept.sql)) memory.set(key, kept);
+    if (!stale(key, kept)) memory.set(key, kept);
   };
   let stamp: Promise<string | null> | undefined;
   let stampAt = 0;
@@ -418,8 +421,7 @@ export function sharedCompiledSql(options: {
     if (
       stamp === null ||
       kept.origin !== "compiled" ||
-      kept.at <= forgotten ||
-      isRefused(key, kept.sql) ||
+      stale(key, kept) ||
       Buffer.byteLength(kept.sql) > STORED_SQL_BYTES
     )
       return;
@@ -779,6 +781,7 @@ export function sharedCompiledSql(options: {
   return {
     ...shared,
     recheck,
+    stale,
     settled: async () => {
       await checking;
     },
@@ -800,6 +803,8 @@ export function sharedCompiledSql(options: {
       if (aheadTimer !== undefined) clearTimeout(aheadTimer);
       aheadTimer = undefined;
       await Promise.all([reprobing, ahead, checking]);
+      // Not checked: no answer of theirs is persisted.
+      for (const id of [...unsettled.keys()]) settle(id, false);
     },
     recentDatasets: async (limit) =>
       (await probeOrder(pool, catalog)).slice(0, limit),

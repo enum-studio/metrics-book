@@ -119,6 +119,14 @@ describe("the kept answer store", () => {
     await expect.poll(() => apiProcess().header(KEY)).toBeUndefined();
   });
 
+  it("drops an answer whose write is still queued when it is deleted", async () => {
+    const first = apiProcess();
+    first.keep(KEY, HEADER, PARTS, [[["1"]]]);
+    first.delete(KEY);
+    await first.flush();
+    expect(await apiProcess().header(KEY)).toBeUndefined();
+  });
+
   it("serves no row a writer of the table changed or planted, and deletes it", async () => {
     const first = apiProcess();
     first.keep(KEY, HEADER, PARTS, [[["h_0000000000000000"]]]);

@@ -166,13 +166,13 @@ import {
   answerRecorder,
   maskSetOf,
   persistAnswer,
-  persistWhenChecked,
   queryAnswerCache,
   queryAnswerKey,
   type QueryAnswerCache,
   servedGeneration,
+  settleAnswer,
 } from "./query-answers.js";
-import type { KeptAnswerStore } from "./kept-answer-store.js";
+import type { KeptAnswerStore, StoredRowsParts } from "./kept-answer-store.js";
 
 /** Keys kept as ones whose compiled SQL never runs as SQL, the oldest out first. */
 const AQL_ONLY_KEYS = 10_000;
@@ -3567,7 +3567,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
               let answerKept = false;
               // SQL compiled before this request ran, with no compile since.
               const heldRan = ran.compiled && proved?.kept === true;
-              let persistChecked: (() => void) | undefined;
+              // What this answer is persisted under once its SQL was checked.
+              let checkedParts: StoredRowsParts | undefined;
+              // The SQL this request compiled was replaced, or anfra restarted,
+              // while it ran: nothing would check its answer.
+              const staleRan =
+                ran.compiled &&
+                proved?.key != null &&
+                proved.held !== undefined &&
+                !proved.kept &&
+                compiledSql.stale?.(proved.key, proved.held) === true;
               if (
                 noTimestampBounds &&
                 (fixedDates ||
@@ -3656,6 +3665,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               if (
                 recorder !== undefined &&
                 answerKey !== null &&
+                !staleRan &&
                 noTimestampBounds &&
                 (verifyAll === undefined ||
                   (executionVerified && stream.matched)) &&
@@ -3693,14 +3703,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       sql: answer.sql,
                       mask: answer.mask,
                     };
-                    if (heldRan)
-                      persistChecked = persistWhenChecked(
-                        queryAnswers,
-                        keptStore,
-                        answerKey,
-                        rowsParts,
-                        masking && ((rows) => masking.mask(rows)),
-                      );
+                    if (heldRan) checkedParts = rowsParts;
                     else
                       persistAnswer(
                         keptStore,
@@ -3708,7 +3711,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                         answer,
                         answer.batches,
                         rowsParts,
-                        masking && ((rows) => masking.mask(rows)),
+                        masking,
                       );
                   }
                 }
@@ -3722,13 +3725,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   request: { dataset, aql, input },
                   ...(sqlDay !== undefined && { day: sqlDay }),
                   ...(sharedCompile && { shared: sharedCompile }),
-                  settled: (same) => {
-                    if (same) persistChecked?.();
-                    else if (answerKey !== null) {
-                      queryAnswers.delete(answerKey);
-                      keptStore?.delete(answerKey);
-                    }
-                  },
+                  settled: settleAnswer({
+                    answers: queryAnswers,
+                    store: keptStore,
+                    key: answerKey,
+                    parts: checkedParts,
+                    masking,
+                  }),
                 });
               // Whoever waits for this read looks it up now, or runs its own.
               flightLead?.end({ kept: answerKept });

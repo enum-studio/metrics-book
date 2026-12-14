@@ -316,10 +316,14 @@ export function keptAnswerStore(options: {
         for (const [held, until] of dropped)
           if (until <= now()) dropped.delete(held);
       dropped.set(key, now() + DROPPED_MS);
-      void pool
-        .query("delete from kept_answer where kind = 'header' and key = $1", [
-          key,
-        ])
+      // After the writes queued before it, so none puts the header back.
+      queue = queue
+        .then(async () => {
+          await pool.query(
+            "delete from kept_answer where kind = 'header' and key = $1",
+            [key],
+          );
+        })
         .catch(failed("delete"));
     },
     /** Waits for the writes started so far. */

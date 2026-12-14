@@ -3561,12 +3561,12 @@ describe("SQL anfra compiled, run without compiling it again", () => {
       const first = watched();
       await serving(first.inner, apiProcess()).queries.queryDataset(reader(), {
         dataset,
-        aql: byCountry,
+        aql: byCustomer,
         limit: 100,
       });
       await settled(1);
       for (const same of [true, false]) {
-        const persisted: string[] = [];
+        const persisted: (string | boolean | null)[][] = [];
         const deleted: string[] = [];
         const checks: CompiledRecheck[] = [];
         const store = apiProcess();
@@ -3585,7 +3585,8 @@ describe("SQL anfra compiled, run without compiling it again", () => {
             enabled: true,
             header: () => Promise.resolve(undefined),
             rows: () => Promise.resolve(undefined),
-            keep: (at) => void persisted.push(at),
+            keep: (_at, _kept, _parts, rows) =>
+              void persisted.push(...rows.flat()),
             delete: (at) => void deleted.push(at),
             flush: () => Promise.resolve(),
           },
@@ -3593,7 +3594,7 @@ describe("SQL anfra compiled, run without compiling it again", () => {
         const ask = () =>
           queries.queryDataset(viewer(), {
             dataset,
-            aql: byCountry,
+            aql: byCustomer,
             limit: 100,
           });
         await ask();
@@ -3601,12 +3602,53 @@ describe("SQL anfra compiled, run without compiling it again", () => {
         expect(checks).toHaveLength(1);
         expect(persisted).toEqual([]);
         checks[0]?.settled?.(same);
-        expect([persisted.length, deleted.length]).toEqual(
-          same ? [1, 0] : [0, 1],
-        );
+        expect(deleted).toHaveLength(same ? 0 : 1);
+        // Persisted late, and masked all the same: a masked reader gets these
+        // rows as they are.
+        expect(persisted.length > 10).toBe(same);
+        expect(
+          persisted.every(
+            ([c]) =>
+              c === null ||
+              (typeof c === "string" && /^h_[0-9a-f]{16}$/u.test(c)),
+          ),
+        ).toBe(true);
         // Dropped from memory too: the next read runs.
         await ask();
         expect(asked.rows).toBe(same ? 1 : 2);
+      }
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("keeps no answer of a compile anfra restarted under while it ran", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      for (const stale of [false, true]) {
+        const { inner, ran } = watched();
+        const { queries, asked } = services(
+          sha256,
+          [],
+          false,
+          undefined,
+          inner,
+          queryAnswerCache(),
+          undefined,
+          true,
+          { ...apiProcess(), stale: () => stale },
+        );
+        const ask = () =>
+          queries.queryDataset(viewer(), {
+            dataset,
+            aql: byCustomer,
+            limit: 100,
+          });
+        await ask();
+        expect(ran).toEqual(["sql compiled"]);
+        await ask();
+        expect(asked.rows).toBe(stale ? 2 : 1);
+        await migrator.query("delete from compiled_sql");
       }
     } finally {
       await served.drop();

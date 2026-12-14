@@ -502,6 +502,11 @@ export interface CompiledSql {
    * replaced. Absent where nothing can check: held SQL then runs as AQL.
    */
   recheck?(check: CompiledRecheck): void;
+  /**
+   * Whether SQL compiled here may be another compiler's by now: anfra has
+   * restarted since, or has compiled the key otherwise.
+   */
+  stale?(key: string, kept: KeptSql): boolean;
 }
 
 /** SQL that ran without a compile for its request, to compile again after it. */
