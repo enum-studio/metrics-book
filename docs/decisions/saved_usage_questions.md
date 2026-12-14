@@ -90,8 +90,9 @@ all. Counting only the definition would have kept that second fault.
   has an allowed `view` of, from a day before the visit to five minutes after
   it: the page at that very address, else the entity page it belongs to, under
   its own path, `customers/[id]`. Without one it counts nothing, so a made-up
-  visit cannot add a page or a reader. Over a batch longer than a day, a page
-  read both before and after that time counts too; its person did read it.
+  visit adds no page its person was refused and nobody but that person. In one
+  batch, a page read both before and after that time can count too; its person
+  did read it.
 - **One step with nested loops off.** The rollup runs on rows nothing has
   analyzed yet. On a low estimate Postgres paired every visit with every page
   anyone read, and a day of 5,000 people did not finish in a minute. The match

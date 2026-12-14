@@ -10867,12 +10867,13 @@ MCP `ask_question` tool are added in later waves and extend this section.
   come from `record_visit` rows, which any person can write for an address
   they choose, 120 a minute. The rollup counts one only when that person has
   an allowed `view` of that page in the browser, from a day before it to five
-  minutes after it, so a visit cannot name a page they were refused or make up
-  a page or a reader. Someone can still inflate the reads of a page they may
-  open, as they could by reloading it; the count of people does not move.
-  Paths are compared by segment and never read as a pattern, and each person's
-  pages are gathered once a run, without nested loops, so neither an odd file
-  name nor a flood of visits stops the rollup.
+  minutes after it, so a visit cannot name a page they were refused, make up a
+  page or add anyone but its own person. Someone can still inflate the reads of
+  a page they may open, as they could by reloading it, and can count as a
+  reader of it once more just after midnight UTC. Paths are compared by segment
+  and never read as a pattern, and each person's pages are gathered once a run,
+  without nested loops, so neither an odd file name nor a flood of visits stops
+  the rollup.
 - **A read ahead of a click is a full read.** A browser may read a page while
   the pointer rests on its link (`docs/decisions/page_prefetch.md`). The
   `X-Page-Prefetch` header marks it, and only a person's own browser session
