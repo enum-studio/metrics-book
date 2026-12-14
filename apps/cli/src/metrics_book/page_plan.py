@@ -13,7 +13,8 @@ window merges into it when no bucket holds dates of both, or every bucket
 that does lies wholly inside both), a sparkline is one query and its
 previous sparkline a second unless the page's default comparison is a prior
 year less than a year back (a week bucket never holds dates of both then),
-each table and statement label is its own query, a
+each statement label is its own query, a table is one query per dataset it
+reads and one more per dataset its Total row covers, a
 profit and loss statement's line totals merge like tile numbers and its
 columns are one query per dataset and date field, and guide figures are left
 out. A dataset with row rules merges only within one period on the server,
@@ -120,9 +121,12 @@ def plan_page(
                         scalar(metric, field, at, block)
                         columns.add((metric.dataset, field))
                     own.extend(PlannedQuery(at, (block,)) for _ in columns)
-                elif (kind == "table" and table_planned(inputs)) or (
-                    kind == "statement" and entity and "label" in inputs
-                ):
+                elif kind == "table" and table_planned(inputs):
+                    own.extend(
+                        PlannedQuery(at, (block,))
+                        for _ in range(table_queries(inputs, ref))
+                    )
+                elif kind == "statement" and entity and "label" in inputs:
                     own.append(PlannedQuery(at, (block,)))
     merged = [
         PlannedQuery(
@@ -144,6 +148,20 @@ def sparkline_queries(compare: str, period: str) -> int:
     if compare == "none":
         return 1
     return 1 if compare == "prior_year" and period != "last_year" else 2
+
+
+def table_queries(
+    inputs: Mapping[str, Any], ref: Callable[[object], MetricRef | None]
+) -> int:
+    """One query per dataset a table reads, its main one included, and with
+    `totals` one more per dataset that answers a metric column."""
+    columns = inputs.get("columns")
+    found = [ref(each) for each in columns] if isinstance(columns, list) else []
+    answering = {metric.dataset for metric in found if metric is not None}
+    named = inputs.get("dataset")
+    reading = answering | ({named} if isinstance(named, str) else set())
+    totals = len(answering) if inputs.get("totals") is True else 0
+    return max(1, len(reading)) + totals
 
 
 def statement_refs(

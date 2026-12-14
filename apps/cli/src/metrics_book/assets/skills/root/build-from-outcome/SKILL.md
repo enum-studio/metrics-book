@@ -12,6 +12,9 @@ such as "Which channels bring customers who come back?"
 
 1. Restate the question, numbers, breakdowns and period in business words.
    For example: repeat customers by the channel of their first order, by month.
+   Name the decision it helps to make and the action someone can take based on
+   it, such as moving next month's budget to the channels whose customers
+   return. If you cannot name both, ask the person before building.
 2. Search existing metrics, terms, datasets, marts and sources with
    `mb search "repeat customers" --include-templates --json` and the catalog.
    Inspect local definitions and `mb templates show ecommerce --json`.

@@ -24,9 +24,7 @@ export default function PageList() {
       ...group,
       pages: group.pages.filter(
         (page) =>
-          page.app === undefined &&
-          !page.path.includes("[") &&
-          (group.book === true || entryOn(ui, page)),
+          page.app === undefined && (group.book === true || entryOn(ui, page)),
       ),
     }))
     .filter((group) => group.pages.length > 0);

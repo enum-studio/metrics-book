@@ -3,8 +3,11 @@ import type { ShellFilter } from "./filters";
 import {
   arrivalSearch,
   clearedSearch,
+  clearShared,
   filtersSet,
+  lastEntity,
   readShared,
+  rememberEntity,
   SHARED_FILTERS_KEY,
   sharedValue,
   withAddress,
@@ -204,6 +207,21 @@ describe("the browser's copy", () => {
     } finally {
       document.documentElement.removeAttribute("data-opened-here");
     }
+  });
+
+  it("keeps the last entity of each page for its person alone, until they leave", () => {
+    const storage = memory();
+    rememberEntity("shop/[product]", "P-1", "ann", storage);
+    rememberEntity("shop/[order]", "O-9", "ann", storage);
+    rememberEntity("shop/[product]", "P-2", "ann", storage);
+    expect(lastEntity("shop/[product]", "ann", storage)).toBe("P-2");
+    expect(lastEntity("shop/[order]", "ann", storage)).toBe("O-9");
+    expect(lastEntity("shop/[product]", "bob", storage)).toBeUndefined();
+    expect(lastEntity("shop/[product]", undefined, storage)).toBeUndefined();
+    // The filter values are another entry: one never changes the other.
+    expect(storage.getItem(SHARED_FILTERS_KEY)).toBeNull();
+    clearShared(storage);
+    expect(lastEntity("shop/[product]", "ann", storage)).toBeUndefined();
   });
 
   it("reads the old flat format as nothing shared", () => {

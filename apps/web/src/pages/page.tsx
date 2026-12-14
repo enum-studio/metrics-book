@@ -1,6 +1,7 @@
 import { SectionOnly } from "../shell/ui";
 import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { noEntity } from "@metrics-book/charts/page-queries";
+import { useEffect, useMemo, useRef } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
 import { MetricAlertAction } from "../settings/metric-alert-action";
@@ -17,6 +18,8 @@ import { AddBlock } from "../space/add-block";
 import { useSectionOn } from "../shell/ui";
 import { useViewing } from "../shell/viewing";
 import { isGuidePage, pageQuery, shellQuery } from "./data";
+import { entityHead } from "./entity";
+import { ChooseEntity, EntitySwitcher } from "./entity-picker";
 import { FilterBar } from "./filter-bar";
 import { FreshnessPill } from "./freshness";
 import { PageTabs } from "./page-tabs";
@@ -26,7 +29,13 @@ import { Present } from "./present";
 import { ExportMenu } from "./export-menu";
 import { exportFormat } from "./export-formats";
 import { pageAlertChoices } from "./metric-alert-choices";
-import { ClearFilters, usePageFilters, useSharedFilters } from "./use-filters";
+import { rememberEntity } from "./shared-filters";
+import {
+  ClearFilters,
+  usePageFilters,
+  useSharedFilters,
+  useSharedPerson,
+} from "./use-filters";
 import { PageReadContext, pageReadQuery, refreshRead } from "./page-read";
 import { endLastView, keepLastView, whenIdle } from "./last-view";
 import { watchPageTiming } from "./page-timing";
@@ -38,13 +47,16 @@ const route = getRouteApi("/shell/wide/pages/$");
 /**
  * One page: its title, filters and each section in
  * order with its blocks laid out by width. An entity page names its value
- * under the title and holds every block to it.
+ * beside the title and holds every block to it; at its own path, with no
+ * entity, it offers the entities and reads nothing else.
  */
 export default function PageScreen() {
   const { _splat: path = "" } = route.useParams();
   const shell = useQuery(shellQuery);
   const page = useQuery(pageQuery(path));
-  useRecordVisit("page", path, page.isSuccess);
+  const parameter = page.data?.parameter ?? null;
+  const choosing = noEntity(parameter);
+  useRecordVisit("page", path, page.isSuccess && !choosing);
   const search = route.useSearch();
   const format = exportFormat(search.export);
   // An export or Present reads its filters only from the address.
@@ -52,7 +64,7 @@ export default function PageScreen() {
     path,
     shell: shell.data,
     page: page.data,
-    sharing: format === undefined,
+    sharing: format === undefined && !choosing,
   });
   const values = usePageFilters(shared.search);
   const theme = useShownTheme();
@@ -75,14 +87,16 @@ export default function PageScreen() {
   // the page first. Present draws from the same read; an export's file is
   // drawn by the preview, which holds its own.
   const reading =
-    (format === undefined || format === "present") && page.data !== undefined;
+    (format === undefined || format === "present") &&
+    page.data !== undefined &&
+    !choosing;
   // The read names who reads: another person, or viewing as one, never
   // shares a read. It waits for the account, so it starts once.
   const viewer = usePageViewer(true);
   const readOptions = pageReadQuery(
     path,
     ownFilters,
-    page.data?.parameter?.value ?? null,
+    parameter?.value ?? null,
     viewer ?? null,
   );
   useQuery({
@@ -136,8 +150,23 @@ export default function PageScreen() {
   const spaceOn = useSectionOn("saved");
   const viewingAs = useViewing().data;
   const error = page.error ?? shell.error;
+  // The sidebar opens the page for this entity again next time.
+  const person = useSharedPerson();
+  const opened =
+    format === undefined && !choosing ? parameter?.value : undefined;
+  const head = page.data?.path;
+  // Once per entity opened: a page left open is not the next person's.
+  const remembered = useRef<string>(undefined);
+  useEffect(() => {
+    if (opened === undefined || head === undefined || person === undefined)
+      return;
+    const entity = `${entityHead(head)} ${opened}`;
+    if (remembered.current === entity) return;
+    remembered.current = entity;
+    rememberEntity(entityHead(head), opened, person);
+  }, [opened, head, person]);
   // A page refused, failed or left never stays under its last view.
-  const failed = error !== null;
+  const failed = error !== null || choosing;
   useEffect(() => {
     if (failed) endLastView();
   }, [failed]);
@@ -165,6 +194,15 @@ export default function PageScreen() {
     values === undefined
   )
     return <Loading what="the page" />;
+  if (parameter !== null && choosing)
+    return (
+      <ChooseEntity
+        key={path}
+        page={page.data}
+        parameter={parameter}
+        filters={ownFilters}
+      />
+    );
   const leave = () => {
     if (document.fullscreenElement)
       void document.exitFullscreen().then(
@@ -303,6 +341,15 @@ export default function PageScreen() {
                   }}
                 />
               </div>
+            }
+            entity={
+              format === undefined && parameter?.choices !== undefined ? (
+                <EntitySwitcher
+                  page={page.data}
+                  parameter={parameter}
+                  filters={ownFilters}
+                />
+              ) : undefined
             }
             eyebrow={guide?.eyebrow}
             period={period}

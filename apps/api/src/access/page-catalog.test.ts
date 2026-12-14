@@ -151,7 +151,7 @@ it.each([
     kind: "table",
     dataset: "profit",
     columns: [{ metric: "revenue", dataset: "sales" }],
-    valid: false,
+    valid: true,
   },
   {
     kind: "table",
@@ -172,7 +172,7 @@ it.each([
     valid: true,
   },
 ])(
-  "checks one table dataset without restricting other block readers: %j",
+  "asks a table of several datasets to name its main one, and no other block: %j",
   ({ kind, dataset, columns, valid }) => {
     const root = mkdtempSync(join(tmpdir(), "mb_catalog_"));
     try {

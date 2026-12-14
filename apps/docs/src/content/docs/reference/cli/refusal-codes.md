@@ -463,6 +463,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.subpage_unlisted` | current |
 | `pages.table_dataset` | current |
 | `pages.table_sort` | current |
+| `pages.table_totals` | current |
 | `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
 | `pages.unknown_action` | current |
@@ -1007,6 +1008,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-14: `serving_limits_invalid` added. `serve_init` could not read
   `MB_ANFRA_MEMORY`, such as `1.5g`, or `ANFRA_SCRATCH_MAX_BYTES`, such as
   `20GiB`. Write whole MiB or GiB for the first, and bytes for the second.
+- 2026-12-14: `pages.table_totals` added. `mb check` refuses a table with both
+  `totals` and `segments`: a segment narrows the rows a reader sees, and the
+  total would still cover every row.
+- 2026-12-14: `pages.table_dataset` no longer refuses metric columns of several
+  datasets. It refuses a metric whose dataset does not hold the table's rows or
+  a filter the page shows, and names the missing field.
 - 2026-12-14: `policy_tags.value_order_tagged` added. `mb check` refuses a
   `value_order` in `semantic/metric_values.yml` over a dimension carrying a
   policy tag, since the order is sent with the page unmasked.

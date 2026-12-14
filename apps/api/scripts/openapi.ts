@@ -196,6 +196,7 @@ export const openApiApp = createApp({
   pageRead: { start: notCalled },
   pageService: {
     resolvePage: notCalled,
+    entityOf: () => null,
     allows: notCalled,
     mayViewPage: notCalled,
     linkPages: notCalled,
@@ -399,6 +400,7 @@ export const contractDependencies = {
   pageRead: { start: invalidInput },
   pageService: {
     resolvePage: invalidInput,
+    entityOf: () => null,
     allows: invalidInput,
     mayViewPage: invalidInput,
     linkPages: invalidInput,
