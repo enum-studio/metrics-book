@@ -17,7 +17,6 @@ from typing import Any
 import duckdb
 import pytest
 from warehouses.lake_support import (
-    ORDERS,
     attach,
     built_lake,
     generation_files,
@@ -365,7 +364,8 @@ def test_publish_refuses_a_mart_that_is_a_ducklake_view(
     prepare(duckdb_warehouse)
     with attach(duckdb_warehouse) as connection:
         connection.execute(
-            "create view lake.marts.fct_orders as " + ORDERS.format(net_sales=7)
+            "create view lake.marts.fct_orders as select 'o1' as order_id, "
+            "cast(7 as decimal(18, 4)) as net_sales"
         )
     assert refused(duckdb_warehouse).startswith("marts.fct_orders")
 

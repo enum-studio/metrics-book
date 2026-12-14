@@ -21,6 +21,33 @@ def test_the_pinned_extension_is_built_for_the_installed_duckdb() -> None:
     assert json.loads(lake.PINS.read_text())["duckdb_version"] == duckdb.__version__
 
 
+def test_the_sql_names_the_constants_it_writes_as_text() -> None:
+    assert (lake.EXTENSION, lake.ALIAS, lake.SCHEMA) == ("ducklake", "lake", "marts")
+
+
+@pytest.mark.parametrize("alias", ["", "Lake", "1lake", 'lake" (read_only); --', "a b"])
+def test_an_alias_that_is_not_a_plain_name_is_refused(
+    tmp_path: Path, alias: str
+) -> None:
+    with (
+        duckdb.connect(config=lake.config()) as connection,
+        pytest.raises(ValueError, match="plain"),
+    ):
+        lake.attach(connection, tmp_path / "lake", alias=alias)
+
+
+def test_a_plain_file_attaches_as_the_lake_by_a_quoted_path(tmp_path: Path) -> None:
+    folder = tmp_path / "o'x as y; --"
+    folder.mkdir()
+    with duckdb.connect(str(folder / lake.PLAIN_FILE)) as plain:
+        plain.execute("create table one as select 1 as a")
+    with duckdb.connect() as connection:
+        lake.attach_plain(connection, folder / lake.PLAIN_FILE, read_only=True)
+        assert connection.execute("select a from lake.one").fetchall() == [(1,)]
+        with pytest.raises(duckdb.Error, match="read-only"):
+            connection.execute("create table lake.two as select 1")
+
+
 def test_a_lake_is_made_with_the_runner_s_options_and_its_marts_schema(
     tmp_path: Path,
 ) -> None:
