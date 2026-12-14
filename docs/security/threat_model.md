@@ -3661,7 +3661,8 @@ from runtime resolution to the merge.
   again only for exactly the inputs it was proved on:
   - **The tag catalog object.** A kept catalog is the same object only while
     its change mark holds. Any committed catalog or policy write makes the
-    next read a new object, and the old object's proofs go with it.
+    next read a new object, so no read reaches the old object's proofs
+    again; they stay counted against the budget until it drops them.
   - **A sha256 of the rest.** The plan's text, each masked tag with its whole
     policy, the unmasked tags, the unattributed semantic tags and the header's
     extra placements.
@@ -3669,7 +3670,7 @@ from runtime resolution to the merge.
   `verifyMaskedPlan` reads nothing else, so a kept proof is the answer it
   would give again. Two readers with the same decisions on the same catalog
   share a proof; a reader whose decisions differ in any tag proves afresh.
-  The cache follows three further rules:
+  The cache follows these further rules:
   - A refusal is never kept, and a kept proof is frozen.
   - The decisions are copied into the proof's tags before the key is taken,
     so a decision made while a proof runs reaches neither.

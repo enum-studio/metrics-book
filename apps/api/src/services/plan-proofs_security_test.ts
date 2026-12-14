@@ -208,28 +208,44 @@ it("hands out a kept proof no caller can change", async () => {
   expect(again).toEqual(outputs);
 });
 
-it("keeps at most PROOFS_PER_CATALOG proofs per catalog, the oldest going first", async () => {
+it("keeps at most PROOFS_PER_CATALOG proofs per catalog, the longest unused going first", async () => {
   const catalog = {};
+  const masked = tags({ masked: allowed });
   const plan = (n: number) =>
     `select "${orders}"."country" as k, sum("${orders}"."total") + ${String(n)} as n ${from} group by 1`;
-  for (let n = 0; n <= PROOFS_PER_CATALOG; n++)
-    await provedPlan(catalog, plan(n), tags({ masked: allowed }), none);
-  // Plan 0 was dropped for the newest; the last plan is still kept.
+  for (let n = 0; n < PROOFS_PER_CATALOG; n++)
+    await provedPlan(catalog, plan(n), masked, none);
+  // Plan 0, the first kept, is used again before the catalog is full.
   expect(
-    await proofsDuring(() =>
-      provedPlan(
-        catalog,
-        plan(PROOFS_PER_CATALOG),
-        tags({ masked: allowed }),
-        none,
-      ),
-    ),
+    await proofsDuring(() => provedPlan(catalog, plan(0), masked, none)),
+  ).toBe(0);
+  await provedPlan(catalog, plan(PROOFS_PER_CATALOG), masked, none);
+  // Plan 1, unused since it was kept, went for the newest; plan 0 and the
+  // newest are still kept.
+  expect(
+    await proofsDuring(async () => {
+      await provedPlan(catalog, plan(PROOFS_PER_CATALOG), masked, none);
+      await provedPlan(catalog, plan(0), masked, none);
+    }),
   ).toBe(0);
   expect(
-    await proofsDuring(() =>
-      provedPlan(catalog, plan(0), tags({ masked: allowed }), none),
-    ),
+    await proofsDuring(() => provedPlan(catalog, plan(1), masked, none)),
   ).toBe(1);
+});
+
+it("keeps every proof of a catalog's first proofs run side by side", async () => {
+  const catalog = {};
+  const masked = tags({ masked: allowed });
+  await Promise.all([
+    provedPlan(catalog, plans.sum, masked, none),
+    provedPlan(catalog, plans.output, masked, none),
+  ]);
+  expect(
+    await proofsDuring(async () => {
+      await provedPlan(catalog, plans.sum, masked, none);
+      await provedPlan(catalog, plans.output, masked, none);
+    }),
+  ).toBe(0);
 });
 
 it("never reuses a proof made without the unmasked tags for one made with them", async () => {

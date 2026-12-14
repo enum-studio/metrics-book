@@ -154,27 +154,33 @@ export async function provedPlan(
   placements: Placements,
 ): Promise<readonly MaskedOutput[]> {
   const key = proofKey(sql, tags, placements);
-  let proofs = kept.get(catalog);
-  const found = proofs?.get(key);
+  const found = kept.get(catalog)?.get(key);
   if (found !== undefined) {
-    // Most recently used last: the proof used longest ago goes first.
+    // Most recently used last, in both orders: the proof used longest ago
+    // goes first, whichever limit drops it.
     order.delete(found);
     order.add(found);
+    found.proofs.delete(key);
+    found.proofs.set(key, found);
     return found.outputs;
   }
   proved++;
-  const outputs = frozen(await verifyMaskedPlan(sql, tags));
-  const bytes = weigh(outputs);
-  if (bytes > PLAN_PROOF_MAX_BYTES) return outputs;
+  const proof = await verifyMaskedPlan(sql, tags);
+  const bytes = weigh(proof);
+  if (bytes > PLAN_PROOF_MAX_BYTES) return proof;
+  const outputs = frozen(proof);
+  // Read after the proof: another first proof of this catalog may have made
+  // its map while this one ran.
+  let proofs = kept.get(catalog);
   if (proofs === undefined) {
     proofs = new Map();
     kept.set(catalog, proofs);
   }
   const earlier = proofs.get(key);
   if (earlier !== undefined) drop(earlier);
-  const proof: Kept = { outputs, bytes, proofs, key };
-  proofs.set(key, proof);
-  order.add(proof);
+  const entry: Kept = { outputs, bytes, proofs, key };
+  proofs.set(key, entry);
+  order.add(entry);
   keptBytes += bytes;
   if (proofs.size > PROOFS_PER_CATALOG)
     for (const each of proofs.values()) {
