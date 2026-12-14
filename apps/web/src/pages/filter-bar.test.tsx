@@ -1,8 +1,8 @@
 import { act } from "react";
 import { afterEach, expect, it } from "vitest";
-import { optionsQuery, pageQuery } from "./data";
+import { optionsQuery, pageQuery, shellQuery } from "./data";
 import { FILTER_COMMAND, type FilterCommand } from "./filter-bar";
-import { close, openAt, PAGE } from "./test-open";
+import { close, openAt, PAGE, SHELL } from "./test-open";
 
 afterEach(close);
 
@@ -241,6 +241,36 @@ it("removes a set dimension with its chip's remove button", async () => {
   });
   expect(router.state.location.search).toEqual({ period: "last_month" });
   expect(bar().querySelector("[data-filter='country']")).toBeNull();
+});
+
+it("opens on a dimension's default, clears it to a link that stays clear, and resets to it", async () => {
+  const { router } = await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(shellQuery.queryKey, {
+      ...SHELL,
+      filters: SHELL.filters.map((filter) =>
+        filter.name === "country" ? { ...filter, default: "DK" } : filter,
+      ),
+    });
+  });
+  const button = (text: string) =>
+    [...bar().querySelectorAll("button")].find(
+      (each) => each.textContent === text,
+    );
+  expect(chip("country").textContent).toContain("DK");
+  expect(router.state.location.search).toEqual({});
+  expect(button("Reset filters")).toBeUndefined();
+  await act(async () => {
+    chip("country").querySelector<HTMLButtonElement>(".dim-x")?.click();
+    await router.invalidate();
+  });
+  expect(bar().querySelector("[data-filter='country']")).toBeNull();
+  expect(router.state.location.searchStr).toBe("?country=");
+  await act(async () => {
+    button("Reset filters")?.click();
+    await router.invalidate();
+  });
+  expect(chip("country").textContent).toContain("DK");
+  expect(router.state.location.search).toEqual({});
 });
 
 it("shows a dimension's values as words, keeping the raw value as the filter value and in title", async () => {

@@ -48,7 +48,9 @@ export type Range = { start: string; end: string };
 
 /**
  * What the URL holds of the filter bar: one key per filter name, text for a
- * period, a comparison or a currency, a list of values for a dimension.
+ * period, a comparison or a currency, a list of values for a dimension. A
+ * dimension with no value, `country=` or an empty list, is one the reader
+ * cleared: it filters nothing, where a missing key reads the shell's default.
  */
 export type FilterSearch = Readonly<Record<string, string | string[]>>;
 
@@ -176,6 +178,18 @@ const list = (value: string | string[] | undefined) =>
     (each) => each !== "",
   );
 
+/** The value a dimension filter opens on, as the address would hold it; none without a default. */
+export const dimensionDefault = ({
+  kind,
+  default: value,
+}: ShellFilter): string[] =>
+  kind === "dimension" &&
+  (typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean")
+    ? list(String(value))
+    : [];
+
 /**
  * The one place a filter bar's URL becomes the query service's input.
  *
@@ -184,10 +198,13 @@ const list = (value: string | string[] | undefined) =>
  *   metric values service filters on); `rangeFilter` writes them as AQL.
  * - A week starts on the brand's `week_starts`.
  * - A dimension filter is a query `filters` entry with the `is` operator.
+ * - A dimension's default holds only where the page lists the filter (`shown`),
+ *   so no page is narrowed by a filter its reader can neither see nor clear.
  * - The query service has no currency input: currency is returned for the
  *   caller to label, and no query changes with it.
  *
- * A key the URL leaves out or mistypes reads as the shell's default.
+ * A key the URL leaves out or mistypes reads as the shell's default; a
+ * dimension named with no value is cleared, not left out.
  */
 export function pageFilters(
   filters: readonly ShellFilter[],
@@ -195,7 +212,10 @@ export function pageFilters(
   context: {
     today: string;
     weekStarts: string;
-    /** The page's `filters` list: a filter it leaves out reads its default, whatever the URL says. */
+    /**
+     * The page's `filters` list: a filter it leaves out reads its default,
+     * whatever the URL says, and a dimension it leaves out filters nothing.
+     */
     shown?: readonly string[];
   },
 ): PageFilters {
@@ -234,7 +254,13 @@ export function pageFilters(
   };
   for (const filter of filters) {
     if (filter.kind !== "dimension" || filter.dimension === undefined) continue;
-    const values = list(asked(filter));
+    const chosen = asked(filter);
+    const values =
+      chosen !== undefined
+        ? list(chosen)
+        : context.shown?.includes(filter.name) === true
+          ? dimensionDefault(filter)
+          : [];
     dimensions[filter.name] = values;
     if (values.length > 0)
       input.filters.push({ field: filter.dimension, operator: "is", values });
@@ -387,3 +413,17 @@ export const trendComparisonName = (grain: TrendGrain, compare: Compare) =>
   grain === "month" || compare === "prior_year"
     ? "Last year"
     : "Previous period";
+
+/**
+ * An entity's key as one segment of its page's path: a slash is written
+ * `%2F`, since the path is split on slashes. The path is not a URL yet:
+ * whoever builds one encodes it once, as the router does.
+ */
+export const keySegment = (key: string) => key.replaceAll("/", "%2F");
+
+/** The key a path segment names, as `keySegment` wrote it. */
+export const segmentKey = (segment: string) => segment.replace(/%2F/giu, "/");
+
+/** The path a `link` opens for one row: `stores/[store]` and `AE:12` give `stores/AE:12`. */
+export const entityPagePath = (link: string, key: string) =>
+  link.replace(/\[[^\]]+\]/u, () => keySegment(key));

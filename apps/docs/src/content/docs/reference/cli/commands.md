@@ -3696,7 +3696,7 @@ mb page export [OPTIONS] PATH
 - `--markdown`: Export Markdown. Default: `false`.
 - `--pdf`: Export PDF. Default: `false`.
 - `--pptx`: Export PowerPoint. Default: `false`.
-- `--filter VALUE`: Apply name=value; repeat for several values.
+- `--filter VALUE`: Apply name=value; repeat for several values. A bare name= clears the default a dimension filter opens on.
 - `--parameter VALUE`: Entity parameter value.
 - `--theme VALUE`: Export theme. Default: `"light"`.
 - `--out VALUE`: New output file path.
@@ -3779,7 +3779,7 @@ mb pages plan [OPTIONS] PATH
 
 **Options**
 
-- `--filter VALUE`: Apply name=value; repeat for several values.
+- `--filter VALUE`: Apply name=value; repeat for several values. A bare name= clears the default a dimension filter opens on.
 - `--parameter VALUE`: The entity an entity page is for.
 - `--measure`: Run the read too: each query's compile, run and warehouse time, and where the whole read's time went. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.

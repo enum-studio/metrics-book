@@ -38,6 +38,7 @@ import {
   tableQuery,
   type TableRow,
 } from "./data";
+import { entityPagePath } from "../../filters";
 import { partSource, useBlockRead } from "../../page-read";
 import {
   isEmptyValue,
@@ -169,7 +170,8 @@ export default function Table(props: BlockProps) {
           ...Object.fromEntries(
             Object.entries(values).map(([key, value]) => [
               `${prefix}${key}`,
-              value,
+              // An emptied search or sort leaves the address.
+              value === "" ? undefined : value,
             ]),
           ),
         }),
@@ -563,10 +565,9 @@ export default function Table(props: BlockProps) {
                   className={`link ${LINK_CARD_TARGET}`}
                   to="/pages/$"
                   params={{
-                    _splat: inputs.link.replace(
-                      /\[[^\]]+\]/,
-                      encodeURIComponent(text(row[key])),
-                    ),
+                    // The router encodes the path; encoding the key here too
+                    // would open the page for another key.
+                    _splat: entityPagePath(inputs.link, text(row[key])),
                   }}
                   search={(previous) => pagesSearch(previous)}
                 >
