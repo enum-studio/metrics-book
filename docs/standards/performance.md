@@ -333,6 +333,15 @@ mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
   The template sets `materialized` to `incremental` on `duckdb` and `table`
   elsewhere.
 - **A sync** reads only a `table` mart. Build a small one over the fact.
+- **When you change one, rebuild it.** An incremental model keeps the rows
+  earlier runs built, so your change reaches only the rows a later run writes.
+  Rebuild it from scratch after you change its SQL, a seed or macro whose values
+  it stores, or its `sorted_by` or `partitioned_by`; after you turn a `table`
+  into `incremental`; and after its source is loaded again. Name the command
+  below in the pull request, so it runs with the deploy.
+- **Its incremental branch compiles without a warehouse**, since `mb check` and
+  `mb build` compile it: read `{{ this }}` in a subquery, not through
+  `run_query` or a relation lookup such as `adapter.get_relation`.
 - **Rebuilding it** from scratch on a deployment, in the jobs service:
   `mbr run chain --args '{"full_refresh": true}'`. It is dbt's
   [`--full-refresh`](https://docs.getdbt.com/reference/resource-configs/full_refresh):

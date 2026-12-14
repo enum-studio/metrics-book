@@ -32,9 +32,13 @@ export type TagKeeperListener = {
  * decides nothing about any reader: every query still checks the change
  * mark, and masking, Cerbos and the plan proofs still run on it. A failure is
  * reported; readers read the catalogs themselves meanwhile.
+ *
+ * After each read but the first, the datasets' definitions are read from
+ * anfra too where a catalog sync made the kept ones old. Nothing waits for
+ * that: anfra may be slow or down, and the tag catalogs need only Postgres.
  */
 export function keepTagCatalogsWarm(
-  service: Pick<QueryService, "warmTagCatalogs">,
+  service: Pick<QueryService, "warmTagCatalogs" | "warmDefinitions">,
   first: readonly string[],
   options: {
     listener: () => Promise<TagKeeperListener>;
@@ -57,6 +61,27 @@ export function keepTagCatalogsWarm(
   // awaiting code cannot see by narrowing.
   const pending = () => again && !stopped;
   const halted = () => stopped;
+  // One pass at a time; a change during it makes one more.
+  let defining = false;
+  let defineAgain = false;
+  const define = async () => {
+    if (defining) {
+      defineAgain = true;
+      return;
+    }
+    defining = true;
+    try {
+      do {
+        defineAgain = false;
+        await service.warmDefinitions?.();
+      } while (redefine());
+    } catch (error) {
+      report(error);
+    } finally {
+      defining = false;
+    }
+  };
+  const redefine = () => defineAgain && !stopped;
   // One read at a time; a notice during a read makes one more read after it.
   const read = (datasets?: readonly string[]): Promise<void> => {
     if (stopped) return reading ?? Promise.resolve();
@@ -73,6 +98,7 @@ export function keepTagCatalogsWarm(
         } catch (error) {
           report(error);
         }
+        if (next === undefined && !halted()) void define();
         next = undefined;
       } while (pending());
     })().finally(() => {
@@ -157,6 +183,36 @@ export function keepTagCatalogsWarm(
   };
 }
 
+/**
+ * The longest the api waits to listen for what it reads ahead: the plans it
+ * parses and the definitions anfra shows. On a project of 28 marts both take
+ * about 0.4 s.
+ */
+export const AHEAD_OF_LISTENING_MS = 2_000;
+
+/**
+ * Waits until `work` has settled, or `ms` have passed: what is left goes on
+ * after the api listens, so a slow or stopped anfra never keeps it from
+ * starting. Whether all of it was done in time.
+ */
+export async function aheadOfListening(
+  work: readonly Promise<unknown>[],
+  ms = AHEAD_OF_LISTENING_MS,
+): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(false);
+    }, ms);
+  });
+  const done = Promise.allSettled(work).then(() => true);
+  try {
+    return await Promise.race([done, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** How many of today's kept plans the api parses and proves ahead. */
 export const PROOF_WARM_PLANS = 200;
 
@@ -165,8 +221,11 @@ export const PROOF_WARM_PLANS = 200;
  * as a reader's first query would: the plan's names and its function check
  * fill the per-SQL parse cache, so a fresh api's first reads of those plans
  * find them parsed (about 2-6 ms of a cold page's mask time, and the proofs'
- * own cold cost). It runs after the api listens, one plan at a time, giving
- * the event loop back between plans, so a request never waits behind it.
+ * own cold cost). The api waits for it before it listens, for a while
+ * (aheadOfListening): parsing beside the first readers held up their sign-in,
+ * rate limit and Postgres calls for about 0.5 s. It reads one plan at a time
+ * and gives the event loop back between plans, so what is left over then
+ * holds no request for longer than one plan.
  * It decides nothing: every query still proves its own plan. How many it read.
  */
 export function warmPlanProofs(

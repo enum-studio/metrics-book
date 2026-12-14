@@ -295,6 +295,11 @@
   white-space: nowrap;
 }
 
+/* The title's switcher names the entity; the bar does once that scrolled away. */
+.page-filters:not([data-stuck]) .filter-bar-entity {
+  display: none;
+}
+
 @media (min-width: 1024px) {
   .page-filters[data-stuck] .filter-bar-title {
     display: inline;

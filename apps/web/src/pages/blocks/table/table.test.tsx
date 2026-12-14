@@ -476,6 +476,45 @@ it("draws text and date metrics as text instead of failing the page", async () =
   expect(document.querySelector("[data-bar]")).toBeNull();
 });
 
+it("ends with the total of every metric column, which a search does not change", async () => {
+  const table: Inputs = {
+    rows: "shop.name",
+    columns: [
+      { metric: "sales", dataset: "shop" },
+      { metric: "cost", dataset: "costs" },
+      { metric: "latest_order_date", dataset: "costs" },
+    ],
+    sort: "cost",
+    search: true,
+    totals: true,
+  };
+  await showTables([table], () => ({
+    ...answerOf([
+      { "shop.name": "Amber", sales: 20, cost: 1, latest_order_date: null },
+      { "shop.name": "Birch", sales: 40, cost: null, latest_order_date: null },
+      { "shop.name": "Cedar", sales: 10, cost: 3, latest_order_date: null },
+    ]),
+    totals: { sales: "1234", cost: 4, latest_order_date: null },
+    formats: { sales: "#,##0", cost: "#,##0", latest_order_date: null },
+    csv: null as unknown as string,
+  }));
+  // Sorted by a column of the joined dataset; the row without a match is last.
+  expect(titles().slice(0, 3)).toEqual(["Cedar", "Amber", "Birch"]);
+  const total = () =>
+    [
+      ...(document
+        .querySelector("tr.table-total")
+        ?.querySelectorAll("th, td") ?? []),
+    ].map((each) => each.textContent);
+  expect(total()).toEqual(["Total", "1,234", "4", ""]);
+  expect(
+    document.querySelector("tbody")?.lastElementChild?.className,
+  ).toContain("table-total");
+  // One file for the joined rows, written here: no stored result to link.
+  expect(document.querySelector("a[download]")).toBeNull();
+  expect(document.body.textContent).toContain("CSV");
+});
+
 it("opens on the declared sort and direction, and keeps each table's sort its own", async () => {
   const rows = [
     { "shop.name": "Amber", sales: 20 },
@@ -515,6 +554,28 @@ it("opens on the declared sort and direction, and keeps each table's sort its ow
   expect(router.state.location.search).toMatchObject({
     "table.0.0.sort": "shop.name",
   });
+});
+
+it("encodes a linked row's key once, and links no key that would open another page", async () => {
+  const keys = ["org:1 $& b", "p-1/usage", "../../settings", "..", "a\\b"];
+  await showTables(
+    [{ ...PLAIN, rows: "shop.id", link: "sales/[partner]" }],
+    () => ({
+      ...answerOf(keys.map((key) => ({ "shop.id": key, sales: 5 }))),
+      key: "shop.id",
+    }),
+  );
+  const links = [...document.querySelectorAll("[data-block=table] tbody a")];
+  expect(
+    links.map((link) => decodeURIComponent(link.getAttribute("href") ?? "")),
+  ).toEqual([
+    "/pages/sales/..%2F..%2Fsettings",
+    "/pages/sales/org:1 $& b",
+    "/pages/sales/p-1%2Fusage",
+  ]);
+  expect(document.querySelectorAll("[data-block=table] tbody tr")).toHaveLength(
+    keys.length,
+  );
 });
 
 it("sorts by the row key when the declared sort names it, even with a label", async () => {

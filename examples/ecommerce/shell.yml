@@ -7,7 +7,7 @@ groups: [
     # prettier-ignore
     {"name": "Marketing", "teams": ["marketing"], "pages": ["management/acquisition", "management/retention", "management/funnel"]},
     # prettier-ignore
-    {"name": "Operational", "pages": ["operations/orders", "operations/performance", "products/overview", "products/inventory", "products/merchandising"]},
+    {"name": "Operational", "pages": ["operations/orders", "operations/performance", "products/overview", {"page": "products/[product]", "icon": "package"}, "products/inventory", "products/merchandising"]},
     # prettier-ignore
     {"name": "Metrics Book", "book": true, "pages": ["guides/how-the-shop-makes-money", "guides/reading-a-metric-name"]},
     # template:ecommerce@1 shell groups end

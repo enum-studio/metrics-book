@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
@@ -99,3 +99,36 @@ def load_pages(root: Path) -> tuple[Page, ...]:
         )
         for name, document in sorted(documents.items())
     )
+
+
+def _blocks(pages: Iterable[Page], name: str) -> Iterable[dict[str, Any]]:
+    for page in pages:
+        for section in page.document["sections"]:
+            for block in section["blocks"]:
+                if isinstance(block.get(name), dict):
+                    yield block[name]
+
+
+def entity_label(page: Page, pages: Collection[Page]) -> dict[str, Any] | None:
+    """The display label of an entity page's entities, read where a block already
+    names them, never stated a second time: the statement of the page or one of
+    its tabs, else a table of those entities there, else the table that links to
+    the page. `dataset` is the one that block names, or None."""
+    if page.parameter is None:
+        return None
+    head = page.parent or page.path
+    family = [each for each in pages if head in (each.path, each.parent)]
+    paths = {each.path for each in family}
+    named = [
+        *_blocks(family, "statement"),
+        *(
+            table
+            for table in _blocks(family, "table")
+            if table["rows"].split(".")[-1] == page.parameter
+        ),
+        *(table for table in _blocks(pages, "table") if table.get("link") in paths),
+    ]
+    for inputs in named:
+        if "label" in inputs:
+            return {"dimension": inputs["label"], "dataset": inputs.get("dataset")}
+    return None

@@ -14,6 +14,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -46,9 +47,15 @@ import { streamedQueryResponse } from "../http/query-response.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { scalarAql } from "@metrics-book/charts/page-queries";
+import { createQueryAdmission } from "../semantic/query-admission.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
 import type { AlertService } from "../services/alerts.js";
+import {
+  type CompiledSql,
+  compiledSqlCache,
+} from "../services/compiled-sql.js";
+import { sharedCompiledSql } from "../services/compiled-sql-store.js";
 import {
   ALERTS_PART,
   createPageRead,
@@ -56,12 +63,19 @@ import {
   type PageReadLine,
   refusalOf,
 } from "../services/page-read.js";
+import {
+  createOpenedPages,
+  OPENED_WITHIN_SECONDS,
+  PREFETCH_HEADER,
+  prefetching,
+} from "../services/page-prefetch.js";
 import { createPageService } from "../services/pages.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createQueryService, type DatasetCatalog } from "../services/query.js";
 import {
   BROWSER_READ_RATE_LIMIT,
   createRateLimiter,
+  PREFETCH_BELOW,
   type RateLimiter,
 } from "../services/rate-limit.js";
 import { ServiceError } from "../services/service-error.js";
@@ -199,6 +213,7 @@ const pages: PageCatalog = {
           "sales/weekly",
           "sales/gross",
           "sales/gross-trend",
+          "sales/gross-country",
           "sales/year-trend",
           "sales/long",
           "sales/drawn-pivots",
@@ -214,6 +229,7 @@ const pages: PageCatalog = {
     filters: [
       { name: "period", kind: "period", default: "last_30_days" },
       { name: "compare", kind: "compare", default: "prior_year" },
+      { name: "country", kind: "dimension", dimension: COUNTRY_FIELD },
     ],
     exports: [],
     csv: false,
@@ -247,6 +263,12 @@ const pages: PageCatalog = {
       ],
     },
     page("sales/gross", "everyone", [GROSS]),
+    {
+      ...page("sales/gross-country", "everyone", [GROSS]),
+      filters: ["period", "compare", "country"],
+      exports: ["pdf"],
+    },
+    { ...page("countries/[market]", "everyone", [GROSS]), ...BY_MARKET },
     page("finance/costs", ["finance_viewer"], [COGS]),
     // Two datasets, the second's block after three of the first, so a read
     // of it pays two batches and the second's query waits for a lane.
@@ -439,7 +461,7 @@ afterAll(async () => {
 });
 
 /** A query service as the read's, for a part's own per-block query. */
-const ownQueries = () =>
+const ownQueries = (rules: readonly RowRule[] = [], calls?: string[]) =>
   createQueryService({
     ui: DEFAULT_UI,
     pool,
@@ -447,12 +469,12 @@ const ownQueries = () =>
     catalog: {
       ...fixture.datasets,
       semanticSourceDigest: fixtureSemanticDigest(),
-      rowRules: () => [],
+      rowRules: () => rules,
       rowJoins: () => JOINS,
     },
     authorizer,
     audit: fixture.audit,
-    engine,
+    engine: watchedEngine(calls, engine),
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     publicBaseUrl: new URL(BASE),
     maskingKey: maskingKey("4e".repeat(32)),
@@ -494,6 +516,7 @@ function services(
     limiter = createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     audit = fixture.audit,
     engineCalls,
+    compiledSql,
   }: {
     before?: (n: number) => Promise<unknown> | undefined;
     anonymousAnswerBytes?: number;
@@ -509,10 +532,13 @@ function services(
     audit?: AuditLog;
     /** Each engine method the read's queries call, by name, as called. */
     engineCalls?: string[];
+    /** Compiled SQL shared with other "processes"; the read's own otherwise. */
+    compiledSql?: CompiledSql;
   } = {},
 ) {
   const datasets: DatasetCatalog = {
     ...fixture.datasets,
+    ...(compiledSql && { fixedCalendarSource: true }),
     semanticSourceDigest: fixtureSemanticDigest(),
     rowRules: (name) => (name === "ecommerce_sales" ? rules : []),
     rowJoins: () => JOINS,
@@ -527,6 +553,7 @@ function services(
     catalog: datasets,
     authorizer,
     audit,
+    ...(compiledSql && { compiledSql }),
     engine: watchedEngine(
       engineCalls,
       eachRun(engine, async (run, ...request) => {
@@ -600,6 +627,11 @@ function services(
       gitSha: "test",
       pageService,
       pageRead: routed,
+      openedPages: createOpenedPages({
+        pool,
+        audit: fixture.audit,
+        limiter: createRateLimiter(pool),
+      }),
     });
   return { pageRead, app, sql, resultStore };
 }
@@ -1623,6 +1655,467 @@ describe("a read's opening token", () => {
   });
 });
 
+describe("a read ahead of a click", () => {
+  const PATH = "sales/overview";
+  type Row = {
+    action: string;
+    resource_id: string;
+    decision: string;
+    reason: string | null;
+    status: string | null;
+    prefetch_id: string | null;
+    after: unknown;
+  };
+  // A read's own rows and its queries': each query's rows sit under the
+  // request its link_query row names, an id that is new for every read.
+  const rowsOf = async (response: Response) =>
+    (
+      await pool.query<Row>(
+        `select action, case when action = 'link_query' then 'its query' else resource_id end as resource_id,
+            decision, reason, status, prefetch_id, after
+          from audit_event
+          where request_id = $1 or request_id::text in (
+            select resource_id from audit_event where request_id = $1 and action = 'link_query')
+          order by action, resource_id, decision, status`,
+        [response.headers.get("x-request-id")],
+      )
+    ).rows;
+  const ahead = (
+    target: ReturnType<ReturnType<typeof services>["app"]>,
+    cookie: string,
+    name: string,
+    body: unknown = {},
+    path = PATH,
+  ) =>
+    read(target, path, { cookie, origin: BASE, [PREFETCH_HEADER]: name }, body);
+  const open = async (
+    target: ReturnType<ReturnType<typeof services>["app"]>,
+    headers: Record<string, string>,
+    body: unknown,
+    path = PATH,
+  ) =>
+    from(target, `/api/v1/pages/${path}/opened`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const opened = async (...args: Parameters<typeof open>) => {
+    const response = await open(...args);
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { opened: boolean }).opened;
+  };
+  const openings = async (id: string | null | undefined) =>
+    (
+      await pool.query(
+        "select 1 from audit_event where action='open_prefetch' and prefetch_id=$1",
+        [id],
+      )
+    ).rowCount;
+
+  it("is decided, masked and answered as the page's own read, and every row says it is a prefetch", async () => {
+    const { app } = services();
+    const target = app();
+    await migrator.query(
+      'update catalog_node set attrs = attrs || \'{"policy_tags":["fin"],"policy_tags_own":["fin"]}\'::jsonb where id = $1',
+      [METRIC],
+    );
+    const cookie = await signIn(fixture.built, ["viewer"]);
+    const own = await read(target, PATH, { cookie, origin: BASE });
+    const marked = await ahead(target, cookie, randomUUID());
+    expect([own.status, marked.status]).toEqual([200, 200]);
+    const shown = async (response: Response) =>
+      ((await ndjson(response)) as PageReadLine[]).map((line) =>
+        "answer" in line ? line.answer.result : "block" in line ? line : null,
+      );
+    expect(await shown(marked)).toEqual(await shown(own));
+    const [plain, prefetch] = [await rowsOf(own), await rowsOf(marked)];
+    const decided = (rows: Row[]) =>
+      rows.map(({ action, resource_id, decision, status, after }) => ({
+        action,
+        resource_id,
+        decision,
+        status,
+        after,
+      }));
+    expect(decided(prefetch)).toEqual(decided(plain));
+    expect(prefetch.map((row) => row.after)).toContainEqual({
+      unmasked: [],
+      masked: ["fin"],
+    });
+    expect(plain.map((row) => row.prefetch_id)).toEqual(plain.map(() => null));
+    expect(new Set(prefetch.map((row) => row.prefetch_id)).size).toBe(1);
+    expect(prefetch[0]?.prefetch_id).not.toBeNull();
+    expect(
+      prefetch.every((row) => row.reason !== null && row.reason !== ""),
+    ).toBe(true);
+  });
+
+  it("runs SQL another process stored with its mark on every row, and has it compiled again only behind readers", async () => {
+    await migrator.query(
+      'update catalog_node set attrs = attrs || \'{"policy_tags":["fin"],"policy_tags_own":["fin"]}\'::jsonb where id = $1',
+      [METRIC],
+    );
+    await migrator.query("delete from compiled_sql");
+    const admission = createQueryAdmission({ units: 2, heapBytes: 4 });
+    let looks = 0;
+    const compiledAgain: string[] = [];
+    const reports: { checked: number; changed: number }[] = [];
+    const apiProcess = () =>
+      sharedCompiledSql({
+        memory: compiledSqlCache(),
+        pool,
+        engine: {
+          ...engine,
+          compile: (input) => {
+            compiledAgain.push(input.aql);
+            return engine.compile(input);
+          },
+        },
+        admission: {
+          slots: 2,
+          state: () => {
+            looks += 1;
+            return admission.state();
+          },
+        },
+        catalog: {
+          semanticSourceDigest: fixtureSemanticDigest(),
+          fixedCalendarSource: true,
+        },
+        logger,
+        maskingKey: maskingKey("4e".repeat(32)),
+        rechecked: (report) => {
+          reports.push(report);
+          return Promise.resolve();
+        },
+      });
+    const stores = [apiProcess(), apiProcess()] as const;
+    const calls: string[] = [];
+    const released: (() => void)[] = [];
+    try {
+      const cookie = await signIn(fixture.built, ["viewer"]);
+      const own = await read(
+        services([], { compiledSql: stores[0] }).app(),
+        PATH,
+        { cookie, origin: BASE },
+      );
+      await ndjson(own);
+      await vi.waitFor(async () => {
+        const { rowCount } = await migrator.query("select 1 from compiled_sql");
+        expect(rowCount).toBeGreaterThan(0);
+      });
+
+      // Another reader's queries hold both units, and one more waits.
+      const query = async () => {
+        released.push(
+          await admission.admit({
+            reader: "person:other",
+            lane: "interactive",
+            rank: 0,
+            heapBytes: 1,
+            signal: new AbortController().signal,
+          }),
+        );
+      };
+      await query();
+      await query();
+      const waiting = query();
+      const marked = await ahead(
+        services([], { compiledSql: stores[1], engineCalls: calls }).app(),
+        cookie,
+        randomUUID(),
+      );
+      await ndjson(marked);
+      // anfra ran the stored SQL: nothing was compiled for this read.
+      expect(calls).toContain("runCompiled");
+      expect(calls).not.toContain("compile");
+      expect(calls).not.toContain("queryRows");
+      const rows = await rowsOf(marked);
+      const decided = (each: Row[]) =>
+        each.map(({ action, decision, status, after }) => ({
+          action,
+          decision,
+          status,
+          after,
+        }));
+      expect(decided(rows)).toEqual(decided(await rowsOf(own)));
+      expect(rows.map((row) => row.action)).toContain("query");
+      expect(rows.map((row) => row.after)).toContainEqual({
+        unmasked: [],
+        masked: ["fin"],
+      });
+      expect(new Set(rows.map((row) => row.prefetch_id)).size).toBe(1);
+      expect(rows[0]?.prefetch_id).not.toBeNull();
+
+      const looksTwice = async () => {
+        const before = looks;
+        await vi.waitFor(
+          () => {
+            expect(looks).toBeGreaterThanOrEqual(before + 2);
+          },
+          { timeout: 10_000 },
+        );
+      };
+      await looksTwice();
+      expect(compiledAgain).toEqual([]);
+      // The waiting query runs now: both units are still a reader's.
+      released.shift()?.();
+      await waiting;
+      await looksTwice();
+      expect(compiledAgain).toEqual([]);
+      for (const release of released.splice(0)) release();
+      await stores[1].settled();
+      expect(compiledAgain.length).toBeGreaterThan(0);
+      expect(reports).toMatchObject([
+        { checked: compiledAgain.length, changed: 0 },
+      ]);
+    } finally {
+      for (const release of released) release();
+      for (const store of stores) await store.close();
+      await migrator.query("delete from compiled_sql");
+    }
+  });
+
+  it("opens no page the person's own read would not, and is refused and recorded alike", async () => {
+    const { app } = services();
+    const target = app();
+    const cookie = await signIn(fixture.built, ["viewer"]);
+    const name = randomUUID();
+    const own = await read(target, "finance/costs", { cookie, origin: BASE });
+    const marked = await ahead(target, cookie, name, {}, "finance/costs");
+    expect(marked.status).toBe(own.status);
+    expect([403, 404]).toContain(marked.status);
+    expect((await rowsOf(marked)).map((row) => row.decision)).toEqual(
+      (await rowsOf(own)).map((row) => row.decision),
+    );
+    // A refused page cannot be reported as opened.
+    expect(
+      await opened(
+        target,
+        { cookie, origin: BASE },
+        { prefetch: name },
+        "finance/costs",
+      ),
+    ).toBe(false);
+    // No credential, no read and no opening.
+    expect((await read(target, PATH, { [PREFETCH_HEADER]: name })).status).toBe(
+      401,
+    );
+    expect((await open(target, {}, { prefetch: name })).status).toBe(401);
+  });
+
+  it("is opened once, by the same person, for the same page and filters, within the window", async () => {
+    const { app } = services();
+    const target = app();
+    const cookie = await signIn(fixture.built, ["viewer"]);
+    const headers = { cookie, origin: BASE };
+    const filters = { period: "last_30_days" };
+    const [definition, name] = [randomUUID(), randomUUID()];
+    const page = await from(target, `/api/v1/pages/${PATH}`, {
+      headers: { cookie, [PREFETCH_HEADER]: definition },
+    });
+    const data = await ahead(target, cookie, name, { filters });
+    await data.text();
+    const ids = [
+      (await rowsOf(page))[0]?.prefetch_id,
+      (await rowsOf(data))[0]?.prefetch_id,
+    ];
+    expect(new Set([...ids, definition, name]).size).toBe(4);
+
+    const other = await signIn(fixture.built, ["viewer"]);
+    const ignored: Parameters<typeof open>[] = [
+      [target, { cookie: other, origin: BASE }, { prefetch: name, filters }],
+      [target, headers, { prefetch: name, filters }, "sales/alerts"],
+      [target, headers, { prefetch: definition, filters }],
+      [target, headers, { prefetch: name }],
+      [target, headers, { prefetch: name, filters: { period: "last_7_days" } }],
+    ];
+    for (const each of ignored) expect(await opened(...each)).toBe(false);
+    for (const id of ids) expect(await openings(id)).toBe(0);
+
+    const taken = { prefetch: name, filters };
+    const answers = await Promise.all([
+      opened(target, headers, taken),
+      opened(target, headers, taken),
+    ]);
+    expect(answers.toSorted()).toEqual([false, true]);
+    expect(await opened(target, headers, taken)).toBe(false);
+    // The definition is never reported: the visit the app records counts.
+    expect(await Promise.all(ids.map(openings))).toEqual([0, 1]);
+
+    // Too late: the same page a window ago.
+    const late = randomUUID();
+    const old = await ahead(target, cookie, late);
+    await old.text();
+    const id = (await rowsOf(old))[0]?.prefetch_id;
+    const client = await migrator.connect();
+    try {
+      const { rows } = await client.query<{ principal_id: string }>(
+        "select principal_id from audit_event where prefetch_id=$1 limit 1",
+        [id],
+      );
+      const past = randomUUID();
+      const person: Principal = {
+        ...inBrowser(["viewer"]),
+        id: rows[0]?.principal_id ?? "",
+      };
+      const pastId = prefetching(person, past, PATH, {}).prefetch?.id;
+      await client.query(
+        `insert into audit_event(at,principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status,prefetch_id)
+          values(now() - make_interval(secs => $1::int + 1),'person',$2,'browser',$3,'view','page',$4,'allow','ok',$5)`,
+        [
+          OPENED_WITHIN_SECONDS,
+          person.id,
+          randomUUID(),
+          `page:${PATH}`,
+          pastId,
+        ],
+      );
+      expect(await opened(target, headers, { prefetch: past })).toBe(false);
+    } finally {
+      client.release();
+    }
+  });
+
+  it("goes as the page's own read from the click on, even before its first row is written", async () => {
+    const hurried: string[] = [];
+    const openedPages = createOpenedPages({
+      pool,
+      audit: fixture.audit,
+      limiter: createRateLimiter(pool),
+      hurry: (id) => hurried.push(id),
+    });
+    const who = inBrowser(["viewer"]);
+    const other = { ...who, id: `${who.id}-other` };
+    const name = randomUUID();
+    const id = prefetching(who, name, PATH, {}).prefetch?.id;
+    expect(id).toBeDefined();
+    expect(
+      await openedPages.record(who, PATH, randomUUID(), { prefetch: name }),
+    ).toEqual({ opened: false });
+    expect(hurried).toEqual([id]);
+    expect(await openings(id)).toBe(0);
+    // Someone else naming it lifts an id of their own, which no read has.
+    await openedPages.record(other, PATH, randomUUID(), { prefetch: name });
+    expect(hurried).toHaveLength(2);
+    expect(hurried[1]).not.toBe(id);
+  });
+
+  it("is a mark only a person's own browser session can set", async () => {
+    const name = randomUUID();
+    const own = inBrowser(["viewer"]);
+    expect(prefetching(own, name, PATH).prefetch).toBeDefined();
+    for (const body of [{ plan: true }, { blocks: ["0.0"] }])
+      expect(prefetching(own, name, PATH, body).prefetch).toBeUndefined();
+    for (const header of [undefined, "", "yes", `${name} `])
+      expect(prefetching(own, header, PATH).prefetch).toBeUndefined();
+    const others: Principal[] = [
+      person(["viewer"]),
+      { ...own, via: "api", connection: { kind: "api_key", id: name } },
+      { ...own, via: "mcp" },
+      { ...own, kind: "service_account" },
+      anonymousPrincipal({ version: 1, roles: ["viewer"] }, "browser"),
+      {
+        ...own,
+        impersonation: {
+          id: name,
+          actor_person_id: "admin",
+          actor_session_id: "admin",
+          expires_at: new Date(Date.now() + 900_000).toISOString(),
+        },
+      },
+    ];
+    // Nor can any of them say one was opened: nothing is looked up or written.
+    const never = () => Promise.reject(new Error("nothing may be asked"));
+    const openedPages = createOpenedPages({
+      pool: { query: never } as never,
+      audit: { record: never },
+      limiter: { take: never } as never,
+    });
+    for (const who of others) {
+      expect(prefetching(who, name, PATH)).toBe(who);
+      expect(
+        await openedPages.record(who, PATH, randomUUID(), { prefetch: name }),
+      ).toEqual({ opened: false });
+    }
+
+    // An API key that sends the header reads, and counts, as it always does.
+    const keys = await withApiKeys({ roles: ["viewer"] });
+    const { key } = await keys.make();
+    const { app } = services();
+    const answer = await read(app(keys.built.auth), PATH, {
+      authorization: `Bearer ${key}`,
+      [PREFETCH_HEADER]: name,
+    });
+    expect(answer.status).toBe(200);
+    await answer.text();
+    expect(
+      (await rowsOf(answer)).every((row) => row.prefetch_id === null),
+    ).toBe(true);
+  });
+
+  it("takes from the person's browser reads only while half are left, and is refused in silence", async () => {
+    const limiter = createRateLimiter(pool);
+    const { app, sql } = services([], { limiter });
+    const target = app();
+    const cookie = await signIn(fixture.built, ["viewer"]);
+    const first = await ahead(target, cookie, randomUUID());
+    await first.text();
+    const { principal_id: id } = (
+      await pool.query<{ principal_id: string }>(
+        "select principal_id from audit_event where request_id=$1 limit 1",
+        [first.headers.get("x-request-id")],
+      )
+    ).rows[0] ?? { principal_id: "" };
+    const who: Principal = { ...inBrowser(["viewer"]), id };
+    expect(await inBucket(who, "browser_read")).toBe(1);
+    // This window and the next, so a window turning mid test meets it too.
+    await migrator.query(
+      `insert into query_rate (principal_kind, principal_id, window_start, count, bucket)
+       select 'person', $1, to_timestamp(floor(extract(epoch from now()) / 60) * 60) + make_interval(secs => step * 60), $2, 'browser_read'
+       from generate_series(0, 1) as step
+       on conflict (bucket, principal_kind, principal_id, window_start) do update set count = excluded.count`,
+      [id, PREFETCH_BELOW],
+    );
+    const before = await inBucket(who, "browser_read");
+    const ran = sql.length;
+    const refused = await ahead(target, cookie, randomUUID(), {
+      filters: { period: "last_7_days" },
+    });
+    expect(refused.status).toBe(204);
+    expect(await refused.text()).toBe("");
+    // Nothing planned, run or counted against the pages they open.
+    expect(sql).toHaveLength(ran);
+    expect(await rowsOf(refused)).toEqual([]);
+    expect(await inBucket(who, "browser_read")).toBe(before);
+    const own = await read(target, PATH, { cookie, origin: BASE });
+    expect(own.status).toBe(200);
+    await own.text();
+    expect(await inBucket(who, "browser_read")).toBe(before + 1);
+  });
+
+  it("never takes more than its half when many go at once", async () => {
+    const limiter = createRateLimiter(pool);
+    const who = inBrowser(["viewer"]);
+    await migrator.query(
+      `insert into query_rate (principal_kind, principal_id, window_start, count, bucket)
+       select 'person', $1, to_timestamp(floor(extract(epoch from now()) / 60) * 60) + make_interval(secs => step * 60), $2, 'browser_read'
+       from generate_series(0, 1) as step`,
+      [who.id, PREFETCH_BELOW - 3],
+    );
+    const before = await inBucket(who, "browser_read");
+    const taken = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        limiter.take(who, "browser_read", "prefetch"),
+      ),
+    );
+    const allowed = taken.filter((each) => each.allowed).length;
+    // At most three in a window; a window turning mid test allows three more.
+    expect([3, 6]).toContain(allowed);
+    expect(await inBucket(who, "browser_read")).toBe(before + allowed);
+  });
+});
+
 describe("a read as someone else", () => {
   /** A real impersonation, made as the admin's view-as button makes it. */
   async function viewingAs(roles: string[]) {
@@ -2400,6 +2893,231 @@ describe("each planned query", () => {
       await expect(
         verifyRowPlan(each, [{ ...COUNTRY, values: ["DK"] }], JOINS),
       ).resolves.toBeUndefined();
+  });
+});
+
+describe("a comparison beside a masked key column", () => {
+  // The fact behind gross sales holds a customer id readers see masked; the
+  // metric and its date field read other columns.
+  const DATE = `${ORDERS}.order_created_date`;
+  const NODES = [
+    `dbt_column:${CUSTOMER}`,
+    `dimension:${DATE}`,
+    `dimension:${COUNTRY_FIELD}`,
+  ];
+  const pii = tagPolicy("pii", "Identifies a single person.", {
+    mask: "sha256",
+    aggregates: "count_only",
+  });
+  beforeEach(async () => {
+    policies = new Map([[pii.tag, pii]]);
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array['ecommerce_sales']),
+              ($2, 'dimension', 'semantic', 'order_created_date', '{}'::jsonb, array['ecommerce_sales']),
+              ($3, 'dimension', 'semantic', 'shipping_country_code', '{}'::jsonb, array['ecommerce_sales'])`,
+      NODES,
+    );
+  });
+  afterEach(async () => {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [NODES],
+    );
+    await migrator.query(
+      "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
+      [`metric:${GROSS.dataset}.${GROSS.metric}`],
+    );
+  });
+
+  const denmark = { filters: { country: "DK" } };
+  const DENMARK = [{ field: COUNTRY_FIELD, operator: "is", values: ["DK"] }];
+  /** Reads a page as one query of both periods; each part must be its own query's answer. */
+  const asOwnQueries = async (
+    reader: Principal,
+    path: string,
+    body: Parameters<typeof readLines>[4] = {},
+  ) => {
+    const { plan, lines } = await readLines(
+      reader,
+      path,
+      undefined,
+      undefined,
+      body,
+    );
+    expect(plan.queries).toHaveLength(1);
+    expect(plan.queries[0]?.aql).toContain("| where(");
+    const { pageRead } = services();
+    const { asks } = await pageRead.start(reader, path, body, randomUUID());
+    expect(asks).toHaveLength(2);
+    const queries = ownQueries();
+    for (const ask of asks) {
+      const own = await queries.queryDataset(reader, {
+        dataset: ask.dataset,
+        aql:
+          ask.kind === "scalar"
+            ? scalarAql(ask.metric, ask.date, ask.range)
+            : ask.aql,
+        input: ask.input,
+        ...(ask.kind === "own" && {
+          ...(ask.limit !== undefined && { limit: ask.limit }),
+          ...(ask.page_size !== undefined && { page_size: ask.page_size }),
+        }),
+      });
+      expect(own.result.records.length).toBeGreaterThan(0);
+      expect(own.result.records[0]?.at(-1)).not.toBeNull();
+      const line = parts(lines).find((each) => each.part === ask.part);
+      if (line === undefined || !("answer" in line))
+        throw new Error(`${ask.part} was refused: ${JSON.stringify(line)}`);
+      expect(line.answer.result).toEqual(own.result);
+      expect(line.answer.masked_fields).toEqual(own.masked_fields);
+    }
+    return asks;
+  };
+
+  it.each([
+    ["sales/gross", {}, []],
+    ["sales/gross-trend", {}, []],
+    ["sales/gross-country", denmark, DENMARK],
+    ["countries/DK", {}, DENMARK],
+  ])(
+    "answers a masked reader as each part's own query does: %s",
+    async (path, body, filters) => {
+      const asks = await asOwnQueries(person(["viewer"]), path, body);
+      for (const ask of asks) expect(ask.input?.filters).toEqual(filters);
+    },
+  );
+
+  it("answers a masked reader's export, filtered and with its periods pinned", async () => {
+    const reader = person(["viewer"]);
+    const path = "sales/gross-country";
+    const { asks } = await services().pageRead.start(
+      reader,
+      path,
+      denmark,
+      randomUUID(),
+    );
+    const condition = asks
+      .map((ask) => {
+        if (ask.kind !== "scalar") throw new Error("Expected scalar asks");
+        return `(${DATE} >= @${ask.range.start} and ${DATE} <= @${ask.range.end})`;
+      })
+      .join(" or ");
+    await migrator.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values ($1,'Exporter',$1 || '@example.com','dev',true)`,
+      [reader.id],
+    );
+    const { rows } = await migrator.query<{ id: string }>(
+      `insert into page_export(page,format,filters,theme,requested_by,connection,datasets,required_filters)
+       values ($1,'pdf','{}'::jsonb,'light',$2,'{}'::jsonb,array[$3],'[]'::jsonb) returning id`,
+      [path, reader.id, GROSS.dataset],
+    );
+    const exported: Principal = {
+      ...reader,
+      via: "api",
+      page_export: {
+        id: String(rows[0]?.id),
+        catalog_datasets: [GROSS.dataset],
+        query_datasets: [GROSS.dataset],
+        row_scopes: { [GROSS.dataset]: null },
+        alert_sources: {},
+        record_sources: {},
+        alert_rules: [],
+        reference_date: NOW.toISOString().slice(0, 10),
+        conditions: [{ dataset: GROSS.dataset, condition }],
+        format: "pdf",
+        filters: DENMARK,
+      },
+    };
+    await asOwnQueries(exported, path, denmark);
+  });
+
+  it("under a row rule, answers each period by its own query as a filter on the rule's value does, and proves no filtered measure", async () => {
+    const viewer = person(["viewer"]);
+    const unruled = await readLines(
+      viewer,
+      "sales/gross-country",
+      undefined,
+      [],
+      denmark,
+    );
+    const answers = (lines: readonly PageReadLine[]) =>
+      parts(lines).map((line) => {
+        if (!("answer" in line)) throw new Error(JSON.stringify(line));
+        return [line.part, Number(line.answer.result.records[0]?.at(-1))];
+      });
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
+    );
+    const ruled = (roles: string[]) => ({
+      ...person(roles),
+      attributes: { markets: ["DK"], customers: ["5"] },
+    });
+    for (const [path, body] of [
+      ["sales/gross", {}],
+      ["sales/gross-country", denmark],
+    ] as const) {
+      const { plan, lines } = await readLines(
+        ruled(["viewer"]),
+        path,
+        undefined,
+        [COUNTRY],
+        body,
+      );
+      expect(plan.queries).toHaveLength(2);
+      expect(answers(lines).sort()).toEqual(answers(unruled.lines).sort());
+    }
+    // The merged query itself: the row proof refuses it before any mask.
+    const [merged] = unruled.plan.queries;
+    const calls: string[] = [];
+    for (const roles of [["viewer"], ["viewer", "pii_reader"]])
+      await expect(
+        ownQueries([COUNTRY], calls).queryDataset(ruled(roles), {
+          dataset: GROSS.dataset,
+          aql: merged?.aql ?? "",
+        }),
+      ).rejects.toMatchObject({
+        status: 403,
+        code: "forbidden",
+        message: "The semantic query could not prove every row restriction.",
+      });
+    expect(calls).toContain("compile");
+    for (const run of ["queryRows", "runCompiled"])
+      expect(calls).not.toContain(run);
+    // A rule on the masked column refuses both periods, as any query of it.
+    const { lines } = await readLines(
+      ruled(["viewer"]),
+      "sales/gross",
+      undefined,
+      [
+        {
+          ...COUNTRY,
+          field: CUSTOMER,
+          attribute: "customers",
+          column: "customer_id",
+        },
+      ],
+    );
+    expect(
+      parts(lines).map((line) => "error" in line && line.error.code),
+    ).toEqual(["masked_field_filter", "masked_field_filter"]);
+  });
+
+  it("refuses both windows of a metric that carries the tag itself, as its own query is refused", async () => {
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["pii"],"policy_tags_own":["pii"]}'::jsonb where id = $1`,
+      [`metric:${GROSS.dataset}.${GROSS.metric}`],
+    );
+    const { lines } = await readLines(person(["viewer"]), "sales/gross");
+    expect(
+      parts(lines).map((line) => [
+        line.part,
+        "error" in line && line.error.code,
+      ]),
+    ).toEqual([
+      ["tile:0:current", "masked_field_use"],
+      ["tile:0:comparison", "masked_field_use"],
+    ]);
   });
 });
 

@@ -64,6 +64,14 @@ export type Principal = {
       values: (string | boolean)[];
     }[];
   };
+  /**
+   * Set on a read the browser makes ahead of a click (services/page-prefetch.ts):
+   * the id every audit row of it carries. It only lowers the read's place in
+   * the queue and its share of the rate limit, and leaves its rows out of usage
+   * counts until the page is opened. No access, masking or audit decision
+   * reads it.
+   */
+  prefetch?: { id: string };
   /** Internal alert preview context; credentials never populate it. */
   alert_test?: { actor: Principal; request_id: string };
   connection?: Connection;

@@ -188,6 +188,22 @@ export const statementQuery = (label: string, facts?: unknown) => ({
 });
 
 /**
+ * Whether an entity page is open at its own path, `products/[product]`, with
+ * no entity chosen. It then offers its entities and reads nothing else.
+ */
+export const noEntity = (
+  parameter: { name: string; value: string } | null,
+): boolean => parameter !== null && parameter.value === `[${parameter.name}]`;
+
+/**
+ * The entities an entity page opens for: each key, named by its display label
+ * when it has one. It states no sort: the api refuses one on a masked field,
+ * and the picker sorts by name itself.
+ */
+export const entitiesAql = (dimension: string, label: string | null) =>
+  `explore { dimensions { entity_key: ${dimension}${label === null ? "" : `, entity_name: ${label}`} } }`;
+
+/**
  * The ranges a guide figure reads: the page's own on a page with a filter bar
  * (`filtered`), else the guide period, the last 90 days against the same days
  * a year before.
@@ -217,6 +233,10 @@ export const partNames = {
     `figure:${ref.dataset}.${ref.metric}`,
   notice: "notice",
   table: "table",
+  /** A table's metric columns from a dataset other than its main one. */
+  tableColumns: (dataset: string) => `table:${dataset}`,
+  /** A table's Total row for the metrics one dataset answers. */
+  tableTotal: (dataset: string) => `table_total:${dataset}`,
   statement: "statement",
   /** A map block's metric at `index` in its list: `map:0:current`, `map:0:comparison`. */
   map: (index: number) => `map:${String(index)}`,
@@ -600,6 +620,31 @@ export function tableDataset(
   return columnsOf(inputs).find((column) => column.kind === "metric")?.dataset;
 }
 
+/** The metrics one dataset answers for a table, each once, in column order. */
+export type TablePart = { dataset: string; metrics: string[] };
+
+/**
+ * The datasets a table reads: its main one first, which decides the rows and
+ * may answer no metric, then one per other dataset its metric columns name.
+ */
+export function tableParts(
+  inputs: Readonly<Record<string, unknown>>,
+  main: string,
+): [TablePart, ...TablePart[]] {
+  const parts: [TablePart, ...TablePart[]] = [{ dataset: main, metrics: [] }];
+  for (const column of columnsOf(inputs)) {
+    if (column.kind !== "metric") continue;
+    const dataset = column.dataset ?? main;
+    let part = parts.find((each) => each.dataset === dataset);
+    if (part === undefined) {
+      part = { dataset, metrics: [] };
+      parts.push(part);
+    }
+    if (!part.metrics.includes(column.name)) part.metrics.push(column.name);
+  }
+  return parts;
+}
+
 /** The display label a table shows in its first column instead of the row key, `model.field`. */
 export const tableLabel = (
   inputs: Readonly<Record<string, unknown>>,
@@ -692,9 +737,11 @@ export type TableField = {
 };
 
 /**
- * A table block's query on one dataset, or null when the dataset does not
- * hold the block's rows dimension. `date` is the first metric column's date
- * field, null when it has none or the table has no metric.
+ * A table block's query on its main dataset, or null when the dataset does
+ * not hold the block's rows dimension. It reads the metric columns that
+ * dataset answers; `tableColumnsQuery` reads each other dataset's. `date` is
+ * the date field of the first metric it reads, null when that has none or it
+ * reads no metric.
  */
 export function tableQuery(
   inputs: Readonly<Record<string, unknown>>,
@@ -716,7 +763,10 @@ export function tableQuery(
   page_size: number;
 } | null {
   const columns = columnsOf(inputs);
-  const metrics = columns.filter((column) => column.kind === "metric");
+  const main = tableDataset(inputs);
+  const metrics = columns.filter(
+    (column) => column.kind === "metric" && (column.dataset ?? main) === main,
+  );
   const model = schema.models.find((entry) =>
     entry.fields.some((field) => `${entry.name}.${field.name}` === inputs.rows),
   );
@@ -806,6 +856,160 @@ export function tableQuery(
     page_size: 1000,
   };
 }
+
+type TableRows = readonly Readonly<Record<string, unknown>>[];
+
+/** Named metrics as a query's measures, after the names already taken. */
+const measuresOf = (names: readonly string[], metrics: readonly string[]) =>
+  readableAliases([...names, ...metrics])
+    .slice(names.length)
+    .map((alias, index) => ({ name: metrics[index] ?? "", alias }));
+const measureList = (fields: readonly { name: string; alias: string }[]) =>
+  `measures { ${fields.map(({ name, alias }) => `${alias}: ${name}`).join(", ")} }`;
+const periodFilter = (date: string | null, range: Range) =>
+  date === null ? "" : ` filters { ${rangeFilter(date, range)} }`;
+
+/**
+ * The query of a table's metric columns from a dataset other than its main
+ * one: one row per value of `key`, the main query's row key, which
+ * `joinTableRows` joins on. `date` is the first metric's date field.
+ */
+export function tableColumnsQuery(
+  key: string,
+  metrics: readonly string[],
+  options: { anonymous: boolean; date: string | null; range: Range },
+): {
+  aql: string;
+  fields: { name: string; alias: string }[];
+  limit: number;
+  page_size: number;
+} {
+  const alias = readableAliases([key])[0] ?? "key";
+  const measures = measuresOf([key], metrics);
+  return {
+    // A cut answer keeps the highest keys first, as a cut table does.
+    aql: `explore { dimensions { ${alias}: ${key} } ${measureList(measures)}${periodFilter(options.date, options.range)}${options.anonymous ? ` sorts { ${alias} desc }` : ""} }`,
+    fields: [{ name: key, alias }, ...measures],
+    limit: options.anonymous ? ANONYMOUS_TABLE_ROWS + 1 : 50_000,
+    page_size: 1000,
+  };
+}
+
+/**
+ * The query of a table's Total row for one dataset's metrics: the same
+ * period without the rows, so a rate or a distinct count is worked out over
+ * every row and never added up.
+ */
+export function tableTotalQuery(
+  metrics: readonly string[],
+  options: { date: string | null; range: Range },
+): { aql: string; fields: { name: string; alias: string }[] } {
+  const fields = measuresOf([], metrics);
+  return {
+    aql: `explore { ${measureList(fields)}${periodFilter(options.date, options.range)} }`,
+    fields,
+  };
+}
+
+/** A total to show: a number, or null for a text or date metric, which has none. */
+export const tableTotal = (value: unknown): number | string | null =>
+  (typeof value === "number" && Number.isFinite(value)) ||
+  (typeof value === "string" && isDecimal(value))
+    ? value
+    : null;
+
+/** Why a table's datasets cannot be joined without showing a wrong number. */
+export class TableJoinError extends Error {}
+
+/**
+ * Refuses to join on a key a policy tag masks to a value several rows share,
+ * such as its last four characters. A hashed key still tells rows apart.
+ */
+export function refuseSharedKeyMask(
+  masked: readonly { field: string; mask: unknown }[] | undefined,
+  alias: string,
+): void {
+  if (
+    masked?.some(
+      ({ field, mask }) =>
+        field === alias && mask !== "sha256" && mask !== "sha256_number",
+    )
+  )
+    throw new TableJoinError(
+      "This table joins several datasets on its rows, and the row key is masked for you. Ask for access to it, or open a table of one dataset.",
+    );
+}
+
+/**
+ * Adds each other dataset's metrics to the main rows with the same key. The
+ * main rows decide which rows show: a row without a match keeps empty (null)
+ * cells, and a match without a main row is left out. Keys must be unique on
+ * both sides, and an answer cut at its limit may not lack a key, so a number
+ * never lands on a second row or goes missing unsaid.
+ */
+export function joinTableRows(
+  key: string,
+  main: TableRows,
+  others: readonly {
+    dataset: string;
+    metrics: readonly string[];
+    rows: TableRows;
+    /** The answer's row limit, which a cut answer reaches. */
+    limit: number;
+  }[],
+): Record<string, unknown>[] {
+  const idOf = (row: Readonly<Record<string, unknown>>) =>
+    JSON.stringify(row[key] ?? null);
+  const byKey = (rows: TableRows, dataset?: string) => {
+    const found = new Map(rows.map((row) => [idOf(row), row]));
+    if (found.size !== rows.length)
+      throw new TableJoinError(
+        dataset === undefined
+          ? "This table has several rows with the same key, so columns from another dataset cannot be placed on one row. Remove the dimension columns finer than its rows."
+          : `${dataset} has several rows with the same key, so its columns cannot be placed on one row.`,
+      );
+    return found;
+  };
+  const joined = new Map(
+    [...byKey(main)].map(([id, row]) => [
+      id,
+      { ...row } as Record<string, unknown>,
+    ]),
+  );
+  for (const { dataset, metrics, rows, limit } of others) {
+    const found = byKey(rows, dataset);
+    for (const [id, row] of joined) {
+      const match = found.get(id);
+      if (match === undefined && rows.length >= limit)
+        throw new TableJoinError(
+          `${dataset} has more rows than a table reads, so some of its columns would be missing. Narrow the period or a filter.`,
+        );
+      for (const metric of metrics) row[metric] = match?.[metric] ?? null;
+    }
+  }
+  return [...joined.values()];
+}
+
+// A value's text as a table sorts and searches it.
+export const tableText = (value: unknown): string => {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  // Undefined for a function or symbol, which reads as "".
+  const json = JSON.stringify(value) as string | undefined;
+  return json ?? "";
+};
+/** A row's sort value, worked out once rather than at every comparison. */
+export type TableSortKey = { text: string; number: number | null };
+export const tableSortKey = (value: unknown): TableSortKey => {
+  const text = tableText(value);
+  const number = text === "" ? Number.NaN : Number(text);
+  return { text, number: Number.isFinite(number) ? number : null };
+};
+/** Numbers compare as numbers when both sides are one, anything else as text. */
+export const compareTableKeys = (a: TableSortKey, b: TableSortKey) =>
+  a.number !== null && b.number !== null
+    ? a.number - b.number
+    : a.text.localeCompare(b.text);
 
 /**
  * The record key a table's rows carry for a reader: the key of the page's

@@ -1,7 +1,7 @@
 import type * as apiClient from "../../../api/client";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
-import { ANONYMOUS_TABLE_ROWS, tableQuery } from "./data";
+import { ANONYMOUS_TABLE_ROWS, tableCsv, tableQuery } from "./data";
 import { pageFilters } from "../../filters";
 import {
   pageReadQuery,
@@ -627,6 +627,114 @@ it.each([
     expect(answer.data.rows).toHaveLength(answer.rows.length);
   },
 );
+
+/** Answers the two datasets of a joined table, and records each query sent. */
+function joinedDatasets(masked: object[] = []) {
+  const posts: { dataset: string; aql: string }[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    if (path.includes("/datasets/"))
+      return Response.json({
+        models: [
+          { name: "shops", fields: [{ name: "id", primary_key: true }] },
+        ],
+        dimensions: [],
+      });
+    if (path.includes("/metrics/"))
+      return Response.json({ format: "#,##0", values: { date: "dates.date" } });
+    const body = (await request.json()) as (typeof posts)[number];
+    posts.push(body);
+    const metric = body.dataset === "sales" ? "net_sales" : "cost";
+    const total = !body.aql.includes("dimensions");
+    const byShop =
+      metric === "net_sales"
+        ? [
+            ["b", "20"],
+            ["=a", "10"],
+          ]
+        : [
+            ["=a", "4"],
+            ["gone", "9"],
+          ];
+    return Response.json({
+      result_id: body.dataset,
+      columns: [
+        ...(total ? [] : [{ name: "id", semantic_type: "text" }]),
+        { name: metric, semantic_type: "number" },
+      ],
+      result: total
+        ? { fields: [metric], records: [[metric === "cost" ? "13" : "30"]] }
+        : { fields: ["id", metric], records: byShop },
+      next_cursor: null,
+      ...(masked.length > 0 && { masked_fields: masked }),
+    });
+  });
+  return posts;
+}
+const joinedTable = (totals: boolean) =>
+  tableQuery(
+    {
+      rows: "shops.id",
+      dataset: "sales",
+      columns: [
+        { metric: "net_sales", dataset: "sales" },
+        { metric: "cost", dataset: "costs" },
+      ],
+      totals,
+    },
+    pageFilters([], {}, { today: "2026-11-24", weekStarts: "monday" }),
+    null,
+    undefined,
+    "person:p-1",
+  );
+
+it("joins each other dataset's columns on the row key and reads one total per dataset", async () => {
+  const posts = joinedDatasets();
+  const answer = await new QueryClient().query(joinedTable(true));
+  expect(
+    posts.map(({ dataset, aql }) => [dataset, aql.includes("dimensions")]),
+  ).toEqual(
+    expect.arrayContaining([
+      ["sales", true],
+      ["costs", true],
+      ["sales", false],
+      ["costs", false],
+    ]),
+  );
+  expect(posts).toHaveLength(4);
+  for (const { aql } of posts)
+    expect(aql).toContain("dates.date >= @2026-11-01");
+  expect(answer.rows).toEqual([
+    { "shops.id": "b", net_sales: "20", cost: null },
+    { "shops.id": "=a", net_sales: "10", cost: "4" },
+  ]);
+  expect(answer.data.rows).toEqual([
+    ["b", "20", null],
+    ["=a", "10", "4"],
+  ]);
+  expect(answer.totals).toEqual({ net_sales: "30", cost: "13" });
+  // The server holds no joined result, so the rows make the one file.
+  expect(answer.csv).toBeNull();
+  expect(tableCsv(answer)).toBe(
+    "id,net_sales,cost\r\nb,20,\r\n'=a,10,4\r\nTotal,30,13\r\n",
+  );
+});
+
+it("reads no total unless the table asks for one", async () => {
+  const posts = joinedDatasets();
+  const answer = await new QueryClient().query(joinedTable(false));
+  expect(posts).toHaveLength(2);
+  expect(answer.totals).toBeUndefined();
+});
+
+it("refuses to join rows on a key masked to a value they share", async () => {
+  joinedDatasets([{ field: "id", tag: "pii", mask: "last4" }]);
+  await expect(
+    new QueryClient({ defaultOptions: { queries: { retry: false } } }).query(
+      joinedTable(false),
+    ),
+  ).rejects.toThrow("mask");
+});
 
 it("reads an unnamed table from the first dataset holding its label, passing over one the reader may not see", async () => {
   const requests: Request[] = [];

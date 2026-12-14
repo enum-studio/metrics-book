@@ -1,6 +1,9 @@
+import { pageFilters, trendRanges } from "@metrics-book/charts/page-filters";
 import {
   pageReadRequest,
   railRequests,
+  screenQuery,
+  seriesAql,
 } from "@metrics-book/charts/page-queries";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -166,4 +169,88 @@ it("asks nothing the warm-up and the compile ahead do not, on opening a page and
     requests.map((request) => JSON.stringify(request)).sort();
   // The same text, not only the same fields: the api keys on it.
   expect(texts(sent)).toEqual(texts(listed));
+});
+
+it("sends what the compile ahead lists when a reader picks another metric of a trend", async () => {
+  const sent: string[] = [];
+  served.answer = async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === "/api/v1/me/recents")
+      return new Response(null, { status: 204 });
+    if (path === READ)
+      return new Response(
+        ["current", "comparison"]
+          .map((period) => ({
+            block: "0.0",
+            part: `trend:0:${period}`,
+            answer: series(50),
+          }))
+          .concat({ done: true, queries: 2 } as never)
+          .map((line) => `${JSON.stringify(line)}\n`)
+          .join(""),
+        { headers: { "content-type": "application/x-ndjson" } },
+      );
+    if (path !== QUERY) return new Response(null, { status: 404 });
+    sent.push(await request.text());
+    return Response.json(series(40));
+  };
+  const described = (label: string) => ({
+    format: "#,##0",
+    tags: [],
+    values: { date: DATE },
+    label,
+  });
+  const inputs = {
+    metrics: [SALES, { dataset: "shop", metric: "returns" }],
+    grain: "month",
+  };
+  const page: Page = {
+    ...PAGE,
+    metric_descriptors: {
+      viewer: "person:viewer",
+      items: {
+        "shop.net_sales": described("Net sales"),
+        "shop.returns": described("Returns"),
+      },
+    },
+    sections: [{ blocks: [{ trend: inputs }] }],
+  };
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, page);
+    client.setQueryDefaults(["pages"], { enabled: true });
+  });
+  const other = await vi.waitFor(() => {
+    const found = [
+      ...document.querySelectorAll<HTMLElement>("main [role=tab]"),
+    ].find((each) => each.title === "returns");
+    if (found === undefined) throw new Error("no other metric to pick");
+    return found;
+  });
+  expect(sent.some((body) => body.includes("returns"))).toBe(false);
+  act(() => {
+    other.click();
+  });
+  const filters = pageFilters(
+    SHELL.filters,
+    {},
+    { today: TODAY, weekStarts: "monday", shown: PAGE.filters },
+  );
+  const { range, comparison, grain } = trendRanges(inputs, filters);
+  if (comparison === null) throw new Error("the page compares");
+  // The same text the api plans (compile-pages-ahead.test.ts): it keys on it.
+  await vi.waitFor(() => {
+    expect(sent.filter((body) => body.includes("returns")).sort()).toEqual(
+      [range, comparison]
+        .map((over) =>
+          JSON.stringify(
+            screenQuery(
+              "shop",
+              seriesAql("returns", DATE, over, grain),
+              filters.input,
+            ),
+          ),
+        )
+        .sort(),
+    );
+  });
 });
