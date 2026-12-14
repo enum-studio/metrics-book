@@ -9,6 +9,22 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.11 (2026-12-14)
+
+A warm page read spends less CPU on checks. A masked query's plan proof is
+kept with the tag catalog it was proved against, so the same SQL for the same
+reader is not proved again until a catalog or policy change. A read works out
+its repeated query checks once. The answer warm-up asks each Cerbos question
+once, as a request does. Every page's next-day queries are compiled before
+00:00 UTC, so the first read after midnight compiles nothing.
+
+Project format 4. To upgrade: `mb upgrade 0.5.11`.
+
+- Ask a warm-up read's Cerbos questions once, as a request does ([#521](https://github.com/enum-studio/metrics-book/pull/521))
+- Work out a warm read's repeated query checks once ([#520](https://github.com/enum-studio/metrics-book/pull/520))
+- Keep a masked plan's proof with the tag catalog it was proved against ([#519](https://github.com/enum-studio/metrics-book/pull/519))
+- Compile every page's next-day read before 00:00 UTC ([#518](https://github.com/enum-studio/metrics-book/pull/518))
+
 ## 0.5.10 (2026-12-14)
 
 A page read makes fewer trips to the app database: it checks each dataset's
