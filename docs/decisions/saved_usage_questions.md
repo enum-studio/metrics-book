@@ -87,10 +87,17 @@ all. Counting only the definition would have kept that second fault.
   return to a page after midnight UTC, drawn from the tab's own answers, now
   adds that person to the new day.
 - **The page they were let into.** A visit counts only for a page its person
-  has an allowed `view` of, no older than a day before the visit: the page at
-  that very address, else the entity page it belongs to, under its own path,
-  `customers/[id]`. Without one it counts nothing, so a made-up visit cannot
-  add a page or a reader.
+  has an allowed `view` of, from a day before the visit to five minutes after
+  it: the page at that very address, else the entity page it belongs to, under
+  its own path, `customers/[id]`. Without one it counts nothing, so a made-up
+  visit cannot add a page or a reader. Over a batch longer than a day, a page
+  read both before and after that time counts too; its person did read it.
+- **One step with nested loops off.** The rollup runs on rows nothing has
+  analyzed yet. On a low estimate Postgres paired every visit with every page
+  anyone read, and a day of 5,000 people did not finish in a minute. The match
+  is a statement of its own with `enable_nestloop` off, put back after it. Off
+  for the whole function, it would make the sync lookup read all of
+  `audit_event`.
 - **Other doors.** The API, the CLI and MCP record no visits, and each of
   their page reads counts as before.
 - **The past.** Migration `0133_page_visit_once` changes no count already

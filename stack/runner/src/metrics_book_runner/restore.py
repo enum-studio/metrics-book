@@ -1276,7 +1276,6 @@ INDEXES = frozenset(
         "account_userId_idx",
         "audit_event_action_status_dataset_at_idx",
         "audit_event_at_id_idx",
-        "audit_event_page_view_idx",
         "audit_event_request_id_idx",
         "audit_event_security_totals_idx",
         "catalog_dbt_test_model_id_idx",
