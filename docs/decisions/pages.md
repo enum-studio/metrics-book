@@ -411,9 +411,12 @@ Its `link` names the one entity page it may open. `Anfra.block.open(key)` gives
 the host a key, and the host builds the page's path and navigates, as a table's
 row does, so the address is the page's own. A frame cannot change the address
 itself, and the host takes no path from it: an untrusted drawing could otherwise
-send a person to any screen. It needs a click, shares that click with
-`block.action`, and one click does one of them once. This stops being right when
-one drawing must open several kinds of page.
+send a person to any screen. It needs a recent click, and one page opens at a
+time. It does not use up the click as `block.action` does: a browser counts a
+click as recent for some seconds and each new click extends that, so a person
+going quickly from one row to the next would be refused, and opening a declared
+page writes nothing. This stops being right when one drawing must open several
+kinds of page.
 
 The catalog embeds each used script's text and SHA-256 in its block. Page and
 dataset decisions run before that block can enter an answer. The build stages

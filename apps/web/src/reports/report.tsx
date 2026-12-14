@@ -2,7 +2,7 @@ import { KindLink } from "../shell/ui";
 import { type NumberBrand } from "@metrics-book/charts";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import { words } from "../catalog/formula/formula";
 import { Breadcrumbs, TechnicalName } from "../shell/page";
@@ -19,6 +19,7 @@ import {
   reportQuery,
   type Report,
 } from "./data";
+import { ownFontsQuery, withOwnFonts } from "./fonts";
 import { mountReport, type Datasets } from "./host";
 import "./reports.css";
 
@@ -97,6 +98,12 @@ export default function ReportPage() {
       },
     }),
   );
+  const html = definition.data?.html ?? "";
+  const fonts = useQuery(ownFontsQuery(html));
+  const drawn = useMemo(
+    () => withOwnFonts(html, fonts.data ?? {}),
+    [html, fonts.data],
+  );
   const error = report.error ?? definition.error ?? datasets.error;
   if (error instanceof ApiError && error.status === 404)
     return (
@@ -116,7 +123,7 @@ export default function ReportPage() {
         <ErrorState error={error} />
       </Sheet>
     );
-  if (!report.data || !definition.data || !datasets.data)
+  if (!report.data || !definition.data || !datasets.data || !fonts.data)
     return (
       <Sheet>
         <Loading what="the report" />
@@ -138,7 +145,7 @@ export default function ReportPage() {
         brand={definition.data.brand}
         key={path}
         title={data.label}
-        html={definition.data.html}
+        html={drawn}
         datasets={datasets.data}
       />
     </main>

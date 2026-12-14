@@ -2,7 +2,7 @@ import { chromium, type Browser } from "@playwright/test";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { afterEach, expect, it, vi } from "vitest";
 import { startTestVite } from "../../../test-vite-server";
-import { openLinkedPage } from "./bridge";
+import { pageOpener } from "./bridge";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -101,27 +101,23 @@ it("opens the declared entity page at its own address from one click, keeping th
   }
 }, 60_000);
 
-it("opens nothing without a declared link, a key that is text, or a click of its own", () => {
+it("opens nothing without a declared link, a key that is text or a recent click, and one page at a time", async () => {
   const opened: string[] = [];
-  const open = (page: string) => opened.push(page);
-  const activation = { isActive: true };
-  vi.stubGlobal("navigator", { userActivation: activation });
-  const frames: FrameRequestCallback[] = [];
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
-    frames.push(callback),
-  );
-  const nextFrame = () => {
-    frames.splice(0).forEach((callback) => {
-      callback(0);
+  let arrive: () => void = () => undefined;
+  const open = (page: string) => {
+    opened.push(page);
+    return new Promise<void>((resolve) => {
+      arrive = resolve;
     });
   };
-  const ask = (link: unknown, key: unknown) => {
-    openLinkedPage(link, key, open);
-  };
+  const activation = { isActive: true };
+  vi.stubGlobal("navigator", { userActivation: activation });
 
-  expect(() => {
-    ask(undefined, "A");
-  }).toThrow("declares no link");
+  for (const link of [undefined, null, ["stores/[store]"]])
+    await expect(pageOpener(link, open)("A")).rejects.toThrow(
+      "declares no link",
+    );
+  const ask = pageOpener("stores/[store]", open);
   for (const key of [
     undefined,
     null,
@@ -133,12 +129,14 @@ it("opens nothing without a declared link, a key that is text, or a click of its
     "A\u0000",
     "A".repeat(513),
   ])
-    expect(() => {
-      ask("stores/[store]", key);
-    }, JSON.stringify(key)).toThrow("record's key");
+    await expect(ask(key), JSON.stringify(key)).rejects.toThrow("record's key");
+  activation.isActive = false;
+  await expect(ask("A")).rejects.toThrow("user activation");
   expect(opened).toEqual([]);
 
   // A key is one segment whatever it spells: no other page, host or query.
+  // Each new click opens the next page, however soon it comes.
+  activation.isActive = true;
   const spelled = [
     ["../admin", "stores/..%2Fadmin"],
     ["//attacker.example", "stores/%2F%2Fattacker.example"],
@@ -147,19 +145,11 @@ it("opens nothing without a declared link, a key that is text, or a click of its
     [12, "stores/12"],
   ] as const;
   for (const [key, page] of spelled) {
-    activation.isActive = true;
-    ask("stores/[store]", key);
+    const opening = ask(key);
     expect(opened.at(-1)).toBe(page);
-    // The same click opens nothing more, not even a frame later.
-    nextFrame();
-    expect(() => {
-      ask("stores/[store]", "other");
-    }).toThrow("user activation");
-    activation.isActive = false;
-    nextFrame();
-    expect(() => {
-      ask("stores/[store]", "other");
-    }).toThrow("user activation");
+    await expect(ask("other")).rejects.toThrow("already opening");
+    arrive();
+    await opening;
   }
   expect(opened).toHaveLength(spelled.length);
 });

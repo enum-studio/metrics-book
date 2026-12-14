@@ -1031,9 +1031,11 @@ file and grants no read or write operation.
   `block.open` crosses the same way and changes only the address: the host
   builds the path from the block's `link` in the page file and one key of at
   most 512 characters without control characters, written as one path segment,
-  so a script chooses neither the page, the host nor the query. It shares the
-  click with `block.action`: either is refused once the other has used it. The
-  opened page makes its own access decision
+  so a script chooses neither the page, the host nor the query. It requires
+  the same transient activation and refuses a second call while a page opens.
+  It does not use the click up, so a script can open its declared page within
+  some seconds of any click in the app; that page is the project's own, writes
+  nothing by opening and makes its own access decision
   (`pages/blocks/custom/open_security_test.ts`).
   The host posts to the existing authenticated actions endpoint, which decides
   and audits as usual. The frame never gets a
@@ -1055,7 +1057,15 @@ file and grants no read or write operation.
   `/brand/fonts/` (no host, query, traversal or encoded form), and whose
   weight and style are a hundred step and `normal` or `italic`; at most 16.
   The `/report-frame` policy's `font-src` already names that folder at
-  `PUBLIC_BASE_URL`. After the look it writes the kit block, the
+  `PUBLIC_BASE_URL`, but the SDK's own policy inside the frame does not, so
+  the address never loads there. The SPA therefore reads the files a report
+  or a block names, by that same checked file name only and at most 16, from
+  its own origin, and writes each into the document as a `data:` font
+  (`reports/fonts.ts`): only an answer typed as exactly the font its name says,
+  with no redirect followed, and only its base64, at most 16 times in one
+  document, so nothing in an answer can end the rule. The files are public, the frame sends
+  no request for them and neither policy changes
+  (`reports/fonts_security_test.ts`). After the look it writes the kit block, the
   core's static `kit.css` bundled into the SPA, in a `<style>` of its own:
   `look.ts` refuses it if it holds `<`, a backslash, `url(`, `src(`, an image
   function, `expression(` or an at-rule but `@media`, `@keyframes`,
@@ -3611,6 +3621,22 @@ from runtime resolution to the merge.
   `catalog_unavailable` (503 `unavailable`), or `sync.snapshot_unavailable`.
   Previews and profiles read the served run's flags even for data captured
   from an earlier generation.
+- **Column traces are kept between runs, flags never are, 14 December 2026.**
+  The check runs in full in front of every publish, partial runs too: hooks,
+  package hooks, declared tags, declassifies, gaps and flags are worked out
+  again for every column from the run's own manifest and catalog. Only which
+  columns a model's SQL reads (`KeptTraces`, `column_lineage.py`) may come from
+  an earlier run. sqlglot is then given nothing but the relations the query
+  reads, and the trace is used again only while the compiled SQL, the column
+  names, the dialect and each of those relations' columns, types, order and
+  completeness are equal, compared as values and not as a hash. A query that
+  reads a table function, a relation the run does not know or a name that is
+  not fully qualified is traced every time. Traces live in the memory of the
+  process that runs the job, the worker or `mbr run`. The dlt and dbt steps
+  are child processes and cannot write them. A project's own job runs inside
+  the worker and could, as it could replace the check itself. A new core or
+  sqlglot means a new process, and each process starts empty. No boundary
+  moves.
 - **Declared tags move to the run, 29 November 2026.** The same step writes
   every raw and dbt column of the run's build, with the tags it declares and
   those its type cannot take, to `policy_tag_lineage_column` (migration 0095,

@@ -231,15 +231,17 @@ it opens in.
 drew them in the `font` pin, since a report is written before it is
 deployed. Step 6 names each file as an `@font-face` at the root-relative
 `/brand/fonts/<file>`, in a report's font block and a custom block's frame
-alike, so `brand.font_report_fallback` is gone. In a person's browser the
-address resolves at `PUBLIC_BASE_URL`, which the report frame policies name
-in `font-src`. The renderer opens report and page previews at
-`PUBLIC_BASE_URL` too, reading that one origin's requests from the api, so a
-preview draws the own faces under the same policy. A page export (PDF or
-PPTX) renders at the api's own origin, which the frame policy does not name,
-so its reports load no own fonts and draw the fallback. A font block written
-before is a warning,
-`brand.font_block_faces`.
+alike, so `brand.font_report_fallback` is gone. The address itself never
+loads in the frame: the anfra SDK writes a content policy of its own into
+every frame, and its `font-src` is a fixed list of CDNs and `data:`. So the
+app reads each file the document names, at most 16, and writes it in place of
+its address as a `data:` font before the frame draws
+(`apps/web/src/reports/fonts.ts`). Both policies already allow `data:` fonts,
+so neither is widened, and the frame asks the api for nothing. A file that
+does not load leaves its address, and in a person's browser the text draws in
+the next face of the stack; the renderer fails the preview instead, as for any
+refused request. The report file in git keeps the address. A font block written before
+is a warning, `brand.font_block_faces`.
 
 **The look block is written only from a look that passes its rules.** The
 block sits inside the report's `<style>`, from settings anyone with a commit

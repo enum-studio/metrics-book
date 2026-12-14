@@ -9,6 +9,11 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  ownFontsQuery,
+  withOwnFonts,
+  type OwnFonts,
+} from "../../../reports/fonts";
 import { mountReport, type Datasets } from "../../../reports/host";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
@@ -36,6 +41,8 @@ export function blockDefinition(
 const frameHeight = (height: unknown) =>
   typeof height === "number" ? height : 320;
 
+const NO_FONTS: OwnFonts = {};
+
 export function CustomFrame({
   script,
   data,
@@ -43,6 +50,7 @@ export function CustomFrame({
   actions,
   brand,
   look = NO_LOOK,
+  fonts = NO_FONTS,
   dateConditions,
   ...props
 }: BlockProps & {
@@ -52,6 +60,8 @@ export function CustomFrame({
   actions: readonly string[];
   brand: NumberBrand;
   look?: FrameLook;
+  /** The look's own font files, read for the frame. */
+  fonts?: OwnFonts;
   dateConditions?: Readonly<Record<string, { expr: string }[]>>;
 }) {
   const framePath = useContext(PreviewFrame);
@@ -72,13 +82,12 @@ export function CustomFrame({
   );
   const navigate = useNavigate();
   const open = useCallback(
-    (page: string) => {
-      void navigate({
+    (page: string) =>
+      navigate({
         to: "/pages/$",
         params: { _splat: page },
         search: (previous) => pagesSearch(previous),
-      });
-    },
+      }),
     [navigate],
   );
   const scheme = useRef(props.theme);
@@ -94,7 +103,7 @@ export function CustomFrame({
     // the frame, rather than throwing past BlockFailure to the page.
     let definition: string;
     try {
-      definition = blockDefinition(script, look);
+      definition = withOwnFonts(blockDefinition(script, look), fonts);
     } catch (refused) {
       setError(refused instanceof Error ? refused : new Error(String(refused)));
       return;
@@ -133,6 +142,7 @@ export function CustomFrame({
     loaded,
     script,
     look,
+    fonts,
     datasets,
     shared,
     data,
@@ -180,6 +190,9 @@ export default function CustomBlock(props: BlockProps) {
       return error instanceof Error ? error : new Error(String(error));
     }
   }, [brand?.kit]);
+  const fonts = useQuery(
+    ownFontsQuery(look instanceof Error ? "" : frameHead(look)),
+  );
   const block = props.inputs.block;
   const alerts = block === "alerts";
   const records = block === "records";
@@ -235,7 +248,11 @@ export default function CustomBlock(props: BlockProps) {
   const error = content.error ?? brandError;
   if (error !== null) return <BlockFailure error={error} />;
   if (look instanceof Error) return <BlockFailure error={look} />;
-  if (content.data === undefined || brand === undefined)
+  if (
+    content.data === undefined ||
+    brand === undefined ||
+    fonts.data === undefined
+  )
     return <Loading what="the custom block" />;
   return (
     <CustomFrame
@@ -245,6 +262,7 @@ export default function CustomBlock(props: BlockProps) {
       {...content.data}
       brand={brand}
       look={look}
+      fonts={fonts.data}
       actions={signedIn ? (props.actions ?? []) : []}
     />
   );

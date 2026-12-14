@@ -46,7 +46,8 @@ const IDLE_WAIT_MS = 2000;
 /**
  * Queries never kept: whom the tab views as and the version must always be
  * asked afresh, and the admin screens' people, access, audit and team
- * curation (`neverKept`) are not worth a reload's speed.
+ * curation (`neverKept`) are not worth a reload's speed. A project's font
+ * files would fill the tab's storage, and the browser keeps them itself.
  */
 const NEVER_KEPT = new Set([
   "answer-cache",
@@ -54,6 +55,7 @@ const NEVER_KEPT = new Set([
   "access",
   "alert-recipient-directory",
   "audit",
+  "own-fonts",
   "people",
   "service-accounts",
 ]);

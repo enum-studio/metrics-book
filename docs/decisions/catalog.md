@@ -92,8 +92,41 @@ Either way it leaves out `dbt_project_evaluator`, which `mb check` runs on its
 own. Compiling an evaluator rule queries the project's exceptions seed, and a
 generation built without that seed would stop the catalog.
 
+A run that built a selection compiled only that, so dbt compiles the project
+again here. It leaves the generic tests out: they are most of the nodes, and
+only the public demo publishes their SQL, so only there they are compiled.
+Every model, snapshot and singular test is compiled, which is what the policy
+tag check and the lineage read. Adding something that reads a generic test's
+compiled SQL means removing this exclusion.
+
 Stops being right when catalog must describe definitions from a different
 target than the published build, or dbt changes its no-compile artifact contract.
+
+## Trace a model's columns again only when something it reads changed
+
+A partial run builds a few models, yet the check in front of publish covers
+every column that goes live. Tracing every model's SQL was much of that step,
+so the process that runs the job keeps each model's trace in memory and uses
+it again while the compiled SQL and everything known of the relations it reads are equal
+(`KeptTraces` in `apps/cli/src/metrics_book/column_lineage.py`). Tags, hooks
+and flags are never kept: the check works them out for every column, every
+run. The step's `traced` and `traces_reused` details count both.
+
+sqlglot gets only the relations a query reads, not the whole project. That is
+what makes the comparison complete, and it stops the cost per model from
+growing with the project. On 616 project models copied from the example, the
+check took 19 s of CPU instead of 44 s, and 0.5 s with nothing changed.
+
+Memory, because no dlt or dbt step can write it, and the core's and sqlglot's
+versions cannot change inside a process. The worker runs scheduled and
+requested jobs, so their traces serve the next run. `mbr run` is a process of
+its own and starts empty: there a trace made by the check's step serves only
+the catalog job of the same chain. A deploy starts the worker empty too. Where
+a relation's name holds the run id (Postgres, BigQuery and Snowflake) a trace
+serves only its own run.
+
+Stops being right when partial runs, which only `mbr run` starts, need the
+traces of an earlier run.
 
 ## Anchor a fresh deployment before its first publication
 

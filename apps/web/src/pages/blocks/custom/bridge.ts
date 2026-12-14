@@ -39,13 +39,12 @@ function actionBody(value: unknown): ActionBody {
     return { record_id: value.record_id, fields };
   throw new Error("Invalid action entity");
 }
-/** One click lets a block act once: run an action, or open its linked page. */
-let clickSpent = false;
+let actionPending = false;
 
 function releaseActivation() {
   if (navigator.userActivation.isActive)
     requestAnimationFrame(releaseActivation);
-  else clickSpent = false;
+  else actionPending = false;
 }
 
 // A record's key is text; a page's address holds no control character.
@@ -54,25 +53,31 @@ const KEY = /^[^\p{Cc}]{1,512}$/u;
 /**
  * Opens the block's declared `link` at one key. The block names the key only:
  * the page file names the page, so a script can neither choose another page
- * nor an address, and it takes a click, as an action does.
+ * nor an address. It takes a click, and one page opens at a time.
  */
-export function openLinkedPage(
+export function pageOpener(
   link: unknown,
-  key: unknown,
-  open: (page: string) => void,
+  open: (page: string) => Promise<unknown>,
 ) {
-  if (typeof link !== "string")
-    throw forbidden("This block declares no link to open");
-  const text = typeof key === "number" ? String(key) : key;
-  if (typeof text !== "string" || !KEY.test(text))
-    throw forbidden("Open a linked page with the record's key");
-  if (clickSpent || !navigator.userActivation.isActive)
-    throw forbidden(
-      "Opening a page requires transient user activation on the page",
-    );
-  clickSpent = true;
-  requestAnimationFrame(releaseActivation);
-  open(entityPagePath(link, text));
+  let opening = false;
+  return async (key: unknown) => {
+    if (typeof link !== "string")
+      throw forbidden("This block declares no link to open");
+    const text = typeof key === "number" ? String(key) : key;
+    if (typeof text !== "string" || !KEY.test(text))
+      throw forbidden("Open a linked page with the record's key");
+    if (opening) throw forbidden("A page is already opening");
+    if (!navigator.userActivation.isActive)
+      throw forbidden(
+        "Opening a page requires transient user activation on the page",
+      );
+    opening = true;
+    try {
+      await open(entityPagePath(link, text));
+    } finally {
+      opening = false;
+    }
+  };
 }
 
 export async function runBlockAction(
@@ -87,11 +92,11 @@ export async function runBlockAction(
     !actions.includes(request.name)
   )
     throw new Error("This action is not declared on the page");
-  if (clickSpent || !navigator.userActivation.isActive)
+  if (actionPending || !navigator.userActivation.isActive)
     throw forbidden(
       "This action requires transient user activation on the page",
     );
-  clickSpent = true;
+  actionPending = true;
   try {
     return await read(
       api.POST("/api/v1/actions/{name}", {
@@ -112,7 +117,7 @@ export function blockPlugin(
   data: unknown,
   actions: readonly string[],
   datasets: readonly string[] = [],
-  open: (page: string) => void = () => undefined,
+  open: (page: string) => Promise<unknown> = () => Promise.resolve(),
 ): Plugin {
   const settings = JSON.stringify({ ...props, data }).replaceAll(
     "<",
@@ -133,9 +138,7 @@ export function blockPlugin(
         },
         open: {
           frame: true,
-          handler: (key: unknown) => {
-            openLinkedPage(props.inputs?.link, key, open);
-          },
+          handler: pageOpener(props.inputs?.link, open),
         },
       },
       middleware: [

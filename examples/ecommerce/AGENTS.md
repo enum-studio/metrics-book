@@ -1108,9 +1108,9 @@ report that prints on one A4 page, draw it as one `custom` block with
 `Download PDF` button instead of the Export menu.
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
 from a click, `Anfra.block.open(key)` opens the page for the key at its own
-address with the page's filters. The block names only the key. One click opens
-one page or runs one action. `mb check` refuses a link that is not an entity
-page of the project (`pages.unknown_page`).
+address with the page's filters. The block names only the key. `mb check`
+refuses a link that is not an entity page of the project
+(`pages.unknown_page`).
 
 ### The Metrics Book
 
@@ -1327,6 +1327,12 @@ wait for the first to finish and retry.
 An incremental model whose column was removed or changed type is rebuilt from
 scratch on a deployment, in the jobs service, only when a person asks for it:
 `mbr run chain --args '{"full_refresh": true}' --json`.
+
+A change to a model's code needs no new rows. On a deployment, when a person
+asks for it, a chain can build only what changed from the rows already loaded:
+`mbr run chain --args '{"select": "fct_orders+", "skip_load": true}' --json`.
+It refuses unless the last load finished for every source. Load times stay
+those of that load. A change to a pipeline needs a chain that loads.
 
 `mb dev up --with-monitoring --json` starts the baseline, provisions throwaway
 credentials through the local dev API, then starts the six-service

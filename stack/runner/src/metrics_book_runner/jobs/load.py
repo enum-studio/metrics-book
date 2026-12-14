@@ -40,6 +40,7 @@ from dlt.common.schema.utils import get_root_table
 from dlt.extract import DltSource
 
 from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import load_project
 from metrics_book.project.pipelines import (
     PSEUDONYMIZE_KEY,
@@ -182,6 +183,17 @@ def run(context: JobContext) -> None:
             os.close(shared_folder(package_fd, "tmp"))
             package_settings = settings.get(package, PipelineSettings())
             try:
+                if package == packages[0]:
+                    # Every refusal that leaves the warehouse as it was is
+                    # behind it; nothing is loaded if this cannot be recorded.
+                    context.record_step(
+                        LOAD_STARTED,
+                        "ops",
+                        started_at=datetime.now(UTC),
+                        wall_ms=0,
+                        status="passed",
+                        detail={"sources": packages},
+                    )
                 record_arguments: list[str] = []
                 if package == "records":
                     inputs = package_work / "records"
@@ -272,6 +284,76 @@ def run(context: JobContext) -> None:
                     rows=report.rows,
                     detail=detail,
                 )
+
+
+# Recorded before a load's first source starts, so a load that failed, was
+# killed or could not record a step is still known to have begun.
+LOAD_STARTED = "load_started"
+# The latest load: whether its run passed or went on to build, and the sources
+# whose last step in it passed. A run that did neither was stopped by something,
+# and what it left in the warehouse is unknown. So is what a later load left
+# that did not record its start: one by an older core, or a project's own job.
+LAST_LOAD = """
+with latest as (
+  select s.id, s.run_id, r.status = 'passed' or exists (
+      select 1 from run_step b
+      where b.run_id = r.id and b.kind = 'dbt_build' and b.name = 'dbt build'
+    ) as complete
+  from run_step s join run r on r.id = s.run_id
+  where s.kind = 'ops' and s.name = %s and r.trigger <> 'bench'
+  order by s.id desc limit 1
+)
+select latest.run_id::text, latest.complete, array(
+    select ended.name from (
+      select distinct on (s.name) s.name, s.status from run_step s
+      where s.run_id = latest.run_id and s.kind = 'dlt_pipeline' and s.id > latest.id
+      order by s.name, s.id desc
+    ) ended where ended.status = 'passed'
+  ), exists (
+    select 1 from run_step s join run r on r.id = s.run_id
+    where s.kind = 'dlt_pipeline' and s.id > latest.id
+      and s.run_id <> latest.run_id and r.trigger <> 'bench'
+  )
+from latest
+"""
+
+
+def refuse_unless_complete(context: JobContext) -> None:
+    """Refuses to build from the rows already loaded unless the last load got
+    to its end and loaded every source the project has now. A load that failed
+    or was killed may have replaced one table and emptied the next."""
+    root = context.project.root
+    sources = find_packages(root / PIPELINES_FOLDER)
+    if published_types(root):
+        sources.append("records")
+    if not sources:
+        return
+    row = context.connection.execute(LAST_LOAD, (LOAD_STARTED,)).fetchone()
+    run_id, complete, loaded, followed = row or (None, False, [], False)
+    missing = [source for source in sources if source not in loaded]
+    if complete and not missing and not followed:
+        return
+    if run_id is None:
+        found = "no load is on record"
+    elif followed:
+        found = f"a load after run {run_id} did not record its start"
+    elif missing:
+        found = f"run {run_id} did not load {', '.join(missing)}"
+    else:
+        found = f"run {run_id} stopped before its build"
+    raise RefusalError(
+        [
+            Refusal(
+                codes.CHAIN_LOAD_INCOMPLETE,
+                "args.skip_load",
+                found[:256],
+                "The last load must have loaded every source of the project, "
+                "and its run must have passed or gone on to build.",
+                "Run the chain without skip_load, so it loads the sources first.",
+            )
+        ],
+        f"{codes.CHAIN_LOAD_INCOMPLETE}: {found}",
+    )
 
 
 def scratch_root() -> Path | None:
