@@ -85,7 +85,7 @@ it("counts nothing for a hover, and one visit for a hover then a click and for a
     const answer = await read;
     expect(answer.request().headers()["x-page-prefetch"]).toBeDefined();
     expect(answer.status()).toBe(200);
-    await answer.finished();
+    await page.waitForLoadState("networkidle");
     await page.mouse.move(1279, 899);
     expect(await usage()).toEqual(before);
 
@@ -93,7 +93,7 @@ it("counts nothing for a hover, and one visit for a hover then a click and for a
     const opened = landed(`/pages/${PAGE}/opened`);
     await link(PAGE).click();
     expect(await (await opened).json()).toEqual({ opened: true });
-    await (await visited).finished();
+    await visited;
     await page.waitForLoadState("networkidle");
     // The click showed what the hover read: one definition, one read.
     expect(asked).toEqual([
@@ -107,7 +107,7 @@ it("counts nothing for a hover, and one visit for a hover then a click and for a
 
     const plain = landed("/api/v1/me/recents");
     await link(OTHER).click();
-    await (await plain).finished();
+    await plain;
     await page.waitForLoadState("networkidle");
     expect((await usage()).pages).toEqual([
       { key: PAGE, reads: 1, people: 1 },

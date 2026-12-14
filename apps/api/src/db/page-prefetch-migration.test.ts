@@ -16,7 +16,8 @@ it("goes down and up again with opened prefetches in the log", async () => {
   await withMigrationDatabase(
     "page_prefetch_round_trip",
     "0133_page_visit_once",
-    async ({ owner }) => {
+    async ({ owner, migrateUp }) => {
+      await migrateUp();
       const run = async (file: string) => {
         for (const sql of await statements(file)) await owner.query(sql);
       };
