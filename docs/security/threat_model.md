@@ -3467,8 +3467,10 @@ Accepted: a compile key that missed an input can serve one run per key and
 process of the older SQL before the second compile replaces it. That is a wrong
 number, not a wrong reader: the proofs run on the SQL that ran. A row the api
 deleted for that reason, put back by a writer of the table, can do so once more
-in each new process. Whoever holds `AUTH_SECRET` can forge a row, as they can a
-session.
+in each new process. An answer already kept in Postgres whose delete is lost,
+because the api was killed or Postgres stalled while it closed, can be replayed
+by a later process until the marts, the definitions or anfra change, or the UTC
+day ends. Whoever holds `AUTH_SECRET` can forge a row, as they can a session.
 
 Tests: `semantic/run-compiled_security_test.ts` (copies, other requests, the
 body, stored SQL under row rules, changed columns, errors, where each is
