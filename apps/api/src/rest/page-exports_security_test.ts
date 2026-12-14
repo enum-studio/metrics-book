@@ -242,8 +242,11 @@ it("wires the deployed Markdown catalog with report visibility", async () => {
   expect(built).toMatch(
     /return \{ reportService, modelTests, catalogService \};\s*$/u,
   );
+  // That return is the only one, over the services the caller passed.
+  expect(built?.match(/\breturn\b/gu)).toHaveLength(1);
+  expect(built).not.toMatch(/\bbase\s*=/u);
   // Built over the request path's authorizer and audit log. The pages' planner
-  // builds its own catalog, which allows every read and audits none.
+  // builds its own catalog, which decides for the planner alone.
   expect(main).toMatch(/^const live = catalogServices\(services\);$/mu);
   // Wrapped only to time its calls (http/timing.ts).
   expect(main).toMatch(
