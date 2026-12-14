@@ -351,7 +351,8 @@ def command(
     One budget covers workers, containers and image builds: the costs of the
     running checks stay within the slots. A check with an entry in
     docs/build/check-cpu.json costs its busy CPUs; one without costs its
-    workers, or half its container_cpus when that is more. --json reports
+    workers, or a quarter of its container_cpus when that is more. Outside
+    --all, and in a project, a check costs its workers. --json reports
     cost_slots.
     Failed checks retain findings in full, including Semgrep file, line, rule
     and what (message), and test_failed entries naming tests even at a deadline.
@@ -388,7 +389,8 @@ def command(
     than it wants, and recording that admits too many next time. Save
     mb check --only NAME --no-cache --json from a quiet Linux machine whose
     Docker daemon runs there too, then update the ledger from it. The script
-    skips a check that overlapped another one:
+    skips a check that failed, one that overlapped another and one --only added
+    for NAME. Measure test_images on a commit whose images are not built yet:
 
     \b
     uv run python - <<'PY'
@@ -397,14 +399,15 @@ def command(
     ledger = Path("docs/build/check-cpu.json")
     entries = json.loads(Path(".metrics_book/state/check-result.json").read_text())
     expected = json.loads(ledger.read_text()) if ledger.is_file() else {}
+    added = entries.get("added_for_dependencies", [])
     ran = [c for c in entries["checks"]
            if c.get("cache", {}).get("status") != "hit"]
     def end(c):
         return c["started_ms"] + c["duration_ms"]
     expected.update({c["name"]: [c["machine_cpu_ms"] / c["duration_ms"], c["workers"]]
                      for c in ran
-                     if c["machine_cpu_ms"] is not None
-                     and c.get("code") != "check.deadline"
+                     if c["passed"] and c["name"] not in added
+                     and c["cpu_ms"] is not None and c["machine_cpu_ms"] is not None
                      and all(o is c or o["started_ms"] >= end(c)
                              or c["started_ms"] >= end(o) for o in ran)})
     ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\\n")

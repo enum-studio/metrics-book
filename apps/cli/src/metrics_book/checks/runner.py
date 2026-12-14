@@ -889,11 +889,11 @@ def _slots_free_at(
     return None
 
 
-CONTAINER_LIMIT_SHARE = 0.5
+CONTAINER_LIMIT_SHARE = 0.25
 """How much of its containers' CPU limits a check without a measured cost counts.
 
-Limits cap a burst: on 25 November 2026 four own-source workers drew 2.8 CPUs, and
-the 8 December gate measured 0.5 to 2.4 for shards that declare 17.8.
+Limits cap a burst: alone on a 16-CPU VM on 14 December 2026, e2e main_duckdb used
+1.9 CPUs, image builds included, under limits of 9.5.
 """
 
 
@@ -906,8 +906,13 @@ def check_cost(
     workers, its containers and its image builds. One without a measurement
     costs its workers, or a share of its containers' limits when that is more:
     a worker mostly waits for its own containers.
+
+    Without any measurements, as in a light run or a project, a check costs its
+    workers: those runs start no stack from one worker.
     """
-    expected = None if expected_cpus is None else expected_cpus.get(invocation.name)
+    if expected_cpus is None:
+        return min(invocation.weight, jobs)
+    expected = expected_cpus.get(invocation.name)
     cpus = (
         max(invocation.weight, CONTAINER_LIMIT_SHARE * invocation.container_cpus)
         if expected is None

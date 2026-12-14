@@ -356,7 +356,9 @@ def test_the_documented_ledger_updates_skip_deadline_kills(
     # only where there are some, and its Check's code beside them.
     entries = [
         result_entry(each, result_check(each, CHECK_RUN))
-        for each in (replace(each, machine_cpu_ms=10, workers=1) for each in checks)
+        for each in (
+            replace(each, cpu_ms=5, machine_cpu_ms=10, workers=1) for each in checks
+        )
     ]
     assert [each.get("code") for each in entries] == ["check.deadline", CHECK_RUN]
     assert "findings" not in entries[1]

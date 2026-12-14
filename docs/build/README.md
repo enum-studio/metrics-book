@@ -55,8 +55,9 @@ gets `MB_CHECK_CPUS` equal to cost divided by workers, rounded down to at least 
 preserving a lower inherited value. The e2e prebuild pool uses one thread per four
 usable CPUs, with at least one, whatever `MB_CHECK_CPUS` says.
 
-A check without a ledger entry costs its workers, or half its `container_cpus` when
-that is more: the CPU limits of the compose stacks it keeps up. The e2e groups name
+In a full run, a check without a ledger entry costs its workers, or a quarter of its
+`container_cpus` when that is more: the CPU limits of the compose stacks it keeps
+up. A light run and a project read no ledger, and a check costs its workers. The e2e groups name
 theirs in `GROUP_STACKS`; the test suites in `TEST_STACKS` in `checks/builtin.py`
 and in `stacks` on `stack_tests` and `monitoring_tests`. `--dry-run --json` lists
 them.
@@ -211,10 +212,12 @@ check ran, image builds included. It is only the check's own cost when nothing e
 ran, so measure one check at a time on a quiet Linux machine: `mb check --only NAME
 --no-cache --json`. Never take an entry from a run of several checks at once: each
 got less CPU than it wants. `mb check --help` has the update command, which skips
-such checks and those without the figure. Core `--all` runs load both ledgers before planning and refuse
-invalid CPU entries with `check.cpu_ledger_invalid`. Missing entries keep the
-suite's weight. Measured costs round up and cap at the slots. They govern admission only; suite
-worker counts stay unchanged. Progress and JSON results record `cost_slots`.
+such checks, failed ones and those without the figure. Measure `test_images` on a
+commit whose images are not built yet; with them built it does nothing.
+Core `--all` runs load both ledgers before planning and refuse invalid CPU entries
+with `check.cpu_ledger_invalid`. A missing entry costs the suite's workers, or a
+quarter of its containers' limits. Measured costs round up and cap at the slots.
+They govern admission only; suite worker counts stay unchanged. Progress and JSON results record `cost_slots`.
 
 `check-durations.json` records expected seconds per check name, exactly as
 `mb check --json` reports it, measured on a quiet developer machine. The four
@@ -275,7 +278,7 @@ Shard CPU figures in `check-cpu.json` (3 December 2026): every shard of
 inherits the whole suite's figure, not a shard measurement. `vitest apps/api:
 unit` (8 workers) and `vitest apps/web: unit` (4 workers, 152 files, 1,683
 tests, no stack) are measured on a developer Mac as user plus system CPU over
-wall time. The next quiet full run replaces the inherited figures.
+wall time. A run of one shard alone replaces its inherited figure.
 
 Predict the full run with `uv run python apps/cli/scripts/simulate_full_run.py
 --jobs 8` (add `--json` for one document). It obtains the full dry-run plan,

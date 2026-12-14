@@ -89,8 +89,8 @@ def test_lower_budget_serializes_suites(tmp_path: Path) -> None:
 
 def test_stacks_over_the_budget_wait_while_light_checks_run(tmp_path: Path) -> None:
     plan = [
-        Invocation("stack_a", "stack", ("stack_a",), container_cpus=9.5),
-        Invocation("stack_b", "stack", ("stack_b",), container_cpus=9.5),
+        Invocation("stack_a", "stack", ("stack_a",), container_cpus=20),
+        Invocation("stack_b", "stack", ("stack_b",), container_cpus=20),
         Invocation("light", "cli", ("light",)),
     ]
     seconds = {"stack_a": 300, "stack_b": 200, "light": 100}
@@ -125,9 +125,8 @@ def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
     assert entries["e2e main_duckdb"]["after"] == []
     # stack/e2e/e2e_selection.py GROUP_SECONDS, main's first part.
     assert entries["e2e main_duckdb"]["expected_seconds"] == 930
-    # Its busy CPUs (STACK_BUSY_CPUS), under examples/ecommerce/compose.yml's
-    # 9.5 CPUs of limits with the monitoring profile.
-    assert entries["e2e main_duckdb"]["container_cpus"] == 3.0
+    # examples/ecommerce/compose.yml's limits with the monitoring profile.
+    assert entries["e2e main_duckdb"]["container_cpus"] == 9.5
     assert entries["dbt_rules"]["container_cpus"] == 0
     saved = tmp_path / "plan.json"
     saved.write_text(result.output)

@@ -1,6 +1,6 @@
 """What a check's containers can draw, read from the compose files it starts.
 
-The scheduler counts half of these limits for a check whose busy CPUs nobody
+The scheduler counts a quarter of these limits for a check whose busy CPUs nobody
 has measured yet (architecture D13).
 """
 

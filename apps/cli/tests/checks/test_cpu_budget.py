@@ -361,19 +361,25 @@ def test_the_help_ledger_script_writes_what_the_loader_reads(tmp_path: Path) -> 
                         "name": name,
                         "started_ms": started,
                         "duration_ms": 2000,
+                        "cpu_ms": 1000,
                         "machine_cpu_ms": machine,
                         "workers": 8,
+                        "passed": True,
                         **extra,
                     }
                     for name, started, machine, extra in (
                         ("alone", 0, 4000, {}),
                         ("off_linux", 2000, None, {}),
-                        ("killed", 4000, 9000, {"code": "check.deadline"}),
+                        ("killed", 4000, 9000, {"passed": False}),
                         ("beside", 6000, 9000, {}),
                         ("other", 7000, 9000, {}),
                         ("replayed", 0, 9000, {"cache": {"status": "hit"}}),
+                        ("not_started", 9000, 9000, {"cpu_ms": None}),
+                        # Its images were built already, so it did nothing.
+                        ("test_images", 11000, 20, {}),
                     )
-                ]
+                ],
+                "added_for_dependencies": ["test_images"],
             }
         )
     )

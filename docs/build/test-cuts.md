@@ -141,7 +141,7 @@ Seconds are the runner's own duration for the file run alone on the Mac. Where t
 
 The rule and what it loses: [D11](../specs/2026-11-17-test-architecture.md#d11-medium-and-low-tests-measure-a-third-as-much-martin-23-november-2026). A cut that drops a proof names who decided it.
 
-Image builds run in the Docker daemon, so the CPU ledger (`docs/build/check-cpu.json`) does not count them: it sums the CPU of a check's processes and of the containers they start. A build's cost shows only in a host reading such as `vmstat`.
+Image builds run in the Docker daemon, so a check's `cpu_ms` and `container_cpu_ms` leave them out. `machine_cpu_ms` counts them, and the CPU ledger (`docs/build/check-cpu.json`) takes that figure from a check that ran alone.
 
 ## Shared Python Postgres and Cerbos
 

@@ -145,7 +145,7 @@ class _Recorder:
 def _run(
     tmp_path: Path,
     plan: list[Invocation],
-    cpus: dict[str, float],
+    cpus: dict[str, float] | None,
     wait_for: dict[str, str] | None = None,
     jobs: int = 12,
 ) -> _Recorder:
@@ -185,10 +185,10 @@ def _check(name: str, limits: float = 0.0, workers: int = 1) -> Invocation:
         (1, 9.5, 4.2, 5),
         (8, 29.75, 2.6 / 8, 3),
         (1, 0.0, 0.2, 1),
-        # Not measured: the workers, or half the limits when that is more.
-        (1, 9.5, None, 5),
+        # Not measured: the workers, or a quarter of the limits when that is more.
+        (1, 9.5, None, 3),
         (6, 8.75, None, 6),
-        (6, 23.75, None, 12),
+        (6, 29.75, None, 8),
         (1, 0.0, None, 1),
         # Never more than the machine, so the check still runs, alone.
         (1, 60.0, None, 12),
@@ -201,8 +201,21 @@ def test_one_cost_covers_workers_containers_and_builds(
     check = _check("check", limits, workers)
     cpus = {} if measured is None else {"check": measured}
     assert check_cost(check, 12, cpus) == cost
-    if measured is None:
-        assert check_cost(check, 12, None) == cost
+    # A light run has no measurements and starts a suite by its workers.
+    assert check_cost(check, 12, None) == workers
+
+
+def test_a_light_run_starts_two_suites_beside_each_other(tmp_path: Path) -> None:
+    plan = [
+        _check("light pytest stack/runner", 23.75, workers=6),
+        _check("light pytest apps/cli", 11.75, workers=6),
+    ]
+    names = [each.name for each in plan]
+    recorder = _run(
+        tmp_path, plan, None, wait_for=dict(zip(names, reversed(names), strict=True))
+    )
+    assert recorder.order == names
+    assert recorder.peak == 12
 
 
 def test_a_stack_and_a_suite_share_the_machine_s_cpus(tmp_path: Path) -> None:
@@ -238,15 +251,11 @@ def test_a_check_heavier_than_the_machine_runs_alone(tmp_path: Path) -> None:
 def test_every_e2e_check_carries_its_stack_cpus() -> None:
     checks, _ = e2e_checks(ROOT, {}, 12)
     cpus = {each.name: each.container_cpus for each in checks}
-    # A group is admitted at its measured busy CPUs, not its compose limits.
-    assert cpus["e2e main_duckdb"] == cpus["e2e sample_postgres"] == 3.0
-    assert (
-        cpus["e2e test_demo_project"] == 3.0 < compose_cpus(ROOT / "stack/compose.yml")
-    )
-    assert (
-        cpus["e2e test_upgrade_from_wheel"]
-        == 3.0
-        < compose_cpus(ROOT / "apps/api/test/compose.yml")
+    monitored = compose_cpus(ROOT / "stack/compose.yml", ("restarts_only",))
+    assert (cpus["e2e main_duckdb"], cpus["e2e sample_postgres"]) == (9.5, 7.5)
+    assert cpus["e2e main_duckdb"] == monitored
+    assert cpus["e2e test_upgrade_from_wheel"] == compose_cpus(
+        ROOT / "apps/api/test/compose.yml"
     )
     assert cpus["e2e no_stack"] == cpus["e2e test_own_source"] == 0.0
     assert all(value >= 0 for value in cpus.values())
