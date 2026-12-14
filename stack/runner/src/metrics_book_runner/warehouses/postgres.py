@@ -321,6 +321,22 @@ class PostgresWarehouse(PruningWarehouse):
             is not None
         }
 
+    def defined_functions(self) -> frozenset[str] | None:
+        try:
+            with psycopg.connect(
+                self._owner()[0], options=EXPORT_READER_OPTIONS, connect_timeout=2
+            ) as connection:
+                connection.read_only = True
+                connection.execute("set local statement_timeout='5s'")
+                rows = connection.execute(
+                    "select distinct p.proname::text from pg_catalog.pg_proc p "
+                    "join pg_catalog.pg_namespace n on n.oid = p.pronamespace "
+                    "where n.nspname not in ('pg_catalog', 'information_schema')"
+                ).fetchall()
+        except psycopg.Error:
+            return None
+        return frozenset(name for (name,) in rows)
+
     def profile_model(self, relation: ModelPreviewRelation) -> ModelProfile | None:
         # The anonymous demo admits only default DuckDB. Keep Postgres' real
         # profile path to a single read-only statement over at most 12 columns.

@@ -14,11 +14,11 @@ afterAll(async () => {
   await api.close();
 });
 
-// The HTML's head preloads /me and /shell (index.html), and the app's own
-// request for each takes that answer rather than asking again: no more
-// requests, decisions or audit rows than before the preload, and no preload
+// The HTML's head preloads /me, /shell and the brand (index.html), and the
+// app's own request for each takes that answer rather than asking again: no
+// more requests, decisions or audit rows than before the preload, and no preload
 // left unused, which the browser would warn about.
-it("asks for /me and /shell from the head, and the app takes both answers", async () => {
+it("asks for /me, /shell and the brand from the head, and the app takes each answer", async () => {
   const cookie = await (
     await fetch(`${api.origin}/__test/person`, {
       method: "POST",
@@ -32,7 +32,11 @@ it("asks for /me and /shell from the head, and the app takes both answers", asyn
     const asked: string[] = [];
     page.on("request", (request) => {
       const { pathname } = new URL(request.url());
-      if (pathname === "/api/v1/me" || pathname === "/api/v1/shell")
+      if (
+        pathname === "/api/v1/me" ||
+        pathname === "/api/v1/shell" ||
+        pathname === "/brand/brand.json"
+      )
         asked.push(`${pathname} ${request.resourceType()}`);
     });
     const warnings: string[] = [];
@@ -56,6 +60,10 @@ it("asks for /me and /shell from the head, and the app takes both answers", asyn
       // as it did before the preload, so only the first is held to it.
       expect(asked.filter((ask) => ask.startsWith("/api/v1/me "))).toEqual([
         "/api/v1/me other",
+      ]);
+      // The brand once, from the head too.
+      expect(asked.filter((ask) => ask.startsWith("/brand/"))).toEqual([
+        "/brand/brand.json other",
       ]);
       expect(asked.find((ask) => ask.startsWith("/api/v1/shell "))).toBe(
         "/api/v1/shell other",

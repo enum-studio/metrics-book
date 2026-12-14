@@ -237,7 +237,10 @@ function PreviewRows({
       className="min-w-0"
     >
       <p className="page-note">
-        {rows.length} {rows.length === 1 ? "row" : "rows"} · Captured{" "}
+        {rows.length} {rows.length === 1 ? "row" : "rows"}
+        {listed.size > columns.length &&
+          ` · ${String(columns.length)} of ${String(listed.size)} columns`}{" "}
+        · Captured{" "}
         <time dateTime={captured_at}>{utcDateTime(captured_at)}</time>
       </p>
       <WithheldNote fields={withheld_fields} what="preview" />

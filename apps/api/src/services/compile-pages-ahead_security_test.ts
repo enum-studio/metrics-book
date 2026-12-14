@@ -297,7 +297,18 @@ describe("the pages' planner", () => {
 
   it("plans a page through services of its own: decided for the planner alone, no audit row, no query", async () => {
     const pages: PageCatalog = {
-      shell: { groups: [], filters: [], exports: [], csv: false },
+      shell: {
+        // Its badge is planned beside the pages, through the same services.
+        groups: [
+          {
+            name: "Sales",
+            pages: [{ page: "sales/overview", badge: RULE.metric }],
+          },
+        ],
+        filters: [],
+        exports: [],
+        csv: false,
+      },
       pages: [
         {
           path: "sales/overview",
@@ -348,6 +359,12 @@ describe("the pages' planner", () => {
     const later = await plan(Date.parse("2031-03-05T00:00:30.000Z"));
     expect(JSON.stringify(requests)).not.toContain("2031-03");
     expect(JSON.stringify(later)).toContain("2031-03");
+    // The badge first, over the default month to date.
+    expect(requests[0]?.aql).toContain(
+      `explore { measures { value: ${RULE.metric.metric} } filters { `,
+    );
+    expect(later[0]?.aql).toContain("@2031-03-01");
+    expect(requests.length).toBeGreaterThan(1);
     // Every query of the page, planned: none was refused for want of a
     // grant, and none ran, since the planner's query service rejects each.
     expect(requests.length).toBeGreaterThan(0);

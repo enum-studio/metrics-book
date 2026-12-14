@@ -117,6 +117,10 @@ import {
   createUsageVisibility,
 } from "./services/resource-usage.js";
 import { createUsageReport } from "./services/usage-report.js";
+import {
+  createHomeReads,
+  createRailQueries,
+} from "./services/visit-queries.js";
 import { databaseRateLimitStorage } from "./http/rate-limit-storage.js";
 import { createAlertService } from "./services/alerts.js";
 import { createPersonalAlerts } from "./services/personal-alerts.js";
@@ -736,11 +740,31 @@ const plannedPages = createPagePlanner({
   idle: () => readersIdle(anfraAdmission, () => shuttingDown),
   logger,
 });
+const railQueries = createRailQueries({
+  shell: pages.shell,
+  pages: pageService,
+  catalog: catalogService,
+  weekStarts: queries.weekStarts,
+});
+const homeReads = createHomeReads({
+  shell: pages.shell,
+  pages: pageService,
+  catalog: catalogService,
+  queries,
+  values: (queries) =>
+    createMetricValuesService({
+      catalog: catalogService,
+      queries,
+      publicBaseUrl: config.publicBaseUrl,
+    }),
+});
 const answerWarmUp = createAnswerWarmUp({
   pool: limiterPool,
   pageRead,
   queries,
   queryAnswers,
+  ...(railQueries && { railQueries }),
+  ...(homeReads && { homeReads }),
   pagePaths: pages.pages.map((page) => page.path),
   readerShapes: () =>
     recentReaderShapes(limiterPool, config.access.serviceAccounts),

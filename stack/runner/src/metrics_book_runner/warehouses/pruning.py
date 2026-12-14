@@ -169,6 +169,12 @@ class PruningWarehouse(ABC):
     ) -> dict[str, PreviewRows]:
         return {}
 
+    def defined_functions(self) -> frozenset[str] | None:
+        """The names of the functions and macros defined in the warehouse, which
+        are not its built-in ones. None when the adapter cannot say, and then no
+        model is proved for a preview."""
+        return None
+
     def profile_model(self, relation: ModelPreviewRelation) -> ModelProfile | None:
         """Cloud adapters require a priced policy before they can scan a model."""
         return None

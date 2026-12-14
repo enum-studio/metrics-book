@@ -1,4 +1,5 @@
 import { DEFAULT_NUMBER_BRAND, formatValue } from "@metrics-book/charts";
+import { HOME_TILE_VIEW, keyNumbers } from "@metrics-book/charts/page-queries";
 import {
   focusManager,
   QueryClient,
@@ -1431,6 +1432,60 @@ describe("Key numbers", () => {
     expect(SHELL.home).toBeUndefined();
     expect(keyHrefs()).toHaveLength(8);
     expect(keyHrefs()[0]).toBe("/catalog/metrics/shop/n0");
+  });
+
+  // The api warms these reads before anyone asks (createHomeReads in
+  // apps/api/src/services/visit-queries.ts): the same metrics, and the view
+  // HOME_TILE_VIEW names, the rest of which the api fills in from the metric.
+  it("reads its tiles as the api warms them: the metric's own view, against last year", async () => {
+    const reads: { path: string; view: Record<string, string> }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const request = input instanceof Request ? input : new Request(input);
+      const url = new URL(request.url);
+      if (url.pathname.endsWith("/values")) {
+        reads.push({
+          path: url.pathname,
+          view: Object.fromEntries(url.searchParams),
+        });
+        return Promise.resolve(Response.json(answer("1", 0.1, ["1", "2"])));
+      }
+      const asked = /^\/api\/v1\/metrics\/shop\.(\w+)$/u.exec(url.pathname);
+      return asked === null
+        ? new Promise<Response>(() => undefined)
+        : Promise.resolve(Response.json(definition(asked[1] ?? "")));
+    });
+    await open(
+      (cache) => {
+        cache.setQueryData(meQuery.queryKey, DEMO);
+        withLeads(cache);
+        named("shop.n7", "shop.gone", "shop.d0")(cache);
+      },
+      "/",
+      "stale",
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const warmed = keyNumbers(
+      LEADING.domains.flatMap(({ metrics }) => metrics),
+      [
+        { dataset: "shop", metric: "n7" },
+        { dataset: "shop", metric: "gone" },
+        { dataset: "shop", metric: "d0" },
+      ],
+    );
+    expect(reads).toEqual(
+      warmed.map(({ dataset, name }) => ({
+        path: `/api/v1/metrics/${dataset}.${name}/values`,
+        view: {
+          period: BLOCK.period,
+          grain: BLOCK.grain,
+          breakdown: BLOCK.breakdown,
+          ...HOME_TILE_VIEW,
+        },
+      })),
+    );
+    expect(reads).toHaveLength(2);
   });
 
   it("leaves a tile empty when its values read is refused, and keeps the page", async () => {

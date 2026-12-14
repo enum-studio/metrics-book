@@ -42,6 +42,12 @@
       as="fetch"
       crossorigin="use-credentials"
     />
+    <!--
+      The brand, a public file: the shell and a page's KPI tiles draw only
+      once it is in (shell/brand.ts). Asked without use-credentials, as the
+      app's own fetch asks, so that one takes this answer.
+    -->
+    <link rel="preload" href="/brand/brand.json" as="fetch" crossorigin />
     <link rel="stylesheet" href="/brand/palette.css" />
     <link rel="stylesheet" href="/brand/look.css" />
     <title>Metrics Book</title>

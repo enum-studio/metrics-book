@@ -34,3 +34,18 @@ def test_preview_reads_only_named_raw_table(
     assert postgres_warehouse.read_model_previews({"orders": reviewed}) == {
         "orders": [["open"]]
     }
+
+
+def test_postgres_names_the_functions_a_schema_holds(
+    postgres_warehouse: PostgresWarehouse,
+) -> None:
+    with psycopg.connect(postgres_warehouse._owner()[0], autocommit=True) as database:
+        database.execute("create schema function_proof")
+        database.execute(
+            "create function function_proof.lower(text) returns text "
+            "language sql immutable as 'select $1'"
+        )
+    defined = postgres_warehouse.defined_functions()
+    assert defined is not None
+    assert "lower" in defined
+    assert "upper" not in defined
