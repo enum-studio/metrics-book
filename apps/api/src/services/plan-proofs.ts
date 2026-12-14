@@ -29,8 +29,25 @@ import {
  *
  * Only a proof that passed is kept, frozen, so no caller can change what the
  * next one reads. A refusal is proved again every time, as before.
+ *
+ * Every limit counts proofs by an estimate of their size and drops the one
+ * used longest ago first. These are constants, like the plan syntax cache's
+ * and the placement cache's: what a proof holds is bounded by the plan's text,
+ * which the plan syntax cache already bounds.
  */
 export const PROOFS_PER_CATALOG = 1024;
+/** A proof counted above this is proved, used and not kept. */
+export const PLAN_PROOF_MAX_BYTES = 256 * 1024;
+/**
+ * What every kept proof together may hold, whichever catalog it is kept
+ * under; the proofs used longest ago go first past it. A catalog no longer
+ * read keeps none of this once its proofs are dropped.
+ */
+export const PLAN_PROOFS_BUDGET_BYTES = 16 * 1024 * 1024;
+/** What a kept proof counts beyond its strings: its key, entry and slots. */
+const PROOF_BYTES = 512;
+/** What each output and each string of one counts beyond its characters. */
+const SLOT_BYTES = 64;
 
 /** Extra columns a header proof places a masked tag on, by relation. */
 export type Placements = ReadonlyMap<
@@ -38,8 +55,35 @@ export type Placements = ReadonlyMap<
   ReadonlyMap<string, readonly string[]>
 >;
 
-const kept = new WeakMap<object, Map<string, readonly MaskedOutput[]>>();
+type Kept = {
+  outputs: readonly MaskedOutput[];
+  bytes: number;
+  /** The catalog's proofs it is kept in, to drop it from them. */
+  proofs: Map<string, Kept>;
+  key: string;
+};
+const kept = new WeakMap<object, Map<string, Kept>>();
+/** Every kept proof, used longest ago first. */
+const order = new Set<Kept>();
+let keptBytes = 0;
 let proved = 0;
+
+const drop = (proof: Kept) => {
+  if (!order.delete(proof)) return;
+  keptBytes -= proof.bytes;
+  if (proof.proofs.get(proof.key) === proof) proof.proofs.delete(proof.key);
+};
+
+/** What a proof is counted as: two bytes a character and a slot a string. */
+const weigh = (outputs: readonly MaskedOutput[]) => {
+  let bytes = PROOF_BYTES;
+  for (const output of outputs) {
+    bytes += SLOT_BYTES + 2 * output.name.length;
+    for (const each of [output.masked, output.aggregates, output.reads])
+      for (const value of each) bytes += SLOT_BYTES + 2 * value.length;
+  }
+  return bytes;
+};
 
 /**
  * JSON text of a key part. Every field of a policy is in it, a field added
@@ -112,22 +156,34 @@ export async function provedPlan(
   const key = proofKey(sql, tags, placements);
   let proofs = kept.get(catalog);
   const found = proofs?.get(key);
-  if (found !== undefined && proofs !== undefined) {
-    // Most recently used last: the oldest proof goes first.
-    proofs.delete(key);
-    proofs.set(key, found);
-    return found;
+  if (found !== undefined) {
+    // Most recently used last: the proof used longest ago goes first.
+    order.delete(found);
+    order.add(found);
+    return found.outputs;
   }
   proved++;
   const outputs = frozen(await verifyMaskedPlan(sql, tags));
+  const bytes = weigh(outputs);
+  if (bytes > PLAN_PROOF_MAX_BYTES) return outputs;
   if (proofs === undefined) {
     proofs = new Map();
     kept.set(catalog, proofs);
   }
-  proofs.set(key, outputs);
-  if (proofs.size > PROOFS_PER_CATALOG) {
-    const oldest = proofs.keys().next();
-    if (!oldest.done) proofs.delete(oldest.value);
+  const earlier = proofs.get(key);
+  if (earlier !== undefined) drop(earlier);
+  const proof: Kept = { outputs, bytes, proofs, key };
+  proofs.set(key, proof);
+  order.add(proof);
+  keptBytes += bytes;
+  if (proofs.size > PROOFS_PER_CATALOG)
+    for (const each of proofs.values()) {
+      drop(each);
+      break;
+    }
+  for (const oldest of order) {
+    if (keptBytes <= PLAN_PROOFS_BUDGET_BYTES) break;
+    drop(oldest);
   }
   return outputs;
 }
@@ -135,4 +191,9 @@ export async function provedPlan(
 /** How many proofs verifyMaskedPlan has run, for tests. */
 export function planProofsRun(): number {
   return proved;
+}
+
+/** What every catalog's kept proofs hold now, for tests. */
+export function planProofsKept(): { proofs: number; bytes: number } {
+  return { proofs: order.size, bytes: keptBytes };
 }

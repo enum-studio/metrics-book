@@ -4,7 +4,7 @@ import { roleUrl } from "../../test/database.js";
 import { serveFlaggedRun } from "../../test/lineage-flags.js";
 import { readRunsInForce } from "./lineage-flags.js";
 import type { PlanTags } from "../semantic/masked-plan.js";
-import { provedPlan } from "./plan-proofs.js";
+import { planProofsRun, provedPlan } from "./plan-proofs.js";
 import { createPlacementReader } from "./query-masking.js";
 
 // A query masks by the policies its tag catalog read in the snapshot of its
@@ -174,9 +174,26 @@ it("never serves a proof kept under a catalog a committed policy write replaced"
       };
     };
     const plan = 'select "t"."customer" as c from marts.anywhere "t"';
+    const proofs = async (catalog: Awaited<ReturnType<typeof read>>) => {
+      const ran = planProofsRun();
+      await provedPlan(catalog, plan, tagsOf(catalog), new Map());
+      return planProofsRun() - ran;
+    };
+    const first = await read();
+    expect(await proofs(first)).toBe(1);
+    expect(await read()).toBe(first);
+    expect(await proofs(first)).toBe(0);
+
+    // A committed catalog write that leaves the policy as it was still makes a
+    // new catalog, and its proofs start empty: the catalog is part of the key,
+    // not only the policies hashed into it.
+    await db.query("update catalog_node set attrs=attrs where id=$1", [
+      `dbt_column:snapshot_proof.customer`,
+    ]);
     const before = await read();
-    await provedPlan(before, plan, tagsOf(before), new Map());
-    expect(await read()).toBe(before);
+    expect(before).not.toBe(first);
+    expect(before.policies.get(tag)).toEqual(first.policies.get(tag));
+    expect(await proofs(before)).toBe(1);
 
     // A catalog sync denies the tag: the next read is a new catalog, and the
     // plan the old one proved is refused under it.

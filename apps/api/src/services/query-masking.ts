@@ -1420,8 +1420,10 @@ async function readMasking(
       for (const [column, tags] of columns) add(byName, column, tags);
     return {
       byName,
-      masked,
-      unmasked,
+      // Copies: the proof is kept under a key of these, so a decision added
+      // while it runs must not reach the proof without reaching the key.
+      masked: new Map(masked),
+      unmasked: new Set(unmasked),
       unattributed: new Map([...unplaced, ...unattributed]),
       table: (relation) => {
         const columns = relationColumns(catalog, catalog.marts, relation);
@@ -1438,7 +1440,7 @@ async function readMasking(
         )?.get(column) ?? [],
     };
   };
-  let checked: MaskedOutput[] | undefined;
+  let checked: readonly MaskedOutput[] | undefined;
   // How many tags were masked when `checked` was proved.
   let checkedWith = 0;
   let lastPlan: string | undefined;
@@ -1458,12 +1460,12 @@ async function readMasking(
     unattributed: ReadonlyMap<string, string> = new Map(),
   ) => {
     checkedWith = masked.size;
-    checked = (await provedPlan(
+    checked = await provedPlan(
       catalog,
       sql,
       planTags(extra, unattributed),
       extra,
-    )) as MaskedOutput[];
+    );
     return checked;
   };
 

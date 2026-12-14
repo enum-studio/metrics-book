@@ -2,7 +2,10 @@ import { expect, it } from "vitest";
 import type { PlanTags } from "../semantic/masked-plan.js";
 import { tagPolicy, type TagPolicy } from "./masking.js";
 import {
+  PLAN_PROOF_MAX_BYTES,
+  PLAN_PROOFS_BUDGET_BYTES,
   PROOFS_PER_CATALOG,
+  planProofsKept,
   planProofsRun,
   provedPlan,
 } from "./plan-proofs.js";
@@ -225,6 +228,95 @@ it("keeps at most PROOFS_PER_CATALOG proofs per catalog, the oldest going first"
   expect(
     await proofsDuring(() =>
       provedPlan(catalog, plan(0), tags({ masked: allowed }), none),
+    ),
+  ).toBe(1);
+});
+
+it("never reuses a proof made without the unmasked tags for one made with them", async () => {
+  const catalog = {};
+  const split = new Map([
+    ["customer_id", ["pii"]],
+    ["total", ["finance"]],
+  ]);
+  const finance = tagPolicy("finance", "Money", {
+    mask: "null",
+    aggregates: "allowed",
+  });
+  const decided = (unmasked?: Set<string>): PlanTags => ({
+    table: (relation) => (relation.name === orders ? split : undefined),
+    byName: split,
+    masked: new Map([["finance", finance]]),
+    ...(unmasked && { unmasked }),
+  });
+  const both = `select "${orders}"."customer_id" as c, "${orders}"."total" as t ${from}`;
+  // Without the unmasked tags, an undecided tag is not refused; with an empty
+  // set of them, the same column is.
+  await provedPlan(catalog, both, decided(), none);
+  await expect(
+    provedPlan(catalog, both, decided(new Set()), none),
+  ).rejects.toMatchObject({ status: 403, code: "masked_field_use" });
+});
+
+/** A plan of `outputs` columns, each reading `reads` columns. */
+const wide = (outputs: number, reads: number, salt = 0) =>
+  `select ${Array.from(
+    { length: outputs },
+    (_, output) =>
+      `coalesce(${Array.from(
+        { length: reads },
+        (_, read) => `"${orders}"."c${String(read)}"`,
+      ).join(", ")}) as o${String(output)}_${String(salt)}`,
+  ).join(", ")} ${from}`;
+
+it("never keeps a proof above PLAN_PROOF_MAX_BYTES", async () => {
+  const catalog = {};
+  const plan = wide(80, 80);
+  const kept = planProofsKept().proofs;
+  expect(
+    await proofsDuring(async () => {
+      await provedPlan(catalog, plan, tags({ masked: allowed }), none);
+      await provedPlan(catalog, plan, tags({ masked: allowed }), none);
+    }),
+  ).toBe(2);
+  expect(planProofsKept().proofs).toBe(kept);
+});
+
+it("keeps every catalog's proofs within PLAN_PROOFS_BUDGET_BYTES, the longest unused going first", async () => {
+  // Proofs just under the per-proof limit, each under a catalog of its own,
+  // enough to pass the budget twice over whatever earlier tests kept.
+  const plan = (salt: number) => wide(40, 40, salt);
+  const masked = tags({ masked: allowed });
+  const catalogs = [{}, {}];
+  const before = planProofsKept().bytes;
+  await provedPlan(catalogs[0] ?? {}, plan(0), masked, none);
+  const one = planProofsKept().bytes - before;
+  expect(one).toBeGreaterThan(PLAN_PROOF_MAX_BYTES / 2);
+  expect(one).toBeLessThan(PLAN_PROOF_MAX_BYTES);
+  await provedPlan(catalogs[1] ?? {}, plan(1), masked, none);
+  const fillers = 2 * Math.ceil(PLAN_PROOFS_BUDGET_BYTES / one);
+  for (let salt = 2; salt < fillers; salt++) {
+    const catalog = {};
+    catalogs.push(catalog);
+    await provedPlan(catalog, plan(salt), masked, none);
+    // The first proof, used after every new one, is never the longest unused.
+    expect(
+      await proofsDuring(() =>
+        provedPlan(catalogs[0] ?? {}, plan(0), masked, none),
+      ),
+    ).toBe(0);
+    expect(planProofsKept().bytes).toBeLessThanOrEqual(
+      PLAN_PROOFS_BUDGET_BYTES,
+    );
+  }
+  // The second, never used again, went long ago; the newest is kept.
+  expect(
+    await proofsDuring(() =>
+      provedPlan(catalogs[fillers - 1] ?? {}, plan(fillers - 1), masked, none),
+    ),
+  ).toBe(0);
+  expect(
+    await proofsDuring(() =>
+      provedPlan(catalogs[1] ?? {}, plan(1), masked, none),
     ),
   ).toBe(1);
 });

@@ -3671,14 +3671,20 @@ from runtime resolution to the merge.
   share a proof; a reader whose decisions differ in any tag proves afresh.
   The cache follows three further rules:
   - A refusal is never kept, and a kept proof is frozen.
-  - At most 1,024 proofs are kept per catalog, oldest first out, in memory
-    only.
+  - The decisions are copied into the proof's tags before the key is taken,
+    so a decision made while a proof runs reaches neither.
+  - Kept in memory only, within limits: at most 1,024 proofs per catalog,
+    none counted above 256 KiB, and 16 MiB across every catalog. Each
+    limit drops the proof used longest ago first. An ad hoc plan with many
+    outputs can still be proved, but it is not kept.
   - The row-plan proof, the function wall and every Cerbos decision run on
     every query as before.
 
   `plan-proofs_security_test.ts` proves that another policy, decision,
-  catalog, unattributed tag, placement or plan never reuses a proof. The
-  snapshot test proves it across a committed policy write on Postgres.
+  catalog, unattributed tag, placement or plan never reuses a proof, and
+  that each limit holds. The snapshot test proves on Postgres that a
+  committed catalog write makes a new catalog with no proofs, even when
+  the policy is unchanged.
 - **Residuals, 29 November 2026.** Three gaps stay open by decision. First, the
   check for Jinja that branches on production state is a heuristic: it strips
   `config()` blocks, reads project macros only, and does not see what
