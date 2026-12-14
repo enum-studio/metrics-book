@@ -89,7 +89,8 @@ def cpu_ledger_warnings(
 ) -> list[dict[str, object]]:
     """A warning when the run needed far more CPU than the ledger says it would.
 
-    used_ms is what the machine used during the run, image builds included. It
+    A check without an entry counts as the slots it held, and is named. used_ms is
+    what the machine used during the run, image builds included. It
     must pass the recorded work by a quarter and by a whole CPU, which leaves out
     a machine's own background work. A machine with every CPU busy can use no
     more, however much waits, so an average load above 1.5 times its CPUs warns
@@ -97,7 +98,13 @@ def cpu_ledger_warnings(
     """
     ran = [each for each in results if not is_replayed(each) and each.duration_ms]
     recorded_ms = sum(
-        expected.get(each.name, 0) * each.workers * each.duration_ms for each in ran
+        (
+            expected[each.name] * each.workers
+            if each.name in expected
+            else each.cost_slots
+        )
+        * each.duration_ms
+        for each in ran
     )
     if not ran or used_ms is None:
         return []

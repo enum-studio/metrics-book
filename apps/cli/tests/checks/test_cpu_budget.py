@@ -180,6 +180,11 @@ def test_a_check_without_an_entry_is_named_when_the_ledger_is_low() -> None:
     result = runner.CheckResult("new suite", "test", True, 100_000, "", 0, workers=8)
     [warning] = cpu_ledger_warnings([result], {}, 500_000, 100_000)
     assert warning["missing"] == ["new suite"]
+    # It counts as the slots it held, so a run that kept to its budget is fine.
+    held = runner.CheckResult(
+        "new suite", "test", True, 100_000, "", 0, workers=8, cost_slots=8
+    )
+    assert cpu_ledger_warnings([held], {}, 800_000, 100_000) == []
     # A quiet check beside the machine's own background work says nothing.
     assert cpu_ledger_warnings([result], {}, 90_000, 100_000) == []
 

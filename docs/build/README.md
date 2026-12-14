@@ -287,11 +287,13 @@ Shard CPU figures in `check-cpu.json` (14 December 2026), each from a run alone 
 `gateways`, and `pytest apps/cli: check` as `mb check` recorded them;
 `stack_tests: packages`, `pytest apps/cli: project`, `vitest apps/api: access` and
 `services`, and `e2e scale_1_postgres` from the same kernel counter read around the
-run, less its setup and image step. The other shards inherited their whole suite's
-figure, which was 1.8 to 13 times too low for the nine measured, and have no entry until a run measures them
-alone, so they cost their workers. `vitest apps/api: unit` (8 workers) and
-`vitest apps/web: unit` (4 workers, 152 files, 1,683 tests, no stack) are measured
-on a developer Mac as user plus system CPU over wall time.
+run, less its setup and image step. The seven of these that had inherited their
+whole suite's figure used 1.8 to 13 times as much. The other shards, the agent evals
+included, inherited theirs too, so they have no entry until a run measures them
+alone. `vitest apps/api: unit` (8 workers) and `vitest apps/web: unit` (4 workers,
+152 files, 1,683 tests, no stack) are measured on a developer Mac as user plus
+system CPU over wall time. `semgrep`'s 760 seconds are from the same VM and day,
+beside one e2e group that left 12 CPUs idle.
 
 Predict the full run with `uv run python apps/cli/scripts/simulate_full_run.py
 --jobs 8` (add `--json` for one document). It obtains the full dry-run plan,
