@@ -1,3 +1,4 @@
+import { keySegment } from "@metrics-book/charts/page-filters";
 import { z } from "zod";
 import type { CatalogBlock } from "../access/page-catalog.js";
 import type { CatalogTree } from "./catalog-tree.js";
@@ -113,5 +114,5 @@ export async function exportCatalogDatasets(
 // expand "$&" or "$`" in it, and the stored path would no longer match the
 // entity filter. Like pages.ts, only the first segment is the parameter.
 export function withParameter(path: string, name: string, value: string) {
-  return path.replace(`[${name}]`, () => value);
+  return path.replace(`[${name}]`, () => keySegment(value));
 }

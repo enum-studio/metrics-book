@@ -207,6 +207,35 @@ it("pages rows, links by their key, scales bars, joins records by key and downlo
   expect(titles()).toEqual(["Cedar"]);
   expect(document.querySelector(".data-cell[data-label]")).not.toBeNull();
 });
+it("links a key with a colon, a slash and a space to that entity's page", async () => {
+  const key = "AE:12/3 b";
+  const { router } = await openAt("/pages/sales/overview", (client) => {
+    const inputs = { rows: "shop.id", link: "sales/[partner]" };
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      sections: [{ blocks: [{ table: inputs }] }],
+    });
+    client.setQueryData(
+      tableQuery(inputs, FILTERS, null, undefined, "person:viewer").queryKey,
+      {
+        rows: [{ "shop.id": key }],
+        key: "shop.id",
+        types: {},
+        data: { columns: [], rows: [] },
+        formats: {},
+        csv: "/api/v1/query-results/result.csv",
+        capped: false,
+      },
+    );
+  });
+  const link = document.querySelector("a.link-card-target");
+  expect(link?.getAttribute("href")).toBe("/pages/sales/AE%3A12%252F3%20b");
+  // The address opens the path the api resolves to this key.
+  await act(() => router.navigate({ href: link?.getAttribute("href") ?? "" }));
+  expect(router.state.matches.at(-1)?.params).toMatchObject({
+    _splat: "sales/AE:12%2F3 b",
+  });
+});
 it("sorts any column, searches dimensions and counts segments before paging", async () => {
   await show();
   await click("Sales");
@@ -553,6 +582,17 @@ it("stays a matrix for figures and short words, and becomes cards for notes, lon
           capped: false,
         },
       );
+      // The notes of any two rows on the page. Unseeded, the browser asks for
+      // them, and the failed answer replaces the table when it arrives first.
+      for (const keys of [
+        ["a", "b"],
+        ["a", "c"],
+        ["b", "c"],
+      ])
+        client.setQueryData(
+          recordsQuery("note", keys, "person:viewer").queryKey,
+          { records: [] },
+        );
     });
     const found = {
       matrix: document.querySelector(".data-matrix") !== null,

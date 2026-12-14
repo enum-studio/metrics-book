@@ -795,8 +795,13 @@ def test_removing_the_template_leaves_a_project_that_passes_every_check(
     assert load_shell(root)["groups"] == []
     for folder in ("pages", "actions", "records", "alerts", "semantic/areas"):
         assert not list((root / folder).rglob("*.yml")), folder
-    for folder in ("models", "tests", "macros"):
-        assert not (root / "transform" / folder / "templates").exists()
+    # One file may stay: the README mb init wrote for the models folder.
+    kept = {
+        path.relative_to(root / "transform").as_posix()
+        for folder in ("models", "tests", "macros")
+        for path in (root / "transform" / folder / "templates").rglob("*")
+    }
+    assert kept == {"models/templates/README.md"}
     # The project's own dbt files stay: mb init wrote them, not the template.
     assert (root / "transform" / "dbt_project.yml").is_file()
     assert (root / "transform" / "macros" / "generate_schema_name.sql").is_file()

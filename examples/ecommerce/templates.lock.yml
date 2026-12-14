@@ -28,7 +28,7 @@ templates:
       pages/operations/performance.yml: 542d67b33d534f901ba564ae73e039f4043dfebe9d6be275acc35e756ffb9532
       pages/products/[product].yml: e70038780c152df12f6154b2a00928ff7667733c46a240d737206302ca298ae1
       pages/products/inventory.yml: aea25b05a96be1f8373186631f54671c74c95356c83e66e61200c8dba3f7bb64
-      pages/products/merchandising.yml: 94f97dd2411d268228c62f61af5311c66cfb9a69f51178a36475cf751170b206
+      pages/products/merchandising.yml: 8e0b997759855cc6552e64467b6b18c11101758f1908caae23a7c772a2fb7b73
       pages/products/overview.yml: 3bb3f7407d76ae7881db54e38257f23138309679f6db9f67a349397912c36d5a
       pipelines/sample_ecommerce/README.md: 4a5d6b68345804fb2e8ed50bf53dea3b4b438346471fc7464b40ddef337a0933
       pipelines/sample_ecommerce/__init__.py: f8806dddcd3b3aedfdac87b4235febc26afc6c46837ae5c381699dcc7789d8f4

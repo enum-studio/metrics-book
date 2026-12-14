@@ -339,10 +339,11 @@ it("uses the strictest dataset query budget and excludes other measures", async 
   expect(fixture.parse(await response.json()).budget_p95_ms).toBe(500);
 });
 
-it("keeps data up to at a complete successful chain when later runs fail or have bad steps", async () => {
+it("keeps data up to at a complete successful chain when later runs fail, have bad steps or load nothing", async () => {
   const good = randomUUID();
   const failed = randomUUID();
   const badStep = randomUUID();
+  const withoutLoad = randomUUID();
   try {
     expect(fixture.parse(await (await fixture.get()).json())).toMatchObject({
       data_up_to: null,
@@ -376,6 +377,15 @@ it("keeps data up to at a complete successful chain when later runs fail or have
       "insert into run_step(run_id,name,kind,started_at,wall_ms,status) values($1,'publish','publish',now()-interval '30 minutes',1,'passed')",
       [failed],
     );
+    // A chain run with skip_load builds new marts from rows loaded earlier.
+    await migrator.query(
+      "insert into run(id,job,trigger,git_sha,status,started_at,finished_at) values($1,'chain','manual',$2,'passed',now()-interval '20 minutes',now()-interval '10 minutes')",
+      [withoutLoad, "a".repeat(40)],
+    );
+    await migrator.query(
+      "insert into run_step(run_id,name,kind,started_at,wall_ms,status) values($1,'load','ops',now()-interval '20 minutes',0,'skipped'),($1,'publish','publish',now()-interval '10 minutes',1,'passed')",
+      [withoutLoad],
+    );
     const after = fixture.parse(await (await fixture.get()).json());
     expect(after).toMatchObject({
       data_up_to: (
@@ -390,7 +400,7 @@ it("keeps data up to at a complete successful chain when later runs fail or have
     );
   } finally {
     await migrator.query("delete from run where id=any($1::uuid[])", [
-      [good, failed, badStep],
+      [good, failed, badStep, withoutLoad],
     ]);
   }
 });
