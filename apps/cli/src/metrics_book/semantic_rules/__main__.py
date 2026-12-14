@@ -68,9 +68,12 @@ def run_rules(
     exceptions: Exceptions | None = None,
 ) -> list[Problem]:
     findings = list(linked_files(root))
-    if any(not problem.path.exists() for problem in findings):
-        return findings  # a link to nothing: no rule can read the project's AML
-    blocks = read_repo(root)
+    try:
+        blocks = read_repo(root)
+    except (AmlReadError, OSError, UnicodeDecodeError):
+        if findings:
+            return findings  # name the link, not what reading through it met
+        raise
     validate_row_policy_sources(blocks)
     for rules in RULE_SETS:
         if rules is check_pages and any(

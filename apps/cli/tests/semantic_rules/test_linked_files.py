@@ -48,12 +48,15 @@ def test_refuses_the_linked_file_the_image_build_fails_on(
     read_semantic_source(root)
 
 
-def test_a_link_to_nothing_is_named_instead_of_a_failed_read(
-    root: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("target", [None, b"Model partners {", b"\xff"])
+def test_a_link_no_rule_can_read_is_named_instead_of_the_failed_read(
+    root: Path, capsys: pytest.CaptureFixture[str], target: bytes | None
 ) -> None:
-    (root / "models/partners.aml").symlink_to("../../gone.aml")
+    if target is not None:
+        (root.parent / "shared.aml").write_bytes(target)
+    (root / "models/partners.aml").symlink_to("../../shared.aml")
     [found] = findings(root, capsys)
-    assert "which is not there" in str(found["what"])
+    assert ("which is not there" in str(found["what"])) == (target is None)
 
 
 def test_passes_a_link_the_image_does_not_read(
