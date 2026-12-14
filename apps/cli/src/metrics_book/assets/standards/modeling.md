@@ -71,6 +71,7 @@ gets it for free and it is written once.
 | logic that needs two base packages | a mart in the high-level package | daily campaign results, joining spend (`marketing_base`) with the orders each campaign brought (`orders_base`), in `ecommerce_high_level` |
 | a sum, an average, a rate or a ratio over many rows | a metric in the semantic layer, never a mart column | `average_order_value_excl_vat` is `total_net_sales_excl_vat / number_of_orders`, in AML |
 | a period comparison | the query, never a model and never a metric (`naming.md`) | net sales against last year: one metric, run on two periods |
+| a breakdown, or one value of it | a dimension, and the query that names it with the metric; never a metric (`naming.md`) and never a mart per breakdown | orders by channel: `number_of_orders` by `sales_channel` |
 | a currency conversion | an intermediate model per money entity, `int_<package>__<entity>_convert_to_<currency>`, through the conversion rate base package's macros; never the semantic layer, a metric or a report (Money in more than one currency, below) | `int_orders_base__orders_convert_to_eur` gives each order's `_local` amounts their `_eur` twins at the rate of the order's day |
 
 ### Leave rows out, or flag them

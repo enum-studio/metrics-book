@@ -372,6 +372,12 @@ For the semantic layer:
 - A metric goes in the dataset of its domain (`semantic/datasets/`), over a
   hidden measure on the mart's model (`semantic/models/`). Its `domain:` tag may
   nest, `domain:sales.orders`, and the catalog's tree shows each part as a level.
+- One metric, many fields: a breakdown is never a metric. Query the metric by a
+  field, `explore { dimensions { <model>.<field> } measures { <metric> } }`, and
+  give a page the same two in a `table`, `pivot` or `trend`. Never add
+  `number_of_orders_by_channel`, `number_of_web_orders` or a mart per breakdown;
+  add the missing field instead. `mb check` warns with
+  `semantic.breakdown_metric` and names the metric and field to use.
 - `mb check` refuses a `tier:north_star` or `tier:driver` metric that no golden
   query asks for; add one to `semantic/golden_queries/<dataset>.yml`.
 - `unique(<dimension>.<field>)` broken down by a second dimension that several
