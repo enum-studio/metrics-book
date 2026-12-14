@@ -1518,6 +1518,20 @@ export function createPageMarkdown(deps: Deps) {
           const sortMetric = columns.some(
             (column) => column.kind === "metric" && column.name === sort,
           );
+          // anfra takes two limited measures of one metric for the same one when
+          // it sorts, and orders by the first: the sorted one goes first.
+          if (
+            sortMetric &&
+            columns.some(
+              (column) =>
+                column.kind === "metric" && column.heading !== undefined,
+            )
+          ) {
+            const at = measures.findIndex((measure) =>
+              measure.startsWith(`${sortAlias ?? ""}: `),
+            );
+            measures.unshift(...measures.splice(at, 1));
+          }
           const direction =
             inputs.direction === "asc" || inputs.direction === "desc"
               ? inputs.direction

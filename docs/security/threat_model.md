@@ -3776,7 +3776,9 @@ from runtime resolution to the merge.
   planner still emits no filtered measure on a ruled dataset. `linkPages` drops
   the same figures, so a block saved by its place is the block the reader saw.
   It never sends the whole metric instead, and a failed
-  Cerbos call refuses the page. This hides text; it guards no number. The
+  Cerbos call refuses the page and the save. When only links to pages are
+  asked for and the decision cannot be read, every limited figure is left out
+  and the cause is logged. This hides text; it guards no number. The
   figure's query goes through the query service, which refuses a filter on a
   masked field whoever sends it. Residual: a figure on a field with no tag, over a
   dataset with no row rule, shows its values to every reader of the page, as a

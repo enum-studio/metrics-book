@@ -97,7 +97,12 @@ def _fits(value: object, kind: str | None) -> bool:
             and not isinstance(value, bool)
             and isfinite(value)
         )
-    return isinstance(value, str) and not unsafe_text(value)
+    # anfra reads a line or paragraph separator as the end of the line.
+    return (
+        isinstance(value, str)
+        and not unsafe_text(value)
+        and not {"\u2028", "\u2029"} & set(value)
+    )
 
 
 # What to write for a value that does not fit, by the dimension's type.
@@ -596,6 +601,20 @@ def check_pages(
                             f"{field} is a {kind} field, and a where gives values "
                             "of its type, with no control or invisible characters",
                             WHERE_FIX[kind],
+                        )
+                if kind == "number" and len(kept) > 1:
+                    below = [
+                        value for value in kept if _fits(value, kind) and value < 0
+                    ]
+                    if below:
+                        refuse_at(
+                            document,
+                            place,
+                            codes.PAGES_WHERE_VALUE,
+                            below[0],
+                            "A where takes a number below zero only on its own: anfra "
+                            "does not read one in a list",
+                            f"Keep {below[0]} alone, or leave it out of the list",
                         )
                 if kind == "truefalse" and len(kept) > 1:
                     refuse_at(

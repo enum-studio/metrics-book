@@ -68,7 +68,9 @@ function service(
   actions: unknown[] = [
     { name: "close", entity: "order", roles: ["viewer"], target: {} },
   ],
+  sections: unknown[] = [],
 ) {
+  const warned: string[] = [];
   let turn = 0;
   ticking = true;
   const tick = () => {
@@ -97,7 +99,7 @@ function service(
   const audit: AuditLog = { record: () => Promise.resolve() };
   const pages = {
     shell: { groups: [], filters: [], exports: [], csv: true },
-    pages: [overview, product, store, usage],
+    pages: [{ ...overview, sections }, product, store, usage],
     actions,
     record_types: [],
     goals: [],
@@ -114,9 +116,35 @@ function service(
     },
     catalogService: {},
     audit,
+    logger: { warn: (message: string) => warned.push(message) },
   } as unknown as Parameters<typeof createPageService>[0]);
-  return { pageService, asked };
+  return { pageService, asked, warned };
 }
+
+it("leaves limited figures out of the page links when they cannot be decided, and refuses a caller that takes a block by its place", async () => {
+  // This pool gives no snapshot, so the figure's field has no tags to read.
+  const whole = { dataset: "sales", metric: "net_sales" };
+  const trend = { trend: { metrics: [whole] } };
+  const where = [
+    { field: "orders.channel", label: "Channel", values: ["web"] },
+  ];
+  const limited = { ...whole, label: "Web", where };
+  const { pageService, warned } = service(
+    new Set(),
+    new Set(),
+    [],
+    [{ blocks: [{ kpi_tiles: { metrics: [limited] } }, trend] }],
+  );
+  const links = await pageService.linkPages(person);
+  expect(links.find(({ path }) => path === "overview")?.sections).toEqual([
+    { blocks: [trend] },
+  ]);
+  expect(warned).toEqual(["limited figures left out of the page links"]);
+  // Place 0.0 would now be the trend.
+  await expect(
+    pageService.linkPages(person, undefined, true),
+  ).rejects.toMatchObject({ status: 503 });
+});
 
 it("asks the page and the reader's datasets and actions in one check", async () => {
   const { pageService, asked } = service();

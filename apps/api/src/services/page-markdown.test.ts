@@ -2819,8 +2819,9 @@ describe("a figure limited by where", () => {
         records: [["d1", "10", "4"]],
       },
     );
+    // The sorted measure first: anfra orders by the first of one metric's.
     expect(asked[0]).toContain(
-      `measures { column_1: net_sales, column_2: ${measure} }`,
+      `measures { column_2: ${measure}, column_1: net_sales }`,
     );
     expect(asked[0]).toContain("sorts { column_2 desc }");
     expect(text).toContain(`| orders.date | net_sales | ${named} |`);

@@ -12,6 +12,7 @@ import {
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import type { Logger } from "../log.js";
 import type { CatalogService } from "./catalog.js";
 import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { PageDataFreshness } from "./page-freshness.js";
@@ -25,6 +26,7 @@ import { descriptorMetricNames } from "./page-metric-names.js";
 import { readableFigures, wholeFigures } from "./page-figures.js";
 import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
+import { ServiceError } from "./service-error.js";
 import {
   authorizeEach,
   authorizeInChunks,
@@ -83,6 +85,7 @@ export type PageDeps = {
   >;
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
+  logger?: Logger;
 };
 
 /** A page's family as the person sees it: the parent first, then the sub pages they may view. */
@@ -197,6 +200,7 @@ export function createPageService({
   catalog,
   catalogService,
   audit,
+  logger,
 }: PageDeps) {
   const byPath = new Map(pages.pages.map((page) => [page.path, page]));
   const groupOf = new Map<string, string>();
@@ -448,7 +452,13 @@ export function createPageService({
       const [allowed] = await decide(principal, [page]);
       return allowed === true;
     },
-    linkPages: (principal: Principal, requestId?: string) =>
+    /**
+     * The pages the person may open, with the blocks they see. When what they
+     * may have of the limited figures cannot be read, those are left out so
+     * every other link still answers; `exact` refuses instead, for a caller
+     * that takes a block by its place.
+     */
+    linkPages: (principal: Principal, requestId?: string, exact = false) =>
       auditedRead(
         audit,
         "page",
@@ -472,10 +482,18 @@ export function createPageService({
             { pool, authorizer, catalog, placements },
             principal,
             readable,
-          ).catch(() => ({
-            pages: wholeFigures(readable),
-            masking: undefined,
-          }));
+          ).catch((error: unknown) => {
+            if (
+              exact ||
+              !(error instanceof ServiceError && error.status === 503)
+            )
+              throw error;
+            logger?.warn("limited figures left out of the page links", {
+              error:
+                error.cause instanceof Error ? error.cause.message : error.code,
+            });
+            return { pages: wholeFigures(readable), masking: undefined };
+          });
           return {
             answer: visible.map(({ path, title }, index) => ({
               path,

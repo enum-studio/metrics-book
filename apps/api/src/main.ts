@@ -453,7 +453,12 @@ const search = createSearchService({
     },
   },
 });
-const pageService = createPageService({ ...services, pages, catalogService });
+const pageService = createPageService({
+  ...services,
+  pages,
+  catalogService,
+  logger,
+});
 const usageVisibility = createUsageVisibility({
   pool: limiterPool,
   authorizer,

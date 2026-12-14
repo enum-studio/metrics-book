@@ -80,8 +80,11 @@ const authorizer: Authorizer = {
   authorize: (_principal, _action, resources) =>
     Promise.resolve(resources.map(({ id }) => id !== `dataset:${secret}`)),
 };
-const linkPages = () =>
-  Promise.resolve(
+// Whether each read of the pages asked for an exact answer (pages.ts).
+const exactReads: boolean[] = [];
+const linkPages = (_who?: unknown, _request?: string, exact = false) => {
+  exactReads.push(exact);
+  return Promise.resolve(
     [...definitions]
       .filter(([path]) => openPages.has(path))
       .map(([path, page]) => ({
@@ -91,6 +94,7 @@ const linkPages = () =>
         sections: visibleSections(page.sections, datasets, datasets),
       })),
   );
+};
 const resolve = createTargetResolver({
   ui: DEFAULT_UI,
   pool,
@@ -229,6 +233,8 @@ it("adds a block with its filters, lists it at its place and finds it again afte
       }),
     ),
   );
+  // Its place is only right when every block before it could be decided.
+  expect(exactReads.at(-1)).toBe(true);
   let space = await readSpace(me);
   expect(space.items).toEqual([
     expect.objectContaining({
