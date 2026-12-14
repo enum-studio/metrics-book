@@ -3612,6 +3612,22 @@ from runtime resolution to the merge.
   `catalog_unavailable` (503 `unavailable`), or `sync.snapshot_unavailable`.
   Previews and profiles read the served run's flags even for data captured
   from an earlier generation.
+- **Column traces are kept between runs, flags never are, 14 December 2026.**
+  The check runs in full in front of every publish, partial runs too: hooks,
+  package hooks, declared tags, declassifies, gaps and flags are worked out
+  again for every column from the run's own manifest and catalog. Only which
+  columns a model's SQL reads (`KeptTraces`, `column_lineage.py`) may come from
+  an earlier run. sqlglot is then given nothing but the relations the query
+  reads, and the trace is used again only while the compiled SQL, the column
+  names, the dialect and each of those relations' columns, types, order and
+  completeness are equal, compared as values and not as a hash. A query that
+  reads a table function, a relation the run does not know or a name that is
+  not fully qualified is traced every time. Traces live in the memory of the
+  process that runs the job, the worker or `mbr run`. The dlt and dbt steps
+  are child processes and cannot write them. A project's own job runs inside
+  the worker and could, as it could replace the check itself. A new core or
+  sqlglot means a new process, and each process starts empty. No boundary
+  moves.
 - **Declared tags move to the run, 29 November 2026.** The same step writes
   every raw and dbt column of the run's build, with the tags it declares and
   those its type cannot take, to `policy_tag_lineage_column` (migration 0095,

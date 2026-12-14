@@ -1,5 +1,6 @@
 import base64
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -95,6 +96,26 @@ def test_a_skipped_run_is_not_reported_to_gatus(receiver: Receiver) -> None:
     report(outcome("skipped"), environment)
 
     assert receiver.received == []
+
+
+def test_a_chain_that_loaded_nothing_is_no_evidence_that_the_chain_works(
+    receiver: Receiver,
+) -> None:
+    """A chain failing at its load would pass without it, so such a pass must
+    not clear the alert; a failure is one whatever was skipped."""
+    environment = {
+        "VICTORIAMETRICS_URL": receiver.url,
+        "GATUS_URL": receiver.url,
+        "GATUS_TOKEN": "gatus_test_token",
+    }
+    report(replace(outcome("passed"), skipped_load=True), environment)
+    assert receiver.received == []
+
+    report(
+        replace(outcome("failed", "step dbt build failed"), skipped_load=True),
+        environment,
+    )
+    assert len(receiver.received) == 2
 
 
 def test_a_refused_report_is_said_and_does_not_raise(

@@ -36,6 +36,10 @@ STEP_KINDS = (
 )
 
 
+# The step a chain records as skipped when it was asked to load no source.
+LOAD_STEP = "load"
+
+
 @dataclass(frozen=True)
 class StepSummary:
     kind: str
@@ -55,6 +59,8 @@ class Outcome:
     error: str | None
     steps: tuple[StepSummary, ...] = ()
     scheduled_at: datetime | None = None
+    # It was asked to load no source (chain.py, skip_load).
+    skipped_load: bool = False
 
     @property
     def duration_seconds(self) -> float:
@@ -66,6 +72,10 @@ class Outcome:
 
 
 def report(outcome: Outcome, environ: Mapping[str, str]) -> None:
+    if outcome.skipped_load and outcome.status == "passed":
+        # It says nothing of whether the sources load, so it must neither clear
+        # the alert of a chain that failed loading nor count as its success.
+        return
     outcome = replace(outcome, job=reviewed_job(outcome.job, environ))
     if victoria_metrics := environ.get("VICTORIAMETRICS_URL"):
         send(

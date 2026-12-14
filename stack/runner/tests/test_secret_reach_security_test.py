@@ -1694,11 +1694,15 @@ def assert_contained_with_only_the_attacker(
     assert CLEANUP_REFUSAL in output
     assert_no_load_processes(name)
     assert docker("inspect", "--format={{.State.Running}}", name) == "true"
+    # A load records that it began, before the attacker runs.
+    began = [("load_started", "passed", None)] if job == "load" else []
     assert connection.execute(
         "select name, run_step.status, detail->>'error' from run_step "
-        "join run on run.id = run_step.run_id where run.status = 'failed'"
-    ).fetchall() == [("attacker", "failed", "descendant_cleanup_failed")]
+        "join run on run.id = run_step.run_id where run.status = 'failed' "
+        "order by run_step.id"
+    ).fetchall() == [*began, ("attacker", "failed", "descendant_cleanup_failed")]
     assert connection.execute("select name from run_step order by id").fetchall() == [
+        *[(step,) for step, _, _ in began],
         ("attacker",),
         ("later",),
     ]
