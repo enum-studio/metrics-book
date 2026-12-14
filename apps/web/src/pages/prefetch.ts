@@ -13,6 +13,8 @@ import type { FilterSearch } from "./filters";
 export const PREFETCH_HEADER = "X-Page-Prefetch";
 /** An unclicked page is forgotten after this, inside the minute the api allows. */
 export const PREFETCH_HELD_MS = 45_000;
+/** How soon a lost report of an opened page is sent once more. */
+export const REPORT_AGAIN_MS = 500;
 
 export type ReadAhead = {
   /** The UUID the api knows it by. */
@@ -162,16 +164,26 @@ export function openedPage(
 
 async function report(path: string, taken: ReadAhead) {
   const landed = taken.answered;
-  if (await sayOpened(path, taken)) return;
+  let opened = await sayOpened(path, taken);
+  if (opened === undefined) {
+    // Lost on the way: once more soon, so the read does not wait as one ahead
+    // for as long as it takes.
+    await new Promise((resolve) => setTimeout(resolve, REPORT_AGAIN_MS));
+    opened = await sayOpened(path, taken);
+  }
   // It can ask before the api has written the row it looks for: once more
   // when the read has landed. One that failed is read again, and counted, by
   // the page.
-  if (landed) return;
+  if (opened === true || landed) return;
   await taken.settled;
   if (taken.answered) await sayOpened(path, taken);
 }
 
-const sayOpened = (path: string, taken: ReadAhead): Promise<boolean> =>
+/** Whether the api took it, or undefined when it gave no answer. */
+const sayOpened = (
+  path: string,
+  taken: ReadAhead,
+): Promise<boolean | undefined> =>
   read(
     api.POST("/api/v1/pages/{path}/opened", {
       params: { path: { path } },
@@ -186,7 +198,7 @@ const sayOpened = (path: string, taken: ReadAhead): Promise<boolean> =>
     }),
   ).then(
     ({ opened }) => opened,
-    () => false,
+    () => undefined,
   );
 
 /** For tests: a tab that has read nothing ahead. */

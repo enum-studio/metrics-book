@@ -235,11 +235,15 @@ it("runs a read ahead as the person's own once they click", async () => {
   );
   await settle();
   expect(granted).toEqual([]);
+  // Nobody waits for either yet, so neither holds back background work.
+  expect(admission.state()).toMatchObject({ freeUnits: 1, waiting: 0 });
   admission.hurry("p1");
   await settle();
   expect(granted).toEqual(["clicked"]);
   void send("agent", ask("person:c"));
   void send("rest", ask("person:a", { lane: "interactive", prefetch: "p1" }));
+  await settle();
+  expect(admission.state()).toMatchObject({ freeUnits: 0, waiting: 2 });
   await release("clicked");
   expect(granted).toEqual(["clicked", "rest"]);
 });

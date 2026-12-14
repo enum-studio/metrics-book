@@ -238,7 +238,14 @@ export function createQueryAdmission(
   return {
     admit,
     hurry,
-    /** What a test or the ops page reads: free units and heap, and waiters. */
-    state: () => ({ freeUnits, freeHeap, waiting: waiting.size }),
+    /**
+     * What background work looks at before it starts: free units and heap, and
+     * who waits. A read ahead of a click is nobody waiting.
+     */
+    state: () => ({
+      freeUnits,
+      freeHeap,
+      waiting: [...waiting].filter((waiter) => !ahead(waiter)).length,
+    }),
   };
 }

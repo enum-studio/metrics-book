@@ -85,6 +85,15 @@ function readJson(path: string): unknown {
 const FUNCTION_ONLY_MIGRATIONS = new Set([
   32, 34, 36, 39, 50, 54, 56, 57, 60, 63, 89, 108, 109, 111, 115, 117, 118, 121,
 ]);
+// A check added NOT VALID, by name: it holds for every new row and reads no old
+// one while it locks a large table. Each needs a reason in its migration. It
+// must say so there and stay unvalidated in the catalog, and every other
+// constraint must be validated.
+const NOT_VALID = new Set([
+  // 0134: a rollback leaves openings without their id, and the audit log is the
+  // one table that only grows.
+  "audit_event_open_prefetch_check",
+]);
 function readSnapshot(index: number) {
   while (FUNCTION_ONLY_MIGRATIONS.has(index)) index--;
   const path = `drizzle/meta/${String(index).padStart(4, "0")}_snapshot.json`;
@@ -284,6 +293,12 @@ for (let index = 17; index <= lastIndex; index++) {
       }
       expected = expected.replace(/,\n\);/, "\n);");
     }
+    const addedCheck =
+      /^ALTER TABLE "[^"]+" ADD CONSTRAINT "([^"]+)" CHECK \(/.exec(
+        statement,
+      )?.[1];
+    if (addedCheck !== undefined && NOT_VALID.has(addedCheck))
+      expected = expected.replace(/;$/, " NOT VALID;");
     assert.ok(
       migration.includes(expected),
       `migration ${String(index)} differs from generated snapshot DDL`,
@@ -446,9 +461,11 @@ try {
     ]) {
       assert.ok(
         constraints.rows.some(
-          (row) => row.name === constraint.name && row.convalidated,
+          (row) =>
+            row.name === constraint.name &&
+            row.convalidated !== NOT_VALID.has(constraint.name),
         ),
-        `missing or unvalidated ${constraint.name}`,
+        `missing or ${NOT_VALID.has(constraint.name) ? "validated" : "unvalidated"} ${constraint.name}`,
       );
     }
   }

@@ -10880,7 +10880,7 @@ MCP `ask_question` tool are added in later waves and extend this section.
   view that send it are read and counted as ever. The credential check, Cerbos
   decisions, row rules, masking, proofs and audit rows are those of the page's
   own read. The mark takes away only: its queries run while no other waits and
-  leave half the slots free, no other reader waits on its answer, it is held to
+  leave half the slots free (compiles are not held back), no other reader waits on its answer, it is held to
   the first 120 of the person's 240 `browser_read` tokens, and its rows stay
   out of usage counts. `audit_event.prefetch_id` names its rows, refused ones
   too, and the admin audit read returns it, so the log shows which reads nobody
@@ -10891,7 +10891,8 @@ MCP `ask_question` tool are added in later waves and extend this section.
   UUID. It takes an allowed page view under a minute old, once (a unique
   index), writes one `open_prefetch` row, and returns only whether it did, so
   it names no page the caller could not already read. Its one other effect is
-  that the waiting queries of that read take turns as the page's own would. It
+  that the waiting queries of that read take turns as the page's own would,
+  from the moment the allowance lets the call through, row or no row. It
   draws on the `recent_visit` allowance. Accepted: a person who writes their
   own requests can mark reads and never report them, which keeps the metrics
   and datasets they read out of usage counts. The counts are advice; every row

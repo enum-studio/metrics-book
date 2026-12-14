@@ -1823,6 +1823,30 @@ describe("a read ahead of a click", () => {
     }
   });
 
+  it("goes as the page's own read from the click on, even before its first row is written", async () => {
+    const hurried: string[] = [];
+    const openedPages = createOpenedPages({
+      pool,
+      audit: fixture.audit,
+      limiter: createRateLimiter(pool),
+      hurry: (id) => hurried.push(id),
+    });
+    const who = inBrowser(["viewer"]);
+    const other = { ...who, id: `${who.id}-other` };
+    const name = randomUUID();
+    const id = prefetching(who, name, PATH, {}).prefetch?.id;
+    expect(id).toBeDefined();
+    expect(
+      await openedPages.record(who, PATH, randomUUID(), { prefetch: name }),
+    ).toEqual({ opened: false });
+    expect(hurried).toEqual([id]);
+    expect(await openings(id)).toBe(0);
+    // Someone else naming it lifts an id of their own, which no read has.
+    await openedPages.record(other, PATH, randomUUID(), { prefetch: name });
+    expect(hurried).toHaveLength(2);
+    expect(hurried[1]).not.toBe(id);
+  });
+
   it("is a mark only a person's own browser session can set", async () => {
     const name = randomUUID();
     const own = inBrowser(["viewer"]);

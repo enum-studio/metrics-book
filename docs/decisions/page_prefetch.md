@@ -51,8 +51,15 @@ A read ahead can still hold up to half the slots when a reader arrives. That
 reader starts at once in the other half, and can wait for the rest of a query
 already running if it needs more. With a single slot nothing runs ahead.
 
+The limit is on queries. Planning a page, with the SQL anfra compiles for it,
+goes at once, as it does for any read. An answer whose SQL is not kept yet can
+so put a hover's compile beside a reader's. We accept that: one page is read
+ahead at a time, at most 120 a minute, and the compile is kept for the click.
+
 A click lifts all of this: the page says it took the read, and what is still
-waiting goes as the page's own read would.
+waiting goes as the page's own read would. The api lifts it before it looks
+for the read's row, since a quick click can come before that row is written.
+A lost call is sent once more after half a second.
 
 ## Usage counts the pages people open
 

@@ -7,7 +7,12 @@ import { viewingQuery } from "../shell/viewing";
 import { pageQuery, shellQuery } from "./data";
 import { prefetchOnRest, REST_MS } from "./hover-prefetch";
 import { pageReadQuery, takeReadAhead } from "./page-read";
-import { forgetHovers, PREFETCH_HEADER, PREFETCH_HELD_MS } from "./prefetch";
+import {
+  forgetHovers,
+  PREFETCH_HEADER,
+  PREFETCH_HELD_MS,
+  REPORT_AGAIN_MS,
+} from "./prefetch";
 
 type Asked = {
   method: string;
@@ -223,6 +228,24 @@ it("says it once more when the read lands, if the api did not know the read yet"
   expect(openings()).toHaveLength(2);
   await rest(1000);
   expect(openings()).toHaveLength(2);
+});
+
+it("says it once more soon when the call is lost, and no oftener", async () => {
+  let land: (answer: Response) => void = () => undefined;
+  answerAhead = () => new Promise((resolve) => (land = resolve));
+  sayOpened = () => new Response(null, { status: 502 });
+  pointer("pointerover", "a");
+  await rest();
+  click("a");
+  const { observer } = await open("sales/a");
+  expect(openings()).toHaveLength(1);
+  sayOpened = () => Response.json({ opened: true });
+  await rest(REPORT_AGAIN_MS + 10);
+  expect(openings()).toHaveLength(2);
+  land(new Response(DONE));
+  await rest(1000);
+  expect(openings()).toHaveLength(2);
+  expect(observer.getCurrentResult().data?.phase).toBe("done");
 });
 
 it("shows a finished read without a second one, even in a project that keeps no answer", async () => {

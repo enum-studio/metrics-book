@@ -124,6 +124,10 @@ export function createOpenedPages(deps: {
         });
       if (!taken.allowed) return { opened: false };
       const { id } = marked.prefetch;
+      // Before the lookup: the click can come before the read has written its
+      // row, and no other call may follow until the read lands. The id is this
+      // person's own by the way it is made, so it lifts no one else's read.
+      deps.hurry?.(id);
       const { rows } = await pool
         .query<{ resource_id: string }>(
           `select resource_id from audit_event
@@ -138,7 +142,6 @@ export function createOpenedPages(deps: {
         });
       const [row] = rows;
       if (row === undefined) return { opened: false };
-      deps.hurry?.(id);
       try {
         await audit.record({
           principal: marked,
