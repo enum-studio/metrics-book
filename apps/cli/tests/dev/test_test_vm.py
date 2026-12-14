@@ -5,6 +5,7 @@ temporary checkouts folder, with every external command it calls recorded."""
 
 import fcntl
 import json
+import os
 import shutil
 import signal
 import subprocess
@@ -13,8 +14,11 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
+
+from metrics_book.checks.e2e_proofs import release_proof_environment
 
 SHA = "a" * 40
 # Each stand-in appends its argv to $STUB_LOG, one call a line.
@@ -385,6 +389,23 @@ def test_a_full_run_writes_check_json(repo_root: Path, tmp_path: Path) -> None:
     [results] = (checkouts / "results" / SHA).glob("full-*")
     assert (results / "check.json").read_text() == "ran\n"
     assert any("uv run mb check --all --e2e --json" in call for call in calls)
+
+
+def test_a_release_run_leaves_nothing_out(repo_root: Path, tmp_path: Path) -> None:
+    """A full run skips what the rotation leaves to the release."""
+    result, checkouts, calls = run_vm(
+        repo_root, tmp_path, "release", "--exclusive", SHA
+    )
+
+    assert result.returncode == 0, result.stderr
+    [results] = (checkouts / "results" / SHA).glob("release-*")
+    assert (results / "check.json").read_text() == "ran\n"
+    [run] = [call for call in calls if "uv run mb check --all --e2e --json" in call]
+    with patch.dict(os.environ, clear=True):
+        settings = release_proof_environment()
+    assert settings["MB_TEST_ROTATION"] == "all"
+    for name, value in settings.items():
+        assert f" {name}={value} " in run
 
 
 def test_a_full_run_passes_a_lower_cpu_budget_on_to_mb_check(
@@ -1464,6 +1485,7 @@ def test_a_pause_or_resume_for_another_folder_is_refused(
     [
         ("proof", SHA, "--exclusive", "--", "true"),
         ("full", SHA, "--exclusive"),
+        ("release", SHA, "--exclusive"),
         ("pause", "a window", "--wait"),
         ("pause", "--wiat"),
         ("resume", "now"),

@@ -8,6 +8,9 @@
 #                                             run CMD in a clone of SHA
 #   stack/dev/test-vm.sh full [--exclusive] SHA
 #                                             mb check --all --e2e --json
+#   stack/dev/test-vm.sh release [--exclusive] SHA
+#                                             the same, with the checks and tests
+#                                             a full run leaves to the release
 #   stack/dev/test-vm.sh clean [OPTIONS]      mb dev clean, e.g. --dry-run --json
 #   stack/dev/test-vm.sh pause [--wait] [REASON]
 #                                             hold new runs; --wait for the running ones
@@ -31,7 +34,8 @@
 #
 # Every run keeps results/<sha>/<kind>-<time>/ under the checkouts folder:
 # summary.json and summary.txt (exit code, duration, free disk before and
-# after), log.txt, check.json for a full run, and the reaper's clean-*.json.
+# after), log.txt, check.json for a full or release run, and the reaper's
+# clean-*.json.
 # The clone goes once the run ends, however it ends, with every Docker object
 # labelled with it. Before a run, when Docker's disk has less than
 # MB_TEST_FREE_PERCENT free, the reaper removes stale test objects first.
@@ -110,7 +114,7 @@ die() {
 }
 
 usage() {
-  sed -n '6,19p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '6,22p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -859,7 +863,7 @@ json_string() {
 }
 
 # run KIND EXCLUSIVE SHA COMMAND...: the run's stdout goes to check.json for
-# a full run and to log.txt otherwise; its stderr goes to log.txt.
+# a full or release run and to log.txt otherwise; its stderr goes to log.txt.
 run() {
   run_kind=$1 run_exclusive=$2 run_sha=$3 run_jobs_busy=false run_jobs_cpu='' run_jobs_cpus=null
   shift 3
@@ -893,7 +897,7 @@ run() {
   read -r disk_before < <(disk) || disk_before="0 0 0"
 
   local stdout_file=$results/log.txt
-  [ "$run_kind" = full ] && stdout_file=$results/check.json
+  [ "$run_kind" = proof ] || stdout_file=$results/check.json
 
   sync_tools
   # The arm64 entry is kernel-wide; put it back if the host lost it since the
@@ -1088,7 +1092,7 @@ if [ "$(id -u)" = 0 ] && [ -n "$owner" ] && [ "$owner" != 0 ]; then
 fi
 
 exclusive=0
-if [[ ${1:-} =~ ^(proof|full)$ && ${2:-} = --exclusive ]]; then
+if [[ ${1:-} =~ ^(proof|full|release)$ && ${2:-} = --exclusive ]]; then
   exclusive=1
   set -- "$1" "${@:3}"
 fi
@@ -1124,6 +1128,12 @@ case "${1:-}" in
   full)
     [ $# -eq 2 ] || usage
     run full "$exclusive" "$2" uv run mb check --all --e2e --json
+    ;;
+  release)
+    [ $# -eq 2 ] || usage
+    # What release.py sets (release_proof_environment in checks/e2e_proofs.py).
+    run release "$exclusive" "$2" env MB_TEST_ROTATION=all MB_WARNING_SWEEP=full \
+      MB_E2E_UPGRADES=full uv run mb check --all --e2e --json
     ;;
   clean)
     shift
