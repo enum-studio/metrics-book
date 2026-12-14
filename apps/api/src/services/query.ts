@@ -35,6 +35,12 @@ import {
 } from "../http/anonymous-limits.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import {
+  hasLimitDirective,
+  planOutputNames,
+  sameNames,
+  type RunnableSql,
+} from "../semantic/runnable-sql.js";
+import {
   governedPassthroughNatives,
   passthroughCall,
   passthroughOffList,
@@ -105,6 +111,7 @@ import {
   QUERY_MCP_MAX_BYTES,
   AnfraQueueTimeout,
   ANSWER_CACHE_BYTES,
+  CompiledColumnsChanged,
   ANSWER_HEAP_EXPANSION,
   QUERY_ANSWER_BYTES_HELD,
   type SemanticEngine,
@@ -144,6 +151,7 @@ import { visibleDatasets } from "./visibility.js";
 import type { RateLimiter } from "./rate-limit.js";
 import {
   compileDigest,
+  compiledHere,
   compiledSqlCache,
   compiledSqlDay,
   compiledSqlHorizon,
@@ -151,17 +159,23 @@ import {
   hasCalendarBound,
   hasIntradayBound,
   type CompiledSql,
+  type KeptSql,
   utcDayOf,
 } from "./compiled-sql.js";
 import {
   answerRecorder,
   maskSetOf,
+  persistAnswer,
   queryAnswerCache,
   queryAnswerKey,
   type QueryAnswerCache,
   servedGeneration,
+  settleAnswer,
 } from "./query-answers.js";
-import type { KeptAnswerStore } from "./kept-answer-store.js";
+import type { KeptAnswerStore, StoredRowsParts } from "./kept-answer-store.js";
+
+/** Keys kept as ones whose compiled SQL never runs as SQL, the oldest out first. */
+const AQL_ONLY_KEYS = 10_000;
 
 /** Where a dataset's attributes (its AML tags and template) come from. */
 export interface DatasetCatalog {
@@ -1465,7 +1479,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
   const logger = deps.logger ?? createLogger("warn");
   // Compiled SQL lives with the service, as definitions do; its key also
   // holds the served AML, the runs in force and the UTC day.
-  const compiledSql = deps.compiledSql ?? compiledSqlCache();
+  const compiledSql: CompiledSql = deps.compiledSql ?? compiledSqlCache();
+  // Keys whose compile columns are not their SQL's: they run as AQL for the
+  // life of the process, so a shape that never matches costs one look.
+  const aqlOnly = new Set<string>();
+  const keepAsAql = (key: string) => {
+    if (aqlOnly.size >= AQL_ONLY_KEYS)
+      aqlOnly.delete(aqlOnly.values().next().value ?? "");
+    aqlOnly.add(key);
+  };
   // Answers too, keyed as compiled SQL is and by the limits they were read
   // under; each also names the mask set of the reader that filled it.
   const queryAnswers =
@@ -3085,9 +3107,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 QueryResult["result"]["records"][number] | undefined;
               const differs: boolean[] = [];
               const plan = warningPlan(aql, input);
-              // Settled above: what proves the plan before anfra runs it.
-              const proveFirst = verifyAll;
-              let executionVerified = !proveFirst;
+              // Set once what proves the plan before anfra runs it is known.
+              let executionVerified = false;
               const rowLimit = limit ?? ROW_CAP.default;
               const maxBytes =
                 principal.kind === "anonymous"
@@ -3129,11 +3150,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   .compile({ dataset, aql, input, signal: deadline })
                   .catch(withhold);
               const compile = async () =>
-                (
+                compiledHere(
                   await (anfraGate
                     ? anfraGate(compileNow, deadline)
-                    : compileNow())
-                ).sql;
+                    : compileNow()),
+                );
               // Answers a row rule shaped are kept in memory only, as their
               // compiled SQL is.
               const keptStore =
@@ -3172,14 +3193,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 { anyDay: fixedDates, oneDay: dayDates },
                 now(),
               );
-              let freshSql: string | undefined;
+              let freshSql: KeptSql | undefined;
               if (
                 keptAnswer !== undefined &&
                 !dayDates &&
                 hasCalendarBound(keptAnswer.sql)
               ) {
                 freshSql = await compile();
-                if (freshSql !== keptAnswer.sql) {
+                if (freshSql.sql !== keptAnswer.sql) {
                   if (answerKey !== null) {
                     queryAnswers.delete(answerKey);
                     keptStore?.delete(answerKey);
@@ -3192,28 +3213,61 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // ran or compiled within the TTL; anfra then compiles it once,
               // to run it, unless the kept answer serves.
               let proved:
-                { sql: string; key: string | null; kept: boolean } | undefined;
+                | {
+                    sql: string;
+                    key: string | null;
+                    kept: boolean;
+                    /** As anfra may run it, unless it came from a kept answer. */
+                    held?: KeptSql;
+                  }
+                | undefined;
               // Whether anfra streamed the SQL proved before it ran.
               const stream = { matched: false };
-              if (verifyAll) {
-                const key =
-                  compiledRequest === undefined
-                    ? null
-                    : compiledSqlKey(
-                        { ...compiledRequest, semanticSourceDigest: sqlDigest },
-                        sqlDay,
-                      );
+              const sqlKey =
+                compiledRequest === undefined
+                  ? null
+                  : compiledSqlKey(
+                      { ...compiledRequest, semanticSourceDigest: sqlDigest },
+                      sqlDay,
+                    );
+              const heldSql = async () =>
+                sqlKey === null
+                  ? undefined
+                  : compiledSql.get(sqlKey, rowScope === null);
+              let held: KeptSql | undefined;
+              if (
+                verifyAll === undefined &&
+                keptAnswer === undefined &&
+                compiledSql.recheck !== undefined
+              ) {
+                // Nothing proves this dataset's plan before it runs. Held SQL
+                // runs without a compile only after the function wall passed
+                // on it, so the wall is this read's proof before the run.
+                held = await heldSql();
+                if (held?.run !== undefined) verifyAll = verifyFunctions;
+              }
+              // What proves the plan before anfra runs it.
+              const proveFirst = verifyAll;
+              executionVerified = !proveFirst;
+              if (proveFirst) {
                 const kept =
                   freshSql === undefined
-                    ? (keptAnswer?.sql ??
-                      (key === null
-                        ? undefined
-                        : await compiledSql.get(key, rowScope === null)))
+                    ? keptAnswer === undefined
+                      ? (held ?? (await heldSql()))
+                      : { sql: keptAnswer.sql, at: undefined }
                     : undefined;
-                const sql = freshSql ?? kept ?? (await compile());
-                proved = { sql, key, kept: kept !== undefined };
+                // A kept answer's own SQL never runs as SQL: `held` is the
+                // compiled SQL, or nothing.
+                const chosen: KeptSql | { sql: string; at: undefined } =
+                  freshSql ?? kept ?? (await compile());
+                proved = {
+                  sql: chosen.sql,
+                  key: sqlKey,
+                  kept: kept !== undefined,
+                  ...(chosen.at !== undefined && { held: chosen }),
+                };
                 // On a hit as on a fresh compile: this request's own proof.
-                await verifyAll(sql);
+                await proveFirst(chosen.sql);
               }
               const onHeader = async (
                 header: QueryColumn[],
@@ -3339,78 +3393,190 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   else if (proved === undefined) flightLead?.start();
                   await check(sql);
                 };
-              const runRows = () =>
-                engine
-                  .queryRows(
-                    principal,
-                    {
-                      dataset,
-                      aql,
-                      input,
-                      limit: rowLimit,
-                      signal: deadline,
-                      ...(place !== undefined && { place }),
-                      verifyPlan: planKnown(
-                        !proveFirst
-                          ? verifyFunctions
-                          : async (sql: string) => {
-                              stream.matched = sql === proved?.sql;
-                              // Kept SQL must be the SQL anfra runs. Otherwise the
-                              // kept SQL is dropped, and the SQL anfra runs is
-                              // proved here, before its first row is read, as a
-                              // fresh compile anfra compiles differently is: this
-                              // request's own proof, and nothing of it kept. A
-                              // deploy or UTC midnight came between, or a dataset
-                              // digest missed an input of its compile; the
-                              // warning shows the last. A proof that refuses the
-                              // SQL refuses the answer, as for any compile.
-                              if (
-                                !stream.matched &&
-                                proved?.kept &&
-                                sqlDay !== undefined &&
-                                utcDayOf(now()) !== sqlDay
-                              ) {
-                                if (proved.key) compiledSql.delete(proved.key);
-                                logger.info(
-                                  "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
-                                  { dataset, reason: "compiled_day_ended" },
-                                );
-                              } else if (!stream.matched && proved?.kept) {
-                                if (proved.key) compiledSql.delete(proved.key);
-                                if (answerKey !== null) {
-                                  queryAnswers.delete(answerKey);
-                                  keptStore?.delete(answerKey);
-                                }
-                                logger.warn(
-                                  "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
-                                  { dataset, reason: "compiled_plan_changed" },
-                                );
-                              }
-                              await proveFirst(sql);
-                              executionVerified = true;
-                            },
-                      ),
-                      onHeader,
-                      maxBytes,
-                      // Its turn at anfra came: readers of its key may join
-                      // a read whose SQL was proved; an unproved one waits
-                      // for its SQL (planKnown).
-                      onAdmitted: () => {
-                        if (proved !== undefined) flightLead?.start();
+              const rowsRequest: Parameters<typeof engine.queryRows>[1] = {
+                dataset,
+                aql,
+                input,
+                limit: rowLimit,
+                signal: deadline,
+                ...(place !== undefined && { place }),
+                verifyPlan: planKnown(
+                  !proveFirst
+                    ? verifyFunctions
+                    : async (sql: string) => {
+                        stream.matched = sql === proved?.sql;
+                        // Kept SQL must be the SQL anfra runs. Otherwise the
+                        // kept SQL is dropped, and the SQL anfra runs is
+                        // proved here, before its first row is read, as a
+                        // fresh compile anfra compiles differently is: this
+                        // request's own proof, and nothing of it kept. A
+                        // deploy or UTC midnight came between, or a dataset
+                        // digest missed an input of its compile; the
+                        // warning shows the last. A proof that refuses the
+                        // SQL refuses the answer, as for any compile.
+                        if (
+                          !stream.matched &&
+                          proved?.kept &&
+                          sqlDay !== undefined &&
+                          utcDayOf(now()) !== sqlDay
+                        ) {
+                          if (proved.key) compiledSql.delete(proved.key);
+                          logger.info(
+                            "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
+                            { dataset, reason: "compiled_day_ended" },
+                          );
+                        } else if (!stream.matched && proved?.kept) {
+                          if (proved.key)
+                            compiledSql.delete(proved.key, proved.sql);
+                          if (answerKey !== null) {
+                            queryAnswers.delete(answerKey);
+                            keptStore?.delete(answerKey);
+                          }
+                          logger.warn(
+                            "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
+                            { dataset, reason: "compiled_plan_changed" },
+                          );
+                        }
+                        await proveFirst(sql);
+                        executionVerified = true;
                       },
-                    },
-                    onBatch,
+                ),
+                onHeader,
+                maxBytes,
+                // Its turn at anfra came: readers of its key may join
+                // a read whose SQL was proved; an unproved one waits
+                // for its SQL (planKnown).
+                onAdmitted: () => {
+                  if (proved !== undefined) flightLead?.start();
+                },
+              };
+              /**
+               * The SQL this request proved, when anfra may run it as it is
+               * (AGENTS.md rule 4): anfra compiled it for exactly this
+               * request, and it holds now. Undefined runs the AQL.
+               */
+              const runnable = async (): Promise<RunnableSql | undefined> => {
+                if (proved === undefined || proved.key === null)
+                  return undefined;
+                const source = proved.held ?? (await heldSql());
+                const run = source?.run;
+                if (
+                  run === undefined ||
+                  run.sql !== proved.sql ||
+                  !run.compiledFor({ dataset, aql, input }) ||
+                  // A reader with row rules: only what this process compiled.
+                  ((rowScope !== null || rules.length > 0) &&
+                    run.origin !== "compiled") ||
+                  // Held SQL is compiled again after it ran, or not run.
+                  (proved.kept && compiledSql.recheck === undefined) ||
+                  aqlOnly.has(proved.key) ||
+                  hasLimitDirective(aql) ||
+                  hasIntradayBound(proved.sql) ||
+                  !(
+                    fixedDates ||
+                    (dayDates
+                      ? sqlDay !== undefined &&
+                        compiledSqlDay(
+                          { anyDay: false, oneDay: true },
+                          now(),
+                        ) === sqlDay
+                      : !hasCalendarBound(proved.sql) ||
+                        // Dates no horizon reads: this request's compile,
+                        // on the day it was compiled.
+                        (!proved.kept &&
+                          compiledSqlDay(
+                            { anyDay: false, oneDay: true },
+                            now(),
+                          ) === compiledRequest?.utcDay))
                   )
+                )
+                  return undefined;
+                const names = await planOutputNames(proved.sql);
+                if (
+                  names === undefined ||
+                  !sameNames(
+                    names,
+                    run.columns.map((column) => column.name),
+                  )
+                ) {
+                  keepAsAql(proved.key);
+                  return undefined;
+                }
+                return run;
+              };
+              // Whether anfra ran the proved SQL without compiling it.
+              const ran = { compiled: false };
+              const runRows = async () => {
+                const run =
+                  engine.runCompiled === undefined
+                    ? undefined
+                    : await runnable();
+                if (run !== undefined && engine.runCompiled !== undefined)
+                  try {
+                    const answer = await engine.runCompiled(
+                      principal,
+                      {
+                        ...rowsRequest,
+                        run,
+                        rowScoped: rowScope !== null || rules.length > 0,
+                      },
+                      onBatch,
+                    );
+                    ran.compiled = true;
+                    return answer;
+                  } catch (error) {
+                    if (!(error instanceof CompiledColumnsChanged))
+                      return withhold(error);
+                    // Refused before its first row: the AQL runs instead, for
+                    // this key from now on, and is proved again as it streams.
+                    if (proved?.key) {
+                      keepAsAql(proved.key);
+                      compiledSql.delete(proved.key);
+                    }
+                    logger.warn(
+                      "anfra answered compiled SQL under other columns; running its AQL",
+                      { dataset, reason: "compiled_columns_changed" },
+                    );
+                    stream.matched = false;
+                    executionVerified = false;
+                  }
+                return engine
+                  .queryRows(principal, rowsRequest, onBatch)
                   .catch(withhold);
+              };
               const streamed =
                 replayed ??
                 (await (anfraGate ? anfraGate(runRows, deadline) : runRows()));
-              // anfra compiled the proved SQL again for this run: keep it.
+              // anfra ran the SQL this request compiled and proved: keep it.
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.
               const noTimestampBounds = !hasIntradayBound(streamed.sql);
+              const sharedCompile =
+                rowScope === null &&
+                compiledRequest !== undefined &&
+                sqlDigest !== null
+                  ? {
+                      dataset,
+                      aql,
+                      input,
+                      semanticSourceDigest: sqlDigest,
+                      utcDay: compiledRequest.utcDay,
+                    }
+                  : undefined;
               // Whether this run's answer was kept for the readers after it.
               let answerKept = false;
+              // SQL compiled before this request ran, with no compile since.
+              const heldRan = ran.compiled && proved?.kept === true;
+              // What this answer is persisted under once its SQL was checked.
+              let checkedParts: StoredRowsParts | undefined;
+              // The SQL this request compiled was replaced, or anfra restarted,
+              // while it ran: nothing would check its answer.
+              const staleRan =
+                ran.compiled &&
+                proved?.key != null &&
+                proved.held !== undefined &&
+                !proved.kept &&
+                compiledSql.stale?.(proved.key, proved.held) === true;
               if (
                 noTimestampBounds &&
                 (fixedDates ||
@@ -3419,23 +3585,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 executionVerified &&
                 stream.matched &&
                 proved?.key &&
+                proved.held !== undefined &&
                 !proved.kept
               )
                 // Shared with every API process only when no row rule shaped
                 // it: a row-scoped input holds the reader's own values.
-                compiledSql.set(
-                  proved.key,
-                  proved.sql,
-                  rowScope === null && compiledRequest && sqlDigest !== null
-                    ? {
-                        dataset,
-                        aql,
-                        input,
-                        semanticSourceDigest: sqlDigest,
-                        utcDay: compiledRequest.utcDay,
-                      }
-                    : undefined,
-                );
+                compiledSql.set(proved.key, proved.held, sharedCompile);
               deadline.throwIfAborted();
               if (rowScope === null)
                 await deps.evidence?.record({
@@ -3510,6 +3665,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               if (
                 recorder !== undefined &&
                 answerKey !== null &&
+                !staleRan &&
                 noTimestampBounds &&
                 (verifyAll === undefined ||
                   (executionVerified && stream.matched)) &&
@@ -3542,24 +3698,41 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     keptStore !== undefined &&
                     (masking?.stored().unmasked.length ?? 0) === 0
                   ) {
-                    keptStore.keep(
-                      answerKey,
-                      {
-                        sql: answer.sql,
-                        columns: answer.columns,
-                        queryColumns: answer.queryColumns,
-                        fields: answer.fields,
-                        has_more: answer.has_more,
-                        timings: answer.timings,
-                      },
-                      { ...parts, sql: answer.sql, mask: answer.mask },
-                      masking
-                        ? answer.batches.map((rows) => masking.mask(rows))
-                        : answer.batches,
-                    );
+                    const rowsParts = {
+                      ...parts,
+                      sql: answer.sql,
+                      mask: answer.mask,
+                    };
+                    if (heldRan) checkedParts = rowsParts;
+                    else
+                      persistAnswer(
+                        keptStore,
+                        answerKey,
+                        answer,
+                        answer.batches,
+                        rowsParts,
+                        masking,
+                      );
                   }
                 }
               }
+              // Held SQL ran with no compile of its own: compile it once more
+              // behind readers, so a key that missed an input is caught.
+              if (heldRan && proved !== undefined && proved.key !== null)
+                compiledSql.recheck?.({
+                  key: proved.key,
+                  sql: proved.sql,
+                  request: { dataset, aql, input },
+                  ...(sqlDay !== undefined && { day: sqlDay }),
+                  ...(sharedCompile && { shared: sharedCompile }),
+                  settled: settleAnswer({
+                    answers: queryAnswers,
+                    store: keptStore,
+                    key: answerKey,
+                    parts: checkedParts,
+                    masking,
+                  }),
+                });
               // Whoever waits for this read looks it up now, or runs its own.
               flightLead?.end({ kept: answerKept });
               deadline.throwIfAborted();

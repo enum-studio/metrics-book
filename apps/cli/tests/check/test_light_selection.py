@@ -816,6 +816,35 @@ def test_no_docker_keeps_api_unit_and_reports_integration_files(
     assert "apps/api/src/pure.test.ts" in [each["path"] for each in document["tests"]]
 
 
+@pytest.mark.parametrize("beside", [[], ["apps/web/src/pages/bar.test.tsx"]])
+def test_no_docker_leaves_out_web_tests_that_start_a_stack(
+    core: Repository, beside: list[str]
+) -> None:
+    core.write("apps/cli/pyproject.toml", "")
+    core.write("package.json", "{}\n")
+    core.write("pnpm-workspace.yaml", "packages:\n  - apps/web\n")
+    core.write("apps/web/package.json", "{}\n")
+    stack = "apps/web/src/usage/visits.stack.test.ts"
+    for test in (stack, *beside):
+        core.write(test, "export {};\n")
+    core.commit("change")
+
+    def web(document: dict[str, Any]) -> list[str]:
+        return [
+            word
+            for each in document["planned"]
+            if "vitest" in each["argv"]
+            for word in each["argv"]
+            if ".test." in word
+        ]
+
+    units = [test.removeprefix("apps/web/") for test in beside]
+    assert set(web(plan())) == {"src/usage/visits.stack.test.ts", *units}
+    document = plan("--no-docker")
+    assert web(document) == units
+    assert document["area_tests_not_run"].count(stack) == 1
+
+
 @pytest.mark.parametrize("flag", ["--area", "--all", "--e2e"])
 def test_no_docker_requires_the_core_light_set(core: Repository, flag: str) -> None:
     result = CliRunner().invoke(app, ["check", "--no-docker", flag, "--json"])

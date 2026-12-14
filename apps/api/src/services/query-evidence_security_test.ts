@@ -649,13 +649,16 @@ it.each([
     const before = (await auditRows()).length;
     const engine = anfra.engine;
     const queryRows = engine.queryRows.bind(engine);
+    const { runCompiled } = engine;
     engine.queryRows = () => Promise.reject(error);
+    engine.runCompiled = () => Promise.reject(error);
     try {
       const response = await run();
       expect(response.status).toBe(502);
       expect(await response.text()).not.toContain(SQL_ERROR);
     } finally {
       engine.queryRows = queryRows;
+      engine.runCompiled = runCompiled;
     }
     const events = (await auditRows()).slice(before);
     expect(events.map((event) => event.status)).toEqual([

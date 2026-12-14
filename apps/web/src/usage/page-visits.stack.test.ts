@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { join } from "node:path";
-import { chromium, type Browser, type Page } from "@playwright/test";
+import {
+  chromium,
+  type Browser,
+  type Page,
+  type Request,
+} from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { startStack } from "../../scripts/check-ui-stack";
 import { deadlinedPool } from "../../../api/src/services/deadlined-pool";
@@ -46,11 +51,26 @@ it("counts a page visit once: a click, a filter change, a return from the tab's 
     const until = async (act: () => Promise<unknown>, suffix: string) => {
       // Not response.finished(), which has no time limit. A page's read comes
       // in pieces, and leaving before the last one cancels it.
-      const done = page.waitForEvent("requestfinished", {
-        predicate: (request) =>
-          decodeURIComponent(new URL(request.url()).pathname).endsWith(suffix),
-        timeout: 60_000,
-      });
+      const asks = (request: Request) =>
+        decodeURIComponent(new URL(request.url()).pathname).endsWith(suffix);
+      const done = Promise.race([
+        page.waitForEvent("requestfinished", {
+          predicate: asks,
+          timeout: 60_000,
+        }),
+        // The app reads a page's answer to its end, yet Chromium reports it as
+        // aborted: version 156 does so for every `no-store` body read through
+        // a stream reader. Only that event, on that read answered with a 200,
+        // counts as its end.
+        page.waitForEvent("requestfailed", {
+          predicate: async (request) =>
+            asks(request) &&
+            suffix.endsWith("/read") &&
+            request.failure()?.errorText === "net::ERR_ABORTED" &&
+            (await request.response())?.status() === 200,
+          timeout: 60_000,
+        }),
+      ]);
       await act();
       const response = await (await done).response();
       expect(response?.status()).toBe(200);

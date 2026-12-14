@@ -1172,13 +1172,40 @@ warm-up reads for reader shapes it knows, so neither covered such a page.
   when the pass settles, with `status` `error` if it stopped on one. No usage
   count reads it.
 
-What it leaves: anfra still compiles each query inside `/core.query`, hit or
-miss, 42 to 611 ms a query on Profit. Only anfra can remove that, by running
-SQL the caller proved or waiting for the caller's proof before it runs.
+What it left: anfra still compiled each query inside `/core.query`, hit or
+miss, 42 to 611 ms a query on Profit. The next section removes that.
 
-When this stops being right: when anfra runs proved SQL or keeps its own
-compiles across processes (check its roadmap), or when a project's pages
-send more queries than one pass's budget, 200 per anfra process.
+When this stops being right: when anfra keeps its own compiles across
+processes (check its roadmap), or when a project's pages send more queries
+than one pass's budget, 200 per anfra process.
+
+## anfra runs the SQL it compiled, 14 December 2026
+
+A governed read compiled its AQL twice: once for the api to prove, and once
+more inside `/core.query` to run. The api now sends the SQL it proved, so
+anfra runs it as it is. It changed load-bearing rule 4, with Martin's
+go-ahead. The design, what was measured and the options not taken:
+`docs/specs/2026-12-13-run-compiled-sql.md`; the controls:
+`docs/security/threat_model.md`, "Run the SQL anfra compiled".
+
+- **Only anfra's own SQL, for the same request**, from this process or from a
+  `compiled_sql` row under a MAC. Everything else runs as AQL, as before.
+- **A MAC rather than this process's memory alone**, because a deploy
+  restarts the api: without it every deploy would bring the second compile
+  back until the next publish or midnight.
+- **Held SQL is compiled again after it ran**, once per key and process,
+  which catches a compile key that missed an input. Until 14 December every
+  run did that check, on the reader's time.
+
+When this stops being right:
+- anfra offers a compile-then-run handle of its own
+  ([anfra#199](https://github.com/holistics/anfra/issues/199)), which gives the
+  same gain with rule 4 as it was: switch to it.
+- anfra's query cache is turned on (`ANFRA_QUERY_CACHE_ENABLED`): SQL runs are
+  cached by their text with no dataset, so a clean by dataset misses them.
+- The core serves the api under anfra's own data permissions: SQL runs only
+  for an ungoverned caller.
+- A project may name a data source other than `serve`.
 
 ## Answers warmed before readers ask, 11 December 2026
 

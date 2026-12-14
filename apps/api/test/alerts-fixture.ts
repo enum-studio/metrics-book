@@ -1,3 +1,4 @@
+import { eachRun } from "./engine-runs.js";
 import { DEFAULT_UI } from "../src/services/ui.js";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -130,13 +131,10 @@ export async function alertFixture() {
     });
     const reads: string[] = [];
     const cells: unknown[] = [];
-    const engine = {
-      ...anfra.engine,
-      queryRows: (...args: Parameters<typeof anfra.engine.queryRows>) => {
-        reads.push(args[1].aql);
-        return anfra.engine.queryRows(...args);
-      },
-    };
+    const engine = eachRun(anfra.engine, (run, ...args) => {
+      reads.push(args[1].aql);
+      return run(...args);
+    });
     const substituted = (input: QueryInput): QueryInput => ({
       ...input,
       aql:

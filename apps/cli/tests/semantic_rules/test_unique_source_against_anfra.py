@@ -13,6 +13,7 @@ import re
 import subprocess
 from pathlib import Path
 
+import httpx
 import yaml
 
 from metrics_book.anfra_check.check import CORE_ANFRA_SETTINGS
@@ -27,7 +28,9 @@ from metrics_book.semantic_rules.unique_source import (
 from .semantic_rules_support import (
     DATA_SOURCES,
     anfra_answer,
+    anfra_client,
     anfra_show,
+    compiled_sql,
     write_files,
 )
 from .unique_source_support import (
@@ -74,32 +77,26 @@ def repository(root: Path, cases: dict[str, Case]) -> Path:
 
 
 def first_cte(
-    repo: Path, anfra_tool: str, dataset: str, metric: str, breakdown: str | None
+    client: httpx.Client, dataset: str, metric: str, breakdown: str | None
 ) -> list[str]:
     """The models the compiled query's first CTE reads, its FROM first."""
     dimensions = (
         f"dimensions {{ {breakdown}.{COLUMNS[breakdown][0][0]} }} " if breakdown else ""
     )
     query = f"explore {{ {dimensions}measures {{ {metric} }} }}"
-    answer = anfra_answer(
-        repo, anfra_tool, "query", "compile", "--dataset", dataset, query
-    )
-    sql = str(answer["sql"])
+    sql = compiled_sql(client, dataset, query)
     found = MARTS.findall(sql.split("GROUP BY", 1)[0])
     assert found, sql
     return list(found)
 
 
 def join_on(
-    repo: Path, anfra_tool: str, dataset: str, metric: str, first: str, second: str
+    client: httpx.Client, dataset: str, metric: str, first: str, second: str
 ) -> str:
     """The ON condition by which the first CTE, broken down by the channels,
     joins two models: what anfra compiles their relationship to."""
     query = f"explore {{ dimensions {{ {CHANNELS}.channel }} measures {{ {metric} }} }}"
-    answer = anfra_answer(
-        repo, anfra_tool, "query", "compile", "--dataset", dataset, query
-    )
-    cte = str(answer["sql"]).split("GROUP BY", 1)[0]
+    cte = compiled_sql(client, dataset, query).split("GROUP BY", 1)[0]
     (condition,) = [
         on
         for on in re.findall(r" ON (.+)", cte)
@@ -118,7 +115,21 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
     readings = {
         (r.dataset.name, r.field.name, r.breakdown): r for r in unique_readings(blocks)
     }
-    joined = {key: first_cte(repo, anfra_tool, *key) for key in readings}
+    shown = {
+        "targets_with_dates_ge": (TARGETS, "target_date"),
+        "targets_with_dates_le": (TARGETS, "target_date"),
+        "targets_with_dates_ne": (TARGETS, "target_date"),
+        "targets_with_dates_lt": (TARGETS, "target_date"),
+    }
+    orders, metric = "orders_listed_first", "average_daily_spend"
+    with anfra_client(repo) as client:
+        joined = {key: first_cte(client, *key) for key in readings}
+        conditions = {
+            name: join_on(client, name, metric, model, DATES)
+            for name, (model, _column) in shown.items()
+        }
+        whole = first_cte(client, orders, metric, None)
+        grouped = first_cte(client, orders, "grouped_daily_spend", CHANNELS)
     compiled = {key: models[0] for key, models in joined.items()}
     assert compiled == {key: r.ranked[0] for key, r in readings.items()}
     # The first CTE joins the models on the pick's shortest paths and no other:
@@ -207,12 +218,6 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
         assert TARGETS in joined[(name, "average_daily_spend", CHANNELS)]
     # anfra 0.25 documents only > and - as short forms. Every other operator it
     # takes it shows as one_to_one, as written, and compiles as an = join.
-    shown = {
-        "targets_with_dates_ge": (TARGETS, "target_date"),
-        "targets_with_dates_le": (TARGETS, "target_date"),
-        "targets_with_dates_ne": (TARGETS, "target_date"),
-        "targets_with_dates_lt": (TARGETS, "target_date"),
-    }
     for name, (model, column) in shown.items():
         (relationship,) = [
             r
@@ -223,7 +228,7 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
             f"{DATES}.calendar_date",
             "one_to_one",
         ), name
-        condition = join_on(repo, anfra_tool, name, "average_daily_spend", model, DATES)
+        condition = conditions[name]
         assert sorted(condition.split(" = ")) == sorted(
             [f'"{model}"."{column}"', f'"{DATES}"."calendar_date"']
         ), (name, condition)
@@ -243,9 +248,7 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
     assert key in warned
     # Without a breakdown unique() lists the dates themselves, and the group form
     # lists the fact's own rows: both are silent.
-    orders = "orders_listed_first"
-    assert first_cte(repo, anfra_tool, orders, "average_daily_spend", None) == [DATES]
-    grouped = first_cte(repo, anfra_tool, orders, "grouped_daily_spend", CHANNELS)
+    assert whole == [DATES]
     assert grouped[0] == SPEND
 
 
@@ -274,6 +277,15 @@ def test_every_short_join_but_greater_than_compiles_as_one_to_one_equality(
     readings = {
         r.dataset.name: r for r in unique_readings(blocks) if r.breakdown == CHANNELS
     }
+    metric = "average_daily_spend"
+    with anfra_client(repo) as client:
+        compiled = {
+            name: (
+                join_on(client, name, metric, PROMOTIONS, DATES),
+                first_cte(client, name, metric, CHANNELS),
+            )
+            for name in cases
+        }
     for name in cases:
         (relationship,) = [
             r
@@ -284,13 +296,10 @@ def test_every_short_join_but_greater_than_compiles_as_one_to_one_equality(
             f"{DATES}.calendar_date",
             "one_to_one",
         ), name
-        condition = join_on(
-            repo, anfra_tool, name, "average_daily_spend", PROMOTIONS, DATES
-        )
+        condition, models = compiled[name]
         assert sorted(condition.split(" = ")) == sorted(
             [f'"{PROMOTIONS}"."start_date"', f'"{DATES}"."calendar_date"']
         ), (name, condition)
-        models = first_cte(repo, anfra_tool, name, "average_daily_spend", CHANNELS)
         assert models[0] == readings[name].ranked[0] == DATES, name
         assert set(models) == set(readings[name].joined), name
         assert readings[name].lists is None, name
@@ -377,9 +386,11 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
     assert {
         (name, metric) for name, case in fixed.items() for metric in case.metrics
     } == set(forms)
-    assert {key: first_cte(repo, anfra_tool, *key)[0] for key in expected} == expected
+    with anfra_client(repo) as client:
+        read = {key: first_cte(client, *key) for key in (*expected, *through)}
+    assert {key: read[key][0] for key in expected} == expected
     for key, (model, own, named) in through.items():
-        models = first_cte(repo, anfra_tool, *key)
+        models = read[key]
         assert (models[0], own in models) == (model, True), (key, models)
         # The model the warning named no longer decides the rows: it is gone,
         # or joined only after the metric's own fact.
