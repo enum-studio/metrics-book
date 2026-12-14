@@ -122,6 +122,8 @@ it("opens nothing without a declared link, a key that is text or a recent click,
     undefined,
     null,
     "",
+    ".",
+    "..",
     {},
     ["A"],
     true,
@@ -134,7 +136,7 @@ it("opens nothing without a declared link, a key that is text or a recent click,
   await expect(ask("A")).rejects.toThrow("user activation");
   expect(opened).toEqual([]);
 
-  // A key is one segment whatever it spells: no other page, host or query.
+  // A key is one segment whatever it spells: no other folder, host or query.
   // Each new click opens the next page, however soon it comes.
   activation.isActive = true;
   const spelled = [
@@ -142,6 +144,7 @@ it("opens nothing without a declared link, a key that is text or a recent click,
     ["//attacker.example", "stores/%2F%2Fattacker.example"],
     ["[store]/usage", "stores/[store]%2Fusage"],
     ["$&", "stores/$&"],
+    ["...", "stores/..."],
     [12, "stores/12"],
   ] as const;
   for (const [key, page] of spelled) {

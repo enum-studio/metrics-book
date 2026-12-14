@@ -1028,17 +1028,21 @@ file and grants no read or write operation.
   including a click inside the child frame. The host permits one action call
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
-  `block.open` crosses the same way and changes only the address: the host
-  builds the path from the block's `link` in the page file and one key of at
-  most 512 characters without control characters, written as one path segment,
-  so a script chooses neither the page, the host nor the query. It requires
-  the same transient activation and refuses a second call while a page opens.
-  It does not use the click up, so a script can open its declared page within
-  some seconds of any click in the app; that page is the project's own, writes
-  nothing by opening and makes its own access decision
-  (`pages/blocks/custom/open_security_test.ts`).
   The host posts to the existing authenticated actions endpoint, which decides
-  and audits as usual. The frame never gets a
+  and audits as usual.
+  `block.open` crosses the same way and changes only the address. The host
+  builds the path from the block's `link` in the page file and one key of at
+  most 512 characters, written as one path segment; a control character and a
+  key of one or two dots are refused. So a script chooses no other folder, host
+  or query, but a key that spells the name of a page in that folder opens it.
+  It requires the same transient activation, and a block refuses a second call
+  while a page opens. It does not use the click up, so a script can open pages
+  under its declared link for some seconds after any click in the app. Those
+  pages are the project's own, write nothing by opening and make their own
+  access decision. The key, which a script may take from a row it read, then
+  stands in the reader's browser history and in the page request
+  (`pages/blocks/custom/open_security_test.ts`).
+  The frame never gets a
   credential or an open connect-src. Page previews admit only the existing
   constant bearer-authenticated preview frame, and no action POST.
   Block builds refuse links and non-JavaScript entries, cap each script at

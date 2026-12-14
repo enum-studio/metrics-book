@@ -47,13 +47,14 @@ function releaseActivation() {
   else actionPending = false;
 }
 
-// A record's key is text; a page's address holds no control character.
-const KEY = /^[^\p{Cc}]{1,512}$/u;
+// A record's key is text; a page's address holds no control character, and a
+// browser reads a whole segment of one or two dots as a step up the path.
+const KEY = /^(?!\.{1,2}$)[^\p{Cc}]{1,512}$/u;
 
 /**
  * Opens the block's declared `link` at one key. The block names the key only:
- * the page file names the page, so a script can neither choose another page
- * nor an address. It takes a click, and one page opens at a time.
+ * the page file names the folder, so a script chooses no other folder, host or
+ * query. It takes a click, and the block opens one page at a time.
  */
 export function pageOpener(
   link: unknown,
