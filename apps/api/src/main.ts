@@ -1045,8 +1045,9 @@ await ops.warmCompiledSql({
 const pagesAhead = createCompilePagesAhead({
   planned: (at) => plannedPages(at, "all"),
   closedTrends: () => plannedPages(undefined, "closed_trends"),
-  compile: (requests) => ops.compilePlanned(requests),
-  compileTomorrow: (requests) => ops.compilePlannedTomorrow(requests),
+  compile: (requests, stop) => ops.compilePlanned(requests, stop),
+  compileTomorrow: (requests, stop) =>
+    ops.compilePlannedTomorrow(requests, stop),
   trigger: () => passTrigger(limiterPool),
   audit,
   logger,

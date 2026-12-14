@@ -1169,10 +1169,11 @@ warm-up reads for reader shapes it knows, so neither covered such a page.
   midnight compile of stored requests does. A deploy inside that window
   compiles the next day's again. It plans a page and starts a compile only
   while no reader waits for anfra. The boot's pass leaves the trends' other
-  metrics out, since the api does not serve until it ends; a pass of their own
-  compiles them once the api serves. Every pass after boot leaves one anfra
-  process free where there is more than one, so a reader who comes while it
-  compiles is sent there.
+  metrics out, since the api waits for it before it serves, for up to 20
+  seconds; a pass of their own compiles them once the boot's compiles have
+  ended. Every pass over the pages after the boot's leaves one anfra process
+  free where there is more than one, so a reader who comes while it compiles
+  is sent there.
 - **What it keeps.** Each page query's SQL, stored as if read six days ago:
   it never outranks what readers asked, and a page nobody reads leaves the
   store after a day unless a pass compiles it again.

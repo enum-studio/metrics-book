@@ -366,7 +366,7 @@ export const COMPILE_PAGES_POLL_MS = 15_000;
 
 /**
  * After boot: compiles what the boot's pass left, the trends' other metrics,
- * once, since the api does not serve until that pass ends. Then compiles the
+ * once, since the api waits for that pass before it serves. Then compiles the
  * pages' queries, those included, again whenever the newest
  * passed catalog sync or the runs in force change, and once before each
  * 00:00 UTC as the next day plans them, behind readers, and records each
@@ -378,9 +378,16 @@ export function createCompilePagesAhead(deps: {
   planned: (at?: number) => Promise<readonly AheadRequest[]>;
   /** The queries the boot's pass left out, compiled once at the start. */
   closedTrends?: () => Promise<readonly AheadRequest[]>;
-  compile: (requests: readonly AheadRequest[]) => Promise<AheadReport>;
+  /** Compiles them, and ends early once `stop` says the api shuts down. */
+  compile: (
+    requests: readonly AheadRequest[],
+    stop: () => boolean,
+  ) => Promise<AheadReport>;
   /** Compiles the next day's reads (compilePlannedTomorrow). */
-  compileTomorrow?: (requests: readonly AheadRequest[]) => Promise<AheadReport>;
+  compileTomorrow?: (
+    requests: readonly AheadRequest[],
+    stop: () => boolean,
+  ) => Promise<AheadReport>;
   /** What a pass follows: the runs in force and the newest passed catalog sync. */
   trigger: () => Promise<{ runs: string; catalog: string } | undefined>;
   audit: AuditLog;
@@ -409,12 +416,14 @@ export function createCompilePagesAhead(deps: {
         const midnight = Date.parse(`${nextUtcDayOf(started)}T00:00:00.000Z`);
         report = await compileTomorrow(
           await deps.planned(midnight + DAY_TURN_MS),
+          () => stopped,
         );
       } else
         report = await deps.compile(
           await (trigger === "closed_trends" && deps.closedTrends !== undefined
             ? deps.closedTrends()
             : deps.planned()),
+          () => stopped,
         );
     } finally {
       // Recorded either way: a pass that stopped on an error says so.

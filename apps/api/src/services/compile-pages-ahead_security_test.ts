@@ -325,7 +325,17 @@ describe("the pages' planner", () => {
           filters: [],
           exports: [],
           csv: false,
-          sections: [{ blocks: [{ kpi_tiles: { metrics: [RULE.metric] } }] }],
+          sections: [
+            { blocks: [{ kpi_tiles: { metrics: [RULE.metric] } }] },
+            // The same metric again, as the one its trend does not open on.
+            {
+              blocks: [
+                {
+                  trend: { metrics: [RULE.metric, RULE.metric], grain: "day" },
+                },
+              ],
+            },
+          ],
         },
       ],
       actions: [],
@@ -365,6 +375,15 @@ describe("the pages' planner", () => {
       `explore { measures { value: ${RULE.metric.metric} } filters { `,
     );
     expect(later[0]?.aql).toContain("@2031-03-01");
+    // A trend's other metric, planned the same way: no audit row, no query.
+    const closed = await plan(undefined, "closed_trends");
+    expect(closed.length).toBeGreaterThan(0);
+    expect(
+      closed.every(
+        ({ dataset, aql }) =>
+          dataset === RULE.metric.dataset && aql.includes(RULE.metric.metric),
+      ),
+    ).toBe(true);
     expect(requests.length).toBeGreaterThan(1);
     // Every query of the page, planned: none was refused for want of a
     // grant, and none ran, since the planner's query service rejects each.

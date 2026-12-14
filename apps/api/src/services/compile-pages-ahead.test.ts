@@ -282,9 +282,46 @@ describe("the compile ahead", () => {
       closedTrends: true,
     });
     await opened.run(() => undefined);
+    // The plan is what a route answers: it never names them.
+    expect(opened.plan.queries.length).toBeGreaterThan(0);
+    expect(JSON.stringify(opened.plan)).not.toContain(closed[0]?.aql);
     expect(ran.length).toBeGreaterThan(0);
     expect(ran).not.toContain(closed[0]?.aql);
     expect(ran).not.toContain(closed[1]?.aql);
+  });
+
+  it("tells a running pass to end once the api shuts down", async () => {
+    const looked: boolean[] = [];
+    const ahead = createCompilePagesAhead({
+      planned: () => Promise.resolve([]),
+      closedTrends: () => Promise.resolve([]),
+      compile: async (_requests, stop) => {
+        looked.push(stop());
+        await vi.waitFor(() => {
+          expect(stop()).toBe(true);
+        });
+        looked.push(stop());
+        return {
+          asked: 0,
+          present: 0,
+          kept: 0,
+          skipped: 0,
+          moved: 0,
+          stopped: true,
+          ms: 1,
+        };
+      },
+      trigger: () => Promise.resolve({ runs: "a", catalog: "x" }),
+      audit: { record: () => Promise.resolve() },
+      logger: createLogger("error"),
+      pollMs: 1,
+    });
+    ahead.start();
+    await vi.waitFor(() => {
+      expect(looked).toEqual([false]);
+    });
+    await ahead.stop();
+    expect(looked).toEqual([false, true]);
   });
 
   it("compiles the closed trends once after boot, then with the pages at each change", async () => {

@@ -263,9 +263,14 @@ export function sharedCompiledSql(options: {
   /**
    * Compiles the requests whose SQL is not kept yet, behind readers, and
    * keeps them as a run keeps them; the next pass's after a publish or a
-   * catalog sync. Each passes the checks a stored request passes first.
+   * catalog sync. Each passes the checks a stored request passes first. It
+   * starts once the boot's own compiles have ended, since those use every
+   * anfra process, and ends between two compiles once `stop` says so.
    */
-  compilePlanned(requests: readonly AheadRequest[]): Promise<AheadReport>;
+  compilePlanned(
+    requests: readonly AheadRequest[],
+    stop?: () => boolean,
+  ): Promise<AheadReport>;
   /**
    * Before 00:00 UTC: compiles the pages' reads as the next day plans them,
    * whose dates move with the day. SQL that holds on every day is kept now
@@ -274,6 +279,7 @@ export function sharedCompiledSql(options: {
    */
   compilePlannedTomorrow(
     requests: readonly AheadRequest[],
+    stop?: () => boolean,
   ): Promise<AheadReport>;
   /** Up to `limit` served datasets, those readers used most recently first. */
   recentDatasets(limit: number): Promise<string[]>;
@@ -780,6 +786,8 @@ export function sharedCompiledSql(options: {
     now,
     stop,
   });
+  // What the boot still compiles after it stopped waiting (BOOT_COMPILE_MS).
+  let booting: Promise<void> | undefined;
   const planned = (requests: readonly AheadRequest[]) =>
     admittedAll(requests).map((request) => ({
       ...request,
@@ -815,14 +823,21 @@ export function sharedCompiledSql(options: {
     },
     recentDatasets: async (limit) =>
       (await probeOrder(pool, catalog)).slice(0, limit),
-    compilePlanned: (requests) =>
-      compileAhead(plannedDeps(), planned(requests), "today"),
-    compilePlannedTomorrow: async (requests) => {
+    compilePlanned: async (requests, stop = () => false) => {
+      await booting;
+      return compileAhead(
+        plannedDeps(() => closed || stop()),
+        planned(requests),
+        "today",
+      );
+    },
+    compilePlannedTomorrow: async (requests, stop = () => false) => {
+      await booting;
       const all = planned(requests);
       // Stops at the day's turn, as compileNextDay does: what is left is the
       // new day's, which its readers compile.
       const turn = Date.parse(`${nextUtcDayOf(now())}T00:00:00.000Z`);
-      const untilTurn = () => closed || now() >= turn - DAY_TURN_MS;
+      const untilTurn = () => closed || stop() || now() >= turn - DAY_TURN_MS;
       const dayKeyed = (request: AheadRequest) => {
         const horizon = compiledSqlHorizon(catalog, request.aql, request.input);
         return horizon.oneDay && !horizon.anyDay;
@@ -871,6 +886,9 @@ export function sharedCompiledSql(options: {
             preloaded = sql;
           },
           stop: stopped,
+          compiling: (all) => {
+            booting = all.catch(() => undefined);
+          },
           ...(planned && { planned }),
         },
       ),
@@ -1027,6 +1045,8 @@ async function warmCompiledSql(
     keep?: (sql: string[]) => void;
     /** Stops the compiles still running after it serves, at shutdown. */
     stop?: () => boolean;
+    /** Told of the boot's compiles, which may outlast the wait for them. */
+    compiling?: (all: Promise<void>) => void;
     /** The pages' default reads' queries, compiled before what readers asked. */
     planned?: PlannedPages;
   },
@@ -1219,6 +1239,7 @@ async function warmCompiledSql(
       );
     };
     const all = compileAll();
+    own.compiling?.(all);
     await Promise.race([
       all,
       new Promise((resolve) => setTimeout(resolve, context.bootMs).unref()),
