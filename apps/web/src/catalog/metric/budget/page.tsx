@@ -92,7 +92,16 @@ function refusalText(error: ApiError) {
     .join(". ");
 }
 
+const daysFrom = (from: string, to: string) =>
+  (Date.parse(to) - Date.parse(from)) / 86_400_000;
+
 const PLAN_NOTE = "From the plan data";
+
+/** A source can run this many days behind the load that reads it. */
+const SOURCE_LAG = 3;
+
+/** Sales that name no value can have no target of their own. */
+const isNamed = (value: string) => value !== "" && value !== "null";
 
 export type BudgetBlock = NonNullable<Owners["budget"]>;
 
@@ -319,16 +328,31 @@ export function BudgetView({
   const today = now.toISOString().slice(0, 10);
   const member = by === null ? null : (breakdowns[by] ?? null);
   const open = periods.some((period) => !isClosed(period, now));
+  const held = useMemo(
+    () => heldBy(records.data ?? [], periods),
+    [records.data, periods],
+  );
+  // The split that targets seen in total were entered by.
+  const splitBy = useMemo(() => {
+    if (by !== null) return null;
+    const { levels } = buildModel(records.data ?? [], grain, null, []);
+    return (
+      [...levels.values(), ...[...held.values()].flat().map(dimensionOf)].find(
+        (level) => level !== null && level in breakdowns,
+      ) ?? null
+    );
+  }, [by, records.data, grain, held, breakdowns]);
+  const offered = by ?? splitBy;
   const known = useQuery({
     ...valuesQuery({
       dataset,
       metric: metric.name,
       date: date ?? "",
-      member: member ?? "",
+      member: offered === null ? "" : (breakdowns[offered] ?? ""),
       from: `${String(now.getUTCFullYear() - 1)}-01-01`,
       to: today,
     }),
-    enabled: date !== null && member !== null && open,
+    enabled: date !== null && offered !== null && offered in breakdowns && open,
   });
   // A split's lines are known once both reads are in. Until then a pasted
   // block has no lines to go to.
@@ -345,27 +369,16 @@ export function BudgetView({
         by === null
           ? []
           : [
-              ...(grid.data?.members.keys() ?? []),
+              ...[...(grid.data?.members.keys() ?? [])].filter(isNamed),
               // Kept from an open year, the answer is not a closed year's.
               ...(open ? (known.data ?? []) : []),
             ],
       ),
     [records.data, grain, by, grid.data, known.data, open],
   );
-  const held = useMemo(
-    () => heldBy(records.data ?? [], periods),
-    [records.data, periods],
-  );
   const longer = useMemo(() => longerTargets(held, periods), [held, periods]);
   // Targets entered by a split, seen in total: what each value sold says
   // whether their sum can stand for the whole metric.
-  const splitBy =
-    by === null
-      ? ([
-          ...model.levels.values(),
-          ...[...held.values()].flat().map(dimensionOf),
-        ].find((level) => level !== null && level in breakdowns) ?? null)
-      : null;
   const sold = useQuery({
     ...actualsQuery({
       ...request,
@@ -701,13 +714,17 @@ export function BudgetView({
   const latestActual =
     [...(grid.data?.total.keys() ?? [])].sort().at(-1) ?? today;
   const notYet: Cell = { kind: "text", text: "Not yet", tone: "muted" };
-  // A day without rows is one without sales only once the load has passed it.
   const loaded =
     metric.data_freshness && !hasGaps(metric.data_freshness)
       ? dataThrough(metric.data_freshness)?.slice(0, 10)
       : undefined;
+  // A day without rows is one without sales only once the load is well past it.
   const isFuture = (period: Period) =>
-    period.from > latestActual && (loaded === undefined || period.to >= loaded);
+    period.from > latestActual &&
+    (loaded === undefined || daysFrom(period.to, loaded) <= SOURCE_LAG);
+  /** The load stopped inside a period that is over, so its actual is a part. */
+  const isCut = (period: Period) =>
+    loaded !== undefined && loaded <= period.to && period.to < today;
   // Ahead of time there is nothing to compare with, so the targets stand alone.
   const begun = periods.some(
     (period) => period.from <= today || grid.data?.total.has(period.from),
@@ -721,6 +738,7 @@ export function BudgetView({
     target: string | null,
     period: Period,
   ): Cell => {
+    if (target !== null && actual !== undefined && isCut(period)) return notYet;
     const entry = variance(actual ?? null, target);
     if (entry === null)
       return isFuture(period) ? notYet : { kind: "text", text: "" };
@@ -776,16 +794,17 @@ export function BudgetView({
   };
   /**
    * Whether a period's target is entered by a split and leaves out a value
-   * that sold: its sum is then no target for the whole metric. Undefined
-   * while it is not known what each value sold.
+   * that sold, or before there are sales one the split is known to have: its
+   * sum is then no target for the whole metric. Undefined while it is not
+   * known what each value sold. `saved` looks past what is typed.
    */
-  const isPartial = (period: Period): boolean | undefined => {
+  const isPartial = (period: Period, saved = false): boolean | undefined => {
+    const { from } = period;
     const parts = holding(period);
     const [part] = parts;
     const level =
       part === undefined
-        ? (model.levels.get(period.from) ??
-          (model.levels.has(period.from) ? null : by))
+        ? (model.levels.get(from) ?? (model.levels.has(from) ? null : by))
         : dimensionOf(part);
     if (level === null || totalOf(period).plan === true) return false;
     const members =
@@ -795,18 +814,25 @@ export function BudgetView({
           ? sold.data?.members
           : undefined;
     if (members === undefined) return undefined;
-    return [...members].some(
-      ([value, series]) =>
-        // Sales that name no value can have no target of their own.
-        value !== "null" &&
-        value !== "" &&
-        (series.get(period.from) ?? 0) !== 0 &&
-        !(parts.length > 0
-          ? heldFor(period, value)
-          : level === by
-            ? targetShown(value, period) !== null
-            : model.stored.has(keyOf(value, period.from))),
-    );
+    const names = isFuture(period)
+      ? [
+          ...members.keys(),
+          ...(known.data ?? []),
+          ...(records.data ?? [])
+            .filter((record) => dimensionOf(record) === level)
+            .map(valueOf),
+        ]
+      : [...members.keys()].filter((name) => members.get(name)?.get(from));
+    return names
+      .filter(isNamed)
+      .some(
+        (name) =>
+          !(parts.length > 0
+            ? heldFor(period, name)
+            : level === by && !saved
+              ? targetShown(name, period) !== null
+              : model.stored.has(keyOf(name, from))),
+      );
   };
   /** A target beside what came of it, once a period has begun. */
   const figuresOf = (
@@ -1094,6 +1120,7 @@ export function BudgetView({
     only: string | null,
   ) => {
     if (only !== null && !model.values.includes(only)) return;
+    const entry = unsigned(text);
     const next = new Map(drafts);
     for (const value of only !== null
       ? [only]
@@ -1104,8 +1131,8 @@ export function BudgetView({
         if (period.from < from || period.from > to) continue;
         const cell = inputCell(value, period);
         if (cell.kind !== "input") continue;
-        if (text === (storedText(cell.key) ?? "")) next.delete(cell.key);
-        else next.set(cell.key, text);
+        if (entry === (storedText(cell.key) ?? "")) next.delete(cell.key);
+        else next.set(cell.key, entry);
       }
     setDrafts(next);
     reset();
@@ -1259,7 +1286,7 @@ export function BudgetView({
   const undrawn = drawnPeriods
     .filter((period) =>
       byDay || grain === "month"
-        ? isPartial(period) !== false
+        ? isPartial(period, true) !== false
         : (records.data ?? []).some(
             (record) =>
               dimensionOf(record) !== null &&
@@ -1577,7 +1604,7 @@ export function BudgetView({
           be read.
         </p>
       )}
-      {open && known.isError && (
+      {by !== null && open && known.isError && (
         <p role="alert" className="text-worse">
           Some values may be missing here, because the list of them could not be
           read.

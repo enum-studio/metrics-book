@@ -866,6 +866,27 @@ describe("rows that fold", () => {
     });
   });
 
+  it("says next year is partly set while a known value has no target", async () => {
+    const months = Array.from(
+      { length: 12 },
+      (_, at) => `2027-${String(at + 1).padStart(2, "0")}-01`,
+    );
+    const each = (value: string) =>
+      months.map((month) => record(month, "60", { country: value }));
+    const open = async (records: BudgetRecord[]) => {
+      seed(2027, records, actuals(), {
+        member: "shop.country",
+        known: ["DK", "SE"],
+      });
+      await show({ year: 2027, by: "total" });
+      return container.querySelector("[data-year-total]")?.textContent;
+    };
+    expect(await open(each("DK"))).toMatch(/720.*, partly set$/u);
+    const full = await open([...each("DK"), ...each("SE")]);
+    expect(full).toContain("1,440");
+    expect(full).not.toContain("partly");
+  });
+
   it("draws no target line from half a split, and calls the year partly set", async () => {
     const months = Array.from(
       { length: 12 },
@@ -1225,6 +1246,33 @@ describe("a column pasted down the year", () => {
     expect(container.textContent).toContain(
       "Paste one column of targets, with a row for each month.",
     );
+  });
+
+  it("compares no month the load stopped in", async () => {
+    const total = actuals([
+      ["2026-09-01", 1000],
+      ["2026-10-01", 300],
+    ]);
+    seed(
+      2026,
+      [record("2026-09-01", "900"), record("2026-10-01", "900")],
+      total,
+      { trend: total },
+    );
+    const updated = "2026-10-10T04:00:00Z";
+    Object.assign(metric, {
+      data_freshness: {
+        complete: true,
+        inputs: [{ loaded_at: updated, source_updated_at: updated }],
+      },
+    });
+    try {
+      await show({ year: 2026 });
+      expect(monthCell("Variance", 9)).toContain("100");
+      expect(monthCell("Variance", 10)).toBe("Not yet");
+    } finally {
+      Reflect.deleteProperty(metric, "data_freshness");
+    }
   });
 
   it("names what it could not fill in", async () => {
@@ -2046,6 +2094,8 @@ describe("a month's days", () => {
       // A late load leaves the last day unknown, which is no day without sales.
       expect((await last("2026-05-31T04:00:00Z"))[2]).toBe("Not yet");
       expect((await last("2026-11-30T04:00:00Z", false))[2]).toBe("Not yet");
+      // A source can run a day or two behind the load that reads it.
+      expect((await last("2026-06-02T04:00:00Z"))[2]).toBe("Not yet");
     } finally {
       Reflect.deleteProperty(metric, "data_freshness");
     }
@@ -2429,6 +2479,13 @@ describe("a month's days", () => {
         expect(
           bodyOf(post.mock.calls[0]).items.map((item) => item.fields.value),
         ).toEqual(["0.62", "0.0725", "1"]);
+      });
+
+      it("leaves out the sign when it fills the days", async () => {
+        seedJune([]);
+        await show(JUNE, { budget: LEVEL });
+        await fill("2027-06-01", "2027-06-02", "62%");
+        expect(input("Target Tue 1 Jun")?.value).toBe("62");
       });
 
       it("leaves out the sign a spreadsheet copies, which the field shows", async () => {
