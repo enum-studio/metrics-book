@@ -639,7 +639,7 @@ export function createPageRead(deps: Deps) {
         Buffer.byteLength(JSON.stringify(stopLine(Number.MAX_SAFE_INTEGER))),
         Buffer.byteLength(JSON.stringify(deadlineLine(deadlineMs))),
       ) + 1;
-    const sent = { bytes: 0, overflow: false, late: false };
+    const sent = { bytes: 0, overflow: false, late: false, past: 0 };
     // Stops the queries still running once the read stops.
     const stopped = new AbortController();
     const signal = responseSignal
@@ -660,9 +660,12 @@ export function createPageRead(deps: Deps) {
       if (anonymous) {
         const bytes = Buffer.byteLength(JSON.stringify(line)) + 1;
         if (sent.bytes + bytes + stopBytes > cap) {
+          // Its line goes once the queries settle, on its own: carried with
+          // the lines before it, it would not wait for the client to take
+          // them, and the visitor's slot would come back with them unsent.
           sent.overflow = true;
+          sent.past = sent.bytes + bytes;
           stopped.abort();
-          await emit(stopLine(sent.bytes + bytes));
           return;
         }
         sent.bytes += bytes;
@@ -926,6 +929,7 @@ export function createPageRead(deps: Deps) {
     if (failed !== undefined) throw failed.error;
     if (thrown !== undefined) throw thrown.error;
     if (sent.late) await emit(deadlineLine(deadlineMs));
+    else if (sent.overflow) await emit(stopLine(sent.past));
     if (sent.overflow) return;
     timings.sort((left, right) => left.query - right.query);
     await send({ done: true, queries: planned.length, timings });

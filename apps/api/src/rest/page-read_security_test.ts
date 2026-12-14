@@ -2811,6 +2811,33 @@ describe("an anonymous visitor's read", () => {
     });
     await eventually(() => !demo.holds());
   });
+
+  it("sends the line that stops it only once the client took the lines before it", async () => {
+    const { pageRead } = services([], { anonymousAnswerBytes: 2_000 });
+    const started = await pageRead.start(
+      anonymousPrincipal({ version: 1, roles: ["viewer"] }, "api"),
+      "sales/long",
+      {},
+      randomUUID(),
+    );
+    // One query fills the first screen's tiles, so its parts are handed over
+    // together, and one of them would pass the cap.
+    const lines: PageReadLine[] = [];
+    let waiting = 0;
+    let waitingAtStop: number | undefined;
+    await started.run(async (line) => {
+      if (!("block" in line)) waitingAtStop = waiting;
+      waiting++;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      waiting--;
+      lines.push(line);
+    });
+    expect(parts(lines).length).toBeGreaterThan(0);
+    expect(lines.at(-1)).toMatchObject({
+      error: { code: "demo_result_too_large" },
+    });
+    expect(waitingAtStop).toBe(0);
+  });
 });
 
 describe("a signed-in read", () => {
