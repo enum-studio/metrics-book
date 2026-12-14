@@ -195,9 +195,13 @@ export const noEntity = (
   parameter: { name: string; value: string } | null,
 ): boolean => parameter !== null && parameter.value === `[${parameter.name}]`;
 
-/** The entities an entity page opens for: each key, named by its display label when it has one. */
+/**
+ * The entities an entity page opens for: each key, named by its display label
+ * when it has one. It states no sort: the api refuses one on a masked field,
+ * and the picker sorts by name itself.
+ */
 export const entitiesAql = (dimension: string, label: string | null) =>
-  `explore { dimensions { entity_key: ${dimension}${label === null ? "" : `, entity_name: ${label}`} } sorts { ${label === null ? "" : "entity_name asc, "}entity_key asc } }`;
+  `explore { dimensions { entity_key: ${dimension}${label === null ? "" : `, entity_name: ${label}`} } }`;
 
 /**
  * The ranges a guide figure reads: the page's own on a page with a filter bar

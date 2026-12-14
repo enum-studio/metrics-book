@@ -37,7 +37,11 @@ const product = {
   parameter: "product",
   dimension: "products.product",
   entity_datasets: ["profit", "sales"],
-  entity_label: { dimension: "products.title", dataset: "sales" },
+  entity_label: {
+    dimension: "products.title",
+    dataset: "sales",
+    datasets: ["sales"],
+  },
 };
 
 let ticking = false;
@@ -192,7 +196,8 @@ it("names where an entity page's entities are read: the label's dataset, else an
   });
   expect(await answer(["sales"])).toEqual({
     ...parameter,
-    choices: { dataset: "profit", label: "products.title" },
+    // It holds the products but not their title, so it names no title.
+    choices: { dataset: "profit", label: null },
   });
   // Nothing to choose from where no dataset that holds them is the reader's.
   expect(await answer(["sales", "profit"])).toEqual(parameter);

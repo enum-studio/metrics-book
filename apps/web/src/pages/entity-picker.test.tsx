@@ -278,6 +278,7 @@ it("reads keys and names in one governed query, and asks the warehouse for a nam
     records([
       ["P-1", "Alder Gym"],
       ["P-9", null],
+      ["P-1/usage", "No address"],
     ]);
   expect(await run()).toEqual(
     answer([
@@ -287,7 +288,7 @@ it("reads keys and names in one governed query, and asks the warehouse for a nam
   );
   expect(asked[0]?.body).toMatchObject({
     dataset: "shop",
-    aql: "explore { dimensions { entity_key: partners.partner_id, entity_name: partners.partner_name } sorts { entity_name asc, entity_key asc } }",
+    aql: "explore { dimensions { entity_key: partners.partner_id, entity_name: partners.partner_name } }",
     limit: 1000,
     input: { filters: [] },
   });

@@ -1608,6 +1608,20 @@ def table_problems(
             hint,
         )
 
+    def unfiltered(dataset: str) -> str | None:
+        """The first filter of the page a dataset holds no field for. A name
+        no model declares is refused where the filter names it."""
+        models = {*datasets[dataset].models, dataset}
+        for field in scope:
+            fields = [
+                f"{f.owner}.{f.name}"
+                for f in dimensions
+                if field in (f.name, f"{f.owner}.{f.name}")
+            ]
+            if fields and not any(each.split(".")[0] in models for each in fields):
+                return fields[0]
+        return None
+
     for at, name, dataset in metric_columns:
         if dataset not in row_datasets:
             flag_column(
@@ -1620,26 +1634,29 @@ def table_problems(
                 + ", or move this metric to a separate table or custom block",
             )
             continue
-        if not joins or dataset == main:
-            continue
-        models = {*datasets[dataset].models, dataset}
-        for field in scope:
-            fields = [
-                f"{f.owner}.{f.name}"
-                for f in dimensions
-                if field in (f.name, f"{f.owner}.{f.name}")
-            ]
-            # A name no model declares is refused where the filter names it.
-            if fields and not any(each.split(".")[0] in models for each in fields):
-                flag_column(
-                    at,
-                    name,
-                    dataset,
-                    fields[0],
-                    f"Move {name} to a page that is not filtered by {fields[0]}, "
-                    f"or add {fields[0].split('.')[0]} and its join to {dataset}",
-                )
-                break
+        missing = unfiltered(dataset) if joins else None
+        if missing is not None:
+            flag_column(
+                at,
+                name,
+                dataset,
+                missing,
+                f"Move {name} to a page that is not filtered by {missing}, "
+                f"or add {missing.split('.')[0]} and its join to {dataset}",
+            )
+    # A main dataset that only decides the rows has no column to name.
+    if joins and main in datasets and main not in {d for _, _, d in metric_columns}:
+        missing = unfiltered(main)
+        if missing is not None:
+            flag(
+                (*where, "dataset"),
+                codes.PAGES_TABLE_DATASET,
+                main,
+                "Every dataset a table reads holds its rows and the page's "
+                f"filters; {main} does not hold {missing}",
+                f"Add {missing.split('.')[0]} and its join to {main}, or move "
+                f"the table to a page that is not filtered by {missing}",
+            )
     # The datasets that could be the main one. One dataset's segments are
     # checked where they are named, and it answers every metric.
     read = inputs if joins else {**inputs, "segments": {}}

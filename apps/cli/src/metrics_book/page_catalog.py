@@ -292,6 +292,13 @@ def page_catalog_json(project_root: Path) -> str:
                         )
                     inputs["dataset"] = next(iter(candidates))
         label = entity_label(page, project_pages)
+        if label is not None:
+            labelled = label["dimension"].split(".", 1)[0]
+            label["datasets"] = sorted(
+                b.name
+                for b in blocks
+                if b.kind == "dataset" and (b.name == labelled or labelled in b.models)
+            )
         pages.append(
             {
                 "path": page.path,

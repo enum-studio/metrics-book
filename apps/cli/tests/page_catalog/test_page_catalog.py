@@ -393,13 +393,17 @@ def test_an_entity_page_takes_the_label_a_block_already_gives_its_entities(
     # The table that links here names its rows; that is the order's name.
     write_page(catalog_project, "overview", linked)
     assert entity_labels(catalog_project) == {
-        "[order]": {"dimension": "orders.id", "dataset": None}
+        "[order]": {"dimension": "orders.id", "dataset": None, "datasets": ["sales"]}
     }
 
     # A table of orders on the page itself goes before it, and a tab shares it.
     write_page(catalog_project, "[order]", named, subpages=["items"])
     write_page(catalog_project, "[order]/items", {"table": table})
-    country = {"dimension": "orders.country", "dataset": "sales"}
+    country = {
+        "dimension": "orders.country",
+        "dataset": "sales",
+        "datasets": ["sales"],
+    }
     assert entity_labels(catalog_project) == {
         "[order]": country,
         "[order]/items": country,
@@ -407,7 +411,7 @@ def test_an_entity_page_takes_the_label_a_block_already_gives_its_entities(
 
     # The statement, which prints the order's name, goes before every table.
     write_page(catalog_project, "[order]/items", statement)
-    order = {"dimension": "orders.order", "dataset": "sales"}
+    order = {"dimension": "orders.order", "dataset": "sales", "datasets": ["sales"]}
     assert entity_labels(catalog_project) == {"[order]": order, "[order]/items": order}
 
 

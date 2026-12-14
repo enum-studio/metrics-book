@@ -63,16 +63,23 @@ function EntityList({
     ...entitiesQuery(parameter, paused),
     ...(!asks && { enabled: false }),
   });
+  // That search reads names; this one finds an exact key.
+  const exact = useQuery({
+    ...entityQuery(parameter, paused),
+    ...(!asks && { enabled: false }),
+  });
   const searching =
     all.data?.cut === true &&
     search !== "" &&
-    (paused !== search || rest.isPending);
+    (paused !== search || rest.isPending || exact.isPending);
   const sought = search.toLowerCase();
   const found = [
     ...new Map(
       [
         ...(all.data?.entities ?? []),
-        ...(asks ? (rest.data?.entities ?? []) : []),
+        ...(asks
+          ? [...(rest.data?.entities ?? []), ...(exact.data?.entities ?? [])]
+          : []),
       ].map((each) => [each.key, each]),
     ).values(),
   ]
@@ -84,7 +91,8 @@ function EntityList({
     .sort((a, b) => a.name.localeCompare(b.name));
   // Two entities may share a name; their keys tell them apart.
   const names = Map.groupBy(found, ({ name }) => name);
-  const error = all.error ?? (asks ? rest.error : null);
+  // A masked name cannot be searched, and its key still can.
+  const error = all.error ?? (asks && exact.error !== null ? rest.error : null);
   const what = readable(parameter.name).toLowerCase();
   return (
     <>
@@ -154,7 +162,7 @@ function EntityList({
       </div>
       {all.data?.cut === true && search === "" && (
         <p className="pop-note">
-          These are the first 1,000. Search to find any other.
+          These are 1,000 of them. Search to find any other.
         </p>
       )}
     </>

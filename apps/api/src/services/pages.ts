@@ -390,23 +390,35 @@ export function createPageService({
     });
   }
 
-  /** The dataset whose label names the entities, else another that holds them, whichever the reader may query. */
+  /**
+   * The dataset whose label names the entities, else another that holds them,
+   * whichever the reader may query. The label is named only with a dataset
+   * that holds it, so it never names a field of one the reader may not query.
+   */
   function entityParameter(
     page: CatalogPage,
     queryable: ReadonlySet<string>,
   ): EntityParameter | null {
     if (page.parameter === null || page.dimension === null) return null;
     const { dimension = null, dataset: named = null } = page.entity_label ?? {};
+    const labelled = page.entity_label?.datasets ?? [];
+    const holding = page.entity_datasets ?? [];
     const dataset = [
       ...(named === null ? [] : [named]),
-      ...(page.entity_datasets ?? []),
+      ...holding.filter((name) => labelled.includes(name)),
+      ...holding,
     ].find((name) => queryable.has(name));
     return {
       name: page.parameter,
       dimension:
         pages.record_types.find((type) => type.entity === page.dimension)
           ?.key ?? page.dimension,
-      ...(dataset !== undefined && { choices: { dataset, label: dimension } }),
+      ...(dataset !== undefined && {
+        choices: {
+          dataset,
+          label: labelled.includes(dataset) ? dimension : null,
+        },
+      }),
     };
   }
 

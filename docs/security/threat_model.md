@@ -2083,6 +2083,9 @@ Crossing: authorization questions, the api's reads and writes.
   Cerbos decides `query` on the stored dataset again before any row is read.
   `read_query_result` and `download_query_result` decision and result audits
   include failures and the rows and bytes served. These reads never call anfra.
+  A table that joins several datasets, or has a Total row, writes its CSV in
+  the browser from answers it already read, so that file has no
+  `download_query_result` row; each read behind it is audited as a query.
 - MCP `query` and `get_query_page` return one page and a fresh `csv_url`.
   The page tool uses the same ownership, Cerbos `query` decision and
   `read_query_result` audits as REST. A result belongs to a principal,

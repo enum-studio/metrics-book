@@ -1,7 +1,7 @@
 import { SectionOnly } from "../shell/ui";
 import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { noEntity } from "@metrics-book/charts/page-queries";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
 import { MetricAlertAction } from "../settings/metric-alert-action";
@@ -155,9 +155,15 @@ export default function PageScreen() {
   const opened =
     format === undefined && !choosing ? parameter?.value : undefined;
   const head = page.data?.path;
+  // Once per entity opened: a page left open is not the next person's.
+  const remembered = useRef<string>(undefined);
   useEffect(() => {
-    if (opened !== undefined && head !== undefined && person !== undefined)
-      rememberEntity(entityHead(head), opened, person);
+    if (opened === undefined || head === undefined || person === undefined)
+      return;
+    const entity = `${entityHead(head)} ${opened}`;
+    if (remembered.current === entity) return;
+    remembered.current = entity;
+    rememberEntity(entityHead(head), opened, person);
   }, [opened, head, person]);
   // A page refused, failed or left never stays under its last view.
   const failed = error !== null || choosing;

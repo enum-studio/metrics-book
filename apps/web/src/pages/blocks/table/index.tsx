@@ -572,50 +572,54 @@ export default function Table(props: BlockProps) {
           ...(actions.length ? ["Actions"] : []),
         ]}
       >
-        {shown.map((row) => (
-          <DataRow
-            key={text(row[key])}
-            linked={typeof inputs.link === "string"}
-            cells={declared.map((column, index) =>
-              index === 0 && typeof inputs.link === "string" ? (
-                <Link
-                  className={`link ${LINK_CARD_TARGET}`}
-                  to="/pages/$"
-                  params={{
-                    _splat: linkedPage(inputs.link, text(row[key])),
-                  }}
-                  search={(previous) => pagesSearch(previous)}
-                >
-                  {cell(row, column, index)}
-                </Link>
-              ) : (
-                cell(row, column, index)
-              ),
-            )}
-            actions={
-              actions.length ? (
-                <div className="flex flex-wrap gap-2">
-                  {actions.map((entry) => (
-                    <button
-                      className="mb-button"
-                      key={entry.name}
-                      onClick={() => {
-                        if (privateViewer !== null)
-                          setAction({
-                            definition: entry,
-                            key: text(row[key]),
-                            viewer: privateViewer,
-                          });
-                      }}
-                    >
-                      {entry.label}
-                    </button>
-                  ))}
-                </div>
-              ) : undefined
-            }
-          />
-        ))}
+        {shown.map((row) => {
+          const page =
+            typeof inputs.link === "string"
+              ? linkedPage(inputs.link, text(row[key]))
+              : null;
+          return (
+            <DataRow
+              key={text(row[key])}
+              linked={page !== null}
+              cells={declared.map((column, index) =>
+                index === 0 && page !== null ? (
+                  <Link
+                    className={`link ${LINK_CARD_TARGET}`}
+                    to="/pages/$"
+                    params={{ _splat: page }}
+                    search={(previous) => pagesSearch(previous)}
+                  >
+                    {cell(row, column, index)}
+                  </Link>
+                ) : (
+                  cell(row, column, index)
+                ),
+              )}
+              actions={
+                actions.length ? (
+                  <div className="flex flex-wrap gap-2">
+                    {actions.map((entry) => (
+                      <button
+                        className="mb-button"
+                        key={entry.name}
+                        onClick={() => {
+                          if (privateViewer !== null)
+                            setAction({
+                              definition: entry,
+                              key: text(row[key]),
+                              viewer: privateViewer,
+                            });
+                        }}
+                      >
+                        {entry.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : undefined
+              }
+            />
+          );
+        })}
         {totals !== undefined && (
           <DataRow
             className="table-total"

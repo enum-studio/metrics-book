@@ -1036,6 +1036,21 @@ def test_table_names_the_filter_a_joined_dataset_lacks(
         "Move total_cost to a page that is not filtered by regions.region, "
         "or add regions and its join to costs"
     )
+    # The same holds for the dataset that decides the rows: named by its column,
+    # or by `dataset` where it answers none.
+    table = {"rows": "partners.partner", "columns": [column, "number_of_partners"]}
+    for extra, at, value in (
+        ({}, ".columns.0", "total_cost"),
+        ({"dataset": "costs", "columns": ["number_of_partners"]}, ".dataset", "costs"),
+    ):
+        page["sections"] = [{"blocks": [{"table": {**table, **extra}}]}]
+        path.write_text(
+            yaml.safe_dump({**page, "filters": ["period", "country", "region"]})
+        )
+        [problem] = findings(page_project)
+        assert problem.code == "pages.table_dataset"
+        assert problem.field.removesuffix(".metric").endswith(at)
+        assert problem.value == value
     # The suggestion passes: the same table on a page without the filter.
     path.write_text(yaml.safe_dump({**page, "filters": ["period", "country"]}))
     assert findings(page_project) == []

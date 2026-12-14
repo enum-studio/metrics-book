@@ -25,7 +25,12 @@ import {
 import { formatValue } from "@metrics-book/charts";
 import { noEntity } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+} from "@tanstack/react-router";
 import { ownHomeQuery } from "../api/curation";
 import { metricQuery } from "../catalog/values/queries";
 import { brandQuery } from "../shell/brand";
@@ -159,9 +164,7 @@ type ShellGroup = Shell["groups"][number];
  * names the entity page, such as products/[product], an entity's address opens.
  */
 function useOpenPage() {
-  const path = useLocation({
-    select: (location) => location.pathname.replace(/^\/pages\//, ""),
-  });
+  const { _splat: path = "" } = useParams({ strict: false });
   return useQuery({ ...pageQuery(path), enabled: false }).data;
 }
 

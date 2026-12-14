@@ -12,9 +12,17 @@ export type Entity = { key: string; name: string };
 export const withEntity = (path: string, name: string, key: string) =>
   path.replace(`[${name}]`, () => key);
 
-/** The page a block's `link` opens for a key. The router encodes it. */
+/**
+ * Whether a key is one segment of an address. The router keeps a slash and
+ * dots as they are, so any other key would open a tab, another entity or
+ * another screen. The api answers no page for such a key either.
+ */
+const openable = (key: string) =>
+  key !== "" && key !== "." && key !== ".." && !/[/\\\p{Cc}]/u.test(key);
+
+/** The page a block's `link` opens for a key, or null when the key has no address. The router encodes it. */
 export const linkedPage = (link: string, key: string) =>
-  link.replace(/\[[^\]]+\]/u, () => key);
+  openable(key) ? link.replace(/\[[^\]]+\]/u, () => key) : null;
 
 /** The entity page a tab belongs to: partners/[partner]/usage is under partners/[partner]. */
 export const entityHead = (path: string) =>
@@ -64,7 +72,7 @@ const entities = (
       for (const row of records) {
         const key = cell(row, "entity_key");
         const shown = masked("entity_name") ? "" : cell(row, "entity_name");
-        if (key !== "" && !found.has(key))
+        if (openable(key) && !found.has(key))
           found.set(key, { key, name: shown === "" ? key : shown });
       }
       return {

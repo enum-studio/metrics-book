@@ -212,10 +212,15 @@ const page = z
     entity_datasets: z.array(name).optional(),
     /**
      * What names an entity page's entities, read by mb build from the block that
-     * already labels them, and that block's dataset. Left out when none does.
+     * already labels them, that block's dataset, and every dataset that holds
+     * the label. Left out when no block labels them.
      */
     entity_label: z
-      .strictObject({ dimension: name, dataset: name.nullable() })
+      .strictObject({
+        dimension: name,
+        dataset: name.nullable(),
+        datasets: z.array(name),
+      })
       .optional(),
     filters: z.array(name),
     exports: exportsSchema,
