@@ -11,6 +11,7 @@ import type {
   StatusResult,
   ValidateResult,
 } from "./types.js";
+import type { CompiledColumn } from "./runnable-sql.js";
 
 // anfra's answers arrive as unknown and leave as the types in types.ts, or
 // not at all: a shape types.ts does not describe fails loudly here, naming
@@ -144,44 +145,50 @@ const queryValue: Parser<QueryValue> = (value, at) => {
   return record(queryValue)(value, at);
 };
 
+const describedColumn = {
+  name: string,
+  fieldName: string,
+  label: string,
+  adhoc: boolean,
+  isMeasure: boolean,
+};
+const describedOptional = {
+  modelId: string,
+  aggregation: string,
+  semantic_type: literal(
+    "bit",
+    "date",
+    "datetime",
+    "json",
+    "number",
+    "text",
+    "truefalse",
+    "unknown",
+  ),
+};
+/** A compile's columns, which say what each output is but not yet its types. */
+export const parseCompiledColumns: Parser<CompiledColumn[]> = array(
+  object(describedColumn, describedOptional),
+);
+
 const queryResult = object(
   {
     sql: string,
     columns: array(
-      object(
-        {
-          name: string,
-          fieldName: string,
-          label: string,
-          adhoc: boolean,
-          isMeasure: boolean,
-        },
-        {
-          modelId: string,
-          aggregation: string,
-          semantic_type: literal(
-            "bit",
-            "date",
-            "datetime",
-            "json",
-            "number",
-            "text",
-            "truefalse",
-            "unknown",
-          ),
-          arrow_type: object(
-            { type: string, label: string },
-            {
-              unit: string,
-              timezone: string,
-              precision: numberOrString,
-              scale: number,
-              bit_width: number,
-            },
-          ),
-          db_type: string,
-        },
-      ),
+      object(describedColumn, {
+        ...describedOptional,
+        arrow_type: object(
+          { type: string, label: string },
+          {
+            unit: string,
+            timezone: string,
+            precision: numberOrString,
+            scale: number,
+            bit_width: number,
+          },
+        ),
+        db_type: string,
+      }),
     ),
     result: object({
       fields: array(string),
@@ -260,8 +267,15 @@ const diagramOptional = {
 const diagramNode: Parser<DiagramNode> = object(diagramFields, diagramOptional);
 
 /** core.query.compile: the SQL the query compiles to. */
-export const parseCompiledSql: Parser<string> = (value, at) =>
-  object({ sql: string })(value, at).sql;
+/**
+ * A compile's SQL and its columns. anfra describes the columns of an explore
+ * query only, so another query has none and its SQL never runs as SQL.
+ */
+export const parseCompiledSql: Parser<{
+  sql: string;
+  columns?: CompiledColumn[];
+}> = (value, at) =>
+  object({ sql: string }, { columns: parseCompiledColumns })(value, at);
 
 export const parseLineageResult: Parser<LineageResult> = object({
   results: array(

@@ -1,3 +1,4 @@
+import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "./ui.js";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -15,6 +16,8 @@ import {
   authorizer,
   migrator,
 } from "../../test/service-account.js";
+import { type CompiledColumn, RunnableSql } from "../semantic/runnable-sql.js";
+import type { CompiledSql } from "./compiled-sql.js";
 import { createQueryService } from "./query.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { createRateLimiter } from "./rate-limit.js";
@@ -51,6 +54,7 @@ async function service(
   rules: RowRule[],
   serving?: AnfraFixture,
   joins: RowJoin[] = [],
+  compiledSql?: CompiledSql,
 ) {
   const { engine } = serving ?? (await warmAnfraFixture());
   await migrator.query(
@@ -72,6 +76,7 @@ async function service(
     engine,
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     publicBaseUrl: new URL(BASE),
+    ...(compiledSql && { compiledSql }),
   });
 }
 type Queries = Awaited<ReturnType<typeof service>>;
@@ -208,16 +213,13 @@ it("refuses a compiled plan off the allowlist before any row is read, with no ru
     "select query_to_xml('select s from marts.zz_other_dataset_secret', false, true, '') as x";
   let rowsRead = 0;
   const queries = await service([], {
-    engine: {
-      ...engine,
-      queryRows: async (principal, request, onBatch) => {
-        await request.verifyPlan?.(xmlPlan);
-        return engine.queryRows(principal, request, async (rows, signal) => {
-          rowsRead += rows.length;
-          await onBatch(rows, signal);
-        });
-      },
-    },
+    engine: eachRun(engine, async (run, principal, request, onBatch) => {
+      await request.verifyPlan?.(xmlPlan);
+      return run(principal, request, async (rows, signal) => {
+        rowsRead += rows.length;
+        await onBatch(rows, signal);
+      });
+    }),
   } as AnfraFixture);
   expect(
     await ask(queries, `explore { measures { n: count(${order}.order_id) } }`),
@@ -227,6 +229,63 @@ it("refuses a compiled plan off the allowlist before any row is read, with no ru
     value: "query_to_xml",
   });
   expect(rowsRead).toBe(0);
+}, 180_000);
+
+it("refuses held SQL off the allowlist before anfra is asked, with no rule and no mask", async () => {
+  // Nothing else proves this dataset's plan, so the function wall on the held
+  // SQL is the one proof before it would run.
+  const { engine } = await warmAnfraFixture();
+  const aql = `explore { measures { n: count(${order}.order_id) } }`;
+  const columns: CompiledColumn[] = [
+    {
+      name: "n",
+      fieldName: "n",
+      modelId: order,
+      label: "n",
+      adhoc: true,
+      isMeasure: true,
+      semantic_type: "number",
+    },
+  ];
+  const held = (sql: string): CompiledSql => ({
+    get: () => ({
+      sql,
+      origin: "stored",
+      at: performance.now(),
+      run: RunnableSql.fromStore(
+        { dataset, aql, input: undefined },
+        sql,
+        columns,
+      ),
+    }),
+    set: () => undefined,
+    delete: () => undefined,
+    recheck: () => undefined,
+  });
+  let runs = 0;
+  const serving = {
+    engine: eachRun(engine, (run, ...args) => {
+      runs += 1;
+      return run(...args);
+    }),
+  } as AnfraFixture;
+  const refused = await ask(
+    await service(
+      [],
+      serving,
+      [],
+      held(
+        "select query_to_xml('select s from marts.zz_other_dataset_secret', false, true, '') as n",
+      ),
+    ),
+    aql,
+  );
+  expect(refused).toMatchObject({
+    status: 403,
+    code: "passthrough_not_allowed",
+    value: "query_to_xml",
+  });
+  expect(runs).toBe(0);
 }, 180_000);
 
 const brandRule: RowRule = {

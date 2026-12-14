@@ -65,9 +65,12 @@ def tool(
 
 
 @contextmanager
-def server(image: str, repo: Path, mounts: Sequence[Path], name: str) -> Iterator[str]:
+def server(
+    image: str, repo: Path, mounts: Sequence[Path], name: str, *, memory: str = "768m"
+) -> Iterator[str]:
     """`anfra serve` on a random local port with `repo` at /repo, once it
-    answers core.status. Yields the base URL."""
+    answers core.status. Yields the base URL. `memory` is the container's limit:
+    a server asked hundreds of compiles needs more than the default."""
     docker(
         "create",
         "--rm",
@@ -80,7 +83,7 @@ def server(image: str, repo: Path, mounts: Sequence[Path], name: str) -> Iterato
         "--security-opt=no-new-privileges",
         "--tmpfs=/tmp:rw,noexec,nosuid,size=128m",
         "--memory",
-        "768m",
+        memory,
         "--cpus",
         "2",
         "--tmpfs",

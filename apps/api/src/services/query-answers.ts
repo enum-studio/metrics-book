@@ -197,6 +197,7 @@ export function queryAnswerCache(
   // A Map iterates in insertion order: a read moves its entry to the end.
   const entries = new Map<string, Kept & { at: number; charged: number }>();
   let held = 0;
+  let latestRuns: string | undefined;
   const drop = (key: string) => {
     const entry = entries.get(key);
     if (entry === undefined) return;
@@ -248,6 +249,7 @@ export function queryAnswerCache(
       parts: { runs: string; utcDay: string; limit: number; maxBytes: number },
     ): boolean {
       const { batches, charge, mask, ...header } = answer;
+      latestRuns = parts.runs;
       const headerCharge =
         (answer.sql.length +
           JSON.stringify([
@@ -274,8 +276,13 @@ export function queryAnswerCache(
     },
     /** Frees every entry filled under runs other than these. */
     dropOtherRuns(runs: string) {
+      latestRuns = runs;
       for (const [key, entry] of [...entries])
         if (entry.runs !== runs) drop(key);
+    },
+    /** The runs of the newest answer kept, or of the last publish seen. */
+    get runs() {
+      return latestRuns;
     },
     get size() {
       return entries.size;
@@ -283,5 +290,67 @@ export function queryAnswerCache(
     get bytes() {
       return held;
     },
+  };
+}
+
+type AnswerStore = {
+  keep(
+    key: string,
+    kept: KeptHeader,
+    parts: Parameters<typeof keptRowsKey>[0],
+    rows: AnswerRow[][],
+  ): void;
+  delete(key: string): void;
+};
+type Masks = { mask(rows: AnswerRow[]): AnswerRow[] };
+
+/** Keeps an answer across a restart, its rows masked for its mask set. */
+export function persistAnswer(
+  store: AnswerStore,
+  key: string,
+  header: KeptHeader,
+  batches: AnswerRow[][],
+  parts: Parameters<typeof keptRowsKey>[0],
+  masking: Masks | null,
+): void {
+  const { sql, columns, queryColumns, fields, has_more, timings } = header;
+  store.keep(
+    key,
+    { sql, columns, queryColumns, fields, has_more, timings },
+    parts,
+    masking === null ? batches : batches.map((rows) => masking.mask(rows)),
+  );
+}
+
+/**
+ * What a check of held SQL does with the answer that ran it: persists it when
+ * anfra still compiles that SQL, and drops it otherwise. Made here, not in the
+ * query, so a waiting check holds these values alone and none of the query's
+ * rows: they are read from memory once the check ends.
+ */
+export function settleAnswer(options: {
+  answers: QueryAnswerCache;
+  store: AnswerStore | undefined;
+  key: string | null;
+  /** Absent when the answer may not outlive the process. */
+  parts: Parameters<typeof keptRowsKey>[0] | undefined;
+  masking: Masks | null;
+}): (same: boolean) => void {
+  const { answers, store, key, parts, masking } = options;
+  return (same) => {
+    if (key === null) return;
+    if (!same) {
+      answers.delete(key);
+      store?.delete(key);
+      return;
+    }
+    // An older generation's answer serves nobody, and its write could prune
+    // the answers of the one in force.
+    if (store === undefined || parts === undefined) return;
+    if (answers.runs !== parts.runs) return;
+    const header = answers.header(key);
+    const batches = answers.rows(parts);
+    if (header?.sql === parts.sql && batches !== undefined)
+      persistAnswer(store, key, header, batches, parts, masking);
   };
 }

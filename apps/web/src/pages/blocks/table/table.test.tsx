@@ -553,6 +553,17 @@ it("stays a matrix for figures and short words, and becomes cards for notes, lon
           capped: false,
         },
       );
+      // The notes of any two rows on the page. Unseeded, the browser asks for
+      // them, and the failed answer replaces the table when it arrives first.
+      for (const keys of [
+        ["a", "b"],
+        ["a", "c"],
+        ["b", "c"],
+      ])
+        client.setQueryData(
+          recordsQuery("note", keys, "person:viewer").queryKey,
+          { records: [] },
+        );
     });
     const found = {
       matrix: document.querySelector(".data-matrix") !== null,

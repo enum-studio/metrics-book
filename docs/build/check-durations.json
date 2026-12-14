@@ -30,6 +30,7 @@
   "mypy stack/runner": 29.148,
   "mypy stack/testkit": 15.875,
   "osv_scanner": 5.505,
+  "outbound_calls": 9.359,
   "palettes": 0.577,
   "perf_rules": 0.582,
   "policy_tags": 0.43,
