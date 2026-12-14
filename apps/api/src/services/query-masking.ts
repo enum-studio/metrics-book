@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
+import { provedPlan } from "./plan-proofs.js";
 import {
   decideTags,
   InvalidPolicyTag,
@@ -22,7 +23,6 @@ import {
   planNames,
   type PlanRelation,
   type PlanTags,
-  verifyMaskedPlan,
 } from "../semantic/masked-plan.js";
 import {
   type PassthroughCall,
@@ -1420,8 +1420,10 @@ async function readMasking(
       for (const [column, tags] of columns) add(byName, column, tags);
     return {
       byName,
-      masked,
-      unmasked,
+      // Copies: the proof is kept under a key of these, so a decision added
+      // while it runs must not reach the proof without reaching the key.
+      masked: new Map(masked),
+      unmasked: new Set(unmasked),
       unattributed: new Map([...unplaced, ...unattributed]),
       table: (relation) => {
         const columns = relationColumns(catalog, catalog.marts, relation);
@@ -1438,7 +1440,7 @@ async function readMasking(
         )?.get(column) ?? [],
     };
   };
-  let checked: MaskedOutput[] | undefined;
+  let checked: readonly MaskedOutput[] | undefined;
   // How many tags were masked when `checked` was proved.
   let checkedWith = 0;
   let lastPlan: string | undefined;
@@ -1451,9 +1453,19 @@ async function readMasking(
   let entries: MaskedField[] = [];
   let clear: string[][] = [];
   let headed = false;
-  const prove = async (sql: string, tags: PlanTags) => {
+  // The proof reads the same placements its key is built from (plan-proofs.ts).
+  const prove = async (
+    sql: string,
+    extra: Map<string, Columns> = new Map(),
+    unattributed: ReadonlyMap<string, string> = new Map(),
+  ) => {
     checkedWith = masked.size;
-    checked = await verifyMaskedPlan(sql, tags);
+    checked = await provedPlan(
+      catalog,
+      sql,
+      planTags(extra, unattributed),
+      extra,
+    );
     return checked;
   };
 
@@ -1491,7 +1503,7 @@ async function readMasking(
       lastPlan = sql;
       lastRelations = readRelations(catalog, names);
       checked = undefined;
-      if (masked.size > 0) await prove(sql, planTags());
+      if (masked.size > 0) await prove(sql);
     },
     async header(columns, fields) {
       const fieldOf = (name: string) =>
@@ -1500,7 +1512,7 @@ async function readMasking(
       refuseUnrecordedAnswer(catalog, lastOutput, columns);
       const plan = lastPlan;
       // Where each output's values come from decides an ad hoc field's tags.
-      const outputs = checked ?? (await prove(plan, planTags()));
+      const outputs = checked ?? (await prove(plan));
       const tagsOf = (name: string, column: QueryColumn) =>
         fieldTags(
           catalog,
@@ -1543,8 +1555,7 @@ async function readMasking(
           .sort();
       });
       if (masked.size === 0) return;
-      if (!checked || checkedWith !== masked.size)
-        await prove(plan, planTags());
+      if (!checked || checkedWith !== masked.size) await prove(plan);
       if (!checked) throw notChecked(fields[0] ?? "aql", masked);
       // Spec decision 4 holds for semantic tags too: each masked tag of a
       // field goes onto the columns whose values reach its output, and the
@@ -1571,7 +1582,7 @@ async function readMasking(
         }
       }
       if (extra.size > 0 || unattributed.size > 0)
-        await prove(plan, planTags(extra, unattributed));
+        await prove(plan, extra, unattributed);
       const found = outputMasks(
         { masked, catalog, tagsOf },
         checked,
