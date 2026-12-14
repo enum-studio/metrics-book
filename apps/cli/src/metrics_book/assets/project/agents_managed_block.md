@@ -969,6 +969,20 @@ names a display dimension on the entity model, such as `orders.order_number`.
 Set `dataset: sales` too when that model belongs to several datasets;
 the page URL keeps its stable entity key. The label is queried through the API
 with the page filters and entity key. Without a label the statement prints the key.
+A `kpi_tiles` block with `breakdown: country` unfolds every tile into its
+number per country, behind one Show breakdowns button for the section. Nothing
+is read until it is pressed, so it costs the page no query: prefer it to a page
+of breakdown tables. The name is a breakdown each metric offers in
+`semantic/metric_values.yml`, where its field is named once; `mb check` refuses
+one the metric does not offer (`pages.breakdown_not_offered`). A metric entry
+may name its own: `{metric: number_of_orders, breakdown: category}`, or `none`
+to stay as it is. Set the
+order and colours of a field's values once, for every page, in the same file:
+`value_order: {dim_products.category: [shoes, bags]}`, never over a field with a
+policy tag (`policy_tags.value_order_tagged`). `title` puts a small
+heading above the block's tiles. The tile picks the form: shares of one bar for
+counts and amounts that add up, a meter for rates, dots for the rest.
+`get_page` gives each breakdown as a table.
 A `table` reads every column from one dataset that holds its rows. Set
 `dataset: sales` when several datasets hold them; otherwise the table
 reads from the first dataset holding its rows, label, columns and the page's
@@ -1086,6 +1100,10 @@ day), to (the last, or null for one day), text and narrow.
 Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.
 External scripts need SRI. External module imports are refused; use pinned
 script elements instead. Run `mb blocks list --json` for the exact inputs.
+A `custom` block is 320 px high unless it sets `height` (160 to 2000). For a
+report that prints on one A4 page, draw it as one `custom` block with
+`height: 1008` and set `exports: [pdf]` on the page: one format shows as a
+`Download PDF` button instead of the Export menu.
 
 ### The Metrics Book
 

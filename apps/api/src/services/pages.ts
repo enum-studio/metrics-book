@@ -824,7 +824,12 @@ export function createPageService({
                     return block;
                   }),
                 }))
-              : sections,
+              : sections.map((section) => ({
+                  ...section,
+                  blocks: section.blocks.map((block) =>
+                    readableOrders(block, descriptors),
+                  ),
+                })),
             parameter:
               page.parameter === null ||
               page.dimension === null ||
@@ -871,6 +876,33 @@ export function pageAlertNames(
     : Array.isArray(rules)
       ? rules.filter((name): name is string => typeof name === "string")
       : [];
+}
+
+/**
+ * A tile's breakdown without the order of its values, unless the reader got the
+ * metric's descriptor. The order names values from git, which a row rule may
+ * keep from this reader; the descriptors already leave out every dataset one
+ * protects.
+ */
+function readableOrders(
+  block: CatalogPage["sections"][number]["blocks"][number],
+  descriptors: Readonly<Record<string, unknown>> | undefined,
+) {
+  const tiles = block.kpi_tiles;
+  if (!tiles?.metrics?.some((metric) => metric.breakdown?.order.length))
+    return block;
+  return {
+    ...block,
+    kpi_tiles: {
+      ...tiles,
+      metrics: tiles.metrics.map((metric) =>
+        metric.breakdown === undefined ||
+        descriptors?.[`${metric.dataset}.${metric.metric}`] !== undefined
+          ? metric
+          : { ...metric, breakdown: { ...metric.breakdown, order: [] } },
+      ),
+    },
+  };
 }
 
 /** The declared set bounds both browser query admission and preview downloads. */

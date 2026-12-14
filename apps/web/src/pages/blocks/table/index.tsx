@@ -78,6 +78,8 @@ const label = (name: string) => sentence(name.split(/[.:]/).at(-1) ?? name);
 const numeric = (value: unknown): value is number | `${number}` =>
   (typeof value === "number" && Number.isFinite(value)) ||
   (typeof value === "string" && isDecimal(value));
+/** The longest text a matrix cell holds on its one line, in characters. */
+const SHORT_TEXT = 40;
 export default function Table(props: BlockProps) {
   const { inputs, filters, parameter, place } = props;
   const page = usePageDefinition();
@@ -328,6 +330,18 @@ export default function Table(props: BlockProps) {
     return print === null ? (
       <BlockEmpty filtered>No rows in this period.</BlockEmpty>
     ) : null;
+  // Rows of figures and short words are compared down their columns, so the
+  // table stays one at every width. A row with a note, a long text or actions
+  // reads on its own and becomes a card where the columns do not fit.
+  const matrix =
+    actions.length === 0 &&
+    declared.every(
+      (column, index) =>
+        index === 0 ||
+        (column.kind === "record"
+          ? column.show === "count"
+          : rows.every((row) => text(row[column.name]).length <= SHORT_TEXT)),
+    );
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const cell = (
@@ -381,7 +395,7 @@ export default function Table(props: BlockProps) {
             data-bar
             role="img"
             aria-label={`${label(column.name)}: ${formatted}`}
-            className="h-2 w-20 min-w-6 shrink"
+            className={`h-2 w-20 min-w-6 shrink ${matrix ? "@max-[56rem]/data-table:w-10" : ""}`}
           >
             <rect width="100%" height="100%" className="fill-(--mb-border)" />
             <rect
@@ -494,34 +508,38 @@ export default function Table(props: BlockProps) {
           filter to see the rest.
         </p>
       )}
-      <label className="flex min-w-0 items-center gap-2 whitespace-nowrap lg:hidden">
-        Sort by
-        <Select
-          className="min-w-0 flex-1"
-          aria-label="Sort rows"
-          value={sort}
-          onChange={(event) => {
-            set({ sort: event.target.value, page: undefined });
-          }}
-        >
-          <option value="">Default order</option>
-          {declared.map((column, index) => (
-            <option key={column.name} value={sortName(column, index)}>
-              {heading(column, index)}
-            </option>
-          ))}
-        </Select>
-        <button
-          className="mb-button"
-          onClick={() => {
-            set({ direction: descending ? "asc" : "desc" });
-          }}
-        >
-          {descending ? "Descending" : "Ascending"}
-        </button>
-      </label>
+      {/* A matrix sorts by its headings, which cards hide. */}
+      {!matrix && (
+        <label className="flex min-w-0 items-center gap-2 whitespace-nowrap lg:hidden">
+          Sort by
+          <Select
+            className="min-w-0 flex-1"
+            aria-label="Sort rows"
+            value={sort}
+            onChange={(event) => {
+              set({ sort: event.target.value, page: undefined });
+            }}
+          >
+            <option value="">Default order</option>
+            {declared.map((column, index) => (
+              <option key={column.name} value={sortName(column, index)}>
+                {heading(column, index)}
+              </option>
+            ))}
+          </Select>
+          <button
+            className="mb-button"
+            onClick={() => {
+              set({ direction: descending ? "asc" : "desc" });
+            }}
+          >
+            {descending ? "Descending" : "Ascending"}
+          </button>
+        </label>
+      )}
       <DataTable
         label="Rows"
+        matrix={matrix}
         head={[
           ...declared.map((column, index): Column => {
             const name = sortName(column, index);

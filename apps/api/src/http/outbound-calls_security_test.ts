@@ -144,6 +144,13 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "pivotQuery"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableDataset"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableDatasetOrder"],
+    // A tile's breakdown: AQL text, grouped tiles, a label and a reading of
+    // the api's own warnings. None of them awaits or fetches.
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownAql"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownGroups"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownLabel"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownUnsplit"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tilesBreakDown"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapDataset"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapQuery"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "passOverHidden"],

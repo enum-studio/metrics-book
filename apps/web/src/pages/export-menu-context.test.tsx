@@ -29,7 +29,7 @@ const original: Props = {
     filters: ["country"],
     parameter: null,
     sections: [],
-    exports: ["pdf"],
+    exports: ["markdown", "pdf"],
     csv: true,
   },
   filters: { country: "DK" },
@@ -245,4 +245,27 @@ it("stays open when a real click focuses the trigger and the panel takes focus",
   const formats = document.querySelector('[aria-label="Export formats"]');
   expect(formats?.textContent).toBe("MarkdownPDF");
   expect(formats?.contains(document.activeElement)).toBe(true);
+});
+
+it("downloads a page's only format from one button, then leaves the file's link", async () => {
+  const requests: Request[] = [];
+  vi.stubGlobal("fetch", (request: Request) => {
+    requests.push(request);
+    return Promise.resolve(new Response("the PDF"));
+  });
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:report");
+  const save = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => undefined);
+  show({ ...original, page: { ...original.page, exports: ["pdf"] } });
+  click("Download PDF");
+  await settled(() => {
+    expect(
+      document.querySelector("a[download]")?.getAttribute("download"),
+    ).toBe("sales-overview.pdf");
+  });
+  expect(save).toHaveBeenCalledOnce();
+  expect(requests).toHaveLength(1);
+  expect(await requests[0]?.json()).toMatchObject({ format: "pdf" });
+  expect(document.querySelector("button")).toBeNull();
 });

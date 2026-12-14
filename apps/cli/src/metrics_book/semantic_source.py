@@ -383,8 +383,10 @@ def semantic_source_catalog(
 
 def fixed_calendar_refusal(root: Path) -> CalendarRefusal | None:
     """Why the semantic source under root may read the clock, or None when
-    its compiled SQL holds as long as its dates do."""
-    return semantic_source_catalog(root).fixed_calendar_refusal
+    its compiled SQL holds as long as its dates do. For `mb check` on a working
+    tree, whose other rules read a symlinked file too (aml.read_repo); the
+    reader that serves a source refuses one."""
+    return semantic_source_catalog(root, Path.read_bytes).fixed_calendar_refusal
 
 
 def prepare_serving_source(root: Path) -> str:

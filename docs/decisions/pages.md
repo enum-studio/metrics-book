@@ -403,6 +403,10 @@ metadata, and appends the union of the current and comparison periods.
 Truncated metadata or conflicting date settings refuse the drawing; a dataset
 without a configured date remains nontemporal.
 An optional `actions` list declares actions alongside table actions on the page.
+Its `height` is the project's number in pixels, 320 without one. The frame never
+asks for its own height: an untrusted drawing that could resize itself could push
+the page around, and an export would have to wait for it to stop. This stops
+being right when a drawing's height depends on how many rows it reads.
 
 The catalog embeds each used script's text and SHA-256 in its block. Page and
 dataset decisions run before that block can enter an answer. The build stages

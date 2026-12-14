@@ -2476,3 +2476,115 @@ it("opens on a dimension filter's default and reads every value once it is clear
     for (const filters of all.filters) expect(filters ?? []).toEqual([]);
   }
 });
+
+it("writes what a tile unfolds into as a table per dimension, and names a metric it does not split", async () => {
+  const { markdown, reads, dependencies } = reader();
+  const answered = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (as, query) => {
+    if (!query.aql.includes("category:")) return answered(as, query);
+    reads.push({ principal: as, input: query });
+    return {
+      result_id: "result",
+      request_id: "request",
+      total_rows: 2,
+      next_cursor: null,
+      columns: [],
+      result: {
+        fields: ["category", "value_0", "value_1"],
+        records: [
+          ["Denmark", "2.5", "9"],
+          [null, "1", "9"],
+        ],
+      },
+      has_more: false,
+      timings: { steps: [], end_ms: 0 },
+      sql_hash: "hash",
+      link: null,
+      link_target: { kind: "dataset", key: { name: "sales" } },
+      warnings: [
+        {
+          code: "breakdown_not_applied",
+          field: "countries.country",
+          metric: "sales.orders",
+          suggestion: "",
+        },
+      ],
+    };
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            kpi_tiles: {
+              title: "Scale",
+              metrics: ["net_sales", "orders"].map((metric) => ({
+                ...ref,
+                metric,
+                breakdown: { by: "countries.country", order: [] },
+              })),
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(
+    reads.filter((read) => read.input.aql.includes("category:")),
+  ).toHaveLength(1);
+  expect(text).toContain("### Scale\n\n| Metric | Value | Change |");
+  expect(text).toContain(
+    [
+      "#### By country",
+      "",
+      "| Country | net_sales |",
+      "| --- | --- |",
+      "| Denmark | 2.50 |",
+    ].join("\n"),
+  );
+  expect(text).toContain("orders is not split by country.");
+});
+
+it.each([
+  [
+    "refused",
+    "The breakdown by country is not available to you.",
+    () => Promise.reject(Object.assign(new Error("masked"), { status: 403 })),
+  ],
+  [
+    "cut",
+    "There are more than 1,000 values of country, so the breakdown by it is left out.",
+    (answer: object) => Promise.resolve({ ...answer, has_more: true }),
+  ],
+] as const)(
+  "keeps the tiles' own numbers when their breakdown is %s",
+  async (_, note, reply) => {
+    const { markdown, dependencies } = reader();
+    const answered = dependencies.queries.queryDataset;
+    dependencies.queries.queryDataset = async (as, query) => {
+      const answer = await answered(as, query);
+      return query.aql.includes("category:")
+        ? (reply(answer) as Promise<typeof answer>)
+        : answer;
+    };
+    const text = await markdown(principal, {
+      ...page,
+      sections: [
+        {
+          blocks: [
+            {
+              kpi_tiles: {
+                metrics: [
+                  { ...ref, breakdown: { by: "countries.country", order: [] } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(text).toContain("| Metric | Value | Change |");
+    expect(text).toContain(note);
+  },
+);

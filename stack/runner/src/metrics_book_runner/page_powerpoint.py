@@ -192,6 +192,11 @@ def _block(
         table.horz_banding = False
     elif block.kind == "kpi_tiles" and block.tiles:
         count = len(block.tiles)
+        if block.title:
+            # The row's own heading keeps a strip above its tiles.
+            strip = min(0.3, height / 4)
+            _text(slide, block.title, (x, y, width, strip), look, 11)
+            y, height = y + strip, height - strip
         for index, tile in enumerate(block.tiles):
             _text(
                 slide,

@@ -45,6 +45,7 @@ from metrics_book.project.column_tags import (
     trace_lineage,
     upward_text,
 )
+from metrics_book.project.metric_values import FILE as METRIC_VALUES
 from metrics_book.project.metric_values import read_metric_values
 from metrics_book.project.package_hooks import (
     PACKAGE_HOOKS,
@@ -67,7 +68,7 @@ from metrics_book.project.policy_tags import (
     meta_tags,
     read_document,
 )
-from metrics_book.semantic_rules.aml import AmlBlock, AmlReadError, read_repo
+from metrics_book.semantic_rules.aml import AmlBlock, AmlField, AmlReadError, read_repo
 from metrics_book.verify.roles import FUNCTIONAL_ROLES
 
 SHAPE = (
@@ -111,6 +112,8 @@ def project_of(path: Path) -> Path | None:
             if top == "transform":
                 return root
             if top == "semantic" and path.suffix == ".aml":
+                return root
+            if relative == Path("semantic") / METRIC_VALUES:
                 return root
             if top == "records" and path.suffix == ".yml":
                 return root
@@ -333,33 +336,32 @@ def findings(root: Path) -> Iterator[Finding]:
     if lineage is not None:
         yield from lineage_findings(root, lineage, columns)
     yield from _declassifications(root, names, declassifying, lineage)
-    yield from _narrow_by_tagged(root, names, columns, blocks, lineage)
+    tags_of = _dimension_tags(names, columns, blocks, lineage)
+    yield from _narrow_by_tagged(root, names, tags_of)
+    yield from _value_order_tagged(root, tags_of)
 
 
-def _narrow_by_tagged(
-    root: Path,
+def _dimension_tags(
     names: Collection[str],
     columns: list[DbtColumn],
     blocks: Iterable[AmlBlock],
     lineage: Lineage | None,
-) -> Iterator[Finding]:
-    """Warns on each record type whose attach.narrow_by names a dimension that
-    carries a policy tag: its own `policy:` tag, or one a column it reads
-    declares or inherits and does not declassify. A note's narrow is masked
-    for a reader without the tag, so a pii value written there reaches only
-    readers who may unmask it. A dimension no #SOURCE reference ties to a
-    column takes every tag of its mart, as the catalog sync reads it."""
-    records = root / "records"
-    if not names or not records.is_dir():
-        return
+) -> Callable[[str], set[str]]:
+    """Reads a dimension's policy tags: its own `policy:` tag, or one a column
+    it reads declares or inherits and does not declassify. A dimension no
+    #SOURCE reference ties to a column takes every tag of its mart, as the
+    catalog sync reads it."""
     every = list(blocks)
     models = {block.name: block for block in every if block.kind == "model"}
-    dimensions = {
-        f"{field.model or block.name}.{field.name}": field
-        for block in every
-        for field in block.fields
-        if field.kind == "dimension"
-    }
+    # A dimension written in a dataset goes by its model's name, and by the
+    # dataset's where metric_values.yml gives a bare one. Two datasets may each
+    # write one of the same name, so a name takes the tags of them all.
+    dimensions: dict[str, list[AmlField]] = {}
+    for block in every:
+        for field in block.fields:
+            if field.kind == "dimension":
+                for owner in {block.name, field.model or block.name}:
+                    dimensions.setdefault(f"{owner}.{field.name}", []).append(field)
     by_owner: dict[str, dict[str, DbtColumn]] = {}
     for column in columns:
         if column.kind == "model":
@@ -374,10 +376,14 @@ def _narrow_by_tagged(
         }
 
     def tags_of(dimension: str) -> set[str]:
-        field = dimensions.get(dimension)
-        if field is None:
-            return set()
-        model, _, _ = dimension.partition(".")
+        owner = dimension.partition(".")[0]
+        return {
+            tag
+            for field in dimensions.get(dimension, ())
+            for tag in field_tags(field, field.model or owner)
+        }
+
+    def field_tags(field: AmlField, model: str) -> set[str]:
         block = models.get(model)
         table = MART_TABLE.search(block.table_name or "") if block else None
         mart = by_owner.get((table.group(1) or table.group(2)) if table else model, {})
@@ -394,7 +400,56 @@ def _narrow_by_tagged(
             tags |= carried(column)
         return tags
 
-    breakdowns = _breakdown_targets(read_metric_values(root))
+    return tags_of
+
+
+def _value_order_tagged(
+    root: Path, tags_of: Callable[[str], set[str]]
+) -> Iterator[Finding]:
+    """Refuses an order over the values of a dimension that carries a policy
+    tag. The order reaches every reader of a page as written, where a query
+    would mask the same values."""
+    path = root / "semantic" / METRIC_VALUES
+    order = read_metric_values(root / "semantic").get("value_order")
+    for dimension in sorted(order) if isinstance(order, dict) else ():
+        tags = sorted(tags_of(dimension))
+        if not tags:
+            continue
+        file = path.relative_to(root).as_posix()
+        line = next(
+            (
+                number
+                for number, each in enumerate(path.read_text().splitlines(), 1)
+                if each.strip().startswith(f"{dimension}:")
+            ),
+            None,
+        )
+        yield _finding(
+            root,
+            file,
+            line,
+            codes.POLICY_TAGS_VALUE_ORDER_TAGGED,
+            f"value_order lists the values of {dimension}, which carries the "
+            f"policy tag{'s' if len(tags) > 1 else ''} {', '.join(tags)}",
+            f"{file}:value_order.{dimension}",
+            dimension,
+            "An order is sent with the page as written, so it may not hold "
+            "values a policy tag masks.",
+            f"Remove value_order.{dimension}; its values sort on their own.",
+        )
+
+
+def _narrow_by_tagged(
+    root: Path, names: Collection[str], tags_of: Callable[[str], set[str]]
+) -> Iterator[Finding]:
+    """Warns on each record type whose attach.narrow_by names a dimension that
+    carries a policy tag. A note's narrow is masked for a reader without the
+    tag, so a pii value written there reaches only readers who may unmask
+    it."""
+    records = root / "records"
+    if not names or not records.is_dir():
+        return
+    breakdowns = _breakdown_targets(read_metric_values(root / "semantic"))
     for path in sorted(records.glob("*.yml")):
         try:
             text = path.read_text()

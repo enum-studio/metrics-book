@@ -63,6 +63,7 @@ CAPTURE_PAGE = """() => {
             index, visible: visible(block),
             kind: block.getAttribute('data-block'), box: box(block),
             cells: cells(block), tiles: tiles(block),
+            title: text(block.querySelector('[data-kpi-title]')),
             more_rows: Array.from(block.querySelectorAll('button'))
               .some(button => text(button) === 'Next' && !button.disabled),
             csv: block.querySelector('a[download]')?.getAttribute('href') ?? '',
@@ -94,6 +95,7 @@ class Block:
     box: tuple[float, float, float, float]
     cells: tuple[tuple[str, ...], ...] = ()
     tiles: tuple[Tile, ...] = ()
+    title: str = ""
     png: bytes = b""
     more_rows: bool = False
     csv: str = ""
@@ -149,6 +151,7 @@ def capture_page(page: Page) -> RenderedPage:
                     box=tuple(block["box"]),
                     cells=tuple(tuple(row) for row in block["cells"]),
                     tiles=tuple(Tile(**tile) for tile in block["tiles"]),
+                    title=block["title"],
                     png=png,
                     more_rows=block["more_rows"],
                     csv=block["csv"],
