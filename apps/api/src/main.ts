@@ -362,6 +362,7 @@ metricsPool.on("error", (error) => {
 });
 const eventLoop = createEventLoopDelayWindow();
 const opsMetrics = createOpsMetrics({
+  anfraDown: ops.anfraDown,
   eventLoop,
   warehouse,
   pool: metricsPool,

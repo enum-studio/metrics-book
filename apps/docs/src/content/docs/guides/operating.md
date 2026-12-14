@@ -136,6 +136,10 @@ The monitoring profile ships VictoriaMetrics, vmalert, Alertmanager, Gatus, node
 
 No monitoring port is public. Usage reads reach the fixed internal monitoring services through the API with ops/read permission. Missing monitoring refuses instead of inventing zeros. The selected profile has no cAdvisor or container-mounted Docker socket. A trusted host timer supplies bounded inventory, image sizes, service labels, start times, CPU and memory through node_exporter textfiles. Stale inventory over 120 seconds fails; container restarts alert over a 15-minute window. Installing the trusted host collector (`host_metrics.service` and `host_metrics.timer`) and proving CPU and memory collection on Linux are operator work. An external uptime check is required because the VM cannot report its own death.
 
+`metrics_book_anfra_process_down` alerts when one of several anfra processes
+has not answered for two minutes. Pages still load from the others, only
+slower. Run `docker compose ps -a anfra` to find the stopped one, then read its logs.
+
 `metrics_book_host_core_handler_enabled` alerts when the host sends core dumps
 to a program or socket for two minutes. `mb ops doctor` refuses that host in
 `crash_dumps`. Every Compose service sets its soft and hard core limits to
