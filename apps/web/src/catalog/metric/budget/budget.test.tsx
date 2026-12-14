@@ -298,7 +298,9 @@ const pasteInto = (label: string, text: string) =>
     Object.defineProperty(event, "clipboardData", {
       value: { getData: () => text },
     });
-    input(label)?.dispatchEvent(event);
+    const field = input(label);
+    field?.focus();
+    field?.dispatchEvent(event);
     await Promise.resolve();
   });
 
@@ -639,20 +641,95 @@ describe("a block pasted into a split", () => {
   });
 
   it.each([
-    ["One country", { "DK Feb 2027": "3", "SE Jan 2027": "2" }],
-    ["One month", { "DK Feb 2027": "2", "SE Jan 2027": "3" }],
+    ["Country down, month across", { "DK Feb 2027": "3", "SE Jan 2027": "2" }],
+    ["Month down, country across", { "DK Feb 2027": "2", "SE Jan 2027": "3" }],
   ])("asks when it fits both ways round: %s", async (answer, rest) => {
     await splitOver(["DK", "SE"]);
     await pasteInto("DK Jan 2027", "1\t3\n2\t4\n");
     expect(filled()).toEqual({});
-    expect(container.textContent).toContain("fit both ways round");
+    // Nothing unread can be reviewed or saved while the question is open.
+    const group = container.querySelector("[data-asking]");
+    expect(document.activeElement).toBe(group);
+    expect(button("Review changes")?.disabled).toBe(true);
     await click(answer);
     expect(filled()).toEqual({
       "DK Jan 2027": "1",
       "SE Feb 2027": "4",
       ...rest,
     });
-    expect(container.textContent).not.toContain("fit both ways round");
+    expect(container.querySelector("[data-asking]")).toBeNull();
+    expect(document.activeElement).toBe(input("DK Jan 2027"));
+    expect(button("Review changes")?.disabled).toBe(false);
+  });
+
+  it("keeps what was typed when the question is cancelled", async () => {
+    await splitOver(["DK", "SE"]);
+    await type("SE Dec 2027", "9");
+    await pasteInto("DK Jan 2027", "1\t3\n2\t4\n");
+    expect(button("Review changes")?.disabled).toBe(true);
+    await click("Cancel");
+    expect(filled()).toEqual({ "SE Dec 2027": "9" });
+    expect(container.querySelector("[data-asking]")).toBeNull();
+    expect(document.activeElement).toBe(input("DK Jan 2027"));
+    expect(button("Review changes")?.disabled).toBe(false);
+  });
+
+  it("asks about a block that may be targets beside their actuals", async () => {
+    seed(2026, [], actuals([["2026-10-01", 1]], [], { DK: [], SE: [] }), {
+      member: "shop.country",
+    });
+    await show({ year: 2026, by: "country" });
+    await pasteInto("DK Nov 2026", "100\t90\n200\t190\n300\t290\n");
+    expect(filled()).toEqual({});
+    // Three rows are DK, SE and their total: two months cannot be three.
+    expect(button("Month down, country across")).toBeUndefined();
+    await click("Cancel");
+    expect(filled()).toEqual({});
+  });
+
+  it("waits for the values, and is never sure without them", async () => {
+    await splitOver(["DK"]);
+    const values = { queryKey: ["budget", "values"] };
+    client.removeQueries(values);
+    const read = Promise.withResolvers<never>();
+    vi.spyOn(api, "POST").mockReturnValue(read.promise);
+    await show({ year: 2027, by: "country" });
+    // Three countries by two months, of which only DK is on screen.
+    await pasteInto("DK Jan 2027", "1\t10\n2\t20\n3\t30\n");
+    expect(filled()).toEqual({});
+    expect(container.textContent).toContain(
+      "the country values are still loading",
+    );
+    read.reject(new Error("down"));
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain("Some values may be missing");
+    });
+    await pasteInto("DK Jan 2027", "1\t10\n2\t20\n3\t30\n");
+    expect(filled()).toEqual({});
+    expect(container.querySelector("[data-asking]")).not.toBeNull();
+  });
+
+  it("places by the lines that stood when it was pasted", async () => {
+    await splitOver(["DK", "SE"]);
+    await pasteInto("DK Jan 2027", "1\t3\n2\t4\n");
+    await act(async () => {
+      client.setQueriesData<string[]>({ queryKey: ["budget", "values"] }, [
+        "DK",
+        "FI",
+        "SE",
+      ]);
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(input("FI Jan 2027")).not.toBeNull();
+    });
+    await click("Country down, month across");
+    expect(filled()).toEqual({
+      "DK Jan 2027": "1",
+      "DK Feb 2027": "3",
+      "SE Jan 2027": "2",
+      "SE Feb 2027": "4",
+    });
   });
 
   it("never reads a Total row as a month", async () => {
@@ -660,7 +737,7 @@ describe("a block pasted into a split", () => {
     // DK, SE and Total for January and February.
     await pasteInto("DK Jan 2027", "1\t10\n2\t20\n3\t30\n");
     expect(filled()).toEqual({});
-    await click("One country");
+    await click("Country down, month across");
     expect(filled()).toEqual({
       "DK Jan 2027": "1",
       "DK Feb 2027": "10",

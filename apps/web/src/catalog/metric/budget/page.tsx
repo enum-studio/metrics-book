@@ -10,7 +10,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApiError } from "../../../api/client";
 import { treeQuery } from "../../../api/catalog";
 import { LineView, type Line } from "../../../charts/line";
@@ -71,8 +71,18 @@ import {
 } from "./queries";
 import type { BudgetState } from "./search";
 
-/** A block from a spreadsheet, and the line and period it was pasted into. */
-type Pasted = { block: string[][]; line: string; period: string };
+/**
+ * A block from a spreadsheet, with what stood from the pasted field on: values
+ * that load later never move a number to another line.
+ */
+type Pasted = {
+  block: string[][];
+  values: readonly string[];
+  periods: readonly Period[];
+  readings: readonly PastedRows[];
+  /** Where the person was, to go back to once they have answered. */
+  field: Element | null;
+};
 
 const route = getRouteApi(
   "/shell/tree/catalog/metrics/$dataset/$metric/budget",
@@ -321,6 +331,12 @@ export function BudgetView({
     }),
     enabled: date !== null && member !== null && open,
   });
+  // A split's lines are known once both reads are in. Until then a pasted
+  // block cannot be told apart, and after a failure it never is for certain.
+  const listing =
+    by !== null && date !== null && (grid.isPending || known.isLoading);
+  const unlisted =
+    by !== null && (date === null || grid.isError || (open && known.isError));
   const model = useMemo(
     () =>
       buildModel(
@@ -362,6 +378,12 @@ export function BudgetView({
   const [notice, setNotice] = useState<string | null>(null);
   // A pasted block that fits both ways round waits for the person to say which.
   const [asking, setAsking] = useState<Pasted | null>(null);
+  const question = useRef<HTMLDivElement>(null);
+  const questionId = useId();
+  useEffect(() => {
+    // The bar is in view already, so the page stays where it is.
+    if (asking !== null) question.current?.focus({ preventScroll: true });
+  }, [asking]);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [answered, setAnswered] = useState(view);
@@ -770,17 +792,18 @@ export function BudgetView({
             : []),
         ];
 
-  const place = ({ block: copied, ...at }: Pasted, rows: PastedRows) => {
-    // Found again by name: a split's values may have loaded since the paste.
-    const line = lines.findIndex(({ label }) => label === at.line);
-    const column = periods.findIndex(({ from }) => from === at.period);
-    const block = rows === "line" ? copied : turned(copied);
+  const place = (pasted: Pasted, rows: PastedRows) => {
+    const block = rows === "line" ? pasted.block : turned(pasted.block);
     const next = new Map(drafts);
     let lost = 0;
-    block.forEach((cells, lineOffset) => {
-      const target = lines[line + lineOffset];
-      cells.forEach((entry, columnOffset) => {
-        const cell = target?.targets[column + columnOffset];
+    block.forEach((cells, line) => {
+      const value = pasted.values[line];
+      cells.forEach((entry, column) => {
+        const period = pasted.periods[column];
+        const cell =
+          value === undefined || period === undefined
+            ? undefined
+            : inputCell(value, period);
         if (cell?.kind !== "input") {
           lost += 1;
           return;
@@ -798,30 +821,50 @@ export function BudgetView({
   };
 
   const paste = (block: string[][], line: number, column: number) => {
-    const pasted = {
-      block,
-      line: lines[line]?.label ?? "",
-      period: periods[column]?.from ?? "",
-    };
+    reset();
+    const what = (by ?? "").replaceAll("_", " ");
+    if (listing) {
+      setNotice(
+        `Nothing was pasted, because the ${what} values are still loading. Paste again once they show.`,
+      );
+      return;
+    }
+    const columns = begun ? 3 : 1;
+    const width = Math.max(0, ...block.map((row) => row.length));
     const readings = readingsOf(block, {
       lines: lines.length - line,
       periods: periods.length - column,
       split: by !== null,
-      columns: begun ? 3 : 1,
+      columns,
     });
+    const pasted: Pasted = {
+      block,
+      values: (by === null ? [""] : model.values).slice(line),
+      periods: periods.slice(column),
+      readings,
+      field: document.activeElement,
+    };
     const [only] = readings;
-    if (only !== undefined && readings.length === 1) {
-      place(pasted, only);
-      return;
-    }
-    reset();
-    if (only !== undefined) setAsking(pasted);
-    else
+    if (only === undefined)
       setNotice(
         by === null
           ? `Nothing was pasted. Paste one column of targets, with a row for each ${grain}.`
-          : `Nothing was pasted, because the numbers do not fit from here. Paste one ${grain} as a column, or one ${by.replaceAll("_", " ")} as a row.`,
+          : `Nothing was pasted, because the numbers do not fit from here. Paste one ${grain} as a column, or one ${what} as a row.`,
       );
+    else if (
+      readings.length === 1 &&
+      // As wide as the grid, a block may be targets beside their actuals.
+      (width === 1 || (width > columns && !unlisted))
+    )
+      place(pasted, only);
+    else setAsking(pasted);
+  };
+  /** Closes the question, and puts the person back in the field they were in. */
+  const answer = (rows: PastedRows | null) => {
+    if (asking === null) return;
+    if (rows === null) reset();
+    else place(asking, rows);
+    if (asking.field instanceof HTMLElement) asking.field.focus();
   };
 
   const fill = (
@@ -1237,7 +1280,7 @@ export function BudgetView({
           read.
         </p>
       )}
-      {by !== null && date !== null && (grid.isPending || known.isLoading) && (
+      {by !== null && listing && (
         <Loading what={`${by.replaceAll("_", " ")} values`} />
       )}
       {!budget.can_set && total}
@@ -1267,24 +1310,45 @@ export function BudgetView({
             )}
             {notice !== null && <p role="status">{notice}</p>}
             {asking !== null && by !== null && (
-              <div data-asking className="space-y-2">
-                <p role="status">
-                  The pasted numbers fit both ways round. What is each row you
-                  copied?
+              <div
+                ref={question}
+                role="group"
+                tabIndex={-1}
+                aria-labelledby={questionId}
+                data-asking
+                className="space-y-2"
+              >
+                <p id={questionId}>
+                  How are the numbers you copied laid out? Nothing is filled in
+                  yet.
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {(["line", "period"] as const).map((rows) => (
-                    <button
-                      key={rows}
-                      type="button"
-                      className="mb-button"
-                      onClick={() => {
-                        place(asking, rows);
-                      }}
-                    >
-                      One {rows === "line" ? by.replaceAll("_", " ") : grain}
-                    </button>
-                  ))}
+                  {asking.readings.map((rows) => {
+                    const line = by.replaceAll("_", " ");
+                    return (
+                      <button
+                        key={rows}
+                        type="button"
+                        className="mb-button"
+                        onClick={() => {
+                          answer(rows);
+                        }}
+                      >
+                        {rows === "line"
+                          ? `${sentence(line)} down, ${grain} across`
+                          : `${sentence(grain)} down, ${line} across`}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    className="mb-button"
+                    onClick={() => {
+                      answer(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
                 </div>
               </div>
             )}
@@ -1320,7 +1384,11 @@ export function BudgetView({
                 type="button"
                 className="mb-button primary"
                 disabled={
-                  changed.length === 0 || invalid || blocking.length > 0 || busy
+                  changed.length === 0 ||
+                  invalid ||
+                  blocking.length > 0 ||
+                  asking !== null ||
+                  busy
                 }
                 onClick={() => {
                   void send(true);
