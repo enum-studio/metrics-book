@@ -1911,7 +1911,7 @@ export interface paths {
     put?: never;
     /**
      * Record that a page read ahead was opened
-     * @description A browser that read a page ahead of a click, naming the read in X-Page-Prefetch, sends this once the person opens the page, so usage counts the visit. It is taken once, from the same person, page and filters, within a minute. Anything else is ignored and answers opened: false.
+     * @description A browser that read a page ahead of a click, naming the read in X-Page-Prefetch, sends this once the person opens the page, so usage counts the read and its waiting queries go as the page's own would. It is taken once, from the same person, page and filters, within a minute. Anything else is ignored and answers opened: false.
      */
     post: operations["open_prefetched_page"];
     delete?: never;
@@ -2680,6 +2680,7 @@ export interface components {
         id: string;
         impersonation_id: string | null;
         metrics: string[] | null;
+        prefetch_id: string | null;
         preview_actor_id: string | null;
         principal_id: string;
         /** @enum {string} */
@@ -21726,19 +21727,15 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: {
+    requestBody: {
       content: {
         "application/json": {
-          /** Format: uuid */
-          definition?: string;
-          read?: {
-            filters?: {
-              [key: string]: string | string[];
-            };
-            parameter?: string;
-            /** Format: uuid */
-            prefetch: string;
+          filters?: {
+            [key: string]: string | string[];
           };
+          parameter?: string;
+          /** Format: uuid */
+          prefetch: string;
         };
       };
     };

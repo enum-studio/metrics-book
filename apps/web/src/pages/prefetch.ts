@@ -5,8 +5,8 @@ import type { FilterSearch } from "./filters";
 /**
  * What the tab has read ahead of a click (docs/decisions/page_prefetch.md):
  * a page's definition, then its data, once the pointer has rested on a link
- * to it (hover-prefetch.ts). The api marks the rows of both, and
- * usage leaves them out until the page opens and says which it took.
+ * to it (hover-prefetch.ts). The api marks the rows of both, and usage
+ * leaves them out until the page opens and says it took the data.
  */
 
 /** Names one read ahead of a click; the api's PREFETCH_HEADER. */
@@ -28,10 +28,8 @@ export type ReadAhead = {
 };
 export type Hover = {
   path: string;
-  /** The definition's UUID, and when its answer landed. */
-  definition?: { name: string; landed?: number };
-  /** Settles with the definition. */
-  loading?: Promise<unknown>;
+  /** The hover asked for the definition itself, and whether it has landed. */
+  definition?: { landed: boolean };
   read?: ReadAhead;
   /** The person clicked, or the page is open: its read is now a real one. */
   wanted: boolean;
@@ -56,7 +54,7 @@ export function leaveHover(client: QueryClient, hover: Hover) {
   if (hover.wanted) return;
   if (hover.read !== undefined && !hover.read.answered)
     stopReadAhead(client, hover);
-  if (hover.definition !== undefined && hover.definition.landed === undefined) {
+  if (hover.definition?.landed === false) {
     delete hover.definition;
     forget(client, definitionKey(hover.path));
   }
@@ -89,7 +87,7 @@ export function hoverOf(client: QueryClient, path: string): Hover {
     hovers.delete(path);
     if (hover.wanted) return;
     stopReadAhead(client, hover);
-    // Opened later, the page loads its definition again and is counted by it.
+    // Opened later, the page loads its definition again.
     if (hover.definition !== undefined) forget(client, definitionKey(path));
   }, PREFETCH_HELD_MS);
   return hover;
@@ -100,33 +98,25 @@ export const prefetchHeaders = (name: string) => ({ [PREFETCH_HEADER]: name });
 
 /** Loads a page's definition ahead of a click, marked when it has to ask for it. */
 export async function readDefinitionAhead(
-  client: QueryClient,
   hover: Hover,
   load: () => Promise<unknown>,
 ): Promise<void> {
-  const known = hover.definition;
-  const loading = load().then(
+  await load().then(
     () => {
-      const { definition } = hover;
-      if (definition !== undefined && definition !== known)
-        definition.landed = client.getQueryState(
-          definitionKey(hover.path),
-        )?.dataUpdatedAt;
+      if (hover.definition !== undefined) hover.definition.landed = true;
     },
     () => {
-      if (hover.definition !== known) delete hover.definition;
+      delete hover.definition;
     },
   );
-  hover.loading = loading;
-  await loading;
 }
 
 /** The name a definition is asked for with, when a hover is what asks. */
 export function nameDefinition(path: string): string | undefined {
   const hover = hovers.get(path);
   if (hover === undefined || hover.wanted) return undefined;
-  hover.definition = { name: crypto.randomUUID() };
-  return hover.definition.name;
+  hover.definition = { landed: false };
+  return crypto.randomUUID();
 }
 
 /** The hover whose data read this is, while it is still one ahead of a click. */
@@ -142,10 +132,11 @@ export const holdsRead = (hash: string) => (held.get(hash) ?? 0) > Date.now();
 
 /**
  * The page is open and has asked for its data: it takes what was read ahead
- * for exactly this read, and everything else read ahead stops. Once what it
- * took has landed the api hears that the page was opened, so the visit
- * counts. Nothing waits for that call, and a lost one is a visit uncounted.
- * Returns the data read it took.
+ * for exactly this read, and everything else read ahead stops. The api hears
+ * at once that the page took it, so the rest of the read waits no longer than
+ * the page's own would, and its rows count as use. Nothing waits for that
+ * call, and a lost one is a read uncounted; the visit itself is recorded as
+ * every visit is. Returns the data read it took.
  */
 export function openedPage(
   client: QueryClient,
@@ -165,43 +156,38 @@ export function openedPage(
   const taken = hover.read;
   // A render that mounts twice still takes it once.
   if (taken !== undefined) held.set(hash, Date.now() + 1_000);
-  void report(client, hover, taken);
+  if (taken !== undefined) void report(path, taken);
   return taken;
 }
 
-async function report(
-  client: QueryClient,
-  hover: Hover,
-  taken: ReadAhead | undefined,
-) {
-  await Promise.allSettled([hover.loading, taken?.settled]);
-  const { definition } = hover;
-  // A definition the page loaded again for itself is counted by that load.
-  const state = client.getQueryState(definitionKey(hover.path));
-  const kept =
-    definition?.landed !== undefined &&
-    state?.fetchStatus === "idle" &&
-    state.dataUpdatedAt === definition.landed;
-  if (!kept && taken?.answered !== true) return;
-  await read(
+async function report(path: string, taken: ReadAhead) {
+  const landed = taken.answered;
+  if (await sayOpened(path, taken)) return;
+  // It can ask before the api has written the row it looks for: once more
+  // when the read has landed. One that failed is read again, and counted, by
+  // the page.
+  if (landed) return;
+  await taken.settled;
+  if (taken.answered) await sayOpened(path, taken);
+}
+
+const sayOpened = (path: string, taken: ReadAhead): Promise<boolean> =>
+  read(
     api.POST("/api/v1/pages/{path}/opened", {
-      params: { path: { path: hover.path } },
+      params: { path: { path } },
       body: {
-        ...(kept && { definition: definition.name }),
-        ...(taken?.answered === true && {
-          read: {
-            prefetch: taken.name,
-            ...(Object.keys(taken.filters).length > 0 && {
-              filters: taken.filters,
-            }),
-            ...(taken.parameter !== null && { parameter: taken.parameter }),
-          },
+        prefetch: taken.name,
+        ...(Object.keys(taken.filters).length > 0 && {
+          filters: taken.filters,
         }),
+        ...(taken.parameter !== null && { parameter: taken.parameter }),
       },
       keepalive: true,
     }),
-  ).catch(() => undefined);
-}
+  ).then(
+    ({ opened }) => opened,
+    () => false,
+  );
 
 /** For tests: a tab that has read nothing ahead. */
 export function forgetHovers() {

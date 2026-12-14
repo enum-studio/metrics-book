@@ -26,7 +26,7 @@ export const USAGE_DOORS = ["web", "mcp", "api", "report", "sync"] as const;
 /** A team with fewer readers than this shows as "Other", so no count points at one person. */
 export const MIN_TEAM_READERS = 3;
 export const HOW_COUNTED =
-  "Counted from the audit log's allowed reads, rolled up hourly; distinct people and agents over the last 30 days, never named.";
+  "Counted from the audit log's allowed reads, rolled up hourly; distinct people and agents over the last 30 days, never named. A page opened in the app counts once a visit; up to version 0.5.11 a visit counted about twice, and those counts are kept.";
 
 const doors = z.object({
   web: z.number(),

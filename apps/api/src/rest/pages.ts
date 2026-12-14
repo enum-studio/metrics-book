@@ -286,7 +286,7 @@ export function pageRoutes(
         {
           summary: "Record that a page read ahead was opened",
           description:
-            "A browser that read a page ahead of a click, naming the read in X-Page-Prefetch, sends this once the person opens the page, so usage counts the visit. It is taken once, from the same person, page and filters, within a minute. Anything else is ignored and answers opened: false.",
+            "A browser that read a page ahead of a click, naming the read in X-Page-Prefetch, sends this once the person opens the page, so usage counts the read and its waiting queries go as the page's own would. It is taken once, from the same person, page and filters, within a minute. Anything else is ignored and answers opened: false.",
         },
         openedAnswer,
       ),

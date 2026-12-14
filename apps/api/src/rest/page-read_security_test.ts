@@ -1714,11 +1714,6 @@ describe("a read ahead of a click", () => {
       }));
     expect(decided(prefetch)).toEqual(decided(plain));
     expect(JSON.stringify(prefetch)).toContain("masked");
-    // The page's view in a data read is planning's: usage_rollup counts the
-    // definition's, whose status is ok (the next case).
-    expect(
-      plain.filter((row) => row.action === "view").map((row) => row.status),
-    ).toEqual(["planned"]);
     expect(plain.map((row) => row.prefetch_id)).toEqual(plain.map(() => null));
     expect(new Set(prefetch.map((row) => row.prefetch_id)).size).toBe(1);
     expect(prefetch[0]?.prefetch_id).not.toBeNull();
@@ -1744,7 +1739,7 @@ describe("a read ahead of a click", () => {
       await opened(
         target,
         { cookie, origin: BASE },
-        { read: { prefetch: name } },
+        { prefetch: name },
         "finance/costs",
       ),
     ).toBe(false);
@@ -1752,7 +1747,7 @@ describe("a read ahead of a click", () => {
     expect((await read(target, PATH, { [PREFETCH_HEADER]: name })).status).toBe(
       401,
     );
-    expect((await open(target, {}, { definition: name })).status).toBe(401);
+    expect((await open(target, {}, { prefetch: name })).status).toBe(401);
   });
 
   it("is opened once, by the same person, for the same page and filters, within the window", async () => {
@@ -1772,36 +1767,27 @@ describe("a read ahead of a click", () => {
       (await rowsOf(data))[0]?.prefetch_id,
     ];
     expect(new Set([...ids, definition, name]).size).toBe(4);
-    expect((await rowsOf(page))[0]).toMatchObject({
-      action: "view",
-      status: "ok",
-    });
 
     const other = await signIn(fixture.built, ["viewer"]);
     const ignored: Parameters<typeof open>[] = [
-      [target, { cookie: other, origin: BASE }, { definition }],
-      [target, headers, { definition }, "sales/alerts"],
-      [target, headers, { definition: name }],
-      [target, headers, { read: { prefetch: definition, filters } }],
-      [target, headers, { read: { prefetch: name } }],
-      [
-        target,
-        headers,
-        { read: { prefetch: name, filters: { period: "last_7_days" } } },
-      ],
-      [target, headers, {}],
+      [target, { cookie: other, origin: BASE }, { prefetch: name, filters }],
+      [target, headers, { prefetch: name, filters }, "sales/alerts"],
+      [target, headers, { prefetch: definition, filters }],
+      [target, headers, { prefetch: name }],
+      [target, headers, { prefetch: name, filters: { period: "last_7_days" } }],
     ];
     for (const each of ignored) expect(await opened(...each)).toBe(false);
     for (const id of ids) expect(await openings(id)).toBe(0);
 
-    const taken = { definition, read: { prefetch: name, filters } };
+    const taken = { prefetch: name, filters };
     const answers = await Promise.all([
       opened(target, headers, taken),
       opened(target, headers, taken),
     ]);
-    expect(answers).toContain(true);
+    expect(answers.toSorted()).toEqual([false, true]);
     expect(await opened(target, headers, taken)).toBe(false);
-    for (const id of ids) expect(await openings(id)).toBe(1);
+    // The definition is never reported: the visit the app records counts.
+    expect(await Promise.all(ids.map(openings))).toEqual([0, 1]);
 
     // Too late: the same page a window ago.
     const late = randomUUID();
@@ -1819,7 +1805,7 @@ describe("a read ahead of a click", () => {
         ...inBrowser(["viewer"]),
         id: rows[0]?.principal_id ?? "",
       };
-      const pastId = prefetching(person, past, PATH).prefetch?.id;
+      const pastId = prefetching(person, past, PATH, {}).prefetch?.id;
       await client.query(
         `insert into audit_event(at,principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status,prefetch_id)
           values(now() - make_interval(secs => $1::int + 1),'person',$2,'browser',$3,'view','page',$4,'allow','ok',$5)`,
@@ -1831,7 +1817,7 @@ describe("a read ahead of a click", () => {
           pastId,
         ],
       );
-      expect(await opened(target, headers, { definition: past })).toBe(false);
+      expect(await opened(target, headers, { prefetch: past })).toBe(false);
     } finally {
       client.release();
     }
@@ -1861,7 +1847,19 @@ describe("a read ahead of a click", () => {
         },
       },
     ];
-    for (const who of others) expect(prefetching(who, name, PATH)).toBe(who);
+    // Nor can any of them say one was opened: nothing is looked up or written.
+    const never = () => Promise.reject(new Error("nothing may be asked"));
+    const openedPages = createOpenedPages({
+      pool: { query: never } as never,
+      audit: { record: never },
+      limiter: { take: never } as never,
+    });
+    for (const who of others) {
+      expect(prefetching(who, name, PATH)).toBe(who);
+      expect(
+        await openedPages.record(who, PATH, randomUUID(), { prefetch: name }),
+      ).toEqual({ opened: false });
+    }
 
     // An API key that sends the header reads, and counts, as it always does.
     const keys = await withApiKeys({ roles: ["viewer"] });

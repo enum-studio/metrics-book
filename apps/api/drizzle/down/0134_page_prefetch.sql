@@ -1,4 +1,4 @@
--- Reverses 0133: prefetch marks go, and usage_rollup counts every page view again.
+-- Puts back the rollup of 0133_page_visit_once.
 create or replace function public.usage_rollup(settle interval default interval '2 minutes') returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare
@@ -35,7 +35,13 @@ begin
   else
     with batch as (
       select e.id, (e.at at time zone 'UTC')::date as day, e.action, e.resource_kind,
-        e.resource_id, e.metrics, e.sync_grant_id,
+        coalesce(seen.resource_id, e.resource_id) as resource_id, e.metrics, e.sync_grant_id,
+        -- A browser asks for a page's definition and its data, again on each
+        -- filter change, and for neither while the tab still holds them. So
+        -- those rows say who read the page that day, and the visit the app
+        -- records once per opening is what adds a read.
+        case when e.action='view' and e.resource_kind='page' and e.via in ('browser','web')
+          then 0 else 1 end as reads,
         case
           when e.action='sync_result' then 'sync'
           when e.action='notification_delivery_query' then 'report'
@@ -48,6 +54,23 @@ begin
         (select min(r collate "C") from unnest(e.roles) r
           where exists (select from public.team_home h where h.role=r)) as team
       from public.audit_event e
+      -- The page a recorded visit opened: the person's own latest view, within
+      -- the day, of the page at that address. An entity page is viewed under its
+      -- pattern (customers/[id]) and visited under its value. A visit to a page
+      -- nobody let them into finds no view and counts nothing.
+      left join lateral (
+        select v.resource_id from public.audit_event v
+        where e.action='record_visit' and e.resource_kind='recent_visit'
+          and e.principal_kind='person' and e.via in ('browser','web')
+          and starts_with(e.resource_id, 'page:')
+          and v.action='view' and v.resource_kind='page' and v.decision='allow'
+          and v.principal_kind='person' and v.principal_id=e.principal_id
+          and v.via in ('browser','web') and v.impersonation_id is null
+          and v.at>e.at-interval '1 day' and v.id<e.id
+          and (v.resource_id=e.resource_id or (strpos(v.resource_id, '[')>0
+            and e.resource_id ~ ('^'||regexp_replace(v.resource_id, '\[[^]/]+\]', '[^/]+', 'g')||'$')))
+        order by v.at desc limit 1
+      ) seen on true
       where e.id>watermark and e.id<=upto
         and e.decision='allow'
         and e.principal_kind in ('person','service_account')
@@ -57,44 +80,49 @@ begin
           (e.action in ('query','describe') and e.resource_kind='dataset' and e.status='ok')
           or (e.action='describe' and e.resource_kind='catalog' and e.status='ok')
           or (e.action='view' and e.resource_kind in ('page','report','model_sql','model_tests'))
+          or (e.action='record_visit' and e.status='ok' and seen.resource_id is not null)
           or (e.action='notification_delivery_query' and e.resource_kind in ('dataset','metric') and e.status='ok')
           or (e.action='sync_result' and e.status='ok')
         )
     ),
     mapped as (
-      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team, b.reads,
         'dataset' as kind, b.resource_id as key
         from batch b where b.resource_kind='dataset'
       union all
-      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team, b.reads,
         'metric', b.resource_id||'.'||m
         from batch b cross join unnest(b.metrics) m
         where b.action in ('query','notification_delivery_query') and b.resource_kind='dataset'
       union all
-      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team, b.reads,
         'metric', b.resource_id
         from batch b where b.resource_kind='metric'
       union all
-      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team, b.reads,
         case split_part(b.resource_id, ':', 1)
           when 'dbt_model' then 'model' else split_part(b.resource_id, ':', 1) end,
         substr(b.resource_id, strpos(b.resource_id, ':')+1)
         from batch b where b.resource_kind='catalog'
           and split_part(b.resource_id, ':', 1) in ('metric','dataset','dbt_model','source')
       union all
-      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team, b.reads,
+        'page', substr(b.resource_id, 6)
+        from batch b where b.action='record_visit'
+      union all
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team, b.reads,
         b.resource_kind, substr(b.resource_id, strpos(b.resource_id, ':')+1)
         from batch b where b.action='view' and (
           (b.resource_kind='page' and starts_with(b.resource_id, 'page:'))
           or (b.resource_kind='report' and starts_with(b.resource_id, 'report:')))
       union all
-      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team, b.reads,
         'model', substr(b.resource_id, 11)
         from batch b where b.resource_kind in ('model_sql','model_tests')
           and starts_with(b.resource_id, 'dbt_model:')
       union all
       -- A sync reads the dataset its grant was authorized for.
-      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team, b.reads,
         'dataset', a.dataset
         from batch b join public.sync_grant g on g.id=b.sync_grant_id
         join public.audit_event a on a.id=g.audit_id
@@ -116,7 +144,7 @@ begin
     ),
     summed as (
       select v.day, v.kind, v.key, v.principal_kind, v.principal_id, v.door,
-        (array_agg(v.team order by v.id desc))[1] as team, count(*)::integer as reads
+        (array_agg(v.team order by v.id desc))[1] as team, sum(v.reads)::integer as reads
       from valid v group by 1,2,3,4,5,6
     ),
     written as (
@@ -136,7 +164,8 @@ begin
     select r.day, r.resource_kind, r.resource_key, r.door,
       count(distinct r.principal_id) filter (where r.principal_kind='person'),
       count(distinct r.principal_id) filter (where r.principal_kind='agent'),
-      sum(r.reads)::integer
+      -- Whoever read a page that day read it at least once, recorded or not.
+      sum(greatest(r.reads, 1))::integer
     from public.usage_read r where r.day=any(days)
     group by r.day, r.resource_kind, r.resource_key, r.door;
   delete from public.usage_read r where r.day<today-89;

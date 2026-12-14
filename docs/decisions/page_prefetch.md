@@ -26,7 +26,7 @@ to a page. A touch has no hover, so its press is the click.
 The read asks for the filters the page will arrive with, so the page's own
 request has the same key and a click joins it. A click never starts a second
 read. What nobody clicked is forgotten after 45 seconds, and a later click
-loads the page and is counted as any other.
+loads the page as any other.
 
 ## What the mark does
 
@@ -40,24 +40,33 @@ ignores it on a plan and on a read of some blocks.
 | Sign-in, Cerbos, row rules, masking, proofs | yes | the same |
 | Audit rows | every decision and result | the same rows, with `prefetch_id` set |
 | `browser_read` tokens | up to 240 a minute | only while fewer than 120 are taken |
-| Query lane | interactive | background, behind every reader who waits |
+| Query slots | the interactive lane, sharing a running answer | only while no other query waits and half the slots and heap stay free, for as long as that takes; nobody shares it |
 | Over the limit | 429 | 204 with no body, nothing planned or run |
-| Counts as use | yes | once the person opens the page |
+| Its data counts as use | yes | once the person opens the page |
 
 The 204 is for a read nobody asked for: an error would be logged and shown
 for something the person never did. The page then reads for itself.
 
-A waiting query moves up one lane every two seconds, as any does, so a click
-on a busy server can wait behind other readers for a moment longer than a
-fresh read would.
+A read ahead can still hold up to half the slots when a reader arrives. That
+reader starts at once in the other half, and can wait for the rest of a query
+already running if it needs more. With a single slot nothing runs ahead.
+
+A click lifts all of this: the page says it took the read, and what is still
+waiting goes as the page's own read would.
 
 ## Usage counts the pages people open
 
+A visit to a page is counted from the visit the app records once it shows the
+page (`docs/decisions/saved_usage_questions.md`, "What a page view is"). A
+hover records none, so it adds no page view and no reader. The metrics and
+datasets the page showed are counted from the rows of its data read, and those
+may have been written before the click. So the page says which read it took.
+
 `prefetch_id` is made by the api from the browser's UUID, the person, the
-page and the filters. The browser never sees it. When the page opens, the
-browser sends `POST /api/v1/pages/{path}/opened` with the UUIDs of what the
-page took. The api makes the ids again, so another person, page or filter
-makes an id that matches nothing. It records one `open_prefetch` row when the
+page and the filters. The browser never sees it. When the page takes the read,
+the browser sends `POST /api/v1/pages/{path}/opened` with that UUID and the
+filters. The api makes the id again, so another person, page or filter makes
+an id that matches nothing. It records one `open_prefetch` row when the
 prefetch was allowed and is under a minute old. A unique index on
 `prefetch_id` allows one such row. Anything else answers `opened: false` and
 changes nothing.
@@ -65,18 +74,13 @@ changes nothing.
 `usage_rollup()` leaves marked rows out until it has an `open_prefetch` row
 for the same person, and then counts each once, whichever came first.
 
-Nothing waits for the call. If it is lost, the visit is uncounted. We chose
-that over counting a hover, because a page nobody opened must not look used.
+Nothing waits for the call. If it is lost, the visit still counts and the
+figures it showed do not. We chose that over counting a hover, because a
+metric nobody looked at must not look used.
 
-The same migration, `0133_page_prefetch`, stops one visit from counting
-twice. A browser loads a page's definition and then reads its data, and the
-read plans from the definition, so both wrote a counted `page` view. The
-read's view now carries the status `planned`, and the rollup skips those from
-a browser. A filter change reads the data again, so it no longer adds a page
-view. Metric and dataset reads still count every time. An API key, the CLI
-and MCP read without loading the definition first, so theirs count as before.
-**Page views from the web are lower from this release on. Earlier counts stay
-as they were, so a comparison across it shows a drop nobody caused.**
+Rolling back migration `0134_page_prefetch` drops the mark and keeps the rows.
+Its check on `open_prefetch` rows is added `NOT VALID`, so a later upgrade
+passes over the openings left without their id.
 
 Query latency on the Ops screens and in budgets includes reads ahead, since
 the warehouse ran them.

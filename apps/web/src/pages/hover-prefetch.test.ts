@@ -17,13 +17,14 @@ type Asked = {
 };
 const served = vi.hoisted(() => ({
   answer: undefined as ((request: Request) => Promise<Response>) | undefined,
+  openedHere: true,
 }));
 vi.mock("../api/client", async (importOriginal) => {
   type ClientModule = typeof import("../api/client");
   const original = await importOriginal<ClientModule>();
   return {
     ...original,
-    openedHere: () => true,
+    openedHere: () => served.openedHere,
     api: original.createApi({
       baseUrl: "http://api.test",
       fetch: (request) => {
@@ -47,6 +48,7 @@ let asked: Asked[];
 let aborted: string[];
 /** How the api answers a marked data read; a test may hold or refuse it. */
 let answerAhead: () => Promise<Response>;
+let sayOpened: () => Response;
 let client: QueryClient;
 let stop: () => void;
 
@@ -55,6 +57,8 @@ beforeEach(() => {
   asked = [];
   aborted = [];
   answerAhead = () => Promise.resolve(new Response(DONE));
+  sayOpened = () => Response.json({ opened: true });
+  served.openedHere = true;
   served.answer = async (request) => {
     const path = decodeURIComponent(new URL(request.url).pathname);
     const mark = request.headers.get(PREFETCH_HEADER);
@@ -65,7 +69,7 @@ beforeEach(() => {
       body: await request.text(),
     });
     request.signal.addEventListener("abort", () => aborted.push(path));
-    if (path.endsWith("/opened")) return Response.json({ opened: true });
+    if (path.endsWith("/opened")) return sayOpened();
     if (path.endsWith("/read"))
       return mark === null ? new Response(DONE) : answerAhead();
     return Response.json(definition(path.replace("/api/v1/pages/", "")));
@@ -184,7 +188,7 @@ it("has at most one read ahead at a time", async () => {
   expect(client.isFetching()).toBe(1);
 });
 
-it("joins a read in flight on a click, then says once which reads the page took", async () => {
+it("joins a read in flight on a click and says so at once, so it stops waiting behind others", async () => {
   let land: (answer: Response) => void = () => undefined;
   answerAhead = () => new Promise((resolve) => (land = resolve));
   pointer("pointerover", "b");
@@ -193,18 +197,32 @@ it("joins a read in flight on a click, then says once which reads the page took"
   pointer("pointerout", "b");
   const { observer } = await open("sales/b", { period: "last_7_days" });
   expect(aborted).toEqual([]);
-  // Nothing waits on the opening, and it waits for the rows it names.
-  expect(openings()).toEqual([]);
+  expect(openings()).toHaveLength(1);
   land(new Response(DONE));
   await rest(10);
   expect(observer.getCurrentResult().data?.phase).toBe("done");
   expect(reads()).toHaveLength(1);
   expect(openings()).toHaveLength(1);
-  const [page, read] = asked;
   expect(JSON.parse(openings()[0]?.body ?? "")).toEqual({
-    definition: page?.mark,
-    read: { prefetch: read?.mark, filters: { period: "last_7_days" } },
+    prefetch: reads()[0]?.mark,
+    filters: { period: "last_7_days" },
   });
+});
+
+it("says it once more when the read lands, if the api did not know the read yet", async () => {
+  let land: (answer: Response) => void = () => undefined;
+  answerAhead = () => new Promise((resolve) => (land = resolve));
+  sayOpened = () => Response.json({ opened: false });
+  pointer("pointerover", "a");
+  await rest();
+  click("a");
+  await open("sales/a");
+  expect(openings()).toHaveLength(1);
+  land(new Response(DONE));
+  await rest(10);
+  expect(openings()).toHaveLength(2);
+  await rest(1000);
+  expect(openings()).toHaveLength(2);
 });
 
 it("shows a finished read without a second one, even in a project that keeps no answer", async () => {
@@ -228,10 +246,8 @@ it("reads for itself, with no error shown, when the api had no room for the read
   await rest(10);
   expect(observer.getCurrentResult().status).toBe("success");
   expect(reads().map(({ mark }) => mark !== null)).toEqual([true, false]);
-  // Only the definition came from the hover; the page's own read counts itself.
-  expect(JSON.parse(openings()[0]?.body ?? "")).toEqual({
-    definition: asked[0]?.mark,
-  });
+  // It was reported while in flight; the page's own read counts itself.
+  expect(openings()).toHaveLength(1);
 });
 
 it("leaves no trace of a refused read nobody clicked", async () => {
@@ -250,9 +266,7 @@ it("drops a read made for other filters than the page opens with", async () => {
   await open("sales/a", { period: "last_30_days" });
   expect(aborted).toEqual(["/api/v1/pages/sales/a/read"]);
   expect(reads().at(-1)?.mark).toBeNull();
-  expect(JSON.parse(openings()[0]?.body ?? "")).toEqual({
-    definition: asked[0]?.mark,
-  });
+  expect(openings()).toEqual([]);
 });
 
 it("gives way to a page's own read", async () => {
@@ -277,6 +291,13 @@ it("waits until the tab asks for nothing", async () => {
   expect(reads()).toHaveLength(1);
 });
 
+it("reads nothing ahead in a document another site opened", async () => {
+  served.openedHere = false;
+  pointer("pointerover", "a");
+  await rest(1000);
+  expect(asked).toEqual([]);
+});
+
 it("reads nothing ahead on save-data, in a view as someone else, or for a visitor", async () => {
   vi.stubGlobal("navigator", { connection: { saveData: true } });
   pointer("pointerover", "a");
@@ -294,7 +315,7 @@ it("reads nothing ahead on save-data, in a view as someone else, or for a visito
   expect(asked).toEqual([]);
 });
 
-it("loads an unclicked page again once the hover is forgotten, so a later visit counts itself", async () => {
+it("loads an unclicked page again once the hover is forgotten", async () => {
   pointer("pointerover", "a");
   await rest();
   pointer("pointerout", "a");

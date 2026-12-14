@@ -839,14 +839,7 @@ export function createPageService({
                   },
           };
           // Audit the page served: when two paths collide, it may not be the first candidate.
-          // A data read plans from the definition: a visit is counted from the
-          // definition the browser loaded, not again here (usage_rollup).
-          return {
-            answer,
-            rows: 1,
-            resourceId: `page:${page.path}`,
-            ...(mode === "plan" && { status: "planned" }),
-          };
+          return { answer, rows: 1, resourceId: `page:${page.path}` };
         },
         requestId,
       );

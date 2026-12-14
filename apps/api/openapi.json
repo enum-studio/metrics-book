@@ -534,6 +534,9 @@
                     }
                   ]
                 },
+                "prefetch_id": {
+                  "type": ["string", "null"]
+                },
                 "preview_actor_id": {
                   "type": ["string", "null"]
                 },
@@ -610,6 +613,7 @@
                 "preview_actor_id",
                 "actor_session_id",
                 "impersonation_id",
+                "prefetch_id",
                 "before",
                 "after",
                 "dataset",
@@ -40056,7 +40060,7 @@
     },
     "/api/v1/pages/{path}/opened": {
       "post": {
-        "description": "A browser that read a page ahead of a click, naming the read in X-Page-Prefetch, sends this once the person opens the page, so usage counts the visit. It is taken once, from the same person, page and filters, within a minute. Anything else is ignored and answers opened: false.",
+        "description": "A browser that read a page ahead of a click, naming the read in X-Page-Prefetch, sends this once the person opens the page, so usage counts the read and its waiting queries go as the page's own would. It is taken once, from the same person, page and filters, within a minute. Anything else is ignored and answers opened: false.",
         "operationId": "open_prefetched_page",
         "parameters": [
           {
@@ -40076,56 +40080,46 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
-                  "definition": {
+                  "filters": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "maxLength": 8192,
+                          "type": "string"
+                        },
+                        {
+                          "items": {
+                            "maxLength": 8192,
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array"
+                        }
+                      ]
+                    },
+                    "propertyNames": {
+                      "maxLength": 1024,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "parameter": {
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "prefetch": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                     "type": "string"
-                  },
-                  "read": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "filters": {
-                        "additionalProperties": {
-                          "anyOf": [
-                            {
-                              "maxLength": 8192,
-                              "type": "string"
-                            },
-                            {
-                              "items": {
-                                "maxLength": 8192,
-                                "type": "string"
-                              },
-                              "maxItems": 100,
-                              "type": "array"
-                            }
-                          ]
-                        },
-                        "propertyNames": {
-                          "maxLength": 1024,
-                          "type": "string"
-                        },
-                        "type": "object"
-                      },
-                      "parameter": {
-                        "maxLength": 1024,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "prefetch": {
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                        "type": "string"
-                      }
-                    },
-                    "required": ["prefetch"],
-                    "type": "object"
                   }
                 },
+                "required": ["prefetch"],
                 "type": "object"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {

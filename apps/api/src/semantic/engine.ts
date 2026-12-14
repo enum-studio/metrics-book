@@ -209,6 +209,10 @@ const admission = createQueryAdmission({
 export const anfraAdmission = Object.freeze({
   slots: ANFRA_QUERIES_IN_FLIGHT,
   state: () => admission.state(),
+  /** Lets a read ahead of a click take turns as its page's own read would. */
+  hurry: (prefetch: string) => {
+    admission.hurry(prefetch);
+  },
 });
 // Two 4 MiB pages charged twice need 16 MiB; the 50,000-row REST/MCP probe peaked at 253.2 MiB without OOM kills.
 export const QUERY_ANSWER_BYTES_HELD = 16 * 1024 * 1024;
@@ -281,6 +285,7 @@ export type QueryAdmissionInput = {
   lane: QueryLane;
   rank?: number;
   read?: string;
+  prefetch?: string;
 };
 
 export function admissionOf(
@@ -290,6 +295,7 @@ export function admissionOf(
   return {
     reader: `${principal.kind}:${principal.id}`,
     lane: laneOf(principal),
+    ...(principal.prefetch && { prefetch: principal.prefetch.id }),
     ...place,
   };
 }
@@ -381,6 +387,7 @@ async function admitQuery(
       lane: place?.lane ?? "agent",
       rank: place?.rank ?? 0,
       ...(place?.read !== undefined && { read: place.read }),
+      ...(place?.prefetch !== undefined && { prefetch: place.prefetch }),
       // A stream hands its rows on batch by batch, and answers it keeps
       // are charged to their own budget, so it holds what one slot was
       // sized for; a JSON answer is built whole.

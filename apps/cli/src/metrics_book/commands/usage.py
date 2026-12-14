@@ -142,9 +142,10 @@ def command(
     tools and teams. With KIND KEY, the usage of one resource; with KIND alone,
     the reads of every resource of that kind.
 
-    A page counts when a person opens it, once a visit; one the browser read
-    ahead on hover and nobody opened does not. Until 0.5.11 a visit in the
-    browser counted at least twice, and those counts stay as they were.
+    A page opened in the app counts once a visit. Up to 0.5.11 a visit counted
+    about twice. Those counts are kept, so page reads in the app fall by about
+    half from the upgrade while the number of people stays the same. What the
+    browser reads ahead on hover counts only once the person opens the page.
 
     Example: mb usage metric sales.net_sales --json
     """

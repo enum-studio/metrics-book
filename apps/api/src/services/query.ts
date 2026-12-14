@@ -3315,9 +3315,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 // anfra runs it: this request leads its key, unless another
                 // read does or the answer cannot be kept, as a window of
                 // hours never is. Readers join it once anfra admits the run,
-                // and stop waiting when its deadline ends it.
+                // and stop waiting when its deadline ends it. A read ahead of
+                // a click never leads: it stops when the pointer leaves.
                 if (
                   flightKey !== null &&
+                  principal.prefetch === undefined &&
                   !(proved !== undefined && hasIntradayBound(proved.sql))
                 ) {
                   const lead = flights.lead(flightKey);

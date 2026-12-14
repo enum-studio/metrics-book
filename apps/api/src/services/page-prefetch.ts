@@ -10,8 +10,8 @@ import { unavailable } from "./service-error.js";
 
 // The browser may read a page ahead of a click (docs/decisions/page_prefetch.md).
 // Such a read is the same request, with the same sign-in, Cerbos decisions,
-// masking and audit rows. Its mark only keeps it out of usage counts, puts it
-// behind readers who wait, and holds it to half of the person's browser reads.
+// masking and audit rows. Its mark only keeps it out of usage counts, has it
+// wait until nobody else does, and holds it to half of the person's reads.
 
 /** The header a browser names its prefetch in: a UUID it made for one hover. */
 export const PREFETCH_HEADER = "x-page-prefetch";
@@ -82,15 +82,10 @@ export function prefetching(
   };
 }
 
-export const openedInput = z.strictObject({
-  /** The UUID the page's definition was read ahead with, when the page took it. */
-  definition: nonce.optional(),
-  /** The data read the page took: its UUID, and its filters and entity as sent. */
-  read: pageReadInput
-    .pick({ filters: true, parameter: true })
-    .extend({ prefetch: nonce })
-    .optional(),
-});
+/** The data read the page took: its UUID, and its filters and entity as sent. */
+export const openedInput = pageReadInput
+  .pick({ filters: true, parameter: true })
+  .extend({ prefetch: nonce });
 export const openedAnswer = z.object({
   /** Whether the visit was counted; anything that names no prefetch is ignored. */
   opened: z.boolean(),
@@ -99,78 +94,67 @@ export const openedAnswer = z.object({
 export type OpenedPages = ReturnType<typeof createOpenedPages>;
 
 /**
- * Records that a person opened a page the browser had read ahead, so its rows
- * count as use. It is taken once, from the same person, page and filters,
- * shortly after the prefetch. Anything else changes nothing and says so.
+ * Records that a person opened a page whose data the browser had read ahead,
+ * so that read's rows count as use. It is taken once, from the same person,
+ * page and filters, shortly after the prefetch. Anything else changes nothing
+ * and says so. The visit to the page itself is counted like any other, from
+ * the visit the app records (services/recents.ts).
  */
 export function createOpenedPages(deps: {
   pool: pg.Pool;
   audit: AuditLog;
   limiter: RateLimiter;
+  /** The queries still waiting for anfra go as the page's own read would. */
+  hurry?: (prefetch: string) => void;
 }) {
   const { pool, audit, limiter } = deps;
-  const open = async (principal: Principal, requestId: string, id: string) => {
-    const { rows } = await pool
-      .query<{ resource_id: string }>(
-        `select resource_id from audit_event
-          where prefetch_id = $1 and principal_kind = $2 and principal_id = $3
-            and action = 'view' and resource_kind = 'page' and decision = 'allow'
-            and at > now() - make_interval(secs => $4::int)
-          limit 1`,
-        [id, principal.kind, principal.id, OPENED_WITHIN_SECONDS],
-      )
-      .catch((cause: unknown) => {
-        throw unavailable(cause);
-      });
-    const [row] = rows;
-    if (row === undefined) return false;
-    try {
-      await audit.record({
-        principal: { ...principal, prefetch: { id } },
-        requestId,
-        action: "open_prefetch",
-        resource: { kind: "page", id: row.resource_id },
-        decision: "allow",
-        status: "ok",
-      });
-      return true;
-    } catch (error) {
-      // audit_event_open_prefetch_uidx: it was opened already.
-      if (error instanceof AuditUnavailable && isUnique(error.cause))
-        return false;
-      throw unavailable(error);
-    }
-  };
   return {
     async record(
       principal: Principal,
       path: string,
       requestId: string,
-      input: z.output<typeof openedInput>,
+      { prefetch: name, ...read }: z.output<typeof openedInput>,
     ): Promise<z.infer<typeof openedAnswer>> {
-      const { definition, read } = input;
-      const ids = [
-        prefetching(principal, definition, path),
-        prefetching(
-          principal,
-          read?.prefetch,
-          path,
-          read && { filters: read.filters, parameter: read.parameter },
-        ),
-      ].flatMap(({ prefetch }) =>
-        prefetch === undefined ? [] : [prefetch.id],
-      );
-      if (ids.length === 0) return { opened: false };
+      const marked = prefetching(principal, name, path, read);
+      if (marked.prefetch === undefined) return { opened: false };
       const taken = await limiter
         .take(principal, "recent_visit")
         .catch((cause: unknown) => {
           throw unavailable(cause);
         });
       if (!taken.allowed) return { opened: false };
-      const opened = await Promise.all(
-        ids.map((id) => open(principal, requestId, id)),
-      );
-      return { opened: opened.includes(true) };
+      const { id } = marked.prefetch;
+      const { rows } = await pool
+        .query<{ resource_id: string }>(
+          `select resource_id from audit_event
+            where prefetch_id = $1 and principal_kind = $2 and principal_id = $3
+              and action = 'view' and resource_kind = 'page' and decision = 'allow'
+              and at > now() - make_interval(secs => $4::int)
+            limit 1`,
+          [id, principal.kind, principal.id, OPENED_WITHIN_SECONDS],
+        )
+        .catch((cause: unknown) => {
+          throw unavailable(cause);
+        });
+      const [row] = rows;
+      if (row === undefined) return { opened: false };
+      deps.hurry?.(id);
+      try {
+        await audit.record({
+          principal: marked,
+          requestId,
+          action: "open_prefetch",
+          resource: { kind: "page", id: row.resource_id },
+          decision: "allow",
+          status: "ok",
+        });
+        return { opened: true };
+      } catch (error) {
+        // audit_event_open_prefetch_uidx: it was opened already.
+        if (error instanceof AuditUnavailable && isUnique(error.cause))
+          return { opened: false };
+        throw unavailable(error);
+      }
     },
   };
 }

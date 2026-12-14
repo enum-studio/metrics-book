@@ -67,6 +67,8 @@ export const auditPage = z
         preview_actor_id: z.string().nullable(),
         actor_session_id: z.string().nullable(),
         impersonation_id: z.string().nullable(),
+        /** Set on a read the browser made ahead of a click. */
+        prefetch_id: z.string().nullable(),
         before: z.record(z.string(), z.unknown()).nullable(),
         after: z.record(z.string(), z.unknown()).nullable(),
         dataset: z.string().nullable(),

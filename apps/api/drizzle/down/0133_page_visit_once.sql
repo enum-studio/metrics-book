@@ -1,12 +1,4 @@
--- A browser can read a page ahead of a click (docs/decisions/page_prefetch.md).
--- prefetch_id marks every audit row of such a read. It changes nothing but
--- usage counts: the rows are written as any read's are, and usage_rollup
--- leaves them out until an 'open_prefetch' row says the person opened the page.
-ALTER TABLE "audit_event" ADD COLUMN "prefetch_id" uuid;--> statement-breakpoint
-CREATE INDEX "audit_event_prefetch_id_idx" ON "audit_event" USING btree ("prefetch_id") WHERE "audit_event"."prefetch_id" is not null;--> statement-breakpoint
-CREATE UNIQUE INDEX "audit_event_open_prefetch_uidx" ON "audit_event" USING btree ("prefetch_id") WHERE "audit_event"."action" = 'open_prefetch';--> statement-breakpoint
-ALTER TABLE "audit_event" ADD CONSTRAINT "audit_event_open_prefetch_check" CHECK ("audit_event"."action" <> 'open_prefetch' or "audit_event"."prefetch_id" is not null);--> statement-breakpoint
--- Counts made before this migration stay as they are.
+-- Reverses 0133: every allowed page view in the browser counts as a read again.
 create or replace function public.usage_rollup(settle interval default interval '2 minutes') returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare
@@ -16,7 +8,6 @@ declare
   scanned integer;
   upserted integer;
   days date[];
-  opened bigint[];
   purged_read integer;
   purged_day integer;
   purged_miss integer;
@@ -42,20 +33,6 @@ begin
     days := '{}';
     upserted := 0;
   else
-    -- A page the browser read ahead of a click counts only once the person
-    -- opened it: 'open_prefetch' names the prefetch, and its rows then count,
-    -- each exactly once, in the run that has both the row and the opening.
-    select coalesce(array_agg(e.id), '{}') into opened
-      from (
-        select distinct t.prefetch_id from public.audit_event t
-        where t.id>watermark and t.id<=upto and t.prefetch_id is not null
-      ) p
-      join public.audit_event o on o.prefetch_id=p.prefetch_id
-        and o.action='open_prefetch' and o.decision='allow' and o.id<=upto
-      join public.audit_event e on e.prefetch_id=p.prefetch_id
-        and e.action<>'open_prefetch' and e.id<=upto
-        and e.principal_kind=o.principal_kind and e.principal_id=o.principal_id
-      where greatest(e.id, o.id)>watermark;
     with batch as (
       select e.id, (e.at at time zone 'UTC')::date as day, e.action, e.resource_kind,
         e.resource_id, e.metrics, e.sync_grant_id,
@@ -71,7 +48,7 @@ begin
         (select min(r collate "C") from unnest(e.roles) r
           where exists (select from public.team_home h where h.role=r)) as team
       from public.audit_event e
-      where ((e.id>watermark and e.id<=upto and e.prefetch_id is null) or e.id=any(opened))
+      where e.id>watermark and e.id<=upto
         and e.decision='allow'
         and e.principal_kind in ('person','service_account')
         and e.impersonation_id is null and e.preview_actor_id is null
@@ -79,10 +56,7 @@ begin
         and (
           (e.action in ('query','describe') and e.resource_kind='dataset' and e.status='ok')
           or (e.action='describe' and e.resource_kind='catalog' and e.status='ok')
-          -- A browser loads a page's definition, then reads its data, and
-          -- reads again on each filter change: only the definition is a visit.
-          or (e.action='view' and e.resource_kind in ('page','report','model_sql','model_tests')
-            and not (e.resource_kind='page' and e.via='browser' and e.status='planned'))
+          or (e.action='view' and e.resource_kind in ('page','report','model_sql','model_tests'))
           or (e.action='notification_delivery_query' and e.resource_kind in ('dataset','metric') and e.status='ok')
           or (e.action='sync_result' and e.status='ok')
         )
@@ -178,3 +152,7 @@ begin
     'purged', jsonb_build_object('usage_read', purged_read, 'usage_day', purged_day, 'search_miss', purged_miss),
     'watermark', upto);
 end $$;
+update public.usage_read set reads=1 where reads=0;
+alter table public.usage_read drop constraint usage_read_reads_check;
+alter table public.usage_read add constraint usage_read_reads_check check (reads > 0);
+drop index public.audit_event_page_view_idx;

@@ -272,7 +272,11 @@ const deps = {
 // The page read's route mounts only with its service. Nothing here reaches
 // it: every request below has no credential, or a junk one the route's own
 // credential check refuses, before the service is called.
-const app = createApp({ ...deps, pageRead: { start: unreachable } });
+const app = createApp({
+  ...deps,
+  pageRead: { start: unreachable },
+  openedPages: { record: unreachable },
+});
 const FONT = "acme-400.woff2";
 const FONT_PATH = `/brand/fonts/${FONT}`;
 const brandedApp = createApp({

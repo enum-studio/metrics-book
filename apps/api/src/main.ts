@@ -720,7 +720,12 @@ const pageRead = createPageRead({
   alerts: alertService,
   limiter,
 });
-const openedPages = createOpenedPages({ pool: limiterPool, audit, limiter });
+const openedPages = createOpenedPages({
+  pool: limiterPool,
+  audit,
+  limiter,
+  hurry: anfraAdmission.hurry,
+});
 // The pages' planner (compile-pages-ahead.ts): catalog and page services of
 // its own, which decide for it alone and keep no audit row, and a page read
 // that plans and runs nothing. It plans a page only while no reader waits,
