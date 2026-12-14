@@ -525,14 +525,27 @@ file and grants no read or write operation.
   Showing an answer again inside the fresh window without a new decision
   was asked for by Martin the same day: a revocation is bounded by the
   minute's version check, not by the window. A second tab of the same
-  browser shares the session cookie: when that tab signs in as someone else or starts a view, this tab
-  can read the new account's answers into memory before its own `/me` is
-  asked again, and keep them under the old account's name. That mix existed
-  in memory before. Kept answers carry it across a reload, and when the
-  first account signs in again within the window before this tab's next
-  version check, the version matches and the mixed answers show as fresh
-  until the window ends. This tab's next check, on focus or within a
-  minute, sees the other account's version and asks every answer again.
+  browser shares the session cookie: when that tab signs in as someone else
+  or starts or ends a view, this tab reads the new account's answers into
+  memory before its own `/me` is asked again. Every `/api/v1` answer names
+  whom it was read for in `x-answered-for` (`apps/api/src/app.ts`,
+  `readerOf` in `apps/api/src/access/reader-shape.ts`): the kind, id and
+  access version of the principal the route resolved, the person viewed as
+  during a view. The header is the reader's own name as `/api/v1/me` gives
+  it; it reaches only that reader's browser and names no one else. The tab
+  keeps answers for one reader only (`apps/web/src/api/kept-answers.ts`): a
+  second reader, or one its account is not, makes it forget every kept
+  answer and page and keep nothing more until the page goes away, before
+  that answer reaches a screen. So answers read during a view are kept only
+  under the viewed person's name and version, never under the admin's, and
+  an admin reloading after a view ends gets none of them back. An answer
+  without the header, as a route refused before it resolves a principal
+  sends, says nothing and carries no data. The boot script's early read is
+  heard as it is adopted, and the page definition a person's HTML carries
+  names its reader in the block (`reader`, `apps/api/src/spa/spa.ts`),
+  heard before it is drawn. Tests:
+  `apps/web/src/pages/last-view_security_test.ts`,
+  `apps/api/src/auth/impersonation_security_test.ts`.
   Beside them the tab keeps, in sessionStorage `mb-last-view`, the HTML of
   up to three pages as it drew them when each settled, all three under 1.5
   million characters, for the account and build that drew them and for an
@@ -1084,12 +1097,23 @@ file and grants no read or write operation.
   takes the opening token and returns a receipt that `queryDataset` honours
   only for the principal it was minted for, kept in a module-private WeakMap,
   so a forged receipt pays its own token; `payPrepaidBatch` draws one more
-  token for each batch after the first. Two services import them, each under
+  token for each batch after the first. Two services open them, each under
   its own cap on queries: `services/goals.ts`, at most 120 queries a read
   (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
   `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
-  dataset. So a signed-in principal pays one limiter token for each distinct
-  dataset a page read queries. A page read takes its opening token while it
+  dataset, and for a browser session's read it also runs an alerts block's
+  value queries on its receipt (`AlertRead.query`). So a caller outside a browser session pays one limiter token for each distinct dataset a page read plans: a page read pays every planned dataset's batch as it starts, and a dataset's queries wait for its payment and are refused with it. A person reading through a browser session
+  (`via: "browser"` with a session credential, an impersonated read included,
+  counted for the person it reads as) draws on their own `browser_read`
+  bucket instead, 240 a minute (`BROWSER_READ_RATE_LIMIT`): a page read takes
+  one token whatever its datasets, and a goals read pays by batch there as
+  it would in the `query` bucket. So clicking quickly through pages with the
+  next page prefetched is never refused, while the `query` bucket stays at 60 for
+  their ad hoc queries, search and `GET /api/v1/alerts`; an alerts block's
+  value queries inside a read ride on its token. Each read is still held to
+  its own query caps, and every query in it decided by Cerbos and audited. An API key,
+  an OAuth token (MCP, `mb`) and a service account pay the `query` bucket by
+  batch as before; an anonymous visitor is bounded by admission. A page read takes its opening token while it
   decides and plans the page, and runs nothing until the token clears; a read
   refused while planning has still paid it, a hidden page and a missing one
   alike, and answers with planning's own refusal. The delete of windows
@@ -1185,8 +1209,10 @@ file and grants no read or write operation.
   `password_security_test.ts`, `cli-access_security_test.ts`,
   `sign-in-declaration_security_test.ts`.
 - Data requests: `describeDataset` and `queryDataset` count against one
-  per-principal limit of 60 a minute, kept in the `query_rate` table so
-  every api instance counts the same ones. The count comes before the
+  per-principal limit of 60 a minute (a browser session's page and goals
+  reads draw on `browser_read` instead, above, and the answer warm-up's own
+  accounts take no token, "Answers warmed before readers ask"), kept in the
+  `query_rate` table so every api instance counts the same ones. The count comes before the
   decision, so probing for hidden datasets is limited too. A limiter that
   cannot count refuses the request (503) and says so in the log.
 - MCP clients: PKCE S256 only; `resource` required and bound into `aud`;
@@ -1871,7 +1897,8 @@ Top/run/diff contain no SQL. A non-disk request id looks like a missing disk id.
 
 Query SQL in query_execution can hold filter literals. Its owner is migrator;
 api_rw reads and inserts only request_id/sql/git_sha. jobs_rw reads and deletes,
-backup_reader reads, and other application roles have no access. Deletion is
+backup_reader holds no SELECT and backups leave its rows out, and other application
+roles have no access. Deletion is
 not restricted to expired rows: a jobs credential can erase recent evidence.
 Audit remains append-only. Reads enforce 30-day expiry independently of cleanup.
 Ops/read plus current dataset query permission allows another person's compiled
@@ -2068,6 +2095,28 @@ Crossing: authorization questions, the api's reads and writes.
   per principal per minute with the production limiter; over quota mints none.
   REST keeps `csv_url` relative. MCP makes it absolute from its configured
   resource origin, never the request's Host.
+- A signed-in reader's page read, like an MCP query, sends a stored answer
+  before the stored result is published (decisions/semantic.md). It leaves
+  only after the query's own Cerbos decision, audit, proof and masking, as
+  before, and holds the same masked rows the writer inserts: its first page,
+  or for a signed-in browser read every row when they fit 4 MiB and the
+  process has room, the audit recording the whole answer either way. Until
+  the writer's transaction commits, the result is a receipt that `page`,
+  `csv` and older replicas serve no row of: a page or CSV request waits for
+  the publication up to four seconds, then gets `result_pending` (at once
+  while the waiter caps are full), or `result_publication_failed` if the
+  writer rolled back, a failed queued insert included. The receipt names the
+  owner, and every wait and read keeps the ownership and Cerbos checks above.
+  Anonymous readers and page exports never hand off. A page read's writer
+  holds at most 8 MiB of unanswered inserts (about twice that on the heap).
+  One page read holds at most three result writers at once, its alert value
+  queries and a writer still publishing in the background included, so one page read leaves every other
+  reader one of the four result connections; a fourth stored answer waits
+  for a slot. A writer also hands off only while two result connections are
+  free when it finishes. Several readers together can still fill the pool,
+  as before: a stored answer or a page read then waits up to two seconds for
+  a connection and answers `unavailable`. The receipt admission (one pending
+  per owner, four and 512 MiB per deployment) bounds the background writers.
 - Cursors are unsigned and bound to a result and sort. Forging one can skip
   rows only within the caller's own result, never past `total_rows`. Sort
   names resolve to column indexes, never SQL text; Postgres sorts typed
@@ -3557,6 +3606,110 @@ from runtime resolution to the merge.
   rows anfra has already read. Residual: the guarantee rests on the runner
   writing the intent before it switches; a warehouse switched by hand, outside
   the runner, is not seen.
+- **One page or goals read shares its runs in force and tag decisions, 13
+  December 2026.** The queries of one page or goals read, for the reader who
+  opened it (its prepaid receipt and principal), share their reads instead of
+  making them per query (`readRunsInForceOnce`, `readTagDecisions`). A query's
+  masking reads the newest runs in force the read has seen; each answer is
+  still confirmed on a read of `RUNS_IN_FORCE` that began after its header or
+  last row arrived, and queries that ask while one such read runs share the
+  next. Cerbos decides each tag once per read. Each query still records only
+  the tags it touched, and a malformed tag refuses only the query that names
+  it. The guarantee above is unchanged. Residual: a query that starts after a
+  switch, before any confirming read has seen it, masks by the old runs and
+  is refused retryably, so a publish refuses a few more queries than before.
+  The read also shares one read of the latest passed catalog sync, which
+  validates the cached dataset definitions, the governed metric names and
+  the natives they allow (`governedMetricNames`), and the relationships the
+  join warnings read. A redeploy whose catalog sync passes during a read
+  reaches the read's later queries only at the next read: until then they
+  check against the definitions of the sync the read began under, as the
+  api did for every query between a redeploy and its catalog sync before.
+  Caller passthroughs are checked against `BOUND_PLAN_FUNCTIONS` alone, so a
+  native a new definition adds is not reachable by a caller in that window.
+  Each dataset's published row policy check (`publishedRowPolicies`) is
+  shared the same way: a catalog sync during the read that newly marks a
+  dataset row scoped, or changes its digest, refuses the read's later queries
+  only at the next read, for at most the read's remaining queries (40 for a
+  page, 120 for goals), as the gap between a publish and its catalog sync
+  already allowed for every query.
+  Keying these caches on the semantic source digest closes both.
+- **A query masks by the policies its digest covers, 13 December 2026.** The
+  tag catalog reads each tag's policy (`policy_tag` nodes) in the snapshot
+  its placement digest is read in, and keeps it on the catalog
+  (`TagCatalog.policies`); a query masks every tag it touches by the policy
+  of the catalog it was masked by. Before, the policy was a separate read
+  after the catalog's snapshot: a catalog sync that committed between the two
+  masked the answer under the newer policy while it was kept under the older
+  digest, and a stored copy replayed wrongly if the policy then reverted
+  exactly. The policy, the placement and the digest are now one snapshot, so
+  an answer is masked by exactly the policies of the digest it is kept
+  under. A kept catalog holds its policies while its change mark holds, as
+  it holds its placement. It reads the policies of the tags its digest
+  covers and no others, so a tag outside the digest, like a tag the snapshot
+  has no node for, reads as deny. `QueryDeps.tagPolicies` still replaces the
+  catalog's policies, for tests; a policy it reads is shared within a read
+  only under the digest it was read for. Residual: a record or action narrow
+  (`narrowMasking`, from `records.ts` and `actions.ts`) still reads its
+  policies on the pool after its tags' snapshot. Narrows are not replayed by
+  digest, so no stored answer is kept under a policy apart from its digest;
+  at worst one export's note masks under a newer policy than its query
+  blocks. Reading those policies in the narrow's snapshot closes it.
+- **A masked plan's proof is kept with its tag catalog, 14 December 2026.**
+  A warm read proved the same compiled plans against the same tags on every
+  read. `services/plan-proofs.ts` keeps a proof that passed and serves it
+  again only for exactly the inputs it was proved on:
+  - **The tag catalog object.** A kept catalog is the same object only while
+    its change mark holds. Any committed catalog or policy write makes the
+    next read a new object, so no read reaches the old object's proofs
+    again; they stay counted against the budget until it drops them.
+  - **A sha256 of the rest.** The plan's text, each masked tag with its whole
+    policy, the unmasked tags, the unattributed semantic tags and the header's
+    extra placements.
+
+  `verifyMaskedPlan` reads nothing else, so a kept proof is the answer it
+  would give again. Two readers with the same decisions on the same catalog
+  share a proof; a reader whose decisions differ in any tag proves afresh.
+  The cache follows these further rules:
+  - A refusal is never kept, and a kept proof is frozen.
+  - The decisions are copied into the proof's tags before the key is taken,
+    so a decision made while a proof runs reaches neither.
+  - Kept in memory only, within limits: at most 1,024 proofs per catalog,
+    none counted above 256 KiB, and 16 MiB across every catalog. Each
+    limit drops the proof used longest ago first. An ad hoc plan with many
+    outputs can still be proved, but it is not kept.
+  - The row-plan proof, the function wall and every Cerbos decision run on
+    every query as before.
+
+  `plan-proofs_security_test.ts` proves that another policy, decision,
+  catalog, unattributed tag, placement or plan never reuses a proof, and
+  that each limit holds. The snapshot test proves on Postgres that a
+  committed catalog write makes a new catalog with no proofs, even when
+  the policy is unchanged.
+- **A plan's binding to the recorded columns is kept with its tag catalog,
+  14 December 2026.** Every query also bound each column reference of its
+  plan to the columns the served run's lineage step recorded
+  (`refuseUnrecorded`, `bindPlan`), and a warm read spent 7 to 29 ms of CPU
+  on the same bindings every time. `boundPlan` in `services/query-masking.ts`
+  keeps a binding that succeeded and serves it again only for exactly its
+  inputs:
+  - **The tag catalog object.** The binding reads the catalog's record,
+    served marts and models and nothing else of it. The kept catalog is per
+    dataset and set of runs in force, so a publish or a rollback reads
+    another catalog, and any committed catalog write makes a new one.
+  - **A sha256 of the plan's text.** The binding reads the plan's names,
+    which its text decides. `boundPlan` reads them from that text itself, so
+    no caller can keep one plan's binding under another's text.
+
+  A refusal is never kept, and a kept binding is frozen. Both caches share
+  one store (`services/catalog-kept.ts`) with the same rules: at most 1,024
+  per catalog, none above a size limit (64 KiB for a binding), a budget
+  across every catalog (4 MiB for bindings), and the one used longest ago
+  goes first. `plan-binds_security_test.ts` proves that another plan or
+  catalog never reuses a binding, that a refusal is not kept, that a kept
+  binding cannot be changed, and on Postgres that a publish refuses a plan
+  the last generation bound, and that a recorded rollback step is a new
+  catalog that binds by the record of the run it went back to.
 - **Residuals, 29 November 2026.** Three gaps stay open by decision. First, the
   check for Jinja that branches on production state is a heuristic: it strips
   `config()` blocks, reads project macros only, and does not see what
@@ -3854,12 +4007,15 @@ nothing until someone reads.
 
 - **Every warm read is a governed read.** It goes through the same page read
   and query service a reader's request takes: Cerbos decides it, `audit_event`
-  records it before and after anfra, the row plan and masking proofs run on
-  its SQL, and its rate limits apply. Its principal is a service account named
+  records it before and after anfra, and the row plan and masking proofs run
+  on its SQL. Since 13 December 2026 its queries take no `query_rate` token
+  (below). Its principal is a service account named
   `answer_warm_up_<shape digest>` with that shape's roles and attributes and
   no other grant. Both project schemas refuse a declared service account
-  named with that prefix, so no project account shares its rate counters,
-  results or audit rows. Cerbos sees `principal_kind: service_account`, so a
+  named with that prefix, so no project account shares its rate exemption,
+  results or audit rows; `preview-allowance_security_test.ts` proves only a
+  service account under the prefix is let through, only in the query bucket,
+  and that a person with the same id or a name beside the prefix is counted. Cerbos sees `principal_kind: service_account`, so a
   policy that tests the kind or the id can decide differently for it than for
   a person of the shape: that only refuses the warm read, or fills an entry
   under another mask set or SQL that no such person finds. A refused read is
@@ -3896,18 +4052,63 @@ nothing until someone reads.
 - **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
   read's rows in `audit_event`: about pages times shapes times one plus two
   per query each pass, a pass after each publish, catalog sync and UTC day. A
-  page read the engine failed (5xx) or the warm account's own rate limit
-  stopped (429) is read again, at most 6 times per shape and page in one
+  page read the engine failed (5xx) or that something else shed with a 429 is
+  read again, at most 6 times per shape and page in one
   generation, the wait doubling from 15 s to 10 minutes, and nothing is read
   while anfra fails its health check. The ops query latency budget leaves the
   warm-up's account out; the usage rollup still counts it as an agent until
   its own change.
 - **It never crowds out readers.** Its reads take the background admission
-  lane, behind every reader's, with a pause between reads, and each shape's
-  account waits 1.1 s per dataset it read before its next read, under the
-  60 tokens a minute each principal has. A pass while a
+  lane, behind every reader's: a read starts only while no query waits for
+  anfra and at least half its slots are free, at most one page read per two
+  page-read gates' worth of slots runs at once, with a pause between reads.
+  Until 13 December 2026 each shape's account also waited 1.1 s per dataset
+  it read, under the 60 tokens a minute each principal has, which made a pass
+  of 43 pages take 70 s on one shape even when every answer was kept. The
+  query rate limit bounds a caller; the warm-up is the core's own, bounded by
+  pages times shapes (at most 50) per pass, plus at most 500 repeated reads,
+  each paid for twice by its own caller, so it takes no token, and the api's
+  query limiter writes no `query_rate` row for it. Only that limiter turns the
+  exemption on (`warmUncounted`); the API key, download and other limiters
+  count the warm account like any other, and
+  `preview-allowance_security_test.ts` also proves the api's
+  `service_accounts.schema.json` refuses the prefix. A pass while a
   publish is switching waits for the switch; a new generation frees the old
-  one's entries (`dropOtherRuns`) before it reads.
+  one's entries (`dropOtherRuns`) before it reads. A reader of a warm read's
+  shape may wait for that read once anfra admitted it (below), never while
+  it waits in the background lane.
+
+#### Readers join a read in flight, 12 December 2026
+
+A request that finds no kept answer and runs anfra leads a flight
+(`apps/api/src/services/answer-flights.ts`), keyed by the kept answer's key
+and the reader's access version (`accessVersion`, its roles and attributes).
+Once anfra admits that run past its lane's queue, a reader with the same key
+waits for it instead of running the same query beside it, as a reader does
+while the warm-up reads after a start.
+
+- **Joining changes when, never what.** The flight carries no rows, header
+  or SQL. A joiner was decided by Cerbos, audited and had its masking
+  decided before it waits. Afterwards it looks up the kept answer like any
+  later reader: through its own proof of the kept SQL and the rows of its own
+  mask set, masked on the way out.
+- **A shape does not decide the mask set.** Cerbos sees a principal's kind
+  and id too, so the warm-up's account and a person of the same shape can
+  decide differently. Then the person finds no rows of its mask set and runs
+  its own read. The shape decides only who waits for whom.
+- **Bounded.** A joiner waits at most to its own deadline. The flight ends
+  when the leader keeps its answer, stops, fails, or reaches its own deadline.
+  A read whose answer cannot be kept is not joined: one proved before it runs
+  leads no flight when its SQL is bounded in hours, and one not proved becomes
+  joinable only once anfra sends the SQL it runs, ending its flight if that
+  SQL is bounded in hours; rows past the keep budget end it too. For 60 s
+  after a read that kept nothing, readers of its key run their own. A lead
+  whose run anfra has not admitted, such as a warm read queued behind live
+  readers, passes to the next read of the key. A joiner whose leader kept
+  nothing runs its own read with what is left of its deadline.
+- **Accepted: a reader can tell that a reader of its own shape, or the
+  warm-up, is running the same query now**, from how soon it is answered.
+  That is activity, never data, and extends "a hit is faster" above.
 
 #### One compile for a governed query, 2 December 2026
 
@@ -4012,6 +4213,57 @@ compile instead of two.
   stored row: if anfra runs anything else the next day, the row is dropped
   and the reader's answer comes from the SQL anfra runs, proved. Row-scoped requests
   are not stored, so they are not compiled ahead.
+- **Every page's default read, planned ahead.** At boot, inside the same 20
+  seconds and before the stored requests, and again after each passed catalog
+  sync or change of the runs in force (looked at every 15 seconds), the api
+  plans every page's default read as a person's open page plans it and
+  compiles each query it sends, planned and deferred (`compile-pages-ahead.ts`).
+  Once in the 15 minutes before 00:00 UTC it plans them again as of the next
+  day, whose periods end on that day, and compiles those queries the same way:
+  SQL with fixed dates under its key without a day, and SQL keyed by its day
+  from the next day's start with the api's own reference time and the
+  same-SQL check, as the compile before midnight UTC does. It stops at the
+  day's turn.
+  - *As whom.* `compile_ahead`, a service account with no roles and no
+    attributes, so no row rule and no mask set. Both project schemas refuse a
+    declared service account of that name, and no credential resolves to it.
+  - *Decided and audited apart.* It plans through report, model test,
+    catalog and page services of its own, built by `createPagePlanner`, which
+    takes no query service and no audit log. They decide with
+    `planningAuthorizer`, which allows every question the planner asks,
+    holds no admin permission and rejects any other principal, and write
+    to `planningAudit`, which keeps no row and rejects any other
+    principal. So it plans a page as the page's widest reader would, and may
+    compile SQL of a page or metric a given reader may not see. That SQL is
+    the definitions' alone: no row rule is joined and the page's defaults
+    come from git. It is stored as a run's is, and a reader reaches it only
+    under the key its own decided and audited request makes, then proves it
+    before anfra runs it. Accepted: `compiled_sql` holds SQL of pages no
+    reader opened, which tells a reader of that table no more than the
+    definitions in git do.
+  - *Compiles only.* Its page read plans (`plan: true`) and never runs; its
+    query service rejects any call. Each request passes the checks a stored
+    request passes, then `compile-ahead.ts` compiles it behind readers and
+    keeps it by a run's rules. No row is read and no answer is kept. Its
+    rows are stored as read six days ago, so they never outrank a reader's
+    row in the boot's probes, read-back or recompiles, and a page nobody
+    reads leaves the table after a day.
+  - *Behind readers.* It plans a page only while no reader's query waits for
+    anfra, and compiles under the same rule.
+  - *One audit row a pass.* `audit_event` gets one row a pass, action
+    `compile_ahead`, resource `compiled_sql` `pages:<boot|catalog|publish|midnight>`,
+    with the queries compiled in `rows`, written when the pass settles (the
+    boot's may settle after the api serves). A pass that stops on an error
+    writes `status` `error`. Usage counts `describe`, `query` and `view`
+    rows, so the planner never shows as a reader.
+    `compile-pages-ahead_security_test.ts` pins the principal, both refusals,
+    the planner's own services on a real page with no audit row and no
+    query, the trigger, the once-a-day midnight pass planned as of the next
+    day, and the rows; `compiled-sql-store.test.ts` pins the boot order, the
+    budget, the rows' age, the readers-first lane and the next day's keys a
+    reader after midnight finds in this process and another. That a
+    row-ruled reader keys and proves its own SQL is pinned by
+    `query-masking_security_test.ts`.
 - **After anfra restarts.** The api's health check reads anfra's
   `instance_id` from `/core.status`, the allowlisted status call. When a
   healthy answer carries a new one, anfra restarted while the api kept
@@ -4053,6 +4305,23 @@ the route in `apps/api/src/rest/pages.ts`.
   whatever the query service keeps for any query (the kept compile of a
   governed query, the stored result). A part refused by its query carries
   that refusal; the rest of the page still reads.
+- **Its audit rows go out together, and nothing leaves before them.** The
+  read's queries write their rows through one batched log
+  (`batchedAuditLog`, keyed by the read's prepaid receipt): the rows
+  recorded in one turn of the event loop go in one insert, which starts at
+  once and waits behind no other, so queries that finish together share a
+  round trip. Only the read's own receipt, for its
+  own reader, shares its log; every other caller writes as before. A query
+  still waits for its decision row before anfra. Its result row is handed to
+  the read instead of held in the query's lane: the read sends none of that
+  answer's parts before the row commits, and a query that stops after handing
+  it on leaves a handled promise, never an unhandled rejection. One failed
+  insert, of decision or result rows, refuses every row in it and every row
+  after it, and refuses the whole read: it sends nothing more and fails,
+  where a single query's audit failure used to refuse only that query's
+  parts (rule 5). Parts already sent belonged to rows already committed.
+  Tests: `audit-log_security_test.ts` ("a read's batched log") and
+  `page-read_security_test.ts` ("a page read's audit rows").
 - **AQL comes from page definitions only.** The body holds the page's filter
   values, an entity value and `plan`. Filters the page does not declare are
   ignored; period and comparison come from fixed lists and become computed
@@ -4066,7 +4335,24 @@ the route in `apps/api/src/rest/pages.ts`.
 - **Row-ruled datasets keep plain selects.** On a dataset with row rules,
   asks merge only when they share one date range, and the merged query is a
   plain filtered select with no filtered measures, which the row-plan proof
-  accepts as before. The planner never emits a filtered measure there.
+  accepts as before. The planner never emits a filtered measure there, and
+  never merges a series' windows there.
+- **A merged series widens nothing.** A trend's or sparkline's windows of one
+  block merge into one query only on a dataset without row rules: the same
+  metric, date field, grain and input, a measure filtered to each window and
+  a filter that is exactly their union. It names nothing its windows' own
+  queries do not, so Cerbos decides the same dataset and the masking plan
+  checks the same fields; a masked measure is masked in every window. Windows
+  merge only when no bucket holds dates of two, or every bucket that does lies
+  wholly inside both, so each bucket groups the rows its windows' own queries
+  group. Each part's rows are only its own window's buckets, with its own
+  window's measure (`partAnswer`), and an answer
+  the planner cannot split refuses those parts. The part keeps the merged
+  query's stored result, link and warnings, which hold both windows: the same
+  reader reads both windows on that page, and a stored result answers only
+  the reader it was made for. Tests: `page-read_security_test.ts` (a merged
+  series' masking and refusals per window, windows sharing a whole month
+  included, a row-ruled series kept apart).
 - **A map is bounded and refuses a masked coordinate.** A map reads at most 5,000
   points (2,000 for an anonymous visitor), and a masked latitude or longitude
   refuses the whole map's part with `masked_field_filter` rather than
@@ -4074,10 +4360,19 @@ the route in `apps/api/src/rest/pages.ts`.
 - **Bounds.** A read runs at most 40 queries and refuses a page that needs
   more with `page.too_many_queries` before any query runs. It pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
-  dataset and each further dataset draws one more, as a goals read does.
-  An alerts block's value queries are outside both: each pays its own
-  token, as through `GET /api/v1/alerts` (B3, "Alerts evaluated as the
-  viewer"). `"plan": true` runs nothing and draws no limiter token for a
+  dataset and each further dataset draws one more, as a goals read does. A
+  browser session's read pays one `browser_read` token for the whole read,
+  its alerts block's value queries included (B1, the api's query limits).
+  An alerts block's value queries are outside the 40-query cap and have
+  their own: a read runs at most 40 alert queries (`MAX_PAGE_ALERT_QUERIES`,
+  two a rule, the period and its comparison), and an alerts block that would
+  take it past them is refused with `page.too_many_queries` and runs nothing,
+  the blocks above it still read. In a browser session's read the value
+  queries pay their datasets' batches on the read's one `browser_read`
+  token and their rows join the read's audit; for any other caller each
+  pays its own `query` token, as through `GET /api/v1/alerts` (B3, "Alerts
+  evaluated as the viewer"). Either way each rule and each value query is
+  decided by Cerbos and audited as the route does it. `"plan": true` runs nothing and draws no limiter token for a
   signed-in caller. An anonymous caller's plan is still a page read to admission: it
   takes the address's query token like any other read of the route.
 - **Admission is held for the stream's life.** An anonymous read's queries run
@@ -4089,8 +4384,15 @@ the route in `apps/api/src/rest/pages.ts`.
   settle. The stream applies the query send rule to the client's reading:
   after the 5-second grace a client must take 256 KiB a second of what waits
   for it, or the read aborts. Time spent waiting for queries does not count,
-  so a slow query cannot be mistaken for a slow reader. The plan and every
-  refusal are ordinary JSON answers and keep the default query send rule.
+  so a slow query cannot be mistaken for a slow reader. Lines that land while
+  one is on their way go on together as one chunk; each line's allowance
+  counts every byte handed over before it, time waits once however many lines
+  wait, and once the stream aborts nothing still queued is written
+  (`http/query-response.test.ts`). The line that stops a read past its byte
+  cap goes on its own once the queries settle, so the slot stays held while
+  the lines before it wait for the client (`page-read_security_test.ts`).
+  The plan and every refusal are ordinary JSON answers and keep the default
+  query send rule.
 - **An anonymous read ends within 15 seconds.** Its whole run, refused parts
   and queries included, has one deadline (`ANONYMOUS_PAGE_DEADLINE_MS`, the
   page export's too). When it passes, the running queries stop, and once they
@@ -5885,7 +6187,7 @@ guard in Phase 7.
   ahead.
   `run_id` references `run`. `jobs_rw` has SELECT, INSERT, UPDATE and DELETE
   to remove obsolete previews; `api_rw` has SELECT only. PUBLIC has no access.
-  `backup_reader` retains SELECT as it does for query results. The backup job
+  `backup_reader` holds MAINTAIN, not SELECT, as for query results. The backup job
   excludes `report_preview` data with `--exclude-table-data`; classification
   tests guard that exclusion. The renderer removes obsolete
   reports and roles after a complete passed batch and upserts one current row
@@ -8579,7 +8881,7 @@ every way of naming a hidden object.
 | B3: a query whose answer is wide only inside the engine | an AQL string literal repeated on every row of a table (a 73,000-byte literal over about 21,000 rows) makes anfra's DuckDB worker build a result of more than 1.4 GB; the kernel kills the worker, anfra does not start it again and every query answers 503 until the container restarts. Any signed-in reader can write such a query | `admit` refuses a quoted run over 4096 bytes, all quoted runs of one query over 16 KiB, or any call to `lpad`, `rpad`, `repeat` or `space` in a `/core.query` (the text is read every way a reader could, comments skipped, so a quote mark in a comment hides neither a literal nor a call; the query's `input` is read the same way: every condition expression and every filter, sort and drill name, under one step budget, a filter's values being data) before anything leaves for anfra (`aql-literals.ts`, `engine-oversized.test.ts`); the anfra health check stops anfra after four failed checks in a row once it has answered, so its restart policy starts the worker again | the restart is the last resort and the refusal is what prevents it: a restart ends every reader's queries in flight and leaves anfra's compile cache cold, and a reader who finds a shape the refusal misses can repeat it and keep serving down, one restart a minute at best (an anfra that restarts itself, or builds a result in bounded memory, is the upstream fix); the check is a tripwire on the literal a caller writes, not a bound on every answer: a shorter literal on a larger table, a caller dimension built on another with `concat` (a 4 KiB constant widens fourfold a level), or a function the guards do not name that widens a row (`printf`, `format`), is bounded only by the answer caps and the query slots on the api's side and by the container's memory on anfra's; a check that hangs past its timeout is not counted and the Railway target has no health check, so neither self-heals; `docs/decisions/anfra.md`, "A sidecar that died" |
 | B3: a decision reused inside one request | each HTTP request keeps the answer to each Cerbos question it asked (`access/decision-scope.ts`), so a page's queries on one dataset are decided by one check; questions a request asks in one turn of the event loop go to Cerbos in one check per principal | the question is the check's exact input: principal id, roles, attributes and kind, resource kind, id and attributes, and action; Cerbos loads policies once (`watchForChanges: false`) and the principal is resolved once per request, so the same question has the same answer; a policy condition on `now()` is read as of the first asking; an answer is kept at most 5 s; the check is copied when asked, so the key names exactly what Cerbos decided; a failed check is not kept and refuses every question sent with it; a check holds at most 50 resources and never one kind and id twice, so each answer is matched to its own question; `decision-scope_security_test.ts` also pins `watchForChanges: false` in every shipped Cerbos config; work no HTTP request started, the sync lane's check, `decide` and `hasAdminPermission` ask every time (`decision-scope_security_test.ts`, `docs/decisions/access.md`) |
 | B3: a decision reused across requests | an answer the api got from Cerbos for the exact same question is taken by a later request for at most 10 s (`access/decision-scope.ts`, `createSharedDecisions`; one store per authorizer, size 4096, oldest out); the request's own memo and its one check per turn of the event loop come first | the question is the check's exact input, so roles, attributes and resource attributes resolved for this request are in the key and a revoked role is another question on the next request; Cerbos never reloads (`watchForChanges: false`) and compose restarts the api when Cerbos is recreated, both pinned by `decision-scope_security_test.ts`, so a replaced Cerbos on another orchestrator shows its policies within 10 s; an answer's age counts from when it was asked and a use never renews it; any failed check or mismatched answer empties the store, and an answer asked before the clearing is not kept after it; only a settled answer is kept, never a failed or pending one; a question over 4 KiB is not kept, so the store holds 16 MiB at most; `decide`, `hasAdminPermission` and the sync lane never read or write it; every request writes its audit rows for each decision it uses; the store is on only while every policy reads nothing but the question: `mb build` records what the project's policies read in the api image (`catalog/policy_reads.json`) and the api keeps no answer, with one warning per file, when a policy reads more, or the file is missing or unreadable (`access/policy-reads.ts`, `policy-reads_security_test.ts`, `policy_reads_security_test.py`); the record and Cerbos's policies come from one `mb build`, so a deploy that pairs an api image and a Cerbos image of different commits trusts the api's record against the other's policies (replace them together); a flood of distinct questions only evicts, it cannot make a wrong answer (`decision-scope_security_test.ts`, `docs/decisions/access.md`) |
-| B3: a query's link row and decision row in one statement | a page, goal or other aggregate read links each query to itself with a `link_query` row, written with the query's decision row in one multi-row insert; the insert starts once the query is decided, runs while the query reads its masking and runs in force, and is committed before anfra is called | both rows or neither: an audit failure refuses the query with 503 before anfra, as before, and leaves no lone link row; rows, values and their order are those of two inserts, except that both share one `at`, and the link row is now written after the rate limit and Cerbos rather than before them (`audit-log_security_test.ts`); a query refused before its decision (an anonymous admission refusal) writes its link row alone; an impersonated read writes the two rows one by one through `impersonation_record`, as before, so its link row can stand alone when the second write fails, and anfra is still not called; every later row of the query, a refusal included, waits for the insert, so rows keep their order, and a failed insert refuses the query with 503 before anfra, also when another error stopped the query first (`audit-log_security_test.ts`, `goals_security_test.ts`, which also holds the insert open and proves anfra waits for it) |
+| B3: a query's link row and decision row in one statement | a page, goal or other aggregate read links each query to itself with a `link_query` row, written with the query's decision row in one multi-row insert; the insert starts once the query is decided, runs while the query reads its masking and runs in force, and is committed before anfra is called | both rows or neither: an audit failure refuses the query with 503 before anfra, as before, and leaves no lone link row; rows, values and their order are those of two inserts, except that both share one `at`, and the link row is now written after the rate limit and Cerbos rather than before them (`audit-log_security_test.ts`); a query refused before its decision (an anonymous admission refusal) writes its link row alone; an impersonated read writes the two rows one by one through `impersonation_record`, as before, so its link row can stand alone when the second write fails, and anfra is still not called; `impersonation_record` accepts `link_query` among its read actions since migration 0132; before it refused the row, so an impersonated metric values read, the one linked read the impersonation guard lets through, answered 503 (page and goals reads stay refused at the guard, `auth/impersonation-guard.ts`); every write action is still refused, and an ended impersonation records nothing, so impersonation stays read only (`page-read_security_test.ts`, which proves the service path of an impersonated page read, `admin-audit_security_test.ts`); every later row of the query, a refusal included, waits for the insert, so rows keep their order, and a failed insert refuses the query with 503 before anfra, also when another error stopped the query first (`audit-log_security_test.ts`, `goals_security_test.ts`, which also holds the insert open and proves anfra waits for it) |
 | B3: a Postgres call that stalls                                                                                         | the audit write and the rate-limit count sit in the request's path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Better Auth is a young OAuth server                                                                                     | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | B1: a declared app's own site is compromised                                                                            | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, People, usage report) and the stack's operations, until the grant ends                                                                                                                                                                                                                                                                                                                                                                                                                                          | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, the app's own sign-out ends it at the revocation endpoint, and removing the app from `access/apps.yml` ends every grant at the next deploy; a token with `profile` adds only the person's own `/me`, and the person's own lists and every personal write stay with their own browser session or the CLI; a reviewed pull request is the only way to declare an app or an origin |
@@ -8602,6 +8904,7 @@ every way of naming a hidden object.
 | Owner deliberately opens their own data                                                                                 | a stock Dockerfile build argument, an anonymous-file mount, a compose volume override, a changed mb or a custom Dockerfile can bypass the check                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | every route requires the explicit flag; the check guards mistakes, not the owner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Public demo exposes old warehouse rows                                                                                  | the file checks and template labels do not inspect warehouse contents; converting a real project in place can retain rows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | deploy the demo with a fresh volume; the file check prevents mistakes and does not inspect rows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | B1: a flood of anonymous requests refuses sign-ins and token requests with 503 while it lasts                           | every request of Better Auth's counted routes writes a count on the count pool, which a flood fills; anonymous preview refusals also use that count pool and reach the audit pool and table up to 60 rows per trusted address and 300 across all addresses per rolling minute; junk credentials are unverified and get the same bounds; the counts then wait out their deadline and are refused, and nobody is let through uncounted                                                                                                                                                                                                                                                           | the count pool is not the one that checks tokens, so a token already issued keeps working until the flood saturates the api process itself; each refused count costs one deadlined statement; no proxy rate limit is configured today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| B1: one person's browser session reads up to 240 pages a minute                                                         | a person clicking through pages with the next page prefetched must not be refused; each page read is capped at 40 queries and 40 alert queries before any runs, and every query is decided by Cerbos and audited, so a scripted session (its own cookie or a stolen one) can ask up to 19,200 queries a minute where the per-batch count allowed 2,400, and write two `audit_event` rows for each, cached answers included                                                                                                                                                                                                                                                                     | query admission shares the anfra lanes fairly between readers, so other people keep their share, but the session's interactive lane can delay agent and background work; anfra and the warehouse cap what runs at once; a goals read still pays by batch; the bucket is the person's own, so a session that hits it refuses only itself                                                                                                                                                                                                                                                                                                                                                                                           |
 | B1: Better Auth's metadata and key set are served without a limit                                                       | `/.well-known/**` and `/jwks` are public documents that every client fetches, so they are not counted                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `/jwks` writes nothing (the signing key exists before the api listens); each request is one read on the main pool                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B1: every SPA asset request reads the session                                                                           | each `/assets/:name` request checks the session and its person, like a screen, so no file of the app reaches someone signed out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | one session read on the main pool per asset; a signed-in browser keeps an asset a year (`private, immutable`, hashed names), so it asks again only after a deploy                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | A CLI sign-in ends with the browser session that approved it                                                            | its tokens carry that session's `sid`, so the facts a sign-in proved are never more than a day old                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | at most 24 h; `mb login` again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -10278,7 +10581,8 @@ the request, as every data read does.
 A goals read draws on the query rate bucket once per dataset batch: a batch is
 one dataset and date column, or one dataset, date column and split dimension.
 The first batch is paid by the read's opening token, so a read costs one token
-per batch it runs and at least one. A receipt, held in a module-private
+per batch it runs and at least one. A goals read through a browser session
+pays the same batches from the `browser_read` bucket. A receipt, held in a module-private
 `WeakMap` and never returned, lets `queryDataset` skip its own count for a
 query the goals service has already paid for; it is bound to one principal and
 one request and is unforgeable. Every query is still decided by Cerbos, masked

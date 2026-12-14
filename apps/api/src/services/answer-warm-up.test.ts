@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { type DecisionMemo, decisionMemo } from "../access/decision-scope.js";
 import type { Principal } from "../access/principal.js";
 import { createLogger } from "../log.js";
 import { laneOf } from "../semantic/query-admission.js";
@@ -70,6 +71,7 @@ function harness(
         });
         return Promise.resolve({
           plan: { queries: [], refused: [], dated_sql: { kept: true } },
+          requests: [],
           run: () => Promise.resolve(),
         } as never);
       },
@@ -85,7 +87,6 @@ function harness(
     readerShapes: () => Promise.resolve(shapes),
     logger: createLogger("error"),
     pauseMs: 0,
-    spacingMs: 0,
     ...(now !== undefined && { now }),
     ...extra,
   });
@@ -212,12 +213,13 @@ describe("a warm-up pass", () => {
   it("paces itself from the host's anfra slots", () => {
     expect(warmPacing(1)).toEqual({ pauseMs: 500, parallel: 1 });
     expect(warmPacing(2)).toEqual({ pauseMs: 250, parallel: 1 });
-    // A page read runs up to three queries: a quarter of the slots is one
-    // read below 12 slots.
+    // A page read runs up to three queries: half the slots is one read below
+    // 12 slots.
     expect(warmPacing(8)).toEqual({ pauseMs: 63, parallel: 1 });
-    expect(warmPacing(16)).toEqual({ pauseMs: 31, parallel: 1 });
-    expect(warmPacing(24)).toEqual({ pauseMs: 21, parallel: 2 });
-    expect(warmPacing(64)).toEqual({ pauseMs: 8, parallel: 5 });
+    expect(warmPacing(12)).toEqual({ pauseMs: 42, parallel: 2 });
+    expect(warmPacing(16)).toEqual({ pauseMs: 31, parallel: 2 });
+    expect(warmPacing(24)).toEqual({ pauseMs: 21, parallel: 4 });
+    expect(warmPacing(64)).toEqual({ pauseMs: 8, parallel: 10 });
     // Not a slot count: one slot's pacing, never NaN.
     for (const slots of [Number.NaN, 0, -3, Number.POSITIVE_INFINITY])
       expect(warmPacing(slots)).toEqual({ pauseMs: 500, parallel: 1 });
@@ -249,9 +251,10 @@ describe("a warm-up pass", () => {
   it.each([
     [2, 1],
     [8, 1],
-    [24, 2],
+    [12, 2],
+    [24, 4],
   ])(
-    "reads at most a quarter of %i slots' worth of queries at once",
+    "reads at most half of %i slots' worth of queries at once",
     async (slots, most) => {
       let inFlight = 0;
       let peak = 0;
@@ -273,6 +276,7 @@ describe("a warm-up pass", () => {
             start: () =>
               Promise.resolve({
                 plan: { queries: [], refused: [], dated_sql: { kept: true } },
+                requests: [],
                 run: async () => {
                   inFlight++;
                   peak = Math.max(peak, inFlight);
@@ -498,20 +502,43 @@ describe("a warm-up pass", () => {
       } as never);
     };
 
-  it("spaces a shape's reads by the datasets a failed read paid for", async () => {
-    const reads: { path: string; at: number }[] = [];
+  it("reads one shape's pages side by side, with no wait between them", async () => {
+    let open = 0;
+    let most = 0;
+    const paths: string[] = [];
     const { warm } = harness(
       { stamp: "served:run_1@t1", viewed: [] },
       [{ roles: ["viewer"], attributes: {} }],
       undefined,
       {
-        spacingMs: 20,
-        pageRead: { start: failingRead(reads, () => [{ status: 502 }], 3) },
+        parallel: 3,
+        pageRead: {
+          start: (_principal: Principal, path: string) => {
+            paths.push(path);
+            open++;
+            most = Math.max(most, open);
+            return Promise.resolve({
+              plan: {
+                queries: [{ dataset: "d0" }, { dataset: "d1" }],
+                refused: [],
+              },
+              // Every read is still open when the next starts.
+              run: async () => {
+                await new Promise((resolve) => setTimeout(resolve, 20));
+                open--;
+              },
+            } as never);
+          },
+        },
       },
     );
-    expect(await warm.pass()).toMatchObject({ failed: 3 });
-    const [first, second] = reads;
-    expect((second?.at ?? 0) - (first?.at ?? 0)).toBeGreaterThanOrEqual(55);
+    const started = Date.now();
+    expect(await warm.pass()).toMatchObject({ reads: 3, failed: 0 });
+    expect(most).toBe(3);
+    expect(paths.sort()).toEqual(["a", "b", "c"]);
+    // One shape's three reads of two datasets each, at once: no spacing by
+    // the datasets they read, which was 1.1 s a dataset.
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 
   it("reads again a page its own rate limit stopped, and gives up after six failures", async () => {
@@ -592,12 +619,14 @@ describe("a warm-up pass", () => {
   it("reads again only what was asked twice, and keeps no large input", async () => {
     const state = { stamp: "served:run_1@t1", viewed: [] };
     const asked: string[] = [];
+    const memos: (DecisionMemo | undefined)[] = [];
     const warm = createAnswerWarmUp({
       pool: fakePool(state),
       pageRead: { start: () => Promise.reject(new Error("no pages")) },
       queries: {
         queryPageDataset: (_principal, input) => {
           asked.push(input.aql);
+          memos.push(decisionMemo());
           return Promise.resolve({} as never);
         },
       },
@@ -606,7 +635,6 @@ describe("a warm-up pass", () => {
       readerShapes: () => Promise.resolve([]),
       logger: createLogger("error"),
       pauseMs: 0,
-      spacingMs: 0,
     });
     const reader = person({ via: "api" });
     const read = (aql: string) => ({ dataset: "orders", aql });
@@ -619,6 +647,10 @@ describe("a warm-up pass", () => {
     warm.repeat(reader, read(large));
     expect(await warm.pass()).toMatchObject({ repeats: 1, reads: 1 });
     expect(asked).toEqual(["twice"]);
+    // Each repeated read asks its questions in a decision scope, as the
+    // request it repeats did.
+    expect(memos).toHaveLength(1);
+    expect(memos[0]).toBeInstanceOf(Map);
   });
 
   it("reads the repeated reads an anfra outage kept a pass from at the next look", async () => {
@@ -641,7 +673,6 @@ describe("a warm-up pass", () => {
       engineHealthy: () => Promise.resolve(healthy.shift() ?? true),
       logger: createLogger("error"),
       pauseMs: 0,
-      spacingMs: 0,
     });
     const reader = person({ via: "api" });
     warm.observe(reader);
@@ -652,5 +683,42 @@ describe("a warm-up pass", () => {
     expect(await warm.pass()).toMatchObject({ repeats: 1, reads: 1 });
     expect(asked).toEqual(["twice"]);
     expect(await warm.pass()).toBeUndefined();
+  });
+});
+
+describe("a warm-up pass's decisions", () => {
+  it("are asked in one decision scope per set of reads run side by side", async () => {
+    const memos: { path: string; memo: DecisionMemo | undefined }[] = [];
+    const warm = createAnswerWarmUp({
+      pool: fakePool({ stamp: "served:run_1@t1", viewed: [] }),
+      pageRead: {
+        start: (_principal, path) => {
+          memos.push({ path, memo: decisionMemo() });
+          return Promise.resolve({
+            plan: { queries: [], refused: [], dated_sql: { kept: true } },
+            requests: [],
+            run: () => Promise.resolve(),
+          } as never);
+        },
+      },
+      queries: {},
+      queryAnswers: queryAnswerCache(),
+      pagePaths: ["a", "b", "c"],
+      readerShapes: () =>
+        Promise.resolve([{ roles: ["viewer"], attributes: {} }]),
+      logger: createLogger("error"),
+      pauseMs: 0,
+      parallel: 2,
+    });
+    await warm.pass();
+    // Each read has a scope, so its questions are batched and asked once
+    // rather than one check each; the two read together share theirs.
+    expect(memos).toHaveLength(3);
+    for (const { memo } of memos) expect(memo).toBeInstanceOf(Map);
+    const [first, second, third] = memos.map(({ memo }) => memo);
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+    // No scope outlives the pass.
+    expect(decisionMemo()).toBeUndefined();
   });
 });

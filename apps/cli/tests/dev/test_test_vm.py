@@ -494,6 +494,31 @@ def test_the_clone_holds_only_the_commit_under_test_and_main(
     assert git(clone, "merge-base", "HEAD", "main") == git(work, "rev-parse", "main")
 
 
+def test_a_run_clones_from_the_mirror_the_scripts_checkout_came_from(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """A VM keeps its mirror where its setup put it: a run with no setting
+    takes the one the scripts' own checkout was cloned from."""
+    work = tmp_path / "work"
+    work.mkdir()
+    git(work, "init", "--quiet", "--initial-branch=main")
+    git(work, "commit", "--quiet", "--allow-empty", "--message=main")
+    sha = git(work, "rev-parse", "HEAD")
+    source = tmp_path / "elsewhere.git"
+    subprocess.run(
+        ["git", "clone", "--quiet", "--mirror", str(work), str(source)], check=True
+    )
+    script, environment, checkouts, _ = stand_in_vm(repo_root, tmp_path, source=source)
+    git(checkouts / "main", "init", "--quiet")
+    git(checkouts / "main", "remote", "add", "origin", str(source))
+    del environment["MB_TEST_SOURCE"]
+
+    result = plain_run(script, environment, "proof", sha, "--", "true")
+
+    assert result.returncode == 0, result.stderr
+    assert git(checkouts / sha, "rev-parse", "HEAD") == sha
+
+
 def test_a_run_stopped_with_no_terminal_still_stops_cleans_and_reports(
     repo_root: Path, tmp_path: Path
 ) -> None:

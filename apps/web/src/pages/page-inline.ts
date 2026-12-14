@@ -1,4 +1,5 @@
 import { failed } from "../api/client";
+import { hearReader } from "../api/reader";
 
 /**
  * The page's definition the HTML carried (apps/api/src/spa/page-inline.ts):
@@ -16,7 +17,12 @@ import { failed } from "../api/client";
  */
 export const PAGE_INLINE_ID = "mb-page";
 
-type Carried = { path: string; status: number; answer: unknown };
+type Carried = {
+  path: string;
+  status: number;
+  answer: unknown;
+  reader: string | null;
+};
 let carried: Carried | null = null;
 let read: Promise<void> | null = null;
 
@@ -50,6 +56,10 @@ function readCarried(): Carried | null {
       path: inline.path,
       status: inline.status,
       answer: "answer" in inline ? inline.answer : undefined,
+      reader:
+        "reader" in inline && typeof inline.reader === "string"
+          ? inline.reader
+          : null,
     };
   } catch {
     return null;
@@ -94,8 +104,10 @@ export async function takeInlineDefinition(
   await readOnce();
   if (carried === null || carried.path !== path || openPath() !== path)
     return undefined;
-  const { status, answer } = carried;
+  const { status, answer, reader } = carried;
   carried = null;
+  // Heard before the answer is drawn, as an answer's header is (reader.ts).
+  hearReader(reader);
   return status === 200 ? { answer } : { error: failed(status, answer) };
 }
 

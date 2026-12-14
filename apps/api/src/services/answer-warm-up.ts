@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pageReadRequest } from "@metrics-book/charts/page-queries";
+import { withDecisionScope } from "../access/decision-scope.js";
 import type { Principal } from "../access/principal.js";
 import {
   type ReaderShape,
@@ -65,10 +66,12 @@ export const WARM_RETRY_TRIES = 6;
  * How a pass paces itself on a host with `slots` anfra queries in flight: the
  * pause after each read, and how many page reads run at once. A page read
  * sends up to PAGE_READ_ANFRA_LANES queries to anfra together, and the
- * warm-up runs one read per four gates' worth of slots, never fewer than one:
- * with the gate at 3, one read below 24 slots and two at 24. One read can
- * still fill its whole gate, more than a quarter of the slots on a small host
- * or where the gate grows with anfra's processes. A live reader who arrives
+ * warm-up runs one read per two gates' worth of slots, never fewer than one:
+ * with the gate at 3, one read below 12 slots, two at 12 and four at 24, so
+ * its reads fill at most half the slots, the half readersFirst leaves free.
+ * One read can still fill its whole gate, more than half the slots on a
+ * small host or where the gate grows with anfra's processes. A read whose
+ * answers are kept already sends nothing to anfra. A live reader who arrives
  * while a warm read runs waits for at most one of its queries, since the
  * background lane hands each freed slot to the reader. A slot count that is
  * not a number of at least 1 counts as 1.
@@ -80,7 +83,7 @@ export function warmPacing(slots: number): {
   const units = whole(slots, 1);
   return {
     pauseMs: Math.round(WARM_PAUSE_SLOT_MS / units),
-    parallel: Math.max(1, Math.floor(units / (4 * PAGE_READ_ANFRA_LANES))),
+    parallel: Math.max(1, Math.floor(units / (2 * PAGE_READ_ANFRA_LANES))),
   };
 }
 
@@ -95,11 +98,6 @@ export type WarmAdmission = {
   slots: number;
   state: () => { freeUnits: number; waiting: number };
 };
-/**
- * The least time between two reads of one shape: each shape's account reads
- * well under the 60 a minute every principal may (QUERY_RATE_LIMIT).
- */
-export const WARM_SPACING_MS = 1_100;
 /** A read is read again once asked this often, and only when its input is this small. */
 export const WARM_REPEAT_COUNT = 2;
 export const WARM_REPEAT_INPUT_BYTES = 16 * 1024;
@@ -110,8 +108,10 @@ export const WARM_ACCOUNT = WARM_ACCOUNT_PREFIX.slice(0, -1);
  * The principal a warm read is decided as: the warm-up's own service account
  * with one reader shape's roles and attributes. Cerbos sees the same roles
  * and attributes a reader of that shape has, so it decides the same, and the
- * read's row rules and mask set are that shape's. Its rate limits are its own
- * per shape. It never answers a request: nothing it reads leaves the process.
+ * read's row rules and mask set are that shape's. Its queries take no query
+ * rate tokens (rate-limit.ts): the background admission lane paces them
+ * behind every reader. It never answers a request: nothing it reads leaves
+ * the process.
  */
 export function warmPrincipal(shape: WarmShape): Principal {
   const { roles, attributes } = sorted(shape);
@@ -333,7 +333,6 @@ export function createAnswerWarmUp(deps: {
   /** Page reads at once; by default warmPacing's. */
   parallel?: number;
   busyRetryMs?: number;
-  spacingMs?: number;
   now?: () => number;
 }) {
   const shapesMax = deps.shapesMax ?? WARM_SHAPES_MAX;
@@ -341,7 +340,6 @@ export function createAnswerWarmUp(deps: {
   const pauseMs = deps.pauseMs ?? pacing.pauseMs;
   const parallel = whole(deps.parallel, pacing.parallel);
   const busyRetryMs = whole(deps.busyRetryMs, WARM_BUSY_RETRY_MS);
-  const spacingMs = deps.spacingMs ?? WARM_SPACING_MS;
   const now = deps.now ?? Date.now;
   // Most recently seen last: a Map keeps insertion order.
   const seen = new Map<string, WarmShape>();
@@ -535,13 +533,11 @@ export function createAnswerWarmUp(deps: {
       stopped: false,
       ms: 0,
     };
-    // When each shape's account may start its next read: a read spends one
-    // rate-limit token per dataset it reads, so it waits that many spacings.
-    const nextRead = new Map<string, number>();
     /**
      * Whether a read failed, as against a refusal a reader of that shape gets
-     * too: the engine failed (500 or more), or the warm account's own rate
-     * limit stopped it (429).
+     * too: the engine failed (500 or more), or a 429, which the warm
+     * account's queries no longer get from the query rate limit
+     * (rate-limit.ts) but may from anything else that sheds load.
      */
     const failedOf = (error: unknown) => {
       const status = (error as { status?: number }).status;
@@ -549,21 +545,15 @@ export function createAnswerWarmUp(deps: {
     };
     const settle = async (
       principal: Principal,
-      read: () => Promise<number>,
+      read: () => Promise<void>,
     ): Promise<boolean> => {
-      const next = nextRead.get(principal.id);
-      if (next !== undefined) await wait(next - now());
       await readersFirst();
       if (stopped) return true;
-      const at = now();
-      let tokens = 1;
       let ok = true;
       try {
-        tokens = await read();
+        await read();
         report.reads++;
       } catch (error) {
-        // A failed read spent its tokens before anfra was asked.
-        tokens = (error as { tokens?: number }).tokens ?? 1;
         // A shape that may not read a page or dataset is refused as a reader
         // of that shape would be; the warm-up goes on with the next.
         if (failedOf(error)) {
@@ -571,7 +561,6 @@ export function createAnswerWarmUp(deps: {
           ok = false;
         } else report.refused++;
       }
-      nextRead.set(principal.id, at + spacingMs * Math.max(1, tokens));
       await wait(pauseMs);
       return ok;
     };
@@ -583,7 +572,7 @@ export function createAnswerWarmUp(deps: {
         parameter: null,
       }),
     ) as Record<string, unknown>;
-    // `parallel` reads at once, a quarter of the host's anfra slots. A read
+    // `parallel` reads at once, half the host's anfra slots. A read
     // whose engine failed for any query, which the read sends as an error
     // line and so keeps no answer for, failed: it is read again later. Once
     // anfra fails its health check the pass stops, and what it had not read
@@ -596,34 +585,37 @@ export function createAnswerWarmUp(deps: {
         report.engine_down = true;
         break;
       }
-      await Promise.all(
-        pairs.slice(at, at + parallel).map(async (pair) => {
-          const principal = warmPrincipal(pair.shape);
-          const ok = await settle(principal, async () => {
-            const read = await deps.pageRead.start(
-              principal,
-              pair.path,
-              body,
-              randomUUID(),
-              { interactive: true, stores: () => false },
-            );
-            const tokens = new Set(
-              read.plan.queries.map((query) => query.dataset),
-            ).size;
-            let failed: { status: number; code: string } | undefined;
-            await read.run((line) => {
-              if ("error" in line && failedOf(line.error))
-                failed ??= line.error;
-            });
-            if (failed !== undefined)
-              throw Object.assign(new Error(failed.code), {
-                status: failed.status,
-                tokens,
+      // One decision scope for the reads run side by side, as an HTTP
+      // request opens one for a reader's read: each question they ask in a
+      // turn goes to Cerbos in one check per principal, and one already
+      // asked takes its answer. Without it every question was its own check,
+      // asked again by each read and each query (docs/decisions/access.md,
+      // "One answer per question in a request").
+      await withDecisionScope(() =>
+        Promise.all(
+          pairs.slice(at, at + parallel).map(async (pair) => {
+            const principal = warmPrincipal(pair.shape);
+            const ok = await settle(principal, async () => {
+              const read = await deps.pageRead.start(
+                principal,
+                pair.path,
+                body,
+                randomUUID(),
+                { interactive: true, stores: () => false },
+              );
+              let failed: { status: number; code: string } | undefined;
+              await read.run((line) => {
+                if ("error" in line && failedOf(line.error))
+                  failed ??= line.error;
               });
-            return tokens;
-          });
-          if (!ok) failures.push({ ...pair, tries: pair.tries + 1 });
-        }),
+              if (failed !== undefined)
+                throw Object.assign(new Error(failed.code), {
+                  status: failed.status,
+                });
+            });
+            if (!ok) failures.push({ ...pair, tries: pair.tries + 1 });
+          }),
+        ),
       );
     }
     // The heaviest first, so a full list keeps the pages that matter most.
@@ -668,10 +660,14 @@ export function createAnswerWarmUp(deps: {
           break;
         }
         const principal = warmPrincipal(shape);
-        await settle(principal, async () => {
-          await queryPageDataset(principal, input, { requestId: randomUUID() });
-          return 1;
-        });
+        // A scope of its own, as the API request it repeats had.
+        await withDecisionScope(() =>
+          settle(principal, async () => {
+            await queryPageDataset(principal, input, {
+              requestId: randomUUID(),
+            });
+          }),
+        );
       }
     // Repeated reads anfra kept this pass from are read at the next look.
     repeatsOwed = report.engine_down && asked.length > 0;

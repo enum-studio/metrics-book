@@ -103,6 +103,85 @@ export function withLeading(
   };
 }
 
+/** Rows in one batched insert at most: 23 parameters each, under Postgres's 65,535. */
+export const BATCHED_AUDIT_ROWS = 1000;
+
+/**
+ * One page read's audit log. The rows its queries record in one turn of the
+ * event loop go to Postgres in one insert, so a page whose queries finish
+ * together makes one round trip for them instead of one per row. Each turn's
+ * insert starts at once: none waits behind an insert already in flight, so
+ * inserts run side by side as single rows would. There is no timer: a lone
+ * row is written at once. Each caller's rows stay together and in order, and
+ * each caller's promise settles when the insert holding its rows commits.
+ * Once an insert fails, every caller in it is refused, and so is every row
+ * recorded after it: the read answers nothing more.
+ */
+export function batchedAuditLog(audit: AuditLog): AuditLog & {
+  /** Why an insert of this log failed, once one has; the read is then refused. */
+  failure(): AuditUnavailable | undefined;
+} {
+  type Batch = {
+    events: AuditEvent[];
+    done: Promise<void>;
+    resolve: () => void;
+    reject: (error: unknown) => void;
+  };
+  let gathering: Batch | undefined;
+  let failed: AuditUnavailable | undefined;
+  const flush = async (batch: Batch) => {
+    if (failed !== undefined) {
+      batch.reject(failed);
+      return;
+    }
+    try {
+      await recordEach(audit, batch.events);
+      batch.resolve();
+    } catch (error) {
+      failed ??=
+        error instanceof AuditUnavailable
+          ? error
+          : new AuditUnavailable({ cause: error });
+      batch.reject(failed);
+    }
+  };
+  const open = (): Batch => {
+    const { promise, resolve, reject } = Promise.withResolvers<undefined>();
+    // Seen by whoever waits on it; never an unhandled rejection.
+    promise.catch(() => undefined);
+    const batch: Batch = {
+      events: [],
+      done: promise,
+      resolve: () => {
+        resolve(undefined);
+      },
+      reject,
+    };
+    // The rows recorded in this turn of the event loop join it.
+    queueMicrotask(() => {
+      if (gathering === batch) gathering = undefined;
+      void flush(batch);
+    });
+    return batch;
+  };
+  const enqueue = (events: readonly AuditEvent[]): Promise<void> => {
+    if (failed !== undefined) return Promise.reject(failed);
+    if (events.length === 0) return Promise.resolve();
+    const batch =
+      gathering !== undefined &&
+      gathering.events.length + events.length <= BATCHED_AUDIT_ROWS
+        ? gathering
+        : (gathering = open());
+    batch.events.push(...events);
+    return batch.done;
+  };
+  return {
+    record: (event) => enqueue([event]),
+    recordAll: (events) => enqueue(events),
+    failure: () => failed,
+  };
+}
+
 // No RETURNING: audit_writer may insert and nothing else, so it cannot read
 // back the row it wrote.
 const COLUMNS = `insert into audit_event (principal_kind, principal_id, via, client_id,

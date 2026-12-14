@@ -81,6 +81,8 @@ export interface SemanticEngine {
       verifyPlan?: (sql: string) => Promise<void>;
       /** Sees the stream's column header before any row is passed on. */
       onHeader?: (columns: QueryColumn[], fields: string[]) => Promise<void>;
+      /** Called once the query's turn at anfra comes, past its lane's queue. */
+      onAdmitted?: () => void;
     },
     onBatch: (
       rows: (string | boolean | null)[][],
@@ -187,7 +189,7 @@ export const ANSWER_CACHE_BYTES = answerCacheBytes(
 // Answers in flight share the heap the api has beyond what it holds with no
 // answer being built and what the kept answers grew past their floor; parsing
 // expands an answer's wire bytes about 7.5 times.
-const ANSWER_HEAP_EXPANSION = 7.5;
+export const ANSWER_HEAP_EXPANSION = 7.5;
 const admission = createQueryAdmission({
   units: ANFRA_QUERIES_IN_FLIGHT,
   heapBytes: Math.max(
@@ -239,6 +241,11 @@ export type EngineOptions = {
   logger?: Logger;
   /** Who sends the query, for the order queries reach anfra in. */
   admission?: QueryAdmissionInput;
+  /**
+   * Called once the query is admitted, before it is sent to anfra. Per query:
+   * queryRows sets it on the options it builds for each call.
+   */
+  onAdmitted?: () => void;
   /** The anfra process to send to while it is served; else the least busy. */
   process?: string;
 };
@@ -736,8 +743,10 @@ async function withAnfraResponse<T>(
   let retried = false;
   const delivery = { delivered: false };
   try {
-    if (operation === "/core.query")
+    if (operation === "/core.query") {
       release = await admitQuery(options, signal, streaming);
+      options.onAdmitted?.();
+    }
     // A process is chosen once the query is admitted, so the choice sees
     // the queries in flight when it is sent.
     lease = processes.take(options.process);
@@ -1330,6 +1339,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
         signal: input.signal,
         answerMaxBytes: input.maxBytes,
         admission: admissionOf(principal, input.place),
+        ...(input.onAdmitted && { onAdmitted: input.onAdmitted }),
       })(
         "/core.query",
         {

@@ -578,6 +578,8 @@ it("upgrades populated 0025 with flood and compact access while preserving peopl
     "0128_auth_changes",
     "0129_catalog_change_notify",
     "0130_kept_answer",
+    "0131_browser_read_limit",
+    "0132_impersonated_read_links",
   ]);
   await upgrade(
     async (db) => {

@@ -1,14 +1,15 @@
 import { HTTPException } from "hono/http-exception";
 import { timed, untimed } from "../http/timing.js";
 import { waitForPublication } from "./query-publication.js";
+import type { ResultWriterSlots } from "./page-read-lanes.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import {
-  catalogTagPolicies,
   type MaskedField,
   type QueryMasking,
   recheckStoredMasking,
   createPlacementReader,
   placementCacheCatalogs,
+  readTagDecisions,
   requestMasking,
   SOURCE_CHECK_PREFIX,
   STORED_RESULT_REFUSAL,
@@ -80,10 +81,18 @@ import { NAME } from "../access/catalog.js";
 import { linkTo, type LinkTarget } from "./links.js";
 import type { Ui } from "./ui.js";
 import type { Principal } from "../access/principal.js";
+import { accessVersion } from "../access/reader-shape.js";
+import {
+  type AnswerFlightLead,
+  type AnswerFlights,
+  answerFlights,
+  joinFlight,
+} from "./answer-flights.js";
 import {
   type AuditEvent,
   type AuditLog,
   AuditUnavailable,
+  batchedAuditLog,
   type QueryLog,
   withLeading,
 } from "../audit/audit-log.js";
@@ -96,6 +105,7 @@ import {
   QUERY_MCP_MAX_BYTES,
   AnfraQueueTimeout,
   ANSWER_CACHE_BYTES,
+  ANSWER_HEAP_EXPANSION,
   QUERY_ANSWER_BYTES_HELD,
   type SemanticEngine,
   SemanticRefusal,
@@ -126,6 +136,7 @@ import {
 import {
   confirmRunsInForce,
   readRunsInForce,
+  readRunsInForceOnce,
   type RunsInForce,
 } from "./lineage-flags.js";
 import { describedMetricTexts, metricText } from "./metric-text.js";
@@ -187,12 +198,18 @@ export type QueryDeps = {
   ui: Ui;
   /** The HMAC key of sha256 masks, from AUTH_SECRET; without it they refuse. */
   maskingKey?: Buffer;
-  /** Where tag policies come from; the catalog's policy_tag nodes by default. */
+  /**
+   * Where tag policies come from, for tests. By default a query masks by the
+   * catalog's policy_tag nodes as its tag catalog read them, in the snapshot
+   * of its digest.
+   */
   tagPolicies?: TagPolicies;
   /** Governed queries' compiled SQL; one per service by default. */
   compiledSql?: CompiledSql;
   /** Answers as anfra sent them, before masking; one per service by default. */
   queryAnswers?: QueryAnswerCache;
+  /** The reads of answers anfra is running, to join; one per service by default. */
+  answerFlights?: AnswerFlights;
   /**
    * Answers kept in Postgres across a restart, masked for a mask set that
    * unmasks no tag; none by default.
@@ -200,6 +217,11 @@ export type QueryDeps = {
   keptAnswers?: KeptAnswerStore;
   /** The clock the compiled SQL's UTC day is read from. */
   now?: () => number;
+  /**
+   * Overrides a whole browser answer's bounds in serialized bytes, each and
+   * together; for tests that prove the fallback to pages.
+   */
+  wholeAnswerBytes?: { each: number; together: number };
 };
 
 export type QueryInput = {
@@ -357,6 +379,11 @@ export interface QueryService {
     input: QueryInput,
     options: QueryOptions,
   ): Promise<QueryAnswer<string | null>>;
+  /**
+   * Why an audit insert of this prepaid read failed, once one has. Its rows
+   * go out together, so one failed insert refuses the whole read.
+   */
+  readAuditFailure?(prepaid: PrepaidRead): Error | undefined;
   queryDataset(
     principal: Principal,
     input: QueryInput,
@@ -379,6 +406,15 @@ export interface QueryService {
       onMasking?: (decision: StoredMasking | null) => void;
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
+      /**
+       * Given with `prepaid`, the query does not wait for its result row to
+       * be written: it hands the write's commit to this callback and returns
+       * the answer. The caller then sends nothing of the answer before that
+       * promise resolves, and refuses the whole read if it rejects (rule 5).
+       * A page read passes it, so its lanes go on to the next query while the
+       * rows of several queries are written in one insert.
+       */
+      okWritten?: (written: Promise<void>) => void;
       /**
        * Admits each anfra call this query makes, a compile or a run. A page
        * read passes one gate for all its queries, so anfra works on a few of
@@ -404,6 +440,21 @@ export interface QueryService {
        * dataset and query it was minted for.
        */
       rowScopeCheck?: RowScopeCheck;
+      /**
+       * A page read's answer: once its rows are read, proved, decided,
+       * audited and masked, it is answered with its first page while the
+       * stored result is published in the background, as an MCP query's is
+       * (decisions/semantic.md). A later page or CSV request waits for that
+       * publication. A signed-in reader's only: never an anonymous one's or a
+       * page export's.
+       */
+      publishInBackground?: boolean;
+      /**
+       * A page read's writer slots: the query takes one before it opens a
+       * result writer and gives it back once the writer holds no result
+       * connection, its background publication settled.
+       */
+      resultWriters?: ResultWriterSlots;
     },
   ): Promise<QueryAnswer>;
 }
@@ -433,17 +484,26 @@ export type PrepaidRead = { readonly kind: "prepaid_read" };
 type Prepaid = {
   principal: Principal;
   limiter: RateLimiter;
-  /** The read's opening token covers its first batch. */
+  /** The read's opening token covers its first batch, or all of a whole read's. */
   credit: number;
+  /** The bucket the read's tokens come from. */
+  bucket: "query" | "browser_read";
   /** Each batch's payment, held from the moment it starts so concurrent first queries share one. */
   paid: Map<string, Promise<void>>;
 };
 const prepaidReads = new WeakMap<object, Prepaid>();
 
-async function takeToken(limiter: RateLimiter, principal: Principal) {
+async function takeToken(
+  limiter: RateLimiter,
+  principal: Principal,
+  bucket: "query" | "browser_read" = "query",
+) {
   let taken: Awaited<ReturnType<RateLimiter["take"]>>;
   try {
-    taken = await limiter.take(principal, "query", "dataset_query");
+    taken =
+      bucket === "browser_read"
+        ? await limiter.take(principal, bucket)
+        : await limiter.take(principal, bucket, "dataset_query");
   } catch (cause) {
     throw unavailable(cause);
   }
@@ -456,14 +516,42 @@ async function takeToken(limiter: RateLimiter, principal: Principal) {
     );
 }
 
-/** Takes the read's opening token and returns the receipt its batches draw on. */
+/**
+ * A signed-in person reading through a browser session: their page and
+ * goals reads draw on the browser bucket. An API key, an OAuth token (MCP,
+ * `mb`), a service account and an anonymous visitor keep paying the query
+ * bucket. An impersonated read is a browser read too, counted for the
+ * person it reads as.
+ */
+export const readsInBrowser = (principal: Principal) =>
+  principal.kind === "person" &&
+  principal.via === "browser" &&
+  principal.connection?.kind === "session";
+
+/**
+ * Takes the read's opening token and returns the receipt its batches draw
+ * on. The opening token pays the first batch, and each further batch draws
+ * one more, from the browser bucket for a browser session's read and the
+ * query bucket for any other. `whole` is a page read's: its queries are
+ * capped at 40 before any runs, so a browser session's one token pays all
+ * its batches. A goals read runs up to 120 queries over as many batches,
+ * so it pays by batch in either bucket.
+ */
 export async function openPrepaidRead(
   limiter: RateLimiter,
   principal: Principal,
+  whole = false,
 ): Promise<PrepaidRead> {
-  await takeToken(limiter, principal);
+  const bucket = readsInBrowser(principal) ? "browser_read" : "query";
+  await takeToken(limiter, principal, bucket);
   const receipt = Object.freeze({ kind: "prepaid_read" as const });
-  prepaidReads.set(receipt, { principal, limiter, credit: 1, paid: new Map() });
+  prepaidReads.set(receipt, {
+    principal,
+    limiter,
+    credit: bucket === "browser_read" && whole ? Number.POSITIVE_INFINITY : 1,
+    bucket,
+    paid: new Map(),
+  });
   return receipt;
 }
 
@@ -488,7 +576,7 @@ export async function payPrepaidBatch(
     state.paid.set(batch, Promise.resolve());
     return;
   }
-  const payment = takeToken(state.limiter, principal);
+  const payment = takeToken(state.limiter, principal, state.bucket);
   state.paid.set(batch, payment);
   try {
     await payment;
@@ -503,6 +591,59 @@ export async function payPrepaidBatch(
 export const QUERY_SEND_GRACE_MS = 5000;
 export const QUERY_MINIMUM_SEND_BYTES_PER_SECOND = 256 * 1024;
 const ANSWER_SHARE = QUERY_ANSWER_BYTES_HELD / 2;
+
+type WholeCell = string | boolean | null;
+// A signed-in browser read's whole answer is sent in the read, not paged
+// from its stored result, since the browser reads every page of it at once
+// (decisions/semantic.md). Each at most what one principal's held-answer
+// share admits, in serialized bytes; together at most a quarter of the heap
+// the api's sizing gives kept answers, and never less than one. Past either,
+// the answer is paged as before.
+const WHOLE_ANSWER_MAX_BYTES = ANSWER_SHARE / 2;
+const WHOLE_ANSWERS_BYTES = Math.max(
+  WHOLE_ANSWER_MAX_BYTES,
+  // Rows take about ANSWER_HEAP_EXPANSION times their serialized bytes on
+  // the heap, which is what the kept answers' sizing counts.
+  Math.floor(ANSWER_CACHE_BYTES / 4 / ANSWER_HEAP_EXPANSION),
+);
+/** Serialized bytes of whole answers being gathered now, for tests. */
+export const wholeAnswersHeld = () => wholeAnswersBytes;
+let wholeAnswersBytes = 0;
+function wholeAnswer(
+  bounds = { each: WHOLE_ANSWER_MAX_BYTES, together: WHOLE_ANSWERS_BYTES },
+) {
+  let rows: WholeCell[][] | undefined = [];
+  let bytes = 0;
+  const release = () => {
+    wholeAnswersBytes -= bytes;
+    bytes = 0;
+    rows = undefined;
+  };
+  return {
+    /** Keeps the batch, or gives the whole answer up past either bound. */
+    add(batch: readonly (readonly WholeCell[])[]) {
+      if (rows === undefined) return;
+      let added = 0;
+      for (const row of batch)
+        added += Buffer.byteLength(JSON.stringify(row)) + 1;
+      if (
+        bytes + added > bounds.each ||
+        wholeAnswersBytes + added > bounds.together
+      ) {
+        release();
+        return;
+      }
+      wholeAnswersBytes += added;
+      bytes += added;
+      for (const row of batch) rows.push([...row]);
+    },
+    /** Every row, or undefined once given up or released. */
+    get rows(): WholeCell[][] | undefined {
+      return rows;
+    },
+    release,
+  };
+}
 export const QUERY_BUDGET_RETRY_SECONDS = Math.ceil(
   QUERY_SEND_GRACE_MS / 1000 +
     ANSWER_SHARE / 2 / QUERY_MINIMUM_SEND_BYTES_PER_SECOND,
@@ -857,6 +998,58 @@ export function metricSources(
   metric: string,
   dimensions?: Map<string, boolean | null>,
 ) {
+  const { fields, models, texts } = definitionSources(definition);
+  // A dimension of the relationships is a field, never a definition to follow.
+  const has = (name: string) =>
+    fields.has(name) || dimensions?.has(name) === true;
+  const read = new Set<string>();
+  const named = new Set([metric]);
+  let regrouped = false,
+    overrides = false;
+  for (const name of named) {
+    const text = dimensions?.has(name) ? NO_DEFINITION : texts(name);
+    regrouped ||= text.regroups;
+    overrides ||= text.overrides;
+    for (const word of text.words) {
+      const model = word.split(".")[0] ?? "";
+      if (models.has(model)) read.add(model);
+      regrouped ||=
+        (models.has(model) && word.includes(".") && !has(word)) ||
+        (dimensions?.has(word) === true && dimensions.get(word) !== false);
+      if (has(word)) named.add(word);
+    }
+  }
+  return { models: read, regrouped: regrouped || overrides, overrides };
+}
+
+/** What a definition's text says for metricSources: the words it names, and whether it regroups. */
+type DefinitionText = {
+  words: readonly string[];
+  regroups: boolean;
+  overrides: boolean;
+};
+const NO_DEFINITION: DefinitionText = {
+  words: [],
+  regroups: false,
+  overrides: false,
+};
+
+/**
+ * A dataset's definitions are replaced, never changed, when anfra shows them
+ * again, so the fields they define and each definition's words are read once
+ * per definition object, not on every query.
+ */
+const sourcesOf = new WeakMap<
+  ShowDataset,
+  {
+    fields: Map<string, string | undefined>;
+    models: Set<string>;
+    texts: (name: string) => DefinitionText;
+  }
+>();
+function definitionSources(definition: ShowDataset) {
+  const kept = sourcesOf.get(definition);
+  if (kept) return kept;
   const fields = new Map([
     ...(definition.metrics ?? []).map(
       (field) => [field.name, field.definition] as const,
@@ -871,32 +1064,33 @@ export function metricSources(
       ),
     ),
   ]);
-  for (const name of dimensions?.keys() ?? []) fields.set(name, undefined);
-  const models = new Set(definition.models?.map((model) => model.name));
-  const read = new Set<string>();
-  const named = new Set([metric]);
-  let regrouped = false,
-    overrides = false;
-  for (const name of named) {
+  const read = new Map<string, DefinitionText>();
+  const texts = (name: string) => {
+    const known = read.get(name);
+    if (known) return known;
     // Filter exclusions do not supply the metric's rows or regroup them.
     const text = scanWarningText(fields.get(name) ?? "").source.replace(
       /\bof_all(?:_except)?\s*\([^()]*\)/g,
       "",
     );
-    regrouped ||= /\bdimensionalize\s*\(/.test(text);
-    overrides ||= /\bwith_relationships\s*\(/.test(text);
-    for (const [word] of text.matchAll(
-      /\b[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?\b/g,
-    )) {
-      const model = word.split(".")[0] ?? "";
-      if (models.has(model)) read.add(model);
-      regrouped ||=
-        (models.has(model) && word.includes(".") && !fields.has(word)) ||
-        (dimensions?.has(word) === true && dimensions.get(word) !== false);
-      if (fields.has(word)) named.add(word);
-    }
-  }
-  return { models: read, regrouped: regrouped || overrides, overrides };
+    const found: DefinitionText = {
+      words: [...text.matchAll(/\b[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?\b/g)].map(
+        ([word]) => word,
+      ),
+      regroups: /\bdimensionalize\s*\(/.test(text),
+      overrides: /\bwith_relationships\s*\(/.test(text),
+    };
+    // Only a field the definition holds is kept: the names are its own.
+    if (fields.has(name)) read.set(name, found);
+    return found;
+  };
+  const sources = {
+    fields,
+    models: new Set(definition.models?.map((model) => model.name)),
+    texts,
+  };
+  sourcesOf.set(definition, sources);
+  return sources;
 }
 
 /**
@@ -1265,7 +1459,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
     pool,
     placementCacheCatalogs(catalog.names().length),
   );
-  const tagPolicies = deps.tagPolicies ?? catalogTagPolicies(pool);
+  // Absent, a query masks by the policies its tag catalog read in the
+  // snapshot of its digest.
+  const tagPolicies = deps.tagPolicies;
   const logger = deps.logger ?? createLogger("warn");
   // Compiled SQL lives with the service, as definitions do; its key also
   // holds the served AML, the runs in force and the UTC day.
@@ -1274,8 +1470,65 @@ export function createQueryService(deps: QueryDeps): QueryService {
   // under; each also names the mask set of the reader that filled it.
   const queryAnswers =
     deps.queryAnswers ?? queryAnswerCache({ bytes: ANSWER_CACHE_BYTES });
+  const flights = deps.answerFlights ?? answerFlights();
   const keptAnswers = deps.keptAnswers;
   const now = deps.now ?? Date.now;
+  // One audit log per page or goals read: its queries' rows are written
+  // together, a few inserts per read instead of one per row.
+  const readLogs = new WeakMap<
+    PrepaidRead,
+    ReturnType<typeof batchedAuditLog>
+  >();
+  const readLog = (
+    prepaid: PrepaidRead | undefined,
+    principal: Principal,
+  ): AuditLog => {
+    // Only the read's own receipt, for its own reader, shares its log.
+    if (
+      prepaid === undefined ||
+      prepaidReads.get(prepaid)?.principal !== principal
+    )
+      return audit;
+    let log = readLogs.get(prepaid);
+    if (log === undefined) {
+      log = batchedAuditLog(audit);
+      readLogs.set(prepaid, log);
+    }
+    return log;
+  };
+  // One page or goals read's runs in force and tag decisions, shared by its
+  // queries: each query still confirms its own answer and records its own tags.
+  const readShares = new WeakMap<
+    PrepaidRead,
+    {
+      runs: ReturnType<typeof readRunsInForceOnce>;
+      tags: ReturnType<typeof readTagDecisions>;
+      sync: () => Promise<string | null>;
+      rowPolicy: (dataset: string) => Promise<boolean>;
+    }
+  >();
+  const readShare = (
+    prepaid: PrepaidRead | undefined,
+    principal: Principal,
+  ) => {
+    // Only the read's own receipt, for its own reader, shares them.
+    if (
+      prepaid === undefined ||
+      prepaidReads.get(prepaid)?.principal !== principal
+    )
+      return undefined;
+    let share = readShares.get(prepaid);
+    if (share === undefined) {
+      share = {
+        runs: readRunsInForceOnce(pool),
+        tags: readTagDecisions(authorizer, principal, tagPolicies),
+        sync: latestSyncOnce(),
+        rowPolicy: rowPolicyOnce(),
+      };
+      readShares.set(prepaid, share);
+    }
+    return share;
+  };
   // Definitions change on redeploy: a successful read lives until a later
   // passed catalog sync (governedMetricNames).
   const governedNames = new Map<
@@ -1300,7 +1553,64 @@ export function createQueryService(deps: QueryDeps): QueryService {
   const relationshipReads = new Map<string, RelationshipEntry>();
   const LATEST_SYNC =
     "select id from catalog_sync where status = 'passed' order by finished_at desc nulls last, started_at desc limit 1";
-  function datasetRelationships(dataset: string) {
+  /**
+   * Whether the published catalog's row policy of a dataset matches the
+   * one this api was built with (publishedRowPolicies).
+   */
+  const rowPolicyMatches = async (dataset: string) =>
+    (await publishedRowPolicies(pool, catalog, [dataset])).get(dataset)
+      ?.matches === true;
+  /**
+   * One read's row policy check of each dataset, read when its first query
+   * is decided and shared by the rest, as the latest sync is. A catalog sync
+   * during the read that newly marks a dataset row scoped, or changes its
+   * digest, refuses the read's later queries only at the next read; a
+   * publish is still refused by the confirm of each query whose masking read
+   * came before it. A failed read is not shared: the next query reads again.
+   */
+  const rowPolicyOnce = () => {
+    const reads = new Map<string, Promise<boolean>>();
+    return (dataset: string) => {
+      let reading = reads.get(dataset);
+      if (reading === undefined) {
+        const mine = rowPolicyMatches(dataset);
+        reading = mine;
+        reads.set(dataset, mine);
+        mine.catch(() => {
+          if (reads.get(dataset) === mine) reads.delete(dataset);
+        });
+      }
+      return reading;
+    };
+  };
+  /** The latest passed catalog sync, null for none. */
+  const latestSync = async () =>
+    (await pool.query<{ id: string }>(LATEST_SYNC)).rows[0]?.id ?? null;
+  /**
+   * One read's latest passed sync, read when its first query asks and
+   * shared by the rest, as the read's runs in force are: the caches it
+   * validates hold the definitions of the sync the read began under, and a
+   * redeploy during the read reaches the next read. A publish during the
+   * read is refused by each query's runs-in-force confirm, not here. A
+   * failed read is not shared: the next query reads again.
+   */
+  const latestSyncOnce = () => {
+    let reading: Promise<string | null> | undefined;
+    return () => {
+      if (reading === undefined) {
+        const mine = latestSync();
+        reading = mine;
+        mine.catch(() => {
+          if (reading === mine) reading = undefined;
+        });
+      }
+      return reading;
+    };
+  };
+  function datasetRelationships(
+    dataset: string,
+    sync: () => Promise<string | null> = latestSync,
+  ) {
     const cached = relationshipReads.get(dataset);
     if (cached && !cached.finished) return cached;
     const entry: RelationshipEntry = { done: Promise.resolve() };
@@ -1308,8 +1618,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     entry.done = (async () => {
       try {
         if (cached) {
-          const { rows } = await pool.query<{ id: string }>(LATEST_SYNC);
-          if ((rows[0]?.id ?? null) === cached.sync) {
+          if ((await sync()) === cached.sync) {
             Object.assign(entry, {
               value: cached.value,
               fields: cached.fields,
@@ -1369,6 +1678,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
   async function governedMetricNames(
     dataset: string,
     signal: AbortSignal,
+    latest: () => Promise<string | null> = latestSync,
   ): Promise<ReadonlySet<string>> {
     // A read holds for the passed catalog sync it was taken under, as
     // relationships do: a publish or redeploy writes a new sync, and the next
@@ -1376,8 +1686,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     // the sync cannot be read, nothing cached is trusted.
     let sync: string | null | undefined;
     try {
-      const { rows } = await pool.query<{ id: string }>(LATEST_SYNC);
-      sync = rows[0]?.id ?? null;
+      sync = await latest();
     } catch {
       sync = undefined;
     }
@@ -1413,6 +1722,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     plan: ReturnType<typeof warningPlan>,
     columns: QueryColumn[],
     repeats: (name: string) => boolean,
+    sync: () => Promise<string | null> = latestSync,
   ): Promise<QueryWarning[]> {
     const started = performance.now();
     if (plan.unchecked) return [notChecked(plan.unchecked)];
@@ -1428,7 +1738,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     const fields = new Set([...plan.filters, ...plan.breakdowns]);
     const relationships =
       requested.length && fields.size
-        ? datasetRelationships(dataset)
+        ? datasetRelationships(dataset, sync)
         : undefined;
     if (relationships && !relationships.finished) {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1626,6 +1936,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
      * on its written() before anfra is called (queryDataset).
      */
     begun?: QueryLog,
+    /** A page or goals read's shared row policy check (readShare). */
+    rowPolicy: (dataset: string) => Promise<boolean> = rowPolicyMatches,
   ): Promise<void> {
     const deny = (reason: string, answer: ServiceError) =>
       refuse(principal, requestId, auditAction, name, reason, answer, log);
@@ -1647,9 +1959,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       if (
         attr !== null &&
         allowed === true &&
-        (action === "describe" ||
-          (await publishedRowPolicies(pool, catalog, [name])).get(name)
-            ?.matches === true)
+        (action === "describe" || (await rowPolicy(name)))
       ) {
         const decided: AuditEvent = {
           principal,
@@ -1695,7 +2005,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
     call: () => Promise<T>,
     describeResult: (result: T) => Partial<AuditEvent> = () => ({}),
     signal?: AbortSignal,
+    /**
+     * Where the result row goes, and, given `handOff`, who waits for it:
+     * the call returns once the row is begun and `handOff` holds its commit.
+     */
+    resultRow?: {
+      log: AuditLog;
+      handOff?: (written: Promise<void>) => void;
+    },
   ): Promise<T> {
+    const log = resultRow?.log ?? audit;
     const started = performance.now();
     const took = () => Math.round(performance.now() - started);
     let result: { value: T } | undefined;
@@ -1703,7 +2022,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       result = { value: await call() };
     } catch (error) {
       const answer = engineFailure(error, principal);
-      await audit.record({
+      await log.record({
         ...event,
         principal,
         requestId,
@@ -1731,17 +2050,26 @@ export function createQueryService(deps: QueryDeps): QueryService {
     };
     if (signal?.aborted) discard();
     else signal?.addEventListener("abort", discard, { once: true });
-    await audit
-      .record({
-        ...event,
-        ...summary,
-        principal,
-        requestId,
-        decision: "allow",
-        durationMs: took(),
-        status: "ok",
-      })
-      .finally(() => signal?.removeEventListener("abort", discard));
+    const written = log.record({
+      ...event,
+      ...summary,
+      principal,
+      requestId,
+      decision: "allow",
+      durationMs: took(),
+      status: "ok",
+    });
+    // Handed on only while the result is still wanted: an aborted call
+    // waits for its row here and throws below, as it always has.
+    if (resultRow?.handOff !== undefined && signal?.aborted !== true) {
+      // The caller sends nothing of the result before this commits.
+      void written.catch(() => undefined);
+      resultRow.handOff(written);
+      signal?.removeEventListener("abort", discard);
+    } else
+      await written.finally(() =>
+        signal?.removeEventListener("abort", discard),
+      );
     const completed = result;
     signal?.throwIfAborted();
     return completed.value;
@@ -2004,7 +2332,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
 
   const implementation: Omit<
     QueryService,
-    "queryDataset" | "queryPageDataset"
+    "queryDataset" | "queryPageDataset" | "readAuditFailure"
   > & {
     queryDataset(
       principal: Principal,
@@ -2348,10 +2676,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
         sourceCheck,
         onMasking,
         prepaid,
+        okWritten,
         anfraGate,
         boundByExport,
         rowScopeCheck,
         place,
+        publishInBackground = false,
+        resultWriters,
       } = {},
       inline = false,
     ) =>
@@ -2373,8 +2704,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
         // without collapsing their queries onto that unique key. The link row
         // is written with the query's decision row, in one statement, before
         // anfra is called; a query refused before its decision writes it alone.
+        // A page or goals read's rows go out together (batchedAuditLog).
+        const rowLog = readLog(prepaid, principal);
         const log = withLeading(
-          audit,
+          rowLog,
           parentRequestId === undefined
             ? undefined
             : {
@@ -2402,8 +2735,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
           throw error;
         }
         let release: (() => void) | undefined;
+        // This request's read of an answer, which readers of its shape join,
+        // and the listener that ends it with the request's deadline.
+        let flightLead: AnswerFlightLead | undefined;
+        let unlistenFlight: (() => void) | undefined;
         let writer: ResultWriter | undefined;
         let staged: ReturnType<typeof stageInlinePage>;
+        let whole: ReturnType<typeof wholeAnswer> | undefined;
+        // The read's writer slot, held until the writer's connection is free.
+        let writerSlot: (() => void) | undefined;
         let storedId: string | undefined;
         let storedRows = 0,
           storedBytes = 0;
@@ -2427,6 +2767,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               prepaidReads.get(prepaid)?.principal === principal,
             log,
             log,
+            readShare(prepaid, principal)?.rowPolicy,
           );
           const rules = resolvedRowRules(catalog, principal, dataset);
           const rowScope = rowScopeFingerprint(catalog, principal, dataset);
@@ -2470,15 +2811,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
           // The runs in force, read once: the masking reads their lineage,
           // and they are read again after anfra answers, so a publish or
           // rollback that begins in between refuses the answer instead of
-          // serving a generation the masking was not read for.
+          // serving a generation the masking was not read for. A page or
+          // goals read's queries share the reads (readRunsInForceOnce).
           let inForce: RunsInForce | undefined;
+          const share = readShare(prepaid, principal);
           try {
-            inForce = await readRunsInForce(pool);
+            inForce = await (share?.runs.before() ?? readRunsInForce(pool));
             masking = await requestMasking({
               placements,
               db: pool,
               authorizer,
-              policies: tagPolicies,
+              ...(tagPolicies !== undefined && { policies: tagPolicies }),
               principal,
               dataset,
               key: maskingKey,
@@ -2488,8 +2831,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
               unavailable,
               runsInForce: inForce,
               ...(sourceCheck !== undefined && { sourceCheck }),
-              // A page or goals read's queries share one validated catalog.
+              // A page or goals read's queries share one validated catalog,
+              // and decide each tag once.
               ...(prepaid !== undefined && { request: prepaid }),
+              ...(share !== undefined && { decisions: share.tags }),
             });
           } catch (error) {
             if (error instanceof AuditUnavailable) throw error;
@@ -2511,7 +2856,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
           const confirmRuns = () =>
             inForce === undefined
               ? Promise.resolve()
-              : confirmRunsInForce(pool, inForce);
+              : share !== undefined
+                ? share.runs.confirm(inForce)
+                : confirmRunsInForce(pool, inForce);
           // The native functions the dataset's own definitions name through a
           // passthrough, read with them below; none until they are read.
           let governedNatives: ReadonlySet<string> = new Set();
@@ -2653,7 +3000,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
               const offList = passthroughOffList(aql, callerInput);
               if (offList) throw passthroughNotAllowed(offList);
               // Resolve definitions before the result writer opens a transaction.
-              const governed = await governedMetricNames(dataset, deadline);
+              const governed = await governedMetricNames(
+                dataset,
+                deadline,
+                share?.sync,
+              );
               deadline.throwIfAborted();
               governedNatives = datasetPassthroughNatives(
                 definitions.get(dataset),
@@ -2693,12 +3044,29 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 principal.via === "mcp" &&
                 prepareAnswer !== undefined &&
                 answerMaxBytes === QUERY_MCP_MAX_BYTES;
+              const handoff =
+                mcpHandoff ||
+                (publishInBackground &&
+                  principal.kind !== "anonymous" &&
+                  principal.page_export === undefined);
+              // A browser that asked for a complete answer gets every row of
+              // it, masked as the stored rows are, while those publish.
+              if (
+                inline &&
+                handoff &&
+                !sort &&
+                principal.kind === "person" &&
+                principal.via === "browser"
+              )
+                whole = wholeAnswer(deps.wholeAnswerBytes);
               const openWriter = async () => {
+                if (writer === undefined && writerSlot === undefined)
+                  writerSlot = await resultWriters?.acquire(deadline);
                 const active = (writer ??= await results.create(principal, {
                   dataset,
                   aqlHash: requestedHash,
                   columns,
-                  allowHandoff: mcpHandoff,
+                  allowHandoff: handoff,
                   ...(!sort && { firstPageSize: page_size ?? 100 }),
                   rowScope,
                   // Read when the answer is finished, after every tag it
@@ -2774,11 +3142,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 keptAnswers?.enabled === true
                   ? keptAnswers
                   : undefined;
+              // A read of this answer for a reader of this shape that anfra is
+              // running, such as the warm-up's after a start: wait for it,
+              // then look up what it kept, through this reader's own proof
+              // and masking below. A reader of another shape never waits.
+              const flightKey =
+                answerKey === null
+                  ? null
+                  : `${answerKey}:${accessVersion(principal)}`;
+              const flight =
+                flightKey === null ? undefined : flights.running(flightKey);
+              if (flight !== undefined) await joinFlight(flight, deadline);
               let keptAnswer =
                 answerKey === null
                   ? undefined
                   : (queryAnswers.header(answerKey) ??
                     (await keptStore?.header(answerKey)));
+
               // fixedDates: its SQL holds on every day, kept without the day.
               // dayDates: its SQL holds through this UTC day, which the kept
               // answer's key holds: a relative period of a day or coarser
@@ -2852,11 +3232,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 if (!executionVerified) throw notFound("not_found");
                 // Kept as anfra sent it; every reader's rows are masked below.
                 recorder?.add(received);
+                // Too large to keep: whoever waits runs its own now.
+                if (recorder?.over) flightLead?.end({ kept: false });
                 // Masked here, before the batch is kept, stored or paged.
                 const rows =
                   masking && !masked ? masking.mask(received) : received;
                 signal.throwIfAborted();
                 lease.signal.throwIfAborted();
+                whole?.add(rows);
                 if (!staged?.append(rows)) {
                   const active = await openWriter();
                   if (signal.aborted || lease.signal.aborted) {
@@ -2923,8 +3306,39 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   };
                 }
               }
-              if (replayed === undefined && answerKey !== null)
+              if (replayed === undefined && answerKey !== null) {
                 recorder = answerRecorder();
+                // anfra runs it: this request leads its key, unless another
+                // read does or the answer cannot be kept, as a window of
+                // hours never is. Readers join it once anfra admits the run,
+                // and stop waiting when its deadline ends it.
+                if (
+                  flightKey !== null &&
+                  !(proved !== undefined && hasIntradayBound(proved.sql))
+                ) {
+                  const lead = flights.lead(flightKey);
+                  if (lead !== undefined) {
+                    flightLead = lead;
+                    const end = () => {
+                      lead.end();
+                    };
+                    deadline.addEventListener("abort", end, { once: true });
+                    unlistenFlight = () => {
+                      deadline.removeEventListener("abort", end);
+                    };
+                  }
+                }
+              }
+              // The SQL anfra runs is known: an unproved read becomes joinable
+              // now, and a read bounded in hours keeps nothing, so whoever
+              // waits for it runs its own.
+              const planKnown =
+                (check: (sql: string) => Promise<void>) =>
+                async (sql: string) => {
+                  if (hasIntradayBound(sql)) flightLead?.end({ kept: false });
+                  else if (proved === undefined) flightLead?.start();
+                  await check(sql);
+                };
               const runRows = () =>
                 engine
                   .queryRows(
@@ -2936,46 +3350,54 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       limit: rowLimit,
                       signal: deadline,
                       ...(place !== undefined && { place }),
-                      verifyPlan: !proveFirst
-                        ? verifyFunctions
-                        : async (sql: string) => {
-                            stream.matched = sql === proved?.sql;
-                            // Kept SQL must be the SQL anfra runs. Otherwise the
-                            // kept SQL is dropped, and the SQL anfra runs is
-                            // proved here, before its first row is read, as a
-                            // fresh compile anfra compiles differently is: this
-                            // request's own proof, and nothing of it kept. A
-                            // deploy or UTC midnight came between, or a dataset
-                            // digest missed an input of its compile; the
-                            // warning shows the last. A proof that refuses the
-                            // SQL refuses the answer, as for any compile.
-                            if (
-                              !stream.matched &&
-                              proved?.kept &&
-                              sqlDay !== undefined &&
-                              utcDayOf(now()) !== sqlDay
-                            ) {
-                              if (proved.key) compiledSql.delete(proved.key);
-                              logger.info(
-                                "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
-                                { dataset, reason: "compiled_day_ended" },
-                              );
-                            } else if (!stream.matched && proved?.kept) {
-                              if (proved.key) compiledSql.delete(proved.key);
-                              if (answerKey !== null) {
-                                queryAnswers.delete(answerKey);
-                                keptStore?.delete(answerKey);
+                      verifyPlan: planKnown(
+                        !proveFirst
+                          ? verifyFunctions
+                          : async (sql: string) => {
+                              stream.matched = sql === proved?.sql;
+                              // Kept SQL must be the SQL anfra runs. Otherwise the
+                              // kept SQL is dropped, and the SQL anfra runs is
+                              // proved here, before its first row is read, as a
+                              // fresh compile anfra compiles differently is: this
+                              // request's own proof, and nothing of it kept. A
+                              // deploy or UTC midnight came between, or a dataset
+                              // digest missed an input of its compile; the
+                              // warning shows the last. A proof that refuses the
+                              // SQL refuses the answer, as for any compile.
+                              if (
+                                !stream.matched &&
+                                proved?.kept &&
+                                sqlDay !== undefined &&
+                                utcDayOf(now()) !== sqlDay
+                              ) {
+                                if (proved.key) compiledSql.delete(proved.key);
+                                logger.info(
+                                  "anfra ran a new UTC day's SQL for kept SQL; proving it as a fresh compile",
+                                  { dataset, reason: "compiled_day_ended" },
+                                );
+                              } else if (!stream.matched && proved?.kept) {
+                                if (proved.key) compiledSql.delete(proved.key);
+                                if (answerKey !== null) {
+                                  queryAnswers.delete(answerKey);
+                                  keptStore?.delete(answerKey);
+                                }
+                                logger.warn(
+                                  "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
+                                  { dataset, reason: "compiled_plan_changed" },
+                                );
                               }
-                              logger.warn(
-                                "anfra ran SQL other than the kept SQL proved for it; proving it as a fresh compile",
-                                { dataset, reason: "compiled_plan_changed" },
-                              );
-                            }
-                            await proveFirst(sql);
-                            executionVerified = true;
-                          },
+                              await proveFirst(sql);
+                              executionVerified = true;
+                            },
+                      ),
                       onHeader,
                       maxBytes,
+                      // Its turn at anfra came: readers of its key may join
+                      // a read whose SQL was proved; an unproved one waits
+                      // for its SQL (planKnown).
+                      onAdmitted: () => {
+                        if (proved !== undefined) flightLead?.start();
+                      },
                     },
                     onBatch,
                   )
@@ -2987,6 +3409,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.
               const noTimestampBounds = !hasIntradayBound(streamed.sql);
+              // Whether this run's answer was kept for the readers after it.
+              let answerKept = false;
               if (
                 noTimestampBounds &&
                 (fixedDates ||
@@ -3111,7 +3535,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     limit: rowLimit,
                     maxBytes,
                   };
-                  queryAnswers.keep(answerKey, answer, parts);
+                  answerKept = queryAnswers.keep(answerKey, answer, parts);
                   // Kept across a restart too, masked for this mask set,
                   // only when it shows no tagged value in the clear.
                   if (
@@ -3136,6 +3560,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   }
                 }
               }
+              // Whoever waits for this read looks it up now, or runs its own.
+              flightLead?.end({ kept: answerKept });
               deadline.throwIfAborted();
               const stored =
                 staged && !streamed.has_more
@@ -3144,7 +3570,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       await openWriter()
                     ).finish(
                       sha256(streamed.sql),
-                      mcpHandoff
+                      handoff
                         ? { pool, pageSize: page_size ?? 100, sort }
                         : undefined,
                     );
@@ -3178,9 +3604,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   isMeasure: column.isMeasure || metrics.has(column.fieldName),
                 }));
               }
+              // Every stored row, when the read kept them all.
+              let wholeRows =
+                stored.id !== null && whole?.rows?.length === stored.totalRows
+                  ? whole.rows
+                  : undefined;
               const firstPage = (size = page_size ?? 100) => {
+                if (wholeRows !== undefined) size = wholeRows.length;
                 const held =
-                  stored.id === null ? stored.completePage : stored.firstPage;
+                  stored.id === null
+                    ? stored.completePage
+                    : (wholeRows ?? stored.firstPage);
                 if (held === undefined) {
                   if (stored.id === null)
                     throw new Error("Missing inline rows");
@@ -3233,6 +3667,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       const index = streamed.fields.indexOf(name);
                       return !differs[index] && firstRow?.[index] != null;
                     },
+                    share?.sync,
                   )),
                 );
               const build = () => ({
@@ -3281,35 +3716,58 @@ export function createQueryService(deps: QueryDeps): QueryService {
               )
                 throw new AnswerTooLarge(pageBytes(), answerMaxBytes);
               const sqlHash = answer.sql_hash;
-              const rows = answer.result.records.length;
-              answers.set(answer, {
-                sizing: new WeakRef(answer),
-                mcp: answerMaxBytes === QUERY_MCP_MAX_BYTES,
-                principal: `${principal.kind}:${principal.id}`,
-                dropped: (code) =>
-                  audit.record({
-                    principal,
-                    requestId,
-                    action: "query",
-                    resource: { kind: "dataset", id: dataset },
-                    dataset,
-                    aqlHash: requestedHash,
-                    ...(rowScope === null && { sqlHash }),
-                    rows,
-                    decision: "allow",
-                    status: code,
-                  }),
-              });
+              const register = (sent: typeof answer) => {
+                const rows = sent.result.records.length;
+                answers.set(sent, {
+                  sizing: new WeakRef(sent),
+                  mcp: answerMaxBytes === QUERY_MCP_MAX_BYTES,
+                  principal: `${principal.kind}:${principal.id}`,
+                  dropped: (code) =>
+                    audit.record({
+                      principal,
+                      requestId,
+                      action: "query",
+                      resource: { kind: "dataset", id: dataset },
+                      dataset,
+                      aqlHash: requestedHash,
+                      ...(rowScope === null && { sqlHash }),
+                      rows,
+                      decision: "allow",
+                      status: code,
+                    }),
+                });
+              };
+              register(answer);
               if (prepareAnswer) {
                 requireStoredAnswer(answer);
                 release = await prepareAnswer(answer, lease.signal);
               } else {
-                release = bufferQueryAnswer(
-                  answer,
-                  Buffer.byteLength(JSON.stringify(answer)),
-                  lease.signal,
-                );
+                try {
+                  release = bufferQueryAnswer(
+                    answer,
+                    Buffer.byteLength(JSON.stringify(answer)),
+                    lease.signal,
+                  );
+                } catch (error) {
+                  // A whole answer the held budget cannot take now is paged.
+                  if (
+                    !(error instanceof AnswerBudgetFull) ||
+                    wholeRows === undefined
+                  )
+                    throw error;
+                  wholeRows = undefined;
+                  whole?.release();
+                  first = await firstPage();
+                  answer = build();
+                  register(answer);
+                  release = bufferQueryAnswer(
+                    answer,
+                    Buffer.byteLength(JSON.stringify(answer)),
+                    lease.signal,
+                  );
+                }
               }
+              whole?.release();
               return answer;
             },
             (result) => ({
@@ -3322,6 +3780,37 @@ export function createQueryService(deps: QueryDeps): QueryService {
               metrics,
             }),
             responseSignal,
+            {
+              log: rowLog,
+              ...(okWritten !== undefined &&
+                prepaid !== undefined && {
+                  handOff: (written: Promise<void>) => {
+                    const committed = written.catch((error: unknown) => {
+                      // Not on record, so never answered: the read fails
+                      // now. Nothing links to the stored result, which goes
+                      // as on any failure, once a background publication of
+                      // it has settled.
+                      const unlinked = storedId;
+                      if (unlinked)
+                        void (async () => {
+                          await writer?.settled().catch(() => undefined);
+                          await pool.query(
+                            "delete from query_result where id = $1 and principal_kind = $2 and principal_id = $3",
+                            [unlinked, principal.kind, principal.id],
+                          );
+                        })().catch((failure: unknown) => {
+                          pool.emit("error", failure);
+                        });
+                      throw error;
+                    });
+                    // Handled here too: a query that throws after handing it
+                    // on leaves no one to wait on it, and an unhandled
+                    // rejection would end the process.
+                    void committed.catch(() => undefined);
+                    okWritten(committed);
+                  },
+                }),
+            },
           );
           if (!responseSignal || responseSignal.aborted) close();
           onMasking?.(masking?.stored() ?? null);
@@ -3347,8 +3836,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
             throw error.cause;
           throw error;
         } finally {
+          unlistenFlight?.();
+          flightLead?.end();
           staged?.take();
+          whole?.release();
           leave();
+          const free = writerSlot;
+          if (free !== undefined) {
+            if (writer === undefined) free();
+            else void writer.settled().then(free);
+          }
         }
       }),
   };
@@ -3365,6 +3862,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     },
     queryPageDataset: (principal, input, options) =>
       implementation.queryDataset(principal, input, options, true),
+    readAuditFailure: (prepaid) => readLogs.get(prepaid)?.failure(),
   };
 }
 

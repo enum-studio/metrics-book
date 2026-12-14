@@ -468,6 +468,84 @@ it("lets Postgres bound evidence at 256 KiB and refuses oversized UTF-8 with a s
   ).toEqual([]);
 });
 
+it("records concurrent evidence in one insert and refuses only a batch's own bad rows", async () => {
+  // A pool that counts its statements, so the test sees the round trips.
+  const counted = new pg.Pool({ connectionString: roleUrl("api_rw") });
+  const statements: string[] = [];
+  const query = counted.query.bind(counted) as (
+    ...request: unknown[]
+  ) => Promise<unknown>;
+  (counted as { query: unknown }).query = (...request: unknown[]) => {
+    statements.push(String(request[0]));
+    return query(...request);
+  };
+  const batched = createQueryEvidence(counted, GIT_SHA);
+  try {
+    const good = Array.from({ length: 5 }, () => randomUUID());
+    directIds.push(...good);
+    await Promise.all(
+      good.map((request_id, at) =>
+        batched.record({ request_id, sql: `select ${String(at)}` }),
+      ),
+    );
+    // Recorded in one turn of the event loop: one insert holds them all.
+    expect(statements).toHaveLength(1);
+    expect(
+      (
+        await pool.query<{ sql: string }>(
+          "select sql from query_execution where request_id = any($1::uuid[]) order by sql",
+          [good],
+        )
+      ).rows.map((row) => row.sql),
+    ).toEqual(good.map((_, at) => `select ${String(at)}`));
+
+    // A batch holding a duplicate id and an oversized plan: each of those
+    // callers is refused as alone, with its own safe code, and the others
+    // are recorded.
+    const kept = [randomUUID(), randomUUID()];
+    const oversized = randomUUID();
+    directIds.push(...kept, oversized);
+    statements.length = 0;
+    const [first, duplicate, tooLarge, second] = [
+      batched.record({ request_id: kept[0] ?? "", sql: "select 'kept'" }),
+      batched.record({ request_id: good[0] ?? "", sql: "select 'again'" }),
+      batched.record({
+        request_id: oversized,
+        sql: "é".repeat(128 * 1024) + "a",
+      }),
+      batched.record({ request_id: kept[1] ?? "", sql: "select 'kept'" }),
+    ];
+    // Every caller's promise is handled at once: whichever row settles
+    // first, none is left unhandled while another is awaited.
+    await Promise.all([
+      first,
+      second,
+      rejectsSafely(duplicate, "query_evidence_unavailable"),
+      rejectsSafely(tooLarge, "query_evidence_too_large"),
+    ]);
+    // The batch, then each of its four rows alone.
+    expect(statements).toHaveLength(5);
+    expect(
+      (
+        await pool.query<{ request_id: string; sql: string }>(
+          "select request_id, sql from query_execution where request_id = any($1::uuid[]) order by request_id",
+          [[...kept, oversized, good[0]]],
+        )
+      ).rows,
+    ).toEqual(
+      [
+        { request_id: kept[0], sql: "select 'kept'" },
+        { request_id: kept[1], sql: "select 'kept'" },
+        { request_id: good[0], sql: "select 0" },
+      ].sort((left, right) =>
+        (left.request_id ?? "").localeCompare(right.request_id ?? ""),
+      ),
+    );
+  } finally {
+    await counted.end();
+  }
+});
+
 it("discards SQL-bearing constraint errors and refuses duplicate request ids", async () => {
   const requestId = randomUUID();
   directIds.push(requestId);

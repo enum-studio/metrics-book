@@ -528,6 +528,40 @@ same URL while the bearer is valid. An interrupted writer or a publication
 that misses its 20-second deadline returns `result_publication_failed`.
 Run the query again to get a new result in that case.
 
+A signed-in reader's page read publishes the same way, so a stored answer no
+longer sits on the read's critical path. Its writer sends each row insert
+while the warehouse streams, holding at most 8 MiB of them unanswered (in
+UTF-8 JSON; the heap can hold about twice that), and the answer goes out once
+its rows are read, proved, decided, audited and masked. The receipt then
+publishes the stored result in the background, under the same admission (one
+pending per owner, four in the deployment), and only while two of the four
+result connections are free when it finishes. Otherwise it publishes
+synchronously, its inserts still sent while the warehouse streams. One page
+read holds at most three result writers at once, its alert queries and a
+writer still publishing included, so one page read always leaves the others a result connection; a
+further stored answer waits for one of its slots. A page or CSV request waits for the
+publication as an MCP reader's does: up to four seconds, or `result_pending`
+at once while the waiter caps (four per owner, 32 per process) are full.
+
+A browser reads every page of a table, pivot or map straight after the first,
+so for a signed-in browser read the stored result was a detour on the way to
+the screen. With `inline_complete`, an answer whose part needs no stored
+result (a drawn pivot does) instead carries every row, past `page_size` too, with
+a null `next_cursor`, when the rows come to at most 4 MiB of serialized JSON
+(half of one principal's held-answer share) and the process has room: whole
+answers being gathered share a quarter of the heap the sizing gives kept
+answers, counted at 7.5 heap bytes per serialized byte and never less than
+one whole answer, and the answer must
+still fit the held-answer budget. Past either,
+or when the budget is full, it arrives as its first page with a cursor, never
+cut short. Its `result_id` then serves the CSV link alone. The rows are the
+same masked rows the stored result holds, and the audit records the whole
+answer. The SPA asks again for a page that answers `result_pending`, at most
+five times. An anonymous reader and a page export still finish synchronously
+and are paged. On the sample project a warm read of a large orders table
+spent 800 to 900 ms of its 1.2 to 1.4 s writing the stored result before the
+page saw its first row.
+
 The receipt holds the writer's PostgreSQL transaction id. Other API replicas
 can see whether publication committed or rolled back even after a restart.
 While pending, the receipt has an expired timestamp so older API versions
@@ -1098,6 +1132,53 @@ The generated lists below name every silent unchanged pair. Brace notation
 
 <!-- filter-oracle:end -->
 
+## Pages compiled ahead, 12 December 2026
+
+A cold read of a page nobody read under the current definitions compiled each
+query twice on its critical path: the api's own compile, which proves the SQL
+before anfra runs anything, then anfra's compile inside `/core.query`. On the
+template's Profit page after a restart with the compiled SQL emptied, that
+was 26 compiles for 13 queries and 0.7 to 1.3 s of compile on a 2.3 to 2.9 s
+read. The boot recompile only replays stored requests, and the answer
+warm-up reads for reader shapes it knows, so neither covered such a page.
+
+- **What it compiles.** Every page's default read, planned as a person's open
+  page plans it, planned and deferred queries both, then compiled only
+  (`apps/api/src/services/compile-pages-ahead.ts`). No row is read and no
+  answer kept.
+- **As whom.** `compile_ahead`, a reserved service account with no roles and
+  no attributes, through catalog and page services of its own that decide and
+  audit for it alone (`docs/security/threat_model.md`, "Every page's default
+  read, planned ahead"). It is not a person's shape: the compiled SQL key
+  holds no mask set, and an unscoped reader's key holds the page's input
+  unchanged, so one compile serves every reader without a row rule.
+- **When.** At boot, inside the boot compile's 20 seconds and before the
+  stored requests, and after each passed catalog sync or change of the runs
+  in force, looked at every 15 seconds. Once in the 15 minutes before 00:00
+  UTC it plans every page as of the next day and compiles those queries: a
+  page's periods end on its day, so each day's reads are new queries, and
+  without this pass the day's first reader compiled them all (13 api
+  compiles and 3.0 s on a 13-query page in a running api on a quiet 12-core
+  test VM). SQL with fixed dates is kept now under its key without a day;
+  SQL keyed by its day is compiled from the next day's start, as the
+  midnight compile of stored requests does. A deploy inside that window
+  compiles the next day's again. It plans a page and starts a compile only
+  while no reader waits for anfra.
+- **What it keeps.** Each page query's SQL, stored as if read six days ago:
+  it never outranks what readers asked, and a page nobody reads leaves the
+  store after a day unless a pass compiles it again.
+- **On record.** One `audit_event` row a pass, action `compile_ahead`, written
+  when the pass settles, with `status` `error` if it stopped on one. No usage
+  count reads it.
+
+What it leaves: anfra still compiles each query inside `/core.query`, hit or
+miss, 42 to 611 ms a query on Profit. Only anfra can remove that, by running
+SQL the caller proved or waiting for the caller's proof before it runs.
+
+When this stops being right: when anfra runs proved SQL or keeps its own
+compiles across processes (check its roadmap), or when a project's pages
+send more queries than one pass's budget, 200 per anfra process.
+
 ## Answers warmed before readers ask, 11 December 2026
 
 The first read after a publish, a catalog sync, a new UTC day or a restart used
@@ -1138,11 +1219,24 @@ default state ahead of time, once per reader shape, into the kept answers
   so it is not read again. Until 12 December 2026 a failed read counted as
   warm, and a pass at start that ran before anfra answered left every page
   cold until the next publish.
-- **How hard.** One read at a time, page by page with each page read for
-  every shape, in the background admission lane, with a 250 ms pause between
-  reads, and each shape waits 1.1 s per dataset it read before its next read,
-  under the 60 tokens a minute each principal has. Each read is decided, audited and rate
-  limited as its own service account.
+- **A reader asking while it reads.** A reader whose answer a read of its
+  shape is computing at anfra waits for that read, then is served what it
+  kept, through its own proof and masking (`answer-flights.ts`). So a reader
+  just after a start is not one more run beside the warm-up's. It joins only a
+  run anfra admitted, never one still queued in the background lane, and
+  never a read whose answer cannot be kept.
+- **How hard.** Page by page with each page read for every shape, in the
+  background admission lane, with a pause of 500 ms divided by the anfra
+  slots between reads. A read starts only while no query waits for anfra and
+  half the slots are free, and up to one read per two page-read gates' worth
+  of slots runs at once: one below 12 slots, four at 24. Each read is decided
+  and audited as its own service account, which takes no query rate token.
+  Until 13 December 2026 each shape waited 1.1 s per dataset it read, under
+  the 60 tokens a minute each principal has, and read one page at a time. A
+  pass of 43 pages took 70 to 77 s on a larger real project, and the pass
+  after the catalog sync that follows each publish took as long, though a
+  sync that changes no definition changes no kept answer's key (the runs, the
+  dataset's compile digest and the day).
 
 When this stops being right: when the shapes outgrow 50, when a pass takes
 longer than the time between publishes, or when anfra keeps results of its

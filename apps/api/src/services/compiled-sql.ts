@@ -136,12 +136,28 @@ export function compiledSqlHorizon(
   const fixed =
     catalog.semanticSourceDigest !== undefined &&
     catalog.fixedCalendarSource === true;
-  const anyDay = fixed && fixedPageDates(aql, input);
-  return {
+  if (!fixed) return { anyDay: false, oneDay: false };
+  // Read from the AQL and its input alone, so a page's queries are read once.
+  // Kept by digest: a caller's long AQL costs the cache 64 characters.
+  const key = createHash("sha256")
+    .update(JSON.stringify([input ?? null, aql]))
+    .digest("hex");
+  const kept = horizons.get(key);
+  if (kept) return { ...kept };
+  const anyDay = fixedPageDates(aql, input);
+  const horizon = {
     anyDay,
-    oneDay: anyDay || (fixed && fixedPageDates(aql, input, "one_day")),
+    oneDay: anyDay || fixedPageDates(aql, input, "one_day"),
   };
+  if (horizons.size >= HORIZONS_KEPT)
+    horizons.delete(horizons.keys().next().value ?? "");
+  horizons.set(key, horizon);
+  return { ...horizon };
 }
+
+/** How many AQL horizons are kept, oldest out first. */
+export const HORIZONS_KEPT = 2048;
+const horizons = new Map<string, { anyDay: boolean; oneDay: boolean }>();
 
 /**
  * How long a query's compiled SQL is kept, as a page plan reports it:
@@ -166,8 +182,21 @@ export function sqlKept(
  * day, even when the relative period is inside a named metric. A fixed
  * timestamp takes the same path because the SQL cannot distinguish its origin.
  */
-export const hasIntradayBound = (sql: string): boolean =>
-  /\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}/u.test(sql);
+export function hasIntradayBound(sql: string): boolean {
+  // Each bound holds a colon 13 characters in: try the pattern only there,
+  // which is several times faster than scanning every character of long SQL.
+  for (
+    let at = sql.indexOf(":", INTRADAY_COLON);
+    at !== -1;
+    at = sql.indexOf(":", at + 1)
+  ) {
+    INTRADAY_BOUND.lastIndex = at - INTRADAY_COLON;
+    if (INTRADAY_BOUND.test(sql)) return true;
+  }
+  return false;
+}
+const INTRADAY_BOUND = /\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}/uy;
+const INTRADAY_COLON = "0000-00-00T00".length;
 
 /** On a date field anfra rounds a rolling minute or hour window to calendar
  * dates. Those bounds can change during the UTC day. Only a fresh compile can
@@ -254,12 +283,39 @@ function fixedSegment(line: string): boolean {
   );
 }
 
+/**
+ * Whether a filter item is a merged series' windows as page-plan writes
+ * them, `(f >= @a and f <= @b) or (f >= @c and f <= @d)`, every bound a date
+ * the horizon holds. Anything else, a period word split at an `or` included,
+ * is not recognized.
+ */
+function fixedWindows(item: string, horizon: DateHorizon): boolean {
+  const windows = item.split(/\s+or\s+/u);
+  return (
+    windows.length > 1 &&
+    windows.every((window) => {
+      const inner = /^\(([^()]*)\)$/u.exec(window.trim())?.[1];
+      if (inner === undefined) return false;
+      return inner.split(/\s+and\s+/u).every((bound) => {
+        const found = FILTER_ITEM.exec(bound.trim());
+        return (
+          found !== null &&
+          plainField(found[1] ?? "") &&
+          found[2] !== undefined &&
+          dateLiteral(found[3] ?? "", horizon)
+        );
+      });
+    })
+  );
+}
+
 /** Whether every filter item is a date bound, a day period or a null check. */
 function fixedFilters(text: string, horizon: DateHorizon): boolean {
   const all = items(text);
   return (
     all.length > 0 &&
     all.every((item) => {
+      if (item.startsWith("(")) return fixedWindows(item, horizon);
       const found = FILTER_ITEM.exec(item);
       if (!found || !plainField(found[1] ?? "")) return false;
       if (found[2] !== undefined) return dateLiteral(found[3] ?? "", horizon);

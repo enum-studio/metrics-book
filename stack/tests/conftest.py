@@ -27,4 +27,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         # The API image file only groups the cases that share a fixed image tag.
         if item.path.name == "api_image_files_security_test.py":
             continue
+        # A test that names its own group, with image tags of its own, keeps it.
+        if item.get_closest_marker("xdist_group") is not None:
+            continue
         item.add_marker(pytest.mark.xdist_group(item.path.stem))

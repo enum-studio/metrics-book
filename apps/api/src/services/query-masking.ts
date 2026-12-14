@@ -6,9 +6,12 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
+import { catalogKept } from "./catalog-kept.js";
+import { provedPlan } from "./plan-proofs.js";
 import {
   decideTags,
   InvalidPolicyTag,
+  POLICY_TAG_PATTERN,
   maskingAudit,
   type MaskingAudit,
 } from "../access/policy-tags.js";
@@ -21,7 +24,6 @@ import {
   planNames,
   type PlanRelation,
   type PlanTags,
-  verifyMaskedPlan,
 } from "../semantic/masked-plan.js";
 import {
   type PassthroughCall,
@@ -69,6 +71,116 @@ export type MaskedField = {
 export type TagPolicies = (
   tags: readonly string[],
 ) => Promise<ReadonlyMap<string, TagPolicy>>;
+
+/** One reader's decision on a tag: in the clear, or masked under its policy. */
+export type TagDecided =
+  { unmasked: true } | { unmasked: false; policy: TagPolicy };
+
+/** Cerbos could not decide a tag; `cause` is what decideTags threw. */
+class DecideFailed extends Error {
+  constructor(readonly reason: unknown) {
+    super("The policy tags could not be decided.");
+  }
+}
+
+/**
+ * Decides policy tags for one reader through Cerbos, in batches of 50, and
+ * takes each masked tag's policy from the catalog the query was masked by,
+ * read in the snapshot its digest was read in: a query masks by exactly the
+ * policies its answer's digest covers. The queries of one read that share a
+ * decider, such as a page read's, ask Cerbos about a tag once rather than
+ * once per query. Each query's tags are checked before any is shared, so a
+ * malformed tag refuses only the query that names it. A failed decision is
+ * not kept: the next query to touch the tag asks again.
+ *
+ * `policies`, when given, reads the policies in place of the catalog's
+ * (QueryDeps.tagPolicies); a policy it reads is shared only under the digest
+ * it was read for.
+ */
+export function readTagDecisions(
+  authorizer: Authorizer,
+  principal: Principal,
+  policies?: TagPolicies,
+) {
+  // Whether the reader sees each tag in the clear.
+  const decided = new Map<string, Promise<boolean>>();
+  // Each masked tag's policy, by the catalog digest it was read for.
+  const read = new Map<string, Promise<TagPolicy>>();
+  const share = <T>(
+    kept: Map<string, Promise<T>>,
+    key: string,
+    one: Promise<T>,
+  ) => {
+    kept.set(key, one);
+    one.catch(() => {
+      if (kept.get(key) === one) kept.delete(key);
+    });
+  };
+  return async (
+    tags: readonly string[],
+    catalog: { digest: string; policies: ReadonlyMap<string, TagPolicy> },
+  ): Promise<ReadonlyMap<string, TagDecided>> => {
+    const wanted = [...new Set(tags)];
+    for (const tag of wanted)
+      if (!POLICY_TAG_PATTERN.test(tag))
+        throw new DecideFailed(new InvalidPolicyTag(tag));
+    const asked = wanted.filter((tag) => !decided.has(tag));
+    if (asked.length > 0) {
+      const decision = decideTags(authorizer, principal, asked).catch(
+        (error: unknown) => {
+          throw new DecideFailed(error);
+        },
+      );
+      for (const tag of asked)
+        share(
+          decided,
+          tag,
+          decision.then(({ unmasked }) => unmasked.has(tag)),
+        );
+    }
+    const clear = await Promise.all(
+      wanted.map((tag) => {
+        const one = decided.get(tag);
+        if (one === undefined) throw new Error(`Tag ${tag} was not asked.`);
+        return one;
+      }),
+    );
+    const masked = wanted.filter((_, index) => clear[index] !== true);
+    const key = (tag: string) => JSON.stringify([catalog.digest, tag]);
+    const unread =
+      policies === undefined ? [] : masked.filter((tag) => !read.has(key(tag)));
+    if (policies !== undefined && unread.length > 0) {
+      const found = policies(unread);
+      for (const tag of unread)
+        share(
+          read,
+          key(tag),
+          found.then((each) => each.get(tag) ?? tagPolicy(tag, null, null)),
+        );
+    }
+    const decidedPolicies = await Promise.all(
+      masked.map(
+        async (tag) =>
+          [
+            tag,
+            policies === undefined
+              ? catalog.policies.get(tag)
+              : await read.get(key(tag)),
+          ] as const,
+      ),
+    );
+    const out = new Map<string, TagDecided>();
+    wanted.forEach((tag, index) => {
+      if (clear[index] === true) out.set(tag, { unmasked: true });
+    });
+    for (const [tag, policy] of decidedPolicies)
+      out.set(tag, {
+        unmasked: false,
+        policy: policy ?? tagPolicy(tag, null, null),
+      });
+    return out;
+  };
+}
 
 type Columns = Map<string, string[]>;
 /** Where every tag of the catalog sits, names folded to lower case. */
@@ -138,6 +250,12 @@ type TagCatalog = {
    * tag leaves it unchanged. Empty when the catalog carries no tag.
    */
   digest: string;
+  /**
+   * Each tag's published policy, read in the snapshot the digest was read
+   * in, so a query masks by the very policies its digest covers. A tag
+   * without a `policy_tag` node is absent, and reads as deny.
+   */
+  policies: Map<string, TagPolicy>;
 };
 
 const tagList = z.array(z.string());
@@ -152,7 +270,11 @@ const planName = (name: string) => fold(clipName(name));
 /** The prefix of the metric `mb build` adds to bind an alert to its served AML (semantic_source.py). */
 export const SOURCE_CHECK_PREFIX = "mb_source_";
 
-const add = (into: Columns, key: string, tags: readonly string[]) => {
+const add = (
+  into: Map<string, readonly string[]>,
+  key: string,
+  tags: readonly string[],
+) => {
   if (tags.length === 0 && into.has(key)) return;
   into.set(key, [...new Set([...(into.get(key) ?? []), ...tags])].sort());
 };
@@ -228,6 +350,7 @@ async function tagCatalog(
     recorded: null,
     served: new Map(),
     digest: "",
+    policies: new Map(),
   };
   const dimensions = new Map<string, { tags: string[]; unfit: string[] }>();
   for (const node of nodes.rows) {
@@ -571,6 +694,77 @@ function createValidatedPlacementReader(pool: Pool, catalogs: number) {
   return Object.assign(read, { kept });
 }
 
+/** At most this many plans' bindings are kept per tag catalog. */
+export const BINDS_PER_CATALOG = 1024;
+/** A binding counted above this is used and not kept. */
+export const BIND_MAX_BYTES = 64 * 1024;
+/** What every catalog's kept bindings together may hold. */
+export const BINDS_BUDGET_BYTES = 4 * 1024 * 1024;
+const binds = catalogKept<PlanOutput>({
+  perCatalog: BINDS_PER_CATALOG,
+  maxBytes: BIND_MAX_BYTES,
+  budgetBytes: BINDS_BUDGET_BYTES,
+});
+let bound = 0;
+
+/** A binding counted as two bytes a character and a slot a string or segment. */
+function bindBytes(output: PlanOutput): number {
+  let bytes = 512;
+  for (const segment of output.segments) {
+    bytes += 64 + 2 * (segment.open?.length ?? 0);
+    for (const column of segment.columns)
+      bytes += 64 + 2 * (column?.length ?? 0);
+  }
+  return bytes;
+}
+
+const frozenOutput = (output: PlanOutput): PlanOutput =>
+  Object.freeze({
+    segments: Object.freeze(
+      output.segments.map((segment) =>
+        Object.freeze({
+          ...segment,
+          columns: Object.freeze([...segment.columns]),
+        }),
+      ),
+    ),
+  }) as PlanOutput;
+
+/**
+ * refuseUnrecorded's answer for this plan against this catalog: a plan that
+ * bound is kept under the catalog object and a sha256 of its text, and served
+ * again only for exactly those. The binding reads nothing but the plan's
+ * names, which its text decides, and the catalog's record, served marts and
+ * models, which a new catalog object replaces on any catalog write, publish
+ * or rollback. The names come from planNames, which caches them by the same
+ * text. A refusal is never kept.
+ */
+export async function boundPlan(
+  catalog: TagCatalog,
+  sql: string,
+): Promise<PlanOutput | undefined> {
+  if (catalog.recorded === null) return undefined;
+  const key = createHash("sha256").update(sql).digest("base64");
+  const found = binds.get(catalog, key);
+  if (found !== undefined) return found;
+  bound++;
+  // The names are read from the very text the key hashes, never passed in,
+  // so no caller can keep one plan's binding under another plan's text.
+  const output = refuseUnrecorded(catalog, await planNames(sql));
+  if (output === undefined) return output;
+  const bytes = bindBytes(output);
+  // Too large to keep: used as it is, without a frozen copy.
+  if (bytes > BIND_MAX_BYTES) return output;
+  const kept = frozenOutput(output);
+  binds.keep(catalog, key, kept, bytes);
+  return kept;
+}
+
+/** How many plans refuseUnrecorded has bound, and what is kept, for tests. */
+export function planBinds(): { bound: number; values: number; bytes: number } {
+  return { bound, ...binds.size() };
+}
+
 /**
  * Refuses a plan that reads a relation or a column the lineage step of no
  * run in force recorded: its tags are unknown, so it is never served clear.
@@ -796,14 +990,22 @@ async function placementDigest(
     .map(([relation, models]) => [relation, [...models].sort()] as const)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
   const tags = [...catalog.all].sort();
-  const found = await db.query<{ name: string; attrs: unknown }>(
-    "select name, attrs from catalog_node where kind = 'policy_tag' and name = any($1::text[])",
-    [tags],
-  );
-  const attrs = new Map(found.rows.map((row) => [row.name, row.attrs]));
+  // Every tag the catalog places, read once in this snapshot: the policies
+  // the queries mask by are exactly the ones digested here, and a tag outside
+  // the digest has none, so it reads as deny.
+  const found = await db.query<{
+    name: string;
+    description: string | null;
+    attrs: unknown;
+  }>(TAG_POLICIES_STATEMENT, [tags]);
+  for (const row of found.rows)
+    catalog.policies.set(
+      row.name,
+      tagPolicy(row.name, row.description, row.attrs),
+    );
   const policies = tags.map((tag) => {
-    if (!attrs.has(tag)) return [tag, null];
-    const policy = tagPolicy(tag, null, attrs.get(tag));
+    const policy = catalog.policies.get(tag);
+    if (policy === undefined) return [tag, null];
     return [
       tag,
       policy.mask,
@@ -853,12 +1055,31 @@ const servedModels = (catalog: TagCatalog, name: string): string[] => [
   ...(catalog.served.get(fold(name)) ?? []),
 ];
 
+/**
+ * A kept catalog is shared by every read while its mark holds and is never
+ * changed once built, so what is worked out from it alone is kept beside it,
+ * for at most CATALOG_MEMO_ENTRIES names each, and goes with it.
+ */
+export const CATALOG_MEMO_ENTRIES = 4096;
+const catalogMemos = new WeakMap<object, Map<string, unknown>>();
+function fromCatalog<T>(part: object, key: string, work: () => T): T {
+  let memo = catalogMemos.get(part);
+  if (!memo) {
+    memo = new Map();
+    catalogMemos.set(part, memo);
+  }
+  if (memo.has(key)) return memo.get(key) as T;
+  const value = work();
+  if (memo.size < CATALOG_MEMO_ENTRIES) memo.set(key, value);
+  return value;
+}
+
 /** The physical columns a relation of a plan may read, by the names it uses. */
 function relationColumns(
   catalog: TagCatalog,
   from: Map<string, Columns>,
   { name, alias }: PlanRelation,
-): Columns | undefined {
+): ReadonlyMap<string, readonly string[]> | undefined {
   const keys = [
     ...new Set(
       [alias, name]
@@ -868,13 +1089,18 @@ function relationColumns(
   ];
   const known = (key: string) =>
     catalog.models.has(key) || catalog.marts.has(key);
-  if (!keys.some(known)) return undefined;
-  const columns = new Map<string, string[]>();
-  for (const key of keys)
-    for (const mart of [key, catalog.models.get(key)])
-      for (const [column, tags] of from.get(mart ?? "") ?? [])
-        add(columns, column, tags);
-  return columns;
+  // A name the catalog does not hold adds nothing, so it is not in the key:
+  // the catalog's own names bound what is kept.
+  const named = keys.filter((key) => known(key) || from.has(key));
+  return fromCatalog(from, named.join("\0"), () => {
+    if (!named.some(known)) return undefined;
+    const columns = new Map<string, string[]>();
+    for (const key of named)
+      for (const mart of [key, catalog.models.get(key)])
+        for (const [column, tags] of from.get(mart ?? "") ?? [])
+          add(columns, column, tags);
+    return columns;
+  });
 }
 
 /** The semantic field behind an answer's column: `model.field` or a metric's name. */
@@ -891,6 +1117,18 @@ const semanticField = (column: QueryColumn) =>
 function modelTags(catalog: TagCatalog, model: string): string[] {
   const mart = catalog.models.get(model);
   if (mart === undefined && !catalog.marts.has(model)) return [...catalog.all];
+  return [
+    ...fromCatalog(catalog, `model_tags\0${model}`, () =>
+      everyModelTag(catalog, model, mart),
+    ),
+  ];
+}
+
+function everyModelTag(
+  catalog: TagCatalog,
+  model: string,
+  mart: string | undefined,
+): readonly string[] {
   const every = new Set<string>();
   for (const from of [catalog.marts, catalog.unfit])
     for (const tags of from.get(mart ?? model)?.values() ?? [])
@@ -1189,7 +1427,11 @@ export type MaskingContext = {
   placements?: ReturnType<typeof createPlacementReader>;
   db: Queryable;
   authorizer: Authorizer;
-  policies: TagPolicies;
+  /**
+   * Reads the tags' policies in place of the catalog's own, read in the
+   * digest's snapshot; for tests (QueryDeps.tagPolicies).
+   */
+  policies?: TagPolicies;
   principal: Principal;
   dataset: string;
   /** The HMAC key of sha256 masks; a keyed mask without it is unavailable. */
@@ -1214,6 +1456,11 @@ export type MaskingContext = {
    * queries share one validated tag catalog (createPlacementReader).
    */
   request?: object;
+  /**
+   * The read's tag decisions for this principal (readTagDecisions), shared
+   * by its queries; absent, the query decides its own.
+   */
+  decisions?: ReturnType<typeof readTagDecisions>;
 };
 
 /**
@@ -1253,26 +1500,24 @@ async function readMasking(
   const unmasked = new Set<string>();
   const masked = new Map<string, TagPolicy>();
   record({ unmasked: [], masked: [] });
+  const decisions =
+    context.decisions ?? readTagDecisions(authorizer, principal, policies);
+  // This query's own tags: those it touches, however the read shares them.
   const decide = async (tags: Iterable<string>) => {
     const asked = [...new Set(tags)].filter(
       (tag) => !unmasked.has(tag) && !masked.has(tag),
     );
     if (asked.length === 0) return;
     // Cerbos failing never unmasks: the request is refused.
-    const decision = await decideTags(authorizer, principal, asked).catch(
-      (error: unknown) => {
-        throw error instanceof InvalidPolicyTag
-          ? invalidPolicyTagRefusal(error)
-          : context.unavailable(error);
-      },
-    );
-    for (const tag of decision.unmasked) unmasked.add(tag);
-    const read =
-      decision.masked.size === 0
-        ? new Map<string, TagPolicy>()
-        : await policies([...decision.masked]);
-    for (const tag of decision.masked)
-      masked.set(tag, read.get(tag) ?? tagPolicy(tag, null, null));
+    const decided = await decisions(asked, catalog).catch((error: unknown) => {
+      if (!(error instanceof DecideFailed)) throw error;
+      throw error.reason instanceof InvalidPolicyTag
+        ? invalidPolicyTagRefusal(error.reason)
+        : context.unavailable(error.reason);
+    });
+    for (const [tag, decision] of decided)
+      if (decision.unmasked) unmasked.add(tag);
+      else masked.set(tag, decision.policy);
     record(maskingAudit({ unmasked, masked: new Set(masked.keys()) }));
   };
   // The masked semantic tags of the last plan that sit on no column it reads.
@@ -1287,8 +1532,10 @@ async function readMasking(
       for (const [column, tags] of columns) add(byName, column, tags);
     return {
       byName,
-      masked,
-      unmasked,
+      // Copies: the proof is kept under a key of these, so a decision added
+      // while it runs must not reach the proof without reaching the key.
+      masked: new Map(masked),
+      unmasked: new Set(unmasked),
       unattributed: new Map([...unplaced, ...unattributed]),
       table: (relation) => {
         const columns = relationColumns(catalog, catalog.marts, relation);
@@ -1305,7 +1552,7 @@ async function readMasking(
         )?.get(column) ?? [],
     };
   };
-  let checked: MaskedOutput[] | undefined;
+  let checked: readonly MaskedOutput[] | undefined;
   // How many tags were masked when `checked` was proved.
   let checkedWith = 0;
   let lastPlan: string | undefined;
@@ -1318,9 +1565,19 @@ async function readMasking(
   let entries: MaskedField[] = [];
   let clear: string[][] = [];
   let headed = false;
-  const prove = async (sql: string, tags: PlanTags) => {
+  // The proof reads the same placements its key is built from (plan-proofs.ts).
+  const prove = async (
+    sql: string,
+    extra: Map<string, Columns> = new Map(),
+    unattributed: ReadonlyMap<string, string> = new Map(),
+  ) => {
     checkedWith = masked.size;
-    checked = await verifyMaskedPlan(sql, tags);
+    checked = await provedPlan(
+      catalog,
+      sql,
+      planTags(extra, unattributed),
+      extra,
+    );
     return checked;
   };
 
@@ -1339,7 +1596,7 @@ async function readMasking(
       // every semantic tag of the models it reads, before anfra runs it.
       const names = await planNames(sql);
       refuseLineage(catalog, names);
-      lastOutput = refuseUnrecorded(catalog, names);
+      lastOutput = await boundPlan(catalog, sql);
       const touched: string[] = names.everything ? [...catalog.all] : [];
       for (const name of names.columns)
         touched.push(
@@ -1358,7 +1615,7 @@ async function readMasking(
       lastPlan = sql;
       lastRelations = readRelations(catalog, names);
       checked = undefined;
-      if (masked.size > 0) await prove(sql, planTags());
+      if (masked.size > 0) await prove(sql);
     },
     async header(columns, fields) {
       const fieldOf = (name: string) =>
@@ -1367,7 +1624,7 @@ async function readMasking(
       refuseUnrecordedAnswer(catalog, lastOutput, columns);
       const plan = lastPlan;
       // Where each output's values come from decides an ad hoc field's tags.
-      const outputs = checked ?? (await prove(plan, planTags()));
+      const outputs = checked ?? (await prove(plan));
       const tagsOf = (name: string, column: QueryColumn) =>
         fieldTags(
           catalog,
@@ -1410,8 +1667,7 @@ async function readMasking(
           .sort();
       });
       if (masked.size === 0) return;
-      if (!checked || checkedWith !== masked.size)
-        await prove(plan, planTags());
+      if (!checked || checkedWith !== masked.size) await prove(plan);
       if (!checked) throw notChecked(fields[0] ?? "aql", masked);
       // Spec decision 4 holds for semantic tags too: each masked tag of a
       // field goes onto the columns whose values reach its output, and the
@@ -1438,7 +1694,7 @@ async function readMasking(
         }
       }
       if (extra.size > 0 || unattributed.size > 0)
-        await prove(plan, planTags(extra, unattributed));
+        await prove(plan, extra, unattributed);
       const found = outputMasks(
         { masked, catalog, tagsOf },
         checked,

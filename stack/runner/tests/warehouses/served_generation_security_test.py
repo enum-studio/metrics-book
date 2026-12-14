@@ -22,7 +22,8 @@ from warehouses_support import (
     write_duckdb_run,
 )
 
-from metrics_book_runner.warehouses import WarehouseError
+from metrics_book_runner import identity
+from metrics_book_runner.warehouses import WarehouseError, lake_steps
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 
@@ -376,3 +377,66 @@ def test_rollback_refuses_a_writable_publication_record(
         warehouse.rollback()
     assert warehouse.current_run() == current
     assert (warehouse.anfra_config / "served.json").read_bytes() == history
+
+
+def test_a_callers_own_error_passes_through_a_folder_with_no_record(
+    tmp_path: Path,
+) -> None:
+    # What the caller raises while the generation is pinned is the caller's,
+    # never the pinned folder's ArtifactError.
+    run = str(uuid4())
+    (tmp_path / run).mkdir()
+    raised = TimeoutError("the caller's own wait")
+    with (
+        pytest.raises(TimeoutError) as caught,
+        lake_steps.served_generation(tmp_path, run, identity.current_uid()) as served,
+    ):
+        assert served.record is None
+        raise raised
+    assert caught.value is raised
+    assert caught.value.__context__ is None
+
+
+def published_run(warehouse: DuckdbWarehouse) -> str:
+    run = str(uuid4())
+    built_lake(warehouse, orders(7))
+    warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    return run
+
+
+def test_a_callers_own_error_passes_through_a_served_generation(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    warehouse = duckdb_warehouse
+    run = published_run(warehouse)
+    raised = TimeoutError("the caller's own wait")
+    with (
+        pytest.raises(TimeoutError) as caught,
+        lake_steps.served_generation(
+            warehouse.marts.resolve(), run, identity.current_uid()
+        ) as served,
+    ):
+        assert served.record is not None
+        raise raised
+    assert caught.value is raised
+    assert caught.value.__context__ is None
+
+
+def test_a_callers_own_error_passes_through_a_resumed_generation(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    # A publish that resumes a run checks its generation again; what its own
+    # block raises is its own, as on a first attempt.
+    warehouse = duckdb_warehouse
+    run = published_run(warehouse)
+    raised = TimeoutError("the publish's own wait")
+    with (
+        pytest.raises(TimeoutError) as caught,
+        warehouse._generation(
+            warehouse.marts / run, run, ("fct_orders",), (), PUBLISH_MANIFEST
+        ) as built,
+    ):
+        assert built.previous is not None
+        raise raised
+    assert caught.value is raised
+    assert caught.value.__context__ is None

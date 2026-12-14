@@ -3,6 +3,7 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import { createLogger } from "../log.js";
+import { SOURCE_CHECK_PREFIX } from "./query-masking.js";
 import {
   compiledSqlCache,
   compiledSqlKey,
@@ -12,7 +13,9 @@ import {
 } from "./compiled-sql.js";
 import {
   DATASET_PROBE,
+  PLANNED_COMPILE_DAYS,
   PRELOADED_SQL_BYTES,
+  STORED_COMPILE_DAYS,
   STORED_SQL_BYTES,
   sharedCompiledSql,
 } from "./compiled-sql-store.js";
@@ -59,6 +62,11 @@ function apiProcess(
     datasets?: string[];
     /** Each dataset's own compile digest, as the catalog gives it. */
     own?: Record<string, string>;
+    admission?: {
+      slots: number;
+      state: () => { freeUnits: number; waiting: number };
+    };
+    bootMs?: number;
   } = {},
 ) {
   const compiles: string[] = [];
@@ -94,6 +102,8 @@ function apiProcess(
     },
     logger,
     now: options.now,
+    ...(options.admission && { admission: options.admission }),
+    ...(options.bootMs !== undefined && { bootMs: options.bootMs }),
   });
   return { store, compiles };
 }
@@ -458,5 +468,170 @@ describe("compiled SQL shared across api processes", () => {
     const after = apiProcess();
     await after.store.warm();
     expect(after.compiles).toEqual([SALES]);
+  });
+
+  it("compiles every page's default read at boot, before what readers asked, and only what a reader's request would pass", async () => {
+    const asked = compile(
+      "explore { measures { order_count } }",
+      "b".repeat(64),
+    );
+    apiProcess({ digest: "b".repeat(64) }).store.set(
+      asked.key,
+      "select 'old'",
+      asked,
+    );
+    await stored(1);
+    const after = apiProcess();
+    const page = { dataset: "ecommerce_sales", aql: SALES, input: undefined };
+    const settled: unknown[] = [];
+    const report = await after.store.warm({
+      requests: () =>
+        Promise.resolve([
+          page,
+          page,
+          { ...page, aql: `explore { measures { ${SOURCE_CHECK_PREFIX}x } }` },
+        ]),
+      settled: (pass) => settled.push(pass),
+    });
+    expect(settled).toEqual([
+      {
+        planned: 1,
+        compiled: 1,
+        ms: expect.any(Number) as number,
+        failed: false,
+      },
+    ]);
+    expect(report).toMatchObject({
+      planned: 1,
+      plannedCompiled: 1,
+      recompiled: 1,
+      left: 0,
+    });
+    // The page's query first, once; the refused one never reaches anfra.
+    expect(after.compiles).toEqual([SALES, asked.aql]);
+    // Stored as read a day short of deletion: it never outranks a reader's
+    // row, and leaves the table after a day unless a reader reads it.
+    const { rows: aged } = await migrator.query<{ days: number }>(
+      `select extract(epoch from clock_timestamp() - used_at) / 86400 as days
+         from compiled_sql where aql = $1`,
+      [SALES],
+    );
+    expect(Number(aged[0]?.days)).toBeGreaterThan(
+      STORED_COMPILE_DAYS - PLANNED_COMPILE_DAYS - 0.1,
+    );
+    expect(Number(aged[0]?.days)).toBeLessThan(
+      STORED_COMPILE_DAYS - PLANNED_COMPILE_DAYS + 0.1,
+    );
+    // A reader's read finds it, and marks it read.
+    expect(await apiProcess().store.get(compile(SALES).key)).toBe(
+      `select /* ${SALES} */ 1`,
+    );
+  });
+
+  it("serves at the end of its boot budget however long planning takes, and says what the pass did once it settles", async () => {
+    const started = Date.now();
+    let plan: (
+      requests: { dataset: string; aql: string; input: undefined }[],
+    ) => void = () => undefined;
+    const settled = new Promise((resolve) => {
+      void apiProcess({ bootMs: 200 })
+        .store.warm({
+          requests: () => new Promise((give) => (plan = give)),
+          settled: resolve,
+        })
+        .then((report) => {
+          expect(Date.now() - started).toBeLessThan(5_000);
+          expect(report.planned).toBe(0);
+          plan([{ dataset: "ecommerce_sales", aql: SALES, input: undefined }]);
+        });
+    });
+    expect(await settled).toMatchObject({
+      planned: 1,
+      compiled: 1,
+      failed: false,
+    });
+  });
+
+  it("says a boot pass failed when planning throws", async () => {
+    const settled: unknown[] = [];
+    await apiProcess().store.warm({
+      requests: () => Promise.reject(new Error("no catalog")),
+      settled: (pass) => settled.push(pass),
+    });
+    expect(settled).toEqual([
+      {
+        planned: 0,
+        compiled: 0,
+        ms: expect.any(Number) as number,
+        failed: true,
+      },
+    ]);
+  });
+
+  it("compiles before midnight the pages' reads as the next day plans them, so the day's first reader in this process or another compiles nothing", async () => {
+    const today = utcDayOf(Date.now());
+    const tomorrow = nextUtcDayOf(Date.now());
+    const late = Date.parse(`${today}T23:50:00.000Z`);
+    // A page's period ends on its day: the next day's read is a new query
+    // with fixed dates, and a relative period's query keyed by its day.
+    const fixed = `explore { measures { value: sales } filters { orders.day >= @2026-01-01, orders.day <= @${tomorrow} } }`;
+    const rolling =
+      "explore { measures { order_count } filters { orders.day matches @(last month) } }";
+    const compiled = (aql: string, referenceTime?: string) =>
+      aql === rolling
+        ? `select 1 where day >= date '${(referenceTime ?? new Date(late).toISOString()).slice(0, 10)}'`
+        : `select /* ${aql} */ 1`;
+    const api = apiProcess({ now: () => late, compiled });
+    const report = await api.store.compilePlannedTomorrow([
+      { dataset: "ecommerce_sales", aql: fixed, input: undefined },
+      { dataset: "ecommerce_sales", aql: rolling, input: undefined },
+    ]);
+    expect(report).toMatchObject({ asked: 2, kept: 2, moved: 0 });
+    // Fixed dates compile now and hold on every day; the day's query is
+    // checked from today's start, then compiled from tomorrow's.
+    expect(api.compiles).toEqual([
+      fixed,
+      rolling,
+      `${rolling} @ ${today}T00:00:30.000Z`,
+      `${rolling} @ ${tomorrow}T00:00:30.000Z`,
+    ]);
+    const fixedKey = compile(fixed).key;
+    const rollingKey = compiledSqlKey(compile(rolling), tomorrow);
+    // The running process holds both in memory, under the keys the next
+    // day's first reader forms.
+    expect(await api.store.get(fixedKey, false)).toBe(
+      `select /* ${fixed} */ 1`,
+    );
+    expect(await api.store.get(rollingKey, false)).toBe(
+      `select 1 where day >= date '${tomorrow}'`,
+    );
+    // Another process after midnight reads them without compiling.
+    const morning = apiProcess({
+      now: () => Date.parse(`${tomorrow}T00:00:45.000Z`),
+    });
+    expect(await morning.store.get(fixedKey)).toBe(`select /* ${fixed} */ 1`);
+    expect(await morning.store.get(rollingKey)).toBe(
+      `select 1 where day >= date '${tomorrow}'`,
+    );
+    expect(morning.compiles).toEqual([]);
+  });
+
+  it("compiles a later pass only while no reader waits for anfra", async () => {
+    let busy = true;
+    const { store, compiles } = apiProcess({
+      admission: {
+        slots: 2,
+        state: () =>
+          busy ? { freeUnits: 0, waiting: 1 } : { freeUnits: 2, waiting: 0 },
+      },
+    });
+    const pass = store.compilePlanned([
+      { dataset: "ecommerce_sales", aql: SALES, input: undefined },
+    ]);
+    await delay(300);
+    expect(compiles).toEqual([]);
+    busy = false;
+    expect(await pass).toMatchObject({ asked: 1, kept: 1 });
+    expect(compiles).toEqual([SALES]);
   });
 });

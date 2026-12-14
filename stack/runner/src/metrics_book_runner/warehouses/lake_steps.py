@@ -28,7 +28,12 @@ from pathlib import Path
 from typing import Any
 
 from metrics_book_runner import identity
-from metrics_book_runner.artifacts import ArtifactError, directory
+from metrics_book_runner.artifacts import (
+    ArtifactError,
+    directory,
+    raised_by_caller,
+    reraise,
+)
 from metrics_book_runner.context import LAKE_STEP_PREFIX
 from metrics_book_runner.disk_floor import (
     FloorWatch,
@@ -302,58 +307,73 @@ def served_generation(
     lake only when nothing is served, or when what is served was published before
     the lake (no record, or one without a snapshot) or was empty. A generation
     that should hold a lake and cannot be read refuses: an empty lake in its place
-    would drop every row an incremental mart no longer has a source for (D15)."""
-    with ExitStack() as stack:
-        if run is None:
-            yield Served(None, None, owner)
-            return
-        try:
-            parent = stack.enter_context(directory((marts / run).absolute()))
-        except (ArtifactError, OSError) as error:
-            if missing(marts, run) and not any(
-                not missing(marts, kept) for kept in kept_runs if kept != run
-            ):
-                # A marts volume that holds none of the runs anfra config names
-                # is a fresh one: nothing on it can be lost by starting empty.
-                raise lake.lake_refused(
-                    "served_generation",
-                    run,
-                    "The served generation is on the marts volume.",
-                    FRESH_MARTS_SUGGESTION,
-                ) from None
-            raise unreadable("The served generation is a folder.", str(error)) from None
-        try:
-            record = lake_generation.read_record(parent, owner)
-        except FileNotFoundError:
-            yield Served(None, None, owner)
-            return
-        except (ArtifactError, OSError, ValueError) as error:
-            raise unreadable(
-                "The served generation's record is a sealed regular file.",
-                str(error),
-            ) from None
-        if not isinstance(record.get("files"), dict):
-            if "snapshot" in record or "schema" in record:
-                raise unreadable(
-                    "The served generation's record lists its files.", "files"
-                )
-            yield Served(None, None, owner)
-            return
-        if type(record.get("snapshot")) is int:
+    would drop every row an incremental mart no longer has a source for (D15).
+    What the caller raises inside its with passes through as the caller raised
+    it, never as the pinned folder's error."""
+    caller: BaseException | None = None
+    try:
+        with ExitStack() as stack:
+            served = Served(None, None, owner)
+            if run is not None:
+                served = pinned(stack, marts, run, owner, kept_runs)
             try:
-                os.close(
-                    os.open(
-                        lake_generation.CATALOG_COPY,
-                        os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-                        dir_fd=parent,
-                    )
-                )
-            except OSError as error:
-                raise unreadable(
-                    "The served generation holds the catalog its record names.",
+                yield served
+            except BaseException as error:
+                caller = error
+                raise
+    except ArtifactError as error:
+        if caller is not None and raised_by_caller(error, caller):
+            reraise(caller)
+        raise
+
+
+def pinned(
+    stack: ExitStack, marts: Path, run: str, owner: int, kept_runs: Sequence[str]
+) -> Served:
+    """The served generation, its folder held open on stack."""
+    try:
+        parent = stack.enter_context(directory((marts / run).absolute()))
+    except (ArtifactError, OSError) as error:
+        if missing(marts, run) and not any(
+            not missing(marts, kept) for kept in kept_runs if kept != run
+        ):
+            # A marts volume that holds none of the runs anfra config names
+            # is a fresh one: nothing on it can be lost by starting empty.
+            raise lake.lake_refused(
+                "served_generation",
+                run,
+                "The served generation is on the marts volume.",
+                FRESH_MARTS_SUGGESTION,
+            ) from None
+        raise unreadable("The served generation is a folder.", str(error)) from None
+    try:
+        record = lake_generation.read_record(parent, owner)
+    except FileNotFoundError:
+        return Served(None, None, owner)
+    except (ArtifactError, OSError, ValueError) as error:
+        raise unreadable(
+            "The served generation's record is a sealed regular file.",
+            str(error),
+        ) from None
+    if not isinstance(record.get("files"), dict):
+        if "snapshot" in record or "schema" in record:
+            raise unreadable("The served generation's record lists its files.", "files")
+        return Served(None, None, owner)
+    if type(record.get("snapshot")) is int:
+        try:
+            os.close(
+                os.open(
                     lake_generation.CATALOG_COPY,
-                ) from error
-        yield Served(parent, record, owner)
+                    os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                    dir_fd=parent,
+                )
+            )
+        except OSError as error:
+            raise unreadable(
+                "The served generation holds the catalog its record names.",
+                lake_generation.CATALOG_COPY,
+            ) from error
+    return Served(parent, record, owner)
 
 
 def run_lake_step(

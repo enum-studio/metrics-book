@@ -32,3 +32,19 @@ export const shapeKey = (shape: ReaderShape) =>
  */
 export const accessVersion = (principal: Principal) =>
   shapeKey({ roles: principal.roles, attributes: principal.attributes });
+
+/**
+ * The header naming whom an `/api/v1` answer was read for, as `readerOf`
+ * writes it. A browser tab keeps answers for one reader only: a second one,
+ * as when a view as another person starts or ends in another tab of the same
+ * session, makes it forget all it kept (apps/web/src/api/kept-answers.ts).
+ */
+export const ANSWERED_FOR_HEADER = "x-answered-for";
+
+/**
+ * Whom an answer was read for, as the web app names the account it keeps
+ * answers for (`ownerOf` in apps/web/src/api/kept-answers.ts): kind, id and
+ * access version. A view as another person is that person's.
+ */
+export const readerOf = (principal: Principal) =>
+  `${principal.kind}:${principal.id}:${accessVersion(principal)}`;

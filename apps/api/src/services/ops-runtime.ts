@@ -23,12 +23,13 @@ import { createOpsQueries } from "./ops-queries.js";
 import { createOpsWork } from "./ops-work.js";
 import { warmPlanParser } from "../semantic/plan-syntax.js";
 import { compiledSqlCache } from "./compiled-sql.js";
-import { sharedCompiledSql } from "./compiled-sql-store.js";
+import { sharedCompiledSql, type PlannedPages } from "./compiled-sql-store.js";
 import { keptAnswerStore } from "./kept-answer-store.js";
 import { createQueryEvidence } from "./query-evidence.js";
 import { createQueryService, type DatasetCatalog } from "./query.js";
 import type { QueryResultStore } from "./query-results-store.js";
 import type { RateLimiter } from "./rate-limit.js";
+import type { AheadRequest } from "./compile-ahead.js";
 
 export function createOpsRuntime(deps: {
   databaseUrl: string;
@@ -272,13 +273,18 @@ export function createOpsRuntime(deps: {
      * Before the api serves: loads the SQL parser every proof uses, then reads
      * back and compiles today's SQL.
      */
-    async warmCompiledSql() {
+    async warmCompiledSql(planned?: PlannedPages) {
       await warmPlanParser().catch(() => undefined);
-      const report = await compiledSql.warm();
+      const report = await compiledSql.warm(planned);
       // Then each day's SQL is compiled before 00:00 UTC.
       compiledSql.scheduleAhead();
       return report;
     },
+    /** Compiles each request not kept yet, behind readers (compile-pages-ahead.ts). */
+    compilePlanned: (requests: readonly AheadRequest[]) =>
+      compiledSql.compilePlanned(requests),
+    compilePlannedTomorrow: (requests: readonly AheadRequest[]) =>
+      compiledSql.compilePlannedTomorrow(requests),
     /** Up to `limit` served datasets, those readers used most recently first. */
     recentDatasets: (limit: number) =>
       compiledSql.recentDatasets(limit).catch(() => []),

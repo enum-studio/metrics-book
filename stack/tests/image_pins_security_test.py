@@ -191,6 +191,11 @@ def instructions(text: str) -> tuple[list[str], list[str]]:
         if "$" in line and "<<" in line:
             problems.append(f"a variable and a heredoc in one instruction: {line}")
             continue
+        # BuildKit's lexer keeps space, tab or CR after << in the heredoc word,
+        # so `<< EOF` starts a heredoc that words() splits away; refuse it.
+        if re.search(rf"<<-?[{SPACE}]", line):
+            problems.append(f"heredoc this frontend does not read: {line}")
+            continue
         for word in split:
             heredoc = HEREDOC_WORD.fullmatch(word)
             if not heredoc or not heredoc[3]:
@@ -409,6 +414,17 @@ def test_a_lone_carriage_return_does_not_end_a_line(tmp_path: Path) -> None:
         + b"\n# note\rRUN cat <<EOF\nFROM debian\nRUN <<X\nEOF\nX\n"
     )
     assert unpinned_base_images(read_dockerfile(dockerfile)) != []
+
+
+@pytest.mark.parametrize("gap", [" ", "\t", "\r", "- ", "-\t"])
+def test_whitespace_after_a_heredoc_marker_is_refused(gap: str) -> None:
+    # BuildKit starts a heredoc at `<< A`; a parser that did not would read the
+    # unpinned FROM that BuildKit hides, and miss the one it does not.
+    text = (
+        f"FROM debian@sha256:{'a' * 64}\nRUN cat <<{gap}A\nRUN <<B\nA\n"
+        "FROM debian AS evil\nRUN cat << C\nB\nC\n"
+    )
+    assert unpinned_base_images(text) != []
 
 
 DIGEST = "@sha256:" + "a" * 64

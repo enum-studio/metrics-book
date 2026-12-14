@@ -121,6 +121,68 @@ export async function confirmRunsInForce(
   if (now.stamp !== before.stamp) throw runsInForceChanged(before);
 }
 
+/**
+ * The runs in force for one read of several queries, such as a page read,
+ * so it reads them a few times rather than twice per query.
+ *
+ * `before` is the newest read that has settled, or the read's first: a
+ * query's masking reads the lineage of exactly those runs. `confirm` still
+ * refuses each answer whose runs changed, on a read that began after the
+ * query asked: one already running when it asks never counts, and every
+ * query that asks while one runs shares the next, which starts once it
+ * settles. A failed read is not shared. A query that starts after a switch
+ * but before any confirming read has seen it reads a stale `before`, and
+ * its confirm refuses it, retryably: a few more refusals around a publish,
+ * never an answer served under the wrong runs.
+ */
+export function readRunsInForceOnce(db: Queryable) {
+  let latest: Promise<RunsInForce> | undefined;
+  // The confirming read now running, and the one queued behind it.
+  let running: Promise<unknown> = Promise.resolve();
+  let next: Promise<RunsInForce> | undefined;
+  const keep = (reading: Promise<RunsInForce>) => {
+    reading.then(
+      () => {
+        latest = reading;
+      },
+      () => {
+        if (latest === reading) latest = undefined;
+      },
+    );
+  };
+  const fresh = (): Promise<RunsInForce> => {
+    if (next !== undefined) return next;
+    const mine = running
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .then(() => {
+        // Whoever asks from here on asked after this read began.
+        next = undefined;
+        return readRunsInForce(db);
+      });
+    next = mine;
+    running = mine;
+    keep(mine);
+    return mine;
+  };
+  return {
+    before(): Promise<RunsInForce> {
+      if (latest === undefined) {
+        const reading = readRunsInForce(db);
+        latest = reading;
+        keep(reading);
+      }
+      return latest;
+    },
+    async confirm(before: RunsInForce): Promise<void> {
+      const now = await fresh();
+      if (now.stamp !== before.stamp) throw runsInForceChanged(before);
+    },
+  };
+}
+
 /** One flagged column of a run: its catalog node id and its flags. */
 export type RunFlag = {
   /** `dbt_column:<model>.<column>` or `raw_column:<table>.<column>`. */

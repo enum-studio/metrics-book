@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { ResultWriterSlots } from "./page-read-lanes.js";
 import { CURRENT_CATALOG, authorizedAlertSource } from "./alert-source.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -30,12 +31,17 @@ export type AlertWindow = { rule: string; metric: string; period: string };
 /**
  * A page read an alerts block is answered in: its decisions and value
  * queries are filed under the read's request, and its queries take the
- * block's place among the read's. Each value query still pays its own
+ * block's place among the read's. Given the read's own `query` (a browser
+ * session's read, whose one token pays all its batches), the value queries
+ * run through it and pay on the read; otherwise each pays its own
  * rate-limit token, as it does through GET /api/v1/alerts.
  */
 export type AlertRead = {
   requestId: string;
   place: { rank: number; read: string };
+  query?: NonNullable<QueryService["queryPageDataset"]>;
+  /** The read's result writer slots, which its value queries share. */
+  resultWriters?: ResultWriterSlots;
 };
 
 /**
@@ -128,7 +134,7 @@ export function createAlertService({
       ReturnType<NonNullable<QueryService["queryPageDataset"]>>
     >;
     try {
-      answer = await unstoredQuery(queries)(
+      answer = await (read?.query ?? unstoredQuery(queries))(
         principal,
         {
           dataset: rule.metric.dataset,
@@ -140,6 +146,9 @@ export function createAlertService({
           ...(read !== undefined && {
             requestId: read.requestId,
             place: read.place,
+            ...(read.resultWriters !== undefined && {
+              resultWriters: read.resultWriters,
+            }),
           }),
           // Only this exact source check carries no tag.
           sourceCheck,

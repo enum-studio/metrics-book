@@ -5,9 +5,11 @@ import {
   DAY_TURN_MS,
   compileDigest,
   compiledSqlCache,
+  compiledSqlHorizon,
   compiledSqlDay,
   compiledSqlKey,
   fixedPageDates,
+  hasIntradayBound,
   sqlKept,
   type CompiledSqlRequest,
   utcDayOf,
@@ -207,6 +209,40 @@ it("recognizes the planner's grouped KPI dates only when every measure has fixed
     page.replace("filters {", "sorts { bucket asc } unexpected {"),
   ])
     expect(fixedPageDates(other, undefined)).toBe(false);
+});
+
+it("recognizes the planner's merged series windows only when every bound is a fixed date", () => {
+  const window = (start: string, end: string) =>
+    `orders.day >= @${start}, orders.day <= @${end}`;
+  const series = `explore { dimensions { bucket: orders.day | month() } measures { m0: sales | where(${window("2025-01-01", "2025-12-11")}), m1: sales | where(${window("2026-01-01", "2026-12-11")}) } filters { (orders.day >= @2025-01-01 and orders.day <= @2025-12-11) or (orders.day >= @2026-01-01 and orders.day <= @2026-12-11) } sorts { bucket asc } }`;
+  expect(fixedPageDates(series, undefined)).toBe(true);
+  for (const other of [
+    series.replace("<= @2026-12-11)", "<= @(last 2 hours))"),
+    series.replace("<= @2026-12-11)", "<= @today)"),
+    series.replace("<= @2026-12-11)", "<= orders.other_day)"),
+    series.replace(
+      "(orders.day >= @2026-01-01",
+      "(orders.today >= @2026-01-01",
+    ),
+    series.replace(" or (", " or orders.day >= @2026-01-01 or ("),
+    series.replace("@2026-12-11)", "@2026-12-11) or (now()"),
+    series.replace(
+      " and orders.day <= @2025-12-11",
+      " and orders.day matches @(last 2 days)",
+    ),
+  ])
+    expect(fixedPageDates(other, undefined)).toBe(false);
+  // A window of a day period holds through one UTC day only.
+  const daily = series.replace("<= @2026-12-11)", "matches @today)");
+  expect(fixedPageDates(daily, undefined)).toBe(false);
+  // Under a one day horizon a window may end today, and still never in hours.
+  const ending = (bound: string) =>
+    series.replaceAll("<= @2026-12-11)", `<= ${bound})`);
+  expect(fixedPageDates(ending("@today"), undefined, "one_day")).toBe(true);
+  expect(fixedPageDates(ending("@today"), undefined)).toBe(false);
+  expect(fixedPageDates(ending("@(last 2 hours)"), undefined, "one_day")).toBe(
+    false,
+  );
 });
 
 it("holds a relative period of a day or coarser for one UTC day, and never a window of hours", () => {
@@ -448,4 +484,63 @@ it("says how long a query's SQL is kept from its AQL and the deployment's calend
     expect(sqlKept(catalog, absolute, undefined)).toBe("undated_only");
     expect(sqlKept(catalog, relative, undefined)).toBe("undated_only");
   }
+});
+
+it("finds an intraday bound wherever the plain pattern does", () => {
+  const pattern = /\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}/u;
+  const sql = `select "o"."day"::date as d from orders as o where o.id in (1001, 2026) and o.day >= date '2026-01-01'\n`;
+  for (const bound of [
+    "2026-01-01 10:00",
+    "2026-01-01T10:00:00Z",
+    "2026-01-01t23:59",
+    "2026-01-01T1:00",
+    "2026-01-01 10:0",
+    "12:30",
+    "x2026-01-01 10:00",
+    "2026-01-01  10:00",
+    "::2026-01-01 10:00::",
+  ])
+    for (const text of [
+      bound,
+      `${sql}${bound}`,
+      `${sql.repeat(50)}${bound} ${sql}`,
+    ]) {
+      expect(hasIntradayBound(text), text).toBe(pattern.test(text));
+    }
+  expect(hasIntradayBound(sql.repeat(50))).toBe(false);
+});
+
+it("reads a query's horizon once and hands each caller its own copy", () => {
+  const fixed = {
+    semanticSourceDigest: "a".repeat(64),
+    fixedCalendarSource: true,
+  };
+  const aql =
+    "explore { measures { value: sales } filters { orders.day matches @(last 30 days) } }";
+  const first = compiledSqlHorizon(fixed, aql, undefined);
+  expect(first).toEqual({ anyDay: false, oneDay: true });
+  first.oneDay = false;
+  expect(compiledSqlHorizon(fixed, aql, undefined)).toEqual({
+    anyDay: false,
+    oneDay: true,
+  });
+  // The input is part of what is kept: a filter that moves each day is not fixed.
+  const moving = {
+    filters: [
+      { field: "orders.day", operator: "is", values: ["@(last 2 hours)"] },
+    ],
+    conditions: [],
+    sorts: [],
+    dateDrills: [],
+  };
+  expect(compiledSqlHorizon(fixed, aql, moving)).toEqual({
+    anyDay: false,
+    oneDay: false,
+  });
+  expect(
+    compiledSqlHorizon({ fixedCalendarSource: true }, aql, undefined),
+  ).toEqual({
+    anyDay: false,
+    oneDay: false,
+  });
 });

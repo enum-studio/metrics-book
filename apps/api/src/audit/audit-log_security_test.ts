@@ -7,6 +7,7 @@ import {
   type AuditEvent,
   type AuditLog,
   AuditUnavailable,
+  batchedAuditLog,
   createAuditLog,
   recordEach,
   withLeading,
@@ -475,5 +476,90 @@ describe("rows written together", () => {
       log.record({ ...decided, decision: "deny", status: "not_found" }),
     ).rejects.toBeInstanceOf(AuditUnavailable);
     expect(await rowsOf([parent, child])).toEqual([]);
+  });
+
+  // A page read's queries share one batched log (query.ts readLog): its rows
+  // go in a few inserts, and a failed insert refuses the whole read.
+  describe("a read's batched log", () => {
+    /** The audit log over `writer`, each statement counted and the first held until released. */
+    const counted = (hold?: Promise<undefined>) => {
+      const statements: number[] = [];
+      let first = true;
+      const log = createAuditLog(
+        new Proxy(writer, {
+          get(target, name, receiver) {
+            if (name !== "query")
+              return Reflect.get(target, name, receiver) as unknown;
+            return async (text: string, values: unknown[]) => {
+              statements.push(values.length / 23);
+              if (first && hold) {
+                first = false;
+                await hold;
+              }
+              return target.query(text, values);
+            };
+          },
+        }),
+        accessPool,
+      );
+      return { log, statements };
+    };
+
+    it("writes the rows recorded in one turn in one insert, and starts the next turn's insert without waiting for it", async () => {
+      const ids = Array.from({ length: 8 }, () => randomUUID());
+      requests.push(...ids);
+      const { promise: hold, resolve: release } =
+        Promise.withResolvers<undefined>();
+      const { log, statements } = counted(hold);
+      const batched = batchedAuditLog(log);
+      const pair = (at: number) =>
+        batched.recordAll?.(events(ids[at] ?? "", ids[at + 1] ?? "")) ??
+        Promise.reject(new Error("no recordAll"));
+      // Two queries' link and decision rows in one turn: one insert.
+      const first = [pair(0), pair(2)];
+      let firstSettled = 0;
+      for (const each of first)
+        void each.finally(() => {
+          firstSettled += 1;
+        });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(statements).toEqual([4]);
+      // Recorded while the first is held: their own insert, at once.
+      const next = [pair(4), pair(6)];
+      await Promise.all(next);
+      expect(statements).toEqual([4, 4]);
+      const written = await rowsOf(ids);
+      expect(written.map((row) => row.request_id)).toEqual(ids.slice(4));
+      // No caller is answered while the insert holding its rows is held.
+      expect(firstSettled).toBe(0);
+      release(undefined);
+      await Promise.all(first);
+      expect(statements).toEqual([4, 4]);
+      const rows = await rowsOf(ids);
+      expect(rows.map((row) => row.request_id).sort()).toEqual([...ids].sort());
+    });
+
+    it("refuses every caller of a failed insert and every row recorded after it, writing none of them", async () => {
+      const ids = Array.from({ length: 6 }, () => randomUUID());
+      requests.push(...ids);
+      const { log, statements } = counted();
+      const batched = batchedAuditLog(log);
+      const [link, decided] = events(ids[0] ?? "", ids[1] ?? "");
+      if (link === undefined || decided === undefined)
+        throw new Error("no event");
+      const good = batched.recordAll?.(events(ids[2] ?? "", ids[3] ?? ""));
+      // The table's check constraint refuses any other decision.
+      const bad = batched.recordAll?.([
+        link,
+        { ...decided, decision: "maybe" as "allow" },
+      ]);
+      await expect(good).rejects.toBeInstanceOf(AuditUnavailable);
+      await expect(bad).rejects.toBeInstanceOf(AuditUnavailable);
+      await expect(
+        batched.record({ ...decided, requestId: ids[4] ?? "" }),
+      ).rejects.toBeInstanceOf(AuditUnavailable);
+      expect(statements).toEqual([4]);
+      expect(await rowsOf(ids)).toEqual([]);
+    });
   });
 });

@@ -15,6 +15,7 @@ import {
 import { createContext, useContext } from "react";
 import { freshWindow } from "../api/answer-cache";
 import { api, ApiError, failed, openedHere, read } from "../api/client";
+import { noteReader } from "../api/reader";
 import type { operations } from "../api/schema";
 import { rendererPagePath } from "./data";
 import {
@@ -376,6 +377,8 @@ const readKey = (
 /** The early read's response as the api client answers a streamed read. */
 async function adoptEarly(pending: Promise<Response>) {
   const response = await pending;
+  // The early read skips the client, so it says here whom it was read for.
+  noteReader(response);
   if (response.ok)
     return { data: response.body, error: undefined, response } as const;
   const error: unknown = await response.json().catch(() => undefined);

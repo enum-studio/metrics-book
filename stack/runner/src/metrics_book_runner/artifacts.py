@@ -9,7 +9,7 @@ import stat
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
@@ -59,17 +59,46 @@ def directory(
         os.close(descriptor)
 
 
+def raised_by_caller(error: BaseException, caller: BaseException | None) -> bool:
+    """Whether error is what a caller raised inside a with, or directory()'s
+    ArtifactError for it: directory() turns an OSError raised in its block into
+    one, with the caller's error as its cause."""
+    return caller is not None and (error is caller or error.__cause__ is caller)
+
+
+def reraise(error: BaseException) -> NoReturn:
+    """Raise a caller's error again as the caller raised it, its own context kept
+    rather than the handler's."""
+    context, suppressed = error.__context__, error.__suppress_context__
+    try:
+        raise error
+    finally:
+        error.__context__, error.__suppress_context__ = context, suppressed
+
+
 @contextmanager
 def root_directory(context: JobContext, *, create: bool = False) -> Iterator[int]:
     uri = urlsplit(context.build_artifacts_uri)
     path = Path(unquote(uri.path))
     if uri.scheme != "file" or uri.netloc or uri.query or uri.fragment:
         raise ArtifactError("BUILD_ARTIFACTS_URI must be a local file URI")
-    with directory(path, create=create) as descriptor:
-        info = os.fstat(descriptor)
-        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
-            raise ArtifactError("artifact root must be runner-owned with mode 0700")
-        yield descriptor
+    # What the caller raises inside its with passes through as the caller
+    # raised it, never as the root's own error.
+    caller: BaseException | None = None
+    try:
+        with directory(path, create=create) as descriptor:
+            info = os.fstat(descriptor)
+            if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                raise ArtifactError("artifact root must be runner-owned with mode 0700")
+            try:
+                yield descriptor
+            except BaseException as error:
+                caller = error
+                raise
+    except ArtifactError as error:
+        if caller is not None and raised_by_caller(error, caller):
+            reraise(caller)
+        raise
 
 
 def read_bytes(descriptor: int, name: str, *, private: bool = False) -> bytes:

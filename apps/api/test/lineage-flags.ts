@@ -207,17 +207,18 @@ export function switchDuringQuery(
   } = {},
 ): { engine: SemanticEngine; runs: string[]; drop: () => Promise<void> } {
   const runs: string[] = [];
-  let switched = false;
-  const begin = async () => {
-    if (switched) return;
-    switched = true;
-    const { run } = await serveFlaggedRun(
-      db,
-      {},
-      { columns, pending: !resolved },
-    );
-    runs.push(run);
-  };
+  // One switch, which every query that reaches anfra waits for until it
+  // commits, so none runs ahead of it on the old runs.
+  let switching: Promise<void> | undefined;
+  const begin = () =>
+    (switching ??= (async () => {
+      const { run } = await serveFlaggedRun(
+        db,
+        {},
+        { columns, pending: !resolved },
+      );
+      runs.push(run);
+    })());
   return {
     engine: {
       ...engine,

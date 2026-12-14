@@ -23,6 +23,15 @@ from uuid import uuid4
 import pytest
 import testkit
 import yaml
+from image_pins_security_test import (
+    FROM_FIELD,
+    STAGE_CHOICES,
+    STAGE_VARIABLES,
+    instructions,
+    read_dockerfile,
+    unquote,
+    words,
+)
 from testkit.postgres import create_private_network, docker
 
 from metrics_book.dev.test_resources import resource_labels
@@ -104,6 +113,18 @@ ONE_SHOT_SERVICES = {"serve_init"}
 # Names that hold a credential: compose.yml may pass one through, never set it.
 SECRET_NAME = re.compile(r"(PASSWORD|SECRET|TOKEN|_KEY|DATABASE_URL)$")
 DIGEST_PINNED = re.compile(r"@sha256:[0-9a-f]{64}$")
+# The dbt packages stage of jobs.Dockerfile, as BuildKit reads it: the one
+# line declaring its image, the one stage running it, and its one way out.
+DBT_PACKAGES_ARG = "ARG DBT_PACKAGES_IMAGE"
+DBT_PACKAGES_STAGE = (
+    "FROM --platform=$BUILDPLATFORM ${DBT_PACKAGES_IMAGE} AS dbt_packages"
+)
+DBT_PACKAGES_EXIT = (
+    "COPY --from=dbt_packages --chown=1000:1000 "
+    "/project/transform/dbt_packages /project/transform/dbt_packages"
+)
+# The image arguments a jobs.Dockerfile stage may run on; mb build sets each.
+JOBS_IMAGE_ARGUMENTS = {"${BASE_IMAGE}", "${DBT_PACKAGES_IMAGE}"}
 # A numeric uid and gid, neither of them root's 0.
 NON_ROOT_USER = re.compile(r"^[1-9][0-9]*:[1-9][0-9]*$")
 # The upstream images `mb build` layers a project's files onto, named in
@@ -1087,6 +1108,60 @@ def test_preview_network_is_internal_and_has_only_api_and_jobs(
     } == {"api", "jobs"}
 
 
+def stage_values(reference: str) -> set[str]:
+    """Every value a stage reference takes over the variables BuildKit or a
+    reviewed stage choice sets; any other variable stays in it."""
+    values = {reference}
+    choices = {name: choice[0] for name, choice in STAGE_CHOICES.items()}
+    for name, options in {**STAGE_VARIABLES, **choices}.items():
+        values = {
+            value.replace(f"${{{name}}}", option)
+            for value in values
+            for option in options
+        }
+    return values
+
+
+def dbt_packages_problems(source: str) -> list[str]:
+    """Each way jobs.Dockerfile, as BuildKit reads it, lets the dbt packages
+    image out of its one stage."""
+    lines, problems = instructions(source)
+    mentions = [
+        line
+        for line in lines
+        if "DBT_PACKAGES_IMAGE" in unquote(line).upper()
+        or "DBT_PACKAGES_IMAGE" in line.upper()
+    ]
+    if mentions != [DBT_PACKAGES_ARG, DBT_PACKAGES_STAGE]:
+        problems.append(f"DBT_PACKAGES_IMAGE outside its stage: {mentions}")
+    stages = []
+    exits = []
+    for line in lines:
+        split = [unquote(word) for word in words(line) or []]
+        references = FROM_FIELD.findall(unquote(line))
+        if split and split[0].upper() == "FROM":
+            fields = split[1:]
+            while fields and fields[0].startswith("--"):
+                fields.pop(0)
+            if len(fields) == 3 and fields[1].upper() == "AS":
+                stages.append(fields[2].lower())
+            elif len(fields) != 1:
+                problems.append(f"stage line: {line}")
+            if fields and fields[0] not in JOBS_IMAGE_ARGUMENTS:
+                references.append(fields[0])
+        for reference in references:
+            for value in stage_values(reference):
+                if "$" in value or re.fullmatch(r"[+-]?[0-9]+", value):
+                    problems.append(f"stage reference by {value}: {line}")
+                elif value.lower() == "dbt_packages":
+                    exits.append(line)
+    if stages.count("dbt_packages") != 1:
+        problems.append(f"{stages.count('dbt_packages')} stages named dbt_packages")
+    if exits != [DBT_PACKAGES_EXIT]:
+        problems.append(f"ways out of dbt_packages: {exits}")
+    return problems
+
+
 @pytest.mark.parametrize("flags", ["", "--platform=linux/amd64 "])
 def test_every_dockerfile_base_and_frontend_is_pinned(flags: str) -> None:
     root = COMPOSE_FILE.parents[1]
@@ -1101,11 +1176,31 @@ def test_every_dockerfile_base_and_frontend_is_pinned(flags: str) -> None:
             source.splitlines()[0],
         ), name
         if "/project/" in name:
-            for variable in ("BASE_IMAGE", "JOBS_IMAGE"):
+            for variable in ("BASE_IMAGE", "JOBS_IMAGE", "DBT_PACKAGES_IMAGE"):
                 if "${" + variable + "}" in source:
                     assert f"ARG {variable}\n" in source, name
                     assert not re.search(rf"^ARG {variable}=", source, re.M), name
                     stages.add("${" + variable + "}")
+            if "DBT_PACKAGES_IMAGE" in source:
+                # The dbt packages image runs one stage, which no stage builds
+                # on, and only the packages it fetched leave it: in the text,
+                # and as BuildKit reads it.
+                assert name.endswith("/project/jobs.Dockerfile"), name
+                assert re.findall(r"^FROM .*DBT_PACKAGES_IMAGE.*$", source, re.M) == [
+                    DBT_PACKAGES_STAGE
+                ], name
+                assert (
+                    len(re.findall(r"(?im)^\s*FROM\s.*\sAS\s+dbt_packages\s*$", source))
+                    == 1
+                ), name
+                assert not re.search(
+                    r"(?im)^\s*FROM\s+(?:--\S+\s+)*dbt_packages\b", source
+                ), name
+                assert re.findall(r"(?i)from=dbt_packages\b.*$", source, re.M) == [
+                    DBT_PACKAGES_EXIT[len("COPY --") :]
+                ], name
+                # BuildKit ends a line on LF alone, so the parser reads the bytes.
+                assert dbt_packages_problems(read_dockerfile(root / name)) == [], name
         for line in source.splitlines():
             if line.startswith("# syntax="):
                 assert DIGEST_PINNED.search(line), (name, line)
@@ -1132,6 +1227,85 @@ def test_every_dockerfile_base_and_frontend_is_pinned(flags: str) -> None:
                 stages.add(words[2])
     manager = json.loads((root / "package.json").read_text())["packageManager"]
     assert re.fullmatch(r"pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128}", manager)
+
+
+JOBS_DOCKERFILE = COMPOSE_FILE.parent / "project" / "jobs.Dockerfile"
+STAGE_AFTER_DBT_PACKAGES = "FROM scratch AS private_state\n"
+
+
+@pytest.mark.parametrize(
+    "stage, step",
+    [
+        pytest.param("", 'COPY --from="dbt_packages" / /x\n', id="double-quoted"),
+        pytest.param(
+            "",
+            "RUN --mount=type=bind,from='dbt_packages',target=/x true\n",
+            id="single-quoted-mount",
+        ),
+        pytest.param("", "COPY --from=dbt\\_packages / /x\n", id="escaped"),
+        pytest.param("", "COPY --from=\\\n  dbt_packages / /x\n", id="continued"),
+        pytest.param("", "COPY --FROM=DBT_PACKAGES / /x\n", id="upper-case"),
+        pytest.param(
+            "", "RUN --mount=from=Dbt_Packages,target=/x true\n", id="mount-case"
+        ),
+        pytest.param("", "COPY --from=1 / /x\n", id="index"),
+        pytest.param("", "COPY --from=+1 / /x\n", id="signed-index"),
+        # BuildKit reads a lone CR as part of the comment, so the heredoc that
+        # newline translation would see never starts.
+        pytest.param(
+            "",
+            "# note\rRUN cat <<EOF\nCOPY --from=1 /project/transform /x\n"
+            "RUN <<X\nEOF\nX\n",
+            id="lone-carriage-return",
+        ),
+        pytest.param(
+            "",
+            "# note\rRUN cat <<EOF\nRUN --mount=from=1,target=/m true\n"
+            "RUN <<X\nEOF\nX\n",
+            id="lone-carriage-return-mount",
+        ),
+        # BuildKit starts a heredoc at << followed by space, tab or CR; one only
+        # this parser saw would hide the copy behind it.
+        *(
+            pytest.param(
+                "",
+                f"RUN cat <<{gap}A\nRUN <<B\nA\nCOPY --from=1 / /x\n"
+                "RUN cat <<C\nB\nC\n",
+                id=f"heredoc-after-{name}",
+            )
+            for gap, name in ((" ", "space"), ("\t", "tab"), ("\r", "carriage-return"))
+        ),
+        pytest.param("", "COPY --from=${STAGE} / /x\n", id="braced-variable"),
+        pytest.param("", "COPY --from=$STAGE / /x\n", id="variable"),
+        pytest.param("", "RUN echo ${DBT_PACKAGES_IMAGE}\n", id="read-elsewhere"),
+        pytest.param("from ${DBT_PACKAGES_IMAGE} AS other\n", "", id="lower-case-from"),
+        pytest.param("  FROM ${DBT_PACKAGES_IMAGE} AS other\n", "", id="indented-from"),
+        pytest.param(
+            "FROM ${DBT_PACKAGES_IMAGE} \\\n  AS other\n", "", id="continued-from"
+        ),
+        pytest.param(
+            "FROM ${BASE_IMAGE} \\\n  AS dbt_packages\n", "", id="continued-as"
+        ),
+        pytest.param("FROM ${BASE_IMAGE} as DBT_Packages\n", "", id="second-name"),
+        pytest.param("from dbt_packages AS more\n", "", id="built-on"),
+        pytest.param(
+            "  FROM --platform=linux/amd64 dbt_packages AS more\n",
+            "",
+            id="built-on-with-flag",
+        ),
+        pytest.param("FROM 1 AS more\n", "", id="built-on-index"),
+        pytest.param("FROM ${STAGE} AS more\n", "", id="built-on-variable"),
+    ],
+)
+def test_the_dbt_packages_image_stays_in_its_stage(stage: str, step: str) -> None:
+    source = read_dockerfile(JOBS_DOCKERFILE)
+    assert dbt_packages_problems(source) == []
+    assert source.count(STAGE_AFTER_DBT_PACKAGES) == 1
+    assert source.count(DBT_PACKAGES_EXIT + "\n") == 1
+    changed = source.replace(
+        STAGE_AFTER_DBT_PACKAGES, stage + STAGE_AFTER_DBT_PACKAGES
+    ).replace(DBT_PACKAGES_EXIT + "\n", DBT_PACKAGES_EXIT + "\n" + step)
+    assert dbt_packages_problems(changed) != []
 
 
 @pytest.mark.parametrize(

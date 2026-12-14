@@ -9,6 +9,122 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.11 (2026-12-14)
+
+A warm page read spends less CPU on checks. A masked query's plan proof is
+kept with the tag catalog it was proved against, so the same SQL for the same
+reader is not proved again until a catalog or policy change. A read works out
+its repeated query checks once. The answer warm-up asks each Cerbos question
+once, as a request does. Every page's next-day queries are compiled before
+00:00 UTC, so the first read after midnight compiles nothing.
+
+Project format 4. To upgrade: `mb upgrade 0.5.11`.
+
+- Ask a warm-up read's Cerbos questions once, as a request does ([#521](https://github.com/enum-studio/metrics-book/pull/521))
+- Work out a warm read's repeated query checks once ([#520](https://github.com/enum-studio/metrics-book/pull/520))
+- Keep a masked plan's proof with the tag catalog it was proved against ([#519](https://github.com/enum-studio/metrics-book/pull/519))
+- Compile every page's next-day read before 00:00 UTC ([#518](https://github.com/enum-studio/metrics-book/pull/518))
+
+## 0.5.10 (2026-12-14)
+
+A page read makes fewer trips to the app database: it checks each dataset's
+row policy and catalog once per read, and groups its evidence inserts and
+rate limit takes. It asks Cerbos about the page and the reader's datasets in
+one check, one round trip fewer before the first query. The timing line
+shares time between work running side by side, so a stage is charged only
+for what it alone holds up. An impersonated metric read records its query
+link rows.
+
+Project format 4. To upgrade: `mb upgrade 0.5.10`.
+
+- Ask a page's own Cerbos decision in one check with the reader's datasets ([#516](https://github.com/enum-studio/metrics-book/pull/516))
+- Share a read's time between work running side by side in its timing line ([#515](https://github.com/enum-studio/metrics-book/pull/515))
+- Cut a page read's app database round trips ([#514](https://github.com/enum-studio/metrics-book/pull/514))
+- Let an impersonated read record its query link rows ([#512](https://github.com/enum-studio/metrics-book/pull/512))
+
+## 0.5.9 (2026-12-13)
+
+A signed-in person can click through pages as fast as they like: a browser
+page read now costs one token from its own budget of 240 a minute, instead
+of one per dataset from the shared query limit. API keys, MCP, the CLI and
+service accounts keep the per-query limit. After a publish, the answer
+warm-up reads pages side by side without query rate spacing, so kept answers
+are ready in seconds instead of more than a minute. A query is masked by the
+tag policies its own catalog digest covers. Tables sort faster.
+
+Project format 4. To upgrade: `mb upgrade 0.5.9`.
+
+- Sort a table's rows on keys worked out once per row ([#509](https://github.com/enum-studio/metrics-book/pull/509))
+- Read the answer warm-up's pages side by side, without query rate spacing ([#508](https://github.com/enum-studio/metrics-book/pull/508))
+- Open each glass test page with the reader's whole query allowance, after its rail and look.css ([#507](https://github.com/enum-studio/metrics-book/pull/507))
+- Pass a caller's own error through the artifact root and served generations ([#506](https://github.com/enum-studio/metrics-book/pull/506))
+- Mask a query by the tag policies its catalog digest covers ([#505](https://github.com/enum-studio/metrics-book/pull/505))
+- Read Dockerfiles the way BuildKit does in the pin and dbt stage guards ([#504](https://github.com/enum-studio/metrics-book/pull/504))
+- Let a signed-in browser click through pages without a 429 ([#503](https://github.com/enum-studio/metrics-book/pull/503))
+- Draw the focus ring without look.css and let glass frost the stuck filter bar ([#502](https://github.com/enum-studio/metrics-book/pull/502))
+- Restore every lineage table the rollback refusal case clears ([#499](https://github.com/enum-studio/metrics-book/pull/499))
+
+## 0.5.8 (2026-12-13)
+
+A page read spends less time on checks. Its queries share one read of the
+runs in force and one decision per policy tag, instead of each query asking
+again; every query still confirms, masks and audits its own answer. Audit
+inserts no longer wait behind each other. A read whose audit insert fails
+is refused at once. A browser tab keeps answers for one reader only, so a
+view as someone else never shows under the admin.
+
+Project format 4. To upgrade: `mb upgrade 0.5.8`.
+
+- Start each turn's audit insert at once instead of behind the one in flight ([#500](https://github.com/enum-studio/metrics-book/pull/500))
+- Refuse a rollback to an unrecorded lineage target in mb ops ([#498](https://github.com/enum-studio/metrics-book/pull/498))
+- Read a page's runs in force and tag decisions once per read ([#497](https://github.com/enum-studio/metrics-book/pull/497))
+- Refuse a page read at once when its audit insert fails ([#496](https://github.com/enum-studio/metrics-book/pull/496))
+- Keep a tab's answers for one reader, so a view as someone else never lands under the admin ([#471](https://github.com/enum-studio/metrics-book/pull/471))
+
+## 0.5.7 (2026-12-13)
+
+A page opens sooner. A signed-in browser gets a page read's whole answer in
+the response, and the stored copy for CSV links is published after it, off
+the reader's path. A page screen's code loads as two files instead of
+dozens, and its data read is sent first. A page read writes its audit rows
+together. Jobs images start faster with precompiled bytecode.
+
+Project format 4. To upgrade: `mb upgrade 0.5.7`.
+
+- Fetch dbt packages on the build host's own platform ([#494](https://github.com/enum-studio/metrics-book/pull/494))
+- Send a signed-in browser's page read its whole answer and publish the stored copy after ([#493](https://github.com/enum-studio/metrics-book/pull/493))
+- Ship the standard library's and pip's bytecode in the jobs images ([#492](https://github.com/enum-studio/metrics-book/pull/492))
+- Compile the emulated core's bytecode natively and give the packages test its own part ([#491](https://github.com/enum-studio/metrics-book/pull/491))
+- Load a page screen's code in a few chunks, and send its read first ([#490](https://github.com/enum-studio/metrics-book/pull/490))
+- Pass a caller's own error through the published readers unchanged ([#488](https://github.com/enum-studio/metrics-book/pull/488))
+- Write a page read's audit rows together and send each answer once its row commits ([#487](https://github.com/enum-studio/metrics-book/pull/487))
+
+## 0.5.6 (2026-12-13)
+
+A page's first read compiles half as much. Every page's default queries are
+compiled ahead at start and after each publish, so the first reader skips the
+api's own compile, and a series is read together with its comparison window
+in one query: the template's profit page plans 9 queries instead of 13. A
+reader who asks for an answer the warm-up is already reading joins that read.
+A page's code starts downloading as its HTML arrives. The security scanners
+pass again apart from orjson, which has no fixed release.
+
+Project format 4. To upgrade: `mb upgrade 0.5.6`.
+
+- Let a reader join a read of the same answer that is already running ([#486](https://github.com/enum-studio/metrics-book/pull/486))
+- Compile every page's default read ahead, so a page's first reader skips the api's compile ([#485](https://github.com/enum-studio/metrics-book/pull/485))
+- Clone test VM runs from the mirror the VM's own checkout came from ([#484](https://github.com/enum-studio/metrics-book/pull/484))
+- Name the answer caches among the tables the backup reader cannot read ([#482](https://github.com/enum-studio/metrics-book/pull/482))
+- Clear gitleaks, patch css-what and x/net, and let semgrep read every file ([#480](https://github.com/enum-studio/metrics-book/pull/480))
+- Read a series' overlapping windows in one query ([#479](https://github.com/enum-studio/metrics-book/pull/479))
+- Read a series and its comparison window in one query ([#478](https://github.com/enum-studio/metrics-book/pull/478))
+- Start a page's code as its HTML arrives, not after the app's script runs ([#477](https://github.com/enum-studio/metrics-book/pull/477))
+- Leave test fixtures out of three project checks, and give eslint the heap --all needs ([#476](https://github.com/enum-studio/metrics-book/pull/476))
+- Never keep the curation screen's answers ([#475](https://github.com/enum-studio/metrics-book/pull/475))
+- Load each test page once now that the test image's Chromium ignores network changes ([#474](https://github.com/enum-studio/metrics-book/pull/474))
+- Reserve ANFRA_PROCESSES for the core so a project cannot set it ([#473](https://github.com/enum-studio/metrics-book/pull/473))
+- Read the ops jobs test's served values from one fixture process per stack ([#472](https://github.com/enum-studio/metrics-book/pull/472))
+
 ## 0.5.5 (2026-12-12)
 
 0.5.4 was tagged but never published: its jobs image could not reach the

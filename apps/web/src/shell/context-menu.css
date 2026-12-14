@@ -62,8 +62,8 @@
   );
 }
 .context-menu [role="menuitem"]:focus-visible {
-  outline: var(--mb-focus-width) solid var(--mb-accent);
-  outline-offset: calc(var(--mb-focus-width) * -1);
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: calc(var(--mb-focus-width, 2px) * -1);
 }
 @media (pointer: coarse), (width < 640px) {
   .context-menu [role="menuitem"] {

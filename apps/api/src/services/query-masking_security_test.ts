@@ -23,7 +23,12 @@ import type { Principal } from "../access/principal.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
-import { createQueryService } from "./query.js";
+import {
+  createQueryService,
+  openPrepaidRead,
+  wholeAnswersHeld,
+} from "./query.js";
+import { type AnswerFlights, answerFlights } from "./answer-flights.js";
 import { auditRequestOf, ServiceError } from "./service-error.js";
 import { readRunsInForce, RUNS_IN_FORCE } from "./lineage-flags.js";
 import { requestMasking } from "./query-masking.js";
@@ -40,6 +45,7 @@ import {
   type AnswerWarmUp,
   createAnswerWarmUp,
   observing,
+  warmPrincipal,
 } from "./answer-warm-up.js";
 
 // Spec decisions 3, 4 and 6 on real Postgres, Cerbos and anfra: the caller
@@ -120,6 +126,9 @@ function services(
   now?: () => number,
   // Kept answers in Postgres, across a restart: none unless a case is about them.
   keptAnswers?: KeptAnswerStore,
+  // The reads in flight that readers join; the service's own unless a case
+  // watches them.
+  flights?: AnswerFlights,
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
@@ -154,6 +163,7 @@ function services(
     ...(compiledSql && { compiledSql }),
     ...(now && { now }),
     ...(keptAnswers && { keptAnswers }),
+    ...(flights && { answerFlights: flights }),
     ...(!catalog && {
       tagPolicies: () =>
         Promise.resolve(
@@ -641,6 +651,58 @@ describe("a query answer", () => {
     expect(lines).toHaveLength(first.total_rows + 1);
     for (const line of lines.slice(1))
       expect(line).toMatch(/^(h_[0-9a-f]{16})?,\d+$/);
+  });
+
+  it("masks every row of a browser's whole answer as the stored pages are, and records the whole answer in the audit", async () => {
+    const { queries } = services();
+    const browser: Principal = {
+      ...viewer(),
+      via: "browser",
+      connection: { kind: "session", id: "masking-session" },
+    };
+    const request = { dataset, aql: byCustomer, limit: 5000, page_size: 7 };
+    const whole = await queries.queryPageDataset?.(browser, request, {
+      publishInBackground: true,
+    });
+    if (!whole?.result_id) throw new Error("Missing stored whole answer");
+    expect(whole.next_cursor).toBeNull();
+    expect(whole.result.records.length).toBe(whole.total_rows);
+    expect(whole.result.records.length).toBeGreaterThan(7);
+    expect(whole.masked_fields?.map((each) => each.tag)).toEqual(["pii"]);
+    for (const [value] of whole.result.records)
+      expect(
+        value === null ||
+          (typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value)),
+      ).toBe(true);
+    // The stored result the CSV link reads holds the very rows sent.
+    // Read in at least two pages, so the cursor is followed to the end.
+    const pageSize = Math.min(1000, Math.ceil(whole.total_rows / 2));
+    const stored = [];
+    let pages = 0;
+    for (let cursor: string | null | undefined; cursor !== null;) {
+      const next = await queries.readQueryPage(browser, whole.result_id, {
+        ...(cursor && { cursor }),
+        page_size: pageSize,
+      });
+      expect(next.masked_fields).toEqual(whole.masked_fields);
+      stored.push(...next.result.records);
+      cursor = next.next_cursor;
+      pages += 1;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(stored).toHaveLength(whole.total_rows);
+    expect(stored).toEqual(whole.result.records);
+    // A reader paged through the same query sees the same masked rows.
+    const paged = await everyRow(queries, viewer(), byCustomer);
+    expect(sorted(whole.result.records)).toEqual(sorted(paged.records));
+    const audited = await migrator.query<{ rows: number; after: unknown }>(
+      "select rows, after from audit_event where request_id = $1 and action = 'query' and status = 'ok'",
+      [whole.request_id],
+    );
+    expect(audited.rows).toEqual([
+      { rows: whole.total_rows, after: expect.anything() as unknown },
+    ]);
+    expect(wholeAnswersHeld()).toBe(0);
   });
 
   it("refuses a filter, a sort or a breakdown the mask does not hold before anfra streams any row", async () => {
@@ -1831,6 +1893,81 @@ describe("a publish whose switch lands before its record (wave 4c round 5)", () 
         await served.drop();
       }
     });
+
+  // A page or goals read's queries share their runs in force (13 December
+  // 2026): a switch during the read must still refuse every answer the
+  // shared masking does not cover, the straddling one and one that starts
+  // on the read's stale runs alike.
+  it("refuses, in a page read, every answer whose shared runs in force changed", async () => {
+    const served = await serveFlaggedRun(migrator);
+    const switching = switchDuringQuery(engine, migrator, {
+      columns: { [COUNTRY]: { tags: ["pii"] } },
+      when: "query",
+    });
+    try {
+      const { queries } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        switching.engine,
+      );
+      const principal = viewer();
+      const prepaid = await openPrepaidRead(
+        createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+        principal,
+      );
+      const again = `explore { dimensions { t: ${orders}.shipping_country_code } measures { m: count(${orders}.order_id) } }`;
+      const answers = await Promise.allSettled(
+        [byCountry, again].map((aql) =>
+          queries.queryDataset(principal, { dataset, aql }, { prepaid }),
+        ),
+      );
+      expect(switching.runs).toHaveLength(1);
+      // The query anfra ran first straddles the switch and is refused. The
+      // other is refused too, or, had it read the new runs, masks by them:
+      // never served clear under the served run's masks.
+      expect(answers.some(({ status }) => status === "rejected")).toBe(true);
+      for (const answer of answers)
+        if (answer.status === "rejected")
+          expect(answer.reason).toMatchObject({
+            status: 503,
+            code: "unavailable",
+            retryAfter: 5,
+            field: "run_id",
+            value: served.run,
+          });
+        else {
+          expect(answer.value.masked_fields).toEqual([
+            expect.objectContaining({ tag: "pii" }),
+          ]);
+          expect(hashed(answer.value.result.records)).toBe(true);
+        }
+      // A refused answer kept nothing.
+      expect(
+        (
+          await migrator.query(
+            "select count(*)::int as n from query_result where principal_id = $1",
+            [principal.id],
+          )
+        ).rows[0],
+      ).toEqual({
+        n: answers.filter(({ status }) => status === "fulfilled").length,
+      });
+      // The next read masks by the run now in force.
+      const retried = await services().queries.queryDataset(viewer(), {
+        dataset,
+        aql: byCountry,
+      });
+      expect(retried.masked_fields).toEqual([
+        expect.objectContaining({ field: "s", tag: "pii" }),
+      ]);
+      expect(hashed(retried.result.records)).toBe(true);
+    } finally {
+      await switching.drop();
+      await served.drop();
+    }
+  });
 
   it("checks an unqualified column against its own select, whatever alias the plan gives (round 6 general L1, security L2)", async () => {
     const served = await serveFlaggedRun(migrator, {}, { omit: [COUNTRY] });
@@ -3354,6 +3491,203 @@ describe("a query answer kept in memory", () => {
     }
   });
 
+  // A reader that asks while anfra runs the same read for its shape, as a
+  // reader just after a start does while the warm-up reads, waits for that
+  // read instead of running its own.
+  describe("asked while anfra runs it", () => {
+    // The first read anfra runs waits for `release`, then answers or fails;
+    // `admitted` false holds it before its lane admits it, as a warm read
+    // queued behind live readers is held.
+    const held = ({ fail = false, admitted = true } = {}) => {
+      const entered = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      let calls = 0;
+      const inner: SemanticEngine = {
+        ...engine,
+        queryRows: async (principal, input, onBatch) => {
+          if (calls++ === 0) {
+            if (admitted) input.onAdmitted?.();
+            entered.resolve(undefined);
+            await release.promise;
+            if (fail) throw new Error("anfra stopped");
+          }
+          return engine.queryRows(principal, input, onBatch);
+        },
+      };
+      return { inner, entered, release };
+    };
+    // The service's flights, telling the case when a reader waits on one.
+    const watched = () => {
+      const flights = answerFlights();
+      const joined = Promise.withResolvers<undefined>();
+      const watching: AnswerFlights = {
+        lead: (key) => flights.lead(key),
+        running: (key) => {
+          const flight = flights.running(key);
+          if (flight !== undefined) joined.resolve(undefined);
+          return flight;
+        },
+        get size() {
+          return flights.size;
+        },
+      };
+      return { flights: watching, joined };
+    };
+    const ask = (
+      queries: ReturnType<typeof services>["queries"],
+      principal: Principal,
+      aql = byCustomer,
+    ) => queries.queryDataset(principal, { dataset, aql, limit: 20 });
+    const answeringWith = (inner: SemanticEngine, flights: AnswerFlights) =>
+      services(
+        sha256,
+        [],
+        false,
+        undefined,
+        inner,
+        queryAnswerCache(),
+        undefined,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        flights,
+      );
+
+    it("joins it, then decides, audits and masks the answer it kept as its own", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights, joined } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const lead = viewer();
+        const follower = viewer();
+        const first = ask(queries, lead);
+        await entered.promise;
+        const second = ask(queries, follower);
+        await joined.promise;
+        release.resolve(undefined);
+        const [a, b] = await Promise.all([first, second]);
+        // One run for both readers.
+        expect(asked).toEqual({ rows: 1, compiles: 1 });
+        expect(b.result.records).toEqual(a.result.records);
+        expect(hashed(b.result.records)).toBe(true);
+        expect(b.masked_fields).toEqual([
+          expect.objectContaining({ field: "c", tag: "pii", mask: "sha256" }),
+        ]);
+        expect(await audited(lead)).toEqual(["decided", "ok"]);
+        expect(await audited(follower)).toEqual(["decided", "ok"]);
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("joins the warm-up's read for its shape, and is served under its own decision and masking", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights, joined } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const warm = warmPrincipal({ roles: ["viewer"], attributes: {} });
+        const person = viewer();
+        const first = ask(queries, warm);
+        await entered.promise;
+        const second = ask(queries, person);
+        await joined.promise;
+        release.resolve(undefined);
+        const [, answer] = await Promise.all([first, second]);
+        expect(asked.rows).toBe(1);
+        expect(hashed(answer.result.records)).toBe(true);
+        expect(await audited(person)).toEqual(["decided", "ok"]);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("never waits for a read its lane has not admitted yet", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held({ admitted: false });
+        const { flights } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const first = ask(queries, viewer());
+        await entered.promise;
+        // Answered while the first read is still queued: its own run.
+        const own = await ask(queries, viewer());
+        expect(hashed(own.result.records)).toBe(true);
+        expect(asked.rows).toBe(2);
+        release.resolve(undefined);
+        await first;
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("never makes a reader of another shape wait for it", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const first = ask(queries, viewer());
+        await entered.promise;
+        // Answered while the viewer's read is still held: another shape,
+        // another mask set, its own run, in the clear.
+        const clear = await ask(queries, reader());
+        expect(clearValues(clear.result.records)).toBe(true);
+        expect(asked.rows).toBe(2);
+        release.resolve(undefined);
+        const masked = await first;
+        expect(hashed(masked.result.records)).toBe(true);
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("never waits for a read whose answer cannot be kept", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        // A window of hours is never kept, so it leads no flight.
+        const hours = `explore { measures { n: count(${orders}.order_id) } filters { ${orders}.order_created_timestamp matches @(last 2 minutes) } }`;
+        const first = ask(queries, viewer(), hours);
+        await entered.promise;
+        await ask(queries, viewer(), hours);
+        expect(asked.rows).toBe(2);
+        release.resolve(undefined);
+        await first;
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+
+    it("runs its own read when the read it joined fails", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held({ fail: true });
+        const { flights, joined } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const first = ask(queries, viewer());
+        await entered.promise;
+        const second = ask(queries, viewer());
+        await joined.promise;
+        release.resolve(undefined);
+        await expect(first).rejects.toThrow();
+        const answer = await second;
+        expect(hashed(answer.result.records)).toBe(true);
+        expect(asked.rows).toBe(2);
+        expect(flights.size).toBe(0);
+      } finally {
+        await served.drop();
+      }
+    });
+  });
+
   it("never gives a masked reader the answer a clear reader filled", async () => {
     const served = await serveFlaggedRun(migrator);
     try {
@@ -3523,6 +3857,13 @@ describe("a query answer kept in memory", () => {
   });
 
   it("warms a repeated read after a publish for its reader's shape alone, deciding and auditing every warm read", async () => {
+    // Warm reads of earlier cases in this file are audited too: count this
+    // case's own, every warm-up account's, from its start.
+    const began = (
+      await pool.query<{ id: string }>(
+        "select coalesce(max(id), 0)::text as id from audit_event",
+      )
+    ).rows[0]?.id;
     const first = await serveFlaggedRun(migrator);
     let second: Awaited<ReturnType<typeof serveFlaggedRun>> | undefined;
     const byCountry = `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
@@ -3567,7 +3908,6 @@ describe("a query answer kept in memory", () => {
         readerShapes: () => Promise.resolve([]),
         logger: createLogger("error"),
         pauseMs: 0,
-        spacingMs: 0,
       });
       const scoped = (country: string): Principal => ({
         ...viewer(),
@@ -3609,8 +3949,8 @@ describe("a query answer kept in memory", () => {
         decision: string;
         status: string;
       }>(
-        "select principal_kind, decision, status from audit_event where principal_id like 'answer_warm_up_%' and action = 'query' and dataset = $1 order by id",
-        [dataset],
+        "select principal_kind, decision, status from audit_event where principal_id like 'answer_warm_up_%' and action = 'query' and dataset = $1 and id > $2 order by id",
+        [dataset, began],
       );
       expect(warmed.rows).toEqual([
         {

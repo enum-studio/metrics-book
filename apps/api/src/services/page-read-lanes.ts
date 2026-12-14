@@ -24,7 +24,8 @@ export const PAGE_READ_HEAD_START = 3;
 /**
  * How many queries a read that stores any answer runs at once. A stored
  * answer holds a result connection until it finishes, so this stays below
- * QUERY_RESULT_CONNECTIONS whatever the gate is.
+ * QUERY_RESULT_CONNECTIONS whatever the gate is. A writer still
+ * publishing in the background counts against PAGE_READ_RESULT_WRITERS.
  */
 export const PAGE_READ_STORING_LANES = 3;
 
@@ -36,3 +37,61 @@ export const PAGE_READ_STORING_LANES = 3;
  * read's gate, so there are never fewer lanes than that gate.
  */
 export const PAGE_READ_LANES = Math.max(8, PAGE_READ_ANFRA_LANES);
+
+/**
+ * How many result writers one page read holds at once, a writer still
+ * publishing its answer in the background included. A writer holds a result
+ * connection from its first stored row until its publication settles, so
+ * this stays below QUERY_RESULT_CONNECTIONS and one reader always leaves
+ * every other reader a connection, whatever its lanes.
+ */
+export const PAGE_READ_RESULT_WRITERS = 3;
+
+/** One page read's writer slots: a query waits for one before it stores. */
+export type ResultWriterSlots = {
+  /** Resolves with the slot's release, or rejects when `signal` aborts first. */
+  acquire(signal: AbortSignal): Promise<() => void>;
+};
+
+export function resultWriterSlots(
+  size = PAGE_READ_RESULT_WRITERS,
+): ResultWriterSlots {
+  let free = size;
+  const waiting: (() => void)[] = [];
+  const release = () => {
+    const next = waiting.shift();
+    if (next) next();
+    else free++;
+  };
+  const slot = () => {
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      release();
+    };
+  };
+  return {
+    async acquire(signal) {
+      signal.throwIfAborted();
+      if (free > 0) {
+        free--;
+        return slot();
+      }
+      await new Promise<void>((resolve, reject) => {
+        const wake = () => {
+          signal.removeEventListener("abort", stop);
+          resolve();
+        };
+        const stop = () => {
+          const at = waiting.indexOf(wake);
+          if (at >= 0) waiting.splice(at, 1);
+          reject(signal.reason as Error);
+        };
+        waiting.push(wake);
+        signal.addEventListener("abort", stop, { once: true });
+      });
+      return slot();
+    },
+  };
+}
