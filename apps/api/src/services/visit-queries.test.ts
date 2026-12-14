@@ -15,9 +15,11 @@ import {
 import type { QueryAnswer, QueryInput } from "./query.js";
 import { queryAnswerCache } from "./query-answers.js";
 import { ServiceError } from "./service-error.js";
+import type { Ui } from "./ui-core.js";
 import {
   createHomeReads,
   createRailQueries,
+  oneAtATime,
   type RailQueries,
 } from "./visit-queries.js";
 
@@ -199,29 +201,68 @@ describe("the home's reads", () => {
     ]);
   });
 
-  it("and the rail's are none where the project serves no web app", () => {
-    const shell = {
-      ...DECLARED,
-      ui: { enabled: false, sections: { off: [] }, links: {} },
+  it("send one query at a time, in order, past one that fails", async () => {
+    let running = 0;
+    let most = 0;
+    const ran: string[] = [];
+    const slow = async (_who: Principal, { aql }: QueryInput) => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running--;
+      ran.push(aql);
+      if (aql === "b") throw new Error("b failed");
+      return {} as QueryAnswer;
     };
-    const never = () => Promise.reject(new Error("not read"));
-    expect(
-      createHomeReads({
-        shell,
-        pages: { getShell: never },
-        catalog: { catalogTree: never },
-        values: { read: never },
-      }),
-    ).toBeUndefined();
-    expect(
-      createRailQueries({
-        shell,
-        pages: { getShell: never },
-        catalog: { forPrincipal: () => ({ getMetric: never }) },
-        weekStarts: "monday",
-      }),
-    ).toBeUndefined();
+    const queries = oneAtATime({
+      weekStarts: "monday",
+      queryDataset: slow,
+      queryPageDataset: slow,
+    });
+    const settled = await Promise.allSettled([
+      ...["a", "b", "c"].map((aql) =>
+        queries.queryPageDataset?.(reader, { dataset: "shop", aql }, {}),
+      ),
+      queries.queryDataset(reader, { dataset: "shop", aql: "d" }),
+    ]);
+    expect(settled.map(({ status }) => status)).toEqual([
+      "fulfilled",
+      "rejected",
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect(ran).toEqual(["a", "b", "c", "d"]);
+    expect(most).toBe(1);
   });
+
+  it.each([
+    ["no web app", { enabled: false, sections: { off: [] }, links: {} }],
+    [
+      "neither section",
+      { enabled: true, sections: { off: ["home", "pages"] }, links: {} },
+    ],
+  ] satisfies [string, Ui][])(
+    "and the rail's are none where the project serves %s",
+    (_what, ui) => {
+      const shell = { ...DECLARED, ui };
+      const never = () => Promise.reject(new Error("not read"));
+      expect(
+        createHomeReads({
+          shell,
+          pages: { getShell: never },
+          catalog: { catalogTree: never },
+          values: { read: never },
+        }),
+      ).toBeUndefined();
+      expect(
+        createRailQueries({
+          shell,
+          pages: { getShell: never },
+          catalog: { forPrincipal: () => ({ getMetric: never }) },
+          weekStarts: "monday",
+        }),
+      ).toBeUndefined();
+    },
+  );
 });
 
 /** A page's read as any open page's browser sends it, with no filter set. */
@@ -334,7 +375,12 @@ describe("the warm-up", () => {
           ? Promise.reject(new ServiceError(503, "busy", "Busy"))
           : Promise.resolve({}),
     );
-    expect(await warm.pass()).toMatchObject({ badges: 0, failed: 2, reads: 6 });
+    expect(await warm.pass()).toMatchObject({
+      badges: 0,
+      refused: 2,
+      failed: 2,
+      reads: 6,
+    });
     down = false;
     order.length = 0;
     later(60_000);
@@ -342,7 +388,6 @@ describe("the warm-up", () => {
       badges: 2,
       retried: 2,
       failed: 0,
-      refused: 0,
     });
     // The badges alone: the pages they failed beside were answered.
     expect(order).toHaveLength(4);

@@ -4054,7 +4054,9 @@ nothing until someone reads.
   shapes sat behind a setting nothing set, so a start warmed no shape.
 - **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
   read's rows in `audit_event`: about pages times shapes times one plus two
-  per query each pass, a pass after each publish, catalog sync and UTC day. A
+  per query each pass, and for each shape two per badge and two per query of
+  each of at most 8 key numbers, two queries each or at most 9 under row
+  rules; a pass after each publish, catalog sync and UTC day. A
   page read the engine failed (5xx) or that something else shed with a 429 is
   read again, at most 6 times per shape and page in one
   generation, the wait doubling from 15 s to 10 minutes, and nothing is read
@@ -4065,11 +4067,15 @@ nothing until someone reads.
   lane, behind every reader's: a read starts only while no query waits for
   anfra and at least half its slots are free, at most one page read per two
   page-read gates' worth of slots runs at once, with a pause between reads.
+  Badges are read one after another, their definitions too, and key numbers
+  go through a query service that runs one query at a time over every shape
+  (`oneAtATime`), since a tile under row rules sends up to eight together.
   Until 13 December 2026 each shape's account also waited 1.1 s per dataset
   it read, under the 60 tokens a minute each principal has, which made a pass
   of 43 pages take 70 s on one shape even when every answer was kept. The
   query rate limit bounds a caller; the warm-up is the core's own, bounded by
-  pages times shapes (at most 50) per pass, plus at most 500 repeated reads,
+  pages, the badges `shell.yml` declares and 8 key numbers, times shapes (at
+  most 50) per pass, plus at most 500 repeated reads,
   each paid for twice by its own caller, so it takes no token, and the api's
   query limiter writes no `query_rate` row for it. Only that limiter turns the
   exemption on (`warmUncounted`); the API key, download and other limiters

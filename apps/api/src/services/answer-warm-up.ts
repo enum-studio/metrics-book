@@ -590,7 +590,8 @@ export function createAnswerWarmUp(deps: {
     const body = openPageBody();
     /**
      * The rail's badges or the home's tiles, one after another. One this
-     * shape may not read is left out, as its screen shows no number; one the
+     * shape may not read is counted and left out, as its screen shows no
+     * number; one the
      * engine failed fails the read once the others are asked, so it is read
      * again later.
      */
@@ -605,7 +606,8 @@ export function createAnswerWarmUp(deps: {
           await read();
           report[count]++;
         } catch (error) {
-          if (failedOf(error))
+          if (!failedOf(error)) report.refused++;
+          else
             failed ??=
               error instanceof Error ? error : new Error(String(error));
         }

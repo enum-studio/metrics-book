@@ -1188,7 +1188,8 @@ default state ahead of time, once per reader shape, into the kept answers
 (`apps/api/src/services/answer-warm-up.ts`).
 
 - **What it reads.** What a visit with no filter set asks for. First the
-  rail's badges, which stand beside every page, and the home's key numbers.
+  rail's badges, which stand beside every page, and the home's key numbers,
+  each only where the web app serves the pages or the home.
   Then every page in the catalog, the most viewed in the last 7
   days first (`recent_visit`), planned as a person's open page. Then each read
   that REST, MCP, the CLI or a report asked at least twice since start, the

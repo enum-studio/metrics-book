@@ -5,7 +5,7 @@ import {
 import { describe, expect, it } from "vitest";
 import type { Principal } from "../access/principal.js";
 import { createLogger } from "../log.js";
-import { plannedRequests } from "./compile-pages-ahead.js";
+import { NotThePlanner, plannedRequests } from "./compile-pages-ahead.js";
 import { createPageRead, type PageReadLine } from "./page-read.js";
 import type { QueryAnswer } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
@@ -87,6 +87,23 @@ describe("the compile ahead", () => {
       logger: createLogger("error"),
     });
     expect(await plan()).toEqual([]);
+  });
+
+  it("stops when the badges ask the planner to decide for someone else, wrapped or not", async () => {
+    for (const refusal of [
+      new NotThePlanner(),
+      new Error("unavailable", { cause: new NotThePlanner() }),
+    ])
+      await expect(
+        plannedRequests({
+          pageRead: {
+            start: () => Promise.reject(new Error("no page is planned")),
+          },
+          railQueries: () => Promise.reject(refusal),
+          pagePaths: () => ["a"],
+          logger: createLogger("error"),
+        })(),
+      ).rejects.toBe(refusal);
   });
 
   it("holds each KPI's prior period, which the browser asks for on the first hover", async () => {

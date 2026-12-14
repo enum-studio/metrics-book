@@ -120,6 +120,7 @@ import { createUsageReport } from "./services/usage-report.js";
 import {
   createHomeReads,
   createRailQueries,
+  oneAtATime,
 } from "./services/visit-queries.js";
 import { databaseRateLimitStorage } from "./http/rate-limit-storage.js";
 import { createAlertService } from "./services/alerts.js";
@@ -689,18 +690,17 @@ const notifications = createNotifications(limiterPool, {
   questionsVisibleTo: questions.visibleTo,
   ui,
 });
-const metricValues = createMetricValuesService({
-  catalog: catalogService,
-  queries,
-  publicBaseUrl: config.publicBaseUrl,
-});
 const myMetrics = createMyMetrics({
   pool: limiterPool,
   authorizer,
   datasets: catalog,
   audit,
   catalog: catalogService,
-  values: metricValues,
+  values: createMetricValuesService({
+    catalog: catalogService,
+    queries,
+    publicBaseUrl: config.publicBaseUrl,
+  }),
   notifications,
   alerts: alertService,
   records: recordService,
@@ -750,7 +750,11 @@ const homeReads = createHomeReads({
   shell: pages.shell,
   pages: pageService,
   catalog: catalogService,
-  values: metricValues,
+  values: createMetricValuesService({
+    catalog: catalogService,
+    queries: oneAtATime(queries),
+    publicBaseUrl: config.publicBaseUrl,
+  }),
 });
 const answerWarmUp = createAnswerWarmUp({
   pool: limiterPool,
