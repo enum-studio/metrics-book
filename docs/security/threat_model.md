@@ -3655,6 +3655,30 @@ from runtime resolution to the merge.
   digest, so no stored answer is kept under a policy apart from its digest;
   at worst one export's note masks under a newer policy than its query
   blocks. Reading those policies in the narrow's snapshot closes it.
+- **A masked plan's proof is kept with its tag catalog, 14 December 2026.**
+  A warm read proved the same compiled plans against the same tags on every
+  read. `services/plan-proofs.ts` keeps a proof that passed and serves it
+  again only for exactly the inputs it was proved on:
+  - **The tag catalog object.** A kept catalog is the same object only while
+    its change mark holds. Any committed catalog or policy write makes the
+    next read a new object, and the old object's proofs go with it.
+  - **A sha256 of the rest.** The plan's text, each masked tag with its whole
+    policy, the unmasked tags, the unattributed semantic tags and the header's
+    extra placements.
+
+  `verifyMaskedPlan` reads nothing else, so a kept proof is the answer it
+  would give again. Two readers with the same decisions on the same catalog
+  share a proof; a reader whose decisions differ in any tag proves afresh.
+  The cache follows three further rules:
+  - A refusal is never kept, and a kept proof is frozen.
+  - At most 1,024 proofs are kept per catalog, oldest first out, in memory
+    only.
+  - The row-plan proof, the function wall and every Cerbos decision run on
+    every query as before.
+
+  `plan-proofs_security_test.ts` proves that another policy, decision,
+  catalog, unattributed tag, placement or plan never reuses a proof. The
+  snapshot test proves it across a committed policy write on Postgres.
 - **Residuals, 29 November 2026.** Three gaps stay open by decision. First, the
   check for Jinja that branches on production state is a heuristic: it strips
   `config()` blocks, reads project macros only, and does not see what
