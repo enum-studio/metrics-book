@@ -244,6 +244,35 @@ it("skipped runs without dbt preserve fresh transform evidence", async () => {
   ).toMatchObject({ value: 20 * 60000, evidence: "measured", passed: true });
 });
 
+it("a chain that loaded nothing is as old as the last load", async () => {
+  const loaded = await seed(new Date(NOW.getTime() - 30 * 3600000));
+  const without = await seed(new Date(NOW.getTime() - 60000));
+  const step = (run: string, name: string, kind: string, hours: number) =>
+    migrator.query(
+      "insert into run_step(run_id,name,kind,started_at,wall_ms,status) values($1,$2,$3,$4,0,$5)",
+      [
+        run,
+        name,
+        kind,
+        new Date(NOW.getTime() - hours * 3600000),
+        kind === "ops" ? "skipped" : "passed",
+      ],
+    );
+  const freshness = async () =>
+    (await evaluator().measure(NOW)).find(
+      (entry) => entry.code === "transform_freshness",
+    );
+  await step(loaded, "orders", "dlt_pipeline", 30);
+  expect(await freshness()).toMatchObject({ passed: true, value: 60000 });
+
+  await step(without, "load", "ops", 0.01);
+  expect(await freshness()).toMatchObject({
+    evidence: "stale",
+    passed: false,
+    value: 30 * 3600000,
+  });
+});
+
 it("budget boundaries use original integer units and UTC month", async () => {
   const id = await seed(new Date(NOW.getTime() - 60000));
   await spend(new Date("2026-10-31T23:59:59Z"), "9007199254740993", id);

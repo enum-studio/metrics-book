@@ -1,7 +1,9 @@
+import os
 import shutil
 from decimal import Decimal
 from pathlib import Path
 
+import psycopg
 import pytest
 from jobs_support import Runs, served_net_sales, served_run, set_net_sales, steps
 
@@ -9,9 +11,10 @@ from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Project
 from metrics_book.project.package_hooks import locked_revisions
 from metrics_book_runner import records
+from metrics_book_runner.catalog.dbt import KEPT_TRACES
 from metrics_book_runner.cli import execute
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.jobs import chain, policy_tag_lineage, publish
+from metrics_book_runner.jobs import chain, load, policy_tag_lineage, publish
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal
 
@@ -49,6 +52,7 @@ def test_successful_chain_prunes_after_catalog(
 
     assert outcome.status == "passed", outcome.error
     assert [(step.name, step.kind) for step in steps(outcome.run_id)] == [
+        ("load_started", "ops"),
         ("fixture_orders", "dlt_pipeline"),
         ("fixture_orders.orders", "dlt_resource"),
         ("lake_prepare", "dbt_build"),
@@ -132,6 +136,185 @@ def test_a_chain_refuses_a_full_refresh_that_is_not_true_or_false(
         chain.run(context)
     assert refused.value.refusals[0].code == "transform_full_refresh_invalid"
     assert steps(context.run_id) == []
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_a_chain_refuses_a_skip_load_that_is_not_true_or_false(
+    context: JobContext, value: object
+) -> None:
+    context.args = {"skip_load": value}
+    with pytest.raises(RefusalError) as refused:
+        chain.run(context)
+    assert refused.value.refusals[0].code == "chain_skip_load_invalid"
+    assert refused.value.refusals[0].field == "args.skip_load"
+    assert steps(context.run_id) == []
+
+
+STARTED = ("load_started", "ops", "passed")
+ORDERS_LOADED = [STARTED, ("fixture_orders", "dlt_pipeline", "passed")]
+BUILT = [*ORDERS_LOADED, ("dbt build", "dbt_build", "failed")]
+HALF_LOADED = [*ORDERS_LOADED, ("shop", "dlt_pipeline", "failed")]
+
+
+@pytest.mark.parametrize(
+    ("runs_before", "found"),
+    [
+        ([], "no load is on record"),
+        ([("chain", None, BUILT)], None),
+        ([("chain", "passed", ORDERS_LOADED)], None),
+        ([("load", "passed", ORDERS_LOADED)], None),
+        # A later source failed, or the run ended before its build.
+        ([("chain", "failed", HALF_LOADED)], "stopped before its build"),
+        (
+            [("chain", "failed", ORDERS_LOADED)],
+            "stopped before its build",
+        ),
+        # The load before was whole; the one after it was not.
+        (
+            [("chain", None, BUILT), ("load", "failed", HALF_LOADED)],
+            "stopped before its build",
+        ),
+        # It died inside a source or could not record the failure, so the
+        # source has no step: in a chain, and in a project's own job.
+        (
+            [("chain", None, BUILT), ("chain", "failed", [STARTED])],
+            "did not load fixture_orders",
+        ),
+        (
+            [("chain", None, BUILT), ("nightly", "failed", [STARTED])],
+            "did not load fixture_orders",
+        ),
+        # A later load by a core that records no start.
+        (
+            [
+                ("chain", None, BUILT),
+                ("chain", "failed", [("fixture_orders", "dlt_pipeline", "failed")]),
+            ],
+            "did not record its start",
+        ),
+        # A project's job loaded twice, and passed though the second failed.
+        (
+            [
+                (
+                    "nightly",
+                    "passed",
+                    [*ORDERS_LOADED, ("fixture_orders", "dlt_pipeline", "failed")],
+                )
+            ],
+            "did not load fixture_orders",
+        ),
+        # It failed without having loaded anything, or was a bench's own load.
+        (
+            [
+                ("chain", None, BUILT),
+                ("chain", "failed", [("load", "ops", "skipped")]),
+            ],
+            None,
+        ),
+        ([("chain", None, BUILT), ("bench", "failed", HALF_LOADED)], None),
+        # The project has a source the last load did not know.
+        (
+            [("chain", "passed", [STARTED, ("shop", "dlt_pipeline", "passed")])],
+            "did not load fixture_orders",
+        ),
+    ],
+)
+def test_a_chain_skips_the_load_only_after_a_whole_one(
+    context: JobContext,
+    runs_before: list[tuple[str, str | None, list[tuple[str, str, str]]]],
+    found: str | None,
+) -> None:
+    """A failed or killed load may have replaced one table and emptied the
+    next, and nothing later tells the two apart."""
+    shutil.copytree(PIPELINE, context.project.root / "pipelines" / "fixture_orders")
+    for job, ended, recorded in runs_before:
+        run_id = records.start_run(
+            context.connection,
+            job=job,
+            trigger="bench" if job == "bench" else "manual",
+            git_sha=context.git_sha,
+            scale=Decimal(1) if job == "bench" else None,
+        )
+        records.begin_run(context.connection, run_id)
+        for name, kind, status in recorded:
+            context.connection.execute(
+                "insert into run_step (run_id, name, kind, started_at, wall_ms, "
+                "status) values (%s, %s, %s, now(), 1, %s)",
+                (run_id, name, kind, status),
+            )
+        context.connection.execute(
+            "update run set status = %s, finished_at = now() where id = %s",
+            (ended or "failed", run_id),
+        )
+
+    if found is None:
+        load.refuse_unless_complete(context)
+        return
+    with pytest.raises(RefusalError) as error:
+        load.refuse_unless_complete(context)
+    assert error.value.refusals[0].code == "chain_load_incomplete"
+    assert found in str(error.value.refusals[0].value)
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_chain_never_builds_on_a_failed_load_or_skips_one_the_schedule_counts(
+    unbuilt_chained: Project, warehouse: Warehouse
+) -> None:
+    def refusal(trigger: records.Trigger) -> str:
+        outcome = execute(
+            unbuilt_chained, "chain", trigger=trigger, arguments={"skip_load": True}
+        )
+        assert outcome.status == "failed"
+        assert steps(outcome.run_id) == []
+        assert outcome.error is not None
+        return outcome.error
+
+    assert "chain_load_incomplete" in refusal("manual")
+    assert "chain_skip_load_invalid" in refusal("schedule")
+    assert warehouse.current_run() is None
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_chain_that_skips_the_load_keeps_the_last_real_load_time(
+    unbuilt_chained: Project, warehouse: Warehouse
+) -> None:
+    def loaded_at() -> dict[str, str]:
+        with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+            return dict(
+                connection.execute(
+                    "select id, attrs->>'ingested_at' from catalog_node "
+                    "where attrs ? 'ingested_at'"
+                ).fetchall()
+            )
+
+    first = execute(unbuilt_chained, "chain", trigger="manual", arguments={})
+    assert first.status == "passed", first.error
+    assert not first.skipped_load
+    before = loaded_at()
+    assert before
+
+    outcome = execute(
+        unbuilt_chained,
+        "chain",
+        trigger="manual",
+        arguments={"select": "fct_orders", "skip_load": True},
+    )
+
+    assert outcome.status == "passed", outcome.error
+    assert outcome.skipped_load
+    recorded = steps(outcome.run_id)
+    assert (recorded[0].name, recorded[0].kind, recorded[0].status) == (
+        "load",
+        "ops",
+        "skipped",
+    )
+    assert recorded[0].detail == {"skip_load": True}
+    assert not [step for step in recorded if step.kind.startswith("dlt_")]
+    assert [step.name for step in recorded if step.kind == "dbt_model"] == [FCT_ORDERS]
+    assert served_run(warehouse) == outcome.run_id
+    assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
+    # The rows are as old as they were, however new the build is.
+    assert loaded_at() == before
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
@@ -239,10 +422,12 @@ def test_the_lineage_step_writes_flags_for_the_run_before_its_publish(
     seen: dict[str, object] = {}
     real_flags, real_publish = policy_tag_lineage.lineage_flags, publish.run
 
-    def flags(graph, manifest, catalog, policies, dialect, packages):  # type: ignore[no-untyped-def]
+    def flags(graph, manifest, catalog, policies, dialect, packages, kept):  # type: ignore[no-untyped-def]
         # The step passes the project lock's revisions (package_hooks.py).
         assert packages == locked_revisions(chained.root)
-        assert real_flags(graph, manifest, catalog, policies, dialect, packages) == {}
+        assert kept is KEPT_TRACES
+        found = real_flags(graph, manifest, catalog, policies, dialect, packages, kept)
+        assert found == {}
         # The warehouse reported this run's built columns, not the served ones.
         seen["catalog"] = sorted((catalog or {}).get("nodes") or {})
         return {
@@ -312,6 +497,7 @@ def test_a_failing_load_stops_the_chain_before_transform(
     assert outcome.status == "failed"
     assert outcome.error == "StepFailed: step broken_orders exited with code 1"
     assert [(step.name, step.status) for step in steps(outcome.run_id)] == [
-        ("broken_orders", "failed")
+        ("load_started", "passed"),
+        ("broken_orders", "failed"),
     ]
     assert served_run(warehouse) == previous

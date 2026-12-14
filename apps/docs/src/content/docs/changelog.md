@@ -7,19 +7,6 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Key number tiles unfold into a breakdown. `breakdown: country` on `kpi_tiles`
-gives the section one Show breakdowns button that splits every tile by a
-breakdown its metric already offers in `semantic/metric_values.yml`: amounts
-and counts as shares of one bar, rates on a meter to 100%, the rest as dots on
-one line. Nothing is read until a reader presses it. A metric can name a
-breakdown of its own, and a block of tiles takes a `title`. `value_order` in
-`metric_values.yml` sets the order and colours of a field's values once, for
-every tile. `mb check` refuses an order over a field with a policy tag, and now
-warns about a budget split by one, which it never did. With `change: inline`, a rate's change now reads in points
-("-3.0 pp") instead of percent of a percent. A `trend` shows up to
-six metrics as buttons under their governed names, where it showed three.
-Existing pages stay valid.
-
 A tile, a trend line or a table column can show one value of a field, so a
 project no longer needs a metric per value:
 `{metric: number_of_orders, where: {channel: web}, label: Web orders}`. `where`
@@ -62,6 +49,72 @@ customer id, that the metric never reads. It is now masked as the metric alone
 is, also with a page filter such as one country set, on an entity page and in a
 page export. A metric that carries a masked tag itself and a filter on a masked
 column are still refused.
+
+## 0.5.12 (2026-12-14)
+
+A page nobody has read yet opens in about half the time. anfra used to compile
+each query twice, once to check its SQL and once to run it. The api now sends
+back the SQL anfra itself compiled for that request, after every access,
+masking and row rule check. SQL kept in Postgres carries a seal, and a row with
+a wrong one is compiled again. The rail's badges and the home's key numbers are
+read ahead after each publish, and the last chain step no longer asks dbt to
+describe the build a second time.
+
+Key number tiles unfold into a breakdown. `breakdown: country` on `kpi_tiles`
+gives the section one Show breakdowns button that splits every tile by a
+breakdown its metric already offers in `semantic/metric_values.yml`: amounts
+and counts as shares of one bar, rates on a meter to 100%, the rest as dots on
+one line. Nothing is read until a reader presses it. A metric can name a
+breakdown of its own, and a block of tiles takes a `title`. `value_order` in
+`metric_values.yml` sets the order and colours of a field's values once, for
+every tile. `mb check` refuses an order over a field with a policy tag, and now
+warns about a budget split by one, which it never did. With `change: inline`, a
+rate's change now reads in points ("-3.0 pp") instead of percent of a percent.
+A `trend` shows up to six metrics as buttons under their governed names, where
+it showed three.
+
+Previews and profiles work for dbt models that use macros or seeds, and
+`publish_model_previews` in `stack.yml` (off by default) turns them on for every
+model, masked for each reader. Resources lists every metric by folder. A custom
+block takes a `height`, and a page with one export format downloads it
+directly. `mb check` warns with `semantic.breakdown_metric` about a metric that
+is another metric limited to one value of a field.
+
+Usage counts a page opened in the app once a visit and leaves out what the
+server reads for itself. Page reads in the app fall by about half from this
+upgrade, and metric, dataset and agent counts fall too. Counts already made are
+kept, so a comparison across the upgrade shows a drop no reader caused.
+
+Existing pages stay valid. The api applies its database migration when it
+starts.
+
+Project format 4. To upgrade: `mb upgrade 0.5.12`.
+
+- Expect the Download PDF button on a page with one export format ([#552](https://github.com/enum-studio/metrics-book/pull/552))
+- Let a custom block set its height, and download a page's only format directly ([#548](https://github.com/enum-studio/metrics-book/pull/548))
+- List the usage browser test in a web shard, and let mb check read a symlinked AML file ([#547](https://github.com/enum-studio/metrics-book/pull/547))
+- Say a breakdown is a field in the query, never a metric ([#546](https://github.com/enum-studio/metrics-book/pull/546))
+- Keep a page table a matrix where it has no room ([#544](https://github.com/enum-studio/metrics-book/pull/544))
+- Run the outbound-call scan whenever a file it reads changes ([#543](https://github.com/enum-studio/metrics-book/pull/543))
+- Register what the home and rail reads import for the outbound-call test ([#542](https://github.com/enum-studio/metrics-book/pull/542))
+- Count a page opened in the app once a visit ([#540](https://github.com/enum-studio/metrics-book/pull/540))
+- Warm the rail's badges and the home's key numbers before readers ask ([#539](https://github.com/enum-studio/metrics-book/pull/539))
+- Unfold key number tiles into a breakdown ([#538](https://github.com/enum-studio/metrics-book/pull/538))
+- Ask for the brand as a page's HTML arrives ([#537](https://github.com/enum-studio/metrics-book/pull/537))
+- Read every container of a service in the host metrics ([#536](https://github.com/enum-studio/metrics-book/pull/536))
+- Preview and profile dbt models that use macros or seeds ([#535](https://github.com/enum-studio/metrics-book/pull/535))
+- List every metric under Resources, and fit the terms on one screen ([#534](https://github.com/enum-studio/metrics-book/pull/534))
+- Describe a run's build with dbt once per chain ([#533](https://github.com/enum-studio/metrics-book/pull/533))
+- Start end-to-end stacks where anfra runs several processes ([#532](https://github.com/enum-studio/metrics-book/pull/532))
+- Point the host sizing decision at its open issues ([#531](https://github.com/enum-studio/metrics-book/pull/531))
+- Follow the Markdown catalog's wiring in its security test ([#526](https://github.com/enum-studio/metrics-book/pull/526))
+- Open UDP 443 for HTTP/3 in the VM deploy guide ([#525](https://github.com/enum-studio/metrics-book/pull/525))
+- Send a page read's lines that land together as one chunk ([#524](https://github.com/enum-studio/metrics-book/pull/524))
+- Keep a plan's binding to the recorded columns with its tag catalog ([#523](https://github.com/enum-studio/metrics-book/pull/523))
+- Release 0.5.11 ([#522](https://github.com/enum-studio/metrics-book/pull/522))
+- Run the SQL anfra already compiled instead of compiling it twice ([#510](https://github.com/enum-studio/metrics-book/pull/510))
+- Make semgrep pass: literal SQL, test code out of the SQL rules, reviewed exceptions ([#483](https://github.com/enum-studio/metrics-book/pull/483))
+- Count the tag catalog listener's pool in the recovery test ([#481](https://github.com/enum-studio/metrics-book/pull/481))
 
 ## 0.5.11 (2026-12-14)
 
