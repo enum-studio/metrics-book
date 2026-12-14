@@ -21,7 +21,7 @@ export function filterWords(filters: Record<string, string | string[]>) {
   return Object.entries(filters)
     .map(
       ([name, value]) =>
-        `${sentence(name)}: ${(Array.isArray(value) ? value : [value]).map((one) => sentence(one)).join(", ")}`,
+        `${sentence(name)}: ${(Array.isArray(value) ? value : [value]).map((one) => (one === "" ? "All" : sentence(one))).join(", ")}`,
     )
     .join(" · ");
 }

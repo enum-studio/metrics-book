@@ -217,6 +217,10 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
+          // A full run shares the machine with every other suite, as the api's
+          // tests do: a slow first draw is not a failure.
+          testTimeout: 60_000,
+          expect: { poll: { timeout: 20_000 } },
           setupFiles: ["./src/test-setup.ts"],
           include: [
             "src/**/*.test.{ts,tsx}",

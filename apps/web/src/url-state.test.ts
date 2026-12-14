@@ -160,7 +160,13 @@ describe("pagesSearch", () => {
         flag: true,
         nested: { a: 1 },
       }),
-    ).toEqual({ period: "last_month", year: "2026", country: ["DK", "7"] });
+    ).toEqual({
+      period: "last_month",
+      year: "2026",
+      country: ["DK", "7"],
+      // A filter named with no value: its default was cleared.
+      nothing: "",
+    });
   });
 
   it("keeps the Saved page's folder, and reads all, empty or mistyped as the default", () => {

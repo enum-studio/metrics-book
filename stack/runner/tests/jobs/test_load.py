@@ -226,7 +226,7 @@ def test_unchanged_incremental_load_records_zero_rows(
     load(loader)
     assert steps(loader)[-1]["rows"] == 2
     load(loader)
-    _, _, pipeline, resource = steps(loader)
+    pipeline, resource = steps(loader)[-2:]
     assert pipeline["status"] == resource["status"] == "passed"
     assert resource["rows"] == 0
     assert resource["wall_ms"] == 0
@@ -336,8 +336,11 @@ def test_a_failing_pipeline_fails_the_job_after_recording_its_step(
     with pytest.raises(StepFailed, match="step broken exited"):
         load(loader)
 
-    # Packages run in name order, and the job stops at the first failure.
-    (failed,) = steps(loader)
+    # Packages run in name order, and the job stops at the first failure. That
+    # it began is on record first, whatever it leaves behind.
+    started, failed = steps(loader)
+    assert (started["name"], started["kind"]) == ("load_started", "ops")
+    assert started["detail"] == {"sources": ["broken", "sample_ecommerce"]}
     assert failed["name"] == "broken"
     assert failed["kind"] == "dlt_pipeline"
     assert failed["status"] == "failed"
@@ -382,7 +385,7 @@ def test_a_refused_login_leaves_no_password_in_the_record(
     with pytest.raises(StepFailed) as refused:
         load(loader)
 
-    (failed,) = steps(loader)
+    _, failed = steps(loader)
     assert failed["status"] == "failed"
     assert failed["kind"] == "dlt_pipeline"
     assert 'database "no_such_db" does not exist' in failed["log_tail"]

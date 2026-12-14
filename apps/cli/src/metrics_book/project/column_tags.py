@@ -52,10 +52,13 @@ It fails closed wherever it cannot trace:
 import re
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from metrics_book.project.package_hooks import PackageHook, unlisted_package_hooks
 from metrics_book.project.policy_tags import column_meta, meta_declassify, meta_tags
+
+if TYPE_CHECKING:
+    from metrics_book.column_lineage import KeptTraces
 
 Artifact = Mapping[str, Any]
 Tags = frozenset[str]
@@ -448,11 +451,14 @@ def trace_lineage(
     declared: Collection[str],
     dialect: str,
     packages: Mapping[str, str] | None = None,
+    kept: "KeptTraces | None" = None,
 ) -> Lineage:
     """Every column's lineage and the guard's findings, from a manifest.
     `packages` names each package's locked revision (locked_revisions); a
     package hook the allowlist does not name at that revision makes every
-    model untraced."""
+    model untraced. `kept` holds traces of earlier calls: only a model's trace
+    is ever taken from it, and every column's tags and findings are worked out
+    again from this manifest."""
     # Imported here: sqlglot is slow to import, and most commands never trace.
     from metrics_book.column_lineage import CompiledModel, spelled, trace_model
 
@@ -536,6 +542,7 @@ def trace_lineage(
             dialect,
             partial,
             open_relations,
+            kept,
         )
         return next((r for r in trace.relations if r not in allowed), "")
 
@@ -656,6 +663,7 @@ def trace_lineage(
                     dialect,
                     partial,
                     open_relations,
+                    kept,
                 )
                 outside = [r for r in dev.relations if r not in relations]
         else:
@@ -665,6 +673,7 @@ def trace_lineage(
                 dialect,
                 partial,
                 open_relations,
+                kept,
             )
             outside = [r for r in trace.relations if r not in relations]
             if trace.columns is None and not enforced:
