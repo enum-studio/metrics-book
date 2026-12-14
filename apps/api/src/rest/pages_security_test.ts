@@ -1231,7 +1231,10 @@ it.each(
       const pages = createPageService({
         pages: { ...catalog, pages: [...catalog.pages, probe] },
         // The fixture's rows are its transaction's: the page reads them there.
-        pool: fixture.pool as pg.Pool,
+        pool: {
+          ...fixture.pool,
+          query: fixture.db.query.bind(fixture.db),
+        } as pg.Pool,
         authorizer: real,
         catalog: fixture.datasetCatalog,
         catalogService: service,
