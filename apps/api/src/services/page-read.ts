@@ -928,11 +928,16 @@ export function createPageRead(deps: Deps) {
     }
     if (failed !== undefined) throw failed.error;
     if (thrown !== undefined) throw thrown.error;
-    if (sent.late) await emit(deadlineLine(deadlineMs));
-    else if (sent.overflow) await emit(stopLine(sent.past));
-    if (sent.overflow) return;
-    timings.sort((left, right) => left.query - right.query);
-    await send({ done: true, queries: planned.length, timings });
+    if (sent.late) {
+      await emit(deadlineLine(deadlineMs));
+      return;
+    }
+    if (!sent.overflow) {
+      timings.sort((left, right) => left.query - right.query);
+      await send({ done: true, queries: planned.length, timings });
+    }
+    // A part passed the cap, or the done line itself would have.
+    if (sent.overflow) await emit(stopLine(sent.past));
   }
 }
 export type PageRead = ReturnType<typeof createPageRead>;

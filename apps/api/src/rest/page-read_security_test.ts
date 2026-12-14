@@ -2838,6 +2838,50 @@ describe("an anonymous visitor's read", () => {
     });
     expect(waitingAtStop).toBe(0);
   });
+
+  it("ends with a done line or the line that stops it, wherever the cap falls", async () => {
+    const visitor = anonymousPrincipal(
+      { version: 1, roles: ["viewer"] },
+      "api",
+    );
+    const readUnder = async (anonymousAnswerBytes?: number) => {
+      const { pageRead } = services([], {
+        ...(anonymousAnswerBytes !== undefined && { anonymousAnswerBytes }),
+      });
+      const started = await pageRead.start(
+        visitor,
+        "sales/overview",
+        {},
+        randomUUID(),
+      );
+      const lines: PageReadLine[] = [];
+      await started.run((line) => {
+        lines.push(line);
+      });
+      return lines;
+    };
+    const all = parts(await readUnder());
+    const data = all.reduce(
+      (bytes, line) => bytes + Buffer.byteLength(JSON.stringify(line)) + 1,
+      0,
+    );
+    // Steps narrower than a done line, from a cap no part's reserve fits to
+    // one everything fits: some cap takes every part and not the done line.
+    let onlyDonePassed = false;
+    let finished = false;
+    for (let room = 0; room <= 1_600 && !finished; room += 64) {
+      const lines = await readUnder(data + room);
+      const last = lines.at(-1);
+      if (last === undefined) throw new Error("The read sent no line");
+      finished = "done" in last;
+      if (finished) continue;
+      expect(last).toMatchObject({ error: { code: "demo_result_too_large" } });
+      expect(last).not.toHaveProperty("block");
+      onlyDonePassed ||= parts(lines).length === all.length;
+    }
+    expect(onlyDonePassed).toBe(true);
+    expect(finished).toBe(true);
+  });
 });
 
 describe("a signed-in read", () => {
