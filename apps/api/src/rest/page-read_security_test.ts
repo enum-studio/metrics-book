@@ -1647,11 +1647,17 @@ describe("a read ahead of a click", () => {
     prefetch_id: string | null;
     after: unknown;
   };
+  // A read's own rows and its queries': each query's rows sit under the
+  // request its link_query row names, an id that is new for every read.
   const rowsOf = async (response: Response) =>
     (
       await pool.query<Row>(
-        `select action, resource_id, decision, reason, status, prefetch_id, after
-          from audit_event where request_id = $1 order by action, resource_id, decision, status`,
+        `select action, case when action = 'link_query' then 'its query' else resource_id end as resource_id,
+            decision, reason, status, prefetch_id, after
+          from audit_event
+          where request_id = $1 or request_id::text in (
+            select resource_id from audit_event where request_id = $1 and action = 'link_query')
+          order by action, resource_id, decision, status`,
         [response.headers.get("x-request-id")],
       )
     ).rows;
