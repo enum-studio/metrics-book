@@ -1,3 +1,4 @@
+import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "../services/ui.js";
 import { createQueryResultLinks } from "../services/query-result-links.js";
 import {
@@ -311,12 +312,10 @@ beforeAll(async () => {
     limiter,
     publicBaseUrl: new URL(BASE),
     engine: {
-      ...engine,
-      timeoutMs: 30_000,
-      queryRows: async (...args) => {
+      ...eachRun(engine, async (run, ...args) => {
         calls += 1;
         await beforeRows?.(args[1].aql);
-        const answer = await engine.queryRows(...args);
+        const answer = await run(...args);
         built++;
         // Keep send probes near one share while stored cell pages remain bounded.
         const [column] = answer.queryColumns;
@@ -326,7 +325,8 @@ beforeAll(async () => {
         if (column && pageReads) column.label = "m".repeat(5000);
         // Clock metadata must not change an otherwise identical buffer's size.
         return { ...answer, timings: { steps: [], end_ms: 0 } };
-      },
+      }),
+      timeoutMs: 30_000,
     },
   };
   const queries = createQueryService(queryDeps);
@@ -1324,14 +1324,11 @@ it("releases after a real result-audit failure and at in-process serialization o
   const queries = createQueryService({
     ...queryDeps,
     audit: createAuditLog(failingPool, pool),
-    engine: {
-      ...engine,
-      queryRows: async (...args) => {
-        const answer = await engine.queryRows(...args);
-        await close();
-        return answer;
-      },
-    },
+    engine: eachRun(engine, async (run, ...args) => {
+      const answer = await run(...args);
+      await close();
+      return answer;
+    }),
   });
   try {
     await expect(

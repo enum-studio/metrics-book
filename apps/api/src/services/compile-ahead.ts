@@ -4,6 +4,7 @@ import type { QueryTransforms } from "../semantic/query-input.js";
 import {
   DAY_TURN_MS,
   compileDigest,
+  compiledHere,
   compiledSqlDay,
   compiledSqlHorizon,
   type CompileDigests,
@@ -12,6 +13,7 @@ import {
   hasIntradayBound,
   nextUtcDayOf,
   utcDayOf,
+  type KeptSql,
   type SharedCompile,
 } from "./compiled-sql.js";
 import { PAGE_READ_ANFRA_LANES } from "./page-read-lanes.js";
@@ -124,9 +126,9 @@ export type AheadDeps = {
   };
   catalog: CompileDigests & { fixedCalendarSource?: boolean };
   /** The SQL kept for a key, memory first. */
-  get(key: string): string | undefined | Promise<string | undefined>;
+  get(key: string): KeptSql | undefined | Promise<KeptSql | undefined>;
   /** Keeps a compile, for this process and the others. */
-  keep(key: string, sql: string, shared: SharedCompile): Promise<void>;
+  keep(key: string, sql: KeptSql, shared: SharedCompile): Promise<void>;
   /**
    * The anfra admission readers' queries wait in. A compile starts only
    * while no query waits there and at least half its slots are free, so a
@@ -177,14 +179,14 @@ export async function compileAhead(
   const today = utcDayOf(started);
   const tomorrow = nextUtcDayOf(started);
   const compile = async (request: AheadRequest, referenceTime?: string) =>
-    (
+    compiledHere(
       await deps.engine.compile({
         dataset: request.dataset,
         aql: request.aql,
         input: request.input,
         ...(referenceTime !== undefined && { referenceTime }),
-      })
-    ).sql;
+      }),
+    );
   const shared = (request: AheadRequest, utcDay: string): SharedCompile => ({
     dataset: request.dataset,
     aql: request.aql,
@@ -210,7 +212,8 @@ export async function compileAhead(
       report.present += 1;
       return false;
     }
-    const sql = await compile(request);
+    const kept = await compile(request);
+    const { sql } = kept;
     // Kept as a run keeps it (query.ts): no timestamp bounds, and fixed
     // page dates, dates of this UTC day only, or no date literal at all. A
     // compile that crossed midnight is not kept.
@@ -220,7 +223,7 @@ export async function compileAhead(
         (day !== undefined && day === utcDayOf(now())) ||
         !hasCalendarBound(sql))
     ) {
-      await deps.keep(key, sql, shared(request, day ?? today));
+      await deps.keep(key, kept, shared(request, day ?? today));
       report.kept += 1;
     } else report.skipped += 1;
     return true;
@@ -247,24 +250,24 @@ export async function compileAhead(
     // The day's start must compile the SQL kept for now: the reference time
     // moves only the day, never anything else in the SQL. Otherwise the next
     // day's SQL is left to its first reader.
-    let current = await deps.get(compiledSqlKey(base, today));
+    let current = (await deps.get(compiledSqlKey(base, today)))?.sql;
     if (current === undefined) {
-      current = await compile(request);
+      current = (await compile(request)).sql;
       if (utcDayOf(now()) !== today) {
         report.skipped += 1;
         return true;
       }
     }
-    if ((await compile(request, dayReference(today))) !== current) {
+    if ((await compile(request, dayReference(today))).sql !== current) {
       report.moved += 1;
       return true;
     }
-    const sql = await compile(request, dayReference(tomorrow));
-    if (hasIntradayBound(sql)) {
+    const ahead = await compile(request, dayReference(tomorrow));
+    if (hasIntradayBound(ahead.sql)) {
       report.skipped += 1;
       return true;
     }
-    await deps.keep(next, sql, shared(request, tomorrow));
+    await deps.keep(next, ahead, shared(request, tomorrow));
     report.kept += 1;
     return true;
   };

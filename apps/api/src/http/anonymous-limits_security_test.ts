@@ -1,3 +1,4 @@
+import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "../services/ui.js";
 import { execFileSync } from "node:child_process";
 import { resourcesFor } from "../auth/authenticate.js";
@@ -356,16 +357,13 @@ function start(
       authorizer,
       audit,
       limiter: createRateLimiter(data),
-      engine: {
-        ...engine,
-        queryRows(...args) {
-          if (args[0].kind === "anonymous") {
-            expect(deadlineValues).toContain(5000);
-            expect(anonymousSignals.length).toBeGreaterThan(0);
-          }
-          return engine.queryRows(...args);
-        },
-      },
+      engine: eachRun(engine, (run, ...args) => {
+        if (args[0].kind === "anonymous") {
+          expect(deadlineValues).toContain(5000);
+          expect(anonymousSignals.length).toBeGreaterThan(0);
+        }
+        return run(...args);
+      }),
       publicBaseUrl: auth.baseUrl,
       catalog: {
         names: () => ["ecommerce_sales"],

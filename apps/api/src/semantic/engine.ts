@@ -22,6 +22,13 @@ import {
   type AnfraLease,
   type AnfraProcesses,
 } from "./anfra-processes.js";
+import {
+  hasLimitDirective,
+  RunnableSql,
+  sameNames,
+  SERVED_DATA_SOURCE,
+  type CompiledColumn,
+} from "./runnable-sql.js";
 import type { ResultColumn } from "../services/query-results-store.js";
 import type { paths } from "@holistics/anfra-sdk/api";
 import {
@@ -96,6 +103,25 @@ export interface SemanticEngine {
     timings: QueryTimings;
     has_more: boolean;
   }>;
+  /**
+   * queryRows for SQL anfra already compiled for this dataset, AQL and input:
+   * anfra runs it as it is, with no second compile (AGENTS.md rule 4). The
+   * SQL comes only as a RunnableSql, never a string. The caller proves it for
+   * this request first; verifyPlan sees what anfra says it runs, as a run's
+   * does. Refused before anything is sent unless it was compiled for exactly
+   * this request, and for a reader with row rules unless this process
+   * compiled it. Throws CompiledColumnsChanged, before onHeader or any row,
+   * when the answer's columns are not the compile's.
+   */
+  runCompiled?: (
+    principal: Principal,
+    input: Parameters<SemanticEngine["queryRows"]>[1] & {
+      run: RunnableSql;
+      /** Whether a row rule shaped the request. */
+      rowScoped: boolean;
+    },
+    onBatch: Parameters<SemanticEngine["queryRows"]>[2],
+  ) => ReturnType<SemanticEngine["queryRows"]>;
   compile(input: {
     dataset: string;
     signal?: AbortSignal;
@@ -110,7 +136,12 @@ export interface SemanticEngine {
     referenceTime?: string;
     /** The anfra process to compile on, to load a dataset in each one. */
     process?: string;
-  }): Promise<{ sql: string; sql_hash: string }>;
+  }): Promise<{
+    sql: string;
+    sql_hash: string;
+    /** The same SQL as runCompiled takes it; absent when anfra described no columns. */
+    run?: RunnableSql;
+  }>;
   /** The address of every anfra process the api sends to. */
   processes?(): Promise<readonly string[]>;
   lineage(target: { dataset: string; field: string }): Promise<LineageResult>;
@@ -713,10 +744,38 @@ function anfraError(
   );
 }
 
+/** The answer's columns are not the ones its SQL was compiled with. */
+export class CompiledColumnsChanged extends Error {
+  constructor() {
+    super("anfra answered a compiled query under other columns");
+    this.name = "CompiledColumnsChanged";
+  }
+}
+
+/**
+ * The only body that may carry SQL, for runCompiled alone: the statement
+ * anfra compiled, on the served data source, and nothing else. anfra takes no
+ * dataset, input, page or time zone with SQL. admit() above keeps refusing
+ * every language but AQL and every data source, for both senders.
+ */
+function compiledBody(run: RunnableSql): string {
+  if (!RunnableSql.is(run))
+    throw new SemanticRefusal(
+      "language",
+      "only SQL anfra compiled for the api may run",
+    );
+  return JSON.stringify({
+    query: run.sql,
+    lang: "sql",
+    data_source: SERVED_DATA_SOURCE,
+  });
+}
+
 async function withAnfraResponse<T>(
   options: EngineOptions,
   operation: CoreOperation,
-  body: Record<string, unknown>,
+  /** The body as admittedJson or compiledBody admitted it. */
+  admitted: string,
   streaming: boolean,
   consume: (
     response: Response,
@@ -730,7 +789,6 @@ async function withAnfraResponse<T>(
     AbortSignal.timeout(options.timeoutMs),
     ...(options.signal ? [options.signal] : []),
   ]);
-  const admitted = admittedJson(options, operation, body, streaming);
   const shape = createHash("sha256")
     .update(`${operation}\n${admitted}`)
     .digest("hex");
@@ -948,21 +1006,27 @@ async function readJson(
 
 /** The plain sender always requires a bounded JSON query page. */
 export function createAnfraSender(options: EngineOptions): Send {
-  return (operation, body) =>
-    withAnfraResponse(options, operation, body, false, async (response) => {
-      const cap = response.ok
-        ? options.answerMaxBytes
-        : anfraResponseCap(options.answerMaxBytes);
-      const answer = await readJson(response.body, cap);
-      if (!response.ok)
-        throw anfraError(
-          operation,
-          response.status,
-          answer,
-          JSON.stringify(body),
-        );
-      return answer;
-    });
+  return async (operation, body) =>
+    withAnfraResponse(
+      options,
+      operation,
+      admittedJson(options, operation, body, false),
+      false,
+      async (response) => {
+        const cap = response.ok
+          ? options.answerMaxBytes
+          : anfraResponseCap(options.answerMaxBytes);
+        const answer = await readJson(response.body, cap);
+        if (!response.ok)
+          throw anfraError(
+            operation,
+            response.status,
+            answer,
+            JSON.stringify(body),
+          );
+        return answer;
+      },
+    );
 }
 
 async function readLines(
@@ -1015,9 +1079,49 @@ type QueryStream = {
   onBatch?: Parameters<SemanticEngine["queryRows"]>[2];
   verifyPlan?: (sql: string) => Promise<void>;
   onHeader?: (columns: QueryColumn[], fields: string[]) => Promise<void>;
+  /** For runCompiled: the SQL anfra must say it runs, and its columns. */
+  run?: RunnableSql;
   truncated: boolean;
   ended: boolean;
 };
+
+/**
+ * A SQL run's columns as an AQL run's are: what the compile said each output
+ * is, with the types of the run's own header (anfra's describeColumns). anfra
+ * names a SQL run's columns by the warehouse alone, so masking, the audit and
+ * the stored result all read these. Every name must be the compile's, in
+ * order and byte for byte, or the answer is refused before its first row.
+ */
+function describedColumns(
+  compiled: readonly CompiledColumn[],
+  event: Record<string, unknown>,
+): unknown[] {
+  const { columns, fields } = event;
+  const names = compiled.map((column) => column.name);
+  if (
+    !Array.isArray(columns) ||
+    !Array.isArray(fields) ||
+    !fields.every((field) => typeof field === "string") ||
+    !sameNames(fields, names) ||
+    !sameNames(
+      columns.map((column: unknown) =>
+        isObject(column) && typeof column.name === "string" ? column.name : "",
+      ),
+      names,
+    )
+  )
+    throw new CompiledColumnsChanged();
+  return compiled.map((column, index) => {
+    const answered = columns[index] as Record<string, unknown>;
+    return {
+      ...column,
+      ...(answered.arrow_type !== undefined && {
+        arrow_type: answered.arrow_type,
+      }),
+      ...(answered.db_type !== undefined && { db_type: answered.db_type }),
+    };
+  });
+}
 
 async function handleQueryEvent(
   text: string,
@@ -1045,6 +1149,8 @@ async function handleQueryEvent(
           throw new Error("Missing compiled query");
         await state.verifyPlan(event.sql);
       }
+      if (state.run !== undefined && event.sql !== state.run.sql)
+        throw new Error("anfra ran SQL other than the SQL it was sent");
       state.compiled = {
         sql: event.sql,
         ...(event.aql === undefined ? {} : { aql: event.aql }),
@@ -1056,7 +1162,10 @@ async function handleQueryEvent(
       state.answer = parseQueryResult(
         {
           ...state.compiled,
-          columns: event.columns,
+          columns:
+            state.run === undefined
+              ? event.columns
+              : describedColumns(state.run.columns, event),
           result: { fields: event.fields, records: [] },
           has_more: false,
           timings: { steps: [], end_ms: 0 },
@@ -1171,7 +1280,73 @@ function finishQuery(state: QueryStream): QueryResult {
   };
 }
 
+type StreamCall = {
+  operation: CoreOperation;
+  /** The body as it was admitted. */
+  admitted: string;
+  /** What an error may echo: the request in the caller's own language. */
+  sent: string;
+  limit: number;
+  onBatch?: Parameters<SemanticEngine["queryRows"]>[2];
+  onColumns?: (columns: ResultColumn[]) => void;
+  verifyPlan?: (sql: string) => Promise<void>;
+  onHeader?: (columns: QueryColumn[], fields: string[]) => Promise<void>;
+  run?: RunnableSql;
+};
+
 /** One execution, bounded before any unpaged request can leave. */
+async function streamQuery(
+  options: EngineOptions,
+  call: StreamCall,
+): Promise<QueryResult> {
+  const { operation, limit, onBatch, onColumns, verifyPlan, onHeader } = call;
+  const started = performance.now();
+  return withAnfraResponse(
+    options,
+    operation,
+    call.admitted,
+    true,
+    async (response, signal, markDelivered) => {
+      if (!response.ok)
+        throw anfraError(
+          operation,
+          response.status,
+          await readJson(
+            response.body,
+            anfraResponseCap(options.answerMaxBytes),
+          ),
+          call.sent,
+        );
+      const state: QueryStream = {
+        sent: call.sent,
+        budget: { containers: 0, values: 0 },
+        limit,
+        started,
+        records: [],
+        rowCount: 0,
+        markDelivered,
+        onBatch,
+        verifyPlan,
+        ...(onHeader && { onHeader }),
+        ...(call.run && { run: call.run }),
+        truncated: false,
+        ended: false,
+      };
+      await readLines(
+        response.body,
+        (text) => handleQueryEvent(text, state, signal),
+        options.answerMaxBytes,
+      );
+      if (state.columns !== undefined && onColumns) {
+        markDelivered();
+        onColumns(state.columns);
+      }
+      return finishQuery(state);
+    },
+  );
+}
+
+/** Streams AQL; admit() refuses any other language before it leaves. */
 export function createAnfraStreamSender(options: EngineOptions) {
   return async (
     operation: CoreOperation,
@@ -1183,49 +1358,16 @@ export function createAnfraStreamSender(options: EngineOptions) {
     onHeader?: (columns: QueryColumn[], fields: string[]) => Promise<void>,
   ): Promise<QueryResult> => {
     checkRows(limit, ROW_CAP.max, "row cap");
-    const started = performance.now();
-    return withAnfraResponse(
-      options,
+    return streamQuery(options, {
       operation,
-      body,
-      true,
-      async (response, signal, markDelivered) => {
-        if (!response.ok)
-          throw anfraError(
-            operation,
-            response.status,
-            await readJson(
-              response.body,
-              anfraResponseCap(options.answerMaxBytes),
-            ),
-            JSON.stringify(body),
-          );
-        const state: QueryStream = {
-          sent: JSON.stringify(body),
-          budget: { containers: 0, values: 0 },
-          limit,
-          started,
-          records: [],
-          rowCount: 0,
-          markDelivered,
-          onBatch,
-          verifyPlan,
-          ...(onHeader && { onHeader }),
-          truncated: false,
-          ended: false,
-        };
-        await readLines(
-          response.body,
-          (text) => handleQueryEvent(text, state, signal),
-          options.answerMaxBytes,
-        );
-        if (state.columns !== undefined && onColumns) {
-          markDelivered();
-          onColumns(state.columns);
-        }
-        return finishQuery(state);
-      },
-    );
+      admitted: admittedJson(options, operation, body, true),
+      sent: JSON.stringify(body),
+      limit,
+      ...(onBatch && { onBatch }),
+      ...(onColumns && { onColumns }),
+      ...(verifyPlan && { verifyPlan }),
+      ...(onHeader && { onHeader }),
+    });
   };
 }
 
@@ -1254,6 +1396,40 @@ function resultColumn(column: QueryColumn): ResultColumn {
     default:
       throw new Error(`anfra answered unknown column type ${String(type)}`);
   }
+}
+
+function checkAnswerBytes(maxBytes: number): void {
+  if (!Number.isInteger(maxBytes) || maxBytes <= 0)
+    throw new SemanticRefusal(
+      "limit",
+      `maxBytes must be a positive integer, not ${String(maxBytes)}`,
+    );
+}
+
+/** One streamed read's own options: its signal, bytes and place in line. */
+const rowsOptions = (
+  options: EngineOptions,
+  principal: Principal,
+  input: Parameters<SemanticEngine["queryRows"]>[1],
+): EngineOptions => ({
+  ...options,
+  signal: input.signal,
+  answerMaxBytes: input.maxBytes,
+  admission: admissionOf(principal, input.place),
+  ...(input.onAdmitted && { onAdmitted: input.onAdmitted }),
+});
+
+function rowsAnswer(answer: QueryResult, columns: ResultColumn[] | undefined) {
+  if (columns === undefined)
+    throw new Error("anfra stream ended without result columns");
+  return {
+    columns,
+    queryColumns: answer.columns,
+    fields: answer.result.fields,
+    sql: answer.sql,
+    timings: answer.timings,
+    has_more: answer.has_more,
+  };
 }
 
 export function createSemanticEngine(options: EngineOptions): SemanticEngine {
@@ -1328,19 +1504,11 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
       );
     },
     async queryRows(principal, input, onBatch) {
-      if (!Number.isInteger(input.maxBytes) || input.maxBytes <= 0)
-        throw new SemanticRefusal(
-          "limit",
-          `maxBytes must be a positive integer, not ${String(input.maxBytes)}`,
-        );
+      checkAnswerBytes(input.maxBytes);
       let columns: ResultColumn[] | undefined;
-      const answer = await createAnfraStreamSender({
-        ...options,
-        signal: input.signal,
-        answerMaxBytes: input.maxBytes,
-        admission: admissionOf(principal, input.place),
-        ...(input.onAdmitted && { onAdmitted: input.onAdmitted }),
-      })(
+      const answer = await createAnfraStreamSender(
+        rowsOptions(options, principal, input),
+      )(
         "/core.query",
         {
           dataset: input.dataset,
@@ -1356,16 +1524,53 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
         input.verifyPlan,
         input.onHeader,
       );
-      if (columns === undefined)
-        throw new Error("anfra stream ended without result columns");
-      return {
-        columns,
-        queryColumns: answer.columns,
-        fields: answer.result.fields,
-        sql: answer.sql,
-        timings: answer.timings,
-        has_more: answer.has_more,
+      return rowsAnswer(answer, columns);
+    },
+    async runCompiled(principal, input, onBatch) {
+      checkAnswerBytes(input.maxBytes);
+      checkRows(input.limit, ROW_CAP.max, "row cap");
+      const { run } = input;
+      const request = {
+        dataset: input.dataset,
+        aql: input.aql,
+        input: input.input,
       };
+      // The request itself passes every check its AQL run would, the scan for
+      // wide constants included, before its SQL is sent in its place.
+      const asked = {
+        dataset: input.dataset,
+        query: input.aql,
+        lang: "aql",
+        ...(input.input === undefined ? {} : { input: input.input }),
+      };
+      admit("/core.query", asked, true);
+      const admitted = compiledBody(run);
+      const refused = !run.compiledFor(request)
+        ? "SQL runs only for the request it was compiled for"
+        : input.rowScoped && run.origin !== "compiled"
+          ? "under row rules only SQL this process compiled may run"
+          : hasLimitDirective(input.aql)
+            ? "a limit: directive is applied outside the compiled SQL"
+            : input.verifyPlan === undefined
+              ? "compiled SQL runs only with a proof of its plan"
+              : undefined;
+      if (refused !== undefined) throw new SemanticRefusal("language", refused);
+      let columns: ResultColumn[] | undefined;
+      const answer = await streamQuery(rowsOptions(options, principal, input), {
+        operation: "/core.query",
+        admitted,
+        // Never the SQL: a word of it is not something the caller sent.
+        sent: JSON.stringify(asked),
+        limit: input.limit,
+        onBatch,
+        onColumns: (mappedColumns) => {
+          columns = mappedColumns;
+        },
+        ...(input.verifyPlan && { verifyPlan: input.verifyPlan }),
+        ...(input.onHeader && { onHeader: input.onHeader }),
+        run,
+      });
+      return rowsAnswer(answer, columns);
     },
     async compile(input) {
       const body = {
@@ -1390,11 +1595,26 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
                 ]),
               }),
             });
-      const sql = parseCompiledSql(
+      const { sql, columns } = parseCompiledSql(
         await sender("/core.query.compile", body),
         "core.query.compile",
       );
-      return { sql, sql_hash: createHash("sha256").update(sql).digest("hex") };
+      return {
+        sql,
+        sql_hash: createHash("sha256").update(sql).digest("hex"),
+        ...(columns !== undefined &&
+          columns.length > 0 && {
+            run: RunnableSql.fromCompile(
+              {
+                dataset: input.dataset,
+                aql: input.aql,
+                input: input.input,
+              },
+              sql,
+              columns,
+            ),
+          }),
+      };
     },
     processes: () => anfraProcesses(options.anfraUrl).addresses(),
     async lineage(target) {
