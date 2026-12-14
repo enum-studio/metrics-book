@@ -1,13 +1,10 @@
 """What a check's containers can draw, read from the compose files it starts.
 
-The scheduler admits a check that starts a stack by the CPU limits of the
-services that stay up, and keeps the sum over running checks within the
-container budget (architecture D13).
+The scheduler counts half of these limits for a check whose busy CPUs nobody
+has measured yet (architecture D13).
 """
 
 import ast
-import math
-import os
 import re
 from collections.abc import Iterable
 from pathlib import Path
@@ -15,15 +12,6 @@ from typing import NamedTuple
 
 import yaml
 
-from metrics_book.output import codes
-from metrics_book.output.refusal import refuse
-
-# Limits are ceilings. On the 12-CPU test VM, 25 November 2026, four own-source
-# workers drew 2.8 busy CPUs; on 1 December eight stacks, 64 CPUs of limits,
-# drew 7 to 10 container CPUs while the host ran at load 40 to 48 with 3 to 5%
-# idle. Twice the CPUs admits two stacks with monitoring or three without.
-CONTAINER_OVERCOMMIT = 2
-CONTAINER_CPUS_ENV = "MB_CHECK_CONTAINER_CPUS"
 # A limit with a default, such as jobs' `${MB_JOBS_CPUS:-${MB_HOST_JOBS_CPUS:-2}}`.
 DEFAULTED = re.compile(r"^\$\{\w+:-(.*)\}$")
 
@@ -176,17 +164,6 @@ def _module_constant(path: Path, name: str) -> object:
     return None
 
 
-def workers_within(
-    workers: int, stack_cpus: float, per_worker: float, budget: float
-) -> int:
-    """The most of `workers` whose own containers and the shared stacks fit the
-    container budget, and at least one: a check that does not fit with one
-    worker runs alone, as admission allows (architecture D13)."""
-    if per_worker <= 0:
-        return workers
-    return max(1, min(workers, math.floor((budget - stack_cpus) / per_worker)))
-
-
 def _depends_on(service: dict[str, object]) -> dict[str, str | None]:
     depends = service.get("depends_on")
     if isinstance(depends, dict):
@@ -197,24 +174,3 @@ def _depends_on(service: dict[str, object]) -> dict[str, str | None]:
     if isinstance(depends, list):
         return dict.fromkeys(map(str, depends))
     return {}
-
-
-def container_budget(cpus: int) -> float:
-    """The CPU limits running checks' containers may hold at once."""
-    value = os.environ.get(CONTAINER_CPUS_ENV)
-    if value is None:
-        return float(CONTAINER_OVERCOMMIT * cpus)
-    try:
-        budget = float(value)
-    except ValueError:
-        budget = 0
-    if not (math.isfinite(budget) and budget > 0):
-        raise refuse(
-            codes.USAGE,
-            f"{CONTAINER_CPUS_ENV} must be a positive number of CPUs",
-            field=CONTAINER_CPUS_ENV,
-            value=value,
-            suggestion=f"Set {CONTAINER_CPUS_ENV}={CONTAINER_OVERCOMMIT * cpus}",
-            exit_code=2,
-        )
-    return budget

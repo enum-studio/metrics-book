@@ -326,6 +326,23 @@ def test_bad_cpu_ledger_refuses_before_planning(
     )
 
 
+def test_machine_cpu_reads_the_cgroup_total(tmp_path: Path) -> None:
+    assert runner.machine_cpu_ms(tmp_path) is None
+    (tmp_path / "cpu.stat").write_text("usage_usec 5000000\nuser_usec 4000000\n")
+    assert runner.machine_cpu_ms(tmp_path) == 5000
+
+
+def test_a_check_records_what_the_machine_used_while_it_ran(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    used = iter([1000, 4500])
+    monkeypatch.setattr(runner, "machine_cpu_ms", lambda: next(used))
+    [(_, result)] = runner.completed_checks(
+        [Invocation("builds", "test", ("true",))], lambda *_: Outcome(0, ""), tmp_path
+    )
+    assert result.machine_cpu_ms == 3500
+
+
 def test_the_help_ledger_script_writes_what_the_loader_reads(tmp_path: Path) -> None:
     from metrics_book.checks.durations import load_cpu_ledger
 
@@ -341,12 +358,21 @@ def test_the_help_ledger_script_writes_what_the_loader_reads(tmp_path: Path) -> 
             {
                 "checks": [
                     {
-                        "name": "pytest apps/cli",
-                        "cpu_ms": 3000,
-                        "container_cpu_ms": 1000,
+                        "name": name,
+                        "started_ms": started,
                         "duration_ms": 2000,
+                        "machine_cpu_ms": machine,
                         "workers": 8,
+                        **extra,
                     }
+                    for name, started, machine, extra in (
+                        ("alone", 0, 4000, {}),
+                        ("off_linux", 2000, None, {}),
+                        ("killed", 4000, 9000, {"code": "check.deadline"}),
+                        ("beside", 6000, 9000, {}),
+                        ("other", 7000, 9000, {}),
+                        ("replayed", 0, 9000, {"cache": {"status": "hit"}}),
+                    )
                 ]
             }
         )
@@ -354,4 +380,5 @@ def test_the_help_ledger_script_writes_what_the_loader_reads(tmp_path: Path) -> 
     subprocess.run(
         [sys.executable, "-c", textwrap.dedent(script)], cwd=tmp_path, check=True
     )
-    assert load_cpu_ledger(tmp_path) == {"pytest apps/cli": 2 / 8}
+    # Only a check nothing overlapped has the machine's CPU to itself.
+    assert load_cpu_ledger(tmp_path) == {"alone": 2 / 8}

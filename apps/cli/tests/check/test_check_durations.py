@@ -350,15 +350,13 @@ def test_the_documented_ledger_updates_skip_deadline_kills(
     deadline = {"code": "check.deadline", "value": 1800.0, "what": "check.deadline"}
     checks = [
         CheckResult("slow", "python", False, 1_800_000, "", None, findings=(deadline,)),
-        CheckResult("fast", "python", True, 2_000, "", 0),
+        CheckResult("fast", "python", True, 2_000, "", 0, started_ms=1_800_000),
     ]
     # Each entry as mb check --json writes it: the result's own keys, findings
     # only where there are some, and its Check's code beside them.
     entries = [
         result_entry(each, result_check(each, CHECK_RUN))
-        for each in (
-            replace(c, cpu_ms=10, container_cpu_ms=0, workers=1) for c in checks
-        )
+        for each in (replace(each, machine_cpu_ms=10, workers=1) for each in checks)
     ]
     assert [each.get("code") for each in entries] == ["check.deadline", CHECK_RUN]
     assert "findings" not in entries[1]

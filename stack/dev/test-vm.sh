@@ -54,8 +54,7 @@
 #   MB_TEST_RESERVE_GIB   the memory the test container leaves the host (from
 #                         the host's other containers)
 #   MB_TEST_RESERVE_CPUS  CPUs the test container may not use at all (none)
-#   MB_CHECK_CPUS, MB_CHECK_CONTAINER_CPUS
-#                         passed on to mb check in the container when set, to
+#   MB_CHECK_CPUS         passed on to mb check in the container when set, to
 #                         run a full gate below the host's default budget
 set -euo pipefail
 
@@ -920,9 +919,9 @@ run() {
   # The command writes its pid, so an interrupt here stops it in the
   # container too: docker exec does not pass a signal on.
   local passed=()
-  for name in MB_CHECK_CPUS MB_CHECK_CONTAINER_CPUS; do
-    if [ -n "${!name:-}" ]; then passed+=(--env "$name=${!name}"); fi
-  done
+  if [ -n "${MB_CHECK_CPUS:-}" ]; then
+    passed+=(--env "MB_CHECK_CPUS=$MB_CHECK_CPUS")
+  fi
   docker exec "${passed[@]}" --workdir "$clone" "$container" bash -c \
     'echo $$ > "$1"; shift; stack/dev/setup.sh > /dev/null && exec "$@"' \
     run "$pid_file" "$@" > "$stdout_file" 2>> "$results/log.txt" &

@@ -22,7 +22,6 @@ from metrics_book.checks.containers import (
     WorkerContainer,
     stacks_cpus,
     worker_cpus,
-    workers_within,
 )
 from metrics_book.checks.files import package_of
 from metrics_book.checks.shards import Shard, base_name, present, shard_argv, shard_name
@@ -144,8 +143,8 @@ class Invocation:
     """Like `after`, but only for the checks that are planned."""
     container_cpus: float = 0.0
     """The CPU limits of the containers the check keeps running at once, read
-    from the compose files it starts; the scheduler keeps their sum over running
-    checks within the container budget. A suite counts its shared stacks once and
+    from the compose files it starts; check_cost counts a share of them for a check
+    without a measured cost. A suite counts its shared stacks once and
     worker_container_cpus once per worker: one per unit of weight."""
     worker_container_cpus: float = 0.0
     """The CPU limits of the containers each test worker starts for itself."""
@@ -295,15 +294,8 @@ def check_deadline() -> float:
     return seconds
 
 
-def suite_invocation(
-    invocation: Invocation, budget: int = 16, container_budget: float | None = None
-) -> Invocation:
-    """The invocation with its suite's worker count, and container_cpus for it.
-
-    Without MB_TEST_WORKERS_<SUITE>, a suite whose workers start containers of
-    their own gets no more workers than fit `container_budget` beside its
-    shared stacks (architecture D13).
-    """
+def suite_invocation(invocation: Invocation, budget: int = 16) -> Invocation:
+    """The invocation with its suite's worker count, and container_cpus for it."""
     suite = SUITE_NAMES.get(base_name(invocation.name))
     if invocation.name.startswith("e2e ") and "--dist" in invocation.argv:
         suite = "e2e"
@@ -315,8 +307,6 @@ def suite_invocation(
     default = min(SUITE_WORKERS[suite], max(1, budget // 2))
     if invocation.most_workers is not None:
         default = min(default, invocation.most_workers)
-    if container_budget is not None:
-        default = workers_within(default, stack_cpus, per_worker, container_budget)
     value = os.environ.get(field_name, str(default))
     try:
         workers = int(value)

@@ -44,27 +44,22 @@ caps it further for nested runs and must be a positive integer. JSON reports
 `budget_basis.cpu_source`, minute `load` samples and `busy_cpus`: host and container
 CPU time divided by wall time. Text reports CPUs, source, busy CPUs and max load.
 
-One CPU budget covers suite workers and check admission. Each suite gets the
-smaller of its configured workers and half the slots, rounded down to at least
-one; `MB_TEST_WORKERS_<SUITE>` overrides this. The CPU ledger records each check
-as `[busy_cpus, measured_workers]`. Admission costs are busy CPUs per measured
-worker times granted workers, rounded up and bounded from one to the run's
-slots; missing entries cost their workers. Results report `workers` beside
-`cost_slots`. Each started check gets `MB_CHECK_CPUS` equal to cost divided by
-workers, rounded down to at least one, preserving a lower inherited value.
-The e2e prebuild pool uses one thread per four usable CPUs, with at least one,
-whatever MB_CHECK_CPUS says: builds run in the Docker daemon, outside the
-CPU the ledger measures for e2e.
+One CPU budget covers a check's workers, its containers and its image builds.
+Each suite gets the smaller of its configured workers and half the slots, rounded
+down to at least one; `MB_TEST_WORKERS_<SUITE>` overrides this. The CPU ledger
+records each check as `[busy_cpus, measured_workers]`. A check costs its busy CPUs
+per measured worker times its granted workers, rounded up and bounded from one to
+the run's slots, and the running checks' costs stay within the slots (test
+architecture D13). Results report `workers` beside `cost_slots`. Each started check
+gets `MB_CHECK_CPUS` equal to cost divided by workers, rounded down to at least one,
+preserving a lower inherited value. The e2e prebuild pool uses one thread per four
+usable CPUs, with at least one, whatever `MB_CHECK_CPUS` says.
 
-Checks that start containers also hold `container_cpus`, the CPU limits of the
-compose stacks they keep up, and running checks keep their sum within the
-container budget (test architecture D13). The e2e groups name theirs in
-`GROUP_STACKS`; the test suites in `TEST_STACKS` in `checks/builtin.py` and in
-`stacks` on `stack_tests` and `monitoring_tests`. `--dry-run --json` lists them.
-Admission does not count the limits when a check has a measured figure: an e2e
-group counts the lower of its limits and `STACK_BUSY_CPUS` (3), and a check
-with an entry in `check-cpu.json` counts twice its busy CPUs, never more than
-its limits (test architecture D13, 8 December 2026).
+A check without a ledger entry costs its workers, or half its `container_cpus` when
+that is more: the CPU limits of the compose stacks it keeps up. The e2e groups name
+theirs in `GROUP_STACKS`; the test suites in `TEST_STACKS` in `checks/builtin.py`
+and in `stacks` on `stack_tests` and `monitoring_tests`. `--dry-run --json` lists
+them.
 
 A suite whose workers each start their own containers also names them in
 `TEST_WORKER_CONTAINERS`, each read where testkit starts it, and counts them
@@ -73,15 +68,12 @@ jobs container at testkit's `runner.CPUS`, and its Postgres, which has no CPU
 limit, at the stack's `postgres` limit of 1) and 1 for `apps/cli` (testkit's
 `anfra.TOOL_CPUS`); `vitest apps/api` adds `cerbos_worker`'s 0.5 per worker
 (`VITEST_WORKER_CONTAINERS`), and `vitest apps/web` counts its seed's one anfra, 2
-CPUs, once (`VITEST_RUN_CONTAINERS`). Unless `MB_TEST_WORKERS_<SUITE>` is set, such a suite gets
-no more workers than fit the container budget beside its shared stack, and at
-least one; one that does not fit with one worker runs without other stacks.
+CPUs, once (`VITEST_RUN_CONTAINERS`).
 Left out on purpose, as small or short: containers one test starts and
 removes, session containers one test file starts (`testkit_cerbos`, the
 catalogue test's `testkit_postgres`, the cerbos and semgrep tool containers),
 and the checks `pytest stack/testkit`, `cerbos_compile`, `anfra_validate` and
-`metric_values`. Name one in `TEST_WORKER_CONTAINERS` once a run shows most
-workers hold it, or the engine overloads within the budget.
+`metric_values`. Their ledger entries count them.
 
 `pytest apps/cli`, `pytest stack/runner`, `vitest apps/api` and `vitest apps/web`
 run as area shards, one check each, named `<suite>: <area>` (test architecture
@@ -214,12 +206,14 @@ what the key holds are D14 in `docs/specs/2026-11-17-test-architecture.md`.
 ## Check duration ledger
 
 `check-cpu.json` beside the duration ledger maps check names to average busy
-CPUs: `(cpu_ms + container_cpu_ms) / duration_ms` from a saved `--json` run.
-Skip entries where either CPU field is `null`; `mb check --help` includes the
-update command. Core `--all` runs load both ledgers before planning and refuse
+CPUs: `machine_cpu_ms / duration_ms`, the CPU the whole machine used while the
+check ran, image builds included. It is only the check's own cost when nothing else
+ran, so measure one check at a time on a quiet Linux machine: `mb check --only NAME
+--no-cache --json`. Never take an entry from a run of several checks at once: each
+got less CPU than it wants. `mb check --help` has the update command, which skips
+such checks and those without the figure. Core `--all` runs load both ledgers before planning and refuse
 invalid CPU entries with `check.cpu_ledger_invalid`. Missing entries keep the
-suite's weight. Measured costs round up, keep at least that weight, and cap at
-the CPU count used to choose the budget. They govern admission only; suite
+suite's weight. Measured costs round up and cap at the slots. They govern admission only; suite
 worker counts stay unchanged. Progress and JSON results record `cost_slots`.
 
 `check-durations.json` records expected seconds per check name, exactly as
@@ -289,10 +283,8 @@ including its weight, dependency and resource fields, and drives the real
 `completed_checks` scheduler with a virtual clock and executor. It prints each
 check's start, end, slot cost and wait reasons, then the total and a critical
 chain of checks whose completion releases the next check. Slot waits include
-the scheduler's hold for a larger check, and a `containers` wait is a check
-whose stack would pass the container budget. `--plan FILE` reads saved dry-run
-JSON; without `--jobs`, its budget is used, and without `--container-cpus`, its
-`container_budget`. Repeat `--seconds 'e2e main_duckdb=2400'` to replace
+the scheduler's hold for a larger check. `--plan FILE` reads saved dry-run
+JSON; without `--jobs`, its budget is used. Repeat `--seconds 'e2e main_duckdb=2400'` to replace
 deadline figures or supply missing durations. Each check takes the plan's expected seconds: the ledger's figure, or an e2e group's planned figure
 from `stack/e2e/e2e_selection.py`. They stay unchanged across worker budgets and
 include time until termination, so predictions are scenarios rather than

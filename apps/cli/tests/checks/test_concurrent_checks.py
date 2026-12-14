@@ -304,7 +304,8 @@ def test_registered_checks_declare_their_shared_resources(
         return Outcome(0, "")
 
     plan = [replace(each, argv=(each.name,), weight=1) for each in planned]
-    assert all(result.passed for result in run_checks(plan, runner, repo_root, jobs=5))
+    # Slots for all of them, so only the resources keep two apart.
+    assert all(result.passed for result in run_checks(plan, runner, repo_root, jobs=32))
 
 
 @pytest.mark.parametrize(

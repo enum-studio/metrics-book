@@ -395,11 +395,11 @@ def test_a_full_run_passes_a_lower_cpu_budget_on_to_mb_check(
         tmp_path,
         "full",
         SHA,
-        extra={"MB_CHECK_CONTAINER_CPUS": "12", "MB_CHECK_CPUS": "12"},
+        extra={"MB_CHECK_CPUS": "12"},
     )
     assert result.returncode == 0, result.stderr
     [run] = [call for call in calls if "uv run mb check --all --e2e --json" in call]
-    assert "--env MB_CHECK_CPUS=12 --env MB_CHECK_CONTAINER_CPUS=12" in run
+    assert "--env MB_CHECK_CPUS=12" in run
 
 
 def test_a_full_run_passes_no_budget_unless_one_is_set(

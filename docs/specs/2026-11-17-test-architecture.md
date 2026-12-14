@@ -188,7 +188,7 @@ A path inside another shard's folder carves that file out of it, such as the res
 | `vitest apps/api` | `unit`, `serial`, and the parallel project's `services`, `warnings` (the two halves of the warning decision sweep), `routes` (REST, MCP, http, SPA, the anfra proxy) and `access` (auth, access, db, ops; the rest) |
 | `vitest apps/web` | `unit`, and the stack project's `stack_admin`, `stack_catalog` and `stack_shell` (the rest) |
 
-Each shard gets its own deadline, duration and CPU ledger entries and container admission (D13); a shard that runs one file at a time, the API's serial project and the web stack project, gets one worker (`most_workers`).
+Each shard gets its own deadline, duration and CPU ledger entries and admission (D13); a shard that runs one file at a time, the API's serial project and the web stack project, gets one worker (`most_workers`).
 A shard borrows the package's stacks and per-worker containers, except the two unit projects, which start none.
 Shards replace a package's resources: the runner's shards hold nothing, because each pytest session names its Postgres servers after its own run id (`testkit.postgres.container_name`), so shards never clash and the old `runner-postgres` resource only queued them; the API's serial shard holds the resource of each parallel shard, so it never runs beside an API parallel file, as in one run, while the parallel shards run beside each other; the web stack shards hold `web-dist`, since each builds `apps/web/dist` and seeds from it.
 The serial project ran before the parallel one inside one run; as checks they only never overlap, and the stack they share was already reused across runs.
@@ -297,57 +297,37 @@ Reason: in the 24 November 2026 full run on a 12-CPU Linux test VM under load 40
 Only five of 35 xdist groups started before the single 1,800 second check expired, and no_stack's 215 cases never ran.
 It stops being right if one group's process cannot finish within its deadline; split that group's state or share its setup.
 
-### D13. Checks that start stacks are admitted by their compose CPU limits (2 December 2026)
+### D13. One CPU budget covers workers, containers and image builds (2 December 2026, one budget since 14 December 2026)
 
-Each check carries `container_cpus`: the CPU limits of the containers it keeps up at once, read from the compose files it starts (`checks/containers.py`).
+Each check has one cost in CPUs, and the costs of the running checks stay within the slots, at most one slot per CPU (`check_cost` in `checks/runner.py`).
+A check that does not fit holds its place: later checks start only when they end before it can start.
+A check heavier than the machine runs alone.
+
+The cost is the check's entry in `docs/build/check-cpu.json`: the CPU the whole machine used while the check ran alone, per worker, times the workers it gets, rounded up.
+That counts the workers, the containers, the image builds and the Docker daemon.
+`mb check` records it as `machine_cpu_ms` on each result, read from the root of the cgroup it runs in, so it is measured on Linux only.
+The update command in `mb check --help` takes an entry only from a check that overlapped no other.
+Beside other checks, a check gets less CPU than it wants; recording what it got admits more checks the next time, and each overloaded run makes the next one worse.
+
+A check without an entry costs its workers, or half its `container_cpus` when that is more.
+`container_cpus` is the CPU limits of the containers the check keeps up at once, read from the compose files it starts (`checks/containers.py`).
 A service counts when no profile hides it, one-shot services that others wait for with `service_completed_successfully` do not, and replicas multiply.
 Every e2e group names its compose file and profiles in `GROUP_STACKS` beside `GROUP_SECONDS` in `stack/e2e/e2e_selection.py`, and `test_e2e_selection.py` checks them against each group's monitoring.
 The project stack holds 7.5 CPUs of limits, and 9.5 with the monitoring profile.
-The scheduler keeps the running checks' container CPUs within the container budget, twice the CPUs the slot budget counts, or `MB_CHECK_CONTAINER_CPUS`.
-A container check that does not fit waits, later container checks queue behind it, and checks without containers keep starting, so light checks flow beside the stacks.
-A check heavier than the budget starts once no other container check runs.
-Slots, the hold and resources apply as before; an e2e group still costs one slot for its controller.
-`--dry-run --json` gives each check's `container_cpus` and the `container_budget`, and `apps/cli/scripts/simulate_full_run.py` predicts the run with them (`--container-cpus` to try another budget).
+The suites name the compose stacks their tests keep up in `TEST_STACKS` in `checks/builtin.py`, and `stack_tests` and `monitoring_tests` in `stacks`.
+A suite whose workers each start containers of their own names those in `TEST_WORKER_CONTAINERS` and counts them once per worker.
+Half, because limits only cap a burst: on 25 November 2026 four own-source workers drew 2.8 busy CPUs, and the 8 December gate measured 0.5 to 2.4 for shards that declare 17.8.
 
-Reason: on 1 December 2026 the 12-CPU test VM ran eight e2e groups at once, 64 CPUs of limits, at one slot each.
-Load stayed at 40 to 48 with 3 to 5 percent idle, the containers drew 7 to 10 CPUs and the rest went to the controllers, nested `mb check` runs and image builds, and 12 checks failed at their 1,800 second deadline.
-Limits are ceilings: on 25 November four own-source workers drew 2.8 busy CPUs.
-Twice the CPUs admits two monitored stacks or three plain ones on that VM.
-The simulator puts the full run at about 83 minutes on 9 slots with the planned group seconds; the planned work does not fit 30 minutes on 12 CPUs by scheduling alone, and the scheduler's job is that every check finishes within its deadline.
-It stops being right when a quiet VM run, load logged, shows the stacks leave CPUs idle or still drive load past the CPU count; then the budget's factor follows that run.
+Reason: until 14 December there were two budgets, one slot per CPU for workers and twice the CPUs for containers, and nothing counted image builds.
+An e2e group held one slot for its controller while it ran a stack, nested `mb check` runs and image builds.
+On 14 December 2026 a full run alone on a 16-CPU test VM stayed at load 35 to 55 for 40 minutes.
+In a 40 second sample the test container used 13.9 CPUs: 7.3 for host processes, 3.9 for image builds and 2.6 for containers, with about 60 threads waiting for a CPU.
+Healthy tests failed on 5 second timeouts, and `semgrep` and all four e2e groups were stopped at their 1,800 second deadline.
+The costs recorded for checks that build images were far too low, such as 0.03 CPUs for `test_images`, and the API shards' came from a machine that was already full.
+Two earlier runs were overloaded the same way, on 1 December (eight e2e groups at one slot each, load 40 to 48) and 3 December (two groups beside five suites).
 
-Admission counts measured CPUs, not limits (8 December 2026).
-The 0.1.2 gate on the 12-CPU test VM held one or two checks running for its last 90 minutes: an e2e stack declares 9.5 CPUs and measured 0.65 to 1.97 (31 groups, `docker stats` over wall time), a runner or CLI shard declares 17.8 and measured 0.5 to 2.4, and the 24 CPU budget fitted two stacks or one shard.
-An e2e group now counts the lower of its limits and `STACK_BUSY_CPUS`, 3 CPUs, twice the busiest group's average.
-Any other check with a figure in `check-cpu.json` counts `CONTAINER_HEADROOM`, 2, times its measured busy CPUs and its workers (`container_cost` in `checks/runner.py`), never more than its limits.
-`container_cpus` in `--dry-run --json` stays the limits, and the worker count a suite gets still fits the limits beside its shared stack.
-The slot budget now holds the busy CPUs near the machine's: eight slots cost 1.35 to 1.6 busy CPUs each, 11 to 13 on 12 CPUs.
-That is the figure to watch against the 1 December overload above (eight stacks, load 40 to 48, deadline failures): the first full run after this change records its load, and a run that shows the machine overloaded lowers `STACK_BUSY_CPUS` or the slot budget, not the limit rule.
-The simulator puts the run at 112 minutes on 8 slots, where the recorded work is 76,500 CPU-seconds, 106 minutes of 12 busy CPUs.
-So order is no longer the limit; the work is (the steps and their predicted savings are in `docs/build/full-run-plan.md`).
-
-Test suites that start containers are admitted the same way (3 December 2026).
-Each names the compose stacks its tests keep up: `TEST_STACKS` beside `TEST_SERVICES` in `checks/builtin.py`, and `stacks` on `stack_tests` and `monitoring_tests`.
-A suite that borrows the API test stack counts all of it, 5.75 CPUs: `pytest apps/cli`, `pytest stack/runner`, `pytest_agent_evals`, `vitest apps/api` and `vitest apps/web`.
-Each of their area shards (D8 D) counts it too, except the two unit projects, which borrow nothing; so the shared stack's overstatement grows with the shards.
-`stack_tests` counts the production stack, 7.5 CPUs, and `monitoring_tests` the 2 CPUs its `restarts_only` services add.
-The shared stack is one stack, so its sum over borrowers overstates its limits.
-Counting the shared stack alone under-counts a suite whose workers each start containers of their own with `docker run`: `pytest stack/runner` with eight workers kept eight Postgres servers and eight jobs containers up, 2 CPUs of limits each, and was still admitted as 5.75 (review of 3 December 2026).
-So each such suite also names its per-worker containers, `TEST_WORKER_CONTAINERS` in `checks/builtin.py`, each read where it is started: `stack/runner` counts its jobs container at testkit's `runner.CPUS`, 2, and its Postgres at 1; `apps/cli` counts its anfra tool container at testkit's `anfra.TOOL_CPUS`, 1; `vitest apps/api` counts `cerbos_worker` at its compose limit, 0.5, per worker (it scales that service to workers minus one, so the count errs high by one replica).
-`vitest apps/web` also counts the one anfra container its seed starts for the whole run, once, at `ANFRA_SERVER_CPUS` in `apps/api/test/anfra-fixture.ts`, 2 (`VITEST_RUN_CONTAINERS`).
-A worker's Postgres (`testkit_postgres`) runs with no CPU limit; it runs the image and migrations of the stack's `postgres` service, so it counts at that service's compose limit, 1 CPU, not at the machine's CPUs it could take.
-A suite's `container_cpus` is its shared stacks once plus `worker_container_cpus` times the workers the scheduler grants.
-Without `MB_TEST_WORKERS_<SUITE>`, the scheduler grants no more workers than fit the container budget beside the shared stacks, and at least one; a suite that does not fit with one worker runs without other container holders, as any check heavier than the budget does, so admission cannot deadlock.
-Fewer workers rather than admitting the suite alone: a suite that fits keeps running beside light checks and small stacks, and on 24 CPUs `pytest stack/runner` still gets its six workers, 23.75 CPUs.
-Left out on purpose: containers one test starts and removes (`anfra.server`, a test's own `start_database`); session containers that one test file starts, which at most a few workers hold (`testkit_cerbos` in `backup_security_test` and `test_cerbos_check`, `testkit_postgres` in `sql_runner_catalogue_security_test`, the cerbos and semgrep tool containers); and checks that start small or short-lived containers: `pytest stack/testkit`, `cerbos_compile`, `anfra_validate` and `metric_values`.
-That under-count stops being right when a VM run shows a left-out container held by most workers or for most of a check, or the engine overloaded with the budget kept; then name it in `TEST_WORKER_CONTAINERS` or give the check `stacks`.
-Two e2e groups leave no room for a suite beside them on 24 CPUs, and the runner suite at six workers leaves none for another API-stack suite.
-Reason: the 3 December 2026 release gate on the 12-CPU test VM ran two e2e groups beside five such suites, about 50 CPUs of limits against a budget of 24, because only e2e groups counted.
-Load stayed between 15 and 38 while 3.4 CPUs were busy, `docker exec` timed out after 60 seconds, Cerbos could not decide, and eight checks hit their deadline.
-The simulator then put the run at 5,161 seconds on 8 slots; with the suites counted it puts it at 7,517, because the deadline figures the ledger holds for four suites are kills, not durations.
-With the per-worker containers counted it puts the run at 9,616 seconds on 8 slots and 24 CPUs, against 7,576 before, and 9,798 on 12 slots, against 7,517. Counting the API suite's Cerbos replicas and the web seed's anfra makes it 9,916 on 8 slots and 24 CPUs.
-With the four suites as area shards (D8 D) it puts the run at 14,811 seconds on 12 slots and 24 CPUs, against 9,798 before: the shards carry the time the suites need, measured or estimated, where the ledger held kills at 1,800 seconds, and each shard borrowing the API test stack counts all of it. Split into shards with the same seconds as before, the run is 9,243 seconds.
-It stops being right when a VM run shows the queued suites leave the engine idle; then count the shared stack once across its borrowers instead.
+It stops being right when a run that keeps to the budget still drives load well past the CPU count: then a check's average hides a burst that matters, and its entry should follow the burst.
+It also stops being right when memory, not CPU, is what runs out first; the slot budget then has to count memory per check.
 
 ### D14. A full run replays a green result whose inputs are byte-identical (8 December 2026)
 
