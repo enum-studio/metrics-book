@@ -341,7 +341,7 @@ mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
   below in the pull request, so it runs with the deploy.
 - **Its incremental branch compiles without a warehouse**, since `mb check` and
   `mb build` compile it: read `{{ this }}` in a subquery, not through
-  `run_query`.
+  `run_query` or a relation lookup such as `adapter.get_relation`.
 - **Rebuilding it** from scratch on a deployment, in the jobs service:
   `mbr run chain --args '{"full_refresh": true}'`. It is dbt's
   [`--full-refresh`](https://docs.getdbt.com/reference/resource-configs/full_refresh):

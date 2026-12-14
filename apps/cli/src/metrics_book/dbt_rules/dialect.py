@@ -165,11 +165,11 @@ def offline_compile(
     *arguments: str,
     check: bool = True,
     select: str | None = None,
-    relations: str = "none",
+    later_run: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """dbt compile of the project's own package, with every route to a warehouse
-    closed and dbt's introspection and relation cache off. `relations` is what a
-    relation lookup answers, `none` or `exists` (`offline_cli`)."""
+    closed and dbt's introspection and relation cache off. `later_run` renders
+    incremental models as a later run does (`offline_cli`)."""
     configuration = yaml.safe_load((original.project / "dbt_project.yml").read_text())
     harness = replace(
         original,
@@ -180,7 +180,7 @@ def offline_compile(
             "NO_PROXY": "",
             "DBT_POPULATE_CACHE": "false",
             "DBT_INTROSPECT": "false",
-            "MB_OFFLINE_RELATIONS": relations,
+            "MB_OFFLINE_LATER_RUN": "1" if later_run else "",
         },
     )
     return harness.run(
@@ -218,7 +218,7 @@ def compile_project(harness: Harness) -> Document:
         offline_compile(
             harness,
             select=f"package:{package},config.materialized:incremental",
-            relations="exists",
+            later_run=True,
         )
         later = json.loads(path.read_text())["nodes"]
         for unique_id in incremental:
