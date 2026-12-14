@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { filteredMetrics } from "./filtered-metrics.js";
+import type { QueryTransforms } from "../semantic/query-input.js";
+import { pageExportPeriods } from "./page-export-periods.js";
 import { planPage, type PageAsk } from "./page-plan.js";
 
 const M = "total_net_sales_excl_vat";
@@ -137,16 +139,94 @@ describe("the filtered metrics of a query", () => {
     expect(read(aql)).toEqual({});
   });
 
-  it("reads nothing beside structured input, and takes empty input as none", () => {
-    const empty = { filters: [], conditions: [], sorts: [], dateDrills: [] };
-    expect(filteredMetrics(explore(ONE), empty).size).toBe(1);
-    for (const input of [
-      { ...empty, filters: [{ field: "a.b", operator: "is", values: ["x"] }] },
-      { ...empty, conditions: [{ expr: "a.b is 'x'" }] },
-      { ...empty, sorts: [{ field: "m0", direction: "asc" as const }] },
-      { ...empty, dateDrills: [{ field: "a.b", grain: "year" }] },
-    ])
-      expect(filteredMetrics(explore(ONE), input).size).toBe(0);
+  const empty = { filters: [], conditions: [], sorts: [], dateDrills: [] };
+  const country = { field: "a.country", operator: "is", values: ["DK"] };
+  const pinned = `(${DATE} >= @2026-06-01 and ${DATE} <= @2026-06-30)`;
+
+  it("adds the field of each filter a page writes and of an export's pinned periods", () => {
+    const fields = (input: QueryTransforms) =>
+      filteredMetrics(explore(ONE), input).get("m0")?.fields;
+    expect(fields(empty)).toEqual([DATE]);
+    const filters = [country, { ...country, field: "c.id", values: [true] }];
+    expect(fields({ ...empty, filters })).toEqual([DATE, "a.country", "c.id"]);
+    expect(
+      fields({
+        ...empty,
+        filters,
+        conditions: [
+          { expr: pinned },
+          { expr: `${pinned} or ${pinned}`.replaceAll(DATE, "d.day") },
+        ],
+      }),
+    ).toEqual([DATE, "a.country", "c.id", "d.day"]);
+  });
+
+  it("reads the condition an export writes for its periods", async () => {
+    const ref = { dataset: "sales", metric: M };
+    const [scope] = await pageExportPeriods(
+      {
+        kind: "person",
+        id: "reader",
+        client_id: null,
+        via: "api",
+        roles: [],
+        attributes: {},
+      },
+      {
+        getMetric: () => Promise.resolve({ values: { date: "d.day" } }),
+        getDataset: () => Promise.reject(new Error("No custom block")),
+      },
+      [{ blocks: [{ kpi_tiles: { metrics: [ref] } }] }],
+      [
+        { start: "2026-06-01", end: "2026-06-30" },
+        { start: "2025-06-01", end: "2025-06-30" },
+      ],
+      [],
+    );
+    const conditions = [{ expr: scope?.condition ?? "" }];
+    expect(
+      filteredMetrics(explore(ONE), { ...empty, conditions }).get("m0"),
+    ).toEqual({ metric: M, fields: [DATE, "d.day"] });
+  });
+
+  const filter = (each: object) => ({ filters: [{ ...country, ...each }] });
+  const condition = (expr: string) => ({ conditions: [{ expr }] });
+  it.each<[string, Partial<QueryTransforms>]>([
+    ["is_null", filter({ operator: "is_null", values: [] })],
+    ["is_not", filter({ operator: "is_not" })],
+    ["an operator in another case", filter({ operator: "IS" })],
+    ["a comparison", filter({ operator: "greater_than" })],
+    ["no value", filter({ values: [] })],
+    ["a modifier", filter({ modifier: "day" })],
+    ["an aggregation", filter({ aggregation: "sum" })],
+    ["a bare name", filter({ field: "country" })],
+    ["an output", filter({ field: "m0" })],
+    ["a longer path", filter({ field: "sales.a.country" })],
+    ["a grain on the field", filter({ field: "a.day | year()" })],
+    ["a quoted field", filter({ field: 'a."country"' })],
+    ["a newline after the field", filter({ field: "a.country\n" })],
+    [
+      "a plain filter beside another",
+      { filters: [country, { ...country, operator: "contains" }] },
+    ],
+    ["another condition", condition("a.b is 'x'")],
+    ["a condition on a metric", condition(`${M} > 3`)],
+    ["a period without parentheses", condition(pinned.slice(1, -1))],
+    [
+      "periods of two fields",
+      condition(`${pinned} or ${pinned.replace(DATE, "a.b")}`),
+    ],
+    [
+      "periods of two fields, each whole",
+      condition(`${pinned} or ${pinned.replaceAll(DATE, "a.b")}`),
+    ],
+    ["periods joined by and", condition(`${pinned} and ${pinned}`)],
+    ["text after the period", condition(`${pinned} or ${M} > 3`)],
+    ["a sort", { sorts: [{ field: "m0", direction: "asc" }] }],
+    ["a date drill", { dateDrills: [{ field: "a.b", grain: "year" }] }],
+    ["input this does not know", { pivots: [{}] } as object],
+  ])("reads nothing beside input that holds %s", (_, input) => {
+    expect(filteredMetrics(explore(ONE), { ...empty, ...input }).size).toBe(0);
   });
 
   it("reads 256 KB of hostile text in one pass", () => {
@@ -171,5 +251,13 @@ describe("the filtered metrics of a query", () => {
     expect(filteredMetrics(explore(many), undefined).size).toBeGreaterThan(
       1000,
     );
+    for (const expr of [
+      `(${"a".repeat(100_000)}`,
+      `${`${pinned} or `.repeat(1000)}x`,
+    ]) {
+      const from = performance.now();
+      filteredMetrics(explore(ONE), { ...empty, conditions: [{ expr }] });
+      expect(performance.now() - from).toBeLessThan(1000);
+    }
   });
 });

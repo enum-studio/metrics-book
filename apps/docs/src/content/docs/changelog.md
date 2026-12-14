@@ -24,9 +24,9 @@ Readers who see a column masked now get tiles, trends and goals with a
 comparison. A page reads a metric's two periods in one query, and that query
 was refused when the table behind the metric held a masked column, such as a
 customer id, that the metric never reads. It is now masked as the metric alone
-is. A metric that carries a masked tag itself is still refused. A page with a
-dimension filter set, such as one country, and a page export still refuse the
-comparison for these readers.
+is, also with a page filter such as one country set, on an entity page and in a
+page export. A metric that carries a masked tag itself and a filter on a masked
+column are still refused.
 
 ## 0.5.11 (2026-12-14)
 

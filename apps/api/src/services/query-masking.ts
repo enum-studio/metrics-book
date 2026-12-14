@@ -1280,17 +1280,20 @@ function fieldTags(
 
 /**
  * The tags the conditions of a filtered metric add to the metric's own
- * (filtered-metrics.ts): those of each field they name. The catalog must list
- * the field as a dimension whose tags all fit and sit on the columns it
- * reads, so the plan's proof finds them there. Any other field adds every
- * tag of its model and those the output carries as an ad hoc field. A column
- * the lineage check flags was refused with its plan (refuseLineage).
+ * (filtered-metrics.ts): those of each field its `where` and the structured
+ * input name. The catalog must list the field as a dimension whose tags all
+ * fit and sit on the columns it reads, so the plan's proof finds them there.
+ * Any other field adds every tag of its model and those the output carries as
+ * an ad hoc field. A column the lineage check flags was refused with its plan
+ * (refuseLineage).
  */
 function conditionTags(
   catalog: TagCatalog,
   { fields }: FilteredMetric,
   adhoc: () => string[],
 ): string[] {
+  // Read once, however many fields a caller's input names.
+  let every: string[] | undefined;
   return fields.flatMap((field) => {
     const key = fold(field);
     const tags = catalog.fields.get(key);
@@ -1304,7 +1307,7 @@ function conditionTags(
     return [
       ...(tags ?? []),
       ...modelTags(catalog, key.slice(0, key.indexOf("."))),
-      ...adhoc(),
+      ...(every ??= adhoc()),
     ];
   });
 }

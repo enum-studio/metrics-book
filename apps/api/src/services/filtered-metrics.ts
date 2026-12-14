@@ -9,7 +9,7 @@ import type { QueryTransforms } from "../semantic/query-input.js";
 // nothing. compiled-sql.ts reads the same shapes more loosely, for how long
 // SQL holds, and must not decide a mask.
 
-/** A metric and the `model.field` of each condition that limits it. */
+/** A metric and the `model.field` of each condition and input filter that limits it. */
 export type FilteredMetric = { metric: string; fields: string[] };
 
 // No flag: \w is ASCII, and neither case nor a lookalike letter matches.
@@ -31,21 +31,55 @@ const MEASURES = new RegExp(
   String.raw`(\w+): (${NAME}) \| where\((${FIELD}) >= ${DAY}, (${FIELD}) <= ${DAY}\)`,
   "g",
 );
+const PLAIN = new RegExp(`^${FIELD}$`);
+// An export's pinned periods of one date field (page-export-periods.ts).
+const PERIODS = new RegExp(
+  String.raw`^\((${FIELD}) >= ${DAY} and \1 <= ${DAY}\)(?: or \(\1 >= ${DAY} and \1 <= ${DAY}\))*$`,
+);
+
+/**
+ * The fields structured input filters on, when it holds nothing but what a
+ * page, its entity parameter, a row rule and an export write: `is` filters on
+ * plain fields, and pinned periods as conditions. Anything else is undefined.
+ */
+function inputFields(input: QueryTransforms): string[] | undefined {
+  const { filters, conditions, ...rest } = input;
+  if (Object.values(rest).some((each) => each.length > 0)) return undefined;
+  const fields = new Set<string>();
+  for (const filter of filters) {
+    // Three keys: no modifier and no aggregation.
+    if (
+      Object.keys(filter).length !== 3 ||
+      filter.operator !== "is" ||
+      filter.values.length === 0 ||
+      !PLAIN.test(filter.field)
+    )
+      return undefined;
+    fields.add(filter.field);
+  }
+  for (const { expr } of conditions) {
+    const field = PERIODS.exec(expr)?.[1];
+    if (field === undefined) return undefined;
+    fields.add(field);
+  }
+  return [...fields];
+}
 
 /**
  * Each output that is one filtered metric, by its exact alias. Beside them
  * the query may hold only the bucket or split and the freshness probe goals
- * reads, which are no filtered metric. Other text, structured input that says
- * anything, an alias used twice and a metric named like an alias, which the
- * query could have defined, give an empty map.
+ * reads, which are no filtered metric. Structured input applies to every
+ * output, so its fields join each one's. Other text, other input, an alias
+ * used twice and a metric named like an alias, which the query could have
+ * defined, give an empty map.
  */
 export function filteredMetrics(
   aql: string,
   input: QueryTransforms | undefined,
 ): ReadonlyMap<string, FilteredMetric> {
   const none = new Map<string, FilteredMetric>();
-  if (input && Object.values(input).some((each) => each.length > 0))
-    return none;
+  const filtered = input === undefined ? [] : inputFields(input);
+  if (filtered === undefined) return none;
   const [, dimension, probe, measures] = EXPLORE.exec(aql) ?? [];
   if (measures === undefined) return none;
   const found = new Map<string, FilteredMetric>();
@@ -62,7 +96,7 @@ export function filteredMetrics(
   ] of measures.matchAll(MEASURES)) {
     if (aliases.has(alias)) return none;
     aliases.add(alias);
-    found.set(alias, { metric, fields: [...new Set([from, to])] });
+    found.set(alias, { metric, fields: [...new Set([from, to, ...filtered])] });
   }
   for (const { metric } of found.values())
     if (aliases.has(metric.toLowerCase())) return none;

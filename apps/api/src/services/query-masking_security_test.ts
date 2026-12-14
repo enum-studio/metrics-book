@@ -1357,72 +1357,124 @@ describe("a metric limited by dates inside the query", () => {
     });
   });
 
-  it("keeps every tag of the fact beside structured input", async () => {
-    const input: QueryTransforms = {
-      filters: [
-        {
-          field: `${orders}.shipping_country_code`,
-          operator: "is",
-          values: ["DK"],
-        },
-      ],
-      conditions: [],
-      sorts: [],
-      dateDrills: [],
-    };
+  const none = { filters: [], conditions: [], sorts: [], dateDrills: [] };
+  const inCountry = {
+    field: `${orders}.shipping_country_code`,
+    operator: "is",
+    values: ["DK"],
+  };
+  const pinned = (from: string, to: string) =>
+    `(${date} >= @${from} and ${date} <= @${to})`;
+
+  it.each<[string, QueryTransforms]>([
+    ["a page's filter", { ...none, filters: [inCountry] }],
+    [
+      "a filter of two values and the entity",
+      {
+        ...none,
+        filters: [{ ...inCountry, values: ["DK", "SE"] }, inCountry],
+      },
+    ],
+    [
+      "an export's pinned periods beside a filter",
+      {
+        ...none,
+        filters: [inCountry],
+        conditions: [
+          {
+            expr: `${pinned("2026-07-01", "2026-07-31")} or ${pinned("2025-07-01", "2025-07-31")}`,
+          },
+        ],
+      },
+    ],
+  ])("answers as the metric does beside %s", async (_, input) => {
     await withNodes([metricNode()], [], async () => {
       const { queries } = services();
-      expect(
-        await refusal(ask(explore(one), viewer(), queries, input)),
-      ).toMatchObject({ status: 403, code: "masked_field_use", value: "pii" });
+      const whole = (await ask(alone, viewer(), queries)).result.records;
+      for (const principal of [viewer(), reader()]) {
+        const own = await ask(alone, principal, queries, input);
+        expect(Number(own.result.records[0]?.[0])).toBeGreaterThan(0);
+        // The input limits the number: it is not the metric's own total.
+        expect(own.result.records).not.toEqual(whole);
+        const filtered = await ask(explore(one), principal, queries, input);
+        expect(filtered.result.records).toEqual(own.result.records);
+        expect(filtered.masked_fields).toBeUndefined();
+      }
     });
   });
 
-  it("leaves a row rule's plan proof to refuse it, for a reader who unmasks the tag too", async () => {
-    const country: RowRule = {
-      field: `${orders}.shipping_country_code`,
-      attribute: "markets",
-      table: "marts.fct_orders_base__orders",
-      column: "shipping_country_code",
-    };
-    await migrator.query(
-      "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', true, 'semantic_source_digest', $2::text) where id = $1",
-      [`dataset:${dataset}`, fixtureSemanticDigest()],
-    );
-    try {
-      await withNodes([metricNode()], [], async () => {
-        const { queries, asked } = services(
-          sha256,
-          [],
-          false,
-          undefined,
-          engine,
-          undefined,
-          (name) => (name === dataset ? [country] : []),
-        );
-        for (const roles of [["viewer"], ["viewer", "pii_reader"]])
-          expect(
-            await refusal(
-              ask(
-                explore(one),
-                { ...caller(roles), attributes: { markets: ["DK"] } },
-                queries,
-              ),
-            ),
-          ).toMatchObject({
-            status: 403,
-            code: "forbidden",
-            message:
-              "The semantic query could not prove every row restriction.",
-          });
-        expect(asked.rows).toBe(0);
-      });
-    } finally {
-      await migrator.query(
-        "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",
-        [`dataset:${dataset}`],
-      );
-    }
+  it.each<[string, Partial<QueryTransforms>, string?]>([
+    ["is_not", { filters: [{ ...inCountry, operator: "is_not" }] }],
+    [
+      "is_null",
+      { filters: [{ ...inCountry, operator: "is_null", values: [] }] },
+    ],
+    [
+      "a filter with a modifier",
+      {
+        filters: [
+          {
+            field: date,
+            operator: "is",
+            values: ["2026-06-01"],
+            modifier: "month",
+          },
+        ],
+      },
+    ],
+    [
+      "an aggregated filter",
+      {
+        filters: [
+          {
+            field: `${orders}.order_id`,
+            operator: "greater_than",
+            values: ["0"],
+            aggregation: "count",
+          },
+        ],
+      },
+    ],
+    [
+      "another filter beside a plain one",
+      {
+        filters: [inCountry, { ...inCountry, operator: "is_null", values: [] }],
+      },
+    ],
+    [
+      "a condition",
+      { conditions: [{ expr: `${orders}.shipping_country_code is 'DK'` }] },
+    ],
+    ["a condition on the metric", { conditions: [{ expr: `${metric} > 3` }] }],
+    [
+      "a period with more after it",
+      {
+        conditions: [
+          {
+            expr: `${pinned("2026-06-01", "2026-07-31")} or ${inCountry.field} is 'DK'`,
+          },
+        ],
+      },
+    ],
+    ["a sort", { sorts: [{ field: "m0", direction: "asc" }] }],
+    [
+      "a date drill",
+      { dateDrills: [{ field: date, grain: "year" }] },
+      `explore { dimensions { bucket: ${date} | month() } measures { ${one} } }`,
+    ],
+  ])("keeps every tag of the fact beside %s", async (_, input, aql) => {
+    await withNodes([metricNode()], [], async () => {
+      const { queries, asked } = services();
+      const all = { ...none, ...input };
+      expect(
+        await refusal(ask(aql ?? explore(one), viewer(), queries, all)),
+      ).toMatchObject({ status: 403, code: "masked_field_use", value: "pii" });
+      expect(asked.compiles).toBeGreaterThan(0);
+      // The input is valid: only the mask refuses it.
+      await expect(
+        ask(aql ?? explore(one), reader(), queries, all),
+      ).resolves.toBeDefined();
+    });
   });
 
   it("refuses a where on a masked field exactly as a filter on it", async () => {
@@ -1444,6 +1496,24 @@ describe("a metric limited by dates inside the query", () => {
           field: `${orders}.customer_id`,
           value: "pii",
         });
+    });
+    // A structured filter on it, which the plan's proof sees as well.
+    await withNodes([metricNode()], [], async () => {
+      const { queries, asked } = services();
+      const filters = [
+        { field: `${orders}.customer_id`, operator: "is", values: ["5"] },
+      ];
+      for (const aql of [explore(one), alone])
+        expect(
+          await refusal(ask(aql, viewer(), queries, { ...none, filters })),
+          aql,
+        ).toMatchObject({
+          status: 403,
+          code: "masked_field_filter",
+          field: `${orders}.customer_id`,
+          value: "pii",
+        });
+      expect(asked.rows).toBe(0);
     });
     // The exact shape, over a date column that carries the tag.
     await withNodes([metricNode(), masked(date)], [], async () => {
@@ -1496,6 +1566,16 @@ describe("a metric limited by dates inside the query", () => {
     };
     await withNodes([metricNode(), listed], [], async () => {
       await expect(ask(aql, viewer())).resolves.toBeDefined();
+    });
+    // A structured filter's field is held to the same.
+    const channel = { field: `${orders}.channel`, operator: "is" };
+    const input = { ...none, filters: [{ ...channel, values: ["Web"] }] };
+    await withNodes([metricNode()], [], async () => {
+      const { queries } = services();
+      await expect(ask(alone, viewer(), queries, input)).resolves.toBeDefined();
+      expect(
+        await refusal(ask(explore(one), viewer(), queries, input)),
+      ).toMatchObject({ status: 403, code: "masked_field_use", value: "pii" });
     });
   });
 
