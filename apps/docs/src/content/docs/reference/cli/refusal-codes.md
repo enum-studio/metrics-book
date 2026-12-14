@@ -246,6 +246,7 @@ and add a line under Changes. Do not delete the row.
 | `budgets.no_plan_metric` | current |
 | `budgets.not_additive` | current |
 | `budgets.metric_unlisted` | current |
+| `budgets.owner_cannot_run` | current |
 | `budgets.owner_tag_invalid` | current |
 | `budgets.several_owner_tags` | current |
 | `alerts.policies_outdated` | current |

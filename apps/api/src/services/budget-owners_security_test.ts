@@ -523,10 +523,31 @@ describe("the budget block of a metric's owners answer", () => {
       ...CATALOG,
       actions: [...RECORD_ACTIONS, { ...SET_BUDGET, roles: ["admin"] }],
     });
-    expect((await closed(api, finance(), key(SALES)))?.can_set).toBe(false);
+    expect(await closed(api, finance(), key(SALES))).toMatchObject({
+      can_set: false,
+      owner_closed: true,
+    });
+    // Only an owner is told so: anyone else is simply not one.
+    expect(await closed(api, as(3, ["viewer"]), key(SALES))).toMatchObject({
+      can_set: false,
+      owner_closed: false,
+    });
     expect((await closed(api, as(2, ["admin"]), key(SALES)))?.can_set).toBe(
       true,
     );
+  });
+
+  it("is false where no set_budget action writes the type", async () => {
+    const elsewhere = { ...SET_BUDGET, target: { records: "annotation" } };
+    for (const actions of [
+      [...RECORD_ACTIONS],
+      [...RECORD_ACTIONS, elsewhere],
+    ]) {
+      const missing = createMetricBudget(real, { ...CATALOG, actions });
+      expect((await missing(api, as(2, ["admin"]), key(SALES)))?.can_set).toBe(
+        false,
+      );
+    }
   });
 
   it("is false while impersonating, as the write refuses it, even for admin and an owner", async () => {
@@ -547,6 +568,7 @@ describe("the budget block of a metric's owners answer", () => {
         scale: SCALE,
         owners_from: ["budget"],
         can_set: false,
+        owner_closed: false,
       });
   });
 

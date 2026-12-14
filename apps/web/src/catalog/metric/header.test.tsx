@@ -50,6 +50,7 @@ it.each(["named", "team", "anonymous", "library"])(
           grains: ["month", "quarter", "year"],
           split_by: ["country"],
           can_set: false,
+          owner_closed: false,
         },
       });
     const router = createRouter({

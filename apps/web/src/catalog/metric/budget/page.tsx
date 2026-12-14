@@ -2,6 +2,7 @@ import {
   differenceRoundsToZero,
   formatDifference,
   formatValue,
+  percentDecimals,
 } from "@metrics-book/charts";
 import {
   useQuery,
@@ -250,10 +251,12 @@ export function BudgetView({
   );
   const byDay = grain === "day";
   const amount = budget.kind === "amount";
-  // Asked of the format itself: 1 reads 100% where the metric is a percentage.
-  const percent = /^100(?:\.0+)?%$/u.test(
-    formatDifference(1, metric.format, { ...brand, locale: "en" }),
-  );
+  const places = percentDecimals(metric.format);
+  const percent = places !== null;
+  /** The percentage alone, without the words a format may add around it. */
+  const percentFormat = `0${places ? `.${"0".repeat(places)}` : ""}%`;
+  /** The decimals a target takes as it is typed. */
+  const decimals = Math.max(0, budget.scale - (percent ? 2 : 0));
   const toValue = (entry: string) => typedValue(entry, percent);
   const records = useQuery(
     budgetRecordsQuery(
@@ -352,7 +355,9 @@ export function BudgetView({
   const editing = drafts.size > 0 || replacing.size > 0;
   const ownerReason = budget.can_set
     ? null
-    : notOwnerReason(metric.tags, budget.owners_from);
+    : budget.owner_closed
+      ? "You own this target, but this project lets only other roles set it. Ask an admin."
+      : notOwnerReason(metric.tags, budget.owners_from);
   /** The targets at another grain that hold a period and are not being replaced. */
   const holding = (period: Period) =>
     (held.get(period.from) ?? []).filter(({ id }) => !replacing.has(id));
@@ -468,8 +473,15 @@ export function BudgetView({
   const problemFor = (key: string) => {
     const text = drafts.get(key);
     if (problems.has(key)) return problems.get(key);
-    if (text !== undefined && toValue(text) === null)
-      return `Use digits and a point, such as ${percent ? "62.5" : "120000.25"}.`;
+    if (text === undefined) return undefined;
+    const value = toValue(text);
+    if (value === null)
+      return `Use digits${decimals > 0 ? " and a point" : ""}, such as ${percent ? "62" : "120000"}${decimals > 1 ? ".25" : decimals > 0 ? ".5" : ""}.`;
+    const kept = value.split(".")[1]?.replace(/0+$/u, "").length ?? 0;
+    if (kept > budget.scale)
+      return decimals === 0
+        ? `Use a whole ${percent ? "percentage" : "number"}.`
+        : `Use at most ${String(decimals)} ${decimals === 1 ? "decimal" : "decimals"}.`;
     return undefined;
   };
 
@@ -503,7 +515,7 @@ export function BudgetView({
           : !oneLevel
             ? `${reason} They are set at more than one level, so one target cannot take their place.`
             : tooMany
-              ? `${reason} It has ${String(parts.length)}, and one save takes ${String(MAX_TARGETS)}${grain === "month" ? ", so one target cannot take their place here." : ": use one target for each month first."}`
+              ? `${reason} It has ${String(parts.length)}, and one save takes ${String(MAX_TARGETS)}${other.attach_grain === "day" && grain !== "month" && grains.includes("month") ? ": use one target for each month first." : ", so one target cannot take their place here."}`
               : reason,
         ...(inside
           ? {
@@ -573,7 +585,10 @@ export function BudgetView({
         ? {}
         : {
             placeholder: percent
-              ? format(planned).replace(/\s*%$/u, "")
+              ? formatValue(planned, percentFormat, brand).replace(
+                  /[\s%]/gu,
+                  "",
+                )
               : format(planned),
             note: PLAN_NOTE,
           }),
@@ -698,7 +713,7 @@ export function BudgetView({
         // What shows as zero is neither better nor worse, and has no sign.
         const gap = differenceRoundsToZero(
           entry.amount,
-          percent ? "0.0%" : metric.format,
+          percent ? percentFormat : metric.format,
           brand,
         )
           ? 0
@@ -708,7 +723,7 @@ export function BudgetView({
           kind: "text",
           // A percentage differs in points: a percent of a percent misleads.
           text: percent
-            ? pointsText(gap, brand)
+            ? pointsText(gap, brand, places)
             : `${formatDifference(gap, metric.format, brand)}${
                 entry.percent === null
                   ? ""
@@ -1083,49 +1098,53 @@ export function BudgetView({
             : "No target yet."}
         </p>
       )}
-      {budget.can_set &&
-        longer
-          .filter(({ records: [first] }) => !replacing.has(first?.id ?? ""))
-          .map((target) => (
-            <LongerTarget
-              key={`${target.grain}|${target.from}`}
-              target={target}
-              grain={grain}
-              total={targetOf(target.records, target, budget.kind)}
-              format={format}
-              closed={isClosed(target, now)}
-              free={canTake(target.by)}
-              onWriteOut={() => {
-                writeOut(target);
-              }}
-            />
-          ))}
-      {drawn && (
-        <LineView
-          categories={categories}
-          lines={trendLines}
-          format={metric.format}
-          brand={brand}
-          label={`Actual and ${hasPlan ? "plan" : "target"} by ${byDay ? "day" : "month"}. The ${hasPlan ? "plan" : "target"} is the dashed line.`}
+      {/* What was reviewed or is being saved is what was typed, so nothing
+          changes until the answer is in. */}
+      <fieldset disabled={busy} className="min-w-0 space-y-5">
+        {budget.can_set &&
+          longer
+            .filter(({ records: [first] }) => !replacing.has(first?.id ?? ""))
+            .map((target) => (
+              <LongerTarget
+                key={`${target.grain}|${target.from}`}
+                target={target}
+                grain={grain}
+                total={targetOf(target.records, target, budget.kind)}
+                format={format}
+                closed={isClosed(target, now)}
+                free={canTake(target.by)}
+                onWriteOut={() => {
+                  writeOut(target);
+                }}
+              />
+            ))}
+        {drawn && (
+          <LineView
+            categories={categories}
+            lines={trendLines}
+            format={metric.format}
+            brand={brand}
+            label={`Actual and ${hasPlan ? "plan" : "target"} by ${byDay ? "day" : "month"}. The ${hasPlan ? "plan" : "target"} is the dashed line.`}
+          />
+        )}
+        {byDay && budget.can_set && periods.some((p) => !isClosed(p, now)) && (
+          <FillDays
+            key={view}
+            days={periods}
+            values={by === null ? [] : model.values}
+            percent={percent}
+            onFill={fill}
+          />
+        )}
+        <BudgetGrid
+          corner={byDay ? "Day" : narrow ? "Period" : ""}
+          periods={labels}
+          rows={rows}
+          down={narrow || byDay}
+          onEdit={edit}
+          onPaste={paste}
         />
-      )}
-      {byDay && budget.can_set && periods.some((p) => !isClosed(p, now)) && (
-        <FillDays
-          key={view}
-          days={periods}
-          values={by === null ? [] : model.values}
-          percent={percent}
-          onFill={fill}
-        />
-      )}
-      <BudgetGrid
-        corner={byDay ? "Day" : narrow ? "Period" : ""}
-        periods={labels}
-        rows={rows}
-        down={narrow || byDay}
-        onEdit={edit}
-        onPaste={paste}
-      />
+      </fieldset>
       {(grid.isError || trend.isError) && (
         <p role="alert" className="text-worse">
           The actual values could not be read.

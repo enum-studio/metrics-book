@@ -3015,6 +3015,9 @@
                     "enum": ["amount", "level"],
                     "type": "string"
                   },
+                  "owner_closed": {
+                    "type": "boolean"
+                  },
                   "owners_from": {
                     "items": {
                       "type": "string"
@@ -3043,7 +3046,8 @@
                   "kind",
                   "scale",
                   "owners_from",
-                  "can_set"
+                  "can_set",
+                  "owner_closed"
                 ],
                 "type": "object"
               },

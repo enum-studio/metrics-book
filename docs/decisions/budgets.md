@@ -98,7 +98,8 @@ through the derived role `budget_owner` in `access/policies/record_owners.yaml`.
 admin writes every such record. The roles of an action that writes the type
 do not.** The api reads the metric's tags from the catalog it serves and
 sends them to Cerbos, so a new team is a tag in git and a role assignment
-through People or `mb access`, never a policy edit. Budgets are for people:
+through People or `mb access`, never a policy edit, where the action that
+writes the type says `owners: true` (below), as the template's does. Budgets are for people:
 the derived role needs `principal_kind` `person`, and admin still writes every
 budget. The two rules that allow an owner write output the roles the allow
 rested on; the api records those, and refuses, audited, an allow that names
@@ -162,7 +163,10 @@ file. So an action that says `owners: true` names them: the build writes the
 owner roles of the type's metrics into its roles. A tag and a role assignment
 are then all a new owner needs. An action without the key keeps its list, so
 `roles: [admin]` closes the targets to their owners, and an approval beside
-`set_budget` stays with the people it names. Running the action decides
+`set_budget` stays with the people it names. `mb check` warns
+(`budgets.owner_cannot_run`) when no action names an owner's role and none says
+`owners`, and `owners: false` says it is meant. An owner whom the action leaves
+out is told so on the tab. Running the action decides
 nothing about a metric: the record write does. A flat team whose name holds
 two underscores, such as `ops__emea`, gets no role from the build, since the
 name could be a folder. Under older policies that team still owns its targets,

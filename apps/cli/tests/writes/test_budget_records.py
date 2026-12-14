@@ -579,7 +579,9 @@ def test_a_folders_roles_run_from_the_top_folder_to_its_own() -> None:
 
 def owned_action(root: Path, name: str = "set_budget", **keys: object) -> None:
     path = root / "actions/set_budget.yml"
-    document = yaml.safe_load(path.read_text()) | keys
+    document = yaml.safe_load(path.read_text())
+    document.pop("owners", None)
+    document |= keys
     (root / f"actions/{name}.yml").write_text(yaml.safe_dump(document))
 
 
@@ -594,10 +596,9 @@ def test_owners_true_lets_every_owner_role_run_the_action(declared: Path) -> Non
     def roles() -> list[str]:
         return action_roles(declared)["set_budget"]
 
-    listed = roles()
-    assert listed == ["admin", "finance_budget_owner", "marketing_budget_owner"]
+    listed = ["admin"]
+    assert roles() == ["admin", "finance_budget_owner", "marketing_budget_owner"]
     by_folder(declared)
-    owned_action(declared, owners=True)
     assert budget_problems(declared) == []
     path = declared / SALES
     text = path.read_text()
@@ -621,6 +622,7 @@ def test_an_action_runs_for_the_roles_it_names_and_nobody_else(declared: Path) -
     by_folder(declared)
     owned_action(declared, "approve_budget", roles=["admin"])
     owned_action(declared, "freeze_budget", roles=["admin"], owners=False)
+    owned_action(declared, owners=False)
     before = action_roles(declared)
     owned_action(declared, owners=True)
     after = action_roles(declared)
@@ -633,6 +635,34 @@ def test_owners_true_needs_a_type_its_owners_edit(declared: Path) -> None:
     path.write_text(yaml.safe_dump(yaml.safe_load(path.read_text()) | {"owners": True}))
     found = [p.code for p in budget_problems(declared, "actions")]
     assert found == ["actions.owners_not_owned"]
+
+
+def test_a_connection_action_has_no_owners_to_open_it_to(declared: Path) -> None:
+    path = declared / "actions/add_order_note.yml"
+    document = yaml.safe_load(path.read_text()) | {
+        "owners": True,
+        "target": {"connection": "crm", "operation": "create_task"},
+    }
+    path.write_text(yaml.safe_dump(document))
+    found = [p.code for p in budget_problems(declared, "actions")]
+    assert "actions.owners_not_owned" in found
+
+
+def test_an_owner_role_no_action_names_is_a_warning(declared: Path) -> None:
+    path = declared / "actions/set_budget.yml"
+    document = yaml.safe_load(path.read_text())
+    del document["owners"]
+    roles = ["admin", "finance_budget_owner"]
+    path.write_text(yaml.safe_dump(document | {"roles": roles}))
+    [problem] = budget_problems(declared)
+    assert (problem.code, problem.severity, problem.value) == (
+        "budgets.owner_cannot_run",
+        "warning",
+        ["marketing_budget_owner"],
+    )
+    # Saying so closes the action on purpose.
+    path.write_text(yaml.safe_dump(document | {"roles": roles, "owners": False}))
+    assert budget_problems(declared) == []
 
 
 def test_a_listed_type_may_take_its_owners_from_the_folder(declared: Path) -> None:

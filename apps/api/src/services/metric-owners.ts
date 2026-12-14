@@ -72,6 +72,8 @@ export const metricBudget = z.object({
   /** The metric tag keys whose values name the teams that set it. */
   owners_from: z.array(z.string()),
   can_set: z.boolean(),
+  /** The person owns the target, but the action that sets it is kept for other roles. */
+  owner_closed: z.boolean(),
 });
 export const metricOwnerRead = metricOwnersAnswer
   .extend({ budget: metricBudget.nullable() })
@@ -138,7 +140,8 @@ export function createMetricBudget(
    * a record write asks, on the input the record store builds for that write
    * from the bare name a record holds, and counts an allow only when an owner
    * or admin role explains it, as the record store does. It also asks whether
-   * the person may run set_budget, which a project can keep for fewer people.
+   * the person may run set_budget, which a project can keep for fewer people,
+   * and owner_closed says when that alone stops an owner.
    * Impersonation is read only, so it sets nothing, as the write refuses it.
    */
   return async function budgetOf(
@@ -182,7 +185,8 @@ export function createMetricBudget(
         declared.fields.find((field) => field.name === "value")?.scale ?? 0,
       owners_from: [...declared.owners_from],
     };
-    if (person.impersonation) return { ...block, can_set: false };
+    if (person.impersonation)
+      return { ...block, can_set: false, owner_closed: false };
     const { resource } = await recordWriteInput(
       client,
       records,
@@ -193,9 +197,17 @@ export function createMetricBudget(
       allowed: false,
       outputs: [],
     };
-    const action = records.actions.find(({ name }) => name === "set_budget");
+    const owns =
+      decision.allowed &&
+      matchedOwnerRoles(person.roles, decision.outputs).length > 0;
+    const action = records.actions.find(
+      ({ name, target }) =>
+        name === "set_budget" &&
+        "records" in target &&
+        target.records === declared.name,
+    );
     const runs =
-      action === undefined ||
+      action !== undefined &&
       (
         await authorizeInChunks(authorizer, person, "run", [
           actionResource(action),
@@ -203,10 +215,8 @@ export function createMetricBudget(
       ).every(Boolean);
     return {
       ...block,
-      can_set:
-        runs &&
-        decision.allowed &&
-        matchedOwnerRoles(person.roles, decision.outputs).length > 0,
+      can_set: owns && runs,
+      owner_closed: owns && !runs,
     };
   };
 }

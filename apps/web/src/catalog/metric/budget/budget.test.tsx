@@ -43,6 +43,7 @@ const BUDGET: BudgetBlock = {
   scale: 2,
   owners_from: ["budget"],
   can_set: true,
+  owner_closed: false,
 };
 
 /** The last day of the period a record of a grain attaches to. */
@@ -227,7 +228,9 @@ async function show(
   });
 }
 const input = (label: string) =>
-  container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+  container.querySelector<HTMLInputElement>(
+    `input[aria-label="${label}"], input[aria-label="${label} (%)"]`,
+  );
 async function type(label: string, text: string) {
   const field = input(label);
   if (field === null) throw new Error(`No input ${label}`);
@@ -1455,6 +1458,39 @@ describe("a month's days", () => {
     expect(bar()?.textContent).toContain("Jun 2027: 300");
   });
 
+  it("holds the fields still until the answer is in", async () => {
+    seed(2027, []);
+    await show({ year: 2027 });
+    let finish: (value: Awaited<ReturnType<typeof answer>>) => void = () =>
+      undefined;
+    vi.spyOn(api, "POST").mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }) as ReturnType<typeof api.POST>,
+    );
+    await type("Target Jan 2027", "100");
+    const held = () => input("Target Feb 2027")?.matches(":disabled");
+    expect(held()).toBe(false);
+    await click("Review changes");
+    expect(held()).toBe(true);
+    await act(async () => {
+      finish(answer(1));
+      await Promise.resolve();
+    });
+    expect(held()).toBe(false);
+    expect(button("Save 1 target")).toBeDefined();
+  });
+
+  it("tells an owner the action is kept for others", async () => {
+    seed(2027, []);
+    await show(
+      { year: 2027 },
+      { budget: { ...BUDGET, can_set: false, owner_closed: true } },
+    );
+    expect(container.textContent).toContain("You own this target");
+    expect(container.textContent).not.toContain("target owners and admins");
+  });
+
   it("offers a reader no way to change the grain", async () => {
     seedJune([record("2027-06-01", "900")]);
     await show(JUNE, { budget: { ...DAILY, can_set: false } });
@@ -1483,7 +1519,7 @@ describe("a month's days", () => {
 
       it("takes the percent a person reads and sends the fraction", async () => {
         seed(2027, [record("2027-01-01", "0.625")]);
-        await show({ year: 2027 }, { budget: LEVEL });
+        await show({ year: 2027 }, { budget: { ...LEVEL, scale: 4 } });
         expect(input("Target Jan 2027")?.value).toBe("62.5");
         const post = vi.spyOn(api, "POST").mockResolvedValue(answer(3));
         await type("Target Feb 2027", "62");
@@ -1504,6 +1540,50 @@ describe("a month's days", () => {
         expect(input("Target Tue 1 Jun")?.value).toBe("62");
         await fill("2027-06-01", "2027-06-01", "70");
         expect(input("Target Tue 1 Jun")?.value).toBe("70");
+      });
+
+      it.each(["+0.0%;-0.0%", '0.0% "of sales"', '"Rate "0.0%'])(
+        "is read from the format %s, whatever stands around the number",
+        async (format) => {
+          Object.assign(metric, { format });
+          seed(2027, [record("2027-01-01", "0.625")]);
+          await show({ year: 2027 }, { budget: LEVEL });
+          expect(input("Target Jan 2027")?.value).toBe("62.5");
+          const post = vi.spyOn(api, "POST").mockResolvedValue(answer(1));
+          await type("Target Feb 2027", "62");
+          await click("Review changes");
+          expect(bodyOf(post.mock.calls[0]).items[0]?.fields.value).toBe(
+            "0.62",
+          );
+        },
+      );
+
+      it("says its unit in the field's name", async () => {
+        seed(2027, []);
+        await show({ year: 2027 }, { budget: LEVEL });
+        expect(input("Target Jan 2027")?.getAttribute("aria-label")).toBe(
+          "Target Jan 2027 (%)",
+        );
+      });
+
+      it("counts the decimals a person types, not the fraction's", async () => {
+        seed(2027, []);
+        await show({ year: 2027 }, { budget: { ...LEVEL, scale: 2 } });
+        await type("Target Jan 2027", "62.5");
+        await leave("Target Jan 2027");
+        expect(container.textContent).toContain("Use a whole percentage.");
+        expect(button("Review changes")?.disabled).toBe(true);
+      });
+
+      it("keeps the format's own decimals in the variance", async () => {
+        Object.assign(metric, { format: "0.00%" });
+        seed(
+          2026,
+          [record("2026-10-01", "0.012")],
+          actuals([["2026-10-01", 0.0124]]),
+        );
+        await show({ year: 2026 }, { budget: LEVEL });
+        expect(monthCell("Variance", 10)).toBe("+0.04 points");
       });
 
       it("gives the variance in points", async () => {

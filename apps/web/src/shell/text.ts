@@ -38,5 +38,5 @@ export const valueText = (value: unknown): string =>
     : String(value);
 
 /** A difference between two shares, in points: 0.032 reads "+3.2 points". */
-export const pointsText = (points: number, brand: NumberBrand) =>
-  `${points > 0 ? "+" : points < 0 ? "−" : ""}${formatValue(Math.abs(points) * 100, "0.0", brand)} points`;
+export const pointsText = (points: number, brand: NumberBrand, decimals = 1) =>
+  `${points > 0 ? "+" : points < 0 ? "−" : ""}${formatValue(Math.abs(points) * 100, decimals === 0 ? "0" : `0.${"0".repeat(decimals)}`, brand)} points`;

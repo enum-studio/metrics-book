@@ -130,6 +130,7 @@ budgets.metric_unlisted
 budgets.no_owner_tag
 budgets.no_plan_metric
 budgets.not_additive
+budgets.owner_cannot_run
 budgets.owner_tag_invalid
 budgets.owner_tag_unlisted
 budgets.policies_outdated

@@ -692,3 +692,16 @@ def test_a_day_that_does_not_exist_is_usage_before_request(budget_api) -> None:
         )
     assert result.exit_code == 2, result.output
     assert requests == []
+
+
+def test_owners_leaves_out_a_role_the_action_is_closed_to(shop: Path) -> None:
+    path = shop / "actions/set_budget.yml"
+    path.write_text(path.read_text().replace("owners: true", "owners: false"))
+    result = CliRunner().invoke(
+        app, ["budgets", "owners", "total_net_sales_excl_vat", "--json"]
+    )
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.output)
+    assert document["roles"] == ["admin"]
+    assert document["closed_roles"] == ["finance_budget_owner"]
+    assert [o["email"] for o in document["owners"]] == ["boss@example.com"]

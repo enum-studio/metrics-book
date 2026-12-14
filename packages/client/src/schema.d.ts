@@ -3289,6 +3289,7 @@ export interface components {
         grains: ("day" | "week" | "month" | "quarter" | "year")[];
         /** @enum {string} */
         kind: "amount" | "level";
+        owner_closed: boolean;
         owners_from: string[];
         record_type: string;
         scale: number;

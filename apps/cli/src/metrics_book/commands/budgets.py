@@ -20,7 +20,6 @@ from metrics_book.commands import JsonOption, project_unusable
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
-from metrics_book.page_catalog import target_metrics
 from metrics_book.project import ProjectError, find_root
 from metrics_book.project.owner_policies import owner_roles as team_roles
 from metrics_book.project.writes import WriteDefinition, read_writes
@@ -29,7 +28,7 @@ from metrics_book.remote.client import remote_client
 from metrics_book.remote.display import cell
 from metrics_book.remote.options import DryRunOption, UrlOption
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
-from metrics_book.semantic_rules.writes import nearest
+from metrics_book.semantic_rules.writes import nearest, target_metrics
 
 app = typer.Typer(
     help=(
@@ -103,12 +102,22 @@ def owner_roles(project: Path, metric: str) -> dict[str, object]:
             if tag.startswith(f"{key}:") and len(tag) > len(key) + 1
         }
     )
+    roles = [role for team in teams for role in team_roles(team)] + ["admin"]
+    allowed: set[str] = set()
+    for d in read_writes(project, "actions"):
+        action = d.document if isinstance(d.document, dict) else {}
+        if d.name == "set_budget":
+            # `owners: true` names every owner; without it the file's roles do.
+            allowed = set(map(str, action.get("roles") or []))
+            if action.get("owners") is True:
+                allowed.update(role for role in roles if role != "admin")
     return {
         "metric": name,
         "record_types": [d.name for d in listing],
         "owners_from": keys,
         "tags": [tag for tag in tags if any(tag.startswith(f"{k}:") for k in keys)],
-        "roles": [role for team in teams for role in team_roles(team)] + ["admin"],
+        "roles": [role for role in roles if role in allowed],
+        "closed_roles": [role for role in roles if role not in allowed],
     }
 
 
@@ -134,6 +143,11 @@ def owners_text(details: dict[str, object]) -> str:
     lines = [
         f"{details['metric']}: set by {', '.join(map(str, details['roles']))}"  # type: ignore[call-overload]
     ]
+    if details["closed_roles"]:
+        lines.append(
+            "Not allowed by actions/set_budget.yml: "
+            + ", ".join(map(str, details["closed_roles"]))  # type: ignore[call-overload]
+        )
     owners = details["owners"]
     assert isinstance(owners, list)
     if not owners:

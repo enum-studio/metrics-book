@@ -100,17 +100,23 @@ const numbers = (label: string) => ({ label, className: "text-end" });
 /** One width for every period column, so open and closed months line up. */
 const CELL = "flex min-w-28 flex-col items-end";
 
-/** A field for a target, its number at the right edge and its unit after it. */
+/**
+ * A field for a target, its number at the right edge and its unit after it.
+ * The scroll margin keeps a field in use clear of the save bar under the grid.
+ */
 export function NumberField({
   unit,
   className = "w-28",
+  "aria-label": label,
   ...input
 }: ComponentProps<"input"> & { unit?: string | undefined }) {
   return (
     <span className={`relative inline-flex ${className}`}>
       <input
-        className={`field w-full text-end tabular-nums ${unit === undefined ? "" : "pe-6"}`}
+        className={`field w-full scroll-mb-56 text-end tabular-nums ${unit === undefined ? "" : "pe-6"}`}
         inputMode="decimal"
+        // The unit is drawn beside the number, so its name says it too.
+        aria-label={unit === undefined ? label : `${label ?? ""} (${unit})`}
         {...input}
       />
       {unit !== undefined && (

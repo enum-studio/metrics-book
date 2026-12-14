@@ -20,6 +20,7 @@ from metrics_book.project.owner_policies import (
     TEAM,
     matches_folders,
     owner_policy_gaps,
+    owner_roles,
 )
 from metrics_book.project.syncs import origin_problem
 from metrics_book.project.writes import (
@@ -101,6 +102,27 @@ def follow_up_status(record: dict[str, Any]) -> bool:
     )
 
 
+def target_metrics(blocks: Sequence[AmlBlock]) -> list[tuple[AmlBlock, AmlField]]:
+    """The metrics `metrics: any` gives a target on an owner-edited type: every
+    shown metric of one dataset, without the plans that read those targets. A
+    name two datasets share is left out, since a record holds the bare name."""
+    named: dict[str, list[tuple[AmlBlock, AmlField]]] = {}
+    for block in blocks:
+        for field in block.fields:
+            if block.kind == "dataset" and field.kind == "metric":
+                named.setdefault(field.name, []).append((block, field))
+    return sorted(
+        (
+            found[0]
+            for name, found in named.items()
+            if len(found) == 1
+            and not found[0][1].hidden
+            and not name.startswith("plan_")
+        ),
+        key=lambda each: (each[0].name, each[1].name),
+    )
+
+
 def check_writes(
     root: Path,
     blocks: Sequence[AmlBlock],
@@ -138,6 +160,7 @@ def check_writes(
         rule: str,
         suggestion: str,
         area: str | None = None,
+        severity: str = "error",
     ) -> None:
         where: list[str | int] = list(field.split("."))
         if len(where) > 1 and where[0] in ("fields", "allow"):
@@ -157,6 +180,7 @@ def check_writes(
                 value,
                 rule,
                 suggestion,
+                severity=severity,
             )
         )
 
@@ -696,22 +720,69 @@ def check_writes(
                     "/tasks",
                 )
 
+    for name, d in records.items():
+        if d.document["edit"] != "owner":
+            continue
+        setters = [
+            action
+            for action in definitions["actions"].values()
+            if action.document["target"].get("records") == name
+        ]
+        # `owners` in the file says what is meant, false included.
+        if not setters or any("owners" in each.document for each in setters):
+            continue
+        attached = d.document.get("attach", {}).get("metrics", [])
+        owned = (
+            [field for _, field in target_metrics(blocks)]
+            if attached == "any"
+            else [
+                metric_fields[metric.rsplit(".", 1)[-1]][1]
+                for metric in attached
+                if metric.rsplit(".", 1)[-1] in metric_fields
+            ]
+        )
+        closed = {
+            role
+            for field in owned
+            for key in d.document.get("owners_from", [])
+            for team in tag_values(field, key)
+            for role in owner_roles(team)
+        }.difference(*(each.document["roles"] for each in setters))
+        if closed:
+            refuse(
+                setters[0],
+                "owner_cannot_run",
+                "roles",
+                sorted(closed),
+                f"The owners of {name} records can run an action that writes them",
+                "Add owners: true so every owner can run it, or owners: false "
+                "to keep it for its roles.",
+                area="budgets",
+                severity="warning",
+            )
+
     for d in definitions["actions"].values():
         doc = d.document
         target = doc["target"]
+        if doc.get("owners") and (
+            "records" not in target
+            or (
+                target["records"] in records
+                and records[target["records"]].document["edit"] != "owner"
+            )
+        ):
+            refuse(
+                d,
+                "owners_not_owned",
+                "owners",
+                True,
+                "owners: true names the owners of an edit: owner record type",
+                f"Remove owners from actions/{d.name}.yml and list its roles.",
+            )
         if "records" in target:
             if unknown(d, "target.records", target["records"], records, "record_type"):
                 continue
             record = records[target["records"]].document
-            if doc.get("owners") and record["edit"] != "owner":
-                refuse(
-                    d,
-                    "owners_not_owned",
-                    "owners",
-                    True,
-                    "owners: true names the owners of an edit: owner record type",
-                    f"Remove owners from actions/{d.name}.yml and list its roles.",
-                )
             if "attach" not in record and record.get("entity") != doc["entity"]:
                 compatible = [
                     name

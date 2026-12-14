@@ -18,7 +18,7 @@ from metrics_book.project.owner_policies import owner_roles
 from metrics_book.project.pages import Page, load_pages, load_shell
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
-from metrics_book.semantic_rules.aml import AmlBlock, AmlField, read_repo
+from metrics_book.semantic_rules.aml import AmlBlock, read_repo
 from metrics_book.semantic_rules.pages import (
     check_pages,
     datasets_holding,
@@ -26,6 +26,7 @@ from metrics_book.semantic_rules.pages import (
     read_block_script,
 )
 from metrics_book.semantic_rules.rules import metric_links
+from metrics_book.semantic_rules.writes import target_metrics
 
 EXPORTS = ["present", "markdown", "pdf", "pptx"]
 # How long a browser tab shows an answer again without asking (shell.yml cache).
@@ -425,27 +426,6 @@ def page_catalog_json(project_root: Path) -> str:
     if goals:
         catalog["goals"] = goals
     return json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
-
-
-def target_metrics(blocks: Sequence[AmlBlock]) -> list[tuple[AmlBlock, AmlField]]:
-    """The metrics `metrics: any` gives a target on an owner-edited type: every
-    shown metric of one dataset, without the plans that read those targets. A
-    name two datasets share is left out, since a record holds the bare name."""
-    named: dict[str, list[tuple[AmlBlock, AmlField]]] = {}
-    for block in blocks:
-        for field in block.fields:
-            if block.kind == "dataset" and field.kind == "metric":
-                named.setdefault(field.name, []).append((block, field))
-    return sorted(
-        (
-            found[0]
-            for name, found in named.items()
-            if len(found) == 1
-            and not found[0][1].hidden
-            and not name.startswith("plan_")
-        ),
-        key=lambda each: (each[0].name, each[1].name),
-    )
 
 
 def add_owner_roles(

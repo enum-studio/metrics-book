@@ -9352,7 +9352,8 @@ Extends "Period records and budget owners". The design is
 - **Running the action.** An action runs for the roles its file names. With
   `owners: true` the build adds the owner roles of the type's metrics to that
   one action; no other action on the type changes, so one kept for admin stays
-  with admin. The record write still decides each metric.
+  with admin. The record write still decides each metric. `can_set` in the
+  owners answer asks both questions and opens nothing: the write asks again.
 - **No read.** A folder role opens no dataset, model or value. An action still
   asks whether the person may query the metric's dataset before it writes.
 - **Residual.** A change to a metric's `domain:` tag changes who sets its
