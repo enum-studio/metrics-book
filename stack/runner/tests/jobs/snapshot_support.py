@@ -365,7 +365,13 @@ def copy_snapshot(
                 **publication(bundle.stem, original["manifest"]),
                 **{
                     key: saved[key]
-                    for key in ("snapshot", "exports", "files", "schema")
+                    for key in (
+                        "snapshot",
+                        "exports",
+                        "files",
+                        "schema",
+                        "served_tables",
+                    )
                 },
             }
             manifest = json.loads(bundle.read_text())["manifest"]
