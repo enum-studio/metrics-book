@@ -101,8 +101,15 @@ all. Counting only the definition would have kept that second fault.
   `audit_event`.
 - **Other doors.** The API, the CLI and MCP record no visits, and each of
   their page reads counts as before.
+- **The warm-up reads for nobody.** The api reads pages on its own so the next
+  reader finds the answers ready (`docs/decisions/anfra.md`). It does so
+  as service accounts named `answer_warm_up_...`, a name the project schemas
+  refuse. Those reads counted as an agent's, which made a metric nobody opened
+  look used. `usage_rollup()` now leaves them out of every count; their rows
+  stay in the audit log. Any other service account counts as before.
 - **The past.** Migration `0133_page_visit_once` changes no count already
-  made. Page reads in the app are about half as many from the upgrade on.
+  made. Page reads in the app are about half as many from the upgrade on, and
+  metric, dataset and agent counts fall by what the warm-up had added.
   A comparison across it shows a drop that no reader caused.
 
 ## What the counts claim

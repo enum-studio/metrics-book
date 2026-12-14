@@ -471,8 +471,9 @@ export default function UsageReportPage() {
             Who reads Metrics Book, through which door, and what they could not
             find. Counts only: no one is named. A page opened in the app counts
             once a visit. Up to version 0.5.11 a visit counted about twice, and
-            those counts are kept, so reads in the app fall from the upgrade.
-            Server load is on{" "}
+            pages the server read on its own to keep them fast counted too.
+            Those counts are kept, so reads fall from the upgrade. Server load
+            is on{" "}
             <Link className="link" to="/admin/ops">
               Operations
             </Link>

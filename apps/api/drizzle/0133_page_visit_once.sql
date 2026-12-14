@@ -4,6 +4,9 @@
 -- writes one for the page's definition, one for its data and one for each
 -- filter change. It now counts the visit the app records once per opening.
 -- Who read a page is still taken from every row, so counts of people stay.
+-- The api's own warm-up reads pages as a service account of a reserved name so
+-- the next reader finds them ready. Nobody asked for those, so they count as
+-- no one's use; their rows stay in audit_event.
 -- Counts made before this migration stay as they are.
 ALTER TABLE "usage_read" DROP CONSTRAINT "usage_read_reads_check";--> statement-breakpoint
 ALTER TABLE "usage_read" ADD CONSTRAINT "usage_read_reads_check" CHECK ("usage_read"."reads" >= 0);--> statement-breakpoint
@@ -125,6 +128,8 @@ begin
         and e.decision='allow'
         and e.principal_kind in ('person','service_account')
         and e.impersonation_id is null and e.preview_actor_id is null
+        -- WARM_ACCOUNT_PREFIX; the project schemas refuse an account named so.
+        and not (e.principal_kind='service_account' and starts_with(e.principal_id, 'answer_warm_up_'))
         and e.at>=(today-89)::timestamp at time zone 'UTC'
         and (
           (e.action in ('query','describe') and e.resource_kind='dataset' and e.status='ok')

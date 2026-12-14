@@ -117,6 +117,8 @@ begin
         and e.decision='allow'
         and e.principal_kind in ('person','service_account')
         and e.impersonation_id is null and e.preview_actor_id is null
+        -- WARM_ACCOUNT_PREFIX; the project schemas refuse an account named so.
+        and not (e.principal_kind='service_account' and starts_with(e.principal_id, 'answer_warm_up_'))
         and e.at>=(today-89)::timestamp at time zone 'UTC'
         and (
           (e.action in ('query','describe') and e.resource_kind='dataset' and e.status='ok')

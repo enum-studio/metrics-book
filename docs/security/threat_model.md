@@ -4015,7 +4015,9 @@ nothing until someone reads.
   named with that prefix, so no project account shares its rate exemption,
   results or audit rows; `preview-allowance_security_test.ts` proves only a
   service account under the prefix is let through, only in the query bucket,
-  and that a person with the same id or a name beside the prefix is counted. Cerbos sees `principal_kind: service_account`, so a
+  and that a person with the same id or a name beside the prefix is counted.
+  `usage_rollup()` leaves the same accounts out of usage counts, since nobody
+  asked for what they read. Cerbos sees `principal_kind: service_account`, so a
   policy that tests the kind or the id can decide differently for it than for
   a person of the shape: that only refuses the warm read, or fills an entry
   under another mask set or SQL that no such person finds. A refused read is

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { roleUrl, superuserUrl } from "../../test/database.js";
+import { WARM_ACCOUNT_PREFIX } from "../semantic/query-admission.js";
 
 // The schema layer of docs/specs/2026-11-30-saved-usage-questions-adoption.md:
 // who may touch which table, the database's own refusals, the answer trigger
@@ -767,6 +768,68 @@ it("counts one read for each visit a browser makes to a page, and every person w
   await visit("click");
   await rollup();
   expect(await counted()).toEqual({ ...first, click: [2, 1] });
+});
+
+it("counts none of the api's own warm-up reads, and every read beside them", async () => {
+  const area = `warm_${suffix}`;
+  const read = async (who: string, kind = "service_account") => {
+    for (const [action, resource, id] of [
+      ["view", "page", `page:${area}/overview`],
+      ["query", "dataset", `${area}_orders`],
+    ])
+      await migrator.query(
+        `insert into audit_event(principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status,metrics)
+          values($1,$2,'api',$3,$4,$5,$6,'allow','ok',$7)`,
+        [
+          kind,
+          who,
+          randomUUID(),
+          action,
+          resource,
+          id,
+          action === "query" ? ["net"] : null,
+        ],
+      );
+  };
+  const warm = `${WARM_ACCOUNT_PREFIX}${suffix}`;
+  const counted = async () =>
+    (
+      await migrator.query<{
+        kind: string;
+        reads: number;
+        people: number;
+        agents: number;
+      }>(
+        `select resource_kind as kind, sum(reads)::integer as reads, sum(people)::integer as people, sum(agents)::integer as agents
+          from usage_day where resource_key like $1 group by 1 order by 1`,
+        [`${area}%`],
+      )
+    ).rows;
+  await read(warm);
+  await read(warm);
+  await jobs.query("select usage_rollup('0 seconds')");
+  expect(await counted()).toEqual([]);
+  // A project's own account, one named beside the prefix, and a person who
+  // happens to have such an id.
+  await read(`agent_${suffix}`);
+  await read(`answer_warm_upx_${suffix}`);
+  await read(warm, "person");
+  await read(warm);
+  await jobs.query("select usage_rollup('0 seconds')");
+  expect(await counted()).toEqual(
+    ["dataset", "metric", "page"].map((kind) => ({
+      kind,
+      reads: 3,
+      people: 1,
+      agents: 2,
+    })),
+  );
+  // Left out of the counts, never of the log.
+  const { rowCount } = await migrator.query(
+    "select 1 from audit_event where principal_kind='service_account' and principal_id=$1",
+    [warm],
+  );
+  expect(rowCount).toBe(6);
 });
 
 it("finds a visit's page among a day of reads without reading them all for each visit", async () => {
