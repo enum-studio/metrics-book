@@ -9,6 +9,61 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.11 (2026-12-14)
+
+A warm page read spends less CPU on checks. A masked query's plan proof is
+kept with the tag catalog it was proved against, so the same SQL for the same
+reader is not proved again until a catalog or policy change. A read works out
+its repeated query checks once. The answer warm-up asks each Cerbos question
+once, as a request does. Every page's next-day queries are compiled before
+00:00 UTC, so the first read after midnight compiles nothing.
+
+Project format 4. To upgrade: `mb upgrade 0.5.11`.
+
+- Ask a warm-up read's Cerbos questions once, as a request does ([#521](https://github.com/enum-studio/metrics-book/pull/521))
+- Work out a warm read's repeated query checks once ([#520](https://github.com/enum-studio/metrics-book/pull/520))
+- Keep a masked plan's proof with the tag catalog it was proved against ([#519](https://github.com/enum-studio/metrics-book/pull/519))
+- Compile every page's next-day read before 00:00 UTC ([#518](https://github.com/enum-studio/metrics-book/pull/518))
+
+## 0.5.10 (2026-12-14)
+
+A page read makes fewer trips to the app database: it checks each dataset's
+row policy and catalog once per read, and groups its evidence inserts and
+rate limit takes. It asks Cerbos about the page and the reader's datasets in
+one check, one round trip fewer before the first query. The timing line
+shares time between work running side by side, so a stage is charged only
+for what it alone holds up. An impersonated metric read records its query
+link rows.
+
+Project format 4. To upgrade: `mb upgrade 0.5.10`.
+
+- Ask a page's own Cerbos decision in one check with the reader's datasets ([#516](https://github.com/enum-studio/metrics-book/pull/516))
+- Share a read's time between work running side by side in its timing line ([#515](https://github.com/enum-studio/metrics-book/pull/515))
+- Cut a page read's app database round trips ([#514](https://github.com/enum-studio/metrics-book/pull/514))
+- Let an impersonated read record its query link rows ([#512](https://github.com/enum-studio/metrics-book/pull/512))
+
+## 0.5.9 (2026-12-13)
+
+A signed-in person can click through pages as fast as they like: a browser
+page read now costs one token from its own budget of 240 a minute, instead
+of one per dataset from the shared query limit. API keys, MCP, the CLI and
+service accounts keep the per-query limit. After a publish, the answer
+warm-up reads pages side by side without query rate spacing, so kept answers
+are ready in seconds instead of more than a minute. A query is masked by the
+tag policies its own catalog digest covers. Tables sort faster.
+
+Project format 4. To upgrade: `mb upgrade 0.5.9`.
+
+- Sort a table's rows on keys worked out once per row ([#509](https://github.com/enum-studio/metrics-book/pull/509))
+- Read the answer warm-up's pages side by side, without query rate spacing ([#508](https://github.com/enum-studio/metrics-book/pull/508))
+- Open each glass test page with the reader's whole query allowance, after its rail and look.css ([#507](https://github.com/enum-studio/metrics-book/pull/507))
+- Pass a caller's own error through the artifact root and served generations ([#506](https://github.com/enum-studio/metrics-book/pull/506))
+- Mask a query by the tag policies its catalog digest covers ([#505](https://github.com/enum-studio/metrics-book/pull/505))
+- Read Dockerfiles the way BuildKit does in the pin and dbt stage guards ([#504](https://github.com/enum-studio/metrics-book/pull/504))
+- Let a signed-in browser click through pages without a 429 ([#503](https://github.com/enum-studio/metrics-book/pull/503))
+- Draw the focus ring without look.css and let glass frost the stuck filter bar ([#502](https://github.com/enum-studio/metrics-book/pull/502))
+- Restore every lineage table the rollback refusal case clears ([#499](https://github.com/enum-studio/metrics-book/pull/499))
+
 ## 0.5.8 (2026-12-13)
 
 A page read spends less time on checks. Its queries share one read of the

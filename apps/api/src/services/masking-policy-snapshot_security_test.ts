@@ -3,6 +3,8 @@ import { afterAll, expect, it, vi } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import { serveFlaggedRun } from "../../test/lineage-flags.js";
 import { readRunsInForce } from "./lineage-flags.js";
+import type { PlanTags } from "../semantic/masked-plan.js";
+import { planProofsRun, provedPlan } from "./plan-proofs.js";
 import { createPlacementReader } from "./query-masking.js";
 
 // A query masks by the policies its tag catalog read in the snapshot of its
@@ -148,6 +150,60 @@ it("never masks by a policy committed after the catalog's snapshot", async () =>
     await writer.query("rollback");
     writer.release();
     await reader.end();
+    await cleanup();
+  }
+});
+
+it("never serves a proof kept under a catalog a committed policy write replaced", async () => {
+  const tag = "snapshot_proof";
+  const { setPolicy, cleanup } = await taggedColumn("snapshot_proof", tag);
+  try {
+    const placements = createPlacementReader(api);
+    const runs = await readRunsInForce(api);
+    const read = () => placements("orders", runs);
+    // The plan reads the tagged column of a relation the catalog cannot
+    // name, so its tags come from byName, as query-masking builds them.
+    const tagsOf = (catalog: Awaited<ReturnType<typeof read>>): PlanTags => {
+      const policy = catalog.policies.get(tag);
+      if (policy === undefined) throw new Error("no policy read");
+      return {
+        table: () => undefined,
+        byName: catalog.byName,
+        masked: new Map([[tag, policy]]),
+        unmasked: new Set(),
+      };
+    };
+    const plan = 'select "t"."customer" as c from marts.anywhere "t"';
+    const proofs = async (catalog: Awaited<ReturnType<typeof read>>) => {
+      const ran = planProofsRun();
+      await provedPlan(catalog, plan, tagsOf(catalog), new Map());
+      return planProofsRun() - ran;
+    };
+    const first = await read();
+    expect(await proofs(first)).toBe(1);
+    expect(await read()).toBe(first);
+    expect(await proofs(first)).toBe(0);
+
+    // A committed catalog write that leaves the policy as it was still makes a
+    // new catalog, and its proofs start empty: the catalog is part of the key,
+    // not only the policies hashed into it.
+    await db.query("update catalog_node set attrs=attrs where id=$1", [
+      `dbt_column:snapshot_proof.customer`,
+    ]);
+    const before = await read();
+    expect(before).not.toBe(first);
+    expect(before.policies.get(tag)).toEqual(first.policies.get(tag));
+    expect(await proofs(before)).toBe(1);
+
+    // A catalog sync denies the tag: the next read is a new catalog, and the
+    // plan the old one proved is refused under it.
+    await setPolicy(denyMask);
+    const after = await read();
+    expect(after).not.toBe(before);
+    await expect(
+      provedPlan(after, plan, tagsOf(after), new Map()),
+    ).rejects.toMatchObject({ status: 403, code: "masked_field_denied" });
+  } finally {
     await cleanup();
   }
 });

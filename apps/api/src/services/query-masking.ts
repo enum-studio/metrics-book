@@ -6,6 +6,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
+import { catalogKept } from "./catalog-kept.js";
+import { provedPlan } from "./plan-proofs.js";
 import {
   decideTags,
   InvalidPolicyTag,
@@ -22,7 +24,6 @@ import {
   planNames,
   type PlanRelation,
   type PlanTags,
-  verifyMaskedPlan,
 } from "../semantic/masked-plan.js";
 import {
   type PassthroughCall,
@@ -269,7 +270,11 @@ const planName = (name: string) => fold(clipName(name));
 /** The prefix of the metric `mb build` adds to bind an alert to its served AML (semantic_source.py). */
 export const SOURCE_CHECK_PREFIX = "mb_source_";
 
-const add = (into: Columns, key: string, tags: readonly string[]) => {
+const add = (
+  into: Map<string, readonly string[]>,
+  key: string,
+  tags: readonly string[],
+) => {
   if (tags.length === 0 && into.has(key)) return;
   into.set(key, [...new Set([...(into.get(key) ?? []), ...tags])].sort());
 };
@@ -689,6 +694,77 @@ function createValidatedPlacementReader(pool: Pool, catalogs: number) {
   return Object.assign(read, { kept });
 }
 
+/** At most this many plans' bindings are kept per tag catalog. */
+export const BINDS_PER_CATALOG = 1024;
+/** A binding counted above this is used and not kept. */
+export const BIND_MAX_BYTES = 64 * 1024;
+/** What every catalog's kept bindings together may hold. */
+export const BINDS_BUDGET_BYTES = 4 * 1024 * 1024;
+const binds = catalogKept<PlanOutput>({
+  perCatalog: BINDS_PER_CATALOG,
+  maxBytes: BIND_MAX_BYTES,
+  budgetBytes: BINDS_BUDGET_BYTES,
+});
+let bound = 0;
+
+/** A binding counted as two bytes a character and a slot a string or segment. */
+function bindBytes(output: PlanOutput): number {
+  let bytes = 512;
+  for (const segment of output.segments) {
+    bytes += 64 + 2 * (segment.open?.length ?? 0);
+    for (const column of segment.columns)
+      bytes += 64 + 2 * (column?.length ?? 0);
+  }
+  return bytes;
+}
+
+const frozenOutput = (output: PlanOutput): PlanOutput =>
+  Object.freeze({
+    segments: Object.freeze(
+      output.segments.map((segment) =>
+        Object.freeze({
+          ...segment,
+          columns: Object.freeze([...segment.columns]),
+        }),
+      ),
+    ),
+  }) as PlanOutput;
+
+/**
+ * refuseUnrecorded's answer for this plan against this catalog: a plan that
+ * bound is kept under the catalog object and a sha256 of its text, and served
+ * again only for exactly those. The binding reads nothing but the plan's
+ * names, which its text decides, and the catalog's record, served marts and
+ * models, which a new catalog object replaces on any catalog write, publish
+ * or rollback. The names come from planNames, which caches them by the same
+ * text. A refusal is never kept.
+ */
+export async function boundPlan(
+  catalog: TagCatalog,
+  sql: string,
+): Promise<PlanOutput | undefined> {
+  if (catalog.recorded === null) return undefined;
+  const key = createHash("sha256").update(sql).digest("base64");
+  const found = binds.get(catalog, key);
+  if (found !== undefined) return found;
+  bound++;
+  // The names are read from the very text the key hashes, never passed in,
+  // so no caller can keep one plan's binding under another plan's text.
+  const output = refuseUnrecorded(catalog, await planNames(sql));
+  if (output === undefined) return output;
+  const bytes = bindBytes(output);
+  // Too large to keep: used as it is, without a frozen copy.
+  if (bytes > BIND_MAX_BYTES) return output;
+  const kept = frozenOutput(output);
+  binds.keep(catalog, key, kept, bytes);
+  return kept;
+}
+
+/** How many plans refuseUnrecorded has bound, and what is kept, for tests. */
+export function planBinds(): { bound: number; values: number; bytes: number } {
+  return { bound, ...binds.size() };
+}
+
 /**
  * Refuses a plan that reads a relation or a column the lineage step of no
  * run in force recorded: its tags are unknown, so it is never served clear.
@@ -979,12 +1055,31 @@ const servedModels = (catalog: TagCatalog, name: string): string[] => [
   ...(catalog.served.get(fold(name)) ?? []),
 ];
 
+/**
+ * A kept catalog is shared by every read while its mark holds and is never
+ * changed once built, so what is worked out from it alone is kept beside it,
+ * for at most CATALOG_MEMO_ENTRIES names each, and goes with it.
+ */
+export const CATALOG_MEMO_ENTRIES = 4096;
+const catalogMemos = new WeakMap<object, Map<string, unknown>>();
+function fromCatalog<T>(part: object, key: string, work: () => T): T {
+  let memo = catalogMemos.get(part);
+  if (!memo) {
+    memo = new Map();
+    catalogMemos.set(part, memo);
+  }
+  if (memo.has(key)) return memo.get(key) as T;
+  const value = work();
+  if (memo.size < CATALOG_MEMO_ENTRIES) memo.set(key, value);
+  return value;
+}
+
 /** The physical columns a relation of a plan may read, by the names it uses. */
 function relationColumns(
   catalog: TagCatalog,
   from: Map<string, Columns>,
   { name, alias }: PlanRelation,
-): Columns | undefined {
+): ReadonlyMap<string, readonly string[]> | undefined {
   const keys = [
     ...new Set(
       [alias, name]
@@ -994,13 +1089,18 @@ function relationColumns(
   ];
   const known = (key: string) =>
     catalog.models.has(key) || catalog.marts.has(key);
-  if (!keys.some(known)) return undefined;
-  const columns = new Map<string, string[]>();
-  for (const key of keys)
-    for (const mart of [key, catalog.models.get(key)])
-      for (const [column, tags] of from.get(mart ?? "") ?? [])
-        add(columns, column, tags);
-  return columns;
+  // A name the catalog does not hold adds nothing, so it is not in the key:
+  // the catalog's own names bound what is kept.
+  const named = keys.filter((key) => known(key) || from.has(key));
+  return fromCatalog(from, named.join("\0"), () => {
+    if (!named.some(known)) return undefined;
+    const columns = new Map<string, string[]>();
+    for (const key of named)
+      for (const mart of [key, catalog.models.get(key)])
+        for (const [column, tags] of from.get(mart ?? "") ?? [])
+          add(columns, column, tags);
+    return columns;
+  });
 }
 
 /** The semantic field behind an answer's column: `model.field` or a metric's name. */
@@ -1017,6 +1117,18 @@ const semanticField = (column: QueryColumn) =>
 function modelTags(catalog: TagCatalog, model: string): string[] {
   const mart = catalog.models.get(model);
   if (mart === undefined && !catalog.marts.has(model)) return [...catalog.all];
+  return [
+    ...fromCatalog(catalog, `model_tags\0${model}`, () =>
+      everyModelTag(catalog, model, mart),
+    ),
+  ];
+}
+
+function everyModelTag(
+  catalog: TagCatalog,
+  model: string,
+  mart: string | undefined,
+): readonly string[] {
   const every = new Set<string>();
   for (const from of [catalog.marts, catalog.unfit])
     for (const tags of from.get(mart ?? model)?.values() ?? [])
@@ -1420,8 +1532,10 @@ async function readMasking(
       for (const [column, tags] of columns) add(byName, column, tags);
     return {
       byName,
-      masked,
-      unmasked,
+      // Copies: the proof is kept under a key of these, so a decision added
+      // while it runs must not reach the proof without reaching the key.
+      masked: new Map(masked),
+      unmasked: new Set(unmasked),
       unattributed: new Map([...unplaced, ...unattributed]),
       table: (relation) => {
         const columns = relationColumns(catalog, catalog.marts, relation);
@@ -1438,7 +1552,7 @@ async function readMasking(
         )?.get(column) ?? [],
     };
   };
-  let checked: MaskedOutput[] | undefined;
+  let checked: readonly MaskedOutput[] | undefined;
   // How many tags were masked when `checked` was proved.
   let checkedWith = 0;
   let lastPlan: string | undefined;
@@ -1451,9 +1565,19 @@ async function readMasking(
   let entries: MaskedField[] = [];
   let clear: string[][] = [];
   let headed = false;
-  const prove = async (sql: string, tags: PlanTags) => {
+  // The proof reads the same placements its key is built from (plan-proofs.ts).
+  const prove = async (
+    sql: string,
+    extra: Map<string, Columns> = new Map(),
+    unattributed: ReadonlyMap<string, string> = new Map(),
+  ) => {
     checkedWith = masked.size;
-    checked = await verifyMaskedPlan(sql, tags);
+    checked = await provedPlan(
+      catalog,
+      sql,
+      planTags(extra, unattributed),
+      extra,
+    );
     return checked;
   };
 
@@ -1472,7 +1596,7 @@ async function readMasking(
       // every semantic tag of the models it reads, before anfra runs it.
       const names = await planNames(sql);
       refuseLineage(catalog, names);
-      lastOutput = refuseUnrecorded(catalog, names);
+      lastOutput = await boundPlan(catalog, sql);
       const touched: string[] = names.everything ? [...catalog.all] : [];
       for (const name of names.columns)
         touched.push(
@@ -1491,7 +1615,7 @@ async function readMasking(
       lastPlan = sql;
       lastRelations = readRelations(catalog, names);
       checked = undefined;
-      if (masked.size > 0) await prove(sql, planTags());
+      if (masked.size > 0) await prove(sql);
     },
     async header(columns, fields) {
       const fieldOf = (name: string) =>
@@ -1500,7 +1624,7 @@ async function readMasking(
       refuseUnrecordedAnswer(catalog, lastOutput, columns);
       const plan = lastPlan;
       // Where each output's values come from decides an ad hoc field's tags.
-      const outputs = checked ?? (await prove(plan, planTags()));
+      const outputs = checked ?? (await prove(plan));
       const tagsOf = (name: string, column: QueryColumn) =>
         fieldTags(
           catalog,
@@ -1543,8 +1667,7 @@ async function readMasking(
           .sort();
       });
       if (masked.size === 0) return;
-      if (!checked || checkedWith !== masked.size)
-        await prove(plan, planTags());
+      if (!checked || checkedWith !== masked.size) await prove(plan);
       if (!checked) throw notChecked(fields[0] ?? "aql", masked);
       // Spec decision 4 holds for semantic tags too: each masked tag of a
       // field goes onto the columns whose values reach its output, and the
@@ -1571,7 +1694,7 @@ async function readMasking(
         }
       }
       if (extra.size > 0 || unattributed.size > 0)
-        await prove(plan, planTags(extra, unattributed));
+        await prove(plan, extra, unattributed);
       const found = outputMasks(
         { masked, catalog, tagsOf },
         checked,

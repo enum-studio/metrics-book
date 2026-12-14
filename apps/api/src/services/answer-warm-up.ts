@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pageReadRequest } from "@metrics-book/charts/page-queries";
+import { withDecisionScope } from "../access/decision-scope.js";
 import type { Principal } from "../access/principal.js";
 import {
   type ReaderShape,
@@ -584,29 +585,37 @@ export function createAnswerWarmUp(deps: {
         report.engine_down = true;
         break;
       }
-      await Promise.all(
-        pairs.slice(at, at + parallel).map(async (pair) => {
-          const principal = warmPrincipal(pair.shape);
-          const ok = await settle(principal, async () => {
-            const read = await deps.pageRead.start(
-              principal,
-              pair.path,
-              body,
-              randomUUID(),
-              { interactive: true, stores: () => false },
-            );
-            let failed: { status: number; code: string } | undefined;
-            await read.run((line) => {
-              if ("error" in line && failedOf(line.error))
-                failed ??= line.error;
-            });
-            if (failed !== undefined)
-              throw Object.assign(new Error(failed.code), {
-                status: failed.status,
+      // One decision scope for the reads run side by side, as an HTTP
+      // request opens one for a reader's read: each question they ask in a
+      // turn goes to Cerbos in one check per principal, and one already
+      // asked takes its answer. Without it every question was its own check,
+      // asked again by each read and each query (docs/decisions/access.md,
+      // "One answer per question in a request").
+      await withDecisionScope(() =>
+        Promise.all(
+          pairs.slice(at, at + parallel).map(async (pair) => {
+            const principal = warmPrincipal(pair.shape);
+            const ok = await settle(principal, async () => {
+              const read = await deps.pageRead.start(
+                principal,
+                pair.path,
+                body,
+                randomUUID(),
+                { interactive: true, stores: () => false },
+              );
+              let failed: { status: number; code: string } | undefined;
+              await read.run((line) => {
+                if ("error" in line && failedOf(line.error))
+                  failed ??= line.error;
               });
-          });
-          if (!ok) failures.push({ ...pair, tries: pair.tries + 1 });
-        }),
+              if (failed !== undefined)
+                throw Object.assign(new Error(failed.code), {
+                  status: failed.status,
+                });
+            });
+            if (!ok) failures.push({ ...pair, tries: pair.tries + 1 });
+          }),
+        ),
       );
     }
     // The heaviest first, so a full list keeps the pages that matter most.
@@ -651,9 +660,14 @@ export function createAnswerWarmUp(deps: {
           break;
         }
         const principal = warmPrincipal(shape);
-        await settle(principal, async () => {
-          await queryPageDataset(principal, input, { requestId: randomUUID() });
-        });
+        // A scope of its own, as the API request it repeats had.
+        await withDecisionScope(() =>
+          settle(principal, async () => {
+            await queryPageDataset(principal, input, {
+              requestId: randomUUID(),
+            });
+          }),
+        );
       }
     // Repeated reads anfra kept this pass from are read at the next look.
     repeatsOwed = report.engine_down && asked.length > 0;

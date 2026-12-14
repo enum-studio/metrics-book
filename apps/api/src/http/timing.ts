@@ -61,6 +61,24 @@ const INDEX = Object.fromEntries(STAGES.map((stage, at) => [stage, at])) as {
   [S in Stage]: number;
 };
 
+/**
+ * Stages that can label one piece of work, nested in each other: anfra's
+ * compile step inside its call, and an app database statement inside the
+ * store, masking, catalog or rate-limit call that runs it. Within a kind the
+ * most specific stage running is charged; other stages are a kind of their
+ * own. Indexed by stage, valued by the index of the kind's first stage.
+ */
+const KIND = STAGES.map((stage, at) =>
+  stage === "anfra"
+    ? INDEX.compile
+    : stage === "catalog" ||
+        stage === "mask" ||
+        stage === "rate_limit" ||
+        stage === "db"
+      ? INDEX.store
+      : at,
+);
+
 // A request past this many spans keeps counting what it drops; Profit
 // records about 250.
 const MAX_SPANS = 8192;
@@ -114,20 +132,41 @@ export class RequestTiming {
         : clip(this.end[edge - this.size] ?? 0, this.origin, now);
     edges.sort((left, right) => time(left) - time(right) || right - left);
     const active = new Int32Array(STAGES.length);
+    // The stages charged for the current instant, one per kind of work.
+    const charged = new Int32Array(STAGES.length);
+    const kindTaken = new Uint8Array(STAGES.length);
     let attributed = 0;
     let last = this.origin;
     for (const edge of edges) {
       const at = time(edge);
       if (at > last) {
-        let first = -1;
+        const span = at - last;
+        let running = 0;
         for (let stage = 0; stage < STAGES.length; stage++)
           if ((active[stage] ?? 0) > 0) {
-            wall[stage] = (wall[stage] ?? 0) + (at - last);
-            if (first < 0) first = stage;
+            wall[stage] = (wall[stage] ?? 0) + span;
+            running++;
           }
-        if (first >= 0) {
-          path[first] = (path[first] ?? 0) + (at - last);
-          attributed += at - last;
+        if ((active[INDEX.warehouse] ?? 0) > 0) {
+          path[INDEX.warehouse] = (path[INDEX.warehouse] ?? 0) + span;
+          attributed += span;
+        } else if (running > 0) {
+          kindTaken.fill(0);
+          let shares = 0;
+          for (let stage = 0; stage < STAGES.length; stage++) {
+            if ((active[stage] ?? 0) === 0) continue;
+            // Planning waits on the calls it makes.
+            if (stage === INDEX.page_plan && running > 1) continue;
+            const kind = KIND[stage] ?? stage;
+            if (kindTaken[kind] === 1) continue;
+            kindTaken[kind] = 1;
+            charged[shares++] = stage;
+          }
+          for (let share = 0; share < shares; share++) {
+            const stage = charged[share] ?? 0;
+            path[stage] = (path[stage] ?? 0) + span / shares;
+          }
+          attributed += span;
         }
         last = at;
       }
@@ -177,7 +216,9 @@ export type TimingSummary = {
     Record<Stage, { count: number; wall_ms: number; busy_ms: number }>
   >;
   /**
-   * The total split by the most specific stage running at each instant;
+   * The total split by what runs at each instant: all of it to the
+   * warehouse while a query runs there, otherwise shared equally by the
+   * kinds of work running, each charged to its most specific stage.
    * `other` is time no stage covers. Adds up to total_ms.
    */
   critical_path: Partial<Record<Stage | "other", number>>;

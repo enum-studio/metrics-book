@@ -484,17 +484,26 @@ export type PrepaidRead = { readonly kind: "prepaid_read" };
 type Prepaid = {
   principal: Principal;
   limiter: RateLimiter;
-  /** The read's opening token covers its first batch. */
+  /** The read's opening token covers its first batch, or all of a whole read's. */
   credit: number;
+  /** The bucket the read's tokens come from. */
+  bucket: "query" | "browser_read";
   /** Each batch's payment, held from the moment it starts so concurrent first queries share one. */
   paid: Map<string, Promise<void>>;
 };
 const prepaidReads = new WeakMap<object, Prepaid>();
 
-async function takeToken(limiter: RateLimiter, principal: Principal) {
+async function takeToken(
+  limiter: RateLimiter,
+  principal: Principal,
+  bucket: "query" | "browser_read" = "query",
+) {
   let taken: Awaited<ReturnType<RateLimiter["take"]>>;
   try {
-    taken = await limiter.take(principal, "query", "dataset_query");
+    taken =
+      bucket === "browser_read"
+        ? await limiter.take(principal, bucket)
+        : await limiter.take(principal, bucket, "dataset_query");
   } catch (cause) {
     throw unavailable(cause);
   }
@@ -507,14 +516,42 @@ async function takeToken(limiter: RateLimiter, principal: Principal) {
     );
 }
 
-/** Takes the read's opening token and returns the receipt its batches draw on. */
+/**
+ * A signed-in person reading through a browser session: their page and
+ * goals reads draw on the browser bucket. An API key, an OAuth token (MCP,
+ * `mb`), a service account and an anonymous visitor keep paying the query
+ * bucket. An impersonated read is a browser read too, counted for the
+ * person it reads as.
+ */
+export const readsInBrowser = (principal: Principal) =>
+  principal.kind === "person" &&
+  principal.via === "browser" &&
+  principal.connection?.kind === "session";
+
+/**
+ * Takes the read's opening token and returns the receipt its batches draw
+ * on. The opening token pays the first batch, and each further batch draws
+ * one more, from the browser bucket for a browser session's read and the
+ * query bucket for any other. `whole` is a page read's: its queries are
+ * capped at 40 before any runs, so a browser session's one token pays all
+ * its batches. A goals read runs up to 120 queries over as many batches,
+ * so it pays by batch in either bucket.
+ */
 export async function openPrepaidRead(
   limiter: RateLimiter,
   principal: Principal,
+  whole = false,
 ): Promise<PrepaidRead> {
-  await takeToken(limiter, principal);
+  const bucket = readsInBrowser(principal) ? "browser_read" : "query";
+  await takeToken(limiter, principal, bucket);
   const receipt = Object.freeze({ kind: "prepaid_read" as const });
-  prepaidReads.set(receipt, { principal, limiter, credit: 1, paid: new Map() });
+  prepaidReads.set(receipt, {
+    principal,
+    limiter,
+    credit: bucket === "browser_read" && whole ? Number.POSITIVE_INFINITY : 1,
+    bucket,
+    paid: new Map(),
+  });
   return receipt;
 }
 
@@ -539,7 +576,7 @@ export async function payPrepaidBatch(
     state.paid.set(batch, Promise.resolve());
     return;
   }
-  const payment = takeToken(state.limiter, principal);
+  const payment = takeToken(state.limiter, principal, state.bucket);
   state.paid.set(batch, payment);
   try {
     await payment;
@@ -961,6 +998,58 @@ export function metricSources(
   metric: string,
   dimensions?: Map<string, boolean | null>,
 ) {
+  const { fields, models, texts } = definitionSources(definition);
+  // A dimension of the relationships is a field, never a definition to follow.
+  const has = (name: string) =>
+    fields.has(name) || dimensions?.has(name) === true;
+  const read = new Set<string>();
+  const named = new Set([metric]);
+  let regrouped = false,
+    overrides = false;
+  for (const name of named) {
+    const text = dimensions?.has(name) ? NO_DEFINITION : texts(name);
+    regrouped ||= text.regroups;
+    overrides ||= text.overrides;
+    for (const word of text.words) {
+      const model = word.split(".")[0] ?? "";
+      if (models.has(model)) read.add(model);
+      regrouped ||=
+        (models.has(model) && word.includes(".") && !has(word)) ||
+        (dimensions?.has(word) === true && dimensions.get(word) !== false);
+      if (has(word)) named.add(word);
+    }
+  }
+  return { models: read, regrouped: regrouped || overrides, overrides };
+}
+
+/** What a definition's text says for metricSources: the words it names, and whether it regroups. */
+type DefinitionText = {
+  words: readonly string[];
+  regroups: boolean;
+  overrides: boolean;
+};
+const NO_DEFINITION: DefinitionText = {
+  words: [],
+  regroups: false,
+  overrides: false,
+};
+
+/**
+ * A dataset's definitions are replaced, never changed, when anfra shows them
+ * again, so the fields they define and each definition's words are read once
+ * per definition object, not on every query.
+ */
+const sourcesOf = new WeakMap<
+  ShowDataset,
+  {
+    fields: Map<string, string | undefined>;
+    models: Set<string>;
+    texts: (name: string) => DefinitionText;
+  }
+>();
+function definitionSources(definition: ShowDataset) {
+  const kept = sourcesOf.get(definition);
+  if (kept) return kept;
   const fields = new Map([
     ...(definition.metrics ?? []).map(
       (field) => [field.name, field.definition] as const,
@@ -975,32 +1064,33 @@ export function metricSources(
       ),
     ),
   ]);
-  for (const name of dimensions?.keys() ?? []) fields.set(name, undefined);
-  const models = new Set(definition.models?.map((model) => model.name));
-  const read = new Set<string>();
-  const named = new Set([metric]);
-  let regrouped = false,
-    overrides = false;
-  for (const name of named) {
+  const read = new Map<string, DefinitionText>();
+  const texts = (name: string) => {
+    const known = read.get(name);
+    if (known) return known;
     // Filter exclusions do not supply the metric's rows or regroup them.
     const text = scanWarningText(fields.get(name) ?? "").source.replace(
       /\bof_all(?:_except)?\s*\([^()]*\)/g,
       "",
     );
-    regrouped ||= /\bdimensionalize\s*\(/.test(text);
-    overrides ||= /\bwith_relationships\s*\(/.test(text);
-    for (const [word] of text.matchAll(
-      /\b[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?\b/g,
-    )) {
-      const model = word.split(".")[0] ?? "";
-      if (models.has(model)) read.add(model);
-      regrouped ||=
-        (models.has(model) && word.includes(".") && !fields.has(word)) ||
-        (dimensions?.has(word) === true && dimensions.get(word) !== false);
-      if (fields.has(word)) named.add(word);
-    }
-  }
-  return { models: read, regrouped: regrouped || overrides, overrides };
+    const found: DefinitionText = {
+      words: [...text.matchAll(/\b[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?\b/g)].map(
+        ([word]) => word,
+      ),
+      regroups: /\bdimensionalize\s*\(/.test(text),
+      overrides: /\bwith_relationships\s*\(/.test(text),
+    };
+    // Only a field the definition holds is kept: the names are its own.
+    if (fields.has(name)) read.set(name, found);
+    return found;
+  };
+  const sources = {
+    fields,
+    models: new Set(definition.models?.map((model) => model.name)),
+    texts,
+  };
+  sourcesOf.set(definition, sources);
+  return sources;
 }
 
 /**
@@ -1413,6 +1503,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
     {
       runs: ReturnType<typeof readRunsInForceOnce>;
       tags: ReturnType<typeof readTagDecisions>;
+      sync: () => Promise<string | null>;
+      rowPolicy: (dataset: string) => Promise<boolean>;
     }
   >();
   const readShare = (
@@ -1430,6 +1522,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
       share = {
         runs: readRunsInForceOnce(pool),
         tags: readTagDecisions(authorizer, principal, tagPolicies),
+        sync: latestSyncOnce(),
+        rowPolicy: rowPolicyOnce(),
       };
       readShares.set(prepaid, share);
     }
@@ -1459,7 +1553,64 @@ export function createQueryService(deps: QueryDeps): QueryService {
   const relationshipReads = new Map<string, RelationshipEntry>();
   const LATEST_SYNC =
     "select id from catalog_sync where status = 'passed' order by finished_at desc nulls last, started_at desc limit 1";
-  function datasetRelationships(dataset: string) {
+  /**
+   * Whether the published catalog's row policy of a dataset matches the
+   * one this api was built with (publishedRowPolicies).
+   */
+  const rowPolicyMatches = async (dataset: string) =>
+    (await publishedRowPolicies(pool, catalog, [dataset])).get(dataset)
+      ?.matches === true;
+  /**
+   * One read's row policy check of each dataset, read when its first query
+   * is decided and shared by the rest, as the latest sync is. A catalog sync
+   * during the read that newly marks a dataset row scoped, or changes its
+   * digest, refuses the read's later queries only at the next read; a
+   * publish is still refused by the confirm of each query whose masking read
+   * came before it. A failed read is not shared: the next query reads again.
+   */
+  const rowPolicyOnce = () => {
+    const reads = new Map<string, Promise<boolean>>();
+    return (dataset: string) => {
+      let reading = reads.get(dataset);
+      if (reading === undefined) {
+        const mine = rowPolicyMatches(dataset);
+        reading = mine;
+        reads.set(dataset, mine);
+        mine.catch(() => {
+          if (reads.get(dataset) === mine) reads.delete(dataset);
+        });
+      }
+      return reading;
+    };
+  };
+  /** The latest passed catalog sync, null for none. */
+  const latestSync = async () =>
+    (await pool.query<{ id: string }>(LATEST_SYNC)).rows[0]?.id ?? null;
+  /**
+   * One read's latest passed sync, read when its first query asks and
+   * shared by the rest, as the read's runs in force are: the caches it
+   * validates hold the definitions of the sync the read began under, and a
+   * redeploy during the read reaches the next read. A publish during the
+   * read is refused by each query's runs-in-force confirm, not here. A
+   * failed read is not shared: the next query reads again.
+   */
+  const latestSyncOnce = () => {
+    let reading: Promise<string | null> | undefined;
+    return () => {
+      if (reading === undefined) {
+        const mine = latestSync();
+        reading = mine;
+        mine.catch(() => {
+          if (reading === mine) reading = undefined;
+        });
+      }
+      return reading;
+    };
+  };
+  function datasetRelationships(
+    dataset: string,
+    sync: () => Promise<string | null> = latestSync,
+  ) {
     const cached = relationshipReads.get(dataset);
     if (cached && !cached.finished) return cached;
     const entry: RelationshipEntry = { done: Promise.resolve() };
@@ -1467,8 +1618,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     entry.done = (async () => {
       try {
         if (cached) {
-          const { rows } = await pool.query<{ id: string }>(LATEST_SYNC);
-          if ((rows[0]?.id ?? null) === cached.sync) {
+          if ((await sync()) === cached.sync) {
             Object.assign(entry, {
               value: cached.value,
               fields: cached.fields,
@@ -1528,6 +1678,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
   async function governedMetricNames(
     dataset: string,
     signal: AbortSignal,
+    latest: () => Promise<string | null> = latestSync,
   ): Promise<ReadonlySet<string>> {
     // A read holds for the passed catalog sync it was taken under, as
     // relationships do: a publish or redeploy writes a new sync, and the next
@@ -1535,8 +1686,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     // the sync cannot be read, nothing cached is trusted.
     let sync: string | null | undefined;
     try {
-      const { rows } = await pool.query<{ id: string }>(LATEST_SYNC);
-      sync = rows[0]?.id ?? null;
+      sync = await latest();
     } catch {
       sync = undefined;
     }
@@ -1572,6 +1722,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     plan: ReturnType<typeof warningPlan>,
     columns: QueryColumn[],
     repeats: (name: string) => boolean,
+    sync: () => Promise<string | null> = latestSync,
   ): Promise<QueryWarning[]> {
     const started = performance.now();
     if (plan.unchecked) return [notChecked(plan.unchecked)];
@@ -1587,7 +1738,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     const fields = new Set([...plan.filters, ...plan.breakdowns]);
     const relationships =
       requested.length && fields.size
-        ? datasetRelationships(dataset)
+        ? datasetRelationships(dataset, sync)
         : undefined;
     if (relationships && !relationships.finished) {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1785,6 +1936,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
      * on its written() before anfra is called (queryDataset).
      */
     begun?: QueryLog,
+    /** A page or goals read's shared row policy check (readShare). */
+    rowPolicy: (dataset: string) => Promise<boolean> = rowPolicyMatches,
   ): Promise<void> {
     const deny = (reason: string, answer: ServiceError) =>
       refuse(principal, requestId, auditAction, name, reason, answer, log);
@@ -1806,9 +1959,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       if (
         attr !== null &&
         allowed === true &&
-        (action === "describe" ||
-          (await publishedRowPolicies(pool, catalog, [name])).get(name)
-            ?.matches === true)
+        (action === "describe" || (await rowPolicy(name)))
       ) {
         const decided: AuditEvent = {
           principal,
@@ -2616,6 +2767,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               prepaidReads.get(prepaid)?.principal === principal,
             log,
             log,
+            readShare(prepaid, principal)?.rowPolicy,
           );
           const rules = resolvedRowRules(catalog, principal, dataset);
           const rowScope = rowScopeFingerprint(catalog, principal, dataset);
@@ -2848,7 +3000,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
               const offList = passthroughOffList(aql, callerInput);
               if (offList) throw passthroughNotAllowed(offList);
               // Resolve definitions before the result writer opens a transaction.
-              const governed = await governedMetricNames(dataset, deadline);
+              const governed = await governedMetricNames(
+                dataset,
+                deadline,
+                share?.sync,
+              );
               deadline.throwIfAborted();
               governedNatives = datasetPassthroughNatives(
                 definitions.get(dataset),
@@ -3511,6 +3667,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                       const index = streamed.fields.indexOf(name);
                       return !differs[index] && firstRow?.[index] != null;
                     },
+                    share?.sync,
                   )),
                 );
               const build = () => ({
