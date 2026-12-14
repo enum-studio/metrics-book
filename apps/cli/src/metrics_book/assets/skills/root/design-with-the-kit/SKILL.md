@@ -13,10 +13,10 @@ for a report's filters and drill-downs. Custom blocks (`blocks/*.js`) get the
 same `--mb-` tokens and kit block as reports, with `.dark` on the frame's
 root in dark mode, so their HTML uses the same components.
 
-1. Pick the layout before any markup. A report opens with the question as its
-   title, then its filters, then the answer as one figure or table, then what
-   explains it. A dashboard opens with its KPI row. Below 1024 pixels every
-   block is full width and a table becomes a list, one block per row.
+1. Keep only blocks that pass `build-report` step 1. Then pick the layout: a
+   report opens with its question as title, then filters, the answer, and what
+   explains it; a dashboard with its KPI row. Below 1024 pixels every block is
+   full width and a table becomes a list, one block per row.
 2. Use kit components first: `mb-pane`, `mb-card`, `mb-kpi`, `mb-table`,
    `mb-button` and the rest. They carry their states, focus ring, phone layout
    and dark mode, so you draw none of those. Run `mb kit components --json` and
