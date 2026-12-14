@@ -117,6 +117,7 @@ and add a line under Changes. Do not delete the row.
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
 | `publish.lake_refused` | current |
+| `publish.served_tables` | current |
 | `lake.setting_out_of_range` | current |
 | `lake.location_refused` | current |
 | `lake.option_refused` | current |
@@ -582,6 +583,7 @@ and add a line under Changes. Do not delete the row.
 | `secrets.value_on_command_line` | current |
 | `secrets.value_too_large` | current |
 | `serving_directory_unsafe` | current |
+| `serving_limits_invalid` | current |
 | `serving_manifest_unsupported` | current |
 | `serving_retirement_unreadable` | current |
 | `shell.guide_listed_twice` | current |
@@ -995,6 +997,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-14: `publish.served_tables` added. On a duckdb warehouse, publish
+  could not write the run's marts as DuckDB tables, or the file it wrote does
+  not hold exactly the marts. The last run stays served.
+  `build.disk_floor` now also refuses a publish without room for those tables.
+- 2026-12-14: `serving_limits_invalid` added. `serve_init` could not read
+  `MB_ANFRA_MEMORY`, such as `1.5g`, or `ANFRA_SCRATCH_MAX_BYTES`, such as
+  `20GiB`. Write whole MiB or GiB for the first, and bytes for the second.
 - 2026-12-14: `policy_tags.value_order_tagged` added. `mb check` refuses a
   `value_order` in `semantic/metric_values.yml` over a dimension carrying a
   policy tag, since the order is sent with the page unmasked.

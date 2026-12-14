@@ -100,7 +100,7 @@ There is no gateway-to-anfra exception.
 | `build` | `jobs` only, at `/data/build`; holds `build.duckdb` and, by default, the DuckLake (`LAKE_URI`, `file:///data/build/lake`) |
 | `marts` | `jobs` and `serve_init` write as uid 1001, `anfra` reads; at `/data/marts`, mode 2750, so no step writes it |
 | `anfra_config` | disk: `jobs` and `serve_init` write as uid 1001, `anfra` reads the volume; the optional `warehouse_gateway` reads only its `gateway` subdirectory; manifest, DuckDB catalogs and empty typed views before a first publish, so no step may write it (`docs/operations/serving-state.md`) |
-| `anfra_scratch` | `anfra` only, at `/data/anfra_scratch`; what its large queries spill, a folder for each process, cleared at start (`docs/decisions/serve_storage.md`) |
+| `anfra_scratch` | `anfra` only, at `/data/anfra_scratch`; what its large queries spill, a folder for each process; a start clears those of dead ones (`docs/decisions/serve_storage.md`) |
 
 On Postgres, `serve_init` writes the data-source file with the warehouse reader's
 login. It has no warehouse owner login. Jobs uses its owner login once at

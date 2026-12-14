@@ -104,15 +104,30 @@ file names would meet if two processes shared a folder, so each process makes
 its own at start, holds a lock on it, and clears the ones nobody locks
 (`stack/secrets/anfra_render.sh`).
 
-The limits depend on the sizing alone, never on what is free at that moment.
-DuckDB refuses to open a file again with other settings while it is still open.
-A start after `mb sizing apply` writes the manifest again with the new ones.
+DuckDB refuses to open a file again with other settings while it is still open,
+so one run must never get two sets of limits:
+
+- They depend on the sizing alone, never on what is free at that moment.
+- `serve_init` works them out, because it runs before every anfra and Compose
+  gives both the same size on every way to start them. The jobs worker copies
+  them from the manifest it replaces.
+- A start after `mb sizing apply` writes the manifest again. Labels on the anfra
+  service make Compose replace anfra then, also when its memory did not change.
 
 Checked with three runs of 1.6 GB of tables open in one 1,280 MiB, 2 CPU process,
 256 MiB each: it peaked at 956 MiB and was never killed. Five queries too large for
 that memory answered in 11 to 39 seconds and spilled up to 1.9 GB. An answer of
 1,000,000 rows took 29 seconds and spilled 3.2 GB. Seven at once gave six
 answers and one out-of-memory error.
+
+Compared with views, as they were served before, in one 1,536 MiB, 2 CPU process
+on 820 MB of Parquet (770 MB of tables, 341 MiB for each of three open runs):
+
+| | Views, no limit | Tables, with limits |
+|---|---|---|
+| Five page queries, one at a time | 181 to 1,782 ms | 83 to 724 ms |
+| The same five with two distinct counts, all at once | 1.2 to 5.6 s, then anfra's query worker was killed and it answered nothing more | 0.4 to 4.9 s; the two counts got an out-of-memory error, and anfra went on |
+| Memory after the pages | 1,052 MiB | 638 MiB |
 
 Large answers need nothing new. The api already streams one from anfra into
 Postgres, and pages and CSV files are read from there.

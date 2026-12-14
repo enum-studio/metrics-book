@@ -8,20 +8,26 @@ anfra.md, "A sidecar that died"). So the manifest's path carries a share for eac
 run, and a scratch folder DuckDB writes to only when a query does not fit in it
 (docs/decisions/serve_storage.md, "Memory and scratch disk").
 
-The text depends on the run and on what `mb sizing` chose, and on nothing that
+serve_init works the limits out, because it runs before every anfra and with
+anfra's own size. The jobs worker copies them from the manifest it replaces, so
+the two cannot differ. They depend on what `mb sizing` chose and on nothing that
 changes while a stack runs: DuckDB refuses a second open of one file with other
 settings, and an idle one stays open in anfra.
 """
 
+import json
 import os
 import re
 
+from metrics_book.output import codes
 from metrics_book.sizing import (
     ANFRA_SCRATCH_MAX,
     DEFAULT_ANFRA_SCRATCH_MAX_BYTES,
+    SizingError,
     memory_mib,
 )
-from metrics_book_runner.disk_floor import byte_setting
+from metrics_book_runner.disk_floor import ByteSettingError, byte_setting
+from metrics_book_runner.warehouses import ServingRefusalError
 
 MEMORY = "ANFRA_MEMORY"
 PROCESSES = "ANFRA_PROCESSES"
@@ -34,27 +40,63 @@ HELD_MIB = 512
 # The run served now, the one before it, and one more published within the hour.
 OPEN_RUNS = 3
 LEAST_MIB = 128
+# 95 TiB, the most the pattern below reads back.
+MOST_SCRATCH_MIB = 99_999_999
 LIMITS = re.compile(
-    r"&memory_limit=[1-9][0-9]{0,6}MiB&temp_directory="
+    r"&memory_limit=(?P<memory>[1-9][0-9]{0,6})MiB&temp_directory="
     + re.escape(SCRATCH)
-    + r"/(?P<run>[A-Za-z0-9-]{1,64})&max_temp_directory_size=[0-9]{1,8}MiB"
+    + r"/(?P<run>[A-Za-z0-9-]{1,64})"
+    r"&max_temp_directory_size=(?P<scratch>[0-9]{1,8})MiB"
 )
 
 
-def options(run: str) -> str:
-    """What follows the file in the manifest's path. Outside a stack nothing gives
-    anfra's size, and DuckDB keeps its own limits."""
-    memory = os.environ.get(MEMORY)
-    if not memory:
+def options(run: str, current: str | None) -> str:
+    """What follows the file in the manifest's path: this host's limits in
+    serve_init, and elsewhere those of the path it replaces. Outside a stack
+    neither exists, and DuckDB keeps its own."""
+    if memory := os.environ.get(MEMORY):
+        return limited(run, *sized(memory))
+    if current is None:
         return READ_ONLY
-    share = max(LEAST_MIB, (memory_mib(memory, field=MEMORY) - HELD_MIB) // OPEN_RUNS)
-    processes = max(1, byte_setting(PROCESSES, 1))
-    scratch = (
-        byte_setting(ANFRA_SCRATCH_MAX, DEFAULT_ANFRA_SCRATCH_MAX_BYTES) // processes
-    )
+    found = LIMITS.fullmatch(current.partition("?")[2].removeprefix(READ_ONLY[1:]))
     return (
-        f"{READ_ONLY}&memory_limit={share}MiB&temp_directory={SCRATCH}/{run}"
-        f"&max_temp_directory_size={scratch >> 20}MiB"
+        READ_ONLY
+        if found is None
+        else limited(run, int(found["memory"]), int(found["scratch"]))
+    )
+
+
+def limited(run: str, memory: int, scratch: int) -> str:
+    return (
+        f"{READ_ONLY}&memory_limit={memory}MiB&temp_directory={SCRATCH}/{run}"
+        f"&max_temp_directory_size={scratch}MiB"
+    )
+
+
+def sized(memory: str) -> tuple[int, int]:
+    """One open run's MiB of memory and of scratch disk."""
+    try:
+        share = (memory_mib(memory, field=MEMORY) - HELD_MIB) // OPEN_RUNS
+        processes = max(1, byte_setting(PROCESSES, 1))
+        allowed = byte_setting(ANFRA_SCRATCH_MAX, DEFAULT_ANFRA_SCRATCH_MAX_BYTES)
+    except (SizingError, ByteSettingError) as error:
+        raise ServingRefusalError(
+            json.dumps(
+                {
+                    "code": codes.SERVING_LIMITS_INVALID,
+                    "field": "stack env",
+                    "value": str(error),
+                    "rule": f"{MEMORY}, from MB_ANFRA_MEMORY, is a whole number of "
+                    f"MiB or GiB, and {ANFRA_SCRATCH_MAX} a whole number of bytes",
+                    "suggestion": "Write MB_ANFRA_MEMORY=2048m, or "
+                    f"{ANFRA_SCRATCH_MAX}={DEFAULT_ANFRA_SCRATCH_MAX_BYTES}, in the "
+                    "stack env and start the stack again.",
+                }
+            )
+        ) from error
+    return (
+        max(LEAST_MIB, share),
+        min((allowed // processes) >> 20, MOST_SCRATCH_MIB),
     )
 
 

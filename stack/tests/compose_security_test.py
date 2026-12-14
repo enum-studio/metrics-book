@@ -686,19 +686,24 @@ def test_only_anfra_mounts_its_scratch_volume(
     } == {"anfra"}
 
 
-def test_every_writer_of_the_serving_manifest_is_told_anfras_own_size(
+def test_serve_init_alone_is_told_anfras_own_size(
     services: dict[str, dict[str, Any]],
 ) -> None:
-    # Two sizes would give one run two sets of limits, and DuckDB refuses a file
-    # already open with others.
+    # Two writers with two sizes would give one run two sets of limits, and DuckDB
+    # refuses a file already open with others. jobs copies the manifest's.
     names = ("ANFRA_MEMORY", "ANFRA_PROCESSES", "ANFRA_SCRATCH_MAX_BYTES")
-    told = [
-        {name: services[service]["environment"][name] for name in names}
-        for service in ("serve_init", "jobs")
-    ]
-    assert told[0] == told[1]
-    limit = int(services["anfra"]["deploy"]["resources"]["limits"]["memory"])
-    assert told[0]["ANFRA_MEMORY"] == f"{limit // 2**20}m"
+    told = services["serve_init"]["environment"]
+    assert not set(names) & set(services["jobs"]["environment"])
+    anfra = services["anfra"]
+    limit = int(anfra["deploy"]["resources"]["limits"]["memory"])
+    assert told["ANFRA_MEMORY"] == f"{limit // 2**20}m"
+    # What serve_init is told and anfra's own memory does not show is a label, so
+    # a change makes Compose replace anfra with the file it still has open.
+    assert anfra["labels"]["io.metricsbook.processes"] == told["ANFRA_PROCESSES"]
+    assert (
+        anfra["labels"]["io.metricsbook.scratch_max_bytes"]
+        == told["ANFRA_SCRATCH_MAX_BYTES"]
+    )
 
 
 def test_anfra_config_holds_no_password_and_only_serving_workers_write_it(

@@ -230,8 +230,19 @@ def test_each_anfra_spills_to_a_folder_of_its_own_and_clears_the_dead_ones(
         assert one != two
         assert folders(names[1]) == {one, two}
         docker("kill", names[0])
+        # Nothing a dead process left stops the next start, and loose files go too.
+        docker(
+            *("exec", names[1], "sh", "-c"),
+            "cd /data/anfra_scratch && touch .loose loose && mkdir .dead"
+            " && mkdir -m 0 shut",
+        )
         three = start_on_scratch(anfra_image, names[2], mount)
         assert folders(names[2]) == {two, three}
+        everything = docker("exec", names[2], "ls", "-A", "/data/anfra_scratch")
+        assert {f"/data/anfra_scratch/{name}" for name in everything.split()} == {
+            two,
+            three,
+        }
         mode = docker("exec", names[2], "stat", "-c", "%a %u", three).strip()
         assert mode == "700 1000"
     finally:
@@ -570,6 +581,33 @@ def test_independent_input_guards(
     assert not list(output.iterdir())
     if value:
         assert value not in result.stdout + result.stderr
+
+
+def test_the_scratch_helpers_receive_no_exported_credential(
+    renderer: tuple[Path, Path, Path], tmp_path: Path
+) -> None:
+    script, _, _ = renderer
+    scratch, tools = tmp_path / "scratch", tmp_path / "tools"
+    (scratch / "dead").mkdir(parents=True)
+    (scratch / "loose").touch()
+    tools.mkdir()
+    seen = tmp_path / "seen"
+    # flock is the first child of the block; it is not on every host.
+    (tools / "flock").write_text(f"#!/bin/sh\nenv >> {seen}\n")
+    (tools / "flock").chmod(0o755)
+    link = tmp_path / "link"
+    script.write_text(
+        script.read_text()
+        .replace("/data/anfra_scratch", str(scratch))
+        .replace("/tmp/anfra_scratch", str(link))
+    )
+    result = render_process(
+        script, {READER: token_hex(16), "PATH": f"{tools}:{TEST_PATH}"}
+    )
+    assert result.returncode == 0, result.stderr
+    assert "PATH=" in seen.read_text()
+    assert READER not in seen.read_text()
+    assert list(scratch.iterdir()) == [link.resolve()]
 
 
 @pytest.mark.parametrize("boundary", ["mktemp", "template"])

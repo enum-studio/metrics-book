@@ -188,7 +188,10 @@ def internal_model(
         "networks": {
             name: core["networks"][name] for name in ("query", "warehouse", "data")
         },
-        "volumes": {name: core["volumes"][name] for name in ("marts", "anfra_config")},
+        "volumes": {
+            name: core["volumes"][name]
+            for name in ("marts", "anfra_config", "anfra_scratch")
+        },
     }
 
 

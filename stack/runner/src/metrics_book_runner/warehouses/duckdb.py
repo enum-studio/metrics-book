@@ -1823,19 +1823,25 @@ class DuckdbWarehouse(PruningWarehouse):
     def _activated(self, run: str, path: Path) -> bool:
         """Whether the manifest names this file with this host's limits. A start
         after an upgrade or `mb sizing apply` finds older ones."""
+        named = self._named_path()
+        return named is not None and named == self._manifest_path(run, path)
+
+    def _named_path(self) -> str | None:
+        """The manifest's whole path, once it is one this worker could have written."""
+        if self._manifest_selection() is None:
+            return None
         manifest = self.anfra_config / DATA_SOURCES_FILE
-        if not os.path.lexists(manifest) or self._manifest_selection() is None:
-            return False
         source = yaml.safe_load(manifest.read_text())["data_sources"][DATA_SOURCE_NAME]
-        return bool(source["connection"]["path"] == self._manifest_path(run, path))
+        return str(source["connection"]["path"])
 
     def _manifest_path(self, run: str, path: Path | None = None) -> str:
         # With the path alone anfra opens the file read-write, which fails on its
         # read-only mount (docs/decisions/anfra.md).
-        options = anfra_limits.READ_ONLY
-        if run != UNPUBLISHED:
-            options = anfra_limits.options(run)
-        return f"{path or self._serve_path(run)}{options}"
+        current = None
+        # A manifest this writes over may be another warehouse's, or damaged.
+        with suppress(ServingRefusalError, WarehouseError):
+            current = self._named_path()
+        return f"{path or self._serve_path(run)}{anfra_limits.options(run, current)}"
 
     def _replace_serving(
         self,

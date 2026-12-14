@@ -116,7 +116,7 @@ Unset, the ceiling follows the disk: when each pipeline starts, it is half the d
 A load past the ceiling stops that pipeline with `load.scratch_ceiling`. A step past the floor stops with `build.disk_floor`. Either fails the run before anything is published. For a source whose first load is larger, give the VM more disk.
 Neither reserves anything: between loads the folder is empty.
 On DuckDB, a query too large for anfra's memory works on disk instead.
-`ANFRA_SCRATCH_MAX_BYTES` (default 20 GiB) is the most all of anfra may use for that; a query that needs more is refused and the others go on.
+`ANFRA_SCRATCH_MAX_BYTES` (default 20 GiB) is the most all of anfra may use for that; a query that needs more is refused and the others go on. After changing it run `dc up -d`, which replaces `serve_init` and `anfra` together.
 Each kept run also holds its marts as DuckDB tables, 0.9 to 1.4 times their Parquet.
 
 `BUILD_DISK_FLOOR_BYTES` was `LOAD_DISK_FLOOR_BYTES` before DuckLake marts; rename it in the host file when you upgrade.
@@ -143,7 +143,7 @@ Under Infisical, create `/etc/metrics-book/acme.override.yml` as `services: {}` 
 Provision the Postgres host password file manually with the names in `mb secrets list`; `mb secrets provision` refuses Infisical.
 Start each internal service with `mb secrets start --container serve_init --json` and then `mb secrets start --container anfra --json`, after Postgres is healthy in step 5.
 The first command waits for serve_init to finish; anfra refuses unless it exited 0 on the selected jobs image.
-`mb secrets start` gives Compose no env file, so anfra started this way keeps its 2048m and 2 CPUs; `mb sizing apply` sizes jobs alone here.
+`mb secrets start` gives Compose no env file, so anfra started this way keeps its 2048m, 2 CPUs and 20 GiB of scratch disk; `mb sizing apply` sizes jobs alone here.
 Supply each service's own universal-auth identity through the operator's trusted host environment, scoped to its folder in one environment only.
 Do not reuse an identity across environments.
 Set MB_INFISICAL_DOMAIN as a literal in reviewed host configuration outside the project for every mb Infisical command and image build.

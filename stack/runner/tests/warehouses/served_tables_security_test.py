@@ -42,6 +42,7 @@ from metrics_book_runner.warehouses import (
     ServingRefusalError,
     WarehouseError,
     WarehouseRefusal,
+    anfra_limits,
     lake_step,
     serve_tables,
     serve_tables_child,
@@ -800,6 +801,9 @@ def test_each_open_run_gets_a_share_of_anfras_memory_and_a_folder_to_spill_to(
     start(warehouse, tmp_path)
     assert manifest.stat().st_ino == before
 
+    # The jobs worker is told no size: it copies what serve_init wrote.
+    monkeypatch.delenv("ANFRA_MEMORY")
+    monkeypatch.delenv("ANFRA_PROCESSES")
     second = publish(warehouse, 8)
     assert limits.format(second) in manifest.read_text()
     assert warehouse.current_run() == second
@@ -815,6 +819,52 @@ def test_each_open_run_gets_a_share_of_anfras_memory_and_a_folder_to_spill_to(
             "select current_setting('memory_limit'), "
             "current_setting('max_temp_directory_size')"
         ).fetchall() == [("512.0 MiB", "5.0 GiB")]
+
+
+@pytest.mark.parametrize(
+    ("memory", "processes", "scratch", "expected"),
+    [
+        ("2048m", "1", "", (512, 20480)),
+        ("1536m", "4", "", (341, 5120)),
+        ("512m", "1", "0", (128, 0)),
+        # Never more than the manifest's own pattern reads back.
+        ("2g", "1", str(10**18), (512, 99_999_999)),
+    ],
+)
+def test_a_runs_limits_follow_anfras_size(
+    monkeypatch: pytest.MonkeyPatch,
+    memory: str,
+    processes: str,
+    scratch: str,
+    expected: tuple[int, int],
+) -> None:
+    monkeypatch.setenv("ANFRA_PROCESSES", processes)
+    monkeypatch.setenv("ANFRA_SCRATCH_MAX_BYTES", scratch)
+    assert anfra_limits.sized(memory) == expected
+    monkeypatch.setenv("ANFRA_MEMORY", memory)
+    path = "/data/x.duckdb" + anfra_limits.options("a-run", None)
+    assert anfra_limits.split(path) == ("/data/x.duckdb", "a-run")
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("ANFRA_MEMORY", "1.5g"), ("ANFRA_SCRATCH_MAX_BYTES", "20GiB")],
+)
+def test_a_size_nobody_can_read_is_refused_by_name(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    value: str,
+) -> None:
+    run = publish(duckdb_warehouse, 7)
+    monkeypatch.setenv("ANFRA_MEMORY", "2g")
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ServingRefusalError, match="serving_limits_invalid") as refused:
+        start(duckdb_warehouse, tmp_path)
+    assert name in str(refused.value)
+    # The manifest anfra reads is still the one it had.
+    assert duckdb_warehouse.current_run() == run
 
 
 def test_the_sealed_parquet_stays_the_source_of_truth(

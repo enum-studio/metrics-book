@@ -232,6 +232,12 @@ services:
     user: "1000:1000"
     # anfra's own /mcp is never exposed: the api's allowlist is the one door.
     command: [serve, --no-apps, --no-mcp, --addr, "0.0.0.0:7878"]
+    # DuckDB refuses a file that is open with other limits, so a change to what
+    # serve_init works them out from must make Compose replace anfra too. Its
+    # memory already does (docs/decisions/serve_storage.md).
+    labels:
+      io.metricsbook.scratch_max_bytes: ${ANFRA_SCRATCH_MAX_BYTES:-21474836480}
+      io.metricsbook.processes: ${MB_HOST_ANFRA_PROCESSES:-1}
     environment:
       # Causes reach the api, which redacts infrastructure before a caller
       # reads them; all stay in anfra's log too (docs/decisions/anfra.md).
@@ -388,7 +394,7 @@ services:
       MARTS_URI: file:///data/marts
       # anfra's size, from which its manifest gives each open run a share of the
       # memory, and the disk its large queries may take together
-      # (docs/decisions/serve_storage.md). The same in serve_init and jobs.
+      # (docs/decisions/serve_storage.md). jobs copies them from the manifest.
       ANFRA_MEMORY: "${MB_ANFRA_MEMORY:-${MB_HOST_ANFRA_MEMORY:-2048m}}"
       ANFRA_PROCESSES: ${MB_HOST_ANFRA_PROCESSES:-1}
       ANFRA_SCRATCH_MAX_BYTES: ${ANFRA_SCRATCH_MAX_BYTES:-21474836480}
@@ -461,12 +467,6 @@ services:
       GATUS_TOKEN:
       VICTORIAMETRICS_PASSWORD:
       ANFRA_CONFIG_URI: file:///data/anfra_config
-      # anfra's size, from which its manifest gives each open run a share of the
-      # memory, and the disk its large queries may take together
-      # (docs/decisions/serve_storage.md). The same in serve_init and jobs.
-      ANFRA_MEMORY: "${MB_ANFRA_MEMORY:-${MB_HOST_ANFRA_MEMORY:-2048m}}"
-      ANFRA_PROCESSES: ${MB_HOST_ANFRA_PROCESSES:-1}
-      ANFRA_SCRATCH_MAX_BYTES: ${ANFRA_SCRATCH_MAX_BYTES:-21474836480}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       # jobs's own sops age key: the host's JOBS_AGE_KEY_FILE, mode 0400 and

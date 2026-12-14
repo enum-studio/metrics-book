@@ -12,29 +12,6 @@ done < <(compgen -e)
 shopt -u nocasematch
 # The pinned Go driver otherwise probes cloud metadata even for key-pair login.
 export SNOWFLAKE_DISABLE_PLATFORM_DETECTION=true
-# Every anfra process mounts this volume, and DuckDB's file names would meet in one
-# folder, so each takes a folder of its own, behind a link at the one path the
-# manifest names. It holds a lock on that folder through tini until it ends, so a
-# folder nobody locks belonged to a process that is gone.
-scratch=/data/anfra_scratch
-if [[ -d $scratch && ! -L $scratch ]]; then
-  exec 8< "$scratch"
-  if ! flock -w 30 8; then
-    printf 'anfra_scratch_busy: another anfra held its lock for 30 seconds\n' >&2
-    exit 1
-  fi
-  for folder in "$scratch"/*; do
-    [[ -d $folder && ! -L $folder ]] || continue
-    exec 7< "$folder"
-    if flock -n 7; then rm -rf -- "$folder"; fi
-    exec 7<&-
-  done
-  own=$(mktemp -d "$scratch/XXXXXXXXXX")
-  exec 9< "$own"
-  flock -n 9
-  ln -sfnT -- "$own" /tmp/anfra_scratch
-  exec 8<&-
-fi
 config=/data/anfra_config
 if [[ ! -e $config/data_sources.credential && ! -L $config/data_sources.credential ]]; then
   config=/repo/.anfra
@@ -50,6 +27,35 @@ scrub_readers() {
     [[ ! $name =~ $reader_pattern ]] || unset "$name"
   done
 }
+# Every anfra process mounts this volume, and DuckDB's file names would meet in one
+# folder, so each takes a folder of its own, behind a link at the one path the
+# manifest names. It holds a lock on that folder through tini until it ends, so a
+# folder nobody locks belonged to a process that is gone. What cannot be cleared
+# is logged and left: it costs disk, and no query.
+scratch=/data/anfra_scratch
+if [[ -d $scratch && ! -L $scratch ]]; then
+  exec 8< "$scratch"
+  if ! flock -w 30 8; then
+    printf 'anfra_scratch_busy: another anfra held its lock for 30 seconds\n' >&2
+    exit 1
+  fi
+  shopt -s nullglob dotglob
+  for left in "$scratch"/*; do
+    if [[ -d $left && ! -L $left ]]; then
+      chmod u+rwx -- "$left" || true
+      exec 7< "$left" || continue
+      flock -n 7 || continue
+    fi
+    rm -rf -- "$left" || printf 'anfra_scratch_left: %s\n' "$left" >&2
+  done
+  shopt -u nullglob dotglob
+  exec 7<&-
+  own=$(mktemp -d "$scratch/XXXXXXXXXX")
+  exec 9< "$own"
+  flock -n 9
+  ln -sfnT -- "$own" /tmp/anfra_scratch
+  exec 8<&-
+fi
 refuse() {
   scrub_readers
   printf 'code=credential_invalid field=data_sources.credential value=invalid rule=safe_reader_input suggestion=regenerate_serving_config %s\n' "$*" >&2

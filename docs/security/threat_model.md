@@ -6423,11 +6423,17 @@ guard in Phase 7.
     memory. Only anfra mounts it, mode 0700 for uid 1000, and nothing reads a
     file back but the query that wrote it. DuckDB removes a file when its query
     ends; after a kill the rows stay on the host's disk until anfra next starts.
+    The entrypoint clears the folders of dead processes after it has withheld
+    the reader credentials from its children. A folder it cannot clear is logged
+    and left, so a process that was taken over can leave files there for longer.
+    `serve_init` alone works the limits out; the jobs worker copies them from the
+    manifest after checking it.
     The limit on size is DuckDB's own, so it stops a query and not a process
     that was taken over, which could fill the disk. Until now anfra could write
     no disk but its own rotated log.
     Tests: `test_only_anfra_mounts_its_scratch_volume`,
-    `test_every_writer_of_the_serving_manifest_is_told_anfras_own_size` and
+    `test_serve_init_alone_is_told_anfras_own_size`,
+    `test_the_scratch_helpers_receive_no_exported_credential` and
     `test_each_anfra_spills_to_a_folder_of_its_own_and_clears_the_dead_ones`.
   - It holds every mart, so the sync uid 1003 has no entry on it or its folder.
     Tests: `served_tables_security_test.py`,

@@ -133,11 +133,19 @@ are what to look at.
 share of anfra's memory and could not spill the rest. anfra keeps answering
 others. If the message names `max_temp_directory_size`, raise
 `ANFRA_SCRATCH_MAX_BYTES` in the stack env when the disk has room. Otherwise
-give anfra more memory (`MB_ANFRA_MEMORY`). Recreate the stack for either, so
-`serve_init` writes the new limits.
+give anfra more memory (`MB_ANFRA_MEMORY`). Run the stack's `up -d` after either:
+Compose then replaces `serve_init`, which writes the new limits, and anfra,
+which may still have the run open with the old ones.
+
+**`serving_limits_invalid` from serve_init.** `MB_ANFRA_MEMORY` must be a whole
+number followed by `m` or `g`, and `ANFRA_SCRATCH_MAX_BYTES` a whole number of
+bytes. The refusal names the setting. The manifest is unchanged.
 
 **`anfra_scratch_busy` in anfra's log.** Two anfra processes were starting and one
 held the scratch volume's lock for 30 seconds. Docker starts it again.
+
+**`anfra_scratch_left` in anfra's log.** A start could not clear a dead process's
+folder on the scratch volume. anfra starts anyway; the folder only takes disk.
 
 **`build.disk_floor` from publish.** Publish needs twice the run's Parquet free
 above `BUILD_DISK_FLOOR_BYTES`, on the lake's disk and on the marts' disk, and
