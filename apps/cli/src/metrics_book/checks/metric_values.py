@@ -91,6 +91,20 @@ def check_root(root: Path) -> list[Finding]:
                 ", ".join(get_close_matches(key, sorted(names), n=3))
                 or f"run `mb catalog {section}`",
             )
+    bound = {
+        field if "." in field else f"{name}.{field}"
+        for name, settings in document.get("datasets", {}).items()
+        for field in settings.get("breakdowns", {}).values()
+    }
+    for field in sorted(document.get("value_order", {}).keys() - bound):
+        refuse(
+            "unknown_breakdown",
+            f"value_order.{field}",
+            field,
+            "An order is for a field a dataset's breakdowns name",
+            ", ".join(get_close_matches(field, sorted(bound), n=3))
+            or f"Remove value_order.{field}",
+        )
     probes: list[tuple[str, str, list[tuple[str, str, str]]]] = []
     freshness_probes: set[tuple[str, str, str, str]] = set()
     for dataset in datasets:

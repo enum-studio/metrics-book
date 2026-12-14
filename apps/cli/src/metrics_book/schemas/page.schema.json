@@ -186,11 +186,45 @@
           "enum": ["full", "half", "third"],
           "default": "full"
         },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "A small heading above these tiles, which then start a row of their own.",
+          "examples": ["Scale and usage"]
+        },
+        "breakdown": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "What each tile unfolds into: a breakdown every one of its metrics offers in semantic/metric_values.yml, which names the field and, under value_order, its values' order. The section shows one Show breakdowns button for all of its tiles, and nothing is read until a reader presses it. Amounts and counts that add up show each part's share, rates a meter, the rest dots on one line.",
+          "examples": ["country"]
+        },
         "metrics": {
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 1
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "breakdown": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$",
+                    "description": "This tile's own breakdown, in place of the block's; none keeps the tile as it is.",
+                    "examples": ["category"]
+                  }
+                },
+                "required": ["metric"]
+              }
+            ]
           },
           "minItems": 1,
           "maxItems": 8
@@ -212,6 +246,17 @@
       "examples": [
         {
           "metrics": ["number_of_partners"]
+        },
+        {
+          "title": "Scale",
+          "breakdown": "country",
+          "metrics": [
+            "number_of_partners",
+            {
+              "metric": "number_of_venues",
+              "breakdown": "venue_type"
+            }
+          ]
         }
       ]
     },

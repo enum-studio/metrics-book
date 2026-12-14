@@ -13,7 +13,11 @@ from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import require_project_files
-from metrics_book.project.metric_values import expected_range, read_metric_values
+from metrics_book.project.metric_values import (
+    breakdown_field,
+    expected_range,
+    read_metric_values,
+)
 from metrics_book.project.pages import Page, load_pages, load_shell
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
@@ -67,6 +71,7 @@ def page_catalog_json(project_root: Path) -> str:
         or p.code
         in (
             codes.PAGES_TABLE_DATASET,
+            codes.PAGES_BREAKDOWN_NOT_OFFERED,
             codes.PAGES_MAP_DATASET,
             codes.PAGES_PIVOT_DATASET,
             codes.PAGES_PIVOT_SAME_DIMENSION,
@@ -123,6 +128,25 @@ def page_catalog_json(project_root: Path) -> str:
             raise ProjectError(f"{name}: a metric must name exactly one dataset")
         return {"metric": name, "dataset": datasets[0]}
 
+    values = read_metric_values(semantic)
+
+    def tile(entry: Any, block: dict[str, Any]) -> dict[str, Any]:
+        """A block's metric, with the field and the value order of the
+        breakdown its tile unfolds into, as metric_values.yml names them."""
+        own = isinstance(entry, dict)
+        named = metric(entry["metric"] if own else entry)
+        name = entry.get("breakdown") if own else None
+        name = name or block.get("breakdown")
+        field = (
+            breakdown_field(values, named["dataset"], named["metric"], name)
+            if isinstance(name, str)
+            else None
+        )
+        if field is None:
+            return dict(named)
+        order = values.get("value_order", {}).get(field, [])
+        return {**named, "breakdown": {"by": field, "order": order}}
+
     def resolve(value: Any) -> Any:
         if isinstance(value, list):
             return [resolve(item) for item in value]
@@ -133,7 +157,10 @@ def page_catalog_json(project_root: Path) -> str:
             if key in ("metric", "badge") and isinstance(item, str):
                 resolved[key] = metric(item)
             elif key == "metrics" and isinstance(item, list):
-                resolved[key] = [metric(name) for name in item]
+                resolved[key] = [tile(entry, value) for entry in item]
+            elif key == "breakdown" and "metrics" in value:
+                # Each metric above carries its own.
+                continue
             elif key == "lines" and isinstance(item, list):
                 # A profit and loss statement's lines, nested ones included.
                 resolved[key] = [
@@ -326,7 +353,6 @@ def page_catalog_json(project_root: Path) -> str:
         "connections": "connections",
         "alerts": "alert_rules",
     }
-    values = read_metric_values(semantic)
     for definition in load_writes(project_root):
         compiled = {"name": definition.name, **resolve(definition.document)}
         if (

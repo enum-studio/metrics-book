@@ -7,12 +7,14 @@ sections:
   - title: Sales and pricing
     blocks:
       - kpi_tiles:
+          breakdown: country
           query_together: true
           metrics:
             - total_net_sales_excl_vat
             - share_of_net_sales_at_full_price
             - markdown_rate
       - kpi_tiles:
+          breakdown: country
           metrics:
             - return_rate_items
       - trend:
