@@ -1437,6 +1437,14 @@
             "minLength": 1
           }
         },
+        "height": {
+          "type": "integer",
+          "minimum": 160,
+          "maximum": 2000,
+          "default": 320,
+          "description": "The drawing's height in pixels, on screen and in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
+          "examples": [1008]
+        },
         "width": {
           "enum": ["full", "half", "third"],
           "default": "full"
