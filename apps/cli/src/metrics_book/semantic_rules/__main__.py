@@ -32,6 +32,7 @@ from metrics_book.semantic_rules.breakdown_metric import breakdown_metric_warnin
 from metrics_book.semantic_rules.calendar_replay import calendar_replay_warnings
 from metrics_book.semantic_rules.goals import check_goals
 from metrics_book.semantic_rules.golden import check_golden
+from metrics_book.semantic_rules.linked_files import linked_files
 from metrics_book.semantic_rules.pages import check_pages
 from metrics_book.semantic_rules.raw_sql import check_raw_sql
 from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
@@ -66,9 +67,11 @@ def run_rules(
     house_style: bool = False,
     exceptions: Exceptions | None = None,
 ) -> list[Problem]:
+    findings = list(linked_files(root))
+    if any(not problem.path.exists() for problem in findings):
+        return findings  # a link to nothing: no rule can read the project's AML
     blocks = read_repo(root)
     validate_row_policy_sources(blocks)
-    findings: list[Problem] = []
     for rules in RULE_SETS:
         if rules is check_pages and any(
             problem.code == codes.GOALS_INVALID
