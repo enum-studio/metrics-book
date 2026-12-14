@@ -2206,6 +2206,7 @@ function sharedPageRead(
       return {
         plan: { queries: [], refused: [], dated_sql: { kept: true } },
         requests: [],
+        closedTrends: [],
         asks,
         alerts: alerts.map(({ block, rules }) => ({ block, rules })),
         async run(emit, signal) {

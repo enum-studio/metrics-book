@@ -67,10 +67,17 @@ export async function aheadProcesses(engine: {
  * How many compiles one pass sends to anfra at once: one per process, never
  * more than one page read's gate (PAGE_READ_ANFRA_LANES), so a pass weighs on
  * anfra as one reader does. A compile names no process: the pool sends each
- * to the least busy one.
+ * to the least busy one. With `spare`, one process stays free of them where
+ * there is more than one, so a reader who comes mid-pass is sent there.
  */
-export const aheadLanes = (processes: number): number =>
-  Math.max(1, Math.min(Math.floor(processes) || 1, PAGE_READ_ANFRA_LANES));
+export const aheadLanes = (processes: number, spare = false): number =>
+  Math.max(
+    1,
+    Math.min(
+      (Math.floor(processes) || 1) - (spare ? 1 : 0),
+      PAGE_READ_ANFRA_LANES,
+    ),
+  );
 
 /**
  * The instant a day's SQL is compiled at ahead of the day: DAY_TURN_MS past
@@ -135,6 +142,8 @@ export type AheadDeps = {
    * reader waits behind at most the compiles already running.
    */
   admission?: AheadAdmission;
+  /** Leaves one anfra process free of the pass's compiles, for readers. */
+  spareProcess?: boolean;
   now?: () => number;
   /** Stops the pass between compiles. */
   stop?: () => boolean;
@@ -146,10 +155,10 @@ export type AheadDeps = {
 /**
  * Compiles `requests` for the day they will be read on: "today" as a run
  * would now, "tomorrow" as anfra compiles them from the next UTC day's start,
- * for SQL keyed by its day only. Side by side, one compile per anfra process,
- * in the order given (the most recently used first). Never throws for a
- * request: one anfra refuses is compiled by its next reader, who gets the
- * refusal.
+ * for SQL keyed by its day only. Side by side, one compile per anfra process
+ * (`spareProcess` leaves one out), in the order given (the most recently used
+ * first). Never throws for a request: one anfra refuses is compiled by its
+ * next reader, who gets the refusal.
  */
 export async function compileAhead(
   deps: AheadDeps,
@@ -273,7 +282,10 @@ export async function compileAhead(
   };
 
   const one = target === "today" ? forToday : forTomorrow;
-  const lanes = aheadLanes(await aheadProcesses(deps.engine));
+  const lanes = aheadLanes(
+    await aheadProcesses(deps.engine),
+    deps.spareProcess === true,
+  );
   let at = 0;
   const worker = async () => {
     for (;;) {

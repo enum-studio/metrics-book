@@ -88,10 +88,10 @@ def _warehouse(root: Path) -> str:
 def compiled_manifest(root: Path) -> Mapping[str, Any]:
     """dbt's manifest from an offline `dbt compile` of the project's own models,
     on a stand-in profile of its warehouse, so each model carries the SQL it reads.
-    It is `mb check`'s own offline compile (`dbt_rules.dialect.offline_compile`),
+    It is `mb check`'s own offline compile (`dbt_rules.dialect.compile_project`),
     with every route to a warehouse closed; the jobs image's own manifest is left
     as it is. Raises CompileError."""
-    from metrics_book.dbt_rules.dialect import offline_compile
+    from metrics_book.dbt_rules.dialect import compile_project
     from metrics_book.dbt_rules.harness import (
         Harness,
         HarnessError,
@@ -121,7 +121,7 @@ def compiled_manifest(root: Path) -> Mapping[str, Any]:
         }
         harness = Harness(project, state, environment, COMPILE_SECONDS)
         try:
-            offline_compile(harness)
+            loaded = compile_project(harness)
         except HarnessTimeoutError as error:
             # The build has no --timeout-seconds: the bound is COMPILE_SECONDS.
             raise CompileError(
@@ -131,7 +131,6 @@ def compiled_manifest(root: Path) -> Mapping[str, Any]:
             ) from error
         except HarnessError as error:
             raise CompileError(f"dbt compile failed: {str(error)[-2000:]}") from error
-        loaded = json.loads((state / "target/manifest.json").read_text())
     if not isinstance(loaded, dict):
         raise CompileError("dbt compile wrote a manifest that is not a JSON object")
     return loaded

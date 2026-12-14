@@ -351,6 +351,12 @@ export type PageReadOptions = {
    * shape and must plan the queries that shape's people send.
    */
   interactive?: boolean;
+  /**
+   * Answers the series of the trend metrics the page does not open on too
+   * (`closedTrends`), for the compile ahead (compile-pages-ahead.ts). The read
+   * plans and runs none of them.
+   */
+  closedTrends?: boolean;
   /** Which alerts blocks the read answers, for a reader that shows some. */
   alerts?: (block: string) => boolean;
 };
@@ -382,7 +388,11 @@ export function createPageRead(deps: Deps) {
     const entity = page.parameter;
     const sections = exportedSections(page, principal.page_export?.format);
     const lookups = catalogLookups(principal, sections);
-    const { asks: found, refused } = await pageAsks(
+    const {
+      asks: found,
+      refused,
+      closed: closedTrends,
+    } = await pageAsks(
       {
         sections,
         filters,
@@ -397,6 +407,7 @@ export function createPageRead(deps: Deps) {
         anonymous: principal.kind === "anonymous",
         areas: page.areas,
         recordTypes: page.record_types,
+        closedTrends: options.closedTrends === true,
       },
       lookups,
       input.blocks === undefined ? undefined : new Set(input.blocks),
@@ -443,6 +454,7 @@ export function createPageRead(deps: Deps) {
         planned: plan,
         refused,
         alerts,
+        closedTrends,
       };
     }
     const { planned, outside } = exportScoped(scope, plan);
@@ -453,6 +465,7 @@ export function createPageRead(deps: Deps) {
       planned,
       refused: [...refused, ...outside],
       alerts,
+      closedTrends,
     };
   }
 
@@ -548,13 +561,8 @@ export function createPageRead(deps: Deps) {
       opening?.catch(() => undefined);
       // A read ahead of a click plans nothing it may not run.
       if (principal.prefetch !== undefined) await opening;
-      const { input, asks, planned, refused, deferred, alerts } = await prepare(
-        principal,
-        path,
-        raw,
-        requestId,
-        options,
-      );
+      const { input, asks, planned, refused, deferred, alerts, closedTrends } =
+        await prepare(principal, path, raw, requestId, options);
       const plan: PagePlanAnswer = {
         queries: planned.map((query) => ({
           dataset: query.dataset,
@@ -589,6 +597,12 @@ export function createPageRead(deps: Deps) {
         requests: [...planned, ...deferred.map(({ query }) => query)].map(
           ({ dataset, aql, input }) => ({ dataset, aql, input }),
         ),
+        /** The series of the trend metrics the page does not open on, when asked for; `run` sends none. */
+        closedTrends: closedTrends.map(({ dataset, aql, input }) => ({
+          dataset,
+          aql,
+          input,
+        })),
         /** The asks the plan answers, each with the query its block runs on its own. */
         asks,
         /** The alerts blocks the read answers, each with the rules it evaluates. */
