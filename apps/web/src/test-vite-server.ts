@@ -23,7 +23,13 @@ export async function startTestVite(
     try {
       await server?.close();
     } finally {
-      await rm(cacheDir, { recursive: true, force: true });
+      // Vite can still be writing its last dependency when it has closed.
+      await rm(cacheDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 100,
+      });
     }
   };
   try {

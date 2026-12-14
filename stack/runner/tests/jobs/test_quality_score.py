@@ -169,7 +169,16 @@ def test_an_absent_type_leaves_the_project_score_to_the_others() -> None:
 
 
 @pytest.fixture
-def scored_context(context: JobContext, tmp_path: Path) -> Iterator[JobContext]:
+def scored_context(
+    context: JobContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[JobContext]:
+    # A chain asks this first. The stub warehouse serves nothing to read.
+    monkeypatch.setattr(
+        context.warehouse,
+        "refuse_unreadable_served_generation",
+        lambda: None,
+        raising=False,
+    )
     write_document(context.project.root, document())
     save_build(context, tmp_path / "build")
     with catalog(context.connection, hours_ago=52):

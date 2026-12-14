@@ -9,6 +9,7 @@ from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Project
 from metrics_book.project.package_hooks import locked_revisions
 from metrics_book_runner import records
+from metrics_book_runner.catalog.dbt import KEPT_TRACES
 from metrics_book_runner.cli import execute
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs import chain, policy_tag_lineage, publish
@@ -239,10 +240,12 @@ def test_the_lineage_step_writes_flags_for_the_run_before_its_publish(
     seen: dict[str, object] = {}
     real_flags, real_publish = policy_tag_lineage.lineage_flags, publish.run
 
-    def flags(graph, manifest, catalog, policies, dialect, packages):  # type: ignore[no-untyped-def]
+    def flags(graph, manifest, catalog, policies, dialect, packages, kept):  # type: ignore[no-untyped-def]
         # The step passes the project lock's revisions (package_hooks.py).
         assert packages == locked_revisions(chained.root)
-        assert real_flags(graph, manifest, catalog, policies, dialect, packages) == {}
+        assert kept is KEPT_TRACES
+        found = real_flags(graph, manifest, catalog, policies, dialect, packages, kept)
+        assert found == {}
         # The warehouse reported this run's built columns, not the served ones.
         seen["catalog"] = sorted((catalog or {}).get("nodes") or {})
         return {
