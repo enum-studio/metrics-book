@@ -38,7 +38,7 @@ ignores it on a plan and on a read of some blocks.
 | | A page's own read | A read ahead |
 |---|---|---|
 | Sign-in, Cerbos, row rules, masking, proofs | yes | the same |
-| Audit rows | every decision and result | the same rows, with `prefetch_id` set |
+| Audit rows | every decision and result | the same rows, with `prefetch_id` set, and `prefetch` as the `reason` of a row that has no other |
 | `browser_read` tokens | up to 240 a minute | only while fewer than 120 are taken |
 | Query slots | the interactive lane, sharing a running answer | only while no other query waits and half the slots and heap stay free, for as long as that takes; nobody shares it |
 | Over the limit | 429 | 204 with no body, nothing planned or run |
