@@ -42,16 +42,18 @@ it("counts a page visit once: a click, a filter change, a return from the tab's 
           `${request.method()} ${decodeURIComponent(pathname.slice(14))}`,
         );
     });
-    /** Does something and waits for the visit or the read it sends to land. */
+    /** Does something and waits for the whole answer to what it sends. */
     const until = async (act: () => Promise<unknown>, suffix: string) => {
-      const landed = page.waitForResponse(
-        (response) =>
-          decodeURIComponent(new URL(response.url()).pathname).endsWith(suffix),
-        { timeout: 60_000 },
-      );
+      // Not response.finished(), which has no time limit. A page's read comes
+      // in pieces, and leaving before the last one cancels it.
+      const done = page.waitForEvent("requestfinished", {
+        predicate: (request) =>
+          decodeURIComponent(new URL(request.url()).pathname).endsWith(suffix),
+        timeout: 60_000,
+      });
       await act();
-      const response = await landed;
-      expect(response.status()).toBe(200);
+      const response = await (await done).response();
+      expect(response?.status()).toBe(200);
       await page.waitForLoadState("networkidle");
     };
     const link = (to: string) =>
