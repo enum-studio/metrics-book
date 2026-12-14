@@ -1594,13 +1594,21 @@ print(json.dumps(yaml.safe_load(manifest.read_text())['data_sources']['serve']['
 """,
                 user=OUTSIDE_BUILD_LANE,
             )
-            return Path(path.split("?")[0]).stem.removeprefix("serve-")
+            return served_run_of(Path(path.split("?")[0]))
         (row,) = self.sql(
             "warehouse",
             "warehouse",
             "select run_id from serving.served_run order by published_at desc limit 1",
         )
         return str(row["run_id"])
+
+
+def served_run_of(path: Path) -> str:
+    """The run of a file the manifest names: its tables, `<run>/.serve/serve.duckdb`,
+    or its views, `serve-<run>.duckdb`."""
+    if path.parent.name == ".serve":
+        return path.parent.parent.name
+    return path.stem.removeprefix("serve-")
 
 
 def make_project(
