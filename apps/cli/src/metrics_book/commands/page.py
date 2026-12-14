@@ -20,7 +20,12 @@ from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.page_catalog import EXPORTS
 from metrics_book.project import ProjectError, load_project, parse_yaml, validate
-from metrics_book.project.pages import entity_parameter, load_pages, load_shell
+from metrics_book.project.pages import (
+    entity_label,
+    entity_parameter,
+    load_pages,
+    load_shell,
+)
 from metrics_book.remote.client import remote_client
 from metrics_book.remote.contracts import JsonObject, json_value
 from metrics_book.remote.options import UrlOption
@@ -282,14 +287,23 @@ def list_pages(json_output: JsonOption = False) -> None:
 
     A sub page is a file in the folder named after its parent page. JSON gives
     each page's parent (null for a top page) and its subpages in tab order;
-    text indents sub pages.
+    text indents sub pages. An entity page's parameter is the dimension its path
+    names, such as product in products/[product]; pass a key of it with
+    --parameter. Its entity_label is the display dimension that names each key
+    in the page's picker, read from the page's statement or a table's label, or
+    null when no block names one.
     Example: mb page list --json
     """
     root = _root()
     defaults = load_shell(root).get("exports", EXPORTS)
+    loaded = load_pages(root)
     pages = [
-        {**asdict(page), "exports": page.document.get("exports", defaults)}
-        for page in load_pages(root)
+        {
+            **asdict(page),
+            "exports": page.document.get("exports", defaults),
+            "entity_label": (entity_label(page, loaded) or {}).get("dimension"),
+        }
+        for page in loaded
     ]
     emit(
         "page list",

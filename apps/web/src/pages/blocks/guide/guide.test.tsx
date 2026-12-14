@@ -703,7 +703,7 @@ it("groups an area's metrics in tier rows, critical first, without building bloc
   expect(titles("What moves it")).toEqual(["Key", "Calm"]);
   expect(titles("What must not break")).toEqual(["Floor"]);
   expect(titles("What explains it")).toEqual(["Why"]);
-  expect(document.body.textContent).not.toContain("Part");
+  expect(document.querySelector("main")?.textContent).not.toContain("Part");
   expect(document.body.textContent).not.toContain("Plan gmv");
   expect(
     rowOf("What moves it")?.querySelector("[data-importance]")?.textContent,

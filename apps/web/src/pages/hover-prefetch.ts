@@ -1,5 +1,6 @@
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 import { defaultParseSearch } from "@tanstack/react-router";
+import { noEntity } from "@metrics-book/charts/page-queries";
 import { freshWindow } from "../api/answer-cache";
 import { openedHere } from "../api/client";
 import { meQuery } from "../shell/theme";
@@ -181,8 +182,7 @@ function startRead(
   const page = client.getQueryData(pageQuery(path).queryKey);
   if (page === undefined || hover.read !== undefined) return;
   // An entity page at its own path, products/[product], has no entity to read.
-  const { parameter: entity } = page;
-  if (entity !== null && entity.value === `[${entity.name}]`) return;
+  if (noEntity(page.parameter)) return;
   // The filters the page will arrive with (use-filters.ts).
   const declared = shell.filters.filter(({ name }) =>
     page.filters.includes(name),
@@ -192,7 +192,7 @@ function startRead(
   const filters = Object.fromEntries(
     Object.entries(search).filter(([name]) => page.filters.includes(name)),
   );
-  const parameter = entity?.value ?? null;
+  const parameter = page.parameter?.value ?? null;
   const options = pageReadQuery(path, filters, parameter, `person:${person}`);
   const hash = hashKey(options.queryKey);
   const query = client.getQueryCache().get(hash);

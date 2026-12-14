@@ -21407,6 +21407,10 @@ export interface operations {
               viewer: string;
             };
             parameter: {
+              choices?: {
+                dataset: string;
+                label: string | null;
+              };
               dimension: string;
               name: string;
               value: string;

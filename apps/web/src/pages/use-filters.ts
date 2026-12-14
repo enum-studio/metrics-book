@@ -103,7 +103,7 @@ type Arrival = {
  * person, otherwise the signed-in one. Undefined until both are answered, and
  * once a view has ended.
  */
-function useSharedPerson(): string | undefined {
+export function useSharedPerson(): string | undefined {
   const me = useQuery(meQuery).data;
   const viewing = useViewing().data;
   if (me === undefined) return undefined;
