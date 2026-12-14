@@ -388,14 +388,28 @@ Theme tokens are CSS properties named `--anfra-*` and follow `Anfra.theme`.
 External module imports are refused because browsers cannot enforce their SRI;
 external script elements use the report check's integrity tokens.
 
-A built-in table runs one dataset query. Its metric columns must all belong to
-one dataset that contains its row dimension. The compiler refuses a mixed or
-unrelated column with `pages.table_dataset`, naming the column and suggesting
-metrics from the same dataset, separate tables, or a custom block. It writes
-that common dataset into the catalog; the API also refuses a catalog whose
-table metric references disagree with one another or its declared dataset.
-This stops being right when tables acquire an explicit, governed join contract
-across datasets. Until then no renderer substitutes a different dataset's metric.
+A built-in table reads one query per dataset. Its main dataset, the declared one
+or the first in column order that holds its rows, label, dimension columns and
+segments and answers a metric column, decides the rows. Each other dataset is
+read by the same row key under the same filters and left joined on it, so no
+dataset reads another's metric and each query is decided, masked and audited as
+its own. A left join keeps one governed answer to "which rows"; a full join
+would show rows the main dataset's filters or row rules leave out. The compiler
+refuses a dataset that does not hold the rows, a shown filter's field or the
+entity parameter (`pages.table_dataset`), because its numbers would ignore that
+filter. It writes the main dataset into the catalog, and the API refuses a
+catalog of several datasets that names none.
+A renderer refuses to join rather than show a number twice: when a key repeats,
+when a mask gives rows one key, or when a cut answer lacks a row's key.
+This stops being right when the semantic layer answers metrics of several
+datasets in one query.
+
+`totals: true` asks each dataset for its metrics without the row dimension. A
+total is never added up from rows: a rate and a distinct count do not add up.
+Segments are applied in the browser, so a total could not follow them without a
+query per segment; `pages.table_totals` refuses the pair.
+The server stores one result per query and none for the join, so the browser
+writes a joined table's CSV, and Markdown links each dataset's.
 
 A table catalog entry includes its dataset when its row dimension identifies
 one unambiguously, even without a metric column. The page answer drops that

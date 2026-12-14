@@ -457,6 +457,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.subpage_unlisted` | current |
 | `pages.table_dataset` | current |
 | `pages.table_sort` | current |
+| `pages.table_totals` | current |
 | `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
 | `pages.unknown_action` | current |
@@ -988,6 +989,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-14: `pages.table_totals` added. `mb check` refuses a table with both
+  `totals` and `segments`: a segment narrows the rows a reader sees, and the
+  total would still cover every row.
+- 2026-12-14: `pages.table_dataset` no longer refuses metric columns of several
+  datasets. It refuses a metric whose dataset does not hold the table's rows or
+  a filter the page shows, and names the missing field.
 - 2026-12-14: `pages.breakdown_not_offered` added. `mb check` refuses a tile
   whose `breakdown` its metric does not offer in `semantic/metric_values.yml`,
   and names the ones it does.

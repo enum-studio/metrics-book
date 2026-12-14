@@ -379,12 +379,36 @@ def test_table_selects_its_metric_dataset_when_the_row_model_is_shared(
     assert table["columns"] == [{"dataset": "profit", "metric": "net_profit"}]
     document["sections"][0]["blocks"][0]["table"]["columns"].append("number_of_orders")
     path.write_text(yaml.safe_dump(document))
+    catalog = json.loads(page_catalog_json(catalog_project))
+    table = catalog["pages"][1]["sections"][0]["blocks"][0]["table"]
+    # The first metric column's dataset decides the rows; the other joins it.
+    assert table["dataset"] == "profit"
+    assert table["columns"] == [
+        {"dataset": "profit", "metric": "net_profit"},
+        {"dataset": "sales", "metric": "number_of_orders"},
+    ]
+    document["sections"][0]["blocks"][0]["table"]["dataset"] = "sales"
+    path.write_text(yaml.safe_dump(document))
+    catalog = json.loads(page_catalog_json(catalog_project))
+    table = catalog["pages"][1]["sections"][0]["blocks"][0]["table"]
+    assert table["dataset"] == "sales"
+    assert table["columns"][0] == {"dataset": "profit", "metric": "net_profit"}
+
+
+def test_table_total_over_segments_stops_the_build(catalog_project: Path) -> None:
+    path = catalog_project / "pages/overview.yml"
+    document = yaml.safe_load(path.read_text())
+    table = {
+        "rows": "orders.order",
+        "columns": ["number_of_orders"],
+        "segments": {"order": ["a"]},
+        "totals": True,
+    }
+    document["sections"] = [{"blocks": [{"table": table}]}]
+    path.write_text(yaml.safe_dump(document))
     with pytest.raises(RefusalError) as caught:
         page_catalog_json(catalog_project)
-    assert caught.value.refusals[0].code == "pages.table_dataset"
-    assert caught.value.refusals[0].field.endswith(".columns.1")
-    assert caught.value.refusals[0].value == "number_of_orders"
-    assert "profit" in caught.value.refusals[0].suggestion
+    assert caught.value.refusals[0].code == "pages.table_totals"
 
 
 def test_shell_cache_sets_the_fresh_window(tmp_path: Path) -> None:

@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { mapQuery } from "@metrics-book/charts/page-queries";
 import {
   changeText,
@@ -240,6 +240,7 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
         }
         return Promise.resolve(answer);
       },
+      readQueryPage: () => Promise.reject(new Error("Not one page.")),
     },
     catalog: {
       getDataset: () =>
@@ -1171,6 +1172,154 @@ it("sorts a labelled table by its key when the declared sort names the key", asy
   const byLabel = labelledTable("partners.name");
   await byLabel.markdown(principal, byLabel.table);
   expect(byLabel.reads[0]?.input.aql).toContain("sorts { row_label asc }");
+});
+
+describe("a table of several datasets", () => {
+  const ID = "orders.date";
+  const joinedPage = (inputs: object): PageAnswer => ({
+    ...page,
+    parameter: null,
+    sections: [
+      {
+        blocks: [
+          {
+            table: {
+              rows: ID,
+              dataset: "sales",
+              columns: [
+                { metric: "net_sales", dataset: "sales" },
+                { metric: "cost", dataset: "profit" },
+              ],
+              totals: true,
+              ...inputs,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  type Rows = QueryAnswer["result"]["records"];
+  /** Answers by dataset: the rows, and the dataset's total without them. */
+  function joinedReader(
+    answers: Record<string, { rows: Rows; total: string }>,
+  ) {
+    const result = reader();
+    const ask = result.dependencies.queries.queryDataset;
+    result.dependencies.queries.queryDataset = async (as, input) => {
+      const answer = await ask(as, input);
+      const { rows, total } = answers[input.dataset] ?? { rows: [], total: "" };
+      const metric = input.dataset === "sales" ? "net_sales" : "cost";
+      const byRow = input.aql.includes("dimensions");
+      return {
+        ...answer,
+        result_id: input.dataset,
+        total_rows: byRow ? rows.length : 1,
+        next_cursor: byRow && rows.length > 2 ? "next" : null,
+        result: byRow
+          ? { fields: ["date", metric], records: rows.slice(0, 2) }
+          : { fields: [metric], records: [[total]] },
+      };
+    };
+    result.dependencies.queries.readQueryPage = async (as, id) => {
+      const first = await ask(as, { dataset: id, aql: "" });
+      return {
+        ...first,
+        next_cursor: null,
+        result: {
+          fields: ["date", id === "sales" ? "net_sales" : "cost"],
+          records: answers[id]?.rows.slice(2) ?? [],
+        },
+      };
+    };
+    return result;
+  }
+  const answers = {
+    sales: {
+      rows: [
+        ["d1", "10"],
+        ["d2", "9"],
+        ["d3", "8"],
+      ],
+      total: "27",
+    },
+    profit: {
+      rows: [
+        ["d3", "300"],
+        ["d1", "1000"],
+        ["gone", "5"],
+      ],
+      total: "1305",
+    },
+  } satisfies Record<string, { rows: Rows; total: string }>;
+
+  it("joins every row on the key, sorts by a joined column and totals each metric by its own query", async () => {
+    const { markdown, reads } = joinedReader(answers);
+    const text = await markdown(
+      principal,
+      joinedPage({ sort: "cost", page_size: 10 }),
+    );
+    expect(text).toContain(
+      [
+        "| orders.date | net_sales | cost |",
+        "| --- | --- | --- |",
+        "| d1 | 10 | 1000 |",
+        "| d3 | 8 | 300 |",
+        "| d2 | 9 |  |",
+        "| Total | 27 | 1305 |",
+        "",
+        "First 3 of 3 rows. CSV of each dataset: sales /api/v1/query-results/sales.csv, profit /api/v1/query-results/profit.csv",
+      ].join("\n"),
+    );
+    expect(
+      reads
+        .filter(({ input }) => input.aql !== "")
+        .map(({ input }) => [input.dataset, input.aql.includes("dimensions")]),
+    ).toEqual([
+      ["sales", true],
+      ["profit", true],
+      ["sales", false],
+      ["profit", false],
+    ]);
+  });
+
+  it("says the total covers every row when the table shows a part", async () => {
+    const { markdown } = joinedReader(answers);
+    const text = await markdown(
+      principal,
+      joinedPage({ sort: "net_sales", page_size: 1 }),
+    );
+    expect(text).toContain(
+      "| d1 | 10 | 1000 |\n| Total | 27 | 1305 |\n\nFirst 1 of 3 rows. The total covers every row.",
+    );
+  });
+
+  it("says why it cannot join instead of showing a number twice", async () => {
+    const { markdown } = joinedReader({
+      ...answers,
+      sales: {
+        ...answers.sales,
+        rows: [
+          ["d1", "10"],
+          ["d1", "9"],
+        ],
+      },
+    });
+    const text = await markdown(principal, joinedPage({}));
+    expect(text).toContain("This table has several rows with the same key");
+    expect(text).not.toContain("1000");
+  });
+
+  it("leaves the block out when one of its datasets is refused", async () => {
+    const { markdown, dependencies } = joinedReader(answers);
+    const ask = dependencies.queries.queryDataset;
+    dependencies.queries.queryDataset = (as, input) =>
+      input.dataset === "profit"
+        ? Promise.reject(Object.assign(new Error("Hidden"), { status: 403 }))
+        : ask(as, input);
+    const text = await markdown(principal, joinedPage({}));
+    expect(text).not.toContain("net_sales");
+    expect(text).not.toContain("cost");
+  });
 });
 
 it("limits an areas block's metrics and definitions to its declared areas", async () => {

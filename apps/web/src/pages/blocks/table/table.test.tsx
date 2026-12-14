@@ -447,6 +447,45 @@ it("draws text and date metrics as text instead of failing the page", async () =
   expect(document.querySelector("[data-bar]")).toBeNull();
 });
 
+it("ends with the total of every metric column, which a search does not change", async () => {
+  const table: Inputs = {
+    rows: "shop.name",
+    columns: [
+      { metric: "sales", dataset: "shop" },
+      { metric: "cost", dataset: "costs" },
+      { metric: "latest_order_date", dataset: "costs" },
+    ],
+    sort: "cost",
+    search: true,
+    totals: true,
+  };
+  await showTables([table], () => ({
+    ...answerOf([
+      { "shop.name": "Amber", sales: 20, cost: 1, latest_order_date: null },
+      { "shop.name": "Birch", sales: 40, cost: null, latest_order_date: null },
+      { "shop.name": "Cedar", sales: 10, cost: 3, latest_order_date: null },
+    ]),
+    totals: { sales: "1234", cost: 4, latest_order_date: null },
+    formats: { sales: "#,##0", cost: "#,##0", latest_order_date: null },
+    csv: null as unknown as string,
+  }));
+  // Sorted by a column of the joined dataset; the row without a match is last.
+  expect(titles().slice(0, 3)).toEqual(["Cedar", "Amber", "Birch"]);
+  const total = () =>
+    [
+      ...(document
+        .querySelector("tr.table-total")
+        ?.querySelectorAll("th, td") ?? []),
+    ].map((each) => each.textContent);
+  expect(total()).toEqual(["Total", "1,234", "4", ""]);
+  expect(
+    document.querySelector("tbody")?.lastElementChild?.className,
+  ).toContain("table-total");
+  // One file for the joined rows, written here: no stored result to link.
+  expect(document.querySelector("a[download]")).toBeNull();
+  expect(document.body.textContent).toContain("CSV");
+});
+
 it("opens on the declared sort and direction, and keeps each table's sort its own", async () => {
   const rows = [
     { "shop.name": "Amber", sales: 20 },

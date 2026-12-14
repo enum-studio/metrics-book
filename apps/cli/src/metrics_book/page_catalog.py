@@ -27,6 +27,8 @@ from metrics_book.semantic_rules.pages import (
     datasets_holding,
     map_datasets,
     read_block_script,
+    table_main,
+    table_metrics,
 )
 from metrics_book.semantic_rules.rules import metric_links
 
@@ -71,6 +73,7 @@ def page_catalog_json(project_root: Path) -> str:
         or p.code
         in (
             codes.PAGES_TABLE_DATASET,
+            codes.PAGES_TABLE_TOTALS,
             codes.PAGES_BREAKDOWN_NOT_OFFERED,
             codes.PAGES_MAP_DATASET,
             codes.PAGES_PIVOT_DATASET,
@@ -257,15 +260,14 @@ def page_catalog_json(project_root: Path) -> str:
                         if b.kind == "dataset"
                         and (owners.intersection(b.models) or b.name in owners)
                     }
-                    column_datasets = {
-                        column["dataset"]
-                        for column in table.get("columns", [])
-                        if isinstance(column, dict) and "metric" in column
+                    main = table_main(table, candidates, blocks, metrics)
+                    answering = {
+                        dataset for _, _, dataset in table_metrics(table, metrics)
                     }
-                    if column_datasets:
-                        candidates &= column_datasets
-                    if table.get("dataset") in candidates:
-                        candidates = {table["dataset"]}
+                    if main is not None:
+                        candidates = {main}
+                    elif answering:
+                        candidates &= answering
                     if len(candidates) == 1:
                         table["dataset"] = next(iter(candidates))
                 if "statement" in block and "label" in inputs:

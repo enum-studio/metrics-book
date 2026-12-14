@@ -384,6 +384,79 @@ describe("a page's blocks as asks", () => {
     ]);
   });
 
+  describe("a table of several datasets", () => {
+    const table = {
+      rows: "orders.channel",
+      dataset: "sales",
+      totals: true,
+      columns: [SALES, COST, ORDERS],
+    };
+
+    it("asks its rows, each other dataset's columns by the same key and one total per dataset", async () => {
+      const { asks, refused } = await pageAsks(context([{ table }]), lookups);
+      const filters = `filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 }`;
+      expect(refused).toEqual([]);
+      expect(
+        asks.map((ask) => [
+          ask.part,
+          ask.dataset,
+          ask.kind === "own" ? ask.aql : null,
+        ]),
+      ).toEqual([
+        [
+          "table",
+          "sales",
+          `explore { dimensions { channel: orders.channel } measures { net_sales: net_sales, orders: orders } ${filters} }`,
+        ],
+        [
+          "table:profit",
+          "profit",
+          `explore { dimensions { channel: orders.channel } measures { cost: cost } ${filters} }`,
+        ],
+        [
+          "table_total:sales",
+          "sales",
+          `explore { measures { net_sales: net_sales, orders: orders } ${filters} }`,
+        ],
+        [
+          "table_total:profit",
+          "profit",
+          `explore { measures { cost: cost } ${filters} }`,
+        ],
+      ]);
+      // Every query carries the page's filters, and only the rows a layout.
+      for (const ask of asks) expect(ask).toMatchObject({ input });
+      expect(asks.map((ask) => "tableLayout" in ask)).toEqual([
+        true,
+        false,
+        false,
+        false,
+      ]);
+      expect(planPage(asks, { ruled: () => false })).toHaveLength(4);
+    });
+
+    it("refuses the whole table when the reader may not see one of its datasets", async () => {
+      const { asks, refused } = await pageAsks(
+        context([{ table: { ...table, columns: [SALES, HIDDEN] } }]),
+        lookups,
+      );
+      expect(asks).toEqual([]);
+      expect(refused).toEqual([
+        expect.objectContaining({ block: "0.0", part: "table" }),
+      ]);
+    });
+
+    it("plans none of its queries when a record key changes them", async () => {
+      const { asks } = await pageAsks(
+        context([{ table }], {
+          recordTypes: [{ entity: "orders.channel", key: "orders.id" }],
+        }),
+        lookups,
+      );
+      expect(asks).toEqual([]);
+    });
+  });
+
   it("reads each table dataset once per page plan and keeps every table's query", async () => {
     const datasets = ["sales", "stock", "orders", "returns"];
     const tables = Array.from({ length: 13 }, (_, index) => ({

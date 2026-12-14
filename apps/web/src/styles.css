@@ -571,6 +571,11 @@
     color: var(--mb-ink);
   }
 
+  /* A table's Total row: bold over a rule, as a statement's subtotal. */
+  .table tbody tr.table-total > * {
+    @apply border-t border-ink-muted font-semibold text-ink;
+  }
+
   /* The heading of rows that belong together, in a table or over its cards. */
   .table tbody th.table-group {
     @apply border-t border-b-0 border-border pt-4 pb-1 text-meta font-semibold text-ink;

@@ -19,6 +19,13 @@ every tile. With `change: inline`, a rate's change now reads in points
 six metrics as buttons under their governed names, where it showed three.
 Existing pages stay valid.
 
+A `table` shows metric columns from several datasets. Its main dataset decides
+the rows, each other dataset is one more query, and the answers join on the
+row key with an empty cell where nothing matches. `totals: true` adds a Total
+row: each metric over every row by its own query, so rates and distinct counts
+are right. Both are in the CSV, Markdown, `get_page`, PDF and PowerPoint. A
+table one dataset answers runs the same query as before.
+
 ## 0.5.11 (2026-12-14)
 
 A warm page read spends less CPU on checks. A masked query's plan proof is

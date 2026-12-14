@@ -699,6 +699,35 @@ it("hides a built-in dimension-only table whose inferred dataset cannot be descr
   ]);
 });
 
+it("drops a table that joins a dataset the reader may not describe, and names none of its metrics", async () => {
+  const built = build([]);
+  const joined = page("joined", "Joined", "everyone");
+  joined.sections = [
+    {
+      blocks: [
+        { prose: { text: "Intro" } },
+        {
+          table: {
+            rows: "stores.location_id",
+            dataset: "orders",
+            columns: [metric, { metric: "gross_margin", dataset: "margins" }],
+            totals: true,
+          },
+        },
+      ],
+    },
+  ];
+  const app = application(built.auth, real, { ...catalog, pages: [joined] });
+  const viewer = await signIn(built, ["viewer"]);
+  const answer = await body(await get(app, "/pages/joined", viewer));
+  expect(answer.sections).toEqual([{ blocks: [{ prose: { text: "Intro" } }] }]);
+  expect(JSON.stringify(answer)).not.toContain("margin");
+  const admin = await signIn(built, ["admin"]);
+  expect(
+    JSON.stringify(await body(await get(app, "/pages/joined", admin))),
+  ).toContain("gross_margin");
+});
+
 it("drops a map whose explicit dataset the reader may not describe, though its metric is described", async () => {
   const built = build([]);
   const places = {

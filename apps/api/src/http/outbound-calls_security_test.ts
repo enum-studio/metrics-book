@@ -115,7 +115,6 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/profit-and-loss", "services/page-asks.ts", "statementLines"],
     ["@metrics-book/charts/profit-and-loss", "services/page-asks.ts", "statementParts"],
     ["@metrics-book/charts/profit-and-loss", "services/page-metric-names.ts", "statementLines"],
-    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "columnsOf"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "drawnByScript"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "partNames"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "readPlansTable"],
@@ -140,6 +139,9 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "pivotQuery"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableDataset"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableDatasetOrder"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableColumnsQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableParts"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableTotalQuery"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapDataset"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapQuery"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "passOverHidden"],
@@ -155,6 +157,19 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableDataset"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableDatasetOrder"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableLabel"],
+    // A table of several datasets: each joins or sorts rows already read, or
+    // builds AQL text; TableJoinError is the refusal a join gives.
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "compareTableKeys"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "joinTableRows"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "refuseSharedKeyMask"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableColumnsQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "TableJoinError"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableParts"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableRecordKey"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableSortKey"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotal"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotalQuery"],
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "pageReadRequest"],
     // The warm-up keys each page by the same request text a reader's page
     // read sends; pageReadRequest only builds that string.
