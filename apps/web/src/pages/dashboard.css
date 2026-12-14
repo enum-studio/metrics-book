@@ -349,3 +349,23 @@
     }
   }
 }
+
+/* A matrix (shell/data-matrix.css) shows its columns at every width, so on a
+   desktop its header stays in view in a narrow column too, above the held
+   first column. */
+@media (min-width: 1024px) {
+  .dashboard-section [data-block="table"] .data-matrix > .table-frame {
+    max-block-size: calc(100dvh - var(--viewing-bar) - 8rem);
+    overflow: auto;
+  }
+
+  .dashboard-section [data-block="table"] .data-matrix thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  .dashboard-section [data-block="table"] .data-matrix thead tr > :first-child {
+    z-index: 3;
+  }
+}
