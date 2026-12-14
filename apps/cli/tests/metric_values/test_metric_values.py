@@ -123,6 +123,12 @@ def test_accepts_exact_expected_range_without_a_query(semantic: Path) -> None:
             "metrics.sales.number_of_orders.breakdowns",
             "country",
         ),
+        (
+            {"value_order": {"orders.chanel": ["web"]}},
+            "unknown_breakdown",
+            "value_order.orders.chanel",
+            "orders.chanel",
+        ),
         # Keep real: NO_SLICE replies do not exercise valid:false errors.
         (
             {"datasets": {"sales": {"date": "orders.missing"}}},
@@ -175,7 +181,7 @@ def test_metric_values_refusals(
             if isinstance(entry, dict):
                 document.setdefault(section, {}).setdefault(key, {}).update(entry)
             else:
-                document[section][key] = entry
+                document.setdefault(section, {})[key] = entry
     (semantic / "metric_values.yml").write_text(yaml.safe_dump(document))
     findings = check_root(semantic)
     assert [(f.code, f.field, f.value) for f in findings] == [

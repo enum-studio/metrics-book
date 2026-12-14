@@ -147,7 +147,7 @@
     [data-metric-count="9"]
   )
   > [data-block]:first-child
-  .mb-kpi:first-child {
+  .mb-kpi:nth-child(1 of .mb-kpi) {
   flex-basis: 100%;
 }
 

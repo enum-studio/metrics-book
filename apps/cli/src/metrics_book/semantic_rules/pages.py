@@ -30,7 +30,12 @@ from metrics_book.page_plan import (
 )
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.inputs import definition_inputs, project_file_findings
-from metrics_book.project.metric_values import SCHEMA, read_metric_values, resolve
+from metrics_book.project.metric_values import (
+    SCHEMA,
+    breakdown_field,
+    read_metric_values,
+    resolve,
+)
 from metrics_book.project.pages import (
     COMPARISONS,
     HOME_METRICS,
@@ -309,6 +314,44 @@ def check_pages(
                     "A linked entity parameter must match the map's points",
                     f"{model}.{parameter}",
                 )
+
+    def check_breakdowns(
+        document: Document, where: tuple[str | int, ...], inputs: dict[str, Any]
+    ) -> None:
+        """A tile unfolds into a breakdown its metric offers in
+        metric_values.yml, the one place a breakdown's field is named."""
+        values = planner_facts().values
+        for k, entry in enumerate(inputs["metrics"]):
+            own = isinstance(entry, dict) and "breakdown" in entry
+            name = entry["breakdown"] if own else inputs.get("breakdown")
+            metric = entry["metric"] if isinstance(entry, dict) else entry
+            dataset, _, bare = metric.rpartition(".")
+            holders = metric_datasets.get(bare, set())
+            if name in (None, "none") or (
+                dataset not in holders if dataset else not holders
+            ):
+                continue
+            # A bare name in several datasets is refused when the page is built.
+            dataset = dataset or min(holders)
+            if breakdown_field(values, dataset, bare, name) is not None:
+                continue
+            offered: Any = resolve(values, dataset, f"{dataset}.{bare}").values
+            choices = ", ".join(sorted(offered["breakdowns"]))
+            refuse_at(
+                document,
+                (*where, "metrics", k, "breakdown") if own else (*where, "metrics", k),
+                codes.PAGES_BREAKDOWN_NOT_OFFERED,
+                f"{metric} by {name}",
+                "A tile unfolds into a breakdown its metric offers in "
+                "semantic/metric_values.yml",
+                (
+                    f"Give {metric} a breakdown of its own: {choices}, none; or add "
+                    if choices
+                    else f"Give {metric} the breakdown none, or add "
+                )
+                + f"{name} under datasets.{dataset}.breakdowns and to "
+                f"metrics.{dataset}.{bare}.breakdowns",
+            )
 
     def check_pivot(
         document: Document, where: Sequence[str | int], inputs: dict[str, Any]
@@ -950,10 +993,13 @@ def check_pages(
                         continue
                     raw = inputs[key]
                     values = raw if isinstance(raw, list) else [raw]
-                    for k, value in enumerate(values):
-                        location = (
+                    for k, entered in enumerate(values):
+                        value = entered
+                        location: tuple[str | int, ...] = (
                             (*where, key, k) if isinstance(raw, list) else (*where, key)
                         )
+                        if key == "metrics" and isinstance(value, dict):
+                            location, value = (*location, "metric"), value["metric"]
                         equation = name == "equation" and key == "metric"
                         operator = {"bridge": "sum", "drivers": "product"}.get(name)
                         bare = str(value).rsplit(".", 1)[-1]
@@ -1120,6 +1166,8 @@ def check_pages(
                                 "A statement fact must be a dimension "
                                 "of the label's model",
                             )
+                if name == "kpi_tiles":
+                    check_breakdowns(document, where, inputs)
                 if name == "map":
                     check_map(document, where, inputs)
                 if name == "pivot":

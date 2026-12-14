@@ -29,6 +29,7 @@ import {
   type TrendRanges,
 } from "../filters";
 import {
+  usePageMetricDescriptors,
   usePageMetricRead,
   type PageMetricRead,
   usePageViewer,
@@ -350,6 +351,9 @@ function TrendLine({
   );
 }
 
+/** How many metrics show as buttons; a longer list is a menu. */
+const CHOICES = 6;
+
 /** One line per metric over the period, the comparison period as a quieter second line, and the annotations on it as markers. */
 export default function Trend(props: BlockProps) {
   const metrics = metricRefs(props.inputs.metrics);
@@ -367,6 +371,11 @@ export default function Trend(props: BlockProps) {
         }),
     });
   };
+  const descriptors = usePageMetricDescriptors(usePageViewer(true));
+  // The governed name; a restricted metric has no descriptor to read it from.
+  const nameOf = (ref: MetricRef) =>
+    descriptors?.[`${ref.dataset}.${ref.metric}`]?.label ??
+    readable(ref.metric);
   const index = metrics[chosen] === undefined ? 0 : chosen;
   const metric = metrics[index];
   const { inputs } = props;
@@ -403,7 +412,7 @@ export default function Trend(props: BlockProps) {
           </button>
         ))}
       </div>
-      {metrics.length > 3 && (
+      {metrics.length > CHOICES && (
         <label className="flex min-w-0 max-w-full items-center gap-2 self-start text-meta text-ink-secondary">
           Metric
           <Select
@@ -415,13 +424,13 @@ export default function Trend(props: BlockProps) {
           >
             {metrics.map((each, index) => (
               <option key={each.dataset + "." + each.metric} value={index}>
-                {readable(each.metric)}
+                {nameOf(each)}
               </option>
             ))}
           </Select>
         </label>
       )}
-      {metrics.length > 1 && metrics.length <= 3 && (
+      {metrics.length > 1 && metrics.length <= CHOICES && (
         <div
           role="tablist"
           aria-label="Metric"
@@ -438,7 +447,7 @@ export default function Trend(props: BlockProps) {
                 setChosen(index);
               }}
             >
-              {readable(each.metric)}
+              {nameOf(each)}
             </button>
           ))}
         </div>
