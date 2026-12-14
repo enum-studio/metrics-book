@@ -203,9 +203,11 @@ def test_a_lake_table_the_manifest_does_not_name_is_not_served(
             "select table_name from duckdb_tables() where schema_name = 'marts'"
         ).fetchall() == [("fct_orders",)]
     # No sealed folder either: the table's files are not copied or linked.
+    # `.serve` holds the run's tables, whose names are asserted above.
     generation = runs.warehouse.marts / context.run_id  # type: ignore[attr-defined]
     assert sorted(path.name for path in generation.iterdir() if path.is_dir()) == [
-        "fct_orders"
+        ".serve",
+        "fct_orders",
     ]
     assert "unexpected" not in (generation / ".publication.json").read_text()
 
