@@ -11,8 +11,10 @@ import {
   type AheadRequest,
 } from "./compile-ahead.js";
 import {
+  compiledHere,
   DAY_TURN_MS,
   compiledSqlKey,
+  type KeptSql,
   type SharedCompile,
 } from "./compiled-sql.js";
 import { PAGE_READ_ANFRA_LANES } from "./page-read-lanes.js";
@@ -87,8 +89,11 @@ function storeOf() {
   const kept = new Map<string, { sql: string; shared: SharedCompile }>();
   return {
     kept,
-    get: (key: string) => kept.get(key)?.sql,
-    keep: (key: string, sql: string, shared: SharedCompile) => {
+    get: (key: string) => {
+      const row = kept.get(key);
+      return row && compiledHere(row);
+    },
+    keep: (key: string, { sql }: KeptSql, shared: SharedCompile) => {
       kept.set(key, { sql, shared });
       return Promise.resolve();
     },

@@ -431,6 +431,14 @@ describe("a list whose rows open as a whole", () => {
                 (row) => getComputedStyle(row).backgroundColor,
               ),
             );
+          // The state layer's fade, however long a busy machine takes over it.
+          const settled = () =>
+            tab.evaluate(async () => {
+              await new Promise(requestAnimationFrame);
+              await Promise.all(
+                document.getAnimations().map((each) => each.finished),
+              );
+            });
           const [resting] = await ground();
           // The second row hovered, past the state layer's fade.
           const second = await centreOf(
@@ -438,7 +446,7 @@ describe("a list whose rows open as a whole", () => {
             "tr.data-row:nth-of-type(2) td:nth-of-type(3)",
           );
           await tab.mouse.move(second.x, second.y);
-          await tab.waitForTimeout(300);
+          await settled();
           const [still, hovered] = await ground();
           expect(still).toBe(resting);
           expect(hovered).not.toBe(resting);
@@ -460,7 +468,7 @@ describe("a list whose rows open as a whole", () => {
           }
           // Held down, not released, so the press follows no link.
           await tab.mouse.down();
-          await tab.waitForTimeout(300);
+          await settled();
           const [, pressed] = await ground();
           expect(pressed).not.toBe(hovered);
           expect(pressed).not.toBe(resting);

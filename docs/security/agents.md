@@ -219,6 +219,16 @@ agent. It answers these, in writing, in the pull request:
     sign-in, fixed-host embeddings, monitoring and the report renderer; no URL
     outside the named transports joins them. The sync path adds no API relay,
     network or destination credential in API. See `threat_model.md` for each scope.
+- **No SQL to anfra but its own.** `runCompiled` in
+  `apps/api/src/semantic/engine.ts` is the only sender of `lang: "sql"`, and
+  it takes only a `RunnableSql`: SQL anfra compiled for the same request, from
+  this process or from a row whose MAC checked.
+  - Right: a faster read passes the `RunnableSql` the store gave it through
+    its proofs and on to `runCompiled`.
+  - Wrong: a new caller of `RunnableSql.fromCompile` or `fromStore`, `lang:
+    "sql"` in another request, or SQL that a route, an MCP tool, a file or an
+    unchecked row supplied. `run-compiled_security_test.ts` names the only
+    files that may hold each.
 - **No new container without the hardening**: a non-root user, a
   read-only root filesystem with tmpfs where it writes,
   `no-new-privileges`, every capability dropped, memory and CPU limits, a

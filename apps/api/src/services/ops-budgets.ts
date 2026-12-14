@@ -34,13 +34,21 @@ const UNITS = {
   step_peak_rss_bytes: "bytes",
   embedding_month_micro_usd: "micro_usd",
 } as const;
+// A chain asked to load no source builds new marts from old rows, so its age
+// counts from the last load that passed before it.
 const TRANSFORM = `select run.status,run.finished_at,
-  (extract(epoch from ($1::timestamptz-coalesce(run.finished_at,run.started_at)))*1000)::text as age,
+  (extract(epoch from ($1::timestamptz-coalesce(loaded.at,run.finished_at,run.started_at)))*1000)::text as age,
   build.wall_ms,build.status as step_status
 from run left join lateral (
   select wall_ms,status from run_step where run_id=run.id and kind='dbt_build'
     and started_at < $1::timestamptz order by started_at desc,id desc limit 1
-) build on true
+) build on true left join lateral (
+  select max(load.started_at+load.wall_ms*interval '1 millisecond') as at
+  from run_step skipped join run_step load on load.id<skipped.id
+  join run loading on loading.id=load.run_id and loading.trigger != 'bench'
+  where skipped.run_id=run.id and skipped.name='load' and skipped.kind='ops'
+    and skipped.status='skipped' and load.kind='dlt_pipeline' and load.status='passed'
+) loaded on true
 where run.git_sha=$2 and run.trigger != 'bench' and run.started_at < $1::timestamptz
   and (run.job in ('transform','chain') or build.status is not null)
   and (build.status is not null or run.status = 'running')
@@ -207,7 +215,7 @@ export function createOpsBudgets({
       );
       freshness.code = "transform_freshness";
       freshness.suggestion =
-        "Run a successful transform of the current Git SHA within 24 hours.";
+        "Run a chain that loads the sources, on the current Git SHA, within 24 hours.";
       observations.push(freshness);
       await db.query("commit");
       finished = true;

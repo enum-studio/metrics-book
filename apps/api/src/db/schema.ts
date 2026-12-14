@@ -1731,9 +1731,11 @@ export const queryExecution = pgTable(
   ],
 );
 
-// Compiled SQL shared by api processes (services/compiled-sql-store.ts): SQL
-// and what it was compiled from, never a decision, mask or row. Only requests
-// without row rules, as query_execution keeps; out of backups, like it.
+// Compiled SQL shared by api processes (services/compiled-sql-store.ts): SQL,
+// its columns and what it was compiled from, never a decision, mask or row.
+// anfra may run it without compiling it again, so a row counts only under a
+// MAC the api alone can make; a row without one is compiled again. Only
+// requests without row rules, as query_execution keeps; out of backups, like it.
 export const compiledSql = pgTable(
   "compiled_sql",
   {
@@ -1748,6 +1750,12 @@ export const compiledSql = pgTable(
     usedAt: timestamp("used_at", { withTimezone: true })
       .notNull()
       .default(sql`clock_timestamp()`),
+    /** The data source the SQL runs on: `serve`, the only one a project has. */
+    dataSource: text("data_source"),
+    /** The compile's columns as JSON text, exactly as the api MACs it. */
+    columns: text("columns"),
+    /** HMAC-SHA256 over the row, under a key derived from the masking key. */
+    mac: text("mac"),
   },
   (table) => [
     primaryKey({ columns: [table.key, table.compiler] }),
@@ -1759,6 +1767,10 @@ export const compiledSql = pgTable(
     check(
       "compiled_sql_bytes_check",
       sql`octet_length(${table.sql}) <= 262144 and octet_length(${table.aql}) <= 65536 and (${table.input} is null or octet_length(${table.input}::text) <= 65536)`,
+    ),
+    check(
+      "compiled_sql_run_check",
+      sql`(${table.mac} is null or ${table.mac} ~ '^[0-9a-f]{64}$') and (${table.columns} is null or octet_length(${table.columns}) <= 65536) and (${table.dataSource} is null or char_length(${table.dataSource}) between 1 and 200)`,
     ),
   ],
 );

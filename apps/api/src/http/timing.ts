@@ -531,6 +531,27 @@ export function timeEngine<T extends SemanticEngine>(engine: T): T {
   timeMethods(engine, "compile", ["compile"]);
   const query = engine.query.bind(engine);
   const queryRows = engine.queryRows.bind(engine);
+  const runCompiled = engine.runCompiled?.bind(engine);
+  type Rows = Parameters<SemanticEngine["queryRows"]>[1];
+  // Proofs and masking decisions made while an answer streams are mask time.
+  const masked = (
+    input: Pick<Rows, "verifyPlan" | "onHeader">,
+  ): Pick<Rows, "verifyPlan" | "onHeader"> => ({
+    ...(input.verifyPlan && {
+      verifyPlan: (sql: string) =>
+        timed("mask", () => input.verifyPlan?.(sql) ?? Promise.resolve()),
+    }),
+    ...(input.onHeader && {
+      onHeader: (
+        columns: Parameters<NonNullable<Rows["onHeader"]>>[0],
+        fields: string[],
+      ) =>
+        timed(
+          "mask",
+          () => input.onHeader?.(columns, fields) ?? Promise.resolve(),
+        ),
+    }),
+  });
   const measured = async <R extends { timings: QueryTimings }>(
     work: () => Promise<R>,
   ): Promise<R> => {
@@ -548,28 +569,13 @@ export function timeEngine<T extends SemanticEngine>(engine: T): T {
   engine.query = (principal, input) => measured(() => query(principal, input));
   engine.queryRows = (principal, input, onBatch) =>
     measured(() =>
-      queryRows(
-        principal,
-        {
-          ...input,
-          ...(input.verifyPlan && {
-            verifyPlan: (sql: string) =>
-              timed("mask", () => input.verifyPlan?.(sql) ?? Promise.resolve()),
-          }),
-          ...(input.onHeader && {
-            onHeader: (
-              columns: Parameters<NonNullable<typeof input.onHeader>>[0],
-              fields: string[],
-            ) =>
-              timed(
-                "mask",
-                () => input.onHeader?.(columns, fields) ?? Promise.resolve(),
-              ),
-          }),
-        },
-        onBatch,
-      ),
+      queryRows(principal, { ...input, ...masked(input) }, onBatch),
     );
+  if (runCompiled !== undefined)
+    engine.runCompiled = (principal, input, onBatch) =>
+      measured(() =>
+        runCompiled(principal, { ...input, ...masked(input) }, onBatch),
+      );
   return engine;
 }
 

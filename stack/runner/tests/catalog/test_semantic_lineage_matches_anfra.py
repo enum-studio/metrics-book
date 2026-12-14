@@ -42,6 +42,21 @@ KNOWN_ANFRA_OMISSIONS = (
         "dim_ecommerce_high_level__dates.calendar_date",
         "with_relationships_right_endpoint",
     ),
+    (
+        "metric:ecommerce_inventory.latest_share_of_variants_out_of_stock",
+        "dim_products_base__variants.is_variant_for_sale",
+        "model_measure_filter_on_another_model",
+    ),
+    (
+        "metric:ecommerce_inventory.number_of_variant_days_out_of_stock",
+        "dim_products_base__variants.is_variant_for_sale",
+        "model_measure_filter_on_another_model",
+    ),
+    (
+        "metric:ecommerce_inventory.total_estimated_lost_net_sales_excl_vat",
+        "dim_products_base__variants.is_variant_for_sale",
+        "model_measure_filter_on_another_model",
+    ),
 )
 KNOWN_ANFRA_OMISSIONS_BY_METRIC = {
     metric_id: {
@@ -165,10 +180,12 @@ def test_every_template_metric_matches_real_anfra(
                         target,
                         result,
                     )
+                    # anfra also links a metric to its tags, and does not list them.
                     dependencies[target] = [
                         nodes[link["to"]]
                         for link in (roots[0].get("links", []) if roots else [])
                         if link["type"] == "refers"
+                        and not link["to"].startswith("aml.tag:")
                     ]
                 for node in dependencies[target]:
                     name = node["props"]["fqn"]

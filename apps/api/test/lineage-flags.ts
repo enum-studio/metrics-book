@@ -1,3 +1,4 @@
+import { eachRun } from "./engine-runs.js";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -220,16 +221,13 @@ export function switchDuringQuery(
       runs.push(run);
     })());
   return {
-    engine: {
-      ...engine,
-      queryRows: async (principal, input, onBatch) => {
-        if (when === "query") await begin();
-        return engine.queryRows(principal, input, async (rows, signal) => {
-          if (when === "batch") await begin();
-          await onBatch(rows, signal);
-        });
-      },
-    },
+    engine: eachRun(engine, async (run, principal, input, onBatch) => {
+      if (when === "query") await begin();
+      return run(principal, input, async (rows, signal) => {
+        if (when === "batch") await begin();
+        await onBatch(rows, signal);
+      });
+    }),
     runs,
     drop: async () => {
       await db.query("delete from run where id = any($1::uuid[])", [runs]);

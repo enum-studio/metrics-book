@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -5,6 +6,7 @@ import { roleUrl } from "../../test/database.js";
 import { createLogger } from "../log.js";
 import { SOURCE_CHECK_PREFIX } from "./query-masking.js";
 import {
+  compiledHere,
   compiledSqlCache,
   compiledSqlKey,
   nextUtcDayOf,
@@ -35,6 +37,10 @@ beforeEach(async () => {
 
 const DIGEST = "a".repeat(64);
 const SALES = "explore { measures { total_net_sales_excl_vat } }";
+// Stands for the key AUTH_SECRET gives every process of one deployment.
+const MASKING_KEY = Buffer.alloc(32, 7);
+/** SQL this process compiled, as a run keeps it. */
+const held = (sql: string) => compiledHere({ sql });
 const logs: string[] = [];
 const logger = createLogger("debug", (line) => logs.push(line));
 
@@ -101,11 +107,14 @@ function apiProcess(
       }),
     },
     logger,
+    maskingKey: MASKING_KEY,
     now: options.now,
     ...(options.admission && { admission: options.admission }),
     ...(options.bootMs !== undefined && { bootMs: options.bootMs }),
   });
-  return { store, compiles };
+  const sql = async (key: string, stored?: boolean) =>
+    (await store.get(key, stored))?.sql;
+  return { store, compiles, sql };
 }
 
 async function rows() {
@@ -130,7 +139,7 @@ describe("compiled SQL shared across api processes", () => {
   it("serves one process's compile to another, under the same compiler", async () => {
     const sales = compile(SALES);
     const first = apiProcess();
-    first.store.set(sales.key, "select 1", sales);
+    first.store.set(sales.key, held("select 1"), sales);
     expect(await stored(1)).toEqual([
       {
         key: sales.key,
@@ -138,43 +147,43 @@ describe("compiled SQL shared across api processes", () => {
         sql: "select 1",
       },
     ]);
-    expect(await apiProcess().store.get(sales.key)).toBe("select 1");
+    expect(await apiProcess().sql(sales.key)).toBe("select 1");
     // Another anfra, or another week start, compiled nothing it may serve.
     expect(
-      await apiProcess({ version: "0.26.0" }).store.get(sales.key),
+      await apiProcess({ version: "0.26.0" }).sql(sales.key),
     ).toBeUndefined();
   });
 
   it("keeps a row-scoped compile in this process only", async () => {
     const sales = compile(SALES);
     const own = apiProcess();
-    own.store.set(sales.key, "select 1");
-    expect(await own.store.get(sales.key)).toBe("select 1");
+    own.store.set(sales.key, held("select 1"));
+    expect(await own.sql(sales.key)).toBe("select 1");
     await delay(100);
     expect(await rows()).toEqual([]);
-    expect(await apiProcess().store.get(sales.key)).toBeUndefined();
+    expect(await apiProcess().sql(sales.key)).toBeUndefined();
   });
 
   it("drops a changed plan everywhere and does not read it back", async () => {
     const sales = compile(SALES);
     let clock = Date.now();
     const own = apiProcess({ now: () => clock });
-    own.store.set(sales.key, "select 1", sales);
+    own.store.set(sales.key, held("select 1"), sales);
     await stored(1);
     // Another process stores it again before the drop has reached Postgres.
     own.store.delete(sales.key);
     await stored(0);
-    apiProcess().store.set(sales.key, "select 1", sales);
+    apiProcess().store.set(sales.key, held("select 1"), sales);
     await stored(1);
-    expect(await own.store.get(sales.key)).toBeUndefined();
+    expect(await own.sql(sales.key)).toBeUndefined();
     clock += 61_000;
-    expect(await own.store.get(sales.key)).toBe("select 1");
+    expect(await own.sql(sales.key)).toBe("select 1");
   });
 
   it("stores no SQL larger than the evidence table holds", async () => {
     const sales = compile(SALES);
     const own = apiProcess();
-    own.store.set(sales.key, "x".repeat(STORED_SQL_BYTES + 1), sales);
+    own.store.set(sales.key, held("x".repeat(STORED_SQL_BYTES + 1)), sales);
     await delay(100);
     expect(await rows()).toEqual([]);
   });
@@ -186,11 +195,11 @@ describe("compiled SQL shared across api processes", () => {
       "explore { measures { total_net_sales_excl_vat } filters { orders.day matches @(last 7 days) } }",
       "b".repeat(64),
     );
-    before.store.set(sales.key, "select 'old sales'", sales);
-    before.store.set(rolling.key, "select 'old rolling'", rolling);
+    before.store.set(sales.key, held("select 'old sales'"), sales);
+    before.store.set(rolling.key, held("select 'old rolling'"), rolling);
     await stored(2);
     const kept = compile("explore { measures { order_count } }");
-    apiProcess().store.set(kept.key, "select 'orders'", kept);
+    apiProcess().store.set(kept.key, held("select 'orders'"), kept);
     await stored(3);
 
     const after = apiProcess({
@@ -206,17 +215,17 @@ describe("compiled SQL shared across api processes", () => {
     expect(after.store.takePreloaded()).toEqual([]);
     expect(after.compiles.sort()).toEqual([SALES, rolling.aql].sort());
     // Nothing on the request path waits on Postgres or anfra for these.
-    expect(await after.store.get(kept.key)).toBe("select 'orders'");
-    expect(await after.store.get(compile(SALES).key)).toBe(
+    expect(await after.sql(kept.key)).toBe("select 'orders'");
+    expect(await after.sql(compile(SALES).key)).toBe(
       `select 'new' /* ${SALES} */`,
     );
     // A relative period of a day or coarser is kept for this UTC day only,
     // under a key that holds the day.
-    expect(await after.store.get(compile(rolling.aql).key)).toBeUndefined();
+    expect(await after.sql(compile(rolling.aql).key)).toBeUndefined();
     const today = utcDayOf(Date.now());
-    expect(
-      await after.store.get(compiledSqlKey(compile(rolling.aql), today)),
-    ).toBe("select 1 where day >= date '2026-12-04'");
+    expect(await after.sql(compiledSqlKey(compile(rolling.aql), today))).toBe(
+      "select 1 where day >= date '2026-12-04'",
+    );
     expect(logs.join("\n")).not.toContain("select");
   });
 
@@ -239,7 +248,7 @@ describe("compiled SQL shared across api processes", () => {
     // ecommerce_site has no digest of its own: keyed by the whole source's.
     const site = compile(VISITS, "b".repeat(64), "ecommerce_site");
     for (const each of [sales, returns, site])
-      before.store.set(each.key, `select '${each.aql}'`, each);
+      before.store.set(each.key, held(`select '${each.aql}'`), each);
     await stored(3);
 
     // The deploy changed what ecommerce_sales reads, and so the whole digest.
@@ -253,12 +262,10 @@ describe("compiled SQL shared across api processes", () => {
     expect(
       after.compiles.filter((each) => !each.startsWith("probe ")).sort(),
     ).toEqual([SALES, VISITS].sort());
-    expect(await after.store.get(returns.key)).toBe(`select '${RETURNS}'`);
-    expect(await after.store.get(compile(SALES, changed).key)).toBeDefined();
+    expect(await after.sql(returns.key)).toBe(`select '${RETURNS}'`);
+    expect(await after.sql(compile(SALES, changed).key)).toBeDefined();
     expect(
-      await after.store.get(
-        compile(VISITS, "f".repeat(64), "ecommerce_site").key,
-      ),
+      await after.sql(compile(VISITS, "f".repeat(64), "ecommerce_site").key),
     ).toBeDefined();
   });
 
@@ -272,24 +279,24 @@ describe("compiled SQL shared across api processes", () => {
     };
     const key = compiledSqlKey(rolling, rolling.utcDay);
     const before = apiProcess({ now: () => yesterday }).store;
-    before.set(key, "select 'yesterday'", rolling);
+    before.set(key, held("select 'yesterday'"), rolling);
     // SQL no day changes is not compiled again for a new day.
     const sales = { ...compile(SALES), utcDay: rolling.utcDay };
-    before.set(sales.key, "select 'sales'", sales);
+    before.set(sales.key, held("select 'sales'"), sales);
     await stored(2);
     const after = apiProcess();
     const report = await after.store.warm();
     expect(report).toMatchObject({ recompiled: 1, left: 0 });
     expect(after.compiles).toEqual([rolling.aql]);
-    expect(
-      await after.store.get(compiledSqlKey(rolling, utcDayOf(Date.now()))),
-    ).toBe(`select /* ${rolling.aql} */ 1`);
+    expect(await after.sql(compiledSqlKey(rolling, utcDayOf(Date.now())))).toBe(
+      `select /* ${rolling.aql} */ 1`,
+    );
   });
   it("loads every dataset into anfra at boot, the most recently used first, before compiling again", async () => {
     const old = "b".repeat(64);
     const before = apiProcess({ digest: old });
     const sales = compile(SALES, old);
-    before.store.set(sales.key, "select 1", sales);
+    before.store.set(sales.key, held("select 1"), sales);
     await stored(1);
     const after = apiProcess({ datasets: ["a_dataset", "ecommerce_sales"] });
     const report = await after.store.warm();
@@ -303,7 +310,7 @@ describe("compiled SQL shared across api processes", () => {
 
   it("loads every dataset again after anfra restarts, the most recently used first, once per overlapping restart, and never after close", async () => {
     const sales = compile(SALES);
-    apiProcess().store.set(sales.key, "select 1", sales);
+    apiProcess().store.set(sales.key, held("select 1"), sales);
     await stored(1);
     const api = apiProcess({ datasets: ["a_dataset", "ecommerce_sales"] });
     const first = api.store.reprobe();
@@ -334,11 +341,15 @@ describe("compiled SQL shared across api processes", () => {
     );
     const sales = compile(SALES);
     const before = apiProcess({ now: () => late });
-    before.store.set(compiledSqlKey(rolling, today), compiled(rolling.aql), {
-      ...rolling,
-      utcDay: today,
-    });
-    before.store.set(sales.key, "select 'sales'", sales);
+    before.store.set(
+      compiledSqlKey(rolling, today),
+      held(compiled(rolling.aql)),
+      {
+        ...rolling,
+        utcDay: today,
+      },
+    );
+    before.store.set(sales.key, held("select 'sales'"), sales);
     await stored(2);
     const api = apiProcess({ now: () => late, compiled });
     const report = await api.store.aheadOfMidnight();
@@ -359,7 +370,7 @@ describe("compiled SQL shared across api processes", () => {
     const morning = apiProcess({
       now: () => Date.parse(`${tomorrow}T08:00:00.000Z`),
     });
-    expect(await morning.store.get(compiledSqlKey(rolling, tomorrow))).toBe(
+    expect(await morning.sql(compiledSqlKey(rolling, tomorrow))).toBe(
       `select 1 where day >= date '${tomorrow}'`,
     );
     expect(morning.compiles).toEqual([]);
@@ -388,10 +399,14 @@ describe("compiled SQL shared across api processes", () => {
       [recent, 6],
       [stale, 8],
     ] as const) {
-      api.store.set(compiledSqlKey(request, today), compiled(request.aql), {
-        ...request,
-        utcDay: today,
-      });
+      api.store.set(
+        compiledSqlKey(request, today),
+        held(compiled(request.aql)),
+        {
+          ...request,
+          utcDay: today,
+        },
+      );
       await delay(50);
       await migrator.query(
         "update compiled_sql set used_at = clock_timestamp() - make_interval(days => $2) where aql = $1",
@@ -431,24 +446,41 @@ describe("compiled SQL shared across api processes", () => {
 
   it("reads a row-scoped request from this process's memory only", async () => {
     const sales = compile(SALES);
-    apiProcess().store.set(sales.key, "select 1", sales);
+    apiProcess().store.set(sales.key, held("select 1"), sales);
     await stored(1);
-    expect(await apiProcess().store.get(sales.key, false)).toBeUndefined();
+    expect(await apiProcess().sql(sales.key, false)).toBeUndefined();
+  });
+
+  it("checks held SQL outside the request that ran it", async () => {
+    const request = new AsyncLocalStorage<string>();
+    const seen: (string | undefined)[] = [];
+    const own = apiProcess({
+      compiled: () => {
+        seen.push(request.getStore());
+        return "select 1";
+      },
+    });
+    const { key, ...asked } = compile(SALES);
+    request.run("a reader's", () => {
+      own.store.recheck({
+        key,
+        sql: "select 1",
+        request: { dataset: asked.dataset, aql: asked.aql, input: undefined },
+      });
+    });
+    await own.store.settled();
+    expect(seen).toEqual([undefined]);
   });
 
   it("reads back at most its byte budget at boot", async () => {
-    const day = utcDayOf(Date.now());
     const size = 250_000;
     const rows = Math.ceil((PRELOADED_SQL_BYTES * 1.25) / size);
-    await migrator.query(
-      `insert into compiled_sql
-         (key, compiler, dataset, aql, semantic_source_digest, utc_day, sql, used_at)
-       select encode(sha256(convert_to('row ' || n, 'UTF8')), 'hex'),
-              'anfra 0.25.1; week monday', 'ecommerce_sales', 'explore { }',
-              $1, $2, repeat('x', $3), clock_timestamp() - make_interval(secs => n)
-         from generate_series(1, $4) n`,
-      [DIGEST, day, size, rows],
-    );
+    const writer = apiProcess();
+    for (let at = 0; at < rows; at += 1) {
+      const asked = compile(`explore { measures { m${String(at)} } }`);
+      writer.store.set(asked.key, held("x".repeat(size)), asked);
+    }
+    await stored(rows);
     const report = await apiProcess().store.warm();
     expect(report.preloaded).toBe(Math.floor(PRELOADED_SQL_BYTES / size));
   });
@@ -462,7 +494,7 @@ describe("compiled SQL shared across api processes", () => {
     const before = apiProcess({ digest: old });
     for (const aql of [...refused, SALES]) {
       const request = compile(aql, old);
-      before.store.set(request.key, "select 1", request);
+      before.store.set(request.key, held("select 1"), request);
     }
     await stored(3);
     const after = apiProcess();
@@ -477,7 +509,7 @@ describe("compiled SQL shared across api processes", () => {
     );
     apiProcess({ digest: "b".repeat(64) }).store.set(
       asked.key,
-      "select 'old'",
+      held("select 'old'"),
       asked,
     );
     await stored(1);
@@ -523,7 +555,7 @@ describe("compiled SQL shared across api processes", () => {
       STORED_COMPILE_DAYS - PLANNED_COMPILE_DAYS + 0.1,
     );
     // A reader's read finds it, and marks it read.
-    expect(await apiProcess().store.get(compile(SALES).key)).toBe(
+    expect(await apiProcess().sql(compile(SALES).key)).toBe(
       `select /* ${SALES} */ 1`,
     );
   });
@@ -599,18 +631,16 @@ describe("compiled SQL shared across api processes", () => {
     const rollingKey = compiledSqlKey(compile(rolling), tomorrow);
     // The running process holds both in memory, under the keys the next
     // day's first reader forms.
-    expect(await api.store.get(fixedKey, false)).toBe(
-      `select /* ${fixed} */ 1`,
-    );
-    expect(await api.store.get(rollingKey, false)).toBe(
+    expect(await api.sql(fixedKey, false)).toBe(`select /* ${fixed} */ 1`);
+    expect(await api.sql(rollingKey, false)).toBe(
       `select 1 where day >= date '${tomorrow}'`,
     );
     // Another process after midnight reads them without compiling.
     const morning = apiProcess({
       now: () => Date.parse(`${tomorrow}T00:00:45.000Z`),
     });
-    expect(await morning.store.get(fixedKey)).toBe(`select /* ${fixed} */ 1`);
-    expect(await morning.store.get(rollingKey)).toBe(
+    expect(await morning.sql(fixedKey)).toBe(`select /* ${fixed} */ 1`);
+    expect(await morning.sql(rollingKey)).toBe(
       `select 1 where day >= date '${tomorrow}'`,
     );
     expect(morning.compiles).toEqual([]);

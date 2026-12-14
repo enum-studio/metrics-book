@@ -91,6 +91,21 @@ Some marts cannot be skipped:
 
 Both refusals come after dbt has built, and nothing is published. Partial builds work on DuckDB; other warehouses refuse them with `partial_build_unsupported` before the chain loads anything. `state:modified+` selects changed code, not new data: a chain that should pick up new rows builds the models that read them.
 
+### Skip loading the sources
+
+A chain loads every source first, also when it builds one mart. A change to a model's code needs no new rows, so such a run can leave the load out:
+
+```bash
+mbr run chain --args '{"select": "fct_orders+", "skip_load": true}'
+```
+
+It builds from the rows the last load left. A chain loads unless you ask it not to, and a scheduled one always does. `mb ops run RUN_ID --json` shows such a run's `load` as `skipped`.
+
+- The last load must have loaded every source the project has now, and its run must have passed or gone on to build. Otherwise the chain refuses with `chain_load_incomplete` before it builds anything, because a load that failed or was stopped may have left half of its rows. A load by a core without `skip_load` does not count, so load once after that upgrade.
+- Every source and metric keeps the time its data last loaded, and the `transform_freshness` budget counts from the last load, not from this build.
+- A pass is not reported to monitoring, so it cannot clear the alert of a chain that fails. A failure is reported, and its alert clears at the next chain that loads.
+- A change under `pipelines/` or `records/`, such as a column to drop before load, takes effect at the next load. Run a full chain for it.
+
 ## Rebuild an incremental mart from scratch
 
 An incremental model is added to on each run. When it has to be built again from nothing, such as after a column was removed or changed type, run the chain with `full_refresh` in the jobs service:

@@ -22,6 +22,7 @@ from metrics_book.semantic_source import read_semantic_source
 from metrics_book.templates.library import library_root
 from metrics_book_runner.artifacts import read_file
 from metrics_book_runner.catalog.dbt import (
+    KEPT_TRACES,
     Artifact,
     drop_unpublished_comments,
     generate_artifacts,
@@ -273,7 +274,9 @@ def run(context: JobContext) -> None:
         sources = read_sources(
             context.project.root, context.warehouse, context.project.stack.schedules
         )
-        transform = read_dbt(manifest, catalog, sources, context.warehouse.sql_dialect)
+        transform = read_dbt(
+            manifest, catalog, sources, context.warehouse.sql_dialect, KEPT_TRACES
+        )
         # The model each served mart relation is, as the lineage step
         # records it: an AML model's table_name names the relation.
         aliases = {
@@ -301,6 +304,7 @@ def run(context: JobContext) -> None:
             # The flags the lineage step wrote before publish, copied for display.
             flags=read_flags(context),
             packages=locked_revisions(context.project.root),
+            kept=KEPT_TRACES,
         )
         graph = read_terms(context.project.root, graph)
         graph = read_reports(context.project.root, graph)

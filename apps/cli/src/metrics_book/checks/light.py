@@ -408,5 +408,28 @@ def without_docker(
                 )
             )
         else:
-            filtered.append(invocation)
+            # A web test against a stack starts its containers itself.
+            stack = [test for test in invocation.tests if ".stack.test." in test.name]
+            if not stack:
+                filtered.append(invocation)
+                continue
+            excluded.extend(test.as_posix() for test in stack)
+            if len(stack) == len(invocation.tests):
+                continue
+            count = len(invocation.tests)
+            filtered.append(
+                replace(
+                    invocation,
+                    argv=(
+                        *invocation.argv[:-count],
+                        *(
+                            each
+                            for each in invocation.argv[-count:]
+                            if ".stack.test." not in each
+                        ),
+                    ),
+                    tests=tuple(test for test in invocation.tests if test not in stack),
+                    services=frozenset(),
+                )
+            )
     return filtered, excluded

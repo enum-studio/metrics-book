@@ -30,6 +30,19 @@ const overview = {
   sections: [],
 };
 
+const store = {
+  ...overview,
+  path: "stores/[store]",
+  parameter: "store",
+  subpages: ["stores/[store]/usage"],
+};
+const usage = {
+  ...overview,
+  path: "stores/[store]/usage",
+  parameter: "store",
+  parent: "stores/[store]",
+};
+
 let ticking = false;
 afterEach(() => {
   ticking = false;
@@ -70,7 +83,7 @@ function service(
   const audit: AuditLog = { record: () => Promise.resolve() };
   const pages = {
     shell: { groups: [], filters: [], exports: [], csv: true },
-    pages: [overview],
+    pages: [overview, store, usage],
     actions,
     record_types: [],
     goals: [],
@@ -161,4 +174,23 @@ it("decides a page export's page before it asks about any dataset", async () => 
     pageService.getPage(exporting, "overview"),
   ).rejects.toMatchObject({ status: 404 });
   expect(asked.map(({ kind }) => kind)).toEqual(["page"]);
+});
+
+it("reads an entity page for a key that holds a colon, a slash and a space", async () => {
+  const { pageService } = service();
+  const key = "AE:12/3 b";
+  // As withParameter and the web app's links write the path.
+  for (const path of ["stores/AE:12%2F3 b", "stores/AE:12%2F3 b/usage"])
+    await expect(pageService.resolvePage(person, path)).resolves.toMatchObject({
+      value: key,
+    });
+  const page = await pageService.getPage(person, "stores/AE:12%2F3 b");
+  expect(page.family?.tabs.map((tab) => tab.path)).toEqual([
+    "stores/AE:12%2F3 b",
+    "stores/AE:12%2F3 b/usage",
+  ]);
+  // A deeper address that names no page is still not found.
+  await expect(
+    pageService.resolvePage(person, "stores/AE:12/3 b"),
+  ).rejects.toMatchObject({ status: 404 });
 });

@@ -1,3 +1,4 @@
+import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "../services/ui.js";
 import pg from "pg";
 import { roleUrl, superuserUrl } from "../../test/database.js";
@@ -487,15 +488,10 @@ it("proves a kept answer's plan again for each row-scoped ask, before any row le
   let runs = 0;
   const counted = {
     ...serving,
-    engine: {
-      ...serving.engine,
-      queryRows: (
-        ...args: Parameters<typeof serving.engine.queryRows>
-      ): ReturnType<typeof serving.engine.queryRows> => {
-        runs++;
-        return serving.engine.queryRows(...args);
-      },
-    },
+    engine: eachRun(serving.engine, (run, ...args) => {
+      runs++;
+      return run(...args);
+    }),
   };
   const rule = { ...country };
   const { queries } = await services([rule], counted);

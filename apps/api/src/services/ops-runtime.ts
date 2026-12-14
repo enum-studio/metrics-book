@@ -22,14 +22,18 @@ import { createOpsJobs } from "./ops-jobs.js";
 import { createOpsQueries } from "./ops-queries.js";
 import { createOpsWork } from "./ops-work.js";
 import { warmPlanParser } from "../semantic/plan-syntax.js";
+import { recordRecheck } from "./compile-pages-ahead.js";
 import { compiledSqlCache } from "./compiled-sql.js";
 import { sharedCompiledSql, type PlannedPages } from "./compiled-sql-store.js";
-import { keptAnswerStore } from "./kept-answer-store.js";
+import { type KeptAnswerStore, keptAnswerStore } from "./kept-answer-store.js";
 import { createQueryEvidence } from "./query-evidence.js";
 import { createQueryService, type DatasetCatalog } from "./query.js";
 import type { QueryResultStore } from "./query-results-store.js";
 import type { RateLimiter } from "./rate-limit.js";
 import type { AheadRequest } from "./compile-ahead.js";
+
+/** How long closing waits for kept answers still being written or dropped. */
+const CLOSE_FLUSH_MS = 3_000;
 
 export function createOpsRuntime(deps: {
   databaseUrl: string;
@@ -45,6 +49,8 @@ export function createOpsRuntime(deps: {
   limiter: RateLimiter;
   catalog: DatasetCatalog;
   admitWarehouseQuery?: () => Promise<void>;
+  /** Derived from AUTH_SECRET: without it no stored compiled SQL is read back. */
+  maskingKey?: Buffer | undefined;
   /** Readers' anfra admission, which compiles ahead wait behind. */
   admission?: AheadAdmission;
   healthIntervalMs?: number;
@@ -113,6 +119,8 @@ export function createOpsRuntime(deps: {
     ...(deps.admission && { admission: deps.admission }),
     catalog: deps.catalog,
     logger: deps.logger,
+    maskingKey: deps.maskingKey,
+    rechecked: (batch) => recordRecheck(deps.audit, batch),
   });
   let result: { databaseOk: boolean; at: number } | undefined;
   let lastHealthy: number | undefined;
@@ -130,6 +138,7 @@ export function createOpsRuntime(deps: {
   let downAtBoot = false;
   let running: Promise<void> | undefined;
   let closed = false;
+  const answerStores: KeptAnswerStore[] = [];
   const checkEngine = (retry = true): Promise<void> =>
     probe().then(
       async (answer) => {
@@ -156,7 +165,11 @@ export function createOpsRuntime(deps: {
           const seen = anfraInstances.get(each.address);
           const fresh =
             seen === undefined ? !first || downAtBoot : each.instance !== seen;
-          if (fresh) void compiledSql.reprobe(each.address || undefined);
+          if (fresh) {
+            // What memory holds may be another compiler's SQL.
+            if (!first) compiledSql.anfraRestarted();
+            void compiledSql.reprobe(each.address || undefined);
+          }
           anfraInstances.set(each.address, each.instance);
         }
       },
@@ -246,15 +259,17 @@ export function createOpsRuntime(deps: {
       maskingKey: Buffer | undefined,
       ui: Ui,
       queryAnswers?: QueryAnswerCache,
-    ) =>
-      createQueryService({
+    ) => {
+      const keptAnswers = keptAnswerStore({
+        pool: compilePool,
+        compiler: compiledSql.compiler,
+        maskingKey,
+        logger: deps.logger,
+      });
+      answerStores.push(keptAnswers);
+      return createQueryService({
         ...(queryAnswers && { queryAnswers }),
-        keptAnswers: keptAnswerStore({
-          pool: compilePool,
-          compiler: compiledSql.compiler,
-          maskingKey,
-          logger: deps.logger,
-        }),
+        keptAnswers,
         ...(maskingKey && { maskingKey }),
         pool: evidencePool,
         logger: deps.logger,
@@ -268,7 +283,8 @@ export function createOpsRuntime(deps: {
         engine,
         compiledSql,
         evidence: createQueryEvidence(evidencePool, deps.gitSha),
-      }),
+      });
+    },
     /**
      * Before the api serves: loads the SQL parser every proof uses, then reads
      * back and compiles today's SQL.
@@ -296,6 +312,10 @@ export function createOpsRuntime(deps: {
       clearInterval(interval);
       await running;
       await compiledSql.close();
+      // What closing it dropped is still queued on the same pool.
+      await Promise.all(
+        answerStores.map((store) => store.flush(CLOSE_FLUSH_MS)),
+      );
       await Promise.all(pools.map((pool) => pool.end()));
     },
   };
