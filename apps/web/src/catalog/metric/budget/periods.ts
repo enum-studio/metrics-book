@@ -205,6 +205,9 @@ export const turned = (block: readonly string[][]): string[][] =>
 /** What each row of a pasted block is: a line of the grid or a period. */
 export type PastedRows = "line" | "period";
 
+/** One way to read a pasted block, and where a split's total stands in it. */
+export type Reading = { rows: PastedRows; total: "first" | "last" | null };
+
 /**
  * Every way a pasted block can be read. The grid places it only when there is
  * one: a number on the wrong month or country looks as right as any other.
@@ -212,30 +215,90 @@ export type PastedRows = "line" | "period";
 export function readingsOf(
   block: readonly string[][],
   room: {
-    /** The lines from the pasted cell on, a split's Total row included. */
-    lines: number;
+    /** The split's values from the pasted cell on. */
+    values: number;
     periods: number;
     split: boolean;
+    /** Where a row of sums may stand beside the values, or none for a level. */
+    totals: readonly ("first" | "last")[];
     /** The columns of numbers on screen: the target, and what came of it. */
     columns: number;
   },
-): PastedRows[] {
+): Reading[] {
   const height = block.length;
   const width = Math.max(0, ...block.map((row) => row.length));
   if (height === 0 || width === 0) return [];
   if (!room.split) {
-    if (width === 1) return ["period"];
+    // Longer than the periods left, it holds more than targets: sums, or a heading.
+    if (width === 1)
+      return height <= room.periods ? [{ rows: "period", total: null }] : [];
     // As wide as the grid, a row is a target beside its actual, not periods.
-    return height === 1 && width > room.columns ? ["line"] : [];
+    return height === 1 && width > room.columns && width <= room.periods
+      ? [{ rows: "line", total: null }]
+      : [];
   }
+  const read = (rows: PastedRows, lines: number, periods: number): Reading[] =>
+    periods > room.periods
+      ? []
+      : lines <= room.values
+        ? [{ rows, total: null }]
+        : lines === room.values + 1
+          ? room.totals.map((total) => ({ rows, total }))
+          : [];
   // A column runs down the fields under the one it was pasted into.
-  if (width === 1) return height <= room.lines ? ["line"] : [];
   return [
-    ...(height <= room.lines && width <= room.periods ? ["line" as const] : []),
-    ...(width <= room.lines && height <= room.periods
-      ? ["period" as const]
-      : []),
+    ...read("line", height, width),
+    ...(width === 1 ? [] : read("period", width, height)),
   ];
+}
+
+/** A block as lines of periods, without the total a reading found in it. */
+export function linesOf(
+  block: readonly string[][],
+  { rows, total }: Reading,
+): readonly string[][] {
+  const lines = rows === "line" ? block : turned(block);
+  return total === "first"
+    ? lines.slice(1)
+    : total === "last"
+      ? lines.slice(0, -1)
+      : lines;
+}
+
+/**
+ * Whether a row or column of a block adds up the ones next to it, as a
+ * quarter between its months does. Such a block fits the grid and still puts
+ * every number after the sum on the wrong period. Three or more make a sum: a
+ * quarter's months are three, and two that add up to a third are common.
+ */
+export function holdsSums(
+  block: readonly string[][],
+  valueOf: (entry: string) => string | null,
+): boolean {
+  const summed = (lines: readonly string[][]) => {
+    const numbers = lines.map((line) =>
+      line.map((entry) => {
+        const value = valueOf(entry);
+        return value === null ? Number.NaN : Number(value);
+      }),
+    );
+    const length = Math.max(0, ...numbers.map((line) => line.length));
+    const adds = (at: number, from: number, to: number) =>
+      numbers.some((line) => line[at] !== 0) &&
+      numbers.every((line) => {
+        const sum = line.slice(from, to).reduce((all, each) => all + each, 0);
+        const own = line[at] ?? Number.NaN;
+        return Math.abs(sum - own) <= Math.abs(own) * 1e-9;
+      });
+    for (let at = 0; at < length; at += 1) {
+      for (let from = at - 3; from >= 0; from -= 1)
+        if (adds(at, from, at)) return true;
+      for (let to = at + 4; to <= length; to += 1)
+        if (adds(at, at + 1, to)) return true;
+    }
+    return false;
+  };
+  return summed(block) || summed(turned(block));
 }
 
 /**
@@ -244,7 +307,7 @@ export function readingsOf(
  */
 export function foldsOf(
   periods: readonly Period[],
-): { key: string; label: string; columns: number[] }[] {
+): { from: string; label: string; columns: number[] }[] {
   const folds: Period[][] = [];
   periods.forEach((period, at) => {
     const starts =
@@ -259,7 +322,7 @@ export function foldsOf(
     const from = fold[0]?.from ?? "";
     const day = fold[0]?.grain === "day";
     return {
-      key: `${day ? "week" : "quarter"}|${from}`,
+      from,
       label: day
         ? runsOf(fold, new Set(fold.map((period) => period.from)))
         : labelOf("quarter", from),

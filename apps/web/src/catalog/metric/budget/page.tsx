@@ -53,20 +53,21 @@ import {
   daysOf,
   entryOf,
   foldsOf,
+  type Grain,
   GRAINS,
+  holdsSums,
   isClosed,
   labelOf,
+  linesOf,
   offeredYears,
+  type Period,
   periodsOf,
+  type Reading,
   readingsOf,
+  type RecordGrain,
   runsOf,
-  turned,
   typedValue,
   variance,
-  type Grain,
-  type PastedRows,
-  type Period,
-  type RecordGrain,
 } from "./periods";
 import { PasteSheet, type Pasted } from "./paste";
 import {
@@ -718,6 +719,9 @@ export function BudgetView({
   };
   const totalCell = (period: Period): Cell => {
     const { text, locked, plan } = totalOf(period);
+    const around = holding(period).find(
+      (part) => part.from < period.from || part.to > period.to,
+    );
     if (locked)
       return {
         kind: "locked",
@@ -725,7 +729,14 @@ export function BudgetView({
           ? `${PLAN_NOTE}. Enter values by ${(by ?? "").replaceAll("_", " ")} to set a target.`
           : (lockReason(model, period, by, now, ownerReason, holding(period)) ??
             "Entered at another level."),
-        text: text === null ? "No target" : format(text),
+        text:
+          text !== null
+            ? format(text)
+            : around !== undefined
+              ? `In ${labelOf(around.attach_grain as RecordGrain, around.from)}`
+              : holding(period).length > 0
+                ? "No single target"
+                : "No target",
         ...(plan ? { note: PLAN_NOTE } : {}),
       };
     return {
@@ -754,57 +765,125 @@ export function BudgetView({
     if (period === undefined) return [];
     const { from, label } = period;
     const cell = inputCell(value, period);
+    const shown =
+      by === null ? totalOf(period).text : targetShown(value, period);
     return [
       {
         label: by === null ? label : value,
+        ...(by === null ? {} : { within: label }),
+        set:
+          cell.kind === "input"
+            ? cell.text !== ""
+            : (shown !== null &&
+                !(cell.kind === "locked" && cell.note === PLAN_NOTE)) ||
+              // A longer target that holds the period is its target too.
+              holding(period).some(
+                (part) =>
+                  part.from <= from &&
+                  part.to >= period.to &&
+                  (by === null || valueOf(part) === value),
+              ),
         name: `${by === null ? "Target" : value} ${label}`,
         onPaste: (block) => {
           paste(block, line, column);
         },
-        ...(by === null
-          ? figuresOf(
-              period,
-              cell,
-              grid.data?.total.get(from),
-              totalOf(period).text,
-            )
-          : figuresOf(
-              period,
-              cell,
-              grid.data?.members.get(value)?.get(from),
-              targetShown(value, period),
-            )),
+        ...figuresOf(
+          period,
+          cell,
+          by === null
+            ? grid.data?.total.get(from)
+            : grid.data?.members.get(value)?.get(from),
+          shown,
+        ),
       },
     ];
   };
-  /** What a run of periods adds up to. A gap counts only what both sides have. */
+  /**
+   * What a run of periods adds up to, each target once: a longer one is not
+   * repeated in every period it holds, and one that reaches outside the run
+   * has no known part in it.
+   */
+  const targetOver = (some: readonly Period[]) => {
+    const [first] = some;
+    const last = some.at(-1);
+    const texts: string[] = [];
+    const counted = new Set<string>();
+    let covered = 0;
+    let around: string | null = null;
+    for (const period of some) {
+      const parts = holding(period);
+      if (parts.length === 0) {
+        const { text } = totalOf(period);
+        if (text !== null) {
+          covered += 1;
+          texts.push(text);
+        }
+        continue;
+      }
+      if (
+        targetOf(parts, period, budget.kind) !== null ||
+        parts.some((part) => part.from <= period.from && part.to >= period.to)
+      )
+        covered += 1;
+      for (const part of parts) {
+        if (counted.has(part.id)) continue;
+        counted.add(part.id);
+        if (part.from < (first?.from ?? "") || part.to > (last?.to ?? ""))
+          around = labelOf(part.attach_grain as RecordGrain, part.from);
+        else texts.push(...[budgetValue(part) ?? []].flat());
+      }
+    }
+    return {
+      text: around === null ? sumOf(texts) : null,
+      around,
+      covered,
+      whole: around === null && covered === some.length,
+    };
+  };
   const sumOfPeriods = (some: readonly Period[], last: Period): Figures => {
-    const targets = some.flatMap((period) => totalOf(period).text ?? []);
+    const { text, around, whole } = targetOver(some);
+    // Once the data has passed it, a day without rows is a day without sales.
     const actuals = some.flatMap(
       (period) => grid.data?.total.get(period.from) ?? [],
     );
-    const target = sumOf(targets);
-    const actual =
-      actuals.length === 0
-        ? undefined
-        : actuals.reduce((sum, value) => sum + value, 0);
     return figuresOf(
       last,
-      target === null
-        ? { kind: "text", text: "No target", tone: "muted" }
-        : { kind: "text", text: format(target) },
-      actual,
-      targets.length === some.length && actuals.length === some.length
-        ? target
-        : null,
+      text === null
+        ? {
+            kind: "text",
+            text: around === null ? "No target" : `In ${around}`,
+            tone: "muted",
+          }
+        : { kind: "text", text: format(text) },
+      actuals.length === 0
+        ? undefined
+        : actuals.reduce((sum, value) => sum + value, 0),
+      // Part of a target, or part of the actuals, is no comparison.
+      whole && !isFuture(last) ? text : null,
     );
+  };
+  /** A split's sum to compare with: none while a value that sold has no target. */
+  const splitSum = (period: Period) => {
+    const { text, plan } = totalOf(period);
+    const [part] = holding(period);
+    const level =
+      part === undefined ? model.levels.get(period.from) : dimensionOf(part);
+    const partial =
+      plan !== true &&
+      (level === undefined || level === by) &&
+      model.values.some(
+        (value) =>
+          (grid.data?.members.get(value)?.get(period.from) ?? 0) !== 0 &&
+          targetShown(value, period) === null,
+      );
+    return partial ? null : text;
   };
   const at = periods.map((period, column) => ({ period, column }));
   const isOpen = ({ period }: { period: Period }) => !isClosed(period, now);
-  const folded: (Omit<TargetGroup, "open"> & { begins: boolean })[] =
+  const folded: (Omit<TargetGroup, "open" | "stuck"> & { begins: boolean })[] =
     by !== null
       ? at.map(({ period, column }) => ({
-          key: `${grain}|${period.from}`,
+          key: `${grain}|${by}|${period.from}`,
           label: period.label,
           // One period at a time: the first a person can still set.
           begins: at.find(isOpen)?.column === column,
@@ -815,7 +894,7 @@ export function BudgetView({
                   period,
                   totalCell(period),
                   grid.data?.total.get(period.from),
-                  totalOf(period).text,
+                  splitSum(period),
                 ),
               }
             : {}),
@@ -824,14 +903,14 @@ export function BudgetView({
           ),
         }))
       : amount && (byDay || grain === "month")
-        ? foldsOf(periods).flatMap(({ key, label, columns }) => {
+        ? foldsOf(periods).flatMap(({ from, label, columns }) => {
             const some = at.filter(({ column }) => columns.includes(column));
             const last = some.at(-1);
             return last === undefined
               ? []
               : [
                   {
-                    key,
+                    key: `${grain}||${from}`,
                     label,
                     // What is closed is read as its sum, unless all of it is.
                     begins: some.some(isOpen) || !at.some(isOpen),
@@ -844,26 +923,20 @@ export function BudgetView({
                 ];
           })
         : [];
-  const groups: TargetGroup[] = folded.map(({ begins, ...group }) => ({
-    ...group,
-    open:
-      (folds.get(group.key) ?? begins) ||
-      // A refused number is never folded away.
-      group.rows.some(
-        ({ target }) => target.kind === "input" && target.problem !== undefined,
-      ),
-  }));
+  const groups: TargetGroup[] = folded.map(({ begins, ...group }) => {
+    // A wrong or refused number is never folded away.
+    const stuck = group.rows.some(
+      ({ target }) => target.kind === "input" && target.problem !== undefined,
+    );
+    return { ...group, stuck, open: stuck || (folds.get(group.key) ?? begins) };
+  });
   const unfolded = groups.every((group) => group.open);
-  const yearTotal =
-    amount && !byDay
-      ? sumOf(periods.flatMap((period) => totalOf(period).text ?? []))
-      : null;
+  const yearSum = amount && !byDay ? targetOver(periods) : null;
 
-  const place = (pasted: Pasted, rows: PastedRows) => {
-    const block = rows === "line" ? pasted.block : turned(pasted.block);
+  const place = (pasted: Pasted, reading: Reading) => {
     const next = new Map(drafts);
     let lost = 0;
-    block.forEach((cells, line) => {
+    linesOf(pasted.block, reading).forEach((cells, line) => {
       const value = pasted.values[line];
       cells.forEach((entry, column) => {
         const period = pasted.periods[column];
@@ -900,9 +973,12 @@ export function BudgetView({
     }
     const columns = begun ? 3 : 1;
     const readings = readingsOf(block, {
-      // The Total on a split's period is one more row in a spreadsheet.
-      lines: by === null ? 1 : model.values.length - line + (amount ? 1 : 0),
+      values: by === null ? 1 : model.values.length - line,
       periods: periods.length - column,
+      // A sheet may hold the total over or under the values, and from a later
+      // value on only under them.
+      totals:
+        by === null || !amount ? [] : line === 0 ? ["first", "last"] : ["last"],
       split: by !== null,
       columns,
     });
@@ -911,6 +987,7 @@ export function BudgetView({
       values: (by === null ? [""] : model.values).slice(line),
       periods: periods.slice(column),
       readings,
+      summed: holdsSums(block, toValue),
       field:
         document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -925,6 +1002,8 @@ export function BudgetView({
       );
     else if (
       readings.length === 1 &&
+      only.total === null &&
+      !pasted.summed &&
       // As wide as the grid, a block may be targets beside their actuals.
       (width === 1 || (width > columns && !unlisted))
     )
@@ -1330,12 +1409,14 @@ export function BudgetView({
             >
               {/* A month by day says its sum in the bar, beside what it was. */}
               <p data-year-total className="text-ink-secondary">
-                {yearTotal !== null && (
+                {yearSum !== null && yearSum.text !== null && (
                   <>
                     {year} target{" "}
                     <span className="font-medium text-ink tabular-nums">
-                      {format(yearTotal)}
+                      {format(yearSum.text)}
                     </span>
+                    {!yearSum.whole &&
+                      ` from ${String(yearSum.covered)} of ${String(periods.length)} ${grain}s`}
                   </>
                 )}
               </p>
@@ -1346,7 +1427,9 @@ export function BudgetView({
                   setFolds(
                     new Map([
                       ...folds,
-                      ...groups.map(({ key }) => [key, !unfolded] as const),
+                      ...groups
+                        .filter(({ stuck }) => !stuck)
+                        .map(({ key }) => [key, !unfolded] as const),
                     ]),
                   );
                 }}
@@ -1372,28 +1455,20 @@ export function BudgetView({
               const open = groups.find((group) => group.key === key)?.open;
               setFolds(new Map(folds).set(key, open !== true));
             }}
-            onEdit={(key, text) => {
-              edit(key, text);
-              // A group open only for its wrong number stays open once that
-              // number is put right, with the person still in the field.
-              const group = groups.find(({ rows }) =>
-                rows.some(
-                  ({ target }) => target.kind === "input" && target.key === key,
-                ),
-              );
-              if (group !== undefined)
-                setFolds(new Map(folds).set(group.key, true));
+            onUse={(key) => {
+              setFolds((now) => new Map(now).set(key, true));
             }}
+            onEdit={edit}
           />
         </div>
       </div>
-      {asking !== null && by !== null && (
+      {asking !== null && (
         <PasteSheet
           pasted={asking}
-          by={by.replaceAll("_", " ")}
+          by={by?.replaceAll("_", " ") ?? null}
           grain={grain}
-          onPlace={(rows) => {
-            place(asking, rows);
+          onPlace={(reading) => {
+            place(asking, reading);
           }}
           onClose={reset}
         />

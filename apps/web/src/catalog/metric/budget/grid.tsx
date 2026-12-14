@@ -47,6 +47,10 @@ export type TargetRow = Figures & {
   label: string;
   /** What the field is called on its own: "DK Jan 2027". */
   name: string;
+  /** The group's name, read out with a label that means nothing without it. */
+  within?: string;
+  /** Whether a target is set here, which the plan data alone is not. */
+  set: boolean;
   onPaste: (block: string[][]) => void;
 };
 
@@ -55,6 +59,8 @@ export type TargetGroup = {
   key: string;
   label: string;
   open: boolean;
+  /** It holds a wrong or refused number, so it cannot fold. */
+  stuck: boolean;
   /** Left out for a level, which does not add up. */
   figures?: Figures;
   rows: readonly TargetRow[];
@@ -225,12 +231,18 @@ const isInput = (cell: Cell): cell is Extract<Cell, { kind: "input" }> =>
   cell.kind === "input";
 
 /** What a folded group would hide: how far it is filled in, and what is unsaved. */
-function progressOf(rows: readonly TargetRow[]): string | null {
+function progressOf({ rows, figures }: TargetGroup): string | null {
   const fields = rows.map((row) => row.target).filter(isInput);
-  if (fields.length === 0) return null;
-  const set = fields.filter((field) => field.text !== "").length;
+  const set = rows.filter((row) => row.set).length;
+  // With nothing left to fill in, a sum says it all unless it is of a part.
+  if (
+    fields.length === 0 &&
+    figures !== undefined &&
+    (set === 0 || set === rows.length)
+  )
+    return null;
   const changed = fields.filter((field) => field.changed === true).length;
-  return `${String(set)} of ${String(fields.length)} set${changed === 0 ? "" : `, ${String(changed)} changed`}`;
+  return `${String(set)} of ${String(rows.length)} set${changed === 0 ? "" : `, ${String(changed)} changed`}`;
 }
 
 /** A group's name, which folds and unfolds the rows under it. */
@@ -241,13 +253,19 @@ function GroupTitle({
   group: TargetGroup;
   onToggle: () => void;
 }) {
-  const progress = progressOf(group.rows);
+  const progress = progressOf(group);
   return (
     <button
       type="button"
       aria-expanded={group.open}
+      aria-disabled={group.stuck ? true : undefined}
+      title={
+        group.stuck ? "Correct the number in it before you fold it" : undefined
+      }
       className="flex w-full items-center gap-2 text-start max-lg:min-h-11 cards:-my-2.5"
-      onClick={onToggle}
+      onClick={() => {
+        if (!group.stuck) onToggle();
+      }}
     >
       <ChevronRight
         size={14}
@@ -278,6 +296,7 @@ export function BudgetGrid({
   groups,
   rows = [],
   onToggle,
+  onUse,
   onEdit,
 }: {
   corner: string;
@@ -287,32 +306,49 @@ export function BudgetGrid({
   /** The rows of a table that has no groups. */
   rows?: readonly TargetRow[];
   onToggle: (key: string) => void;
+  /** A field in the group is being filled in, so the group is to stay open. */
+  onUse: (key: string) => void;
   onEdit: (key: string, text: string) => void;
 }) {
   const figures = (
     { target, actual, variance }: Partial<Figures>,
     name: string,
-    onPaste: (block: string[][]) => void = () => undefined,
+    edit = onEdit,
+    paste: (block: string[][]) => void = () => undefined,
   ) =>
     [target, ...(compared ? [actual, variance] : [])].map((cell) =>
       cell === undefined ? null : (
-        <CellView cell={cell} label={name} onEdit={onEdit} onPaste={onPaste} />
+        <CellView cell={cell} label={name} onEdit={edit} onPaste={paste} />
       ),
     );
-  const rowOf = (row: TargetRow, nested: boolean) => (
+  const rowOf = (row: TargetRow, group?: TargetGroup) => (
     <DataRow
       key={row.name}
-      className={nested ? "cards:ms-4" : ""}
+      className={group === undefined ? "" : "cards:ms-4"}
       cells={[
-        nested ? (
+        group === undefined ? (
+          row.label
+        ) : (
           // As a card the row itself is set in, so its name is not.
           <span className={`block ps-6 ${compared ? "cards:ps-0" : ""}`}>
             {row.label}
+            {row.within !== undefined && (
+              <span className="sr-only"> {row.within}</span>
+            )}
           </span>
-        ) : (
-          row.label
         ),
-        ...figures(row, row.name, row.onPaste),
+        ...figures(
+          row,
+          row.name,
+          (key, text) => {
+            if (group !== undefined) onUse(group.key);
+            onEdit(key, text);
+          },
+          (block) => {
+            if (group !== undefined) onUse(group.key);
+            row.onPaste(block);
+          },
+        ),
       ]}
     />
   );
@@ -329,7 +365,7 @@ export function BudgetGrid({
       grouped={groups.length > 0}
     >
       {groups.length === 0
-        ? rows.map((row) => rowOf(row, false))
+        ? rows.map((row) => rowOf(row))
         : groups.map((group) => (
             <tbody key={group.key} role="rowgroup" data-group={group.label}>
               <DataRow
@@ -346,7 +382,7 @@ export function BudgetGrid({
                   ...figures(group.figures ?? {}, group.label),
                 ]}
               />
-              {group.open && group.rows.map((row) => rowOf(row, true))}
+              {group.open && group.rows.map((row) => rowOf(row, group))}
             </tbody>
           ))}
     </DataTable>

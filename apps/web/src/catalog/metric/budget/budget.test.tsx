@@ -308,8 +308,15 @@ const rowsShown = () =>
   [
     ...container.querySelectorAll<HTMLElement>("tr:has(> th[scope=row])"),
   ].filter((row) => !groupRows().includes(row));
-const rowLabels = () =>
-  rowsShown().map((row) => row.querySelector("th")?.textContent);
+/** What a row is called on screen, without what is read out beside it. */
+const seen = (cell: Element | null) => {
+  const copy = cell?.cloneNode(true) as Element | undefined;
+  copy?.querySelectorAll(".sr-only").forEach((hidden) => {
+    hidden.remove();
+  });
+  return copy?.textContent;
+};
+const rowLabels = () => rowsShown().map((row) => seen(row.querySelector("th")));
 const fold = (label: string) =>
   act(async () => {
     groupRows()[groupLabels().indexOf(label)]?.querySelector("button")?.click();
@@ -425,7 +432,7 @@ const cellAt = (label: string, month: number) => {
     split && (column !== -1 || label === "Total")
       ? groupRows()
       : rowsShown().filter(
-          (row) => !split || row.querySelector("th")?.textContent === label,
+          (row) => !split || seen(row.querySelector("th")) === label,
         );
   return rows[month - 1]?.querySelectorAll("td")[Math.max(column, 1) - 1];
 };
@@ -689,6 +696,24 @@ describe("rows that fold", () => {
     expect(input("DK Mar 2027")?.value).toBe("6");
   });
 
+  it("opens a folded month for a refused number and goes to it", async () => {
+    await splitOver(["DK", "SE"]);
+    await type("SE Feb 2027", "20");
+    await click("Collapse all");
+    expect(opened()).toEqual([]);
+    vi.spyOn(api, "POST").mockResolvedValue({
+      error: {
+        code: "records.split_conflict",
+        message: "Refused",
+        field: "items[0].value",
+      },
+      response: new Response(null, { status: 409 }),
+    });
+    await click("Review changes");
+    expect(opened()).toEqual(["Feb 2027"]);
+    expect(document.activeElement).toBe(input("SE Feb 2027"));
+  });
+
   it("folds a year's months by quarter, closed quarters first", async () => {
     seed(
       2026,
@@ -717,6 +742,76 @@ describe("rows that fold", () => {
     // November has no target and no actual, so the quarter has no variance.
     expect(groupRows()[3]?.querySelectorAll("td")[2]?.textContent).not.toMatch(
       /\d/u,
+    );
+  });
+
+  it("counts a longer target once, in the quarter and the year", async () => {
+    seed(2027, [
+      record("2027-01-01", "300", {}, "quarter"),
+      ...["04", "05", "06"].map((month) => record(`2027-${month}-01`, "100.5")),
+    ]);
+    await showFolded({ year: 2027 });
+    const sums = groupRows().map((row) => row.querySelector("td")?.textContent);
+    expect(sums[0]).toContain("300");
+    expect(sums[1]).toContain("30");
+    expect(sums[2]).toBe("No target");
+    expect(container.querySelector("[data-year-total]")?.textContent).toMatch(
+      /60[12].* from 6 of 12 months$/u,
+    );
+  });
+
+  it("says where a target is that reaches past the quarter", async () => {
+    seed(2027, [record("2027-01-01", "1200", {}, "year")]);
+    await showFolded({ year: 2027 });
+    expect(groupRows()[1]?.querySelector("td")?.textContent).toBe("In 2027");
+    const total = container.querySelector("[data-year-total]")?.textContent;
+    expect(total).toContain("1,200");
+    expect(total).not.toContain("from");
+  });
+
+  it("compares no half set month with the whole metric", async () => {
+    const sold = actuals([["2026-10-01", 1000]], [], {
+      DK: [["2026-10-01", 600]],
+      SE: [["2026-10-01", 400]],
+    });
+    const split = { member: "shop.country" };
+    seed(2026, [record("2026-10-01", "100", { country: "DK" })], sold, split);
+    await show({ year: 2026, by: "country" });
+    expect(groupRows()[9]?.textContent).toContain("1 of 2 set");
+    expect(monthCell("Variance", 10)).toBe("");
+    seed(
+      2026,
+      [
+        record("2026-10-01", "500", { country: "DK" }),
+        record("2026-10-01", "400", { country: "SE" }),
+      ],
+      sold,
+      split,
+    );
+    await show({ year: 2026, by: "country" });
+    expect(groupRows()[9]?.textContent).not.toContain("set");
+    expect(monthCell("Variance", 10)).toContain("100");
+  });
+
+  it("counts what a closed split of a level holds, which has no sum", async () => {
+    seed(
+      2025,
+      [record("2025-10-01", "80", { country: "DK" })],
+      actuals([], [], { DK: [["2025-10-01", 70]], SE: [["2025-10-01", 90]] }),
+      { member: "shop.country" },
+    );
+    await showFolded(
+      { year: 2025, by: "country" },
+      { budget: { ...BUDGET, kind: "level" } },
+    );
+    expect(groupRows()[9]?.textContent).toContain("1 of 2 set");
+    expect(groupRows()[8]?.textContent).toContain("0 of 2 set");
+  });
+
+  it("reads out the month with each value of a split", async () => {
+    await splitOver(["DK", "SE"]);
+    expect(rowsShown()[0]?.querySelector("th")?.textContent).toBe(
+      "DK Jan 2027",
     );
   });
 
@@ -865,26 +960,76 @@ describe("a block pasted into a split", () => {
     });
   });
 
-  it("never reads a Total row as a month", async () => {
+  it.each([
+    ["last", "1\t10\n2\t20\n3\t30\n"],
+    ["first", "3\t30\n1\t10\n2\t20\n"],
+  ])(
+    "asks where the total stands, and leaves it out: %s",
+    async (at, block) => {
+      await splitOver(["DK", "SE"]);
+      await pasteInto("DK Jan 2027", block);
+      expect(filled()).toEqual({});
+      await click(`Fill in by country, total ${at}`);
+      expect(filled()).toEqual({
+        "DK Jan 2027": "1",
+        "DK Feb 2027": "10",
+        "SE Jan 2027": "2",
+        "SE Feb 2027": "20",
+      });
+      // The total was left out as the preview said, so nothing is amiss.
+      expect(container.textContent).not.toContain("had no editable target");
+    },
+  );
+
+  it("names each number in the preview as it would be filled in", async () => {
     await splitOver(["DK", "SE"]);
-    // DK, SE and Total for January and February.
-    await pasteInto("DK Jan 2027", "1\t10\n2\t20\n3\t30\n");
+    await pasteInto("DK Jan 2027", "300\n100\n200\n");
     expect(filled()).toEqual({});
-    await click("Fill in by country");
-    expect(filled()).toEqual({
-      "DK Jan 2027": "1",
-      "DK Feb 2027": "10",
-      "SE Jan 2027": "2",
-      "SE Feb 2027": "20",
-    });
-    expect(container.textContent).toContain(
-      "2 pasted cells had no editable target.",
+    const previews = [...(sheet()?.querySelectorAll("section") ?? [])].map(
+      (section) => [
+        section.querySelector("h3")?.textContent,
+        ...[...section.querySelectorAll("tr")].map((row) =>
+          [...row.children].map((cell) => cell.textContent).join(" "),
+        ),
+      ],
     );
+    expect(previews).toEqual([
+      [
+        "Country down, month across, total first",
+        "Country Jan 2027",
+        "Total, left out 300",
+        "DK 100",
+        "SE 200",
+      ],
+      [
+        "Country down, month across, total last",
+        "Country Jan 2027",
+        "DK 300",
+        "SE 100",
+        "Total, left out 200",
+      ],
+    ]);
+  });
+
+  it("says how much of a large block the preview shows", async () => {
+    const names = Array.from({ length: 10 }, (_, at) => `V${String(at + 10)}`);
+    await splitOver(names);
+    const row = Array.from({ length: 5 }, (_, at) => String(7 * at * at + 1));
+    await pasteInto("V10 Jan 2027", names.map(() => row.join("\t")).join("\n"));
+    expect(sheet()?.textContent).toContain("Shows 8 of 10 rows and 4 of 5");
+  });
+
+  it("takes a total under the values from a later value on, not over them", async () => {
+    await splitOver(["DK", "NO", "SE"]);
+    await pasteInto("NO Jan 2027", "1\n2\n3\n");
+    expect(button("Fill in by country, total first")).toBeUndefined();
+    await click("Fill in by country, total last");
+    expect(filled()).toEqual({ "NO Jan 2027": "1", "SE Jan 2027": "2" });
   });
 
   it("runs a column down the fields under it, and no further", async () => {
     await splitOver(["DK", "SE"]);
-    await pasteInto("DK Jan 2027", "1\n2\n3\n");
+    await pasteInto("DK Jan 2027", "1\n2\n");
     expect(filled()).toEqual({ "DK Jan 2027": "1", "SE Jan 2027": "2" });
     await click("Discard changes");
     // Twelve months, or four months of DK, SE and Total: nothing says which.
@@ -892,16 +1037,50 @@ describe("a block pasted into a split", () => {
     expect(filled()).toEqual({});
     expect(container.textContent).toContain("Nothing was pasted");
   });
+
+  it("keeps the month open when a paste puts its wrong number right", async () => {
+    await splitOver(["DK", "SE"]);
+    await type("DK Jan 2027", "x");
+    await leave("DK Jan 2027");
+    await click("Collapse all");
+    // The wrong number holds its month open, and a click cannot hide it.
+    const button = groupRows()[0]?.querySelector("button");
+    expect(button?.getAttribute("aria-disabled")).toBe("true");
+    await fold("Jan 2027");
+    expect(rowLabels()).toEqual(["DK", "SE"]);
+    await pasteInto("DK Jan 2027", "5\r\n");
+    expect(input("DK Jan 2027")?.value).toBe("5");
+    expect(document.activeElement).toBe(input("DK Jan 2027"));
+  });
 });
 
-it("says how many pasted cells ran past the year", async () => {
-  seed(2027, [], actuals());
-  await show({ year: 2027 });
-  await pasteInto("Target Dec 2027", "1\n2\n3\n");
-  expect(filled()).toEqual({ "Target Dec 2027": "1" });
-  expect(container.textContent).toContain(
-    "2 pasted cells had no editable target.",
-  );
+describe("a column pasted down the year", () => {
+  it("is refused when it runs past the year", async () => {
+    seed(2027, [], actuals());
+    await show({ year: 2027 });
+    await pasteInto("Target Dec 2027", "1\n2\n3\n");
+    expect(filled()).toEqual({});
+    expect(container.textContent).toContain(
+      "Paste one column of targets, with a row for each month.",
+    );
+  });
+
+  it.each([
+    ["after its months", "10\n20\n40\n70\n50\n60\n"],
+    ["over its months", "70\n10\n20\n40\n50\n60\n"],
+  ])("is shown first when it holds a quarter's sum %s", async (_, block) => {
+    seed(2027, []);
+    await show({ year: 2027 });
+    await pasteInto("Target Jan 2027", block);
+    expect(filled()).toEqual({});
+    expect(sheet()?.textContent).toContain("If they are totals, copy");
+    expect(sheet()?.textContent).toContain("Jan 2027");
+    await click("Cancel");
+    expect(filled()).toEqual({});
+    await pasteInto("Target Jan 2027", block);
+    await click("Fill in by month");
+    expect(Object.keys(filled())).toHaveLength(6);
+  });
 });
 
 it("pastes nothing when a block holds more than the targets", async () => {
