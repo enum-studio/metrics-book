@@ -37,7 +37,7 @@
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/warehouses/duckdb.py
   line: "        os.fchmod(staged, GENERATION_MODE)"
-  reason: "fchmod to GENERATION_MODE, 0o2750, on a published generation folder: setgid group read for readers, no group or other write. Martin approved on 22 November 2026. #262 (10 December) moved the call onto the staged generation folder, which is renamed into place after the chmod; the line text changed, the mode and the folder it ends on did not. The call now also runs before the generation's table file is built, so the uid 1000 child can read the staged marts; that second use waits for Martin's approval in the pull request."
+  reason: "fchmod to GENERATION_MODE, 0o2750, on a published generation folder: setgid group read for readers, no group or other write. Martin approved on 22 November 2026. #262 (10 December) moved the call onto the staged generation folder, which is renamed into place after the chmod; the line text changed, the mode and the folder it ends on did not. The method has two callers: before the generation's table file is built, and before the rename. From the first, group 1000 (the uid 1000 child and the anfra container) can read, and not write, the sealed marts of a run not yet published; the catalog copy stays 0600. A killed publish leaves the folder readable by that group until cleanup. The scan sees one line however many callers there are. That second use waits for Martin's approval in the pull request."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/tests/warehouses/published_export_security_test.py
   line: "        os.chmod(folder, 0o755)"
