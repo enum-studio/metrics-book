@@ -699,7 +699,7 @@ SUITE_SHARDS: dict[Path, tuple[Shard, ...]] = {
         # The shell and the seed's own scripts; the rest.
         Shard(
             "stack_shell",
-            ("src/shell/", "src/*", "scripts/"),
+            ("src/shell/", "src/usage/", "src/*", "scripts/"),
             project="stack",
             rest=True,
             resources=frozenset({WEB_DIST}),
