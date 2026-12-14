@@ -1323,3 +1323,93 @@ describe("a pivot", () => {
     ]);
   });
 });
+
+describe("a figure limited by where", () => {
+  const limited = {
+    ...ORDERS,
+    label: "Web orders",
+    where: [{ field: "orders.channel", label: "Channel", values: ["web"] }],
+  };
+  const measure = "orders | where(orders.channel == 'web')";
+  const dates = `${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31`;
+
+  it("reads beside the whole metric in the one query they share", async () => {
+    const { asks, refused } = await pageAsks(
+      context([
+        { kpi_tiles: { metrics: [ORDERS, limited], sparkline: true } },
+        { trend: { metrics: [limited], grain: "day" } },
+      ]),
+      lookups,
+    );
+    expect(refused).toEqual([]);
+    const plain = await pageAsks(
+      context([
+        { kpi_tiles: { metrics: [ORDERS, SALES], sparkline: true } },
+        { trend: { metrics: [SALES], grain: "day" } },
+      ]),
+      lookups,
+    );
+    const plan = planPage(asks, { ruled: () => false });
+    expect(plan).toHaveLength(
+      planPage(plain.asks, { ruled: () => false }).length,
+    );
+    const scalars = plan.find((query) =>
+      query.parts.some(({ part }) => part === "tile:1:current"),
+    );
+    expect(scalars?.parts.map(({ part }) => part)).toContain("tile:0:current");
+    // Each measure keeps its own filter: the whole metric has none.
+    expect(scalars?.aql).toContain(`: ${measure} | where(${dates})`);
+    expect(scalars?.aql).toContain(`: orders | where(${dates})`);
+    // Every other part of the two figures is limited the same way.
+    for (const ask of asks) {
+      const text = ask.kind === "scalar" ? ask.metric : ask.aql;
+      const whole = ask.part.startsWith("tile:0:");
+      expect(text.includes("orders.channel == 'web'"), ask.part).toBe(!whole);
+    }
+    // Under row rules the periods stay apart, and the filters with them.
+    const ruled = planPage(asks, { ruled: () => true });
+    expect(
+      ruled.find((query) =>
+        query.parts.some(({ part }) => part === "tile:1:current"),
+      )?.aql,
+    ).toContain(`: ${measure}`);
+  });
+
+  it("gives a table's column its own name, filter and total, and dates it by its metric", async () => {
+    const asked: string[] = [];
+    const { asks } = await pageAsks(
+      context([
+        {
+          table: {
+            rows: "orders.channel",
+            dataset: "sales",
+            totals: true,
+            columns: [limited, ORDERS],
+          },
+        },
+      ]),
+      {
+        ...lookups,
+        date: (ref) => {
+          asked.push(ref.metric);
+          return lookups.date(ref);
+        },
+      },
+    );
+    expect(asked).toEqual(["orders"]);
+    const measures = `measures { orders_channel_web: ${measure}, orders: orders } filters { ${dates} }`;
+    expect(asks.map((ask) => ask.kind === "own" && ask.aql)).toEqual([
+      `explore { dimensions { channel: orders.channel } ${measures} }`,
+      `explore { ${measures} }`,
+    ]);
+    expect(asks[0]).toMatchObject({
+      tableLayout: {
+        fields: [
+          { name: "orders.channel", alias: "channel" },
+          { name: measure, alias: "orders_channel_web" },
+          { name: "orders", alias: "orders" },
+        ],
+      },
+    });
+  });
+});

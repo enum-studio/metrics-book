@@ -42,7 +42,8 @@ decides each one before it reaches anfra.
 - A period comparison is not a metric. Ask for the same metric again through
   `relative_period`, shifted back a year or a month.
 - A breakdown is not a metric either. Ask for the metric with the field as a
-  dimension, and filter the query when a chart shows one value of it.
+  dimension, and filter the query when a chart shows one value of it. A page
+  needs neither: its tile, trend line or table column takes `where`.
 - Opening a report never grants data. Every query passes the same dataset
   check as any other query, so a viewer sees only what their roles may query.
 

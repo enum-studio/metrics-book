@@ -356,6 +356,8 @@ pages.entity_parameter
 pages.exists
 pages.export_not_yet
 pages.export_off
+pages.figure_label
+pages.figure_repeated
 pages.link_parameter
 pages.map_dataset
 pages.notice_value
@@ -386,6 +388,8 @@ pages.unknown_icon
 pages.unknown_metric
 pages.unknown_page
 pages.unknown_record_type
+pages.where_is_breakdown
+pages.where_value
 palette.categorical.chroma
 palette.categorical.lightness
 palette.categorical.separation.deutan

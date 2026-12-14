@@ -441,6 +441,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.bridge_needs_sum` | current |
 | `pages.drivers_needs_product` | current |
 | `pages.exists` | current |
+| `pages.figure_label` | current |
+| `pages.figure_repeated` | current |
 | `pages.link_parameter` | current |
 | `pages.map_dataset` | current |
 | `pages.notice_value` | current |
@@ -479,6 +481,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.unknown_metric` | current |
 | `pages.unknown_page` | current |
 | `pages.unknown_record_type` | current |
+| `pages.where_is_breakdown` | current |
+| `pages.where_value` | current |
 | `palette.categorical.chroma` | current |
 | `palette.categorical.lightness` | current |
 | `palette.categorical.separation.deutan` | current |
@@ -1009,6 +1013,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `semantic/metric_values.yml`. It read a path no project has, so a budget
   split by a tagged dimension gave no warning. It may now show one; a warning
   does not fail `mb check`.
+- 2026-12-14: `pages.where_value`, `pages.where_is_breakdown`,
+  `pages.figure_label` and `pages.figure_repeated` added for a tile, trend line
+  or table column limited by `where`. `pages.breakdown_not_offered` also refuses
+  a `where` the metric does not offer, and `pages.column_label_empty` and
+  `pages.column_label_long` also cover the label of a tile or a trend line.
 - 2026-12-14: `pages.breakdown_not_offered` added. `mb check` refuses a tile
   whose `breakdown` its metric does not offer in `semantic/metric_values.yml`,
   and names the ones it does.

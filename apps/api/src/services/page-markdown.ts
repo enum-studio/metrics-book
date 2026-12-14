@@ -10,9 +10,16 @@ import {
 } from "@metrics-book/charts/page-filters";
 import { mapDataset, mapQuery } from "@metrics-book/charts/page-queries";
 import {
+  columnsOf,
+  figureAql,
+  figureFilter,
+  figureMetric,
+  figureOf,
   scalarAql,
   scalarsAql,
   seriesAql,
+  tableSortColumn,
+  type FigureFilter,
 } from "@metrics-book/charts/page-queries";
 import {
   bottomLine,
@@ -382,12 +389,29 @@ const object = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value))
     : {};
-const refs = (value: unknown): { dataset: string; metric: string }[] => {
+/** A metric a block names, with the filter and label the page gives it. */
+type FigureRef = {
+  dataset: string;
+  metric: string;
+  where?: readonly FigureFilter[];
+  label?: string;
+};
+const refs = (value: unknown): FigureRef[] => {
   if (Array.isArray(value)) return value.flatMap(refs);
   const entry = object(value);
+  const figure = figureOf(entry);
   return typeof entry.dataset === "string" && typeof entry.metric === "string"
-    ? [{ dataset: entry.dataset, metric: entry.metric }]
+    ? figure === null
+      ? []
+      : [{ dataset: entry.dataset, ...figure }]
     : Object.values(entry).flatMap(refs);
+};
+/** A figure as Markdown names it: the metric, after the page's own label and with its filter in words. */
+const figureName = (ref: FigureRef, metric = ref.metric) => {
+  const filter = figureFilter(ref);
+  return ref.label === undefined
+    ? metric
+    : `${ref.label} (${metric}${filter === null ? "" : `, ${filter.replace(/^O/u, "o")}`})`;
 };
 
 /** A block the reader may not see (403) or that names nothing there (404) is left out. */
@@ -766,7 +790,7 @@ export function createPageMarkdown(deps: Deps) {
       return pending;
     }
     async function value(
-      ref: { dataset: string; metric: string },
+      ref: Omit<FigureRef, "label">,
       range: typeof applied.range,
     ) {
       const detail = await metric(ref);
@@ -774,7 +798,7 @@ export function createPageMarkdown(deps: Deps) {
       if (!date) return null;
       const answer = await query({
         dataset: ref.dataset,
-        aql: `explore { measures { value: ${ref.metric} } filters { ${rangeFilter(date, range)} } }`,
+        aql: scalarAql(figureAql(ref), date, range),
         input,
       });
       return (
@@ -1075,6 +1099,9 @@ export function createPageMarkdown(deps: Deps) {
         inputs,
         (ref) => detailOf(ref)?.values?.date ?? null,
       );
+      const nameOf = ({ index, metric }: { index: number; metric: string }) =>
+        refs(inputs.metrics?.[index]).map((ref) => figureName(ref))[0] ??
+        metric;
       return mapReads(groups, async (group) => {
         const heading = pivotHeading(group.by);
         let answer;
@@ -1120,7 +1147,7 @@ export function createPageMarkdown(deps: Deps) {
             ? []
             : [
                 markdownTable(
-                  [heading, ...tiles.map((tile) => tile.metric)],
+                  [heading, ...tiles.map((tile) => nameOf(tile))],
                   rows.map((row) => [
                     breakdownLabel(at(row, "category")),
                     ...tiles.map(({ index, metric: name }) =>
@@ -1138,7 +1165,7 @@ export function createPageMarkdown(deps: Deps) {
             .filter((tile) => unsplit.has(tile.metric))
             .map(
               (tile) =>
-                `${cell(tile.metric)} is not split by ${heading.toLowerCase()}.`,
+                `${cell(nameOf(tile))} is not split by ${heading.toLowerCase()}.`,
             ),
         ].join("\n\n");
         checkPending(table);
@@ -1240,7 +1267,10 @@ export function createPageMarkdown(deps: Deps) {
     /** The date field a table's query on one dataset filters: its first metric's. */
     async function tableDate({ dataset, metrics: [first] }: TablePart) {
       if (first === undefined) return null;
-      return (await metric({ dataset, metric: first })).values?.date ?? null;
+      return (
+        (await metric({ dataset, metric: figureMetric(first) })).values?.date ??
+        null
+      );
     }
     /** A table's Total row by metric: one query per dataset, without the rows. */
     async function tableTotals(parts: readonly TablePart[]) {
@@ -1284,7 +1314,7 @@ export function createPageMarkdown(deps: Deps) {
             current !== null && prior !== null && Number(prior) !== 0
               ? `${String(((Number(current) - Number(prior)) / Math.abs(Number(prior))) * 100)}%`
               : "";
-          const row = [ref.metric, current, change];
+          const row = [figureName(ref), current, change];
           checkPending(markdownRow(row));
           return row;
         });
@@ -1319,7 +1349,7 @@ export function createPageMarkdown(deps: Deps) {
             const answer = await query({
               dataset: ref.dataset,
               // The series the screen sends, so the page read answers it.
-              aql: seriesAql(ref.metric, date, range, grain),
+              aql: seriesAql(figureAql(ref), date, range, grain),
               input,
               limit: 1000,
               page_size: 1000,
@@ -1329,10 +1359,10 @@ export function createPageMarkdown(deps: Deps) {
               field === "bucket"
                 ? "period"
                 : field === "value"
-                  ? ref.metric
+                  ? (ref.label ?? ref.metric)
                   : field,
             );
-            const table = `### ${ref.dataset}.${ref.metric} (${label})\n\n${markdownTable(columns, answer.result.records)}`;
+            const table = `### ${cell(figureName(ref, `${ref.dataset}.${ref.metric}`))} (${label})\n\n${markdownTable(columns, answer.result.records)}`;
             checkPending(table);
             return table;
           });
@@ -1403,6 +1433,8 @@ export function createPageMarkdown(deps: Deps) {
             | {
                 kind: "dimension" | "metric";
                 name: string;
+                /** What a limited metric is headed by: its name would pass for the whole one. */
+                heading?: string;
                 alias: string;
                 expression: string;
               }
@@ -1437,9 +1469,10 @@ export function createPageMarkdown(deps: Deps) {
               if ("metric" in column)
                 return {
                   kind: "metric",
-                  name: column.metric,
+                  name: figureAql(column),
+                  ...(column.where && { heading: figureName(column) }),
                   alias,
-                  expression: column.metric,
+                  expression: figureAql(column),
                 };
               return {
                 kind: "record",
@@ -1473,16 +1506,19 @@ export function createPageMarkdown(deps: Deps) {
               : [],
           );
           // The rows open in the table's declared order, as on the screen.
+          const sort =
+            tableSortColumn(columnsOf(inputs), inputs.sort)?.name ??
+            inputs.sort;
           const sortAlias =
-            label !== undefined && inputs.sort === label
+            label !== undefined && sort === label
               ? "row_label"
               : columns.flatMap((column) =>
-                  column.kind !== "record" && column.name === inputs.sort
+                  column.kind !== "record" && column.name === sort
                     ? [column.alias]
                     : [],
                 )[0];
           const sortMetric = columns.some(
-            (column) => column.kind === "metric" && column.name === inputs.sort,
+            (column) => column.kind === "metric" && column.name === sort,
           );
           const direction =
             inputs.direction === "asc" || inputs.direction === "desc"
@@ -1540,7 +1576,6 @@ export function createPageMarkdown(deps: Deps) {
               csv = ` CSV: /api/v1/query-results/${answer.result_id}.csv`;
           } else if (joined !== null) {
             const { key, rows } = joined;
-            const { sort } = inputs;
             const ordered =
               typeof sort !== "string"
                 ? rows
@@ -1609,7 +1644,11 @@ export function createPageMarkdown(deps: Deps) {
           );
           text = markdownTable(
             columns.map((column, index) =>
-              index === 0 && label !== undefined ? label : column.name,
+              index === 0 && label !== undefined
+                ? label
+                : "heading" in column
+                  ? column.heading
+                  : column.name,
             ),
             rows,
           );

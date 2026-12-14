@@ -672,3 +672,67 @@ it("stays a matrix for figures and short words, and becomes cards for notes, lon
   expect(await layoutOf(noted("count"))).toEqual(matrix);
   expect(await layoutOf(noted("latest"))).toEqual(cards);
 });
+
+it("draws two columns of one metric apart, and sorts by the limited one's label", async () => {
+  const measure = "sales | where(shop.status == 'watch')";
+  const table: Inputs = {
+    rows: "shop.name",
+    columns: [
+      { metric: "sales", dataset: "shop" },
+      {
+        metric: "sales",
+        dataset: "shop",
+        label: "Sales to watch",
+        bar: true,
+        where: [{ field: "shop.status", label: "Status", values: ["watch"] }],
+      },
+    ],
+    sort: "Sales to watch",
+    totals: true,
+  };
+  const { router } = await showTables([table], () => ({
+    ...answerOf([
+      { "shop.name": "Amber", sales: 20, [measure]: 1 },
+      { "shop.name": "Birch", sales: 40, [measure]: 5 },
+      { "shop.name": "Cedar", sales: 30, [measure]: 9 },
+    ]),
+    totals: { sales: "90", [measure]: "15" },
+    formats: { sales: "#,##0", [measure]: "#,##0" },
+  }));
+  const cells = () =>
+    [...document.querySelectorAll("tbody tr")].map((row) =>
+      [...row.querySelectorAll("th, td")].map((each) => each.textContent),
+    );
+  expect(cells()).toEqual([
+    ["Cedar", "30", "9"],
+    ["Birch", "40", "5"],
+    ["Amber", "20", "1"],
+    ["Total", "90", "15"],
+  ]);
+  const headings = [...document.querySelectorAll("thead th")];
+  expect(headings.map((each) => each.textContent)).toEqual([
+    "Name",
+    "Sales",
+    "Sales to watch",
+  ]);
+  expect(headings.map((each) => each.getAttribute("aria-sort"))).toEqual([
+    null,
+    null,
+    "descending",
+  ]);
+  // The heading says what the column measures.
+  expect(
+    headings.map((each) => each.querySelector("button")?.title ?? ""),
+  ).toEqual(["", "", "Sales. Only where Status is watch."]);
+  expect(document.querySelector("[data-bar]")?.getAttribute("aria-label")).toBe(
+    "Sales to watch: 9",
+  );
+  await click("Sales to watch");
+  expect(cells()[0]).toEqual(["Amber", "20", "1"]);
+  expect(router.state.location.search).toMatchObject({
+    "table.0.0.sort": "Sales to watch",
+  });
+  await click("Sales");
+  expect(cells()[0]).toEqual(["Amber", "20", "1"]);
+  expect(cells()[1]).toEqual(["Cedar", "30", "9"]);
+});

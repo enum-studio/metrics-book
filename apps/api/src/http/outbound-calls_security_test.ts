@@ -181,6 +181,22 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableSortKey"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotal"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotalQuery"],
+    // A figure limited by where: each reads a page's own inputs or writes AQL
+    // text, a quoted literal or a sentence. None awaits or fetches.
+    ["@metrics-book/charts/page-queries", "access/page-catalog.ts", "aqlLiteral"],
+    ["@metrics-book/charts/page-queries", "semantic/engine-errors.ts", "aqlLiteral"],
+    ["@metrics-book/charts/page-queries", "services/metric-values-data.ts", "aqlLiteral"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "figureAql"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "figureMetric"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "figureOf"],
+    ["@metrics-book/charts/page-queries", "services/page-figures.ts", "columnsOf"],
+    ["@metrics-book/charts/page-queries", "services/page-figures.ts", "tableSortColumn"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "columnsOf"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "figureAql"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "figureFilter"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "figureMetric"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "figureOf"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableSortColumn"],
     // Compares an entity page's value with its own placeholder.
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "noEntity"],
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "pageReadRequest"],

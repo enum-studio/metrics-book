@@ -132,6 +132,11 @@ This holds for what people see too. A page asks for a metric and a field: a
 tile or chart that shows one slice is no reason for a metric. When the field
 does not exist, add it: a column on the fact, or on the dimension it joins.
 
+For one value of a field, limit the tile, trend line or table column, never the
+metric. `where` takes a breakdown the metric offers in
+`semantic/metric_values.yml`, and `label` says what the number is:
+`{metric: number_of_orders, where: {channel: web}, label: Web orders}`.
+
 A slice is a metric of its own only when the business knows it by its own name
 and decides by it, or when a calculation needs it, such as a ratio that
 filters its numerator alone. `cancellation_rate` is one: cancelled orders over

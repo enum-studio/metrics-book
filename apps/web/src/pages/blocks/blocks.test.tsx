@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { metricQuery as readingMetricQuery } from "../../catalog/metric/queries";
 import { treeQuery } from "../../api/catalog";
@@ -22,6 +22,7 @@ import { markersOn, trendNotesQuery } from "./trend";
 import { verdict } from "../../charts/change";
 import { changeHint, compactValue } from "./kpi-tiles";
 import { againstWords, statusChange } from "../../shell/status-chip";
+import { metricRef } from "./types";
 
 vi.mock("../../charts/line", () => ({
   LineView: (props: {
@@ -1714,4 +1715,86 @@ it("draws no toggle for tiles without a breakdown", async () => {
     client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, TILE);
   });
   expect(document.querySelector("[data-breakdown-toggle]")).toBeNull();
+});
+
+describe("a figure limited by where", () => {
+  const LIMITED = {
+    ...SALES,
+    label: "Web sales",
+    where: [{ field: "orders.channel", label: "Channel", values: ["web"] }],
+  };
+  const FIGURE = metricRef(LIMITED);
+  if (FIGURE === undefined) throw new Error("Expected a figure");
+  const ABOUT = "Net sales. Only where Channel is web.";
+
+  it("has its own number, title and filter on a tile beside the whole metric", async () => {
+    await show([{ kpi_tiles: { metrics: [SALES, LIMITED] } }], (client) => {
+      client.setQueryData(
+        tileQuery(SALES, FILTERS, null, false).queryKey,
+        TILE,
+      );
+      client.setQueryData(tileQuery(FIGURE, FILTERS, null, false).queryKey, {
+        ...TILE,
+        label: "Web sales",
+        about: ABOUT,
+        value: 7,
+        comparison: null,
+      });
+    });
+    const tiles = [
+      ...block("kpi_tiles").querySelectorAll<HTMLElement>("[data-kpi-tile]"),
+    ];
+    expect(
+      tiles.map((tile) => [
+        tile.querySelector("[data-kpi-label]")?.textContent,
+        tile.querySelector("[data-kpi-value]")?.textContent,
+      ]),
+    ).toEqual([
+      ["Net sales", "1,200"],
+      ["Web sales", "7"],
+    ]);
+    const [whole, limited] = tiles;
+    expect(whole?.querySelector("[data-figure-about]")).toBeNull();
+    const about = limited?.querySelector("[data-kpi-hint]");
+    expect(about?.textContent.trim()).toBe(ABOUT);
+    const link = limited?.querySelector("[data-kpi-link]");
+    expect(link?.getAttribute("aria-describedby")).toBe(about?.id);
+    expect(link?.getAttribute("href")).toContain(
+      "/catalog/metrics/shop/net_sales",
+    );
+  });
+
+  it("has its own line on a trend, with the filter in words above it", async () => {
+    await show(
+      [{ trend: { metrics: [SALES, LIMITED], compare: false } }],
+      (client) => {
+        client.setQueryData(
+          trendQuery(SALES, FILTERS, null, "day", false).queryKey,
+          { ...TREND, previous: [] },
+        );
+        client.setQueryData(
+          trendQuery(FIGURE, FILTERS, null, "day", false).queryKey,
+          { ...TREND, label: "Web sales", about: ABOUT, previous: [] },
+        );
+      },
+    );
+    const tabs = [
+      ...block("trend").querySelectorAll<HTMLButtonElement>("[role=tab]"),
+    ];
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Net sales",
+      "Web sales",
+    ]);
+    expect(tabs.map((tab) => tab.title)).toEqual(["net_sales", ABOUT]);
+    expect(block("trend").querySelector("[data-figure-about]")).toBeNull();
+    act(() => {
+      tabs[1]?.click();
+    });
+    expect(
+      block("trend").querySelector("[data-line]")?.getAttribute("data-lines"),
+    ).toBe("Web sales");
+    expect(
+      block("trend").querySelector("[data-figure-about]")?.textContent,
+    ).toBe(`Web sales: ${ABOUT}`);
+  });
 });

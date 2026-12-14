@@ -309,7 +309,7 @@ function TileView({
         <Loading what="the metric" />
       </div>
     );
-  const { label, format, direction } = data;
+  const { label, about, format, direction } = data;
   const previousSpark = weekly?.data ?? data.previousSpark ?? [];
   const atPoint = at === null ? undefined : spark[at];
   const value = atPoint === undefined ? data.value : atPoint.value;
@@ -384,7 +384,9 @@ function TileView({
             to="/catalog/metrics/$dataset/$metric"
             params={{ dataset: metric.dataset, metric: metric.metric }}
             data-kpi-link
-            aria-describedby={hint === null ? undefined : hintId}
+            aria-describedby={
+              hint === null && about === undefined ? undefined : hintId
+            }
             className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
             onClick={(event) => {
               if (
@@ -491,7 +493,7 @@ function TileView({
             )}
           </p>
         ) : null}
-        {delta !== null && hint !== null && (
+        {((delta !== null && hint !== null) || about !== undefined) && (
           <span
             id={hintId}
             role="tooltip"
@@ -499,7 +501,14 @@ function TileView({
             aria-busy={weekly?.isFetching || undefined}
             data-kpi-hint
           >
-            {hint}
+            {about !== undefined && (
+              <>
+                <span data-figure-about className="block">
+                  {about}
+                </span>{" "}
+              </>
+            )}
+            {delta !== null && hint}
           </span>
         )}
         {atPoint !== undefined && (

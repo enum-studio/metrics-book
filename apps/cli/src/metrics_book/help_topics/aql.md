@@ -30,7 +30,9 @@ explore { measures { total_net_sales_excl_vat } filters { dim_ecommerce_high_lev
 ```
 
 A breakdown is a dimension in the query, never a second metric: ask for the
-metric by the field. A dimension may carry an alias before its field, and `sorts`
+metric by the field. For one value of it, filter the query, or limit the
+measure: `web: number_of_orders | where(fct_orders_base__orders.sales_channel == 'web')`.
+A page's tile, trend line or table column takes the same as `where`. A dimension may carry an alias before its field, and `sorts`
 takes an alias or a measure with `asc` or `desc`:
 
 ```

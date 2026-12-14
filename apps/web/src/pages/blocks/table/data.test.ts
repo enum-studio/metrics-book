@@ -971,3 +971,78 @@ it("names each output after its field and numbers a name used twice", () => {
     ]),
   ).toEqual(["order", "order_2", "column_3", "total_net_sales_excl_vat"]);
 });
+
+it("keeps two columns of one metric apart: one query, a cell, total and CSV heading each", async () => {
+  const posts: { dataset: string; aql: string }[] = [];
+  const read: string[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    if (path.includes("/datasets/"))
+      return Response.json({
+        models: [
+          { name: "shops", fields: [{ name: "id", primary_key: true }] },
+        ],
+        dimensions: [],
+      });
+    if (path.includes("/metrics/")) {
+      read.push(path);
+      return Response.json({ format: "#,##0", values: { date: "dates.date" } });
+    }
+    const body = (await request.json()) as (typeof posts)[number];
+    posts.push(body);
+    const total = !body.aql.includes("dimensions");
+    const names = ["visits", "visits_coverage_no_terms"];
+    return Response.json({
+      result_id: "visits",
+      columns: names.map((name) => ({ name, semantic_type: "number" })),
+      result: total
+        ? { fields: names, records: [["30", "4"]] }
+        : { fields: ["id", ...names], records: [["a", "30", "4"]] },
+      next_cursor: null,
+    });
+  });
+  const measure = "visits | where(visits.coverage == 'no_terms')";
+  const answer = await new QueryClient().query(
+    tableQuery(
+      {
+        rows: "shops.id",
+        dataset: "sales",
+        columns: [
+          { metric: "visits", dataset: "sales" },
+          {
+            metric: "visits",
+            dataset: "sales",
+            label: "Uncovered visits",
+            where: [
+              {
+                field: "visits.coverage",
+                label: "Coverage",
+                values: ["no_terms"],
+              },
+            ],
+          },
+        ],
+        totals: true,
+      },
+      pageFilters([], {}, { today: "2026-11-24", weekStarts: "monday" }),
+      null,
+      undefined,
+      "person:p-1",
+    ),
+  );
+  expect(posts).toHaveLength(2);
+  for (const { aql } of posts)
+    expect(aql).toContain(
+      `measures { visits: visits, visits_coverage_no_terms: ${measure} }`,
+    );
+  // Its format and date come from the governed metric, never a name of its own.
+  expect(new Set(read)).toEqual(new Set(["/api/v1/metrics/sales.visits"]));
+  expect(answer.rows).toEqual([
+    { "shops.id": "a", visits: "30", [measure]: "4" },
+  ]);
+  expect(answer.totals).toEqual({ visits: "30", [measure]: "4" });
+  expect(answer.formats).toEqual({ visits: "#,##0", [measure]: "#,##0" });
+  expect(tableCsv(answer)).toBe(
+    "id,visits,visits_coverage_no_terms\r\na,30,4\r\nTotal,30,4\r\n",
+  );
+});

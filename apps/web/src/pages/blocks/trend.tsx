@@ -4,7 +4,11 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { partNames, trendTabPlanned } from "@metrics-book/charts/page-queries";
+import {
+  figureAql,
+  partNames,
+  trendTabPlanned,
+} from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { ChartLine, Table } from "lucide-react";
 import { useNavigate, useLocation } from "@tanstack/react-router";
@@ -39,6 +43,7 @@ import {
 export { trendGrain } from "../filters";
 import {
   annotationsQuery,
+  figureAbout,
   trendAnnotations,
   trendQuery,
   type Annotation,
@@ -313,6 +318,12 @@ function TrendLine({
   const shownNotes = visibleNotes ?? [];
   return (
     <>
+      {/* A limited line says so: its label alone could read as the metric. */}
+      {metric.where !== undefined && (
+        <p data-figure-about className="text-meta text-ink-secondary">
+          {trend.data.label}: {trend.data.about}
+        </p>
+      )}
       {view === "table" ? (
         <TrendTable
           label={trend.data.label}
@@ -373,9 +384,10 @@ export default function Trend(props: BlockProps) {
   };
   const descriptors = usePageMetricDescriptors(usePageViewer(true));
   // The governed name; a restricted metric has no descriptor to read it from.
-  const nameOf = (ref: MetricRef) =>
+  const governedName = (ref: MetricRef) =>
     descriptors?.[`${ref.dataset}.${ref.metric}`]?.label ??
     readable(ref.metric);
+  const nameOf = (ref: MetricRef) => ref.heading ?? governedName(ref);
   const index = metrics[chosen] === undefined ? 0 : chosen;
   const metric = metrics[index];
   const { inputs } = props;
@@ -423,7 +435,7 @@ export default function Trend(props: BlockProps) {
             }}
           >
             {metrics.map((each, index) => (
-              <option key={each.dataset + "." + each.metric} value={index}>
+              <option key={`${each.dataset}.${figureAql(each)}`} value={index}>
                 {nameOf(each)}
               </option>
             ))}
@@ -438,10 +450,14 @@ export default function Trend(props: BlockProps) {
         >
           {metrics.map((each, index) => (
             <button
-              key={`${each.dataset}.${each.metric}`}
+              key={`${each.dataset}.${figureAql(each)}`}
               type="button"
               role="tab"
-              title={each.metric}
+              title={
+                each.heading === undefined
+                  ? each.metric
+                  : figureAbout(governedName(each), each)
+              }
               aria-selected={each === metric}
               onClick={() => {
                 setChosen(index);
@@ -453,7 +469,7 @@ export default function Trend(props: BlockProps) {
         </div>
       )}
       <TrendLine
-        key={`${metric.dataset}.${metric.metric}`}
+        key={`${metric.dataset}.${figureAql(metric)}`}
         metric={metric}
         index={index}
         props={props}

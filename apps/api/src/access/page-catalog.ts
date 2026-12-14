@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { aqlLiteral } from "@metrics-book/charts/page-queries";
 import type { AccessResource } from "./authorize.js";
 import { LABEL_NAME } from "./labels.js";
 import { z } from "zod";
@@ -23,6 +24,35 @@ const heading = z
     (value) => !/[\p{Cc}\p{Cf}]/u.test(value),
     "holds a control or invisible character",
   );
+/**
+ * What limits a figure, resolved from metric_values.yml by mb build: a
+ * dimension, its name as a reader knows it, and the values it keeps.
+ */
+const where = z
+  .array(
+    z.strictObject({
+      field: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u),
+      label: name,
+      values: z
+        .array(
+          z.union([
+            name.refine(
+              (value) => aqlLiteral(value) !== null,
+              "holds a control character",
+            ),
+            z.number(),
+            z.boolean(),
+          ]),
+        )
+        .min(1)
+        .max(20)
+        .refine((values) => new Set(values).size === values.length),
+    }),
+  )
+  .min(1)
+  .max(3);
+/** The blocks whose metrics may be limited by `where`. */
+const LIMITED_BLOCKS: ReadonlySet<string> = new Set(["kpi_tiles", "trend"]);
 /** The grains a period record attaches to, as Postgres checks them. */
 export const RECORD_GRAINS = [
   "day",
@@ -142,7 +172,13 @@ const inputs = z
     datasets: z.array(name).optional(),
     metric: metric.optional(),
     metrics: z
-      .array(metric.extend({ breakdown: breakdown.optional() }))
+      .array(
+        metric.extend({
+          breakdown: breakdown.optional(),
+          label: heading.optional(),
+          where: where.optional(),
+        }),
+      )
       .optional(),
     /** A table's columns, or a pivot's one column dimension. */
     columns: z
@@ -153,6 +189,7 @@ const inputs = z
             metric.extend({
               bar: z.boolean().optional(),
               label: heading.optional(),
+              where: where.optional(),
               hide_when_all_zero: z.boolean().optional(),
             }),
             z.strictObject({ dimension: name, label: heading.optional() }),
@@ -168,6 +205,24 @@ const block = z
   .record(name, inputs)
   .refine((value) => Object.keys(value).length === 1)
   .superRefine((value, context) => {
+    // A limited figure says so: it has a label of its own, and only a block
+    // that reads the filter takes one, or it would pass for the whole metric.
+    for (const [kind, { metrics, columns }] of Object.entries(value))
+      for (const [list, entries, reads] of [
+        ["metrics", metrics ?? [], LIMITED_BLOCKS.has(kind)],
+        ["columns", Array.isArray(columns) ? columns : [], kind === "table"],
+      ] as const)
+        for (const [index, entry] of entries.entries()) {
+          if (typeof entry === "string" || !("where" in entry)) continue;
+          if (!reads || entry.label === undefined)
+            context.addIssue({
+              code: "custom",
+              path: [kind, list, index, reads ? "label" : "where"],
+              message: reads
+                ? "A figure with a where needs a label."
+                : "Only kpi_tiles, trend and table limit a metric with where.",
+            });
+        }
     const table = value.table;
     if (!table) return;
     // mb build names the dataset that decides the rows. Without it, columns of

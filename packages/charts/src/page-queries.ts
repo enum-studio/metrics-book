@@ -145,6 +145,128 @@ export const HOME_TILE_VIEW = { compare: "last_year" } as const;
 
 export type Grain = "day" | "week" | "month";
 
+// What a terminal acts on when a shown query is pasted: every C0 control but
+// tab, newline and carriage return, which are written as escapes, then DEL and
+// C1 (ESC [201~ ends a bracketed paste, Ctrl-C interrupts).
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
+// AML's string escapes (semantic_rules/aml.py ESCAPES), written in one pass.
+const ESCAPED: Record<string, string> = {
+  "\\": "\\\\",
+  "'": "\\'",
+  $: "\\$",
+  "\n": "\\n",
+  "\r": "\\r",
+  "\t": "\\t",
+};
+
+/**
+ * A value as an AQL literal: text in single quotes with AML's escapes, so it
+ * reads back as exactly the value. Text holding any other control character
+ * cannot be shown safely, and is null.
+ */
+export function aqlLiteral(value: string | number | boolean): string | null {
+  if (typeof value !== "string") return String(value);
+  if (CONTROL.test(value)) return null;
+  return `'${value.replace(/[\\'$\n\r\t]/gu, (character) => ESCAPED[character] ?? character)}'`;
+}
+
+/** One field a figure is limited by, and the values it keeps, as mb build resolved them. */
+export type FigureFilter = {
+  /** The dimension, `model.field`. */
+  field: string;
+  /** The dimension's name as a reader knows it. */
+  label: string;
+  values: (string | number | boolean)[];
+};
+
+/** A page figure: a governed metric, whole or limited by `where`. */
+export type Figure = { metric: string; where?: readonly FigureFilter[] };
+
+const FIGURE_FIELD = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u;
+
+/**
+ * The figure an entry of a block's `metrics` or `columns` names. Null when it
+ * names none, and when its `where` is not one the build writes: a figure whose
+ * filter cannot be read is left out, never shown as the whole metric.
+ */
+export function figureOf(
+  value: unknown,
+): { metric: string; where?: FigureFilter[]; label?: string } | null {
+  const { metric, where, label } = inputsOf(value);
+  if (typeof metric !== "string") return null;
+  const named = typeof label === "string" ? { label } : {};
+  if (where === undefined) return { metric, ...named };
+  if (!Array.isArray(where) || where.length === 0) return null;
+  const filters: FigureFilter[] = [];
+  for (const each of where as unknown[]) {
+    const { field, label, values } = inputsOf(each);
+    const kept = (Array.isArray(values) ? (values as unknown[]) : []).filter(
+      (entry): entry is string | number | boolean =>
+        (typeof entry === "string" && aqlLiteral(entry) !== null) ||
+        typeof entry === "boolean" ||
+        (typeof entry === "number" && Number.isFinite(entry)),
+    );
+    if (
+      typeof field !== "string" ||
+      !FIGURE_FIELD.test(field) ||
+      typeof label !== "string" ||
+      kept.length === 0 ||
+      kept.length !== (values as unknown[]).length
+    )
+      return null;
+    filters.push({ field, label, values: kept });
+  }
+  return { metric, where: filters, ...named };
+}
+
+/**
+ * A figure as an AQL measure, and its identity: the bare metric name when it
+ * is whole, and `metric | where(field == 'value')` when it is limited. Two
+ * figures share this text only when they are the same number, so rows, parts
+ * and cells are keyed by it. Put it in parentheses inside a larger expression
+ * that is not one more pipe.
+ */
+export function figureAql({ metric, where }: Figure): string {
+  if (where === undefined) return metric;
+  const clauses = where.map(({ field, values }) => {
+    const literals = values.map((value) => {
+      const literal = aqlLiteral(value);
+      if (literal === null)
+        throw new Error("A figure's filter holds a control character.");
+      return literal;
+    });
+    return literals.length === 1
+      ? `${field} == ${literals[0] ?? ""}`
+      : `${field} in [${literals.join(", ")}]`;
+  });
+  if (clauses.length === 0)
+    throw new Error("A figure's filter names no field.");
+  return `${metric} | where(${clauses.join(", ")})`;
+}
+
+const FIGURE_WHERE = " | where(";
+
+/** The governed metric a figure's text (`figureAql`) reads: what its title, format, date, permission and warnings belong to. */
+export const figureMetric = (figure: string): string =>
+  figure.split(FIGURE_WHERE, 1)[0] ?? figure;
+
+/**
+ * A figure's filter in words, such as "Only where Referral is true", or null
+ * for a whole metric.
+ */
+export function figureFilter({ where }: Pick<Figure, "where">): string | null {
+  if (where === undefined) return null;
+  const listed = (values: readonly (string | number | boolean)[]) => {
+    const words = values.map(String);
+    return words.length === 1
+      ? (words[0] ?? "")
+      : `${words.slice(0, -1).join(", ")} or ${words.at(-1) ?? ""}`;
+  };
+  return `Only where ${where
+    .map(({ label, values }) => `${label} is ${listed(values)}`)
+    .join(" and ")}`;
+}
+
 /** One metric over one range: the scalar a tile, notice or guide figure reads. */
 export const scalarAql = (metric: string, date: string, range: Range) =>
   `explore { measures { value: ${metric} } filters { ${rangeFilter(date, range)} } }`;
@@ -311,7 +433,7 @@ export type BreakdownGroup = {
   dataset: string;
   date: string;
   by: string;
-  tiles: { index: number; metric: string }[];
+  tiles: ({ index: number } & Figure)[];
 };
 
 /**
@@ -329,14 +451,12 @@ export function breakdownGroups(
     : [];
   const groups = new Map<string, BreakdownGroup>();
   for (const [index, value] of metrics.entries()) {
-    const { dataset, metric } = inputsOf(value);
+    const { dataset } = inputsOf(value);
+    const figure = figureOf(value);
     const breakdown = tileBreakdown(inputs, index);
-    if (
-      breakdown === null ||
-      typeof dataset !== "string" ||
-      typeof metric !== "string"
-    )
+    if (breakdown === null || typeof dataset !== "string" || figure === null)
       continue;
+    const { metric, where } = figure;
     const date = dateOf({ dataset, metric });
     if (date === null) continue;
     const key = JSON.stringify([dataset, date, breakdown.by]);
@@ -346,7 +466,7 @@ export function breakdownGroups(
       by: breakdown.by,
       tiles: [],
     };
-    group.tiles.push({ index, metric });
+    group.tiles.push({ index, metric, ...(where && { where }) });
     groups.set(key, group);
   }
   return [...groups.values()];
@@ -355,7 +475,7 @@ export function breakdownGroups(
 /** One group's query: a row per category (`category`), and each tile's metric as `value_<tile index>`. */
 export const breakdownAql = (group: BreakdownGroup, range: Range) =>
   `explore { dimensions { category: ${group.by} } measures { ${group.tiles
-    .map(({ index, metric }) => `value_${String(index)}: ${metric}`)
+    .map((tile) => `value_${String(tile.index)}: ${figureAql(tile)}`)
     .join(
       ", ",
     )} } filters { ${rangeFilter(group.date, range)} } sorts { category asc } }`;
@@ -483,6 +603,7 @@ export function breakdownForm(
 }
 
 export type TableColumn = {
+  /** What the column's cells are keyed by: a metric column's `figureAql`, a dimension's name. */
   name: string;
   kind: "dimension" | "metric" | "record";
   bar: boolean;
@@ -491,6 +612,8 @@ export type TableColumn = {
   show?: unknown;
   /** The column's heading when the page names one: display text, 1 to 60 characters. */
   label?: string;
+  /** What a metric column is limited by, when it is not the whole metric. */
+  where?: FigureFilter[];
   /** A printed table leaves the column out when every row is zero (or has no value). */
   hideWhenAllZero?: boolean;
 };
@@ -514,20 +637,24 @@ export const columnsOf = (
     if (typeof value === "string")
       return [{ name: value, kind: "dimension", bar: false }];
     const column = inputsOf(value);
-    if (typeof column.metric === "string")
+    if (typeof column.metric === "string") {
+      const figure = figureOf(column);
+      if (figure === null) return [];
       return [
         {
-          name: column.metric,
+          name: figureAql(figure),
           kind: "metric",
           bar: column.bar === true,
           dataset:
             typeof column.dataset === "string" ? column.dataset : undefined,
           ...headingOf(column.label),
+          ...(figure.where && { where: figure.where }),
           ...(column.hide_when_all_zero === true
             ? { hideWhenAllZero: true }
             : {}),
         },
       ];
+    }
     if (typeof column.dimension === "string")
       return [
         {
@@ -551,6 +678,20 @@ export const columnsOf = (
   });
 };
 
+/**
+ * What a table's `sort`, in the page file or the address, calls a column: a
+ * limited metric its label, as the reader sees it, anything else its name.
+ */
+export const tableSortName = (column: TableColumn): string =>
+  column.where === undefined ? column.name : (column.label ?? column.name);
+
+/** The column a table's `sort` names, by `tableSortName`. */
+export const tableSortColumn = (
+  columns: readonly TableColumn[],
+  sort: unknown,
+): TableColumn | undefined =>
+  columns.find((column) => tableSortName(column) === sort);
+
 /** Explore groups field references; a computed segment needs an ad hoc dimension first. */
 export function segmentDimension(field: string, alias: string) {
   const parts = field.split(".");
@@ -562,20 +703,43 @@ export function segmentDimension(field: string, alias: string) {
   };
 }
 
+/** A limited metric's name, field and values as one plain name, short enough that Postgres never cuts it. */
+const limitedStem = (figure: string) =>
+  figure
+    .replace(FIGURE_WHERE, " ")
+    .replaceAll(/[a-z][a-z0-9_]*\.([a-z][a-z0-9_]*) (?:==|in) /gu, "$1 ")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/gu, "_")
+    .slice(0, 56)
+    .replace(/_$/u, "");
+
 /**
  * One output name per field, in order: the field's own last name part, so the
  * table's CSV heads its columns with names a person recognises. A name taken
- * earlier, or one that is not a plain identifier, gets a numbered fallback.
+ * earlier, or one that is not a plain identifier, gets a numbered fallback. A
+ * limited metric (`figureAql`) says its filter: `visits_coverage_no_terms`. It
+ * never takes a name the query reads, so no name means two numbers.
  */
 export function readableAliases(names: readonly string[]): string[] {
   const taken = new Set<string>();
+  const read = new Set(
+    names.map((name) =>
+      name.includes(FIGURE_WHERE)
+        ? figureMetric(name)
+        : (name.split(".").at(-1) ?? "").toLowerCase(),
+    ),
+  );
   return names.map((name, index) => {
-    const last = (name.split(".").at(-1) ?? "").toLowerCase();
+    const limited = name.includes(FIGURE_WHERE);
+    const last = limited
+      ? limitedStem(name)
+      : (name.split(".").at(-1) ?? "").toLowerCase();
     const stem = /^[a-z][a-z0-9_]*$/.test(last)
       ? last
       : `column_${String(index + 1)}`;
     let alias = stem;
-    for (let n = 2; taken.has(alias); n++) alias = `${stem}_${String(n)}`;
+    for (let n = 2; taken.has(alias) || (limited && read.has(alias)); n++)
+      alias = `${stem}_${String(n)}`;
     taken.add(alias);
     return alias;
   });
@@ -620,7 +784,7 @@ export function tableDataset(
   return columnsOf(inputs).find((column) => column.kind === "metric")?.dataset;
 }
 
-/** The metrics one dataset answers for a table, each once, in column order. */
+/** The figures one dataset answers for a table (`figureAql`), each once, in column order. */
 export type TablePart = { dataset: string; metrics: string[] };
 
 /**
@@ -693,7 +857,8 @@ export function tableHolds(
   if (schema.metrics === undefined || schema.truncated === true) return true;
   const metrics = new Set(schema.metrics.map((metric) => metric.name));
   return columns.every(
-    (column) => column.kind !== "metric" || metrics.has(column.name),
+    (column) =>
+      column.kind !== "metric" || metrics.has(figureMetric(column.name)),
   );
 }
 

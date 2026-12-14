@@ -202,6 +202,7 @@
         "metrics": {
           "type": "array",
           "items": {
+            "errorMessage": "an entry is a metric's name, or {metric, label, where, breakdown} with where a breakdown name and one value or a list of 1 to 20 different ones",
             "oneOf": [
               {
                 "type": "string",
@@ -220,6 +221,41 @@
                     "pattern": "^[a-z][a-z0-9_]*$",
                     "description": "This tile's own breakdown, in place of the block's; none keeps the tile as it is.",
                     "examples": ["category"]
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The tile's title, 1 to 60 characters, in place of the metric's name. Required with where, so a limited number never looks like the whole metric.",
+                    "examples": ["Referral conversion"]
+                  },
+                  "where": {
+                    "type": "object",
+                    "description": "Limit this tile to rows where a field has a value: a breakdown name the metric offers in semantic/metric_values.yml, and one value or a list meaning any of them. Several names must all hold. Give true or false, text or a number, as the field is; a date field is refused. Use it instead of a metric per value. Needs label.",
+                    "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+                    "minProperties": 1,
+                    "maxProperties": 3,
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": ["string", "number", "boolean"],
+                          "minLength": 1,
+                          "minimum": -999999999999999,
+                          "maximum": 999999999999999
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": ["string", "number", "boolean"],
+                            "minLength": 1,
+                            "minimum": -999999999999999,
+                            "maximum": 999999999999999
+                          },
+                          "minItems": 1,
+                          "maxItems": 20,
+                          "uniqueItems": true
+                        }
+                      ]
+                    },
+                    "examples": [{ "referral": true }]
                   }
                 },
                 "required": ["metric"]
@@ -257,6 +293,16 @@
               "breakdown": "venue_type"
             }
           ]
+        },
+        {
+          "metrics": [
+            "number_of_orders",
+            {
+              "metric": "number_of_orders",
+              "where": { "country": "DK" },
+              "label": "Orders from Denmark"
+            }
+          ]
         }
       ]
     },
@@ -277,8 +323,59 @@
         "metrics": {
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 1
+            "errorMessage": "an entry is a metric's name, or {metric, label, where} with where a breakdown name and one value or a list of 1 to 20 different ones",
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The line's title, 1 to 60 characters, in place of the metric's name. Required with where, so a limited number never looks like the whole metric.",
+                    "examples": ["In renewal or paused"]
+                  },
+                  "where": {
+                    "type": "object",
+                    "description": "Limit this line to rows where a field has a value: a breakdown name the metric offers in semantic/metric_values.yml, and one value or a list meaning any of them. Several names must all hold. Give true or false, text or a number, as the field is; a date field is refused. Use it instead of a metric per value. Needs label.",
+                    "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+                    "minProperties": 1,
+                    "maxProperties": 3,
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": ["string", "number", "boolean"],
+                          "minLength": 1,
+                          "minimum": -999999999999999,
+                          "maximum": 999999999999999
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": ["string", "number", "boolean"],
+                            "minLength": 1,
+                            "minimum": -999999999999999,
+                            "maximum": 999999999999999
+                          },
+                          "minItems": 1,
+                          "maxItems": 20,
+                          "uniqueItems": true
+                        }
+                      ]
+                    },
+                    "examples": [{ "partner_status": ["In renewal", "Paused"] }]
+                  }
+                },
+                "required": ["metric"]
+              }
+            ]
           },
           "minItems": 1,
           "maxItems": 6
@@ -352,7 +449,7 @@
         "sort": {
           "type": "string",
           "minLength": 1,
-          "description": "Column the table opens sorted by: the rows, the label, a dimension or a metric column, as written in columns. The reader can still sort another way.",
+          "description": "Column the table opens sorted by: the rows, the label, a dimension or a metric column, as written in columns; a column with a where by its label. The reader can still sort another way.",
           "examples": ["net_sales"]
         },
         "direction": {
@@ -362,6 +459,7 @@
         "columns": {
           "type": "array",
           "items": {
+            "errorMessage": "a column is a name, or {metric}, {dimension} or {record, show}; a metric takes label and where, a breakdown name and one value or a list of 1 to 20 different ones",
             "oneOf": [
               {
                 "type": "string",
@@ -380,12 +478,42 @@
                   },
                   "label": {
                     "type": "string",
-                    "description": "The column's heading, 1 to 60 characters. Display text only: the governed name stays in the catalog and in the CSV.",
+                    "description": "The column's heading, 1 to 60 characters. Display text only: the governed name stays in the catalog and in the CSV. Required with where.",
                     "examples": ["Excess charges"]
                   },
                   "hide_when_all_zero": {
                     "type": "boolean",
                     "description": "A printed statement leaves this column out when every row is zero or has no value. Default false: a real zero is a value and stays."
+                  },
+                  "where": {
+                    "type": "object",
+                    "description": "Limit this column to rows where a field has a value: a breakdown name the metric offers in semantic/metric_values.yml, and one value or a list meaning any of them. Several names must all hold. Give true or false, text or a number, as the field is; a date field is refused. Use it instead of a metric per value. Needs label.",
+                    "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+                    "minProperties": 1,
+                    "maxProperties": 3,
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": ["string", "number", "boolean"],
+                          "minLength": 1,
+                          "minimum": -999999999999999,
+                          "maximum": 999999999999999
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": ["string", "number", "boolean"],
+                            "minLength": 1,
+                            "minimum": -999999999999999,
+                            "maximum": 999999999999999
+                          },
+                          "minItems": 1,
+                          "maxItems": 20,
+                          "uniqueItems": true
+                        }
+                      ]
+                    },
+                    "examples": [{ "coverage": "no_terms" }]
                   }
                 },
                 "required": ["metric"]

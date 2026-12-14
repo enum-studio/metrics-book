@@ -179,6 +179,32 @@ const pivotPage = (
     },
   ],
 });
+// Net sales beside net sales limited to two customers, on each block that takes
+// a figure; `customer` is the column the pii tag masks.
+const LIMITED = {
+  ...SALES,
+  label: "Key account sales",
+  where: [{ field: CUSTOMER, label: "Customer", values: ["c_1", "c_2"] }],
+};
+const LIMITED_PAGE: PageCatalog["pages"][number] = {
+  ...page("sales/limited", "everyone", []),
+  sections: [
+    {
+      blocks: [
+        { kpi_tiles: { metrics: [SALES, LIMITED] } },
+        {
+          table: {
+            rows: COUNTRY_FIELD,
+            columns: [SALES, LIMITED],
+            sort: LIMITED.label,
+            totals: true,
+          },
+        },
+      ],
+    },
+    { title: "Key accounts", blocks: [{ trend: { metrics: [LIMITED] } }] },
+  ],
+};
 // An entity page for one market, finance's, with a tab open to everyone:
 // the tab is read for the same market and decided with its parent.
 const MARKET = "markets/[market]";
@@ -204,6 +230,7 @@ const pages: PageCatalog = {
           "sales/pivot",
           "sales/pivot_customers",
           "sales/pivot_by_customer",
+          "sales/limited",
           "sales/alerts",
         ],
       },
@@ -301,6 +328,7 @@ const pages: PageCatalog = {
       `${ORDERS}.shipping_country_code`,
       CUSTOMER,
     ),
+    LIMITED_PAGE,
     {
       ...page(MARKET, ["finance_viewer"], [SALES]),
       ...BY_MARKET,
@@ -602,7 +630,7 @@ function services(
       pageService,
       pageRead: routed,
     });
-  return { pageRead, app, sql, resultStore };
+  return { pageRead, pageService, app, sql, resultStore };
 }
 
 /** Reads a page through the service, as the route runs it: its plan and every line. */
@@ -2557,6 +2585,82 @@ describe("a pivot's parts", () => {
       );
       for (const part of PARTS)
         expect(answered(open.get(part)).masked_fields ?? []).toEqual([]);
+    });
+  });
+
+  it("never sends a masked reader a figure limited by the masked field, and refuses its query as a page filter on that field is", async () => {
+    policies = new Map([[pii.tag, pii]]);
+    await withTaggedCustomer(async () => {
+      const { pageRead, pageService } = services();
+      const viewer = person(["viewer"]);
+      const reader = person(["viewer", "pii_reader"]);
+      const answer = await pageService.getPage(
+        viewer,
+        LIMITED_PAGE.path,
+        randomUUID(),
+      );
+      // The whole metric stays, and nothing names the field, value or label.
+      expect(answer.sections).toEqual([
+        {
+          blocks: [
+            { kpi_tiles: { metrics: [SALES] } },
+            { table: { rows: COUNTRY_FIELD, columns: [SALES], totals: true } },
+          ],
+        },
+      ]);
+      for (const hidden of [CUSTOMER, "c_1", LIMITED.label])
+        expect(JSON.stringify(answer)).not.toContain(hidden);
+      const seen = await readLines(viewer, LIMITED_PAGE.path);
+      for (const line of parts(seen.lines)) expect("answer" in line).toBe(true);
+      for (const each of seen.sql) expect(each).not.toContain("'c_1'");
+      // A reader who may see the field gets every figure, each with its filter.
+      const open = await readLines(reader, LIMITED_PAGE.path);
+      for (const line of parts(open.lines)) expect("answer" in line).toBe(true);
+      expect(byPart(open.lines).has("tile:1:current")).toBe(true);
+      expect(byPart(open.lines).has("trend:0:current")).toBe(true);
+      expect(open.sql.some((each) => each.includes("'c_1'"))).toBe(true);
+      // The limited figure's own queries, sent by the masked reader.
+      const started = await pageRead.start(
+        reader,
+        LIMITED_PAGE.path,
+        {},
+        randomUUID(),
+      );
+      let asked = 0;
+      for (const ask of started.asks) {
+        const aql =
+          ask.kind === "scalar"
+            ? scalarAql(ask.metric, ask.date, ask.range)
+            : ask.aql;
+        if (!aql.includes(CUSTOMER)) continue;
+        asked += 1;
+        await expect(
+          ownQueries().queryDataset(viewer, {
+            dataset: ask.dataset,
+            aql,
+            input: ask.input,
+          }),
+          ask.part,
+        ).rejects.toMatchObject({
+          status: 403,
+          code: expect.stringMatching(/^masked_field_(filter|use)$/) as string,
+          field: CUSTOMER,
+        });
+      }
+      // Tile, its comparison, the trend's two ranges, the table and its total.
+      expect(asked).toBe(6);
+      await expect(
+        ownQueries().queryDataset(viewer, {
+          dataset: SALES.dataset,
+          aql: `explore { measures { value: ${SALES.metric} } }`,
+          input: {
+            filters: [{ field: CUSTOMER, operator: "is", values: ["c_1"] }],
+            conditions: [],
+            sorts: [],
+            dateDrills: [],
+          },
+        }),
+      ).rejects.toMatchObject({ status: 403, field: CUSTOMER });
     });
   });
 

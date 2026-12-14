@@ -1,7 +1,7 @@
 import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
-import { HOME_TILE_VIEW } from "@metrics-book/charts/page-queries";
+import { figureAql, HOME_TILE_VIEW } from "@metrics-book/charts/page-queries";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
@@ -718,6 +718,16 @@ describe("a query answer", () => {
         `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { ${orders}.customer_id == 'c_1' } }`,
         "masked_field_filter",
       ],
+      // A page figure limited by a value of the masked field, beside the whole
+      // metric: refused, as a filter or as the condition of its sum.
+      ...(["c_1", ["c_1", "c_2"]] as const).map(
+        (values) =>
+          [
+            sha256,
+            `explore { measures { whole: count(${orders}.order_id), part: ${figureAql({ metric: `count(${orders}.order_id)`, where: [{ field: `${orders}.customer_id`, label: "Customer", values: [values].flat() }] })} } }`,
+            expect.stringMatching(/^masked_field_(filter|use)$/) as string,
+          ] as const,
+      ),
       [
         sha256,
         `explore { dimensions { c: ${orders}.customer_id } sorts { c asc } }`,

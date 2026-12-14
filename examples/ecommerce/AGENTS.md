@@ -378,7 +378,8 @@ For the semantic layer:
   field, `explore { dimensions { <model>.<field> } measures { <metric> } }`, and
   give a page the same two in a `table`, `pivot` or `trend`. Never add
   `number_of_orders_by_channel`, `number_of_web_orders` or a mart per breakdown;
-  add the missing field instead. `mb check` warns with
+  add the missing field instead. For one value, limit the tile, trend line or
+  table column with `where` (Pages, below). `mb check` warns with
   `semantic.breakdown_metric` and names the metric and field to use.
 - `mb check` refuses a `tier:north_star` or `tier:driver` metric that no golden
   query asks for; add one to `semantic/golden_queries/<dataset>.yml`.
@@ -992,6 +993,22 @@ policy tag (`policy_tags.value_order_tagged`). `title` puts a small
 heading above the block's tiles. The tile picks the form: shares of one bar for
 counts and amounts that add up, a meter for rates, dots for the rest.
 `get_page` gives each breakdown as a table.
+To show one value of a field, limit the figure, never add a metric for it:
+`{metric: number_of_orders, where: {channel: web}, label: Web orders}` as a
+`kpi_tiles` metric, a `trend` metric or a `table` column. `where` takes one to
+three breakdowns the metric offers in `semantic/metric_values.yml` (all must
+hold), each with one value or a list of up to 20 (any of them): true or false,
+text or a number, as the field is, never a date. `label` is required with it,
+1 to 60 characters, and may rename a tile or trend line without it. The filter
+covers the figure's comparison, sparkline, breakdown, Total row, CSV and
+exports, shows in words on the page and in `get_page`, and costs no query beside
+the whole metric. A table's `sort` names such a column by its label. `mb check`
+refuses a name the metric does not offer (`pages.breakdown_not_offered`), a
+value that does not fit the field (`pages.where_value`), a tile broken down by
+the field it is limited by (`pages.where_is_breakdown`), a missing label or one
+that reads as another figure (`pages.figure_label`) and a table column written
+twice (`pages.figure_repeated`). A reader who sees the field masked gets the
+page without the figure.
 A `table` reads its rows from one main dataset. Set `dataset: sales` when
 several datasets hold them. `label: orders.order_number` shows a display dimension
 of the rows' model in the first column while the stable key still links the

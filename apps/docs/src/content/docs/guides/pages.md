@@ -58,6 +58,28 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
     fct_orders_base__orders.channel: [web, app, store]
   ```
 
+- To show one value of a field, limit the figure with `where`. A tile, a trend line or a table column takes it, so nobody adds a metric per value. Name a breakdown the metric offers in `semantic/metric_values.yml`, the same names `breakdown` takes, with one value or a list of up to 20 that means any of them. One to three names in a `where` must all hold. Write `true` or `false`, text or a number, as the field is; a date field is refused. `label` is required with `where`, because the number must never read as the whole metric, and it can rename a tile or a trend line on its own.
+
+  ```yaml
+  - kpi_tiles:
+      metrics:
+        - number_of_orders
+        - { metric: number_of_orders, where: { channel: web }, label: Web orders }
+  - trend:
+      metrics:
+        - { metric: number_of_orders, where: { channel: [web, app] }, label: Online orders }
+  - table:
+      rows: dim_products_base__products.product_category
+      columns:
+        - number_of_orders
+        - { metric: number_of_orders, where: { channel: web }, label: Web orders }
+      sort: Web orders
+  ```
+
+  The filter covers everything the figure shows: its value, comparison, sparkline and breakdown, a trend's earlier line, a table's Total row, the CSV and every export. A limited figure beside the whole metric runs in the same query. The tile's and the column's description and a line above the trend name the governed metric and the filter, such as "Number of orders. Only where Channel is web.", and so do the Markdown export and `get_page`. A tile still links to the metric's own page. In the CSV the column is named after the metric and its filter, such as `number_of_orders_channel_web`. A table's `sort` names a limited column by its label.
+
+  `mb check` refuses a name the metric does not offer (`pages.breakdown_not_offered`), a value that does not fit the field (`pages.where_value`), a tile that unfolds by the field it is limited by (`pages.where_is_breakdown`), a missing label or one that reads as another figure (`pages.figure_label`), and the same figure twice in a table (`pages.figure_repeated`). A reader who sees the field masked gets the page without the figure: neither its label, its values nor the whole metric in its place.
+
 - For a profit and loss statement, use `profit_and_loss`. `lines` lists metrics from the top line down. A line is a metric name, or a metric with a `label`, `sign: -1` for an amount taken off such as a cost, `total: true` for a subtotal of the lines above it, and `base: true` for the line every share is a share of, such as net sales. `lines` under a line nests lines that fold, up to three deep and 40 lines in all; a group with only a `label` shows the sum of its lines. Amounts taken off show as negative, so each column adds down to the bottom line, the last total. The statement has a column per month of the period (`grain: week` for weeks), the period's total, each line's share of the base line and its change on the comparison period, green when it helps the bottom line and red when it hurts it. In a narrow block or on a phone the months give way and the total, share and change stay. Subtotals show bold over a rule and the bottom line alone on a light tint, so colour means only better or worse. A line with `ratio: true` shows a rate your semantic layer already defines, such as gross margin rate, in its own format, with its change in points; it adds to nothing, so it is never a total or the base. A `section` line opens a part of the statement with a bold heading; `section: ""` draws a plain gap. Rates and sections stand only at the top level. Where `metric_tree.yml` makes a total or a group a sum of other metrics, `mb check` proves the lines add up to it and names the tree's terms when they do not.
 
   ```yaml

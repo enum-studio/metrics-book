@@ -655,3 +655,51 @@ it("refuses a guide job's anchor outside what the compiler makes", () => {
   for (const bad of ["Follow", "a b", "a--b", "-a", 'a"onclick', "a#b", "a/b"])
     expect(() => shellGuides(bad)).toThrow("rebuild the api image");
 });
+
+it("loads a figure limited by where on tiles, trends and table columns, and refuses one a reader could take for the whole metric", () => {
+  const withBlock = (block: object) =>
+    load({
+      ...empty,
+      shell: {
+        ...empty.shell,
+        groups: [{ name: "Metrics Book", book: true, pages: ["guides/start"] }],
+      },
+      pages: [{ ...guide, sections: [{ blocks: [block] }] }],
+    });
+  const where = [
+    { field: "orders.channel", label: "Channel", values: ["web", "app"] },
+    { field: "orders.is_gift", label: "Gift", values: [true] },
+  ];
+  const figure = { metric: "sales", dataset: "shop", label: "Web", where };
+  const table = (column: object) => ({
+    table: { rows: "shop.customer", columns: [column] },
+  });
+  for (const block of [
+    { kpi_tiles: { metrics: [figure] } },
+    { trend: { metrics: [figure] } },
+    table(figure),
+  ])
+    expect(withBlock(block).pages[0]?.sections[0]?.blocks).toEqual([block]);
+  const unlabelled = { metric: "sales", dataset: "shop", where };
+  const limitedTo = (values: unknown[], field = "orders.channel") => ({
+    ...figure,
+    where: [{ field, label: "Channel", values }],
+  });
+  for (const block of [
+    { kpi_tiles: { metrics: [unlabelled] } },
+    { trend: { metrics: [unlabelled] } },
+    table(unlabelled),
+    // A block that does not read the filter would show the whole metric.
+    { pivot: { rows: "a.b", columns: "c.d", metrics: [figure] } },
+    { map: { metrics: [figure] } },
+    { kpi_tiles: { metrics: [{ ...figure, where: [] }] } },
+    { kpi_tiles: { metrics: [limitedTo([])] } },
+    { kpi_tiles: { metrics: [limitedTo(["web", "web"])] } },
+    { kpi_tiles: { metrics: [limitedTo(["a\u0000"])] } },
+    { kpi_tiles: { metrics: [limitedTo(["web"], "channel) | x(")] } },
+    { kpi_tiles: { metrics: [{ ...figure, where: "channel == 'web'" }] } },
+  ])
+    expect(() => withBlock(block), JSON.stringify(block)).toThrow(
+      "rebuild the api image",
+    );
+});

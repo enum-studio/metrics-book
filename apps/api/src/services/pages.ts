@@ -22,6 +22,7 @@ import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { inOrder } from "./priority-gate.js";
 import { recordDatasets } from "./records.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
+import { readableFigures } from "./page-figures.js";
 import { withParameter } from "./page-export-scope.js";
 import {
   authorizeEach,
@@ -70,7 +71,7 @@ export type GuideJob = {
 };
 
 export type PageDeps = {
-  pool: Pick<Pool, "query">;
+  pool: Pick<Pool, "query" | "connect">;
   pages: PageCatalog;
   authorizer: Authorizer;
   /** Pages name datasets; a person sees only what they may describe. */
@@ -729,7 +730,11 @@ export function createPageService({
               )
               .map(({ entity }) => entity),
           );
-          const sections = visibleSections(page.sections, datasets, queryable);
+          const { sections, masking } = await readableFigures(
+            { pool, authorizer },
+            principal,
+            visibleSections(page.sections, datasets, queryable),
+          );
           const needsAreas = sections.some((section) =>
             section.blocks.some((block) =>
               ["areas", "metrics", "metric_list"].some((name) => name in block),
@@ -887,7 +892,12 @@ export function createPageService({
               entity === null || value === null ? null : { ...entity, value },
           };
           // Audit the page served: when two paths collide, it may not be the first candidate.
-          return { answer, rows: 1, resourceId: `page:${page.path}` };
+          return {
+            answer,
+            rows: 1,
+            resourceId: `page:${page.path}`,
+            ...(masking && { masking }),
+          };
         },
         requestId,
       );

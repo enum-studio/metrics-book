@@ -20,6 +20,16 @@ warns about a budget split by one, which it never did. With `change: inline`, a 
 six metrics as buttons under their governed names, where it showed three.
 Existing pages stay valid.
 
+A tile, a trend line or a table column can show one value of a field, so a
+project no longer needs a metric per value:
+`{metric: number_of_orders, where: {channel: web}, label: Web orders}`. `where`
+takes breakdowns the metric offers in `semantic/metric_values.yml`, and the
+label is required. The filter covers the figure's comparison, sparkline,
+breakdown, Total row, CSV and exports, and shows in words on the page and in
+`get_page`. It costs no query beside the whole metric. A reader who sees the
+field masked gets the page without the figure. `label` alone renames a tile or a
+trend line.
+
 A `table` shows metric columns from several datasets. Its main dataset decides
 the rows, each other dataset is one more query, and the answers join on the
 row key with an empty cell where nothing matches. `totals: true` adds a Total

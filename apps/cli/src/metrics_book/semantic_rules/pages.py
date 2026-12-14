@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from difflib import get_close_matches
+from math import isfinite
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -73,6 +74,39 @@ def free_path(leaf: str, taken: Iterable[str]) -> str:
         path = f"guides/{leaf}-{n}"
         n += 1
     return path
+
+
+def where_values(value: Any) -> list[Any]:
+    """The values a figure's `where` keeps of one field: one, or any of a list."""
+    return value if isinstance(value, list) else [value]
+
+
+def name_in_words(name: str) -> str:
+    """A field's name as a reader would say it: `partner_status`, Partner status."""
+    words = name.rsplit(".", 1)[-1].replace("_", " ")
+    return words[:1].upper() + words[1:]
+
+
+def _fits(value: object, kind: str | None) -> bool:
+    """Whether a `where` value is one a dimension of this type holds."""
+    if kind == "truefalse":
+        return isinstance(value, bool)
+    if kind == "number":
+        return (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and isfinite(value)
+        )
+    return isinstance(value, str) and not unsafe_text(value)
+
+
+# What to write for a value that does not fit, by the dimension's type.
+WHERE_FIX = {
+    "truefalse": "Write true or false, without quotes",
+    "number": "Write a number, without quotes",
+    "text": "Write the text the field holds, in quotes when YAML would read it as "
+    'something else, such as "no" or "2026"',
+}
 
 
 def datasets_holding(blocks: Sequence[AmlBlock], dimension: str) -> set[str]:
@@ -412,6 +446,200 @@ def check_pages(
                 + f"{name} under datasets.{dataset}.breakdowns and to "
                 f"metrics.{dataset}.{bare}.breakdowns",
             )
+
+    def check_figures(
+        document: Document,
+        where: tuple[str | int, ...],
+        block: str,
+        inputs: dict[str, Any],
+    ) -> None:
+        """Each entry's own label, and what limits it: breakdowns its metric
+        offers in metric_values.yml, whose check proves that each one splits
+        it. A field that does not reach a metric leaves its number whole."""
+        values = planner_facts().values
+        key = "columns" if block == "table" else "metrics"
+        noun = {"kpi_tiles": "tile", "trend": "line", "table": "column"}[block]
+        entries = inputs.get(key, [])
+        fields = {f"{f.owner}.{f.name}": f for f in dimensions}
+        # A name several datasets declare keeps every label it has.
+        labels: dict[str, set[str]] = {}
+        for each in (f for b in blocks for f in b.fields if f.label):
+            labels.setdefault(each.name, set()).add(str(each.label))
+
+        def names(entry: Any) -> set[str]:
+            """What a reader and a sort call an entry, compared without case."""
+            own = entry if isinstance(entry, dict) else {}
+            if "where" in own:
+                return {str(own.get("label", "")).strip().casefold()}
+            name = str(own.get("metric", own.get("dimension", entry)))
+            bare = name.rsplit(".", 1)[-1]
+            said = {name, name_in_words(name), *labels.get(bare, ())}
+            said.add(str(own.get("label", name)))
+            return {each.strip().casefold() for each in said}
+
+        seen: set[tuple[str, frozenset[tuple[str, frozenset[str]]]]] = set()
+        for k, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                continue
+            at = (*where, key, k)
+            if "label" in entry:
+                heading = entry["label"]
+                if (
+                    not isinstance(heading, str)
+                    or not heading.strip()
+                    or unsafe_text(heading)
+                ):
+                    refuse_at(
+                        document,
+                        (*at, "label"),
+                        codes.PAGES_COLUMN_LABEL_EMPTY,
+                        heading,
+                        f"A {noun} label needs 1 to 60 characters, "
+                        "with no control or invisible characters",
+                        "Write the heading, or remove label to keep the governed name",
+                    )
+                elif len(heading) > COLUMN_LABEL_MAX:
+                    refuse_at(
+                        document,
+                        (*at, "label"),
+                        codes.PAGES_COLUMN_LABEL_LONG,
+                        f"{len(heading)} characters",
+                        f"A {noun} label needs 1 to 60 characters",
+                        heading[:COLUMN_LABEL_MAX].rstrip(),
+                    )
+            if "where" not in entry:
+                continue
+            metric = entry["metric"]
+            example = f"{name_in_words(metric)}: " + ", ".join(
+                name_in_words(name) if isinstance(value, bool) else str(value)
+                for name, given in entry["where"].items()
+                for value in where_values(given)
+            )
+            if "label" not in entry:
+                refuse_at(
+                    document,
+                    at,
+                    codes.PAGES_FIGURE_LABEL,
+                    metric,
+                    f"A {noun} with a where needs a label: without one it reads as "
+                    "the whole metric",
+                    "Add a label that says what it is limited to, such as "
+                    + example[:COLUMN_LABEL_MAX],
+                )
+            dataset, _, bare = metric.rpartition(".")
+            holders = metric_datasets.get(bare, set())
+            if dataset not in holders if dataset else not holders:
+                continue
+            # A bare name in several datasets is refused when the page is built.
+            dataset = dataset or min(holders)
+            split = entry.get("breakdown", inputs.get("breakdown"))
+            parts: set[tuple[str, frozenset[str]]] = set()
+            for name, given in entry["where"].items():
+                place = (*at, "where", name)
+                field = breakdown_field(values, dataset, bare, name)
+                kept = where_values(given)
+                # 3 and 3.0 are one number, and true is none.
+                same = (float(v) if type(v) is int else v for v in kept)
+                parts.add((field or name, frozenset(map(json.dumps, same))))
+                if field is None:
+                    offered: Any = resolve(values, dataset, f"{dataset}.{bare}").values
+                    choices = ", ".join(sorted(offered["breakdowns"]))
+                    refuse_at(
+                        document,
+                        place,
+                        codes.PAGES_BREAKDOWN_NOT_OFFERED,
+                        f"{metric} where {name}",
+                        f"A {noun} is limited by a breakdown its metric offers in "
+                        "semantic/metric_values.yml, which proves the field splits it",
+                        (f"Use one of {choices}; or add " if choices else "Add ")
+                        + f"{name} under datasets.{dataset}.breakdowns and to "
+                        f"metrics.{dataset}.{bare}.breakdowns",
+                    )
+                    continue
+                if (
+                    block == "kpi_tiles"
+                    and split not in (None, "none")
+                    and breakdown_field(values, dataset, bare, split) == field
+                ):
+                    refuse_at(
+                        document,
+                        place,
+                        codes.PAGES_WHERE_IS_BREAKDOWN,
+                        name,
+                        "A tile unfolds by another field than the one it is limited by",
+                        "Set breakdown: none on this tile, or break it down by "
+                        "another field",
+                    )
+                # A field no model declares is refused in metric_values.yml.
+                if field not in fields:
+                    continue
+                kind = fields[field].type
+                if kind not in WHERE_FIX:
+                    refuse_at(
+                        document,
+                        place,
+                        codes.PAGES_WHERE_VALUE,
+                        name,
+                        "A where takes a text, number or true or false field; "
+                        f"{field} is {kind or 'of no known type'}",
+                        "Use the page's period, a trend's window or a filter for "
+                        "dates, or another breakdown",
+                    )
+                    continue
+                for n, value in enumerate(kept):
+                    if not _fits(value, kind):
+                        refuse_at(
+                            document,
+                            (*place, n) if isinstance(given, list) else place,
+                            codes.PAGES_WHERE_VALUE,
+                            value,
+                            f"{field} is a {kind} field, and a where gives values "
+                            "of its type, with no control or invisible characters",
+                            WHERE_FIX[kind],
+                        )
+                if kind == "truefalse" and len(kept) > 1:
+                    refuse_at(
+                        document,
+                        place,
+                        codes.PAGES_WHERE_VALUE,
+                        "true, false",
+                        "A where on a true or false field keeps one of them: both "
+                        "together limit nothing",
+                        f"Keep true or false, or remove {name}",
+                    )
+            figure = (f"{dataset}.{bare}", frozenset(parts))
+            if block == "table" and figure in seen:
+                refuse_at(
+                    document,
+                    at,
+                    codes.PAGES_FIGURE_REPEATED,
+                    entry.get("label", metric),
+                    "A table shows a metric with the same where in one column",
+                    "Remove this column, or change what it is limited to",
+                )
+                continue
+            seen.add(figure)
+            others = [
+                each
+                for j, each in enumerate(entries)
+                # Two limited entries that share a label are refused once.
+                if j != k
+                and (j < k or not isinstance(each, dict) or "where" not in each)
+            ]
+            taken = names(metric).union(*map(names, others))
+            if block == "table":
+                taken |= names(inputs["rows"]) | names(inputs.get("label", ""))
+            label = str(entry.get("label", "")).strip()
+            if label and label.casefold() in taken:
+                refuse_at(
+                    document,
+                    (*at, "label"),
+                    codes.PAGES_FIGURE_LABEL,
+                    label,
+                    f"A {noun} with a where has a label no other {noun} and no whole "
+                    "metric has: the two numbers would read as one",
+                    "Say what it is limited to, such as " + example[:COLUMN_LABEL_MAX],
+                )
 
     def check_pivot(
         document: Document, where: Sequence[str | int], inputs: dict[str, Any]
@@ -1237,6 +1465,8 @@ def check_pages(
                             )
                 if name == "kpi_tiles":
                     check_breakdowns(document, where, inputs)
+                if name in ("kpi_tiles", "trend", "table"):
+                    check_figures(document, where, name, inputs)
                 if name == "map":
                     check_map(document, where, inputs)
                 if name == "pivot":
@@ -1261,32 +1491,6 @@ def check_pages(
                 }
                 for k, column in enumerate(inputs.get("columns", [])):
                     location = (*where, "columns", k)
-                    if isinstance(column, dict) and "label" in column:
-                        heading = column["label"]
-                        if (
-                            not isinstance(heading, str)
-                            or not heading.strip()
-                            or unsafe_text(heading)
-                        ):
-                            refuse_at(
-                                document,
-                                (*location, "label"),
-                                codes.PAGES_COLUMN_LABEL_EMPTY,
-                                heading,
-                                "A column label needs 1 to 60 characters, "
-                                "with no control or invisible characters",
-                                "Write the heading, or remove label to keep the "
-                                "governed name",
-                            )
-                        elif len(heading) > COLUMN_LABEL_MAX:
-                            refuse_at(
-                                document,
-                                (*location, "label"),
-                                codes.PAGES_COLUMN_LABEL_LONG,
-                                f"{len(heading)} characters",
-                                "A column label needs 1 to 60 characters",
-                                heading[:COLUMN_LABEL_MAX].rstrip(),
-                            )
                     if isinstance(column, str):
                         if column not in metrics:
                             dimension(document, location, column, model)
@@ -1555,6 +1759,8 @@ def table_problems(
         )
     columns: list[str] = []
     metric_names: list[str] = []
+    # A limited column's label by its metric: what a sort calls it.
+    limited: dict[str, list[str]] = {}
     for column in inputs.get("columns", []):
         name = (
             column
@@ -1563,21 +1769,30 @@ def table_problems(
         )
         if not isinstance(name, str):
             continue
-        columns.append(name)
+        if isinstance(column, dict) and "where" in column:
+            limited.setdefault(name, []).append(str(column.get("label", name)).strip())
+        else:
+            columns.append(name)
         if (isinstance(column, str) and name in metric_datasets) or (
             isinstance(column, dict) and "metric" in column
         ):
             metric_names.append(name)
-    sortable = [rows, *([label] if isinstance(label, str) else []), *columns]
+    sortable = [
+        rows,
+        *([label] if isinstance(label, str) else []),
+        *columns,
+        *(each for labels in limited.values() for each in labels),
+    ]
     sort = inputs.get("sort")
     if sort is not None and sort not in sortable:
         nearest = get_close_matches(str(sort), sortable, n=1, cutoff=0)
+        nearest = limited.get(str(sort), nearest)[:1]
         flag(
             (*where, "sort"),
             codes.PAGES_TABLE_SORT,
             sort,
             "A table sorts by its rows, its label or one of its columns, "
-            "as written in the table",
+            "as written in the table, and by a column with a where by its label",
             nearest[0] if nearest else rows,
         )
     if inputs.get("totals") is True and inputs.get("segments"):

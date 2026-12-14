@@ -2737,3 +2737,83 @@ it("opens on a dimension filter's default and reads every value once it is clear
     for (const filters of all.filters) expect(filters ?? []).toEqual([]);
   }
 });
+
+describe("a figure limited by where", () => {
+  const limited = {
+    ...ref,
+    label: "Web sales",
+    where: [{ field: "orders.channel", label: "Channel", values: ["web"] }],
+  };
+  const measure = "net_sales | where(orders.channel == 'web')";
+  const named = "Web sales (net_sales, only where Channel is web)";
+  const write = async (
+    block: PageAnswer["sections"][number]["blocks"][number],
+    records: QueryAnswer["result"],
+  ) => {
+    const { dependencies, reads } = reader();
+    const answer = dependencies.queries.queryDataset;
+    const text = await createPageMarkdown({
+      ...dependencies,
+      queries: {
+        ...dependencies.queries,
+        queryDataset: async (as, input, options) => ({
+          ...(await answer(as, input, options)),
+          result: records,
+        }),
+      },
+    })(principal, {
+      ...page,
+      parameter: null,
+      sections: [{ blocks: [block] }],
+    });
+    return { text, asked: reads.map(({ input }) => input.aql) };
+  };
+
+  it("reads a tile's own filter and names it beside the whole metric", async () => {
+    const { text, asked } = await write(
+      { kpi_tiles: { metrics: [ref, limited] } },
+      { fields: ["value"], records: [["7"]] },
+    );
+    expect(text).toContain("| net_sales | 7 |");
+    expect(text).toContain(`| ${named} | 7 |`);
+    expect(asked.filter((aql) => aql.includes(measure))).toHaveLength(
+      asked.length / 2,
+    );
+  });
+
+  it("reads a trend's filter and names it in its heading", async () => {
+    const { text, asked } = await write(
+      { trend: { metrics: [limited], compare: false } },
+      { fields: ["bucket", "value"], records: [["2026-10", "1.5"]] },
+    );
+    expect(text).toContain(
+      "### Web sales (sales.net_sales, only where Channel is web) (Current)",
+    );
+    expect(text).toContain("| period | Web sales |");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain(`value: ${measure}`);
+  });
+
+  it("keeps two columns of one metric apart, and sorts by the limited one's label", async () => {
+    const { text, asked } = await write(
+      {
+        table: {
+          rows: "orders.date",
+          dataset: "sales",
+          columns: [ref, limited],
+          sort: "Web sales",
+        },
+      },
+      {
+        fields: ["column_0", "column_1", "column_2"],
+        records: [["d1", "10", "4"]],
+      },
+    );
+    expect(asked[0]).toContain(
+      `measures { column_1: net_sales, column_2: ${measure} }`,
+    );
+    expect(asked[0]).toContain("sorts { column_2 desc }");
+    expect(text).toContain(`| orders.date | net_sales | ${named} |`);
+    expect(text).toContain("| d1 | 10 | 4 |");
+  });
+});

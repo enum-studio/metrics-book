@@ -21,7 +21,8 @@ amql.org is unversioned and does not name anfra; when it disagrees with the pin,
    provenance with `mb templates copy`; use its dry-run before insertion.
    A breakdown of an existing metric is a field in the query, not a metric:
    stop here and add the field if it is missing (naming.md, Breakdowns are not
-   metrics).
+   metrics). For one value of it, a page's tile, trend line or table column
+   takes `where`.
    Ask only unsettled questions about what counts, dates, VAT and currency.
 2. Use the anfra skills pinned by `skills.lock.yml`: `aml` for definitions,
    `aql` and `write-aql` for expressions, `validate-aql` for queries.

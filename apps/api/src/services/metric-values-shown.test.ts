@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { aqlLiteral, memberFilter, valuesAql } from "./metric-values-data.js";
+import { aqlLiteral } from "@metrics-book/charts/page-queries";
+import { memberFilter, valuesAql } from "./metric-values-data.js";
 import { ruledRows, ruledViewAql } from "./metric-values-ruled.js";
 import LITERALS from "../../test/aql-literals.json" with { type: "json" };
 
