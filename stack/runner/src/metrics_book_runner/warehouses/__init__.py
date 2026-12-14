@@ -76,6 +76,8 @@ SUPPORT_MODULES = frozenset(
         "pipeline_child",
         "pipeline_receipts",
         "publish_copy",
+        "serve_tables",
+        "serve_tables_child",
         "resource_policy",
         "snowflake_pipeline",
     }

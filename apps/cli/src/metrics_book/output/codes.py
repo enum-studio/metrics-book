@@ -18,6 +18,7 @@ BUILD_DUCKDB_HEADROOM: Final = "build.duckdb_headroom"
 # The DuckLake lake behind the duckdb warehouse's marts
 # (docs/specs/2026-12-09-ducklake-marts.md).
 PUBLISH_LAKE_REFUSED: Final = "publish.lake_refused"
+PUBLISH_SERVED_TABLES: Final = "publish.served_tables"
 LAKE_SETTING_OUT_OF_RANGE: Final = "lake.setting_out_of_range"
 LAKE_LOCATION_REFUSED: Final = "lake.location_refused"
 LAKE_OPTION_REFUSED: Final = "lake.option_refused"

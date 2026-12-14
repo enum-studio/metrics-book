@@ -20,6 +20,7 @@ from warehouses_support import (
     PUBLISH_MANIFEST,
     Reader,
     dbt_debug,
+    forget_tables,
     mart_node,
     orders_manifest,
     planning_query,
@@ -362,7 +363,7 @@ def test_anfra_reads_serve_duckdb_read_only_from_a_file_with_no_secret(
     }
 
 
-def test_explain_plans_a_select_over_the_serving_views(
+def test_explain_plans_a_select_over_what_is_served(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:
     write_duckdb_run(duckdb_warehouse, A, net_sales=1)
@@ -372,8 +373,11 @@ def test_explain_plans_a_select_over_the_serving_views(
     )
     plan = duckdb_warehouse.explain("select sum(net_sales) from marts.fct_orders")
     assert plan.format == "text"
-    assert "READ_PARQUET" in plan.plan.upper()
+    assert "SEQ_SCAN" in plan.plan.upper()
     assert "Total Time" not in plan.plan
+    forget_tables(duckdb_warehouse)
+    plan = duckdb_warehouse.explain("select sum(net_sales) from marts.fct_orders")
+    assert "READ_PARQUET" in plan.plan.upper()
 
 
 def test_explain_runs_nothing_but_a_select_inside_the_marts_store(
@@ -415,7 +419,7 @@ def test_storage_sizes_the_build_file_the_lake_each_run_and_serve_duckdb(
     write_duckdb_run(duckdb_warehouse, A, net_sales=1)
     duckdb_warehouse.publish(A, export_models=(), manifest=PUBLISH_MANIFEST)
     duckdb_warehouse.prepare_serving(
-        orders_manifest(tmp_path / "manifest.json"), tmp_path / "anfra"
+        orders_manifest(tmp_path / "manifest.json"), duckdb_warehouse.anfra_config
     )
     parts = duckdb_warehouse.storage().parts
     assert [(part.kind, Path(part.name).name) for part in parts] == [
@@ -424,6 +428,7 @@ def test_storage_sizes_the_build_file_the_lake_each_run_and_serve_duckdb(
         ("run", A),
         ("serve", f"serve-{A}.duckdb"),
     ]
+    # The tables count with their generation, whose disk they are on.
     generation = duckdb_warehouse.marts / A
     lake = duckdb_warehouse.lake.folder
     assert parts[1].bytes == sum(

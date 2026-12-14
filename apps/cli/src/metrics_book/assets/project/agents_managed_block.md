@@ -1427,7 +1427,7 @@ the applied entry does not run again. Rows the source no longer holds, and rows
 a person added, are lost for good.
 Prune does not read semantic models: anfra cannot reach raw or staging schemas
 (`warehouse_reader` is denied access to `staging` and `raw_probe`, and
-the worker's serving catalogs hold only views over marts).
+the worker's serving files hold only the marts, as tables and as views).
 
 When syncs are enabled, `mb check` compares CODEOWNERS with the protected base,
 using origin's default branch or `--protected-base BRANCH`. Missing base evidence

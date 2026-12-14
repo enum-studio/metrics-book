@@ -5154,7 +5154,9 @@ the applied entry does not run again. Rows the source no longer holds, and rows
 a person added, are lost for good.
 Prune does not read semantic models. Postgres denies `warehouse_reader` access
 to `staging` and `raw_probe`. The worker generates DuckDB catalogs containing
-views over manifest-listed marts, but a DuckDB catalog can hold arbitrary SQL.
+views over manifest-listed marts, and anfra reads those marts from a file of
+tables a uid 1000 child wrote and the worker checked (B5, Served tables). A
+DuckDB file can hold arbitrary SQL.
 Preventing steps from supplying or replacing those catalogs is a trust boundary.
 DuckDB external access is not a sandbox against a malicious catalog.
 
@@ -6306,8 +6308,10 @@ guard in Phase 7.
   home tmpfs and network isolation also constrain file and metadata fallbacks.
   The worker reaches config through `ANFRA_CONFIG_URI` and replaces the complete
   manifest by rename within that volume.
-- DuckDB publishes `serve-<run_id>.duckdb` with views pinned to that run's
-  Parquet directory. Only the manifest's connection path switches. Existing
+- DuckDB publishes a file of tables inside the run's generation, described under
+  Served tables below, and `serve-<run_id>.duckdb` with views pinned to that run's
+  Parquet directory, which answers when the tables cannot. Only the manifest's
+  connection path switches. Existing
   pooled connections keep their original run until its retention grace expires;
   new requests use the new path.
   Before a first publish, its catalog holds empty views typed from dbt contracts.
@@ -6325,6 +6329,47 @@ guard in Phase 7.
   step cannot set back. A build holds the build lock, so no retention pass runs
   beside it. A run that lost its lock keeps its folder until that age passes, and
   publish refuses that run in any case.
+- Served tables. Since 14 December 2026 the manifest names
+  `MARTS_URI/<run>/.serve/serve.duckdb`, the run's marts as DuckDB tables
+  (`stack/runner/src/metrics_book_runner/warehouses/serve_tables.py`,
+  `docs/decisions/ducklake.md`). anfra's container, mounts and network do not
+  change: it already mounted the marts store read-only. What changes is that
+  anfra now opens a DuckDB file whose bytes a uid 1000 process wrote, where
+  before it opened one the worker wrote and the Parquet a step wrote.
+  - The writer is uid 1000 because it parses step-written Parquet. The worker
+    launches it by path under `python -I`, after the step's processes are gone
+    (`refuse_live_builders`), from sealed Parquet it can read and not write. Its
+    connection may open only the generation's staging folder and its own work
+    folder, has external access and extension loading off, and its
+    configuration locked, before any statement reads a file.
+  - Its output is untrusted. The worker opens it without following links,
+    requires a regular file with one link, uid 1000's, of the size it reported,
+    and copies it into the sealed staging folder through the same
+    bounded, disk-floor-watched copy child as Parquet. No uid 1001 process opens the file
+    with DuckDB, at publish or later; `explain` opens it in a uid 1000 child.
+  - A second uid 1000 child lists the worker's sealed copy, with external access
+    off. Publish refuses (`publish.served_tables`) a view, macro, sequence,
+    index, type, constraint, extra schema, extra or missing table, column, type
+    or column default, or another row count than the record. A file of plain
+    tables gives anfra no SQL to run. A reused child identity is not a fresh
+    trust boundary: code already running as uid 1000 at publish could write a
+    file that DuckDB misparses, for the writer and the lister alike. That is the
+    same power a step has over the Parquet anfra parsed before, against the same
+    library in the same read-only container.
+  - The record holds the copy's size and SHA-256, worked out over the bytes the
+    worker wrote. Start and rollback hash the whole file against it before the manifest
+    names it, outside the serving lock, then check under the lock that the path still is
+    the inode that was hashed, unchanged, 0640, worker-owned with one link. A
+    mismatch is never served: the run's views over its sealed Parquet answer
+    and the worker logs `served_tables_refused`. A publish retried on an
+    installed run refuses with `export_changed` instead.
+  - Between two checks, nothing but uid 1001 and root can change the file, as
+    with the Parquet. A disk that corrupts served bytes in place is not noticed
+    until the next start, rollback or publish. The serving observer checks only
+    that the file is there and not empty.
+  - It holds every mart, so the sync uid 1003 has no entry on it or its folder.
+    Tests: `served_tables_security_test.py`, `served_generation_security_test.py`
+    and `published_export_security_test.py`.
 - A compromised worker can now replace anfra's data-source manifest, redirect
   queries to another readable file or internal database, or stop serving.
   It can also replace SQL catalogs with views that use DuckDB external access
@@ -6358,7 +6403,7 @@ guard in Phase 7.
   a serving catalog because it cannot write the protected parent directory.
   Changing an old file's owner would adopt untrusted SQL, so no handoff procedure
   is provided. A protected manifest must be a regular worker-owned file with
-  one link and name a
+  one link and name a run's tables by their one path in the marts store, a
   read-only `serve-<run>.duckdb` in this volume, or an unpublished fallback
   `serve-empty-<run>.<nonce>.duckdb` with the run identity and UUID nonce validated. A legacy manifest refuses with
   `serving_manifest_unsupported` and a suggestion to start unpublished and publish
@@ -6397,7 +6442,7 @@ guard in Phase 7.
   they open. The check also refuses a folder it cannot list: a step can make one
   mode 0711, which DuckDB still passes through, and with a FIFO inside, `explain` hung
   past 15 s before this check.
-  Native reads of step-written files moved to a uid 1000 child on 7 November 2026. The five routes are `prune_session`, `explain_model`, Parquet schema
+  Native reads of step-written files moved to a uid 1000 child on 7 November 2026. Writing the served tables and listing them joined on 14 December 2026. The five first routes are `prune_session`, `explain_model`, Parquet schema
   discovery for `_replace_serving`, `explain` over served Parquet, and dlt source
   schema restoration. Pruning keeps its reads, view dependency analysis,
   schema-history decoding and writes in one transaction in one child.

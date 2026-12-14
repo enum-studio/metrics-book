@@ -444,6 +444,7 @@ project.definition_file
 project.input_type
 project.unusable
 publish.lake_refused
+publish.served_tables
 python_packages.architecture_differs
 python_packages.compile_failed
 python_packages.core_version

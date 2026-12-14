@@ -10,7 +10,7 @@ from typing import Any
 import duckdb
 import pytest
 from lake_support import attach, built_lake, generation_files, lake_rows, orders
-from warehouses_support import served_path
+from warehouses_support import forget_tables, served_path
 
 from metrics_book_runner.warehouses import WarehouseRefusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
@@ -45,7 +45,7 @@ def served(warehouse: DuckdbWarehouse, sql: str) -> list[tuple[object, ...]]:
         return connection.execute(sql).fetchall()
 
 
-def test_every_view_equals_the_lake_row_for_row_and_column_for_column(
+def test_what_is_served_equals_the_lake_row_for_row_and_column_for_column(
     duckdb_warehouse: DuckdbWarehouse,
 ) -> None:
     warehouse = duckdb_warehouse
@@ -78,40 +78,45 @@ def test_every_view_equals_the_lake_row_for_row_and_column_for_column(
         connection.execute("delete from lake.marts.m_plain")
     built_lake(warehouse, {}, prepared=False)
     warehouse.publish(B, export_models=(), manifest=MANIFEST)
-    for name in names:
-        columns = lake_rows(
-            warehouse,
-            "select column_name, data_type from information_schema.columns "
-            f"where table_catalog = 'lake' and table_name = '{name}' "
-            "order by ordinal_position",
-        )
-        assert (
-            served(
+    # The tables anfra reads, then the views that answer when those cannot.
+    for reader in ("tables", "views"):
+        if reader == "views":
+            forget_tables(warehouse)
+        for name in names:
+            columns = lake_rows(
                 warehouse,
                 "select column_name, data_type from information_schema.columns "
-                f"where table_schema = 'marts' and table_name = '{name}' "
+                f"where table_catalog = 'lake' and table_name = '{name}' "
                 "order by ordinal_position",
             )
-            == columns
-        ), name
-        listed = ", ".join(column for column, _ in columns)
-        query = f"select {listed} from {{}}.{name} order by all"
-        assert served(warehouse, query.format("marts")) == lake_rows(
-            warehouse, query.format("lake.marts").replace("lake.marts.", "lake.marts.")
-        ), name
-    assert served(warehouse, "select flag from marts.m_added order by id") == [
-        (5,),
-        (5,),
-    ]
-    assert served(warehouse, "select amount from marts.m_widened order by 1") == [
-        (1,),
-        (3000000000,),
-    ]
-    assert served(warehouse, "select * from marts.m_plain") == []
-    assert served(warehouse, "select scores, tags from marts.m_list") == [
-        ([1, 2, 3], ["x", "y"])
-    ]
-    assert served(warehouse, "select new_name from marts.m_renamed") == [(1,)]
+            assert (
+                served(
+                    warehouse,
+                    "select column_name, data_type from information_schema.columns "
+                    f"where table_schema = 'marts' and table_name = '{name}' "
+                    "order by ordinal_position",
+                )
+                == columns
+            ), name
+            listed = ", ".join(column for column, _ in columns)
+            query = f"select {listed} from {{}}.{name} order by all"
+            assert served(warehouse, query.format("marts")) == lake_rows(
+                warehouse,
+                query.format("lake.marts").replace("lake.marts.", "lake.marts."),
+            ), name
+        assert served(warehouse, "select flag from marts.m_added order by id") == [
+            (5,),
+            (5,),
+        ]
+        assert served(warehouse, "select amount from marts.m_widened order by 1") == [
+            (1,),
+            (3000000000,),
+        ]
+        assert served(warehouse, "select * from marts.m_plain") == []
+        assert served(warehouse, "select scores, tags from marts.m_list") == [
+            ([1, 2, 3], ["x", "y"])
+        ]
+        assert served(warehouse, "select new_name from marts.m_renamed") == [(1,)]
 
 
 def test_a_second_publish_links_the_files_it_did_not_change_and_copies_new_ones(
@@ -196,6 +201,7 @@ def test_a_join_on_a_sorted_key_filters_the_fact_in_its_scan(
         },
     )
     warehouse.publish(A, export_models=(), manifest=manifest)
+    forget_tables(warehouse)
     query = (
         "select sum(l.net) from marts.m_orders o join marts.m_order_lines l "
         "on l.order_id = o.order_id "

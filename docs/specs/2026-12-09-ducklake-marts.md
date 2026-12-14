@@ -211,6 +211,10 @@ MARTS_URI/<run_id>/            2750, the supervisor's
                                file lands in it
   <mart>/<n>.parquet           sealed inodes, 0640, uid 1001; unchanged files
                                are hardlinks shared with older generations
+  .serve/serve.duckdb          since 14 December 2026: the marts as DuckDB
+                               tables, 0640, uid 1001, its size and SHA-256 in
+                               the record (docs/decisions/ducklake.md,
+                               Served as tables)
 ```
 
 Rollback and `_require_sealed_generation` check the owner and mode of every
@@ -634,7 +638,8 @@ review checks:
 - **B8.** The baked extension (D9): pinned, verified at image build, in a
   read-only folder, signed only, configuration locked; local `mb` checks the
   digest.
-- **Rule 10.** The `anfra_config` exception stays a file of views.
+- **Rule 10.** The `anfra_config` exception stays a file of views. The marts as
+  tables are run data, so they live in the generation, on the marts store.
 - `docs/security/threat_model.md`, B5 and B8, is updated in the same change,
   including that injected views SQL means arbitrary file reads in anfra.
 

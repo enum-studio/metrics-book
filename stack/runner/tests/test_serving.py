@@ -289,7 +289,11 @@ def test_startup_recovery_offers_actions_that_work_before_jobs_can_start(
 ) -> None:
     from uuid import uuid4
 
-    from warehouses.warehouses_support import PUBLISH_MANIFEST, write_duckdb_run
+    from warehouses.warehouses_support import (
+        PUBLISH_MANIFEST,
+        forget_tables,
+        write_duckdb_run,
+    )
 
     from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
@@ -303,6 +307,7 @@ def test_startup_recovery_offers_actions_that_work_before_jobs_can_start(
     run = str(uuid4())
     write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    forget_tables(warehouse)
     (anfra_config / f"serve-{run}.duckdb").unlink()
     (marts / run / ".marts.json").unlink()
     before = (anfra_config / "data_sources.yml").read_bytes()

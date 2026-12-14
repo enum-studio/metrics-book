@@ -77,6 +77,12 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   writes a run-specific serving file and switches anfra's manifest; the last
   three runs are kept for
   `mb ops rollback`.
+- **On duckdb anfra reads the marts as tables**, `MARTS_URI/<run>/.serve/serve.duckdb`
+  (`warehouses/serve_tables.py`, `docs/decisions/ducklake.md`, Served as tables).
+  A uid 1000 child writes the file, the worker copies, hashes and checks it, and
+  no uid 1001 process opens it with DuckDB. The manifest names it only after its
+  digest matched the record; otherwise the run's views over the sealed Parquet
+  answer.
 - **On duckdb the marts are a DuckLake** (`warehouses/lake*.py`,
   `docs/specs/2026-12-09-ducklake-marts.md`). A build is `lake_prepare`, `dbt
   build` (a mart is a table of the lake's `marts` schema, by the project's

@@ -1,0 +1,569 @@
+"""The marts as DuckDB tables: what anfra reads is a copy of the sealed Parquet,
+so a copy that is not the one publish recorded is never served, and a publish that
+cannot make one leaves the last run served (docs/security/threat_model.md, B5)."""
+
+import hashlib
+import json
+import logging
+import os
+import stat
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import duckdb
+import pytest
+from warehouses.lake_support import (
+    ORDERS,
+    built_lake,
+    generation_files,
+    lake_rows,
+    served_rows,
+)
+from warehouses_support import (
+    ORDER_COLUMNS,
+    PUBLISH_MANIFEST,
+    forget_tables,
+    mart_node,
+    orders_manifest,
+    served_path,
+    tables_path,
+    views_path,
+    write_duckdb_run,
+)
+
+from metrics_book.output.codes import BUILD_DISK_FLOOR, PUBLISH_SERVED_TABLES
+from metrics_book_runner.warehouses import (
+    ServingRefusalError,
+    WarehouseError,
+    WarehouseRefusal,
+    serve_tables,
+)
+from metrics_book_runner.warehouses import duckdb as duckdb_module
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+
+QUERY = "select net_sales from marts.fct_orders"
+DAILY = (
+    "select (i // 1000) as day, i as id, i % 7 as net "
+    "from range(300000) t(i) order by i"
+)
+MANIFEST = {
+    "metadata": {"project_name": "acme"},
+    "nodes": {
+        "model.acme.fct_orders": mart_node("fct_orders", ORDER_COLUMNS),
+        "model.acme.fct_daily": mart_node("fct_daily", ()),
+    },
+}
+
+
+def publish(warehouse: DuckdbWarehouse, net_sales: int) -> str:
+    run = str(uuid4())
+    write_duckdb_run(warehouse, run, net_sales)
+    warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    return run
+
+
+def start(warehouse: DuckdbWarehouse, tmp_path: Path) -> None:
+    warehouse.prepare_serving(
+        orders_manifest(tmp_path / "dbt.json"), warehouse.anfra_config
+    )
+
+
+def leftovers(warehouse: DuckdbWarehouse) -> list[str]:
+    """A table file on the build disk, or a staged generation on the marts' disk."""
+    return [
+        path.name
+        for folder, pattern in (
+            (warehouse.lake.folder, ".serve-*"),
+            (warehouse.marts, ".publish-*"),
+        )
+        for path in folder.glob(pattern)
+    ]
+
+
+def flip(path: Path) -> None:
+    """Changes one byte and nothing a stat shows: not the size, not the mtime."""
+    info = path.stat()
+    with path.open("r+b") as stream:
+        stream.seek(info.st_size // 2)
+        byte = stream.read(1)
+        stream.seek(info.st_size // 2)
+        stream.write(bytes([byte[0] ^ 0xFF]))
+    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+
+def test_publish_serves_exactly_the_marts_as_tables_its_record_names(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    warehouse = duckdb_warehouse
+    run = str(uuid4())
+    built_lake(
+        warehouse,
+        {
+            "fct_orders": ORDERS.format(net_sales=7),
+            "fct_daily": DAILY,
+            "operator_private": "select 'secret' as payload",
+        },
+    )
+    warehouse.publish(run, export_models=(), manifest=MANIFEST)
+    path = tables_path(warehouse, run)
+    assert served_path(warehouse) == path
+    info, folder = path.lstat(), path.parent.lstat()
+    assert stat.S_IMODE(info.st_mode) == 0o640 and info.st_nlink == 1
+    assert stat.S_IMODE(folder.st_mode) & 0o022 == 0
+    assert [item.name for item in path.parent.iterdir()] == ["serve.duckdb"]
+    record = json.loads((warehouse.marts / run / ".publication.json").read_text())
+    assert record["served_tables"] == {
+        "size": info.st_size,
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+    with duckdb.connect(str(path), read_only=True) as connection:
+        assert sorted(
+            connection.execute(
+                "select schema_name, table_name from duckdb_tables()"
+            ).fetchall()
+        ) == [("marts", "fct_daily"), ("marts", "fct_orders")]
+        assert connection.execute(
+            "select count(*) from duckdb_views() where not internal"
+        ).fetchone() == (0,)
+        # Each row at its place in the Parquet, whose order the pruning relies on.
+        [parquet] = generation_files(warehouse, run, "fct_daily")
+        assert connection.execute(
+            "select count(*), bool_and(t.id = p.id) from marts.fct_daily t "
+            "join read_parquet(?, file_row_number = true) p "
+            "on p.file_row_number = t.rowid",
+            [str(parquet)],
+        ).fetchone() == (300_000, True)
+    for text in (b"operator_private", b"secret", str(warehouse.marts).encode()):
+        assert text not in path.read_bytes()
+    assert leftovers(warehouse) == []
+    expected = lake_rows(warehouse, "select * from lake.marts.fct_daily order by id")
+    daily = "select * from marts.fct_daily order by id"
+    assert served_rows(warehouse, daily) == expected
+    forget_tables(warehouse)
+    assert served_path(warehouse) == views_path(warehouse, run)
+    assert served_rows(warehouse, daily) == expected
+
+
+def test_readers_stay_on_the_old_run_and_serving_is_free_while_tables_are_built(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warehouse = duckdb_warehouse
+    first = publish(warehouse, 7)
+    seen: list[object] = []
+    compare = serve_tables.refuse_other_contents
+
+    def during(*args: Any, **kwargs: Any) -> None:
+        compare(*args, **kwargs)
+        # The whole file exists here and nothing has switched; another writer of
+        # serving state waits for nobody.
+        with warehouse.serving_lock():
+            seen.append((warehouse.current_run(), served_rows(warehouse, QUERY)))
+
+    monkeypatch.setattr(serve_tables, "refuse_other_contents", during)
+    second = publish(warehouse, 11)
+    assert seen == [(first, [(7,)])]
+    assert warehouse.current_run() == second
+    assert served_rows(warehouse, QUERY) == [(11,)]
+
+
+def swap_for_link(path: Path) -> None:
+    moved = path.with_name("moved.duckdb")
+    path.rename(moved)
+    path.symlink_to(moved)
+
+
+def share(path: Path) -> None:
+    os.link(path, path.with_name("second.duckdb"))
+
+
+def open_to_writes(path: Path) -> None:
+    path.chmod(0o660)
+
+
+def replace_with_views(path: Path) -> None:
+    """A catalog whose SQL anfra would run with its own file access."""
+    path.unlink()
+    with duckdb.connect(str(path)) as connection:
+        connection.execute("create schema marts")
+        connection.execute("create view marts.fct_orders as select 666 as net_sales")
+    path.chmod(0o640)
+
+
+TAMPERING = [
+    flip,
+    Path.unlink,
+    swap_for_link,
+    share,
+    open_to_writes,
+    replace_with_views,
+    lambda path: path.write_bytes(b""),
+    lambda path: path.write_bytes(path.read_bytes() + b"x"),
+]
+NAMES = [
+    "flipped",
+    "missing",
+    "link",
+    "shared",
+    "writable",
+    "views",
+    "empty",
+    "longer",
+]
+
+
+@pytest.mark.parametrize("tamper", TAMPERING, ids=NAMES)
+@pytest.mark.parametrize("operation", ["start", "rollback"])
+def test_tables_that_do_not_match_their_record_are_never_served(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    tamper: Callable[[Path], object],
+    operation: str,
+) -> None:
+    warehouse = duckdb_warehouse
+    first = publish(warehouse, 7)
+    if operation == "rollback":
+        publish(warehouse, 11)
+    tamper(tables_path(warehouse, first))
+    with caplog.at_level(logging.WARNING):
+        if operation == "start":
+            start(warehouse, tmp_path)
+        else:
+            assert warehouse.rollback() == first
+    # The run stays, with the right number, from its own sealed Parquet.
+    assert warehouse.current_run() == first
+    assert served_path(warehouse) == views_path(warehouse, first)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+    assert "served_tables_refused" in caplog.text and first in caplog.text
+    assert not warehouse.serving_catalog_missing()
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == views_path(warehouse, first)
+    # The next publish serves tables again.
+    second = publish(warehouse, 13)
+    assert served_path(warehouse) == tables_path(warehouse, second)
+    assert served_rows(warehouse, QUERY) == [(13,)]
+
+
+def test_matching_tables_are_served_again_after_a_start_and_a_rollback(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    first = publish(warehouse, 7)
+    manifest = warehouse.anfra_config / "data_sources.yml"
+    before = manifest.stat().st_ino
+    start(warehouse, tmp_path)
+    assert manifest.stat().st_ino == before
+    publish(warehouse, 11)
+    assert warehouse.rollback() == first
+    assert served_path(warehouse) == tables_path(warehouse, first)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+    # Views answer while the file is away, and the file again once it is back.
+    path = tables_path(warehouse, first)
+    path.rename(path.with_name("away"))
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == views_path(warehouse, first)
+    path.with_name("away").rename(path)
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == path
+
+
+def test_tables_replaced_after_the_check_are_not_served(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warehouse = duckdb_warehouse
+    first = publish(warehouse, 7)
+    publish(warehouse, 11)
+    path = tables_path(warehouse, first)
+    check = warehouse._checked_tables
+
+    def checked(run: str) -> serve_tables.ServedTables | None:
+        found = check(run)
+        assert found is not None
+        replace_with_views(path)
+        return found
+
+    monkeypatch.setattr(warehouse, "_checked_tables", checked)
+    assert warehouse.rollback() == first
+    assert served_path(warehouse) == views_path(warehouse, first)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+
+
+def test_a_run_published_before_tables_rolls_back_to_its_views(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    warehouse = duckdb_warehouse
+    first = publish(warehouse, 7)
+    forget_tables(warehouse)
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == views_path(warehouse, first)
+    publish(warehouse, 11)
+    assert warehouse.rollback() == first
+    assert served_path(warehouse) == views_path(warehouse, first)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+    assert "served_tables_refused" not in caplog.text
+
+
+def test_a_retried_publish_refuses_a_generation_whose_tables_changed(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    warehouse = duckdb_warehouse
+    first = publish(warehouse, 7)
+    warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
+    assert served_path(warehouse) == tables_path(warehouse, first)
+    flip(tables_path(warehouse, first))
+    with pytest.raises(WarehouseError, match="export_changed"):
+        warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
+
+
+def refuse_second(
+    warehouse: DuckdbWarehouse, code: str, *, manifest: Mapping[str, object]
+) -> WarehouseRefusal:
+    """Publishes a second run that must refuse, and proves the first is untouched."""
+    first = warehouse.current_run()
+    before = (warehouse.anfra_config / "data_sources.yml").read_bytes()
+    history = (warehouse.anfra_config / "served.json").read_bytes()
+    second = str(uuid4())
+    with pytest.raises(WarehouseRefusal) as refused:
+        warehouse.publish(second, export_models=(), manifest=manifest)
+    assert refused.value.code == code
+    assert warehouse.current_run() == first
+    assert (warehouse.anfra_config / "data_sources.yml").read_bytes() == before
+    assert (warehouse.anfra_config / "served.json").read_bytes() == history
+    assert not (warehouse.marts / second).exists()
+    assert served_rows(warehouse, QUERY) == [(7,)]
+    assert leftovers(warehouse) == []
+    return refused.value
+
+
+def test_a_mart_the_writer_cannot_read_refuses_the_publish(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    warehouse = duckdb_warehouse
+    publish(warehouse, 7)
+    write_duckdb_run(warehouse, "", 11)
+    for path in warehouse.lake.folder.rglob("*.parquet"):
+        path.write_bytes(b"x" * path.stat().st_size)
+    refusal = refuse_second(warehouse, PUBLISH_SERVED_TABLES, manifest=PUBLISH_MANIFEST)
+    assert str(warehouse.marts) not in str(refusal)
+    publish(warehouse, 13)
+    assert served_rows(warehouse, QUERY) == [(13,)]
+
+
+def extra(statement: str) -> Callable[[dict[str, Any]], None]:
+    return lambda request: request["statements"].append(statement)
+
+
+CHANGED = {
+    "view": extra("create view marts.planted as select 1 as x"),
+    "macro": extra("create macro marts.planted() as 1"),
+    "sequence": extra("create sequence marts.planted"),
+    "type": extra("create type marts.planted as enum ('a')"),
+    "schema": extra("create schema planted"),
+    "index": extra("create index planted on marts.fct_orders (order_id)"),
+    "table": extra("create table marts.planted as select 1 as x"),
+    "main_table": extra("create table main.planted as select 1 as x"),
+    "missing_table": extra("drop table marts.fct_orders"),
+    "row": extra("insert into marts.fct_orders values ('o2', 666)"),
+    "column": extra("alter table marts.fct_orders add column planted integer"),
+    "type_of_column": extra(
+        "alter table marts.fct_orders alter net_sales type varchar"
+    ),
+    "default": extra("alter table marts.fct_orders alter net_sales set default 666"),
+    "constraint": extra("alter table marts.fct_orders alter net_sales set not null"),
+}
+
+
+@pytest.mark.parametrize("change", CHANGED.values(), ids=CHANGED)
+def test_a_file_that_holds_anything_but_the_marts_refuses_the_publish(
+    duckdb_warehouse: DuckdbWarehouse,
+    monkeypatch: pytest.MonkeyPatch,
+    change: Callable[[dict[str, Any]], None],
+) -> None:
+    warehouse = duckdb_warehouse
+    publish(warehouse, 7)
+    write_duckdb_run(warehouse, "", 11)
+    converse = serve_tables.converse
+
+    def writer_misbehaves(request: dict[str, Any], watch: Any) -> dict[str, Any]:
+        if request["operation"] == "build":
+            change(request)
+        return converse(request, watch)
+
+    monkeypatch.setattr(serve_tables, "converse", writer_misbehaves)
+    refuse_second(warehouse, PUBLISH_SERVED_TABLES, manifest=PUBLISH_MANIFEST)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "create table marts.planted as select content from read_text('{outside}')",
+        "copy (select 1) to '{outside}'",
+        "attach '{outside}' as other",
+        "set enable_external_access = true",
+        "install httpfs",
+        "load httpfs",
+    ],
+)
+def test_the_writer_reaches_no_file_but_the_generation_and_its_own(
+    duckdb_warehouse: DuckdbWarehouse,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    statement: str,
+) -> None:
+    warehouse = duckdb_warehouse
+    publish(warehouse, 7)
+    write_duckdb_run(warehouse, "", 11)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("not the writer's")
+    converse = serve_tables.converse
+
+    def reaching(request: dict[str, Any], watch: Any) -> dict[str, Any]:
+        if request["operation"] == "build":
+            request["statements"].insert(1, statement.format(outside=outside))
+        return converse(request, watch)
+
+    monkeypatch.setattr(serve_tables, "converse", reaching)
+    refuse_second(warehouse, PUBLISH_SERVED_TABLES, manifest=PUBLISH_MANIFEST)
+    assert outside.read_text() == "not the writer's"
+
+
+def test_a_disk_without_room_refuses_before_a_byte_is_written(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warehouse = duckdb_warehouse
+    publish(warehouse, 7)
+    write_duckdb_run(warehouse, "", 11)
+    floor = serve_tables.build_floor_bytes()
+    # One disk holds the file being written and its copy.
+    short = floor + 2 * serve_tables.ROOM_MINIMUM_BYTES - 1
+
+    def nothing_runs(*_: object) -> dict[str, Any]:
+        pytest.fail("the writer started without room")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(serve_tables, "free_bytes", lambda _: short)
+        patch.setattr(serve_tables, "converse", nothing_runs)
+        refusal = refuse_second(warehouse, BUILD_DISK_FLOOR, manifest=PUBLISH_MANIFEST)
+        assert refusal.value == short and str(short + 1) in refusal.rule
+    monkeypatch.setattr(serve_tables, "free_bytes", lambda _: short + 1)
+    publish(warehouse, 13)
+
+
+def test_a_writer_that_stops_or_dies_is_stopped_and_refused(
+    duckdb_warehouse: DuckdbWarehouse,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    warehouse = duckdb_warehouse
+    publish(warehouse, 7)
+    write_duckdb_run(warehouse, "", 11)
+    script = serve_tables.CHILD_SCRIPT
+    for body, measured in (
+        ("import time; time.sleep(60)", "stalled"),
+        ("import os; os.kill(os.getpid(), 9)", "crashed"),
+        ("print('{')", "malformed"),
+        ("print('{\"built\": -1}')", "malformed"),
+    ):
+        broken = tmp_path / "broken.py"
+        broken.write_text(
+            "import json, runpy, sys, io\n"
+            "text = sys.stdin.read()\n"
+            "if json.loads(text)['operation'] == 'build':\n"
+            f"    {body}\n"
+            "else:\n"
+            "    sys.stdin = io.StringIO(text)\n"
+            f"    runpy.run_path({str(script)!r}, run_name='__main__')\n"
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(serve_tables, "CHILD_SCRIPT", broken)
+            patch.setattr(serve_tables, "STALL_SECONDS", 2)
+            refusal = refuse_second(
+                warehouse, PUBLISH_SERVED_TABLES, manifest=PUBLISH_MANIFEST
+            )
+        assert refusal.value == measured
+
+
+def test_the_worker_opens_neither_the_parquet_nor_the_tables(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    connect = duckdb.connect
+    opened: list[str] = []
+
+    def recorded(*args: Any, **kwargs: Any) -> Any:
+        opened.append(str(args[0]) if args else ":memory:")
+        return connect(*args, **kwargs)
+
+    write_duckdb_run(warehouse, "", 7)
+    first, second = str(uuid4()), str(uuid4())
+    monkeypatch.setattr(duckdb, "connect", recorded)
+    warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
+    warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
+    start(warehouse, tmp_path)
+    assert not warehouse.serving_catalog_missing()
+    warehouse.explain(QUERY)
+    assert warehouse.rollback() == first
+    assert opened
+    for path in opened:
+        assert path == ":memory:" or Path(path).is_relative_to(warehouse.anfra_config)
+
+
+def test_pruning_a_run_removes_its_tables_after_the_reader_grace(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+
+    warehouse = duckdb_warehouse
+    monkeypatch.setattr(warehouse, "generation_prune", lambda run: nullcontext(True))
+    runs = [publish(warehouse, number) for number in range(5)]
+    held = duckdb.connect(str(tables_path(warehouse, runs[0])), read_only=True)
+    assert warehouse.prune_published().removed == ()
+    assert held.execute(QUERY).fetchall() == [(0,)]
+    held.close()
+    monkeypatch.setattr(duckdb_module, "READER_GRACE_SECONDS", 0)
+    assert set(warehouse.prune_published().removed) == set(runs[:2])
+    kept = {path.parent.parent.name for path in warehouse.marts.glob("*/.serve/*")}
+    assert kept == set(runs[2:])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "{marts}/{run}/.serve/serve.duckdb",
+        "{marts}/{run}/.serve/serve.duckdb?access_mode=read_write",
+        "{marts}/{run}/.serve/../.serve/serve.duckdb?access_mode=read_only",
+        "{marts}/{run}/.serve/other.duckdb?access_mode=read_only",
+        "{marts}/{run}/fct_orders/0.parquet?access_mode=read_only",
+        "{marts}/../{run}/.serve/serve.duckdb?access_mode=read_only",
+        "{marts}/not-a-run/.serve/serve.duckdb?access_mode=read_only",
+        "/elsewhere/{run}/.serve/serve.duckdb?access_mode=read_only",
+    ],
+)
+def test_a_manifest_names_a_runs_tables_by_their_one_path(
+    duckdb_warehouse: DuckdbWarehouse, path: str
+) -> None:
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    manifest = warehouse.anfra_config / "data_sources.yml"
+    named = f"{tables_path(warehouse, run)}?access_mode=read_only"
+    assert named in manifest.read_text()
+    manifest.write_text(
+        manifest.read_text().replace(
+            named, path.format(marts=warehouse.marts.resolve(), run=run)
+        )
+    )
+    with pytest.raises(ServingRefusalError, match="serving_manifest_unsupported"):
+        warehouse.current_run()
+
+
+def test_the_sealed_parquet_stays_the_source_of_truth(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    # The tables are beside the Parquet, never in place of it.
+    assert generation_files(warehouse, run, "fct_orders")
+    with duckdb.connect(str(views_path(warehouse, run)), read_only=True) as connection:
+        assert connection.execute(QUERY).fetchall() == [(7,)]

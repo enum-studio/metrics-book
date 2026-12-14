@@ -91,6 +91,11 @@ on the build volume, and publish seals a copy of each file under
 (`.lake.ducklake`) and the validated record (`.publication.json`). No step
 writes the marts volume, so none can change served bytes or the SQL anfra runs.
 A file no later build changed is a hardlink shared with the older generations.
+Anfra reads the run's marts as DuckDB tables, `MARTS_URI/<run>/.serve/serve.duckdb`.
+The record holds that file's size and SHA-256, and a start or a rollback hashes
+the whole file before the manifest names it. `serve-<run>.duckdb` in the config
+volume holds views over the sealed Parquet and answers when the tables do not
+match. A start takes about a second longer for each 1 to 2 GB of tables.
 Project Python jobs still run in the worker with its privileges and reach
 production only through a reviewed pull request.
 
@@ -110,6 +115,21 @@ still passes.
 Each of these is a refusal or a symptom, what it means, and what to do. Commands
 run on the Docker host. `marts_mount` and `build_mount` are the marts and build
 volumes' Mountpoints, identified by this project's Docker volume labels.
+
+**`served_tables_refused` in the worker's log.** The run's tables are missing or
+are not the ones its record names, which a restore or a damaged disk can cause.
+Nothing wrong is served: the run answers from its sealed Parquet, slower. Run
+the chain to publish a new run, which writes its tables again.
+
+**`publish.served_tables`.** Publish could not write the marts as tables, or the
+file holds something else than the marts. The last run stays served. `value`
+names what it found. Run the chain again; if it refuses again, the build's marts
+are what to look at.
+
+**`build.disk_floor` from publish.** Publish needs twice the run's Parquet free
+above `BUILD_DISK_FLOOR_BYTES`, on the lake's disk and on the marts' disk, and
+both amounts when one disk holds them. Give the disk room and run the chain
+again. The last run stays served.
 
 **`publish_served: run <run> is served`.** The protected manifest confirms the
 switch. The job failed afterwards. Preserve its files and resolve the recorded

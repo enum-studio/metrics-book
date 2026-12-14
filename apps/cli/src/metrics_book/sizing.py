@@ -34,6 +34,10 @@ leaves outside DuckDB, is at least DUCKDB_HEADROOM_BYTES and grows to the peak
 memory the load's own process reached before it opens DuckDB, plus a margin:
 a Parquet footer pyarrow decodes there can hold gigabytes.
 
+On a duckdb warehouse each publish also needs disk: every kept run holds its
+marts as Parquet and as DuckDB tables. The sizing names that rule too, and
+publish refuses before it writes when the room is not there.
+
 `mb sizing apply` writes the sized values as MB_HOST_* to an env file of its
 own that compose reads after the stack env; compose takes a pin first.
 Why it is sized this way: docs/decisions/runner.md, "The stack's limits follow
@@ -80,6 +84,14 @@ MIN_SCRATCH_CEILING_BYTES = 8 * 1024**3
 SCRATCH_CEILING_RULE = (
     "half the scratch disk's free space above BUILD_DISK_FLOOR_BYTES when the "
     "pipeline starts, at least 8 GiB"
+)
+# Each kept run's marts as DuckDB tables: checked by each publish, named here
+# (stack/runner/src/metrics_book_runner/warehouses/serve_tables.py).
+SERVED_TABLES_RULE = (
+    "each kept run holds its marts as Parquet and as DuckDB tables, 0.9 to 1.4 "
+    "times the Parquet; publish needs twice the run's Parquet free above "
+    "BUILD_DISK_FLOOR_BYTES, on the marts' disk and on the lake's, and both "
+    "amounts when one disk holds them"
 )
 # anfra's share of what the fixed services leave; jobs takes the rest.
 ANFRA_SHARE = 4
@@ -367,7 +379,15 @@ class Sizing:
                     "min": MIN_SCRATCH_CEILING_BYTES,
                     "max": None,
                     "setting": SCRATCH_CEILING,
-                }
+                },
+                "served_tables_bytes": {
+                    "value": None,
+                    "source": "measured by each publish on a duckdb warehouse",
+                    "rule": SERVED_TABLES_RULE,
+                    "min": None,
+                    "max": None,
+                    "setting": None,
+                },
             },
             "services": {
                 name: {key: value.document() for key, value in values.items()}

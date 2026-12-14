@@ -118,12 +118,13 @@ def test_publish_mismatch_names_the_missing_mart(
 def test_duckdb_startup_ignores_corrupt_mart_names_after_catalog_loss(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:
-    from warehouses_support import orders_manifest
+    from warehouses_support import forget_tables, orders_manifest
 
     warehouse = duckdb_warehouse
     run_id = str(uuid.uuid4())
     write_duckdb_run(warehouse, run_id, 7)
     warehouse.publish(run_id, export_models=(), manifest=PUBLISH_MANIFEST)
+    forget_tables(warehouse)
     (warehouse.marts / run_id / ".marts.json").write_text("invalid json")
     warehouse.prepare_serving(
         orders_manifest(tmp_path / "manifest.json"), tmp_path / "anfra"
@@ -594,7 +595,7 @@ def test_duckdb_publish_serves_only_manifest_marts(
     # A table outside the manifest gets no folder, no sealed file and no view.
     assert sorted(
         path.name for path in (warehouse.marts / second).iterdir() if path.is_dir()
-    ) == ["dim_customers", "fct_orders"]
+    ) == [".serve", "dim_customers", "fct_orders"]
     record = json.loads((warehouse.marts / second / ".publication.json").read_text())
     assert "operator_private" not in json.dumps(record)
     warehouse.prepare_serving(tmp_path / "manifest.json", warehouse.anfra_config)

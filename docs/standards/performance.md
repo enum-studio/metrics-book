@@ -206,8 +206,9 @@ for 1.5, the version the core pins (1.5.6), checked 1 December 2026.
   counts that Parquet lacks; when a plan shows a bad join order, DuckDB's
   advice is to load the Parquet into tables
   ([File formats](https://duckdb.org/docs/1.5/guides/performance/file_formats#handling-parquet-files)).
-  Metrics Book serves marts as views over Parquet by design, so that is a
-  change to the stack, proposed with a measurement, not a model change.
+  Metrics Book does: publish writes each run's marts as DuckDB tables and
+  anfra reads those, in the order the mart's files have. Parquet answers only
+  while a kept run's tables cannot.
 - **Read the plan.** `EXPLAIN ANALYZE` shows each step's time; a scan without
   a pushed-down filter for a filter applied later reads more than it needs
   ([Tuning workloads, Profiling](https://duckdb.org/docs/1.5/guides/performance/how_to_tune_workloads#profiling)).
