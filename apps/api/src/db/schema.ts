@@ -442,6 +442,12 @@ export const auditEvent = pgTable(
     ),
     // The admin audit read pages newest first by (at, id).
     index("audit_event_at_id_idx").on(table.at, table.id),
+    // usage_rollup: the page a person's recorded visit opened.
+    index("audit_event_page_view_idx")
+      .on(table.principalId, table.at)
+      .where(
+        sql`${table.action} = 'view' and ${table.resourceKind} = 'page' and ${table.decision} = 'allow'`,
+      ),
     check(
       "audit_event_decision_check",
       sql`${table.decision} in ('allow', 'deny')`,
@@ -2878,7 +2884,9 @@ export const usageRead = pgTable(
       "usage_read_team_check",
       sql`${table.team} is null or ${table.team} ~ '^[a-z][a-z0-9_]*$'`,
     ),
-    check("usage_read_reads_check", sql`${table.reads} > 0`),
+    // Zero is a person who loaded a page whose visit the app did not record;
+    // usage_day counts them as one read (usage_rollup).
+    check("usage_read_reads_check", sql`${table.reads} >= 0`),
     index("usage_read_resource_idx").on(
       table.resourceKind,
       table.resourceKey,

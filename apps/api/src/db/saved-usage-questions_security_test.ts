@@ -630,6 +630,111 @@ it("rolls allowed reads up into usage_read and usage_day, once, and purges past 
   ]);
 });
 
+it("counts one read for each visit a browser makes to a page, and every person who read it", async () => {
+  const area = `visit_${suffix}`;
+  const write = (fields: {
+    page: string;
+    action?: "view" | "record_visit";
+    who?: string;
+    via?: string;
+    kind?: string;
+    decision?: string;
+    when?: string;
+  }) => {
+    const action = fields.action ?? "view";
+    const decision = fields.decision ?? "allow";
+    return migrator.query(
+      `insert into audit_event(at,principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status)
+        values(${fields.when ?? "now()"},$1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [
+        fields.kind ?? "person",
+        fields.who ?? alice,
+        fields.via ?? "browser",
+        randomUUID(),
+        action,
+        action === "view" ? "page" : "recent_visit",
+        `page:${area}/${fields.page}`,
+        decision,
+        decision === "allow" ? "ok" : "forbidden",
+      ],
+    );
+  };
+  const visit = (page: string, who = alice) =>
+    write({ page, who, action: "record_visit" });
+  /** The rows the api writes as a page opens: definition, data, then the visit. */
+  const click = async (page: string, who = alice) => {
+    await write({ page, who });
+    await write({ page, who });
+    await visit(page, who);
+  };
+  const rollup = () => jobs.query("select usage_rollup('0 seconds')");
+  const counted = async () =>
+    Object.fromEntries(
+      (
+        await migrator.query<{ key: string; reads: number; people: number }>(
+          `select resource_key as key, sum(reads)::integer as reads, sum(people)::integer as people
+            from usage_day where resource_kind='page' and resource_key like $1 group by 1 order by 1`,
+          [`${area}/%`],
+        )
+      ).rows.map(({ key, reads, people }) => [
+        key.slice(area.length + 1),
+        [reads, people],
+      ]),
+    );
+
+  await click("click");
+  await click("filtered");
+  for (const page of ["filtered", "filtered", "filtered"])
+    await write({ page });
+  // Back within the fresh window: the tab asks for nothing but the visit.
+  await click("back");
+  await visit("back");
+  await click("two_people");
+  await click("two_people", bob);
+  // Left before the app recorded the visit: the person still read it, once.
+  await write({ page: "left" });
+  await write({ page: "left" });
+  // An entity page is viewed under its pattern and visited under its value.
+  await write({ page: "customers/[id]" });
+  await visit("customers/C-1");
+  // The api door has no visits: each of its reads counts as it always did.
+  await write({ page: "api", via: "api" });
+  await write({ page: "api", via: "api" });
+  await write({ page: "agent", via: "mcp" });
+  // A visit to a page nobody let them into, or let them into long ago.
+  await write({ page: "refused", decision: "deny" });
+  await visit("refused");
+  await write({ page: "theirs", who: bob });
+  await visit("theirs");
+  await write({ page: "old", when: "now() - interval '2 days'" });
+  await visit("old");
+  await visit("no-such-page");
+  await rollup();
+  const first = {
+    agent: [1, 0],
+    api: [2, 1],
+    back: [2, 1],
+    click: [1, 1],
+    "customers/[id]": [1, 1],
+    filtered: [1, 1],
+    left: [1, 1],
+    old: [1, 1],
+    theirs: [1, 1],
+    two_people: [2, 2],
+  };
+  expect(await counted()).toEqual(first);
+
+  // A rollup between a page's rows and its visit still counts it once, and
+  // so does a second rollup over the same rows.
+  await visit("left");
+  await rollup();
+  await rollup();
+  expect(await counted()).toEqual(first);
+  await visit("click");
+  await rollup();
+  expect(await counted()).toEqual({ ...first, click: [2, 1] });
+});
+
 it("refuses a search miss that is not normalized or is too long", async () => {
   for (const query of ["Churn", " churn", "two  spaces", "x".repeat(81), ""])
     expect(

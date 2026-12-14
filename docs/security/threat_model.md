@@ -10863,6 +10863,13 @@ MCP `ask_question` tool are added in later waves and extend this section.
   counts. No route or tool returns it (enforced in the services of later
   waves). Impersonated reads and alert previews are not counted, so an
   admin's investigation does not show as the person's use.
+- **A recorded visit is the reader's own word.** A page's reads in the app
+  come from `record_visit` rows, which any person can write for an address
+  they choose, 120 a minute. The rollup counts one only when that person has
+  an allowed `view` of that page in the browser within the day before, so a
+  visit cannot name a page they were refused or make up a page or a reader.
+  Someone can still inflate the reads of a page they may open, as they could
+  by reloading it; the count of people does not move.
 - **Threats left to the services.** Who may see a question, a usage count or
   `search_miss` is decided per request in the services through Cerbos, not by
   these grants: `api_rw` can read every row of these tables.

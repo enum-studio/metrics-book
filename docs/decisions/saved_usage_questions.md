@@ -69,6 +69,33 @@ is set only when `asked_via` is `mcp`. `docs_closed_by` is set exactly when
 Services never return `usage_read.principal_id`, on any route or tool. It
 exists for distinct counts only and is kept 90 days.
 
+## What a page view is
+
+A page opened in the app counts one read for each visit. The app records a
+visit, `POST /api/v1/me/recents`, once each time it shows a page, and
+`usage_rollup()` counts those rows (`record_visit` in `audit_event`).
+
+Until 0.5.11 it counted every allowed `view` of a page. A browser writes one
+for the page's definition and one for its data, and another on each filter
+change, so one visit counted about twice. It also writes none when the tab
+still holds the answers, so a return within the fresh window did not count at
+all. Counting only the definition would have kept that second fault.
+
+- **The same people.** Anyone with a `view` row still counts as a person that
+  day. If the app never recorded their visit, as when they leave before the
+  page has drawn, `usage_read.reads` is 0 and `usage_day` counts one read. A
+  return to a page after midnight UTC, drawn from the tab's own answers, now
+  adds that person to the new day.
+- **The page they were let into.** A visit counts under the page of that
+  person's latest allowed `view` at that address within a day: an entity
+  page under its pattern, `customers/[id]`. Without such a view it counts
+  nothing, so a made-up visit cannot add a page or a reader.
+- **Other doors.** The API, the CLI and MCP record no visits, and each of
+  their page reads counts as before.
+- **The past.** Migration `0133_page_visit_once` changes no count already
+  made. Page reads in the app are about half as many from the upgrade on.
+  A comparison across it shows a drop that no reader caused.
+
 ## What the counts claim
 
 - `computed_through` is `usage_rollup_state.rolled_at`, when the rollup last

@@ -1,0 +1,158 @@
+-- Reverses 0133: every allowed page view in the browser counts as a read again.
+create or replace function public.usage_rollup(settle interval default interval '2 minutes') returns jsonb
+language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
+declare
+  watermark bigint;
+  stop bigint;
+  upto bigint;
+  scanned integer;
+  upserted integer;
+  days date[];
+  purged_read integer;
+  purged_day integer;
+  purged_miss integer;
+  today date := (pg_catalog.clock_timestamp() at time zone 'UTC')::date;
+begin
+  if settle is null or settle < interval '0' or settle > interval '1 hour' then
+    raise exception 'usage_rollup settle must be between 0 and 1 hour'
+      using errcode='22023';
+  end if;
+  -- One rollup at a time; a second caller waits and then finds nothing new.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('public.usage_rollup', 0));
+  select s.last_audit_id into watermark from public.usage_rollup_state s where s.id for update;
+  -- Stop before the first row too recent to know every earlier id committed.
+  select min(e.id) into stop from public.audit_event e
+    where e.id>watermark and e.at>=pg_catalog.clock_timestamp()-settle;
+  select count(*)::integer, max(b.id) into scanned, upto from (
+    select e.id from public.audit_event e
+    where e.id>watermark and (stop is null or e.id<stop)
+    order by e.id limit 200000
+  ) b;
+  if upto is null then
+    upto := watermark;
+    days := '{}';
+    upserted := 0;
+  else
+    with batch as (
+      select e.id, (e.at at time zone 'UTC')::date as day, e.action, e.resource_kind,
+        e.resource_id, e.metrics, e.sync_grant_id,
+        case
+          when e.action='sync_result' then 'sync'
+          when e.action='notification_delivery_query' then 'report'
+          when e.via in ('browser','web') then 'web'
+          when e.via='mcp' then 'mcp'
+          when e.via in ('api','cli') then 'api'
+        end as door,
+        case when e.principal_kind='service_account' or e.via='mcp' then 'agent' else 'person' end as principal_kind,
+        case when e.principal_kind='person' and e.via='mcp' then 'mcp:'||e.principal_id else e.principal_id end as principal_id,
+        (select min(r collate "C") from unnest(e.roles) r
+          where exists (select from public.team_home h where h.role=r)) as team
+      from public.audit_event e
+      where e.id>watermark and e.id<=upto
+        and e.decision='allow'
+        and e.principal_kind in ('person','service_account')
+        and e.impersonation_id is null and e.preview_actor_id is null
+        and e.at>=(today-89)::timestamp at time zone 'UTC'
+        and (
+          (e.action in ('query','describe') and e.resource_kind='dataset' and e.status='ok')
+          or (e.action='describe' and e.resource_kind='catalog' and e.status='ok')
+          or (e.action='view' and e.resource_kind in ('page','report','model_sql','model_tests'))
+          or (e.action='notification_delivery_query' and e.resource_kind in ('dataset','metric') and e.status='ok')
+          or (e.action='sync_result' and e.status='ok')
+        )
+    ),
+    mapped as (
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+        'dataset' as kind, b.resource_id as key
+        from batch b where b.resource_kind='dataset'
+      union all
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+        'metric', b.resource_id||'.'||m
+        from batch b cross join unnest(b.metrics) m
+        where b.action in ('query','notification_delivery_query') and b.resource_kind='dataset'
+      union all
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+        'metric', b.resource_id
+        from batch b where b.resource_kind='metric'
+      union all
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+        case split_part(b.resource_id, ':', 1)
+          when 'dbt_model' then 'model' else split_part(b.resource_id, ':', 1) end,
+        substr(b.resource_id, strpos(b.resource_id, ':')+1)
+        from batch b where b.resource_kind='catalog'
+          and split_part(b.resource_id, ':', 1) in ('metric','dataset','dbt_model','source')
+      union all
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+        b.resource_kind, substr(b.resource_id, strpos(b.resource_id, ':')+1)
+        from batch b where b.action='view' and (
+          (b.resource_kind='page' and starts_with(b.resource_id, 'page:'))
+          or (b.resource_kind='report' and starts_with(b.resource_id, 'report:')))
+      union all
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+        'model', substr(b.resource_id, 11)
+        from batch b where b.resource_kind in ('model_sql','model_tests')
+          and starts_with(b.resource_id, 'dbt_model:')
+      union all
+      -- A sync reads the dataset its grant was authorized for.
+      select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team,
+        'dataset', a.dataset
+        from batch b join public.sync_grant g on g.id=b.sync_grant_id
+        join public.audit_event a on a.id=g.audit_id
+        where b.action='sync_result' and a.dataset is not null
+    ),
+    valid as (
+      select m.* from mapped m
+      where m.door is not null and char_length(m.principal_id) between 1 and 200
+        and (m.team is null or m.team ~ '^[a-z][a-z0-9_]*$')
+        and char_length(m.key) between 1 and 1024 and m.key !~ '[[:cntrl:]\\]'
+        and case m.kind
+          when 'metric' then char_length(m.key) <= 200 and m.key ~ '^[A-Za-z0-9_.-]{1,128}[.][A-Za-z0-9_.-]{1,128}$'
+          when 'page' then m.key !~ '(^|/)([.]{1,2})?(/|$)'
+          when 'report' then m.key like '%.html' and strpos(m.key, '..') = 0 and m.key !~ '(^|/)[.]?(/|$)'
+          when 'dataset' then m.key ~ '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+          when 'model' then m.key ~ '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+          when 'source' then m.key ~ '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+          else false end
+    ),
+    summed as (
+      select v.day, v.kind, v.key, v.principal_kind, v.principal_id, v.door,
+        (array_agg(v.team order by v.id desc))[1] as team, count(*)::integer as reads
+      from valid v group by 1,2,3,4,5,6
+    ),
+    written as (
+      insert into public.usage_read as u
+        (day, resource_kind, resource_key, principal_kind, principal_id, door, team, reads)
+      select s.day, s.kind, s.key, s.principal_kind, s.principal_id, s.door, s.team, s.reads
+      from summed s
+      on conflict (day, resource_kind, resource_key, principal_kind, principal_id, door)
+        do update set reads=u.reads+excluded.reads, team=excluded.team
+      returning u.day
+    )
+    select count(*)::integer, coalesce(array_agg(distinct w.day), '{}') into upserted, days from written w;
+  end if;
+  update public.usage_rollup_state set last_audit_id=upto, rolled_at=pg_catalog.clock_timestamp() where id;
+  delete from public.usage_day d where d.day=any(days);
+  insert into public.usage_day(day, resource_kind, resource_key, door, people, agents, reads)
+    select r.day, r.resource_kind, r.resource_key, r.door,
+      count(distinct r.principal_id) filter (where r.principal_kind='person'),
+      count(distinct r.principal_id) filter (where r.principal_kind='agent'),
+      sum(r.reads)::integer
+    from public.usage_read r where r.day=any(days)
+    group by r.day, r.resource_kind, r.resource_key, r.door;
+  delete from public.usage_read r where r.day<today-89;
+  get diagnostics purged_read = row_count;
+  delete from public.usage_day d where d.day<today-399;
+  get diagnostics purged_day = row_count;
+  delete from public.search_miss m where m.day<today-89;
+  get diagnostics purged_miss = row_count;
+  return jsonb_build_object(
+    'rows_read', scanned,
+    'usage_read_upserted', upserted,
+    'days_recomputed', cardinality(days),
+    'purged', jsonb_build_object('usage_read', purged_read, 'usage_day', purged_day, 'search_miss', purged_miss),
+    'watermark', upto);
+end $$;
+update public.usage_read set reads=1 where reads=0;
+alter table public.usage_read drop constraint usage_read_reads_check;
+alter table public.usage_read add constraint usage_read_reads_check check (reads > 0);
+drop index public.audit_event_page_view_idx;
