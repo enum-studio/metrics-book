@@ -736,19 +736,21 @@ const frozenOutput = (output: PlanOutput): PlanOutput =>
  * again only for exactly those. The binding reads nothing but the plan's
  * names, which its text decides, and the catalog's record, served marts and
  * models, which a new catalog object replaces on any catalog write, publish
- * or rollback. A refusal is never kept.
+ * or rollback. The names come from planNames, which caches them by the same
+ * text. A refusal is never kept.
  */
-export function boundPlan(
+export async function boundPlan(
   catalog: TagCatalog,
   sql: string,
-  names: PlanNames,
-): PlanOutput | undefined {
+): Promise<PlanOutput | undefined> {
   if (catalog.recorded === null) return undefined;
   const key = createHash("sha256").update(sql).digest("base64");
   const found = binds.get(catalog, key);
   if (found !== undefined) return found;
   bound++;
-  const output = refuseUnrecorded(catalog, names);
+  // The names are read from the very text the key hashes, never passed in,
+  // so no caller can keep one plan's binding under another plan's text.
+  const output = refuseUnrecorded(catalog, await planNames(sql));
   if (output === undefined) return output;
   const bytes = bindBytes(output);
   // Too large to keep: used as it is, without a frozen copy.
@@ -1594,7 +1596,7 @@ async function readMasking(
       // every semantic tag of the models it reads, before anfra runs it.
       const names = await planNames(sql);
       refuseLineage(catalog, names);
-      lastOutput = boundPlan(catalog, sql, names);
+      lastOutput = await boundPlan(catalog, sql);
       const touched: string[] = names.everything ? [...catalog.all] : [];
       for (const name of names.columns)
         touched.push(

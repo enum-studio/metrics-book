@@ -3698,7 +3698,8 @@ from runtime resolution to the merge.
     dataset and set of runs in force, so a publish or a rollback reads
     another catalog, and any committed catalog write makes a new one.
   - **A sha256 of the plan's text.** The binding reads the plan's names,
-    which its text decides.
+    which its text decides. `boundPlan` reads them from that text itself, so
+    no caller can keep one plan's binding under another's text.
 
   A refusal is never kept, and a kept binding is frozen. Both caches share
   one store (`services/catalog-kept.ts`) with the same rules: at most 1,024
@@ -3707,7 +3708,8 @@ from runtime resolution to the merge.
   goes first. `plan-binds_security_test.ts` proves that another plan or
   catalog never reuses a binding, that a refusal is not kept, that a kept
   binding cannot be changed, and on Postgres that a publish refuses a plan
-  the last generation bound and a rollback binds by its own record again.
+  the last generation bound, and that a recorded rollback step is a new
+  catalog that binds by the record of the run it went back to.
 - **Residuals, 29 November 2026.** Three gaps stay open by decision. First, the
   check for Jinja that branches on production state is a heuristic: it strips
   `config()` blocks, reads project macros only, and does not see what

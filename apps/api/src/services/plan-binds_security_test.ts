@@ -1,8 +1,8 @@
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import { serveFlaggedRun } from "../../test/lineage-flags.js";
-import { planNames } from "../semantic/masked-plan.js";
 import { readRunsInForce } from "./lineage-flags.js";
 import {
   BIND_MAX_BYTES,
@@ -37,9 +37,7 @@ const recording = (columns: Record<string, string[]>): Catalog =>
 const reads = (column: string, relation = "orders") =>
   `select "${relation}"."${column}" as c from marts.${relation} "${relation}"`;
 
-async function bind(catalog: Catalog, sql: string) {
-  return boundPlan(catalog, sql, await planNames(sql));
-}
+const bind = (catalog: Catalog, sql: string) => boundPlan(catalog, sql);
 
 /** How many bindings `work` made refuseUnrecorded work out. */
 async function bindsDuring(work: () => Promise<unknown>) {
@@ -106,6 +104,9 @@ it("hands out a kept binding no caller can change", async () => {
   expect(() => {
     (output?.segments[0]?.columns as (string | null)[]).push("secret");
   }).toThrow(TypeError);
+  expect(() => {
+    (output?.segments[0] as { open?: string }).open = "orders";
+  }).toThrow(TypeError);
   expect(await bind(catalog, reads("customer"))).toEqual(output);
 });
 
@@ -143,6 +144,7 @@ it("never serves a binding across a publish or a rollback", async () => {
   const read = createPlacementReader(api);
   const catalogOf = async () => read("orders", await readRunsInForce(api));
   let second: Awaited<ReturnType<typeof serveFlaggedRun>> | undefined;
+  const rollback = randomUUID();
   try {
     const before = await catalogOf();
     expect(await bindsDuring(() => bind(before, plan))).toBe(1);
@@ -167,14 +169,29 @@ it("never serves a binding across a publish or a rollback", async () => {
       field: "binds_mart.customer",
     });
 
-    // A rollback to the first generation binds by its own record again, and
-    // the refusal of the second was not kept for it.
-    await second.drop();
-    second = undefined;
+    // A rollback to the first generation, as the runner records one: a
+    // passed rollback step naming the run it went back to. Its catalog is
+    // neither the published one nor the first generation's own, binds by the
+    // first generation's record again, and was given no kept refusal.
+    await db.query(
+      "insert into run (id, job, trigger, git_sha, status) values ($1, 'rollback', 'manual', 'plan-binds-test', 'passed')",
+      [rollback],
+    );
+    await db.query(
+      "insert into run_step (run_id, name, kind, started_at, wall_ms, status, detail) values ($1, 'rollback', 'rollback', clock_timestamp(), 1, 'passed', $2::jsonb)",
+      [rollback, JSON.stringify({ run_id: first.run })],
+    );
     const rolledBack = await catalogOf();
     expect(rolledBack).not.toBe(published);
-    expect(await bind(rolledBack, plan)).toBeDefined();
+    expect(rolledBack).not.toBe(before);
+    expect(rolledBack.recorded?.run).toBe(first.run);
+    expect(
+      await bindsDuring(async () => {
+        expect(await bind(rolledBack, plan)).toBeDefined();
+      }),
+    ).toBe(1);
   } finally {
+    await db.query("delete from run where id = $1", [rollback]);
     await second?.drop();
     await first.drop();
   }
