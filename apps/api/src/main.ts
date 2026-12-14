@@ -117,6 +117,10 @@ import {
   createUsageVisibility,
 } from "./services/resource-usage.js";
 import { createUsageReport } from "./services/usage-report.js";
+import {
+  createHomeReads,
+  createRailQueries,
+} from "./services/visit-queries.js";
 import { databaseRateLimitStorage } from "./http/rate-limit-storage.js";
 import { createAlertService } from "./services/alerts.js";
 import { createPersonalAlerts } from "./services/personal-alerts.js";
@@ -685,17 +689,18 @@ const notifications = createNotifications(limiterPool, {
   questionsVisibleTo: questions.visibleTo,
   ui,
 });
+const metricValues = createMetricValuesService({
+  catalog: catalogService,
+  queries,
+  publicBaseUrl: config.publicBaseUrl,
+});
 const myMetrics = createMyMetrics({
   pool: limiterPool,
   authorizer,
   datasets: catalog,
   audit,
   catalog: catalogService,
-  values: createMetricValuesService({
-    catalog: catalogService,
-    queries,
-    publicBaseUrl: config.publicBaseUrl,
-  }),
+  values: metricValues,
   notifications,
   alerts: alertService,
   records: recordService,
@@ -735,11 +740,25 @@ const plannedPages = createPagePlanner({
   idle: () => readersIdle(anfraAdmission, () => shuttingDown),
   logger,
 });
+const railQueries = createRailQueries({
+  shell: pages.shell,
+  pages: pageService,
+  catalog: catalogService,
+  weekStarts: queries.weekStarts,
+});
+const homeReads = createHomeReads({
+  shell: pages.shell,
+  pages: pageService,
+  catalog: catalogService,
+  values: metricValues,
+});
 const answerWarmUp = createAnswerWarmUp({
   pool: limiterPool,
   pageRead,
   queries,
   queryAnswers,
+  ...(railQueries && { railQueries }),
+  ...(homeReads && { homeReads }),
   pagePaths: pages.pages.map((page) => page.path),
   readerShapes: () =>
     recentReaderShapes(limiterPool, config.access.serviceAccounts),

@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { pageReadRequest } from "@metrics-book/charts/page-queries";
 import { withDecisionScope } from "../access/decision-scope.js";
 import type { Principal } from "../access/principal.js";
 import {
@@ -16,6 +15,11 @@ import type { PageRead } from "./page-read.js";
 import { PAGE_READ_ANFRA_LANES } from "./page-read-lanes.js";
 import type { QueryInput, QueryService } from "./query.js";
 import { type QueryAnswerCache, servedGeneration } from "./query-answers.js";
+import {
+  type HomeReads,
+  openPageBody,
+  type RailQueries,
+} from "./visit-queries.js";
 
 // Fills the kept answers (query-answers.ts) before people ask, so a page's
 // first read after a publish, a catalog sync, a new UTC day or a restart is
@@ -147,6 +151,10 @@ export type WarmReport = {
   shapes: number;
   pages: number;
   repeats: number;
+  /** The rail's badge queries answered, over every shape. */
+  badges: number;
+  /** The home's key numbers answered, over every shape. */
+  key_numbers: number;
   reads: number;
   refused: number;
   failed: number;
@@ -163,8 +171,10 @@ export type WarmReport = {
 
 export type AnswerWarmUp = ReturnType<typeof createAnswerWarmUp>;
 
-/** One page read for one shape, and how many times in a row it failed. */
-type WarmPair = { shape: WarmShape; path: string; tries: number };
+/** One page, or what a visit reads beside its pages. */
+type WarmRead = { page: string } | "rail" | "home";
+/** One read for one shape, and how many times in a row it failed. */
+type WarmPair = { shape: WarmShape; of: WarmRead; tries: number };
 
 /**
  * The heaviest pages first, so the reads that cost most cold are warm
@@ -308,6 +318,10 @@ export function createAnswerWarmUp(deps: {
   pageRead: Pick<PageRead, "start">;
   queries: Pick<QueryService, "queryPageDataset">;
   queryAnswers: QueryAnswerCache;
+  /** The badges a reader's rail asks for, where the project declares any. */
+  railQueries?: RailQueries;
+  /** The home's key numbers, where the project serves the web app. */
+  homeReads?: HomeReads;
   /** Every page's path, as the catalog lists them. */
   pagePaths: readonly string[];
   /** The shapes of recent readers (recentReaderShapes), read at each full pass. */
@@ -509,10 +523,17 @@ export function createAnswerWarmUp(deps: {
     // Page by page, each for every shape: the most viewed page is warm for
     // everyone first, and one shape's reads are spread out. A failed read
     // read again comes after the pages of the shapes first seen.
+    // The rail is drawn beside every page and the home is where a person
+    // lands, so both come before the pages.
+    const queryPageDataset = deps.queries.queryPageDataset;
+    const railQueries =
+      queryPageDataset === undefined ? undefined : deps.railQueries;
     const pairs: WarmPair[] = [
-      ...pages.flatMap((path) =>
-        list.map((shape) => ({ shape, path, tries: 0 })),
-      ),
+      ...[
+        ...(railQueries === undefined ? [] : (["rail"] as const)),
+        ...(deps.homeReads === undefined ? [] : (["home"] as const)),
+        ...pages.map((page) => ({ page })),
+      ].flatMap((of) => list.map((shape) => ({ shape, of, tries: 0 }))),
       ...again,
     ];
     const report: WarmReport = {
@@ -523,6 +544,8 @@ export function createAnswerWarmUp(deps: {
       shapes: list.length,
       pages: pages.length,
       repeats: 0,
+      badges: 0,
+      key_numbers: 0,
       reads: 0,
       refused: 0,
       failed: 0,
@@ -564,14 +587,49 @@ export function createAnswerWarmUp(deps: {
       await wait(pauseMs);
       return ok;
     };
-    const body = JSON.parse(
-      pageReadRequest({
-        viewer: "person:warm-up",
-        interactive: true,
-        filters: {},
-        parameter: null,
-      }),
-    ) as Record<string, unknown>;
+    const body = openPageBody();
+    /**
+     * The rail's badges or the home's tiles, one after another. One this
+     * shape may not read is left out, as its screen shows no number; one the
+     * engine failed fails the read once the others are asked, so it is read
+     * again later.
+     */
+    const readEach = async (
+      reads: readonly (() => Promise<unknown>)[],
+      count: "badges" | "key_numbers",
+    ): Promise<void> => {
+      let failed: Error | undefined;
+      for (const read of reads) {
+        if (stopped) return;
+        try {
+          await read();
+          report[count]++;
+        } catch (error) {
+          if (failedOf(error))
+            failed ??=
+              error instanceof Error ? error : new Error(String(error));
+        }
+      }
+      if (failed !== undefined) throw failed;
+    };
+    const readRail = async (principal: Principal) => {
+      if (railQueries === undefined || queryPageDataset === undefined) return;
+      const badges = await railQueries(principal, randomUUID());
+      await readEach(
+        badges.map(
+          (input) => () =>
+            queryPageDataset(principal, input, { requestId: randomUUID() }),
+        ),
+        "badges",
+      );
+    };
+    const readHome = async (principal: Principal) => {
+      if (deps.homeReads === undefined) return;
+      await readEach(
+        await deps.homeReads(principal, randomUUID()),
+        "key_numbers",
+      );
+    };
     // `parallel` reads at once, half the host's anfra slots. A read
     // whose engine failed for any query, which the read sends as an error
     // line and so keeps no answer for, failed: it is read again later. Once
@@ -595,10 +653,13 @@ export function createAnswerWarmUp(deps: {
         Promise.all(
           pairs.slice(at, at + parallel).map(async (pair) => {
             const principal = warmPrincipal(pair.shape);
+            const { of } = pair;
             const ok = await settle(principal, async () => {
+              if (of === "rail") return readRail(principal);
+              if (of === "home") return readHome(principal);
               const read = await deps.pageRead.start(
                 principal,
-                pair.path,
+                of.page,
                 body,
                 randomUUID(),
                 { interactive: true, stores: () => false },
@@ -624,7 +685,7 @@ export function createAnswerWarmUp(deps: {
         report.gave_up++;
         continue;
       }
-      const key = JSON.stringify([shapeKey(pair.shape), pair.path]);
+      const key = JSON.stringify([shapeKey(pair.shape), pair.of]);
       if (retries.has(key) || retries.size < WARM_RETRIES_MAX)
         retries.set(key, pair);
     }
@@ -643,7 +704,6 @@ export function createAnswerWarmUp(deps: {
     }
     // Repeated reads: REST, MCP and CLI queries and reports asked at least
     // twice, the most asked first, for the shapes this pass reads for.
-    const queryPageDataset = deps.queries.queryPageDataset;
     const asked = [...repeats.values()]
       .filter(
         ({ shape, count }) =>

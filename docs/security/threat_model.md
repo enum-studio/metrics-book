@@ -3996,8 +3996,9 @@ only the warehouse run is skipped.
 #### Answers warmed before readers ask, 11 December 2026
 
 `answer-warm-up.ts` fills the kept answers above before people ask. It reads
-every page's default state, and each read REST, MCP, the CLI or a report
-asked at least twice, once for each reader shape: a set of roles and attributes, which
+the badges of the rail and the key numbers of the home as that shape's shell
+and catalog list them, every page's default state, and each read REST, MCP,
+the CLI or a report asked at least twice, once for each reader shape: a set of roles and attributes, which
 decides a reader's row rules and mask set. It reads again when a publish,
 rollback, catalog sync or new UTC day changes the runs, catalog or day; a
 reader of a shape not yet warmed has that shape alone warmed. It starts at
@@ -4008,7 +4009,9 @@ nothing until someone reads.
 - **Every warm read is a governed read.** It goes through the same page read
   and query service a reader's request takes: Cerbos decides it, `audit_event`
   records it before and after anfra, and the row plan and masking proofs run
-  on its SQL. Since 13 December 2026 its queries take no `query_rate` token
+  on its SQL. A badge is read through the query service and a key number
+  through the metric values service, as `/api/v1/query` and
+  `/api/v1/metrics/{name}/values` read them. Since 13 December 2026 its queries take no `query_rate` token
   (below). Its principal is a service account named
   `answer_warm_up_<shape digest>` with that shape's roles and attributes and
   no other grant. Both project schemas refuse a declared service account
@@ -4216,8 +4219,9 @@ compile instead of two.
 - **Every page's default read, planned ahead.** At boot, inside the same 20
   seconds and before the stored requests, and again after each passed catalog
   sync or change of the runs in force (looked at every 15 seconds), the api
-  plans every page's default read as a person's open page plans it and
-  compiles each query it sends, planned and deferred (`compile-pages-ahead.ts`).
+  plans the rail's badges and every page's default read as a person's open
+  page plans it and compiles each query it sends, planned and deferred
+  (`compile-pages-ahead.ts`).
   Once in the 15 minutes before 00:00 UTC it plans them again as of the next
   day, whose periods end on that day, and compiles those queries the same way:
   SQL with fixed dates under its key without a day, and SQL keyed by its day

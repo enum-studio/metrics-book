@@ -55,5 +55,6 @@
   "src/auth/credential-hold.test.ts",
   "src/spa/page-inline.test.ts",
   "src/services/compile-ahead.test.ts",
-  "src/services/lineage-flags.test.ts"
+  "src/services/lineage-flags.test.ts",
+  "src/services/visit-queries.test.ts"
 ]
