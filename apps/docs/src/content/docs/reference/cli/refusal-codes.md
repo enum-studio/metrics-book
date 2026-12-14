@@ -57,6 +57,8 @@ and add a line under Changes. Do not delete the row.
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
+| `chain_load_incomplete` | current |
+| `chain_skip_load_invalid` | current |
 | `conventions.required_section_off` | current |
 | `kit.block.duplicate` | current |
 | `kit.block.foreign` | current |
@@ -150,6 +152,7 @@ and add a line under Changes. Do not delete the row.
 | `areas.unknown_metric` | current |
 | `run.failed` | current |
 | `semantic.breakdown_metric` | current |
+| `semantic.file_linked` | current |
 | `semantic.format_invalid` | current |
 | `semantic.importance_required` | current |
 | `semantic.moves_with_form` | current |
@@ -459,6 +462,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.subpage_unlisted` | current |
 | `pages.table_dataset` | current |
 | `pages.table_sort` | current |
+| `pages.table_totals` | current |
 | `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
 | `pages.unknown_action` | current |
@@ -995,6 +999,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-14: `pages.table_totals` added. `mb check` refuses a table with both
+  `totals` and `segments`: a segment narrows the rows a reader sees, and the
+  total would still cover every row.
+- 2026-12-14: `pages.table_dataset` no longer refuses metric columns of several
+  datasets. It refuses a metric whose dataset does not hold the table's rows or
+  a filter the page shows, and names the missing field.
 - 2026-12-14: `policy_tags.value_order_tagged` added. `mb check` refuses a
   `value_order` in `semantic/metric_values.yml` over a dimension carrying a
   policy tag, since the order is sent with the page unmasked.
@@ -1002,6 +1012,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `semantic/metric_values.yml`. It read a path no project has, so a budget
   split by a tagged dimension gave no warning. It may now show one; a warning
   does not fail `mb check`.
+- 2026-12-14: `chain_skip_load_invalid` and `chain_load_incomplete` added. The
+  first: a chain's `skip_load` argument is not true or false, or the chain is a
+  scheduled one, which always loads. The second: `skip_load` was asked for, but
+  the last load did not finish for every source, so its rows may be half there.
 - 2026-12-14: `pages.breakdown_not_offered` added. `mb check` refuses a tile
   whose `breakdown` its metric does not offer in `semantic/metric_values.yml`,
   and names the ones it does.
@@ -1036,6 +1050,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `profit_and_loss` block: a total or group whose lines do not add up to its
   sum in `metric_tree.yml`, a metric on two lines, a second base line, or more
   than 40 lines.
+- 2026-12-14: `semantic.file_linked` added. `mb check` refuses a symlinked
+  `.aml` file under `semantic/`, which the project image build already failed on.
 - 2026-12-14: `semantic.breakdown_metric` added, a warning. The metric is
   another metric of its dataset with a filter on one field, or its name ends
   in `_by_` and a dimension; the warning names the metric and the field to
@@ -1159,6 +1175,7 @@ Metric reading metadata refuses these forms:
 | Code | Rule |
 |---|---|
 | semantic.breakdown_metric | A warning, not a refusal: remove the metric and query the one it names by the field it names, in the page, the report or AQL. |
+| semantic.file_linked | Replace the symlinked `.aml` file with a regular file. The project image follows no link. |
 | semantic.format_invalid | Write a format of at most 4 sections whose brackets are one condition such as [>=2], one status of [status:better], [status:warning] or [status:worse], or a currency such as [$€], and order conditions so every section can be reached. |
 | semantic.importance_required | Add importance:critical, high, medium or low, or mark a building block. The metrics.importance convention can turn off this requirement. |
 | semantic.tag_count | Keep at most one importance, owner and role tag. |

@@ -39,7 +39,7 @@ The page path is `sales/overview`. A signed-in reader can open it at `/pages/sal
 
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
 
-- For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page.
+- For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page. A table can also [join columns from several datasets and end with a Total row](#join-datasets-in-a-table).
 - To let a reader split key numbers without leaving the page, add `breakdown` to `kpi_tiles`. The section then shows one Show breakdowns button, and every tile unfolds into its number per value. Name a breakdown the metric offers in `semantic/metric_values.yml`, the same one its own page splits by: the field is named there once, and `mb check` refuses a tile whose metric does not offer it. Counts and amounts that add up show as one bar with each part's share, a rate as a meter with a mark at 100%, and anything else, such as a cost per visit or a rate that stays under 20%, as dots on one line. A value keeps its place and colour on every tile of a block. `value_order` in `metric_values.yml` sets the first ones for every page; the rest follow A to Z, and after eight the tile says how many more there are. The order is sent with the page as written, so `mb check` refuses one over a field that carries a policy tag, and a tile over a dataset with row rules comes without it, for every reader. Nothing is read until a reader presses the button, so a page opens as fast as without it. A metric can name a breakdown of its own, or `none` to stay as it is, and a block's `title` is a small heading above its tiles. The Markdown export and `get_page` write each breakdown as a table; PDF and PowerPoint show the tiles folded.
 
   ```yaml
@@ -110,6 +110,8 @@ Use `mb blocks list --json` for each block's inputs and examples. The ecommerce 
 
 Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, compare]` to select two, or `filters: []` to give a guide no filter controls. A fresh project defaults to `month_to_date` and `prior_period`. The ecommerce example sets `year_to_date` and `prior_year` and adds a channel dimension filter. Add shared dimension filters with their fully qualified semantic dimension, for example `{name: channel, dimension: fct_orders_base__orders.channel}`.
 
+A dimension filter can open on one value: `{name: country, dimension: customers.country, default: DK}`. Each Page that lists the filter opens on it, in the web app, page reads, exports and the MCP tool `get_page` alike. A Page that leaves the filter out of its `filters` is not narrowed. A reader clears the default with the cross on its chip, which keeps `country=` in the address, so a copied link opens what they saw. Reset filters brings the default back. An agent reads every value with `--filter country=`, or with `"filters": {"country": []}` in a call.
+
 ## Print a statement as a document
 
 A Page with a `statement` block prints as a document when exported to PDF; any other Page keeps its screen layout. Run `mb page export partners/[partner] --pdf --parameter P-1 --out statement.pdf`. The PDF follows these rules:
@@ -150,6 +152,20 @@ Groups without `teams` appear under every team selection. The team switcher filt
 
 Name the icon in front of a page with `icon`, as in `{page: sales/overview, icon: circle-dollar-sign, badge: number_of_orders}`. The value is a [lucide](https://lucide.dev/icons) icon name in kebab-case. The sidebar and the home draw only the curated set in `apps/cli/src/metrics_book/assets/shell_icons.json`, and `mb check` refuses another name with `pages.unknown_icon` and the nearest allowed names. A page without `icon` keeps the icon guessed from its path. Sub pages and guides keep theirs.
 
+An entity page, such as `pages/products/[product].yml`, sits in a group like any page. Quote its path, because of the brackets:
+
+```yaml
+groups:
+  - name: Products
+    pages:
+      - products/overview
+      - { page: "products/[product]", icon: package }
+```
+
+The sidebar shows the page's title and keeps it marked on every product. Opened there, the page offers a searchable list of products. Pick one and it opens at `/pages/products/<key>`. The browser remembers the product each reader opened last and opens it directly next time, while it is still there and they may read it. Signing out forgets it. On the page, the button beside the title opens the same list. Switching keeps the period, the other page filters and the open tab.
+
+The list shows each product's display name, with its key behind it. It takes the name from the block that already gives one: the `label` of a `statement` on the page or its tabs, else the `label` of a table of products there, else the `label` of the table that links to the page. Without one it shows keys. `mb page list --json` gives the dimension as `entity_label`. The list is an ordinary governed query, so dataset access, row rules and masking apply. A masked name shows the key, and a masked key offers nothing. The list is read when it opens. An entity opened from a link has its name read once the page is idle. A list of more than 1,000 shows 1,000 of them and searches the rest by name or exact key. A key of only dots, or one that holds a backslash or a control character, has no address, so it is not offered and gets no link.
+
 Use `{app: goals}` as a group entry to link the Goals page, as the ecommerce template does after `management/overview`. It is an app screen, not a page file, so it has no `pages/` definition. The sidebar shows it only while a goal plan (`goals/<year>.yml`) is deployed and hides it otherwise.
 
 ## Choose the home's key numbers
@@ -186,6 +202,33 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Team homes** in **Settings** or from **People**, select the team role and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
 
 A curated home can hold up to 50 items. It resolves links using the current reader's access. Use **View as** in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`. See the [team curation commands](/docs/reference/cli/commands/#curation).
+
+## Join datasets in a table
+
+A table shows one row per entity, with metric columns from more than one dataset:
+
+```yaml
+- table:
+    rows: fct_orders_base__orders.shipping_country_code
+    columns:
+      - total_gross_profit_excl_vat # ecommerce_profit
+      - number_of_orders # ecommerce_sales
+      - return_rate_value # ecommerce_returns
+    sort: total_gross_profit_excl_vat
+    totals: true
+```
+
+- The main dataset decides which rows show. It is `dataset:`, or else the first in column order that answers a metric column and holds the rows, label, dimension columns and segments.
+- Every other metric comes from the dataset that defines it, under the same filters, and joins on the row key. A row with no match there shows an empty cell. A row only the other dataset has does not show, so pick the main dataset with the rows you want.
+- Each other dataset must hold the rows, the field of each filter the Page shows and the field of an entity Page's parameter. Otherwise `mb check` refuses with `pages.table_dataset` and names the metric, the dataset and the missing field.
+- The period narrows each dataset on its own date from `semantic/metric_values.yml`. A dataset with no date there shows its numbers for all time, as it does in a table of its own.
+- Each other dataset is one more query toward the Page's limit of 40. A table one dataset answers runs one query, as before.
+- A reader who may not open one of the datasets does not see the table or its metric names.
+- A dimension column must have one value per row. When it splits a row into several, the table says so instead of repeating the other dataset's number. It does the same when the row key is masked to a value that rows share, such as `last4`.
+
+`totals: true` adds a Total row. Each total is the metric over every row, read by a query of its own and never added up from the rows, so a rate or a count of distinct customers is right. Each dataset with a metric column is one more query. Search does not change the total, and a text or date metric has none. The total covers everything the filters select in the metric's own dataset, so it can include values of rows the main dataset does not have. A table refuses to join when another dataset has more rows than a table reads (50,000, or 2,000 on a public demo) and a row finds no match, since a number could be missing without a word. `mb check` refuses `totals` together with `segments` (`pages.table_totals`): a segment narrows the rows in the browser, and the total would still cover all of them.
+
+The CSV, the Markdown export, `get_page`, PDF and PowerPoint hold the joined columns and the Total row. The Page's CSV is one file, written from the rows on the screen. Markdown links the stored CSV of each dataset instead, since the server stores one result per query.
 
 ## Show places on a map
 

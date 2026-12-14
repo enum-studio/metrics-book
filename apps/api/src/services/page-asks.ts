@@ -5,7 +5,6 @@ import type {
 } from "@metrics-book/charts/page-filters";
 import { trendRanges } from "@metrics-book/charts/page-filters";
 import {
-  columnsOf,
   drawnByScript,
   mapDataset,
   mapMetricPlanned,
@@ -19,11 +18,14 @@ import {
   seriesAql,
   statementLabel,
   statementQuery,
+  tableColumnsQuery,
   tableDataset,
   passOverHidden,
   tableDatasetOrder,
+  tableParts,
   tableQuery,
   tableRecordKey,
+  tableTotalQuery,
   trendTabPlanned,
   type PartPeriod,
   type TableSchema,
@@ -90,6 +92,8 @@ export type PageReadContext = {
   areas?: readonly { name: string }[];
   /** The page's record types the reader may see, whose keys a table's rows may carry. */
   recordTypes?: readonly { entity?: string; key?: string }[];
+  /** Answers the series of the trend metrics no read plans too, in `closed`. */
+  closedTrends?: boolean;
 };
 
 /** A part the read answers with a refusal without running a query. */
@@ -146,12 +150,17 @@ export function scopedInput(
  * lists and cards) ask nothing. Nor do the parts the browser reads on its
  * own: a trend tab other than the first, a guide block's figures when a
  * script draws it, and a table whose record key changes its query.
+ *
+ * `closed` holds the series of those other trend metrics when the context
+ * asks for them, each as the browser sends it once a reader picks the metric.
+ * A metric the catalog refuses, or one without a date, is left out: its
+ * reader gets the refusal.
  */
 export async function pageAsks(
   context: PageReadContext,
   lookups: PageLookups,
   only?: ReadonlySet<string>,
-): Promise<{ asks: PageAsk[]; refused: RefusedPart[] }> {
+): Promise<{ asks: PageAsk[]; refused: RefusedPart[]; closed: OwnAsk[] }> {
   const input = scopedInput(context.filters.input, context.parameter);
   const { range, comparison } = context.filters;
   // The plan's date and schema reads share PAGE_ASK_LOOKUPS places, in the
@@ -199,19 +208,24 @@ export async function pageAsks(
     )
     .map((block, priority) => ({ ...block, priority }))
     .filter(({ block }) => only === undefined || only.has(block));
-  const result = { asks: [] as PageAsk[], refused: [] as RefusedPart[] };
+  const result = {
+    asks: [] as PageAsk[],
+    refused: [] as RefusedPart[],
+    closed: [] as OwnAsk[],
+  };
   const planBlock = async ({ entry, ...at }: (typeof blocks)[number]) => {
     const asks: PageAsk[] = [];
     const refused: RefusedPart[] = [];
+    const closed: OwnAsk[] = [];
     for (const [kind, inputs] of Object.entries(entry)) {
       try {
-        await blockAsks(kind, inputs, at, asks, refused);
+        await blockAsks(kind, inputs, at, asks, refused, closed);
       } catch (error) {
         if (!(error instanceof RefusedAsk)) throw error;
         refused.push({ ...at, part: error.part, error: error.cause });
       }
     }
-    return { asks, refused };
+    return { asks, refused, closed };
   };
   // Bound simultaneous catalog reads: at most `width` blocks plan at once,
   // and a lane takes the next block as soon as its last one settles, so a
@@ -239,6 +253,7 @@ export async function pageAsks(
     if (block.status === "rejected") throw block.reason;
     result.asks.push(...block.value.asks);
     result.refused.push(...block.value.refused);
+    result.closed.push(...block.value.closed);
   }
   return result;
 
@@ -248,6 +263,7 @@ export async function pageAsks(
     at: { block: string; priority: number },
     asks: PageAsk[],
     refused: RefusedPart[],
+    closed: OwnAsk[],
   ) {
     const scalar = (
       part: string,
@@ -385,7 +401,8 @@ export async function pageAsks(
     } else if (kind === "trend") {
       const trend = trendRanges(inputs, context.filters);
       for (const [index, ref] of refsOf(inputs.metrics).entries()) {
-        if (!trendTabPlanned(inputs, index)) continue;
+        const open = trendTabPlanned(inputs, index);
+        if (!open && context.closedTrends !== true) continue;
         const name = partNames.trend(index);
         // A tab's refusal is its own; the trend's other tabs still read.
         let date: string | null;
@@ -393,10 +410,12 @@ export async function pageAsks(
           date = await refusing(partNames.period(name, "current"), dateOf(ref));
         } catch (error) {
           if (!(error instanceof RefusedAsk)) throw error;
-          refused.push({ ...at, part: error.part, error: error.cause });
+          if (open)
+            refused.push({ ...at, part: error.part, error: error.cause });
           continue;
         }
         if (date === null) {
+          if (!open) continue;
           refused.push({
             ...at,
             part: partNames.period(name, "current"),
@@ -414,7 +433,8 @@ export async function pageAsks(
           });
           continue;
         }
-        asks.push(
+        const into = open ? asks : closed;
+        into.push(
           series(
             partNames.period(name, "current"),
             ref,
@@ -424,7 +444,7 @@ export async function pageAsks(
           ),
         );
         if (inputs.compare !== false && trend.comparison !== null)
-          asks.push(
+          into.push(
             series(
               partNames.period(name, "comparison"),
               ref,
@@ -441,8 +461,8 @@ export async function pageAsks(
       const date = await refusing(part, dateOf(ref));
       if (date !== null) asks.push(scalar(part, ref, date, range));
     } else if (kind === "table") {
-      const table = await refusing(partNames.table, tableAsk(inputs));
-      if (table !== null) asks.push(own(partNames.table, table));
+      const planned = await refusing(partNames.table, tableAsks(inputs));
+      for (const { part, ...ask } of planned) asks.push(own(part, ask));
     } else if (kind === "map") {
       for (const { part, ...ask } of await mapAsks(inputs))
         asks.push(own(part, ask));
@@ -580,15 +600,13 @@ export async function pageAsks(
   }
 
   /**
-   * A table's own query, on the dataset it names, else the first that holds
-   * all it reads, else the first that holds its rows, as the browser finds
-   * it, passing over a dataset whose schema cannot be read; null when the browser reads the table itself.
+   * A table's queries. Its rows come from the dataset it names, else the
+   * first that holds all it reads, else the first that holds its rows, as the
+   * browser finds it, passing over a dataset whose schema cannot be read.
+   * Each other dataset its metric columns name is one query more, and so is
+   * each dataset's Total row. None when the browser reads the table itself.
    */
-  async function tableAsk(inputs: Readonly<Record<string, unknown>>) {
-    const metrics = columnsOf(inputs).filter(
-      (column) => column.kind === "metric",
-    );
-    const first = metrics.at(0);
+  async function tableAsks(inputs: Readonly<Record<string, unknown>>) {
     const named = tableDataset(inputs);
     const all = named === undefined ? await lookups.datasets() : [named];
     const filterFields = input.filters.map((filter) => filter.field);
@@ -613,10 +631,15 @@ export async function pageAsks(
       };
       if (tableQuery(inputs, schema, { ...options, date: null }) === null)
         continue;
-      const date =
-        first === undefined
-          ? null
-          : await dateOf({ dataset, metric: first.name });
+      const parts = tableParts(inputs, dataset);
+      const dates = await Promise.all(
+        parts.map(({ dataset, metrics: [metric] }) =>
+          metric === undefined
+            ? Promise.resolve(null)
+            : dateOf({ dataset, metric }),
+        ),
+      );
+      const date = dates[0] ?? null;
       const built = tableQuery(inputs, schema, { ...options, date });
       if (built === null) continue;
       const recordKey = tableRecordKey(
@@ -625,8 +648,9 @@ export async function pageAsks(
         context.anonymous,
       );
       if (!readPlansTable(inputs, schema, { ...options, date, recordKey }))
-        return null;
-      return {
+        return [];
+      const main = {
+        part: partNames.table as string,
         dataset,
         aql: built.aql,
         tableLayout: {
@@ -639,6 +663,38 @@ export async function pageAsks(
         limit: built.limit,
         page_size: built.page_size,
       };
+      const others = parts.slice(1).map(({ dataset, metrics }, index) => {
+        const { aql, limit, page_size } = tableColumnsQuery(
+          built.key,
+          metrics,
+          { ...options, date: dates[index + 1] ?? null },
+        );
+        return {
+          part: partNames.tableColumns(dataset),
+          dataset,
+          aql,
+          limit,
+          page_size,
+        };
+      });
+      const totals =
+        inputs.totals === true
+          ? parts.flatMap(({ dataset, metrics }, index) =>
+              metrics.length === 0
+                ? []
+                : [
+                    {
+                      part: partNames.tableTotal(dataset),
+                      dataset,
+                      aql: tableTotalQuery(metrics, {
+                        ...options,
+                        date: dates[index] ?? null,
+                      }).aql,
+                    },
+                  ],
+            )
+          : [];
+      return [main, ...others, ...totals];
     }
     throw new ServiceError(
       400,

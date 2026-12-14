@@ -281,6 +281,29 @@ describe("compileAhead for today", () => {
     for (const odd of [0, -1, Number.NaN]) expect(aheadLanes(odd)).toBe(1);
   });
 
+  it("leaves one anfra process to readers when asked, where there is more than one", async () => {
+    const anfra = fakeAnfra({ processes: 3 });
+    const requests = Array.from({ length: 9 }, (_, i) =>
+      page(
+        `fct_orders.order_placed_date matches @(last ${String(i + 2)} days)`,
+      ),
+    );
+    const report = await compileAhead(
+      {
+        engine: anfra.engine,
+        catalog,
+        ...storeOf(),
+        now: anfra.now,
+        spareProcess: true,
+      },
+      requests,
+      "today",
+    );
+    expect(report.kept).toBe(9);
+    expect(anfra.most()).toBe(2);
+    expect(aheadLanes(1, true)).toBe(1);
+  });
+
   it("waits while readers' queries wait for anfra", async () => {
     const anfra = fakeAnfra();
     let busy = 3;

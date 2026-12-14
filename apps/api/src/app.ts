@@ -32,6 +32,7 @@ import type { createNotificationSettings } from "./services/notification-setting
 import { myMetricsRoutes } from "./rest/my-metrics.js";
 import { goalsRoutes } from "./rest/goals.js";
 import type { GoalsService } from "./services/goals.js";
+import type { OpenedPages } from "./services/page-prefetch.js";
 import type { PageRead } from "./services/page-read.js";
 import type { MyMetrics } from "./services/my-metrics.js";
 import { notificationRoutes } from "./rest/notifications.js";
@@ -265,6 +266,7 @@ export type AppDeps = {
   pageService?: ReturnType<typeof createPageService>;
   /** POST /api/v1/pages/{path}/read: a page's data, planned and streamed. */
   pageRead?: PageRead;
+  openedPages?: OpenedPages;
   recordService?: RecordService;
   actionService?: ActionService;
   reportPreviews?: ReturnType<typeof createReportPreviews>;
@@ -1120,6 +1122,7 @@ export function createApp(
         deps.pageService,
         deps.pageRead,
         deps.logger,
+        deps.openedPages,
       ),
     );
   if (deps.actionService !== undefined)

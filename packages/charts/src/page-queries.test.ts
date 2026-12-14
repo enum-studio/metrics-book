@@ -38,9 +38,16 @@ import {
   statementLabel,
   statementFacts,
   statementQuery,
+  joinTableRows,
+  refuseSharedKeyMask,
+  tableColumnsQuery,
   tableDataset,
   tableDatasetOrder,
   tableHolds,
+  TableJoinError,
+  tableParts,
+  tableTotal,
+  tableTotalQuery,
   tableLabel,
   tableQuery,
   tableRecordKey,
@@ -528,6 +535,151 @@ describe("a table's dataset and label", () => {
     expect(tableQuery(plain, partners, options)?.aql).toBe(
       "explore { dimensions { partner: partners.partner, manager: partners.manager } measures { total_cost: total_cost }  }",
     );
+  });
+});
+
+describe("a table of several datasets", () => {
+  const schema: TableSchema = {
+    models: [
+      {
+        name: "partners",
+        fields: [
+          { name: "partner_id", primary_key: true },
+          { name: "partner" },
+        ],
+      },
+    ],
+    dimensions: [],
+  };
+  const table = {
+    rows: "partners.partner",
+    dataset: "sales",
+    link: "partners/[partner]",
+    columns: [
+      { metric: "net_sales", dataset: "sales" },
+      { metric: "cost", dataset: "costs" },
+      { metric: "orders", dataset: "sales" },
+      { metric: "cost", dataset: "costs", bar: true },
+      { metric: "visits", dataset: "site" },
+    ],
+  };
+  const options = { anonymous: false, date: DATE, range: RANGE };
+
+  it("names its main dataset first and each metric once", () => {
+    expect(tableParts(table, "sales")).toEqual([
+      { dataset: "sales", metrics: ["net_sales", "orders"] },
+      { dataset: "costs", metrics: ["cost"] },
+      { dataset: "site", metrics: ["visits"] },
+    ]);
+    // A main dataset that answers no metric still decides the rows.
+    expect(
+      tableParts(
+        { rows: "p.id", columns: [{ metric: "cost", dataset: "costs" }] },
+        "sales",
+      ),
+    ).toEqual([
+      { dataset: "sales", metrics: [] },
+      { dataset: "costs", metrics: ["cost"] },
+    ]);
+  });
+
+  it("reads its own metrics in the main query and each other dataset's by the same key", () => {
+    const built = tableQuery(table, schema, { ...options, entity: false });
+    expect(built?.key).toBe("partners.partner_id");
+    expect(built?.aql).toBe(
+      `explore { dimensions { partner: partners.partner, partner_id: partners.partner_id } measures { net_sales: net_sales, orders: orders } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } }`,
+    );
+    expect(tableColumnsQuery("partners.partner_id", ["cost"], options)).toEqual(
+      {
+        aql: `explore { dimensions { partner_id: partners.partner_id } measures { cost: cost } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } }`,
+        fields: [
+          { name: "partners.partner_id", alias: "partner_id" },
+          { name: "cost", alias: "cost" },
+        ],
+        limit: 50_000,
+        page_size: 1000,
+      },
+    );
+    expect(
+      tableColumnsQuery("partners.partner_id", ["cost"], {
+        ...options,
+        anonymous: true,
+        date: null,
+      }),
+    ).toMatchObject({
+      aql: "explore { dimensions { partner_id: partners.partner_id } measures { cost: cost } sorts { partner_id desc } }",
+      limit: ANONYMOUS_TABLE_ROWS + 1,
+    });
+    expect(tableTotalQuery(["net_sales", "orders"], options).aql).toBe(
+      `explore { measures { net_sales: net_sales, orders: orders } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } }`,
+    );
+  });
+
+  const costs = (rows: Record<string, unknown>[], limit = 10) => [
+    { dataset: "costs", metrics: ["cost"], rows, limit },
+  ];
+
+  it("keeps the main rows in their order, with an empty cell where nothing matches", () => {
+    expect(
+      joinTableRows(
+        "id",
+        [
+          { id: "b", sales: 2 },
+          { id: "a", sales: 1 },
+          { id: null, sales: 3 },
+        ],
+        costs([
+          { id: "a", cost: 10 },
+          { id: "c", cost: 30 },
+          { id: null, cost: 0 },
+        ]),
+      ),
+    ).toEqual([
+      { id: "b", sales: 2, cost: null },
+      { id: "a", sales: 1, cost: 10 },
+      { id: null, sales: 3, cost: 0 },
+    ]);
+  });
+
+  it("refuses a join that would show a wrong or missing number", () => {
+    const main = [{ id: "a" }, { id: "b" }];
+    const twice = [{ id: "a" }, { id: "a" }];
+    expect(() => joinTableRows("id", twice, costs([]))).toThrow(TableJoinError);
+    expect(() =>
+      joinTableRows(
+        "id",
+        main,
+        costs(twice.map((row) => ({ ...row, cost: 1 }))),
+      ),
+    ).toThrow("costs has several rows with the same key");
+    // A cut answer may have lost the key; a whole one has no row for it.
+    const one = [{ id: "a", cost: 1 }];
+    expect(() => joinTableRows("id", main, costs(one, 1))).toThrow(
+      "costs has more rows than a table reads",
+    );
+    expect(joinTableRows("id", main, costs(one, 2))).toHaveLength(2);
+    expect(joinTableRows("id", main.slice(0, 1), costs(one, 1))).toEqual(one);
+  });
+
+  it("joins on a hashed key and refuses one masked to a value rows share", () => {
+    const masked = (mask: unknown) => () => {
+      refuseSharedKeyMask([{ field: "partner_id", mask }], "partner_id");
+    };
+    expect(masked("sha256")).not.toThrow();
+    expect(masked("last4")).toThrow(TableJoinError);
+    expect(masked({ round: { step: 10 } })).toThrow(TableJoinError);
+    expect(() => {
+      refuseSharedKeyMask([{ field: "other", mask: "null" }], "partner_id");
+    }).not.toThrow();
+    expect(() => {
+      refuseSharedKeyMask(undefined, "partner_id");
+    }).not.toThrow();
+  });
+
+  it("totals a number and leaves a text or date metric empty", () => {
+    expect(
+      ["123.4500", 0, "2026-10-01", "paused", null, true].map(tableTotal),
+    ).toEqual(["123.4500", 0, null, null, null, null]);
   });
 });
 

@@ -127,6 +127,20 @@ def test_markdown_writes_the_file_and_sends_filters(
     ]
 
 
+def test_a_bare_filter_name_clears_its_default(export_server: list[object]) -> None:
+    result = CliRunner().invoke(
+        app,
+        ["page", "export", "sales/overview", "--markdown", "--filter", "country="],
+    )
+    assert result.exit_code == 0, result.output
+    assert export_server == [
+        (
+            "/api/v1/pages/sales/overview/export",
+            {"format": "markdown", "theme": "light", "filters": {"country": [""]}},
+        )
+    ]
+
+
 def test_pdf_prints_the_refusal_code(export_server: list[object]) -> None:
     result = CliRunner().invoke(
         app, ["page", "export", "sales/overview", "--pdf", "--json"]

@@ -302,24 +302,30 @@ export function createPageExports(deps: {
       return { ...row, file: file.file };
     },
     async list(principal: Principal, requestId?: string) {
-      const shell = await deps.pageService.getShell(principal, requestId);
+      const [shell, queryable] = await Promise.all([
+        deps.pageService.getShell(principal, requestId),
+        visibleDatasets(deps.authorizer, deps.datasets, principal, "query"),
+      ]);
+      const listed = (path: string, title: string, parent: string | null) => {
+        const parameter = deps.pageService.entityOf(path, new Set(queryable));
+        return {
+          path,
+          title,
+          parent,
+          // An entity page is read for one key: where to find them.
+          ...(parameter !== null && { parameter }),
+          ...linked(ui, "page", { path }),
+        };
+      };
       return {
         pages: shell.groups.flatMap((group) =>
           group.pages
             .filter((page) => !("app" in page))
             .flatMap((page) => [
-              {
-                path: page.path,
-                title: page.title,
-                parent: null,
-                ...linked(ui, "page", { path: page.path }),
-              },
-              ...page.subpages.map((sub) => ({
-                path: sub.path,
-                title: sub.title,
-                parent: page.path,
-                ...linked(ui, "page", { path: sub.path }),
-              })),
+              listed(page.path, page.title, null),
+              ...page.subpages.map((sub) =>
+                listed(sub.path, sub.title, page.path),
+              ),
             ]),
         ),
       };

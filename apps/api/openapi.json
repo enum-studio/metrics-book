@@ -534,6 +534,9 @@
                     }
                   ]
                 },
+                "prefetch_id": {
+                  "type": ["string", "null"]
+                },
                 "preview_actor_id": {
                   "type": ["string", "null"]
                 },
@@ -610,6 +613,7 @@
                 "preview_actor_id",
                 "actor_session_id",
                 "impersonation_id",
+                "prefetch_id",
                 "before",
                 "after",
                 "dataset",
@@ -5995,7 +5999,7 @@
   "info": {
     "description": "Read and query governed metrics, and use the web app's own data. Every operation names the credentials it accepts under security: an OAuth token from the authorization code flow, a bearer token for a service account, or the browser session. A refusal carries a stable error code, the field, the rule and a suggestion that would pass.",
     "title": "Metrics Book API",
-    "version": "0.5.11"
+    "version": "0.5.12"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -39411,6 +39415,19 @@
                         {
                           "additionalProperties": false,
                           "properties": {
+                            "choices": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "dataset": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": ["string", "null"]
+                                }
+                              },
+                              "required": ["dataset", "label"],
+                              "type": "object"
+                            },
                             "dimension": {
                               "type": "string"
                             },
@@ -40054,6 +40071,244 @@
         "tags": ["Pages and reports"]
       }
     },
+    "/api/v1/pages/{path}/opened": {
+      "post": {
+        "description": "A browser that read a page ahead of a click, naming the read in X-Page-Prefetch, sends this once the person opens the page, so usage counts the read and its waiting queries go as the page's own would. It is taken once, from the same person, page and filters, within a minute. Anything else is ignored and answers opened: false.",
+        "operationId": "open_prefetched_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "filters": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "maxLength": 8192,
+                          "type": "string"
+                        },
+                        {
+                          "items": {
+                            "maxLength": 8192,
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array"
+                        }
+                      ]
+                    },
+                    "propertyNames": {
+                      "maxLength": 1024,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "parameter": {
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "prefetch": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  }
+                },
+                "required": ["prefetch"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "opened": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["opened"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Record that a page read ahead was opened",
+        "tags": ["Pages and reports"]
+      }
+    },
     "/api/v1/pages/{path}/preview": {
       "get": {
         "operationId": "get_page_preview",
@@ -40468,6 +40723,9 @@
               }
             },
             "description": "With \"plan\": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}. For a signed-in reader, an alerts block sends {block, part: \"alerts\", alerts}, the rules as GET /api/v1/alerts answers them, or its refusal. With \"inline_complete\": true, a complete interactive browser result can have null result_id and next_cursor. For a signed-in browser read with \"inline_complete\": true, an answer within 4 MiB of rows arrives whole, unless its part needs a stored result (a drawn pivot): result.records holds every row, past page_size too, and next_cursor is null; its result_id names the stored result its CSV link reads, which can still be publishing (csv_status \"pending\"). A larger answer, or one the api has no room to hold, arrives as its first page with a cursor. A planned table answer can include table_layout with its dataset, key and field aliases. The final line is {done: true, queries, timings}; for a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes."
+          },
+          "204": {
+            "description": "A read ahead of a click (X-Page-Prefetch) that the person's read allowance has no room for. Nothing was read; open the page as usual."
           },
           "400": {
             "content": {

@@ -3,8 +3,11 @@ import type { ShellFilter } from "./filters";
 import {
   arrivalSearch,
   clearedSearch,
+  clearShared,
   filtersSet,
+  lastEntity,
   readShared,
+  rememberEntity,
   SHARED_FILTERS_KEY,
   sharedValue,
   withAddress,
@@ -64,6 +67,27 @@ describe("sharedValue", () => {
     expect(sharedValue(CURRENCY, "DKK")).toBe("DKK");
     expect(sharedValue(CURRENCY, "EUR")).toBeUndefined();
     expect(sharedValue(COUNTRY, undefined)).toBeUndefined();
+  });
+});
+
+describe("a dimension with a default", () => {
+  const OPENS: ShellFilter = { ...COUNTRY, default: "DK" };
+
+  it("keeps a cleared default as an empty text, and drops the default itself", () => {
+    expect(sharedValue(OPENS, "")).toBe("");
+    expect(sharedValue(OPENS, [])).toBe("");
+    expect(sharedValue(OPENS, ["DK"])).toBeUndefined();
+    expect(sharedValue(OPENS, ["SE"])).toEqual(["SE"]);
+    expect(filtersSet({}, [OPENS])).toBe(false);
+    expect(filtersSet({ country: "" }, [OPENS])).toBe(true);
+  });
+
+  it("carries the cleared default to the next page through storage", () => {
+    const storage = memory();
+    writeShared(withAddress({}, [OPENS], { country: "" }), "ada", storage);
+    expect(arrivalSearch({}, [OPENS], readShared("ada", storage))).toEqual({
+      country: "",
+    });
   });
 });
 
@@ -185,6 +209,21 @@ describe("the browser's copy", () => {
     }
   });
 
+  it("keeps the last entity of each page for its person alone, until they leave", () => {
+    const storage = memory();
+    rememberEntity("shop/[product]", "P-1", "ann", storage);
+    rememberEntity("shop/[order]", "O-9", "ann", storage);
+    rememberEntity("shop/[product]", "P-2", "ann", storage);
+    expect(lastEntity("shop/[product]", "ann", storage)).toBe("P-2");
+    expect(lastEntity("shop/[order]", "ann", storage)).toBe("O-9");
+    expect(lastEntity("shop/[product]", "bob", storage)).toBeUndefined();
+    expect(lastEntity("shop/[product]", undefined, storage)).toBeUndefined();
+    // The filter values are another entry: one never changes the other.
+    expect(storage.getItem(SHARED_FILTERS_KEY)).toBeNull();
+    clearShared(storage);
+    expect(lastEntity("shop/[product]", "ann", storage)).toBeUndefined();
+  });
+
   it("reads the old flat format as nothing shared", () => {
     const storage = memory({
       [SHARED_FILTERS_KEY]: JSON.stringify({ country: ["DK"], period: "x" }),
@@ -212,7 +251,9 @@ describe("the browser's copy", () => {
           }),
         }),
       ),
-    ).toEqual({ compare: "prior_year" });
+    ).toEqual({ period: "", compare: "prior_year" });
+    // An empty text is a cleared dimension; it sets nothing on a period.
+    expect(arrivalSearch({}, [PERIOD], { period: "" })).toBeUndefined();
   });
 
   it("never lets a stored key reach an object's prototype", () => {

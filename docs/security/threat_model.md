@@ -807,7 +807,8 @@ file and grants no read or write operation.
   `/api/v1/me` and `/api/v1/shell` (`apps/web/index.html`) carry no
   `X-Opened-Here`, so those two answers always go uncompressed, the app's
   reuse of them included. What an unmarked document stores is
-  kept out of a marked one: its shared filters carry `opened_elsewhere`, which
+  kept out of a marked one: its shared filters, and the last entity it opened
+  on each entity page (`mb-last-entities`), carry `opened_elsewhere`, which
   a marked document does not read, and it records no early read
   (`apps/web/src/pages/shared-filters.ts`, `page-read.ts`). A residual risk
   remains: a person who reloads, signs in again or follows an in-app link
@@ -1048,7 +1049,15 @@ file and grants no read or write operation.
   `/brand/fonts/` (no host, query, traversal or encoded form), and whose
   weight and style are a hundred step and `normal` or `italic`; at most 16.
   The `/report-frame` policy's `font-src` already names that folder at
-  `PUBLIC_BASE_URL`. After the look it writes the kit block, the
+  `PUBLIC_BASE_URL`, but the SDK's own policy inside the frame does not, so
+  the address never loads there. The SPA therefore reads the files a report
+  or a block names, by that same checked file name only and at most 16, from
+  its own origin, and writes each into the document as a `data:` font
+  (`reports/fonts.ts`): only an answer typed as exactly the font its name says,
+  with no redirect followed, and only its base64, at most 16 times in one
+  document, so nothing in an answer can end the rule. The files are public, the frame sends
+  no request for them and neither policy changes
+  (`reports/fonts_security_test.ts`). After the look it writes the kit block, the
   core's static `kit.css` bundled into the SPA, in a `<style>` of its own:
   `look.ts` refuses it if it holds `<`, a backslash, `url(`, `src(`, an image
   function, `expression(` or an at-rule but `@media`, `@keyframes`,
@@ -2082,6 +2091,9 @@ Crossing: authorization questions, the api's reads and writes.
   Cerbos decides `query` on the stored dataset again before any row is read.
   `read_query_result` and `download_query_result` decision and result audits
   include failures and the rows and bytes served. These reads never call anfra.
+  A table that joins several datasets, or has a Total row, writes its CSV in
+  the browser from answers it already read, so that file has no
+  `download_query_result` row; each read behind it is audited as a query.
 - MCP `query` and `get_query_page` return one page and a fresh `csv_url`.
   The page tool uses the same ownership, Cerbos `query` decision and
   `read_query_result` audits as REST. A result belongs to a principal,
@@ -3604,6 +3616,22 @@ from runtime resolution to the merge.
   `catalog_unavailable` (503 `unavailable`), or `sync.snapshot_unavailable`.
   Previews and profiles read the served run's flags even for data captured
   from an earlier generation.
+- **Column traces are kept between runs, flags never are, 14 December 2026.**
+  The check runs in full in front of every publish, partial runs too: hooks,
+  package hooks, declared tags, declassifies, gaps and flags are worked out
+  again for every column from the run's own manifest and catalog. Only which
+  columns a model's SQL reads (`KeptTraces`, `column_lineage.py`) may come from
+  an earlier run. sqlglot is then given nothing but the relations the query
+  reads, and the trace is used again only while the compiled SQL, the column
+  names, the dialect and each of those relations' columns, types, order and
+  completeness are equal, compared as values and not as a hash. A query that
+  reads a table function, a relation the run does not know or a name that is
+  not fully qualified is traced every time. Traces live in the memory of the
+  process that runs the job, the worker or `mbr run`. The dlt and dbt steps
+  are child processes and cannot write them. A project's own job runs inside
+  the worker and could, as it could replace the check itself. A new core or
+  sqlglot means a new process, and each process starts empty. No boundary
+  moves.
 - **Declared tags move to the run, 29 November 2026.** The same step writes
   every raw and dbt column of the run's build, with the tags it declares and
   those its type cannot take, to `policy_tag_lineage_column` (migration 0095,
@@ -3697,6 +3725,20 @@ from runtime resolution to the merge.
   reaches the read's later queries only at the next read: until then they
   check against the definitions of the sync the read began under, as the
   api did for every query between a redeploy and its catalog sync before.
+  The api also reads the definitions ahead: before it listens, after each
+  catalog sync, and after an anfra process restarts. Queries under one sync
+  share one call in flight. Reading ahead allows nothing more: an answer is
+  kept only for the sync it was read under, one that lands after a newer read
+  or an anfra restart is dropped, and a read that failed allows nothing. The
+  restart matters because a deploy replaces anfra before its catalog sync
+  passes. Residual: until the api notices the new anfra, a query can check
+  against the old one's definitions, as its compiled SQL can be the old one's.
+  It checks every 5 seconds, and waits on a process that does not answer, so
+  that takes up to about 20 seconds. When processes are removed and none is
+  new, nothing is noticed until the next passed catalog sync. A caller's own
+  passthrough never uses these definitions. A new definition's native that
+  reads beyond its arguments can then run in anfra before the plan wall refuses
+  its answer, instead of being refused first.
   Caller passthroughs are checked against `BOUND_PLAN_FUNCTIONS` alone, so a
   native a new definition adds is not reachable by a caller in that window.
   Each dataset's published row policy check (`publishedRowPolicies`) is
@@ -4302,6 +4344,9 @@ compile instead of two.
   plans the rail's badges and every page's default read as a person's open
   page plans it and compiles each query it sends, planned and deferred
   (`compile-pages-ahead.ts`).
+  Last come the queries a reader sends on picking another metric of a trend,
+  from the same plan. The boot leaves them to a pass of their own, once its
+  compiles have ended.
   Once in the 15 minutes before 00:00 UTC it plans them again as of the next
   day, whose periods end on that day, and compiles those queries the same way:
   SQL with fixed dates under its key without a day, and SQL keyed by its day
@@ -4333,9 +4378,10 @@ compile instead of two.
     row in the boot's probes, read-back or recompiles, and a page nobody
     reads leaves the table after a day.
   - *Behind readers.* It plans a page only while no reader's query waits for
-    anfra, and compiles under the same rule.
+    anfra, and compiles under the same rule. Each pass after the
+    boot's leaves one anfra process free where there is more than one.
   - *One audit row a pass.* `audit_event` gets one row a pass, action
-    `compile_ahead`, resource `compiled_sql` `pages:<boot|catalog|publish|midnight>`,
+    `compile_ahead`, resource `compiled_sql` `pages:<boot|closed_trends|catalog|publish|midnight>`,
     with the queries compiled in `rows`, written when the pass settles (the
     boot's may settle after the api serves). A pass that stops on an error
     writes `status` `error`. Usage counts `describe`, `query` and `view`
@@ -10998,6 +11044,31 @@ MCP `ask_question` tool are added in later waves and extend this section.
   and never read as a pattern, and each person's pages are gathered once a run,
   without nested loops, so neither an odd file name nor a flood of visits stops
   the rollup.
+- **A read ahead of a click is a full read.** A browser may read a page while
+  the pointer rests on its link (`docs/decisions/page_prefetch.md`). The
+  `X-Page-Prefetch` header marks it, and only a person's own browser session
+  can set the mark: a token, a service account, a visitor and an impersonated
+  view that send it are read and counted as ever. The credential check, Cerbos
+  decisions, row rules, masking, proofs and audit rows are those of the page's
+  own read. The mark takes away only: its queries run while no other waits and
+  leave half the slots free (its compiles are not held back), no other reader
+  waits on its answer, it is held to the first 120 of the person's 240
+  `browser_read` tokens, and its rows stay out of usage counts.
+  `audit_event.prefetch_id` names its rows, refused ones too, and the admin
+  audit read returns it, so the log shows which reads nobody had clicked for.
+  Over the reserve it answers 204 and plans and runs nothing.
+- **Reporting a page as opened.** `POST /api/v1/pages/{path}/opened` checks its
+  own credential, and only the same person's browser session, page and filters
+  make the id it looks for, a SHA-256 over all of them and the browser's
+  UUID. It takes an allowed page view under a minute old, once (a unique
+  index), writes one `open_prefetch` row, and returns only whether it did, so
+  it names no page the caller could not already read. Its one other effect is
+  that the waiting queries of that read take turns as the page's own would,
+  from the moment the allowance lets the call through, row or no row. It draws
+  on the `recent_visit` allowance. Accepted: a person who writes their
+  own requests can mark reads and never report them, which keeps the metrics
+  and datasets they read out of usage counts. The counts are advice; every row
+  is still in the audit log under their name.
 - **Threats left to the services.** Who may see a question, a usage count or
   `search_miss` is decided per request in the services through Cerbos, not by
   these grants: `api_rw` can read every row of these tables.

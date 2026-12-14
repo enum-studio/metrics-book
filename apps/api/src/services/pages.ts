@@ -1,3 +1,4 @@
+import { segmentKey } from "@metrics-book/charts/page-filters";
 import type { Pool } from "pg";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
@@ -94,6 +95,7 @@ export type PageAnswer = Omit<
   | "parameter"
   | "dimension"
   | "entity_datasets"
+  | "entity_label"
   | "parent"
   | "subpages"
   | "tab"
@@ -112,7 +114,20 @@ export type PageAnswer = Omit<
   filter_definitions?: PageCatalog["shell"]["filters"];
   areas?: PageCatalog["areas"];
   data_freshness?: PageDataFreshness;
-  parameter: { name: string; dimension: string; value: string } | null;
+  parameter:
+    | (EntityParameter & {
+        /** The open entity's key; `[name]` at the page's own path, with none chosen. */
+        value: string;
+      })
+    | null;
+};
+
+/** What an entity page is read for, and where its entities are listed. */
+export type EntityParameter = {
+  name: string;
+  dimension: string;
+  /** Left out when no dataset that holds the entities is the reader's to query. */
+  choices?: { dataset: string; label: string | null };
 };
 
 const datasetOf = (entry: unknown) =>
@@ -267,7 +282,7 @@ export function createPageService({
           (segment, index) => index === at || segment === parts[index],
         )
       ) {
-        found.push({ page, value: parts[at] ?? "" });
+        found.push({ page, value: segmentKey(parts[at] ?? "") });
         break;
       }
     }
@@ -376,8 +391,45 @@ export function createPageService({
     });
   }
 
+  /**
+   * The dataset whose label names the entities, else another that holds them,
+   * whichever the reader may query. The label is named only with a dataset
+   * that holds it, so it never names a field of one the reader may not query.
+   */
+  function entityParameter(
+    page: CatalogPage,
+    queryable: ReadonlySet<string>,
+  ): EntityParameter | null {
+    if (page.parameter === null || page.dimension === null) return null;
+    const { dimension = null, dataset: named = null } = page.entity_label ?? {};
+    const labelled = page.entity_label?.datasets ?? [];
+    const holding = page.entity_datasets ?? [];
+    const dataset = [
+      ...(named === null ? [] : [named]),
+      ...holding.filter((name) => labelled.includes(name)),
+      ...holding,
+    ].find((name) => queryable.has(name));
+    return {
+      name: page.parameter,
+      dimension:
+        pages.record_types.find((type) => type.entity === page.dimension)
+          ?.key ?? page.dimension,
+      ...(dataset !== undefined && {
+        choices: {
+          dataset,
+          label: labelled.includes(dataset) ? dimension : null,
+        },
+      }),
+    };
+  }
+
   return {
     resolvePage,
+    /** What an entity page at this path is read for, or null for any other page. */
+    entityOf: (path: string, queryable: ReadonlySet<string>) => {
+      const page = byPath.get(path);
+      return page === undefined ? null : entityParameter(page, queryable);
+    },
     /** Whether Cerbos allows the action on the page and, for a sub page, its parent. */
     allows: async (principal: Principal, action: string, page: CatalogPage) =>
       (await decide(principal, [page], action))[0] === true,
@@ -584,6 +636,7 @@ export function createPageService({
           // export keep the page's answer first: the preview records the
           // catalog it was shown.
           const queriesAnyway =
+            found.some(({ page }) => page.parameter !== null) ||
             pages.actions.length > 0 ||
             pages.record_types.some((type) => type.entity !== undefined);
           const entities = new Set([
@@ -722,6 +775,7 @@ export function createPageService({
               ),
             ),
           );
+          const entity = entityParameter(page, queryable);
           const answer: PageAnswer = {
             ...(freshness !== undefined && { data_freshness: freshness }),
             ...(descriptors !== undefined && {
@@ -830,18 +884,7 @@ export function createPageService({
                   ),
                 })),
             parameter:
-              page.parameter === null ||
-              page.dimension === null ||
-              value === null
-                ? null
-                : {
-                    name: page.parameter,
-                    dimension:
-                      pages.record_types.find(
-                        (type) => type.entity === page.dimension,
-                      )?.key ?? page.dimension,
-                    value,
-                  },
+              entity === null || value === null ? null : { ...entity, value },
           };
           // Audit the page served: when two paths collide, it may not be the first candidate.
           return { answer, rows: 1, resourceId: `page:${page.path}` };

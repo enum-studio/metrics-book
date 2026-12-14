@@ -170,19 +170,29 @@ const block = z
   .superRefine((value, context) => {
     const table = value.table;
     if (!table) return;
-    let dataset = typeof table.dataset === "string" ? table.dataset : undefined;
+    // mb build names the dataset that decides the rows. Without it, columns of
+    // several datasets have no main one to join on; and a joined row holds one
+    // value per metric name.
+    const metrics = new Map<string, string>();
     const columns = Array.isArray(table.columns) ? table.columns : [];
     for (const [index, column] of columns.entries()) {
       if (typeof column === "string" || !("metric" in column)) continue;
-      dataset ??= column.dataset;
-      if (column.dataset !== dataset)
+      const known = metrics.get(column.metric);
+      if (known !== undefined && known !== column.dataset)
         context.addIssue({
           code: "custom",
           path: ["table", "columns", index, "dataset"],
-          message:
-            "Table metric columns must use the table's single dataset; rebuild with metrics from one dataset or separate blocks.",
+          message: "A table reads a metric name from one dataset.",
         });
+      metrics.set(column.metric, column.dataset);
     }
+    if (table.dataset === undefined && new Set(metrics.values()).size > 1)
+      context.addIssue({
+        code: "custom",
+        path: ["table", "dataset"],
+        message:
+          "A table whose metric columns come from several datasets names the one that decides its rows; rebuild the catalog with mb build.",
+      });
   });
 const audience = z.union([z.literal("everyone"), z.array(name).min(1)]);
 const page = z
@@ -200,6 +210,18 @@ const page = z
     parameter: name.nullable(),
     dimension: name.nullable(),
     entity_datasets: z.array(name).optional(),
+    /**
+     * What names an entity page's entities, read by mb build from the block that
+     * already labels them, that block's dataset, and every dataset that holds
+     * the label. Left out when no block labels them.
+     */
+    entity_label: z
+      .strictObject({
+        dimension: name,
+        dataset: name.nullable(),
+        datasets: z.array(name),
+      })
+      .optional(),
     filters: z.array(name),
     exports: exportsSchema,
     csv: z.boolean(),

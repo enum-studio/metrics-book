@@ -138,6 +138,10 @@ export function createOpsRuntime(deps: {
   let downAtBoot = false;
   let running: Promise<void> | undefined;
   let closed = false;
+  // What the query services keep of what anfra showed, read again whenever a
+  // process is new: a deploy may have given it other definitions.
+  const anfraReplaced: (() => void)[] = [];
+  const definitionReads: (() => void)[] = [];
   const answerStores: KeptAnswerStore[] = [];
   const checkEngine = (retry = true): Promise<void> =>
     probe().then(
@@ -169,6 +173,7 @@ export function createOpsRuntime(deps: {
             // What memory holds may be another compiler's SQL.
             if (!first) compiledSql.anfraRestarted();
             void compiledSql.reprobe(each.address || undefined);
+            for (const replaced of anfraReplaced) replaced();
           }
           anfraInstances.set(each.address, each.instance);
         }
@@ -267,7 +272,7 @@ export function createOpsRuntime(deps: {
         logger: deps.logger,
       });
       answerStores.push(keptAnswers);
-      return createQueryService({
+      const queries = createQueryService({
         ...(queryAnswers && { queryAnswers }),
         keptAnswers,
         ...(maskingKey && { maskingKey }),
@@ -284,6 +289,13 @@ export function createOpsRuntime(deps: {
         compiledSql,
         evidence: createQueryEvidence(evidencePool, deps.gitSha),
       });
+      anfraReplaced.push(() => {
+        queries.forgetDefinitions?.();
+        // A read that fails leaves it to the next query, or the next notice.
+        queries.warmDefinitions?.().catch(() => undefined);
+      });
+      definitionReads.push(() => queries.stopWarmingDefinitions?.());
+      return queries;
     },
     /**
      * Before the api serves: loads the SQL parser every proof uses, then reads
@@ -297,10 +309,12 @@ export function createOpsRuntime(deps: {
       return report;
     },
     /** Compiles each request not kept yet, behind readers (compile-pages-ahead.ts). */
-    compilePlanned: (requests: readonly AheadRequest[]) =>
-      compiledSql.compilePlanned(requests),
-    compilePlannedTomorrow: (requests: readonly AheadRequest[]) =>
-      compiledSql.compilePlannedTomorrow(requests),
+    compilePlanned: (requests: readonly AheadRequest[], stop?: () => boolean) =>
+      compiledSql.compilePlanned(requests, stop),
+    compilePlannedTomorrow: (
+      requests: readonly AheadRequest[],
+      stop?: () => boolean,
+    ) => compiledSql.compilePlannedTomorrow(requests, stop),
     /** Up to `limit` served datasets, those readers used most recently first. */
     recentDatasets: (limit: number) =>
       compiledSql.recentDatasets(limit).catch(() => []),
@@ -310,6 +324,7 @@ export function createOpsRuntime(deps: {
       if (closed) return;
       closed = true;
       clearInterval(interval);
+      for (const stop of definitionReads) stop();
       await running;
       await compiledSql.close();
       // What closing it dropped is still queued on the same pool.

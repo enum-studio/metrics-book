@@ -1385,6 +1385,58 @@ def test_docs_generate_leaves_out_the_evaluator_mb_check_runs(tmp_path: Path) ->
     assert argv[argv.index("--exclude") + 1] == "package:dbt_project_evaluator"
 
 
+GENERIC_ORDER_TESTS = """
+models:
+  - name: fct_orders
+    columns:
+      - name: order_id
+        data_tests: [not_null, unique]
+"""
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.parametrize("public_demo", [False, True])
+def test_a_partial_run_compiles_every_model_and_no_generic_test_for_its_docs(
+    built_runs: Runs, database: Database, tmp_path: Path, public_demo: bool
+) -> None:
+    """The tag check and the lineage read every model's SQL, skipped or not.
+    Nothing but the public demo reads a generic test's."""
+    root = built_runs.project.root
+    (root / "transform/models/marts/_orders.yml").write_text(GENERIC_ORDER_TESTS)
+    if public_demo:
+        (root / "access").mkdir(exist_ok=True)
+        (root / "access/anonymous.yml").write_text("enabled: true\n")
+    context = built_runs.start("chain")
+    context.args = {"select": "fct_orders"}
+    transform.run(context)
+
+    generate_artifacts(context, tmp_path / "out", run_id=context.run_id)
+
+    manifest, catalog = read_artifacts(tmp_path / "out")
+    nodes = manifest["nodes"].values()
+    models = {n["name"]: n for n in nodes if n["resource_type"] == "model"}
+    assert {"stg_orders", "fct_orders"} <= set(models)
+    assert all(model["compiled_code"] for model in models.values())
+    assert "model.runner_fixture.fct_orders" in catalog["nodes"]
+    tests = [n for n in nodes if n["resource_type"] == "test"]
+    generic = [n for n in tests if n.get("test_metadata")]
+    # Still in the manifest, with what they test: only their SQL is left out.
+    assert sorted(n["test_metadata"]["name"] for n in generic) == ["not_null", "unique"]
+    assert all(
+        n["depends_on"]["nodes"] == ["model.runner_fixture.fct_orders"] for n in generic
+    )
+    assert {bool(n.get("compiled_code")) for n in generic} == {public_demo}
+    singular = [n for n in tests if not n.get("test_metadata")]
+    assert singular and all(n["compiled_code"] for n in singular)
+    # The build compiled and ran the tests of what it selected.
+    with psycopg.connect(database.url("migrator")) as owner:
+        ran = owner.execute(
+            "select test_id from dbt_test_result where run_id = %s and status = 'pass'",
+            (context.run_id,),
+        ).fetchall()
+    assert {n["unique_id"] for n in generic} <= {id for (id,) in ran}
+
+
 def test_what_the_lineage_step_read_is_what_dbt_reports_once_published(
     runs: Runs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

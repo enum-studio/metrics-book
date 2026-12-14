@@ -1,4 +1,4 @@
-import { pageReadRequest } from "@metrics-book/charts/page-queries";
+import { noEntity, pageReadRequest } from "@metrics-book/charts/page-queries";
 
 /**
  * A page's HTML, for a person signed in with a session, carries the page's
@@ -41,11 +41,14 @@ export const definitionPath = (path: string) =>
 export function personReadBody(answer: unknown): string | undefined {
   if (typeof answer !== "object" || answer === null) return undefined;
   const parameter = "parameter" in answer ? answer.parameter : null;
-  const value =
-    typeof parameter === "object" && parameter !== null && "value" in parameter
-      ? (parameter.value ?? null)
-      : null;
+  const { name, value = null } =
+    typeof parameter === "object" && parameter !== null
+      ? (parameter as { name?: unknown; value?: unknown })
+      : {};
   if (value !== null && typeof value !== "string") return undefined;
+  // With no entity chosen the app offers the entities and reads no page.
+  if (value !== null && noEntity({ name: String(name), value }))
+    return undefined;
   return pageReadRequest({
     // The id is not in the body: any person's body is the same text.
     viewer: "person:",

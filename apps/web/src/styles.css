@@ -571,9 +571,14 @@
     color: var(--mb-ink);
   }
 
+  /* A table's Total row: bold over a rule, as a statement's subtotal. */
+  .table tbody tr.table-total > * {
+    @apply border-t border-t-ink-muted font-semibold text-ink;
+  }
+
   /* The heading of rows that belong together, in a table or over its cards. */
   .table tbody th.table-group {
-    @apply border-t border-b-0 border-border pt-4 pb-1 text-meta font-semibold text-ink;
+    @apply border-t border-b-0 border-t-border pt-4 pb-1 text-meta font-semibold text-ink;
   }
 
   .table tbody:first-of-type th.table-group {
@@ -986,6 +991,8 @@
   }
 
   .pop-search {
+    /* A long list scrolls under the field and never squeezes it. */
+    flex: none;
     @apply mx-0.5 mt-0.5 mb-1.5;
   }
 
