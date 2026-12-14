@@ -1589,7 +1589,13 @@ def flood(args: argparse.Namespace) -> None:
                     "proxy_memory_bytes": None,
                 }
             ]
-            containers = {name: entry["ID"] for name, entry in stack.services().items()}
+            containers: dict[str, str] = {}
+            for entry in stack.containers():
+                name, process = entry["Service"], 1
+                while name in containers:
+                    process += 1
+                    name = f"{entry['Service']}_{process}"
+                containers[name] = entry["ID"]
             containers["proxy_fixture"] = run(
                 ["docker", "inspect", "--format", "{{.Id}}", proxy_name]
             ).strip()

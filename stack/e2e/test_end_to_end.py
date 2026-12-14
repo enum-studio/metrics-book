@@ -409,10 +409,11 @@ def volumes_of(stack: E2eStack, service: str) -> set[str]:
 
 
 def test_every_service_is_up_and_serve_init_completed(stack: E2eStack) -> None:
-    states = {
-        name: (service["State"], service["Health"], service["ExitCode"])
-        for name, service in stack.services().items()
-    }
+    states: dict[str, set[tuple[str, str, int]]] = {}
+    for container in stack.containers():
+        states.setdefault(container["Service"], set()).add(
+            (container["State"], container["Health"], container["ExitCode"])
+        )
     expected = {
         "api": ("running", "healthy", 0),
         "postgres": ("running", "healthy", 0),
@@ -439,14 +440,14 @@ def test_every_service_is_up_and_serve_init_completed(stack: E2eStack) -> None:
             )
         )
         expected["gatus"] = ("running", "", 0)
-    assert states == expected
+    assert states == {name: {state} for name, state in expected.items()}
 
 
 def test_only_the_api_publishes_a_port(stack: E2eStack) -> None:
     publishing = {
-        name
-        for name, service in stack.services().items()
-        if any(publisher["PublishedPort"] for publisher in service["Publishers"])
+        container["Service"]
+        for container in stack.containers()
+        if any(publisher["PublishedPort"] for publisher in container["Publishers"])
     }
     assert publishing == {"api"}
 

@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 import testkit
+import yaml
 from e2e_selection import MODULE_WAREHOUSES, full_warning_sweep, warehouses
 from e2e_support import E2eStack
 from testkit.projects import GIT_ENVIRONMENT, IDENTITY
@@ -20,6 +21,7 @@ from typer.testing import CliRunner
 from metrics_book.cli import app
 from metrics_book.commands import records
 from metrics_book.output.result import Result
+from metrics_book.sizing import ANFRA_PROCESSES_MAX
 
 
 @pytest.mark.parametrize(
@@ -302,6 +304,9 @@ def test_sync_observer_shares_its_deadline_with_docker_discovery(
     stack.credential_root = tmp_path
     stack.url = "http://127.0.0.1:3000"
     stack.services.side_effect = lambda *, timeout: E2eStack.services(
+        stack, timeout=timeout
+    )
+    stack.containers.side_effect = lambda *, timeout: E2eStack.containers(
         stack, timeout=timeout
     )
 
@@ -2229,6 +2234,33 @@ def test_explicit_proof_group_collects_without_changed_inputs(
     assert support.pytest_ignore_collect(proof) is True
     monkeypatch.setenv("MB_E2E_CHECK_GROUP", proof.stem)
     assert support.pytest_ignore_collect(proof) is None
+
+
+def test_no_service_with_several_containers_gets_a_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Compose refuses a name on a service with replicas, so a stack did not start
+    where mb sizing gives anfra more than one process."""
+    import e2e_support as support
+
+    shutil.copy(support.CORE_ROOT / "stack/compose.yml", tmp_path)
+    support.set_container_names(tmp_path, "main", "duckdb")
+    services = yaml.safe_load((tmp_path / "compose.yml").read_text())["services"]
+    unnamed = {name for name, item in services.items() if "container_name" not in item}
+    assert unnamed == {"anfra"}
+    assert "replicas" in services["anfra"]["deploy"]
+
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        support,
+        "record_resource",
+        lambda kind, name: recorded.append(name) if kind == "container" else None,
+    )
+    support.record_stack_resources(tmp_path)
+    project = support.derive_dev_identity(tmp_path).project_name
+    assert f"{project}-anfra-1" in recorded
+    assert f"{project}-anfra-{ANFRA_PROCESSES_MAX}" in recorded
+    assert support.e2e_name("main", "duckdb", "api") in recorded
 
 
 class ParserStack(E2eStack):
