@@ -252,6 +252,18 @@ it("stays current in the sidebar on every entity, with the tabs of the open one"
   expect(link()?.getAttribute("aria-current")).toBe("page");
   expect(tabs()).toEqual(["/pages/sales/P-1/usage"]);
   close();
+  // The router keeps the colon of a key encoded; its open tab is marked still.
+  await openAt("/pages/sales/org:1/usage", (client) => {
+    seeded(client);
+    client.setQueryData(
+      pageQuery("sales/org:1/usage").queryKey,
+      partner("org:1", { path: "sales/[partner]/usage", title: "Usage" }),
+    );
+  });
+  expect(
+    document.querySelector("nav li li a")?.getAttribute("aria-current"),
+  ).toBe("page");
+  close();
   await openAt("/pages/sales/overview", seeded);
   expect(link()?.getAttribute("aria-current")).toBeNull();
   expect(tabs()).toEqual([]);
@@ -316,4 +328,37 @@ it("shows the key for a masked name, and offers nothing where the key is masked"
   expect((await run()).entities).toEqual([{ key: "P-1", name: "P-1" }]);
   reply = () => records([["h_0123456789abcdef", "Alder Gym"]], ["entity_key"]);
   expect(await run()).toEqual(answer([], { masked: true }));
+});
+
+it("says a name search failed, and finds an exact key where the names are masked", async () => {
+  let refusal = { error: "query_failed", message: "No answer", status: 400 };
+  const keys = [["P-77", null]];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const body = (await request.json().catch(() => null)) as {
+      input?: { filters: { operator: string }[] };
+    } | null;
+    return body?.input?.filters[0]?.operator === "contains"
+      ? Response.json(refusal, { status: refusal.status })
+      : Response.json(records(keys));
+  });
+  const search = async () => {
+    await openAt("/pages/sales/[partner]", (client) => {
+      client.setDefaultOptions({
+        queries: { staleTime: Number.POSITIVE_INFINITY, retry: false },
+      });
+      seed(SEEDS, answer(PARTNERS, { cut: true }))(client);
+    });
+    type("p-77");
+  };
+  await search();
+  await vi.waitFor(() => {
+    expect(document.querySelector("main [role=alert]")).not.toBeNull();
+  });
+  close();
+  refusal = { error: "masked_field_filter", message: "Masked", status: 403 };
+  await search();
+  await vi.waitFor(() => {
+    expect(texts()).toEqual(["P-77"]);
+  });
+  expect(document.querySelector("main [role=alert]")).toBeNull();
 });

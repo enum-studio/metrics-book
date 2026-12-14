@@ -37,7 +37,12 @@ import { brandQuery } from "../shell/brand";
 import { Select } from "../shell/page";
 import { meQuery } from "../shell/theme";
 import { sentence } from "../shell/text";
-import { pageAddress, SubPages, subPageOpen } from "../shell/sub-pages";
+import {
+  pageAddress,
+  SubPages,
+  subPageOpen,
+  useOpenAddress,
+} from "../shell/sub-pages";
 import { NAV_HEADING, NAV_ROW } from "../shell/tree";
 import { BlockFailure } from "./blocks/state";
 import {
@@ -181,7 +186,7 @@ function PageGroup({
   first: boolean;
   viewer: string;
 }) {
-  const path = useLocation({ select: (location) => location.pathname });
+  const path = useOpenAddress();
   const open = useOpenPage();
   const lists = useId();
   const [collapsed, setCollapsed] = useRailPreference(

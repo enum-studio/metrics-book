@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { ApiError } from "../api/client";
 import { meQuery } from "../shell/theme";
 import { moveBetweenRows, Popover } from "../shell/popover";
 import { EmptyState, Loading, RequestFailure } from "../shell/states";
@@ -92,7 +93,11 @@ function EntityList({
   // Two entities may share a name; their keys tell them apart.
   const names = Map.groupBy(found, ({ name }) => name);
   // A masked name cannot be searched, and its key still can.
-  const error = all.error ?? (asks && exact.error !== null ? rest.error : null);
+  const unnamed =
+    rest.error instanceof ApiError &&
+    rest.error.kind.startsWith("masked_field_");
+  const error =
+    all.error ?? (asks ? (unnamed ? exact.error : rest.error) : null);
   const what = readable(parameter.name).toLowerCase();
   return (
     <>
