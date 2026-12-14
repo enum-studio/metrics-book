@@ -1082,6 +1082,10 @@ day), to (the last, or null for one day), text and narrow.
 Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.
 External scripts need SRI. External module imports are refused; use pinned
 script elements instead. Run `mb blocks list --json` for the exact inputs.
+A `custom` block is 320 px high unless it sets `height` (160 to 2000). For a
+report that prints on one A4 page, draw it as one `custom` block with
+`height: 1008` and set `exports: [pdf]` on the page: one format shows as a
+`Download PDF` button instead of the Export menu.
 
 ### The Metrics Book
 
