@@ -269,7 +269,11 @@ const planName = (name: string) => fold(clipName(name));
 /** The prefix of the metric `mb build` adds to bind an alert to its served AML (semantic_source.py). */
 export const SOURCE_CHECK_PREFIX = "mb_source_";
 
-const add = (into: Columns, key: string, tags: readonly string[]) => {
+const add = (
+  into: Map<string, readonly string[]>,
+  key: string,
+  tags: readonly string[],
+) => {
   if (tags.length === 0 && into.has(key)) return;
   into.set(key, [...new Set([...(into.get(key) ?? []), ...tags])].sort());
 };
@@ -979,12 +983,31 @@ const servedModels = (catalog: TagCatalog, name: string): string[] => [
   ...(catalog.served.get(fold(name)) ?? []),
 ];
 
+/**
+ * A kept catalog is shared by every read while its mark holds and is never
+ * changed once built, so what is worked out from it alone is kept beside it,
+ * for at most CATALOG_MEMO_ENTRIES names each, and goes with it.
+ */
+export const CATALOG_MEMO_ENTRIES = 4096;
+const catalogMemos = new WeakMap<object, Map<string, unknown>>();
+function fromCatalog<T>(part: object, key: string, work: () => T): T {
+  let memo = catalogMemos.get(part);
+  if (!memo) {
+    memo = new Map();
+    catalogMemos.set(part, memo);
+  }
+  if (memo.has(key)) return memo.get(key) as T;
+  const value = work();
+  if (memo.size < CATALOG_MEMO_ENTRIES) memo.set(key, value);
+  return value;
+}
+
 /** The physical columns a relation of a plan may read, by the names it uses. */
 function relationColumns(
   catalog: TagCatalog,
   from: Map<string, Columns>,
   { name, alias }: PlanRelation,
-): Columns | undefined {
+): ReadonlyMap<string, readonly string[]> | undefined {
   const keys = [
     ...new Set(
       [alias, name]
@@ -992,15 +1015,17 @@ function relationColumns(
         .flatMap((key) => [fold(key), ...servedModels(catalog, key)]),
     ),
   ];
-  const known = (key: string) =>
-    catalog.models.has(key) || catalog.marts.has(key);
-  if (!keys.some(known)) return undefined;
-  const columns = new Map<string, string[]>();
-  for (const key of keys)
-    for (const mart of [key, catalog.models.get(key)])
-      for (const [column, tags] of from.get(mart ?? "") ?? [])
-        add(columns, column, tags);
-  return columns;
+  return fromCatalog(from, keys.join("\0"), () => {
+    const known = (key: string) =>
+      catalog.models.has(key) || catalog.marts.has(key);
+    if (!keys.some(known)) return undefined;
+    const columns = new Map<string, string[]>();
+    for (const key of keys)
+      for (const mart of [key, catalog.models.get(key)])
+        for (const [column, tags] of from.get(mart ?? "") ?? [])
+          add(columns, column, tags);
+    return columns;
+  });
 }
 
 /** The semantic field behind an answer's column: `model.field` or a metric's name. */
@@ -1017,6 +1042,18 @@ const semanticField = (column: QueryColumn) =>
 function modelTags(catalog: TagCatalog, model: string): string[] {
   const mart = catalog.models.get(model);
   if (mart === undefined && !catalog.marts.has(model)) return [...catalog.all];
+  return [
+    ...fromCatalog(catalog, `model_tags\0${model}`, () =>
+      everyModelTag(catalog, model, mart),
+    ),
+  ];
+}
+
+function everyModelTag(
+  catalog: TagCatalog,
+  model: string,
+  mart: string | undefined,
+): readonly string[] {
   const every = new Set<string>();
   for (const from of [catalog.marts, catalog.unfit])
     for (const tags of from.get(mart ?? model)?.values() ?? [])

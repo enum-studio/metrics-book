@@ -136,12 +136,28 @@ export function compiledSqlHorizon(
   const fixed =
     catalog.semanticSourceDigest !== undefined &&
     catalog.fixedCalendarSource === true;
-  const anyDay = fixed && fixedPageDates(aql, input);
-  return {
+  if (!fixed) return { anyDay: false, oneDay: false };
+  // Read from the AQL and its input alone, so a page's queries are read once.
+  const key = `${JSON.stringify(input ?? null)}\0${aql}`;
+  const kept = horizons.get(key);
+  if (kept) return { ...kept };
+  const anyDay = fixedPageDates(aql, input);
+  const horizon = {
     anyDay,
-    oneDay: anyDay || (fixed && fixedPageDates(aql, input, "one_day")),
+    oneDay: anyDay || fixedPageDates(aql, input, "one_day"),
   };
+  if (key.length <= HORIZON_KEY_CHARS) {
+    if (horizons.size >= HORIZONS_KEPT)
+      horizons.delete(horizons.keys().next().value ?? "");
+    horizons.set(key, horizon);
+  }
+  return { ...horizon };
 }
+
+/** How many AQL horizons are kept, oldest out first, and the longest key kept. */
+export const HORIZONS_KEPT = 2048;
+const HORIZON_KEY_CHARS = 64 * 1024;
+const horizons = new Map<string, { anyDay: boolean; oneDay: boolean }>();
 
 /**
  * How long a query's compiled SQL is kept, as a page plan reports it:
@@ -166,8 +182,21 @@ export function sqlKept(
  * day, even when the relative period is inside a named metric. A fixed
  * timestamp takes the same path because the SQL cannot distinguish its origin.
  */
-export const hasIntradayBound = (sql: string): boolean =>
-  /\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}/u.test(sql);
+export function hasIntradayBound(sql: string): boolean {
+  // Each bound holds a colon 13 characters in: try the pattern only there,
+  // which is several times faster than scanning every character of long SQL.
+  for (
+    let at = sql.indexOf(":", INTRADAY_COLON);
+    at !== -1;
+    at = sql.indexOf(":", at + 1)
+  ) {
+    INTRADAY_BOUND.lastIndex = at - INTRADAY_COLON;
+    if (INTRADAY_BOUND.test(sql)) return true;
+  }
+  return false;
+}
+const INTRADAY_BOUND = /\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}/uy;
+const INTRADAY_COLON = "0000-00-00T00".length;
 
 /** On a date field anfra rounds a rolling minute or hour window to calendar
  * dates. Those bounds can change during the UTC day. Only a fresh compile can
