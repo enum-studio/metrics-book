@@ -346,8 +346,7 @@ def test_the_dev_build_loads_budget_records_on_duckdb(tmp_path: Path) -> None:
     with lake.connect(kept / lake.FOLDER, read_only=True) as connection:
         periods = connection.execute(
             "SELECT record_id, shipping_country_code, channel, sum(target_value), "
-            f"count(*) FROM {lake.ALIAS}.{lake.SCHEMA}."
-            "fct_planning_base__daily_targets "
+            "count(*) FROM lake.marts.fct_planning_base__daily_targets "
             "WHERE record_id IS NOT NULL GROUP BY ALL ORDER BY record_id"
         ).fetchall()
     assert [(*row[:3], str(row[3]), row[4]) for row in periods] == [
