@@ -146,6 +146,7 @@ An ambiguous name lists only visible candidates.
 | `recents.rate_limited` | 429 | Wait for `Retry-After`; record a visit only when a resource page settles. |
 | `record_type_not_found` | 404 | Read the page that shows the records, then ask for them. |
 | `records.choice_unknown` | 400 | Send one of the field's options; the suggestion names the nearest. |
+| `records.days_incomplete` | 409 | Set a target for every day of the month, from the first missing day it names. |
 | `records.edit_none` | 403 | Records of this type never change after they are written. Write a new record. |
 | `records.edit_own` | 403 | Only the record's author changes it. Ask the author. |
 | `records.field_out_of_range` | 400 | Send a number within the declared range. Budget text has at most 38 digits across the integer and fraction. |
@@ -161,6 +162,7 @@ An ambiguous name lists only visible candidates.
 | `records.period_taken` | 409 | Edit the record that holds this period (its id is `value`) instead of adding one. |
 | `records.person_unknown` | 400 | Send the id of a person who can sign in. |
 | `records.record_unknown` | 404 | List the type's records and use a returned id of a shown record. |
+| `records.replace_uncovered` | 409 | Send every part of the target you replace, or split it into shorter periods first. |
 | `records.split_and_total` | 409 | Hide the existing total or split records before changing the budget level. |
 | `records.split_binding_conflict` | 409 | The catalog binds the split key in `value` to more than one field across the metric's datasets, so a row-limited reader's split budgets cannot be mapped. Bind the breakdown to the same model field in every dataset that holds the metric, deploy, then read again. |
 | `records.split_conflict` | 409 | Use the existing split dimension, or hide its records before changing dimension. |

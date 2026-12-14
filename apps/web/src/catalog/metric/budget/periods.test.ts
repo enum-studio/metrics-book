@@ -1,6 +1,16 @@
 import { expect, it } from "vitest";
 import { sumOf } from "./model";
-import { decimal, isClosed, parsePaste, periodsOf, variance } from "./periods";
+import {
+  daysOf,
+  decimal,
+  isClosed,
+  parsePaste,
+  periodsOf,
+  runsOf,
+  shareOf,
+  turned,
+  variance,
+} from "./periods";
 
 it("lists a year's periods with their first and last day", () => {
   const months = periodsOf(2028, "month");
@@ -52,4 +62,47 @@ it("measures the variance as actual minus budget", () => {
   expect(variance(120, "100")).toEqual({ amount: 20, percent: 0.2 });
   expect(variance(5, "0")).toEqual({ amount: 5, percent: null });
   expect(variance(null, "100")).toBeNull();
+});
+
+it("lists a month's days, each a period of one day", () => {
+  const days = daysOf(2028, 2);
+  expect(days).toHaveLength(29);
+  expect(days[28]).toEqual({
+    grain: "day",
+    from: "2028-02-29",
+    to: "2028-02-29",
+    label: "Tue 29 Feb",
+  });
+});
+
+it("shares an amount exactly, the last part taking what does not divide", () => {
+  expect(shareOf("900000", 30, 2)).toEqual(
+    Array.from({ length: 30 }, () => "30000"),
+  );
+  expect(shareOf("100", 3, 2)).toEqual(["33.33", "33.33", "33.34"]);
+  expect(shareOf("-100", 3, 2)).toEqual(["-33.33", "-33.33", "-33.34"]);
+  expect(shareOf("1", 31, 0)[30]).toBe("1");
+  for (const amount of ["900001.01", "0.05", "12345678901234567890.1234"])
+    expect(Number(sumOf(shareOf(amount, 31, 2)))).toBe(Number(amount));
+  expect(sumOf(shareOf("12345678901234567890.1234", 31, 2))).toBe(
+    "12345678901234567890.1234",
+  );
+});
+
+it("names days as runs", () => {
+  const days = daysOf(2027, 6);
+  expect(
+    runsOf(
+      days,
+      new Set(["2027-06-01", "2027-06-02", "2027-06-03", "2027-06-20"]),
+    ),
+  ).toBe("1 Jun to 3 Jun, 20 Jun");
+  expect(runsOf(days, new Set())).toBe("");
+});
+
+it("turns a pasted block over, filling a short row with blanks", () => {
+  expect(turned([["1", "2"], ["3"]])).toEqual([
+    ["1", "3"],
+    ["2", ""],
+  ]);
 });

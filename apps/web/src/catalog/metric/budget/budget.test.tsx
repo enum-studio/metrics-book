@@ -39,16 +39,28 @@ const BUDGET: BudgetBlock = {
   record_type: "budget",
   grains: ["month", "quarter", "year"],
   split_by: ["country"],
+  kind: "amount",
+  scale: 2,
+  owners_from: ["budget"],
   can_set: true,
 };
 
+/** The last day of the period a record of a grain attaches to. */
+const endOf = (from: string, grain: string) => {
+  if (grain === "day") return from;
+  const months = grain === "month" ? 1 : grain === "quarter" ? 3 : 12;
+  const [year = 0, month = 0] = from.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1 + months, 0))
+    .toISOString()
+    .slice(0, 10);
+};
 const record = (
   from: string,
   value: string,
   narrow: Record<string, string> = {},
   grain = "month",
 ): BudgetRecord => ({
-  id: `${from}-${JSON.stringify(narrow)}`,
+  id: `${grain}-${from}-${JSON.stringify(narrow)}`,
   key: null,
   fields: { value },
   author: "ada",
@@ -56,7 +68,7 @@ const record = (
   hidden: false,
   metric: "net_sales",
   from,
-  to: from,
+  to: endOf(from, grain),
   attach_grain: grain,
   narrow,
   created_at: "2026-11-01T00:00:00Z",
@@ -145,7 +157,9 @@ function seed(
   records: BudgetRecord[],
   grid: Actuals = actuals(),
   options: {
-    grain?: "month" | "quarter" | "year";
+    grain?: "day" | "month" | "quarter" | "year";
+    /** The month whose days are read, at the day grain. */
+    month?: number;
     member?: string | null;
     trend?: Actuals;
     plan?: boolean;
@@ -162,15 +176,20 @@ function seed(
     records,
   );
   const plan = options.plan ?? false;
-  // Set first: at the month grain with no split the grid reads the same key.
+  const days =
+    options.month === undefined
+      ? {}
+      : { grain: "day" as const, month: options.month };
+  // Set first: with no split the month or day grid reads the same key.
   client.setQueryData(
-    actualsQuery(request(year, { plan })).queryKey,
+    actualsQuery(request(year, { plan, ...days })).queryKey,
     options.trend ?? actuals(),
   );
   client.setQueryData(
     actualsQuery(
       request(year, {
         grain: options.grain ?? "month",
+        ...days,
         member: options.member ?? null,
         plan:
           plan &&
@@ -234,6 +253,12 @@ const select = (label: string) =>
   container.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
 const reply = (data: unknown) =>
   ({ data, response: new Response(null, { status: 200 }) }) as never;
+type Drawn = { name: string; values: (number | null)[]; plan?: true };
+const chart = () =>
+  JSON.parse(
+    container.querySelector("[data-plan-chart]")?.getAttribute("data-lines") ??
+      "[]",
+  ) as Drawn[];
 const rowLabels = () =>
   [...container.querySelectorAll("tr th[scope=row]")].map(
     (th) => th.textContent,
@@ -256,13 +281,12 @@ it("renders the year's periods with budget, actual and variance rows", async () 
   );
   expect(heads[1]).toBe("Jan 2027");
   expect(heads[12]).toBe("Dec 2027");
-  expect(rowLabels()).toEqual(["Budget", "Actual", "Variance"]);
+  expect(rowLabels()).toEqual(["Target", "Actual", "Variance"]);
   // The record is attached to the bare metric name, so this read found it.
-  expect(input("Budget Jan 2027")?.value).toBe("120,000");
-  expect(container.textContent).toContain(
-    "A saved budget is in the plan after the next run.",
-  );
-  expect(container.querySelector("[data-plan-chart]")).toBeNull();
+  expect(input("Target Jan 2027")?.value).toBe("120,000");
+  // Without a plan metric the chart draws the targets themselves.
+  expect(container.textContent).not.toContain("in the plan after the next run");
+  expect(chart().map((line) => line.name)).toEqual(["Actual", "Target"]);
 });
 
 it("reads a past year's actuals and plan, not a trailing window", async () => {
@@ -327,9 +351,9 @@ it("asks the governed query route for the year at the grain, with the plan and t
 it("shows a closed period read only with a lock and its reason", async () => {
   seed(2026, [record("2026-10-01", "900")], actuals([["2026-10-01", 1000]]));
   await show({ year: 2026 });
-  expect(input("Budget Oct 2026")).toBeNull();
-  expect(input("Budget Nov 2026")).not.toBeNull();
-  expect(input("Budget Dec 2026")).not.toBeNull();
+  expect(input("Target Oct 2026")).toBeNull();
+  expect(input("Target Nov 2026")).not.toBeNull();
+  expect(input("Target Dec 2026")).not.toBeNull();
   expect(container.textContent).toContain(
     "Closed: this period starts before the current month",
   );
@@ -351,10 +375,10 @@ it("shows the published plan where no budget is stored, locked in a closed month
     plan: true,
   });
   await show({ year: 2026 }, { hasPlan: true });
-  expect(input("Budget Oct 2026")).toBeNull();
-  expect(monthCell("Budget", 10)).toContain("900");
-  expect(monthCell("Budget", 10)).toContain("From the plan data");
-  expect(monthCell("Budget", 10)).not.toContain("No budget");
+  expect(input("Target Oct 2026")).toBeNull();
+  expect(monthCell("Target", 10)).toContain("900");
+  expect(monthCell("Target", 10)).toContain("From the plan data");
+  expect(monthCell("Target", 10)).not.toContain("No target");
   // Actual 1000 against the plan 900.
   expect(monthCell("Variance", 10)).toContain("100 (11.1%)");
 });
@@ -362,12 +386,12 @@ it("shows the published plan where no budget is stored, locked in a closed month
 it("keeps an open month with a source plan editable, and a typed value becomes a budget", async () => {
   seed(2026, [], actuals([], [["2026-11-01", 1200]]), { plan: true });
   await show({ year: 2026 }, { hasPlan: true });
-  expect(input("Budget Nov 2026")?.value).toBe("");
-  expect(input("Budget Nov 2026")?.placeholder).toBe("1,200");
-  expect(monthCell("Budget", 11)).toContain("From the plan data");
-  await type("Budget Nov 2026", "1500");
-  expect(input("Budget Nov 2026")?.value).toBe("1500");
-  expect(monthCell("Budget", 11)).not.toContain("From the plan data");
+  expect(input("Target Nov 2026")?.value).toBe("");
+  expect(input("Target Nov 2026")?.placeholder).toBe("1,200");
+  expect(monthCell("Target", 11)).toContain("From the plan data");
+  await type("Target Nov 2026", "1500");
+  expect(input("Target Nov 2026")?.value).toBe("1500");
+  expect(monthCell("Target", 11)).not.toContain("From the plan data");
   // The typed value is a change to review: it will be written as a record.
   expect(button("Review changes")?.disabled).toBe(false);
 });
@@ -380,9 +404,9 @@ it("lets a record win over the source plan for the same period", async () => {
     { plan: true },
   );
   await show({ year: 2026 }, { hasPlan: true });
-  expect(input("Budget Nov 2026")?.value).toBe("1,300");
-  expect(input("Budget Nov 2026")?.placeholder).toBe("");
-  expect(monthCell("Budget", 11)).not.toContain("From the plan data");
+  expect(input("Target Nov 2026")?.value).toBe("1,300");
+  expect(input("Target Nov 2026")?.placeholder).toBe("");
+  expect(monthCell("Target", 11)).not.toContain("From the plan data");
   // Against the record 1300, not the plan 1200.
   expect(monthCell("Variance", 11)).toContain("100 (7.7%)");
 });
@@ -392,10 +416,10 @@ it("says no budget only where neither a record nor a plan exists", async () => {
     plan: true,
   });
   await show({ year: 2026 }, { hasPlan: true });
-  expect(monthCell("Budget", 10)).toContain("No budget");
-  expect(monthCell("Budget", 10)).not.toContain("From the plan data");
+  expect(monthCell("Target", 10)).toContain("No target");
+  expect(monthCell("Target", 10)).not.toContain("From the plan data");
   expect(monthCell("Variance", 10)).toBe("");
-  expect(monthCell("Budget", 9)).toContain("900");
+  expect(monthCell("Target", 9)).toContain("900");
 });
 
 it("reads the plan by member when the plan breaks down by the split, and not otherwise", async () => {
@@ -427,7 +451,7 @@ it("reads the plan by member when the plan breaks down by the split, and not oth
     },
   );
   await show({ year: 2026, by: "country" }, { hasPlan: true });
-  expect(monthCell("DK", 10)).toContain("No budget");
+  expect(monthCell("DK", 10)).toContain("No target");
 });
 
 it("tones the variance by the metric's direction", async () => {
@@ -527,9 +551,9 @@ it("states the refusal's rule before saving when the level conflicts", async () 
   expect(container.querySelector("[data-entered]")?.textContent).toContain(
     "A total next to values, or two dimensions, is refused",
   );
-  expect(input("Budget Jan 2027")).toBeNull();
+  expect(input("Target Jan 2027")).toBeNull();
   expect(container.textContent).toContain("Entered by country");
-  expect(input("Budget Feb 2027")).not.toBeNull();
+  expect(input("Target Feb 2027")).not.toBeNull();
 });
 
 it("pastes a 2x3 block from a spreadsheet at the focused cell", async () => {
@@ -553,8 +577,8 @@ it("says how many pasted cells fell off the grid or onto a cell that cannot be e
   await show({ year: 2027 });
   // Dec takes the first cell; the second runs off the right edge, and the
   // second row lands on the Actual row.
-  await pasteInto("Budget Dec 2027", "1\t2\n3\t4\n");
-  expect(input("Budget Dec 2027")?.value).toBe("1");
+  await pasteInto("Target Dec 2027", "1\t2\n3\t4\n");
+  expect(input("Target Dec 2027")?.value).toBe("1");
   expect(container.textContent).toContain(
     "3 pasted cells had no editable target.",
   );
@@ -563,7 +587,7 @@ it("says how many pasted cells fell off the grid or onto a cell that cannot be e
 it("rejects a malformed cell inline and will not review it", async () => {
   seed(2027, []);
   await show({ year: 2027 });
-  await type("Budget Jan 2027", "12,5 abc");
+  await type("Target Jan 2027", "12,5 abc");
   expect(container.textContent).toContain("Use digits and a point");
   expect(button("Review changes")?.disabled).toBe(true);
 });
@@ -579,17 +603,17 @@ it("sends one dry run, then one write holding every changed cell under the bare 
     }),
   );
   await show({ year: 2027 });
-  await type("Budget Jan 2027", "110.50");
-  await type("Budget Feb 2027", "95");
+  await type("Target Jan 2027", "110.50");
+  await type("Target Feb 2027", "95");
   await click("Review changes");
   expect(post).toHaveBeenCalledTimes(1);
   expect(container.querySelector("[data-review]")?.textContent).toBe(
-    "2 budgets change",
+    "2 targets change",
   );
   vi.spyOn(api, "GET").mockResolvedValue(
     reply({ records: [record("2027-01-01", "110.50")] }),
   );
-  await click("Save 2 budgets");
+  await click("Save 2 targets");
   expect(post).toHaveBeenCalledTimes(2);
   const [first, second] = post.mock.calls;
   expect(first?.[1]).toMatchObject({
@@ -652,7 +676,7 @@ it("reports a failure that is not an API refusal instead of losing it", async ()
   seed(2027, []);
   vi.spyOn(api, "POST").mockRejectedValue(new Error("Network is down"));
   await show({ year: 2027 });
-  await type("Budget Jan 2027", "10");
+  await type("Target Jan 2027", "10");
   await click("Review changes");
   expect(container.querySelector("[role=alert]")?.textContent).toBe(
     "Network is down",
@@ -663,7 +687,7 @@ it("holds the year, grain and level while changes are open, until they are disca
   seed(2027, []);
   const search = vi.fn();
   await show({ year: 2027 }, {}, search);
-  await type("Budget Jan 2027", "10");
+  await type("Target Jan 2027", "10");
   expect(select("Year")?.disabled).toBe(true);
   expect(select("Grain")?.disabled).toBe(true);
   expect(
@@ -674,7 +698,7 @@ it("holds the year, grain and level while changes are open, until they are disca
   await click("Country");
   expect(search).not.toHaveBeenCalled();
   await click("Discard changes");
-  expect(input("Budget Jan 2027")?.value).toBe("");
+  expect(input("Target Jan 2027")?.value).toBe("");
   expect(select("Year")?.disabled).toBe(false);
   expect(button("Discard changes")).toBeUndefined();
   await click("Country");
@@ -714,7 +738,7 @@ it("says only admins can set a budget whose metric has no budget tag", async () 
     await show({ year: 2027 }, { budget: { ...BUDGET, can_set: false } });
     expect(container.querySelector("input")).toBeNull();
     expect(container.querySelector("[data-owner-only]")?.textContent).toBe(
-      "Only admins can set this budget.",
+      "Only admins can set this target.",
     );
   } finally {
     Object.assign(metric, { tags: original });
@@ -722,14 +746,16 @@ it("says only admins can set a budget whose metric has no budget tag", async () 
 });
 
 it("names a budget's owning teams from the tag, sentence-cased", () => {
-  expect(notOwnerReason(["budget:sales_ops"])).toBe(
-    "Only Sales ops' budget owners and admins can set this budget.",
+  expect(notOwnerReason(["budget:sales_ops"], ["budget"])).toBe(
+    "Only Sales ops' target owners and admins can set this target.",
   );
-  expect(notOwnerReason(["budget:", "budgetfinance", "owner:finance"])).toBe(
-    "Only admins can set this budget.",
-  );
-  expect(notOwnerReason(["budget:finance", "budget:marketing"])).toBe(
-    "Only Finance's or Marketing's budget owners and admins can set this budget.",
+  expect(
+    notOwnerReason(["budget:", "budgetfinance", "owner:finance"], ["budget"]),
+  ).toBe("Only admins can set this target.");
+  expect(
+    notOwnerReason(["budget:finance", "budget:marketing"], ["budget"]),
+  ).toBe(
+    "Only Finance's or Marketing's target owners and admins can set this target.",
   );
 });
 
@@ -745,7 +771,7 @@ it("locks every budget cell for someone who does not set this budget", async () 
   expect(container.querySelector("input")).toBeNull();
   // The metric carries budget:finance: the tab names that team, never a person.
   expect(container.querySelector("[data-owner-only]")?.textContent).toBe(
-    "Only Finance's budget owners and admins can set this budget.",
+    "Only Finance's target owners and admins can set this target.",
   );
   expect(container.textContent).toContain("100");
   expect(button("Review changes")).toBeUndefined();
@@ -757,27 +783,27 @@ it("shows a stored value in the metric's format until the cell is focused", asyn
     record("2027-02-01", "480000.50"),
   ]);
   await show({ year: 2027 });
-  expect(input("Budget Jan 2027")?.value).toBe("470,000");
-  expect(input("Budget Feb 2027")?.value).toBe("480,001");
+  expect(input("Target Jan 2027")?.value).toBe("470,000");
+  expect(input("Target Feb 2027")?.value).toBe("480,001");
   await act(async () => {
-    input("Budget Feb 2027")?.focus();
+    input("Target Feb 2027")?.focus();
     await Promise.resolve();
   });
   // Editing shows the exact stored decimal string, never a float's rendering.
-  expect(input("Budget Feb 2027")?.value).toBe("480000.50");
-  expect(input("Budget Jan 2027")?.value).toBe("470,000");
+  expect(input("Target Feb 2027")?.value).toBe("480000.50");
+  expect(input("Target Jan 2027")?.value).toBe("470,000");
   await act(async () => {
-    input("Budget Feb 2027")?.blur();
+    input("Target Feb 2027")?.blur();
     await Promise.resolve();
   });
-  expect(input("Budget Feb 2027")?.value).toBe("480,001");
+  expect(input("Target Feb 2027")?.value).toBe("480,001");
 });
 
 it("keeps a typed value exact while it is a draft", async () => {
   seed(2027, [record("2027-01-01", "470000")]);
   await show({ year: 2027 });
-  await type("Budget Jan 2027", "470000.125");
-  expect(input("Budget Jan 2027")?.value).toBe("470000.125");
+  await type("Target Jan 2027", "470000.125");
+  expect(input("Target Jan 2027")?.value).toBe("470000.125");
 });
 
 it("keeps the row labels in view and hints at months beyond the edge", async () => {
@@ -803,7 +829,7 @@ it("turns the grid into one card per period below 1024 px", async () => {
   const heads = [...container.querySelectorAll("th[scope=col]")].map(
     (th) => th.textContent,
   );
-  expect(heads).toEqual(["Period", "Budget", "Actual", "Variance"]);
+  expect(heads).toEqual(["Period", "Target", "Actual", "Variance"]);
   expect(container.querySelectorAll("tr th[scope=row]")).toHaveLength(12);
 });
 
@@ -822,15 +848,15 @@ describe("the Total row in a split", () => {
     await split([["2026-10-01", 900]]);
     expect(monthCell("Total", 10)).toContain("900");
     expect(monthCell("Total", 10)).toContain("From the plan data");
-    expect(monthCell("Total", 10)).not.toContain("No budget");
+    expect(monthCell("Total", 10)).not.toContain("No target");
     expect(monthCell("Variance", 10)).toContain("100 (11.1%)");
     // Members have no plan of their own here.
-    expect(monthCell("DK", 10)).toContain("No budget");
+    expect(monthCell("DK", 10)).toContain("No target");
   });
 
   it("says no budget only where neither a record nor a plan exists", async () => {
     await split([["2026-09-01", 800]]);
-    expect(monthCell("Total", 10)).toContain("No budget");
+    expect(monthCell("Total", 10)).toContain("No target");
     expect(monthCell("Total", 10)).not.toContain("From the plan data");
     expect(monthCell("Variance", 10)).toBe("");
     expect(monthCell("Total", 9)).toContain("800");
@@ -865,23 +891,23 @@ it("tells a setter which months take a number and how closed months change", asy
   seed(2026, [record("2026-10-01", "900")], actuals([["2026-10-01", 1000]]));
   await show({ year: 2026 });
   expect(container.textContent).toContain(
-    "Open months take a number: type it or paste a block from a spreadsheet.",
+    "Open periods take a number: type it or paste a block from a spreadsheet.",
   );
   expect(container.textContent).toContain(
-    "Closed months change through a pull request that names the metric in expected_changes.",
+    "Closed periods change through a pull request that names the metric in expected_changes.",
   );
 });
 
 it("does not tell a reader who cannot set the budget how to set it", async () => {
   seed(2026, [record("2026-10-01", "900")], actuals([["2026-10-01", 1000]]));
   await show({ year: 2026 }, { budget: { ...BUDGET, can_set: false } });
-  expect(container.textContent).not.toContain("Open months take a number");
+  expect(container.textContent).not.toContain("Open periods take a number");
 });
 
 describe("a locked cell's reason", () => {
   const lockedCell = () => {
     const cell =
-      cellsOf("Budget")?.[9]?.querySelector<HTMLElement>("[data-locked]");
+      cellsOf("Target")?.[9]?.querySelector<HTMLElement>("[data-locked]");
     if (cell === null || cell === undefined) throw new Error("no locked cell");
     return cell;
   };
@@ -926,7 +952,7 @@ describe("a locked cell's reason", () => {
       await Promise.resolve();
     });
     expect(shown()?.textContent).toBe(
-      "Only Finance's budget owners and admins can set this budget.",
+      "Only Finance's target owners and admins can set this target.",
     );
   });
 });
@@ -939,4 +965,346 @@ it("says Not yet for actual and variance after the latest actual", async () => {
   expect(monthCell("Actual", 10)).toContain("1,000");
   // Before the latest actual, a month without one stays blank.
   expect(monthCell("Actual", 3)).toBe("");
+});
+
+describe("a month's days", () => {
+  const DAILY: BudgetBlock = {
+    ...BUDGET,
+    grains: ["day", "month", "quarter", "year"],
+  };
+  const JUNE = { year: 2027, grain: "day", month: 6 };
+  const days = (
+    value: (day: number) => string,
+    narrow: Record<string, string> = {},
+  ) =>
+    Array.from({ length: 30 }, (_, index) =>
+      record(
+        `2027-06-${String(index + 1).padStart(2, "0")}`,
+        value(index + 1),
+        narrow,
+        "day",
+      ),
+    );
+  const seedJune = (records: BudgetRecord[], grid = actuals()) => {
+    seed(2027, records, grid, { grain: "day", month: 6, trend: grid });
+  };
+  const missing = () => container.querySelector("[data-missing]")?.textContent;
+  const daysTotal = () =>
+    container.querySelector("[data-days-total]")?.textContent;
+  const bodyOf = (call: unknown[] | undefined) =>
+    (
+      call?.[1] as {
+        body: {
+          items: {
+            attach_grain: string;
+            attach_from: string;
+            narrow?: Record<string, string>;
+            fields: { value: string };
+          }[];
+          replace?: boolean;
+        };
+      }
+    ).body;
+  const answer = (total: number, replaced: unknown[] = []) =>
+    reply({
+      status: "dry_run",
+      record: null,
+      changes: [],
+      counts: { new: total, changed: 0, unchanged: 0, total },
+      replaced,
+    });
+  async function fill(from: string, to: string, value: string) {
+    await act(async () => {
+      for (const [label, text] of [
+        ["Fill from", from],
+        ["to", to],
+      ] as const) {
+        const field = select(label);
+        if (field === null) throw new Error(`No select ${label}`);
+        field.value = text;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+        await Promise.resolve();
+      }
+    });
+    await type("Value for each day", value);
+    await act(async () => {
+      container
+        .querySelector("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+      await Promise.resolve();
+    });
+  }
+
+  it("opens on the month grain and offers days with a month to pick", async () => {
+    seed(2027, []);
+    const search = vi.fn();
+    await show({ year: 2027 }, { budget: DAILY }, search);
+    expect(select("Grain")?.value).toBe("month");
+    expect([...(select("Grain")?.options ?? [])].map((o) => o.text)).toEqual([
+      "Day",
+      "Month",
+      "Quarter",
+      "Year",
+    ]);
+    expect(select("Month")).toBeNull();
+    seedJune([]);
+    await show(JUNE, { budget: DAILY }, search);
+    expect(select("Month")?.value).toBe("6");
+    // The days run down, one row each.
+    expect(container.querySelectorAll("tr th[scope=row]")).toHaveLength(30);
+    expect(input("Target Tue 1 Jun")).not.toBeNull();
+    expect(select("Fill from")).not.toBeNull();
+  });
+
+  it("reads the days of the month alone", async () => {
+    const post = vi.spyOn(api, "POST").mockResolvedValue(
+      reply({
+        result: { fields: ["period", "actual"], records: [] },
+        has_more: false,
+        next_cursor: null,
+      }),
+    );
+    await client.query(actualsQuery(request(2027, { grain: "day", month: 6 })));
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      body: {
+        aql: "explore { dimensions { period: shop.order_date | day() } measures { actual: net_sales } filters { shop.order_date >= @2027-06-01, shop.order_date <= @2027-06-30 } sorts { period asc } }",
+      },
+    });
+  });
+
+  it("writes a month's target out over its days, and replaces it in one write", async () => {
+    seedJune([record("2027-06-01", "900000")]);
+    await show(JUNE, { budget: DAILY });
+    // The month holds its days: none takes a number until it is written out.
+    expect(input("Target Tue 1 Jun")).toBeNull();
+    expect(container.textContent).toContain("Part of the target for Jun 2027.");
+    expect(
+      container.querySelector("[data-longer-target]")?.textContent,
+    ).toContain("Jun 2027 has one target: 900,000.");
+    await click("Set Jun 2027 by day");
+    expect(input("Target Tue 1 Jun")?.value).toBe("30000");
+    expect(daysTotal()).toBe("Jun 2027: 900,000, was 900,000");
+    await type("Target Tue 1 Jun", "50000");
+    expect(daysTotal()).toBe("Jun 2027: 920,000, was 900,000");
+    const post = vi
+      .spyOn(api, "POST")
+      .mockResolvedValue(
+        answer(30, [
+          { id: "m", attach_grain: "month", attach_from: "2027-06-01" },
+        ]),
+      );
+    await click("Review changes");
+    expect(container.querySelector("[data-review]")?.textContent).toBe(
+      "30 targets change, in place of the target for Jun 2027",
+    );
+    vi.spyOn(api, "GET").mockResolvedValue(
+      reply({ records: days((day) => (day === 1 ? "50000" : "30000")) }),
+    );
+    await click("Save 30 targets");
+    const body = bodyOf(post.mock.calls[1]);
+    expect(body.replace).toBe(true);
+    expect(body.items).toHaveLength(30);
+    expect(body.items[0]).toMatchObject({
+      attach_grain: "day",
+      attach_from: "2027-06-01",
+      fields: { value: "50000" },
+    });
+  });
+
+  it("keeps the month's target when the change is discarded", async () => {
+    seedJune([record("2027-06-01", "900000")]);
+    await show(JUNE, { budget: DAILY });
+    await click("Set Jun 2027 by day");
+    await click("Discard changes");
+    expect(input("Target Tue 1 Jun")).toBeNull();
+    expect(button("Set Jun 2027 by day")).toBeDefined();
+    expect(button("Review changes")?.disabled).toBe(true);
+  });
+
+  it("asks for every day of the month, naming those without a target", async () => {
+    seedJune([]);
+    await show(JUNE, { budget: DAILY });
+    expect(missing()).toBeUndefined();
+    await fill("2027-06-10", "2027-06-19", "75000");
+    expect(input("Target Thu 10 Jun")?.value).toBe("75000");
+    expect(input("Target Sun 20 Jun")?.value).toBe("");
+    expect(missing()).toBe(
+      "Jun 2027: 1 Jun to 9 Jun, 20 Jun to 30 Jun have no target.",
+    );
+    expect(button("Review changes")?.disabled).toBe(true);
+    await fill("2027-06-01", "2027-06-09", "25000");
+    await fill("2027-06-20", "2027-06-30", "25000");
+    expect(missing()).toBeUndefined();
+    expect(daysTotal()).toBe("Jun 2027: 1,250,000");
+    expect(button("Review changes")?.disabled).toBe(false);
+    const post = vi.spyOn(api, "POST").mockResolvedValue(answer(30));
+    await click("Review changes");
+    // Nothing is replaced, so the write does not say it may.
+    expect(bodyOf(post.mock.calls[0]).replace).toBeUndefined();
+  });
+
+  it("pastes a spreadsheet column down the days", async () => {
+    seedJune([]);
+    await show(JUNE, { budget: DAILY });
+    await pasteInto("Target Tue 1 Jun", "10\n20\n30\n");
+    expect(
+      ["Tue 1", "Wed 2", "Thu 3"].map(
+        (day) => input(`Target ${day} Jun`)?.value,
+      ),
+    ).toEqual(["10", "20", "30"]);
+  });
+
+  it("shows a month set by day as their sum, and puts it back to one target", async () => {
+    const records = days(() => "30000.5");
+    seed(2027, records);
+    await show({ year: 2027 }, { budget: DAILY });
+    expect(input("Target Jun 2027")).toBeNull();
+    expect(monthCell("Target", 6)).toContain("900,015");
+    expect(monthCell("Target", 6)).toContain("Set by day");
+    expect(input("Target Jul 2027")).not.toBeNull();
+    await click("Use one target");
+    expect(input("Target Jun 2027")?.value).toBe("900015.0");
+    const post = vi.spyOn(api, "POST").mockResolvedValue(
+      answer(
+        1,
+        records.map(({ id, from }) => ({
+          id,
+          attach_grain: "day",
+          attach_from: from,
+        })),
+      ),
+    );
+    await click("Review changes");
+    expect(bodyOf(post.mock.calls[0])).toMatchObject({
+      replace: true,
+      items: [{ attach_grain: "month", attach_from: "2027-06-01" }],
+    });
+    expect(container.querySelector("[data-review]")?.textContent).toBe(
+      "1 target changes, in place of 30 daily targets",
+    );
+  });
+
+  it("writes each value of a split out over the days", async () => {
+    seed(
+      2027,
+      [
+        record("2027-06-01", "300", { country: "DK" }),
+        record("2027-06-01", "600", { country: "SE" }),
+      ],
+      actuals(),
+      { grain: "day", month: 6, member: "shop.country" },
+    );
+    await show(JUNE, { budget: DAILY });
+    expect(
+      container.querySelector("[data-longer-target]")?.textContent,
+    ).toContain("Jun 2027 has one target per country.");
+    await click("Set Jun 2027 by day");
+    expect(input("DK Tue 1 Jun")?.value).toBe("10");
+    expect(input("SE Wed 30 Jun")?.value).toBe("20");
+    expect(daysTotal()).toBe("Jun 2027: 900, was 900");
+  });
+
+  it("does not write out a quarter over one month's days, or a closed month", async () => {
+    seedJune([record("2027-04-01", "900", {}, "quarter")]);
+    await show(JUNE, { budget: DAILY });
+    expect(
+      container.querySelector("[data-longer-target]")?.textContent,
+    ).toContain("Set it by month first, then by day.");
+    expect(button("Set Q2 2027 by day")).toBeUndefined();
+    seed(2026, [record("2026-10-01", "900")], actuals(), {
+      grain: "day",
+      month: 10,
+    });
+    await show({ year: 2026, grain: "day", month: 10 }, { budget: DAILY });
+    expect(
+      container.querySelector("[data-longer-target]")?.textContent,
+    ).toContain("It started before this month, so it is closed.");
+    expect(button("Set Oct 2026 by day")).toBeUndefined();
+    expect(select("Fill from")).toBeNull();
+  });
+
+  it("writes a quarter out over its months", async () => {
+    seed(2027, [record("2027-04-01", "900", {}, "quarter")]);
+    await show({ year: 2027 }, { budget: DAILY });
+    await click("Set Q2 2027 by month");
+    expect(
+      ["Apr", "May", "Jun"].map((m) => input(`Target ${m} 2027`)?.value),
+    ).toEqual(["300", "300", "300"]);
+    await type("Target May 2027", "");
+    expect(missing()).toBe("Q2 2027: May 2027 has no target.");
+    expect(button("Review changes")?.disabled).toBe(true);
+  });
+
+  it("offers a reader no way to change the grain", async () => {
+    seedJune([record("2027-06-01", "900")]);
+    await show(JUNE, { budget: { ...DAILY, can_set: false } });
+    expect(container.querySelector("[data-longer-target]")).toBeNull();
+    expect(select("Fill from")).toBeNull();
+    expect(container.querySelector("[data-hint]")).toBeNull();
+    seed(
+      2027,
+      days(() => "30"),
+    );
+    await show({ year: 2027 }, { budget: { ...DAILY, can_set: false } });
+    expect(button("Use one target")).toBeUndefined();
+  });
+
+  describe("of a level", () => {
+    const LEVEL: BudgetBlock = { ...DAILY, kind: "level" };
+
+    it("repeats the month's level on each day and never adds it up", async () => {
+      seedJune([record("2027-06-01", "45.5")]);
+      await show(JUNE, { budget: LEVEL });
+      // The month's level holds on each of its days.
+      expect(monthCell("Tue 1 Jun", 1)).toContain("46");
+      await click("Set Jun 2027 by day");
+      expect(input("Target Tue 1 Jun")?.value).toBe("45.5");
+      expect(input("Target Wed 30 Jun")?.value).toBe("45.5");
+      expect(daysTotal()).toBeUndefined();
+    });
+
+    it("has no single target for a month whose days differ", async () => {
+      seed(
+        2027,
+        days((day) => (day < 10 ? "40" : "50")),
+      );
+      await show({ year: 2027 }, { budget: LEVEL });
+      expect(monthCell("Target", 6)).toContain("No single target");
+      await click("Use one target");
+      // There is no one value to start from.
+      expect(input("Target Jun 2027")?.value).toBe("");
+    });
+
+    it("leaves the total out of a split", async () => {
+      seed(
+        2027,
+        [record("2027-01-01", "45", { country: "DK" })],
+        actuals([], [], { DK: [["2027-01-01", 44]] }),
+        { member: "shop.country" },
+      );
+      await show({ year: 2027 }, { budget: LEVEL });
+      expect(rowLabels()).toEqual(["DK", "Actual DK"]);
+    });
+  });
+});
+
+it("explains how targets are entered behind a question mark", async () => {
+  seed(2027, []);
+  await show({ year: 2027 });
+  expect(container.querySelector("[data-hint-text]")).toBeNull();
+  await act(async () => {
+    container.querySelector<HTMLElement>("[data-hint]")?.focus();
+    await Promise.resolve();
+  });
+  expect(container.querySelector("[data-hint-text]")?.textContent).toContain(
+    "Closed periods change through a pull request",
+  );
+});
+
+it("names the folder whose owners set the target", () => {
+  expect(notOwnerReason(["domain:sales.orders.returns"], ["domain"])).toBe(
+    "Only the target owners of Sales / Orders / Returns, or of a folder above it, and admins can set this target.",
+  );
 });

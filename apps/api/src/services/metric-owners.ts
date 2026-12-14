@@ -60,6 +60,16 @@ export const metricBudget = z.object({
   record_type: z.string(),
   grains: z.array(z.enum(RECORD_GRAINS)),
   split_by: z.array(z.string()),
+  /**
+   * How a target reads, from the metric's rollup: tag. A rollup:sum metric
+   * reaches an amount over the period; every other one holds a level, which
+   * is never spread over days or added up.
+   */
+  kind: z.enum(["amount", "level"]),
+  /** The decimals a target keeps, as the record type's value field declares. */
+  scale: z.number().int(),
+  /** The metric tag keys whose values name the teams that set it. */
+  owners_from: z.array(z.string()),
   can_set: z.boolean(),
 });
 export const metricOwnerRead = metricOwnersAnswer
@@ -134,8 +144,12 @@ export function createMetricBudget(
     person: Principal,
     metric: string,
   ): Promise<z.infer<typeof metricBudget> | null> {
-    const { rows } = await client.query<{ name: string; dataset: string }>(
-      `select name,dataset from catalog_node where id='metric:' || $1 and kind='metric'`,
+    const { rows } = await client.query<{
+      name: string;
+      dataset: string;
+      additive: boolean;
+    }>(
+      `select name,dataset,coalesce(attrs->'tags' ? 'rollup:sum',false) as additive from catalog_node where id='metric:' || $1 and kind='metric'`,
       [metric],
     );
     const node = rows[0];
@@ -161,6 +175,10 @@ export function createMetricBudget(
       record_type: declared.name,
       grains: [...(declared.attach.grains ?? RECORD_GRAINS)],
       split_by: [...(declared.split_by?.[node.name] ?? [])],
+      kind: node.additive ? ("amount" as const) : ("level" as const),
+      scale:
+        declared.fields.find((field) => field.name === "value")?.scale ?? 0,
+      owners_from: [...declared.owners_from],
     };
     if (person.impersonation) return { ...block, can_set: false };
     const { resource } = await recordWriteInput(

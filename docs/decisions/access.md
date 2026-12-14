@@ -59,7 +59,8 @@ suggest a restricted domain, since older policies closed on it and current ones
 ignore it. The match on a domain is exact: `finance.payroll_viewer`,
 `finance_payroll_viewer` and a label give `finance_viewer`'s datasets to no
 one, and a nested metric domain (`domain:finance.payroll` on a metric) grants
-nothing.
+nothing to read. It can name who sets the metric's target, where a record type
+says `owners_from: [domain]` (`docs/decisions/budgets.md`).
 
 **A domain is opened by its own viewers.** The `domain` resource
 (`access/policies/domain.yaml`) has one action, `open`: admin opens every

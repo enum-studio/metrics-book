@@ -112,6 +112,52 @@ Stops being right when a second `edit: owner` type appears: its owners would
 share `<team>_budget_owner`. Then the role names the type, such as
 `<team>_<type>_owner`.
 
+## A month is set whole or by day, and its days are complete
+
+**For an `edit: owner` type, a calendar month holds no day record or one for
+every day, per metric and split value.** A deferred constraint trigger checks
+it when the transaction commits (`records.days_incomplete`), so every route
+meets it and one batch may create the days in any order. Switching grain is one
+transaction: `set_budget` with `replace: true` hides the records at another
+grain that the batch covers whole and creates the new ones. A record it would
+cover only in part is `records.replace_uncovered`, since the rest of its period
+would lose its target. Without `replace` the overlap is refused as before. A
+replaced record keeps its versions and its audit row, and a closed record
+cannot be replaced.
+
+Day records written before this rule stay. A month of them that has a gap can
+be completed, and it can be replaced whole, but one of its days cannot be
+hidden alone.
+
+Stops being right when a campaign needs a target across part of a month beside
+the month's own target. That is a second kind of target with its own name, not
+a second grain of this one.
+
+## A metric that does not sum takes a level
+
+**The metric's `rollup:` tag decides how its target reads.** `rollup:sum` is
+an amount: its parts add up. Every other rollup, and a missing one, is a level:
+it holds in every part, is never shared over days and never added up. The
+owners answer says which as `kind`, so the screen and an agent read it the same
+way.
+
+## A folder role sets the targets below it
+
+**With `owners_from: [domain]`, the metric's nested `domain:` tag names its
+owners: the role of its folder and of each folder above it.** A dot becomes two
+underscores in the role, because a role name takes only lowercase letters,
+digits and underscores. A team whose spelling could be read as another folder
+matches no role, so only admin writes it. One underscore stays a plain name:
+`sales_orders_budget_owner` is the flat team `sales_orders`, never
+`sales.orders`. The role decides writes alone. Reading keeps the rule in
+`docs/decisions/access.md`, where a nested domain grants nothing.
+
+`mb check` asks for the current policies only when a tag is nested, since the
+older ones decide a flat team the same way.
+
+Stops being right when reading follows folders too. Then one role on a folder
+should be able to name both.
+
 ## The template budgets five metrics
 
 **`records/budget.yml` lists the five metrics that have `plan_<metric>`:

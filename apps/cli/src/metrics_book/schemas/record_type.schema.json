@@ -196,7 +196,7 @@
       "default": false
     },
     "owners_from": {
-      "description": "The metric tag keys whose values name the teams that write this type: a tag budget:finance lets finance_budget_owner write the records of that metric.",
+      "description": "The metric tag keys whose values name the teams that write this type: a tag budget:finance lets finance_budget_owner write the records of that metric. With domain, the metric's folder names them: domain:sales.orders lets sales_budget_owner and sales__orders_budget_owner write, a dot written as two underscores.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,

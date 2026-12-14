@@ -18,25 +18,39 @@ import { MetricHeader } from "../header";
 import { qualifiedMetricName } from "../identity";
 import { ownersQuery, type Owners } from "../ownership";
 import { metricQuery, type Metric } from "../queries";
+import { FillDays } from "./fill";
 import { BudgetGrid, type Cell, type Row } from "./grid";
+import { Hint } from "./hint";
 import {
   buildModel,
+  dimensionOf,
+  heldBy,
   itemsOf,
   keyOf,
   lockReason,
+  longerTargets,
   notOwnerReason,
   sumOf,
+  targetOf,
+  valueOf,
   varianceTone,
+  writtenOut,
   type By,
+  type Held,
 } from "./model";
 import {
+  daysOf,
   decimal,
   GRAINS,
+  isClosed,
+  labelOf,
   offeredYears,
-  parsePaste,
   periodsOf,
+  runsOf,
   variance,
   type Grain,
+  type Period,
+  type RecordGrain,
 } from "./periods";
 import {
   actualsQuery,
@@ -80,6 +94,84 @@ const PLAN_NOTE = "From the plan data";
 
 export type BudgetBlock = NonNullable<Owners["budget"]>;
 
+/** How targets are entered here, behind the question mark by the controls. */
+const howTo = (budget: BudgetBlock, hasPlan: boolean) =>
+  [
+    "Open periods take a number: type it or paste a block from a spreadsheet.",
+    ...(budget.grains.includes("day")
+      ? [
+          budget.kind === "amount"
+            ? "A month has one target or a target for every day, and its days add up to the month."
+            : "A month has one target or a target for every day. A level holds on each day and is never added up.",
+        ]
+      : []),
+    "Closed periods change through a pull request that names the metric in expected_changes.",
+    ...(hasPlan ? ["A saved target is in the plan after the next run."] : []),
+  ].join(" ");
+
+/** The replaced targets in a review: "in place of Jun 2027 and Jul 2027". */
+function replacedText(replaced: WriteAnswer["replaced"]) {
+  const periods = [
+    ...new Set(
+      replaced
+        .filter((held) => held.attach_grain !== "day")
+        .map((held) =>
+          labelOf(held.attach_grain as RecordGrain, held.attach_from),
+        ),
+    ),
+  ];
+  const days =
+    replaced.length -
+    replaced.filter((held) => held.attach_grain !== "day").length;
+  return `in place of ${[
+    ...(periods.length === 0 ? [] : [`the target for ${periods.join(", ")}`]),
+    ...(days === 0
+      ? []
+      : [`${String(days)} daily ${days === 1 ? "target" : "targets"}`]),
+  ].join(" and ")}`;
+}
+
+/** A longer period's target over the periods shown, and the way to write it out over them. */
+function LongerTarget({
+  target,
+  grain,
+  total,
+  format,
+  closed,
+  onWriteOut,
+}: {
+  target: Held;
+  grain: Grain;
+  total: string | null;
+  format: (value: string) => string;
+  closed: boolean;
+  onWriteOut: () => void;
+}) {
+  return (
+    <div
+      data-longer-target
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 text-ink-secondary"
+    >
+      <span>
+        {target.label} has one target
+        {target.by === null
+          ? total !== null && `: ${format(total)}`
+          : ` per ${target.by.replaceAll("_", " ")}`}
+        {closed && ". It started before this month, so it is closed"}
+        {!closed &&
+          target.parts === null &&
+          ". Set it by month first, then by day"}
+        .
+      </span>
+      {!closed && target.parts !== null && (
+        <button type="button" className="mb-button" onClick={onWriteOut}>
+          Set {target.label} by {grain}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function BudgetView({
   dataset,
   metric,
@@ -110,9 +202,20 @@ export function BudgetView({
     years.at(-1) ?? 0,
   );
   const grains = GRAINS.filter((value) => budget.grains.includes(value));
+  // A month is what most targets are set for, so the tab opens on it.
   const grain: Grain =
-    grains.find((value) => value === search.grain) ?? grains[0] ?? "month";
-  const periods = useMemo(() => periodsOf(year, grain), [year, grain]);
+    grains.find((value) => value === search.grain) ??
+    grains.find((value) => value === "month") ??
+    grains[0] ??
+    "month";
+  const month =
+    search.month ?? (year === now.getUTCFullYear() ? now.getUTCMonth() + 1 : 1);
+  const periods = useMemo(
+    () => (grain === "day" ? daysOf(year, month) : periodsOf(year, grain)),
+    [year, month, grain],
+  );
+  const byDay = grain === "day";
+  const amount = budget.kind === "amount";
   const records = useQuery(
     budgetRecordsQuery(
       metric.name,
@@ -142,11 +245,12 @@ export function BudgetView({
     date: date ?? "",
     year,
   };
+  const shown = { grain, ...(byDay ? { month } : {}) };
   // The grid reads the chosen grain, so anfra computes each quarter and year.
   const grid = useQuery({
     ...actualsQuery({
       ...request,
-      grain,
+      ...shown,
       member: by === null ? null : (breakdowns[by] ?? null),
       plan: hasPlan && (by === null || planBreakdowns.includes(by)),
     }),
@@ -156,14 +260,15 @@ export function BudgetView({
   // so the plan's total, which the Total row shows as in Total mode, is read
   // on its own. At the month grain it is the trend's own read.
   const planTotals = useQuery({
-    ...actualsQuery({ ...request, grain, member: null, plan: hasPlan }),
+    ...actualsQuery({ ...request, ...shown, member: null, plan: hasPlan }),
     enabled: date !== null && by !== null && hasPlan,
   });
-  // The chart is always by month; at the month grain it is the same read.
+  // The chart is by day for a month's days and else by month, whatever the
+  // grain; at those two grains it is the grid's own read.
   const trend = useQuery({
     ...actualsQuery({
       ...request,
-      grain: "month",
+      ...(byDay ? shown : { grain: "month" as const }),
       member: null,
       plan: hasPlan,
     }),
@@ -179,7 +284,14 @@ export function BudgetView({
       ),
     [records.data, grain, by, grid.data],
   );
+  const held = useMemo(
+    () => heldBy(records.data ?? [], periods),
+    [records.data, periods],
+  );
+  const longer = useMemo(() => longerTargets(held, periods), [held, periods]);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
+  // The targets at another grain that the changes take the place of, by id.
+  const [replacing, setReplacing] = useState<ReadonlySet<string>>(new Set());
   const [problems, setProblems] = useState<ReadonlyMap<string, string>>(
     new Map(),
   );
@@ -188,8 +300,13 @@ export function BudgetView({
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  const editing = drafts.size > 0;
-  const ownerReason = budget.can_set ? null : notOwnerReason(metric.tags);
+  const editing = drafts.size > 0 || replacing.size > 0;
+  const ownerReason = budget.can_set
+    ? null
+    : notOwnerReason(metric.tags, budget.owners_from);
+  /** The targets at another grain that hold a period and are not being replaced. */
+  const holding = (period: Period) =>
+    (held.get(period.from) ?? []).filter(({ id }) => !replacing.has(id));
 
   const format = (value: string | number | null) =>
     value === null ? "" : formatValue(value, metric.format, brand);
@@ -201,7 +318,7 @@ export function BudgetView({
     drafts.get(key) ?? storedText(key) ?? "";
   /**
    * The published plan for a cell: the total's, or the member's when the plan
-   * breaks down by the split. A stored budget wins over it (budgets spec B4).
+   * breaks down by the split. A stored target wins over it (budgets spec B4).
    */
   const planFor = (value: string, from: string): number | undefined =>
     by === null
@@ -212,19 +329,24 @@ export function BudgetView({
     const planned = planFor(value, from);
     return planned === undefined ? null : planned.toFixed(6);
   };
-  /** What is in effect for a cell: its budget, or else the plan. */
+  /** What is in effect for a cell: its target, or else the plan. */
   const effective = (value: string, from: string) => {
     const text = valueText(keyOf(value, from));
     return decimal(text) === null ? planText(value, from) : text;
   };
-  /** Every stored budget of a period, whatever level it was entered at. */
-  const storedSum = (from: string) =>
-    sumOf(
-      [...model.stored.entries()]
-        .filter(([key]) => key.endsWith(`|${from}`))
-        .map(([, record]) => budgetValue(record))
-        .filter((value): value is string => typeof value === "string"),
+  /** Every stored target of a period, whatever level it was entered at. A level has no sum. */
+  const storedSum = (from: string) => {
+    const entries = [...model.stored.entries()].filter(([key]) =>
+      key.endsWith(`|${from}`),
     );
+    return amount || entries.length === 1
+      ? sumOf(
+          entries
+            .map(([, record]) => budgetValue(record))
+            .filter((value): value is string => typeof value === "string"),
+        )
+      : null;
+  };
 
   const reset = () => {
     setProblems(new Map());
@@ -242,7 +364,40 @@ export function BudgetView({
   };
   const discard = () => {
     setDrafts(new Map());
+    setReplacing(new Set());
     reset();
+  };
+  /** Takes the place of targets at another grain, starting from what they say. */
+  const replace = (
+    by: By,
+    ids: readonly string[],
+    started: ReadonlyMap<string, string>,
+  ) => {
+    setDrafts(new Map([...drafts, ...started]));
+    setReplacing(new Set([...replacing, ...ids]));
+    reset();
+    onSearch({ by: by ?? "total" });
+  };
+  const writeOut = (target: Held) => {
+    replace(
+      target.by,
+      target.records.map(({ id }) => id),
+      writtenOut(target, budget.kind, budget.scale),
+    );
+  };
+  /** One target for a period in place of those of its days or months. */
+  const putTogether = (period: Period) => {
+    const parts = holding(period);
+    const started = new Map<string, string>();
+    for (const value of new Set(parts.map(valueOf))) {
+      const text = targetOf(parts, period, budget.kind, value);
+      if (text !== null) started.set(keyOf(value, period.from), text);
+    }
+    replace(
+      parts[0] === undefined ? null : dimensionOf(parts[0]),
+      parts.map(({ id }) => id),
+      started,
+    );
   };
   const problemFor = (key: string) => {
     const text = drafts.get(key);
@@ -252,24 +407,60 @@ export function BudgetView({
     return undefined;
   };
 
-  const inputCell = (value: string, period: (typeof periods)[number]): Cell => {
+  const inputCell = (value: string, period: Period): Cell => {
     const key = keyOf(value, period.from);
-    const reason = lockReason(model, period, by, now, ownerReason);
+    const parts = holding(period);
+    const reason = lockReason(model, period, by, now, ownerReason, parts);
     const text = valueText(key);
+    const [other] = parts;
+    if (reason !== null && other !== undefined) {
+      const inside = other.from >= period.from && other.to <= period.to;
+      const total = targetOf(
+        parts,
+        period,
+        budget.kind,
+        by === null ? undefined : value,
+      );
+      return {
+        kind: "locked",
+        reason,
+        text: total === null ? "No single target" : format(total),
+        note: inside
+          ? `Set by ${other.attach_grain ?? "day"}`
+          : `In ${labelOf(other.attach_grain as RecordGrain, other.from)}`,
+        ...(inside &&
+        budget.can_set &&
+        !isClosed(period, now) &&
+        (by === null || value === model.values[0])
+          ? {
+              unlock: {
+                label: "Use one target",
+                run: () => {
+                  putTogether(period);
+                },
+              },
+            }
+          : {}),
+      };
+    }
     if (reason !== null) {
       const level = model.levels.get(period.from);
-      const shown =
-        by === null && level !== undefined && level !== null
-          ? storedSum(period.from)
-          : text;
-      if (shown !== null && shown !== "")
-        return { kind: "locked", reason, text: format(shown) };
+      const split = by === null && level !== undefined && level !== null;
+      const stored = split ? storedSum(period.from) : text;
+      if (stored !== null && stored !== "")
+        return { kind: "locked", reason, text: format(stored) };
+      if (split)
+        return {
+          kind: "locked",
+          reason,
+          text: `By ${level.replaceAll("_", " ")}`,
+        };
       const planned =
         level === undefined || level === by
           ? planFor(value, period.from)
           : undefined;
       return planned === undefined
-        ? { kind: "locked", reason, text: "No budget" }
+        ? { kind: "locked", reason, text: "No target" }
         : { kind: "locked", reason, text: format(planned), note: PLAN_NOTE };
     }
     const planned = model.stored.has(key)
@@ -280,7 +471,9 @@ export function BudgetView({
       kind: "input",
       key,
       text,
-      saved: model.stored.has(key) && !drafts.has(key),
+      ...(hasPlan && model.stored.has(key) && !drafts.has(key)
+        ? { hint: "In the plan after the next run" }
+        : {}),
       // A stored value reads like the locked cells until it is focused.
       ...(model.stored.has(key) && !drafts.has(key) && text !== ""
         ? { formatted: format(text) }
@@ -292,13 +485,16 @@ export function BudgetView({
     };
   };
   /**
-   * A period's budget in total: what the grid holds at the level shown, or
+   * A period's target in total: what the grid holds at the level shown, or
    * the stored records when the period is entered at another level, which
    * stay in place and are shown, locked.
    */
   const totalOf = (
-    period: (typeof periods)[number],
+    period: Period,
   ): { text: string | null; locked: boolean; plan?: boolean } => {
+    const parts = holding(period);
+    if (parts.length > 0)
+      return { text: targetOf(parts, period, budget.kind), locked: true };
     const level = model.levels.get(period.from);
     if (level !== undefined && level !== by)
       return { text: storedSum(period.from), locked: true };
@@ -325,7 +521,7 @@ export function BudgetView({
   const rows: Row[] = [];
   if (by === null)
     rows.push({
-      label: "Budget",
+      label: "Target",
       cells: periods.map((period) => inputCell("", period)),
     });
   else {
@@ -334,27 +530,35 @@ export function BudgetView({
         label: value,
         cells: periods.map((period) => inputCell(value, period)),
       });
-    rows.push({
-      label: "Total",
-      cells: periods.map((period): Cell => {
-        const { text, locked, plan } = totalOf(period);
-        if (locked)
+    // Levels do not add up, so a level's split has no total.
+    if (amount)
+      rows.push({
+        label: "Total",
+        cells: periods.map((period): Cell => {
+          const { text, locked, plan } = totalOf(period);
+          if (locked)
+            return {
+              kind: "locked",
+              reason: plan
+                ? `${PLAN_NOTE}. Enter values by ${by.replaceAll("_", " ")} to set a target.`
+                : (lockReason(
+                    model,
+                    period,
+                    by,
+                    now,
+                    ownerReason,
+                    holding(period),
+                  ) ?? "Entered at another level."),
+              text: text === null ? "No target" : format(text),
+              ...(plan ? { note: PLAN_NOTE } : {}),
+            };
           return {
-            kind: "locked",
-            reason: plan
-              ? `${PLAN_NOTE}. Enter values by ${by.replaceAll("_", " ")} to set a budget.`
-              : (lockReason(model, period, by, now, ownerReason) ??
-                "Entered at another level."),
-            text: text === null ? "No budget" : format(text),
-            ...(plan ? { note: PLAN_NOTE } : {}),
+            kind: "text",
+            text: text === null ? "No target" : format(text),
+            ...(text === null ? { tone: "muted" as const } : {}),
           };
-        return {
-          kind: "text",
-          text: text === null ? "No budget" : format(text),
-          ...(text === null ? { tone: "muted" as const } : {}),
-        };
-      }),
-    });
+        }),
+      });
   }
   // Periods after the latest actual have no actual yet, which is not a gap.
   const latestActual = [...(grid.data?.total.keys() ?? [])].sort().at(-1);
@@ -363,7 +567,7 @@ export function BudgetView({
     text: "Not yet",
     tone: "muted",
   });
-  const isFuture = (period: (typeof periods)[number]) =>
+  const isFuture = (period: Period) =>
     latestActual !== undefined && period.from > latestActual;
   const actualRow = (label: string, series: ReadonlyMap<string, number>) =>
     rows.push({
@@ -381,30 +585,32 @@ export function BudgetView({
     for (const value of model.values)
       actualRow(`Actual ${value}`, grid.data?.members.get(value) ?? new Map());
   const actuals = periods.map((period) => grid.data?.total.get(period.from));
-  actualRow("Actual", grid.data?.total ?? new Map());
-  rows.push({
-    label: "Variance",
-    cells: periods.map((period, index): Cell => {
-      const entry = variance(actuals[index] ?? null, totalOf(period).text);
-      if (entry === null && isFuture(period)) return notYet();
-      return entry === null
-        ? { kind: "text", text: "" }
-        : {
-            kind: "text",
-            text: `${formatDifference(entry.amount, metric.format, brand)}${
-              entry.percent === null
-                ? ""
-                : ` (${formatValue(entry.percent, "0.0%", brand)})`
-            }`,
-            ...(varianceTone(entry.amount, metric.tags) === undefined
-              ? {}
-              : { tone: varianceTone(entry.amount, metric.tags) }),
-          };
-    }),
-  });
+  // In a split the total is the members' sum, which a level does not have.
+  if (amount || by === null) {
+    actualRow("Actual", grid.data?.total ?? new Map());
+    rows.push({
+      label: "Variance",
+      cells: periods.map((period, index): Cell => {
+        const entry = variance(actuals[index] ?? null, totalOf(period).text);
+        if (entry === null && isFuture(period)) return notYet();
+        return entry === null
+          ? { kind: "text", text: "" }
+          : {
+              kind: "text",
+              text: `${formatDifference(entry.amount, metric.format, brand)}${
+                entry.percent === null
+                  ? ""
+                  : ` (${formatValue(entry.percent, "0.0%", brand)})`
+              }`,
+              ...(varianceTone(entry.amount, metric.tags) === undefined
+                ? {}
+                : { tone: varianceTone(entry.amount, metric.tags) }),
+            };
+      }),
+    });
+  }
 
-  const paste = (text: string, row: number, column: number) => {
-    const block = parsePaste(text);
+  const paste = (block: string[][], row: number, column: number) => {
     const next = new Map(drafts);
     let lost = 0;
     block.forEach((cells, rowOffset) => {
@@ -427,6 +633,85 @@ export function BudgetView({
       );
   };
 
+  const fill = (
+    from: string,
+    to: string,
+    text: string,
+    only: string | null,
+  ) => {
+    const next = new Map(drafts);
+    for (const value of only !== null
+      ? [only]
+      : by === null
+        ? [""]
+        : model.values)
+      for (const period of periods) {
+        if (period.from < from || period.from > to) continue;
+        const cell = inputCell(value, period);
+        if (cell.kind !== "input") continue;
+        if (text === (storedText(cell.key) ?? "")) next.delete(cell.key);
+        else next.set(cell.key, text);
+      }
+    setDrafts(next);
+    reset();
+  };
+
+  /**
+   * The periods that must all hold a target, and do not: a month by day has
+   * every day, and what takes a longer target's place covers it whole.
+   */
+  const wholes: { label: string; parts: readonly Period[] }[] = [
+    ...(byDay && editing
+      ? [{ label: labelOf("month", periods[0]?.from ?? ""), parts: periods }]
+      : []),
+    ...longer.flatMap(({ label, parts, records: [first] }) =>
+      !byDay && parts !== null && first !== undefined && replacing.has(first.id)
+        ? [{ label, parts }]
+        : [],
+    ),
+  ];
+  const missing = wholes.flatMap(({ label, parts }) => {
+    const replaced = new Set(
+      longer.flatMap((target) =>
+        target.records
+          .filter((record) => replacing.has(record.id))
+          .map(valueOf),
+      ),
+    );
+    return (by === null ? [""] : model.values).flatMap((value) => {
+      const empty = parts.filter(
+        (part) => valueText(keyOf(value, part.from)) === "",
+      );
+      if (
+        empty.length === 0 ||
+        (empty.length === parts.length && !replaced.has(value))
+      )
+        return [];
+      const runs = runsOf(parts, new Set(empty.map((part) => part.from)));
+      return [
+        `${value === "" ? label : `${value}, ${label}`}: ${runs} ${empty.length === 1 ? "has" : "have"} no target.`,
+      ];
+    });
+  });
+  /** A month's days added up, beside the month's target they take the place of. */
+  const daysTotal =
+    byDay && amount
+      ? sumOf(
+          periods.flatMap((period) => {
+            const { text } = totalOf(period);
+            return text === null ? [] : [text];
+          }),
+        )
+      : null;
+  const before = sumOf(
+    longer.flatMap((target) =>
+      target.records.flatMap((record) => {
+        const text = budgetValue(record);
+        return replacing.has(record.id) && text !== undefined ? [text] : [];
+      }),
+    ),
+  );
+
   const changed = itemsOf(metric.name, periods, by, drafts);
   const invalid = changed.some(({ key }) => problemFor(key) !== undefined);
   const send = async (dryRun: boolean) => {
@@ -440,11 +725,13 @@ export function BudgetView({
           fields: { value: decimal(item.fields.value) ?? item.fields.value },
         })),
         dryRun,
+        replacing.size > 0,
       );
       if (dryRun) setReview(answer);
       else {
         setReview(null);
         setDrafts(new Map());
+        setReplacing(new Set());
         setSaved(true);
         await client.invalidateQueries({ queryKey: ["budget", "records"] });
       }
@@ -464,23 +751,35 @@ export function BudgetView({
   };
 
   const labels = periods.map((period) => period.label);
-  const months = useMemo(() => periodsOf(year, "month"), [year]);
+  const drawnPeriods = useMemo(
+    () => (byDay ? periods : periodsOf(year, "month")),
+    [byDay, periods, year],
+  );
   const trendLines = useMemo(() => {
     const lines: Line[] = [
       {
         name: "Actual",
-        values: months.map((m) => trend.data?.total.get(m.from) ?? null),
+        values: drawnPeriods.map((p) => trend.data?.total.get(p.from) ?? null),
       },
     ];
-    if (hasPlan)
+    // The published plan where the metric has one, else the targets themselves.
+    const planned = drawnPeriods.map((period) => {
+      if (hasPlan) return trend.data?.plan.get(period.from) ?? null;
+      const text = targetOf(records.data ?? [], period, budget.kind);
+      return text === null ? null : Number(text);
+    });
+    if (hasPlan || planned.some((value) => value !== null))
       lines.push({
-        name: "Plan",
-        values: months.map((m) => trend.data?.plan.get(m.from) ?? null),
+        name: hasPlan ? "Plan" : "Target",
+        values: planned,
         plan: true,
       });
     return lines;
-  }, [months, trend.data, hasPlan]);
-  const categories = useMemo(() => months.map((m) => m.label), [months]);
+  }, [drawnPeriods, trend.data, hasPlan, records.data, budget.kind]);
+  const categories = useMemo(
+    () => drawnPeriods.map((period) => period.label),
+    [drawnPeriods],
+  );
   const drawn = trendLines.some((line) =>
     line.values.some((value) => value !== null),
   );
@@ -490,7 +789,7 @@ export function BudgetView({
     return records.isError ? (
       <ErrorState error={records.error} />
     ) : (
-      <Loading what="the budget" />
+      <Loading what="the targets" />
     );
   const changing = (review?.counts.new ?? 0) + (review?.counts.changed ?? 0);
   return (
@@ -530,6 +829,25 @@ export function BudgetView({
             ))}
           </Select>
         </label>
+        {byDay && (
+          <label>
+            Month
+            <Select
+              aria-label="Month"
+              value={String(month)}
+              disabled={editing}
+              onChange={(event) => {
+                onSearch({ month: Number(event.target.value) });
+              }}
+            >
+              {periodsOf(year, "month").map((each, index) => (
+                <option key={each.from} value={String(index + 1)}>
+                  {each.label}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
         {/* Below 768 the level is a select like Year and Grain: the
             segments would run past a phone's edge. */}
         <label className="md:hidden">
@@ -571,6 +889,7 @@ export function BudgetView({
             ))}
           </div>
         </div>
+        {budget.can_set && <Hint text={howTo(budget, hasPlan)} />}
         {editing && (
           <button type="button" className="mb-button" onClick={discard}>
             Discard changes
@@ -600,44 +919,70 @@ export function BudgetView({
           {ownerReason}
         </p>
       )}
-      {budget.can_set && (
+      {budget.can_set && records.data.length === 0 && (
         <p className="text-ink-secondary">
-          {records.data.length === 0 &&
-            `${
-              months.some(
-                (m) => (trend.data?.plan.get(m.from) ?? null) !== null,
-              )
-                ? by !== null && !planBreakdowns.includes(by)
-                  ? "No budget is set here yet; only the total comes from the plan data."
-                  : "No budget is set here yet, so the months show the plan data."
-                : "No budget yet."
-            } `}
-          Open months take a number: type it or paste a block from a
-          spreadsheet. Closed months change through a pull request that names
-          the metric in expected_changes.
+          {drawnPeriods.some(
+            (period) => (trend.data?.plan.get(period.from) ?? null) !== null,
+          )
+            ? by !== null && !planBreakdowns.includes(by)
+              ? "No target is set here yet; only the total comes from the plan data."
+              : `No target is set here yet, so the ${byDay ? "days" : "months"} show the plan data.`
+            : "No target yet."}
         </p>
       )}
+      {budget.can_set &&
+        longer
+          .filter(({ records: [first] }) => !replacing.has(first?.id ?? ""))
+          .map((target) => (
+            <LongerTarget
+              key={`${target.grain}|${target.from}`}
+              target={target}
+              grain={grain}
+              total={targetOf(target.records, target, budget.kind)}
+              format={format}
+              closed={isClosed(target, now)}
+              onWriteOut={() => {
+                writeOut(target);
+              }}
+            />
+          ))}
       {drawn && (
         <LineView
           categories={categories}
           lines={trendLines}
           format={metric.format}
           brand={brand}
-          label="Actual and plan by month. The plan is the dashed line."
+          label={`Actual and ${hasPlan ? "plan" : "target"} by ${byDay ? "day" : "month"}. The ${hasPlan ? "plan" : "target"} is the dashed line.`}
+        />
+      )}
+      {byDay && budget.can_set && periods.some((p) => !isClosed(p, now)) && (
+        <FillDays
+          key={periods[0]?.from}
+          days={periods}
+          values={by === null ? [] : model.values}
+          onFill={fill}
         />
       )}
       <BudgetGrid
-        corner={narrow ? "Period" : ""}
+        corner={byDay ? "Day" : narrow ? "Period" : ""}
         periods={labels}
         rows={rows}
-        narrow={narrow}
+        down={narrow || byDay}
         onEdit={edit}
         onPaste={paste}
       />
-      {model.stored.size > 0 && (
-        <p className="text-ui text-ink-muted">
-          A saved budget is in the plan after the next run.
+      {daysTotal !== null && (
+        <p data-days-total className="text-ink-secondary">
+          {labelOf("month", periods[0]?.from ?? "")}: {format(daysTotal)}
+          {before !== null && `, was ${format(before)}`}
         </p>
+      )}
+      {missing.length > 0 && (
+        <ul data-missing className="text-ink-secondary">
+          {missing.map((text) => (
+            <li key={text}>{text}</li>
+          ))}
+        </ul>
       )}
       {(grid.isError || trend.isError) && (
         <p role="alert" className="text-worse">
@@ -654,13 +999,16 @@ export function BudgetView({
       )}
       {notice !== null && <p role="status">{notice}</p>}
       {saved && (
-        <p role="status">Saved. The plan updates after the next run.</p>
+        <p role="status">
+          Saved.{hasPlan && " The plan updates after the next run."}
+        </p>
       )}
       {review !== null && (
         <p role="status" data-review>
-          {changing} {changing === 1 ? "budget changes" : "budgets change"}
+          {changing} {changing === 1 ? "target changes" : "targets change"}
           {review.counts.unchanged > 0 &&
             `, ${String(review.counts.unchanged)} unchanged`}
+          {review.replaced.length > 0 && `, ${replacedText(review.replaced)}`}
         </p>
       )}
       {budget.can_set && (
@@ -669,7 +1017,9 @@ export function BudgetView({
             <button
               type="button"
               className="mb-button"
-              disabled={changed.length === 0 || invalid || busy}
+              disabled={
+                changed.length === 0 || invalid || missing.length > 0 || busy
+              }
               onClick={() => {
                 void send(true);
               }}
@@ -686,7 +1036,7 @@ export function BudgetView({
                   void send(false);
                 }}
               >
-                Save {changing} {changing === 1 ? "budget" : "budgets"}
+                Save {changing} {changing === 1 ? "target" : "targets"}
               </button>
               <button
                 type="button"
@@ -741,11 +1091,9 @@ export default function MetricBudget() {
       {owners.isError ? (
         <ErrorState error={owners.error} />
       ) : owners.isPending ? (
-        <Loading what="the budget" />
+        <Loading what="the targets" />
       ) : budget === null || budget === undefined ? (
-        <p className="mt-4 text-ink-secondary">
-          No budget is set for this metric.
-        </p>
+        <p className="mt-4 text-ink-secondary">This metric takes no target.</p>
       ) : (
         <BudgetView
           dataset={dataset}

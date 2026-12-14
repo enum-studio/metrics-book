@@ -144,6 +144,8 @@ and add a line under Changes. Do not delete the row.
 | `records.period_taken` | current |
 | `records.metric_qualified` | current |
 | `records.period_overlaps` | current |
+| `records.days_incomplete` | current |
+| `records.replace_uncovered` | current |
 | `records.period_closed` | current |
 | `areas.metric_domain` | current |
 | `areas.unknown_domain` | current |
@@ -243,6 +245,7 @@ and add a line under Changes. Do not delete the row.
 | `budgets.no_plan_metric` | current |
 | `budgets.not_additive` | current |
 | `budgets.metric_unlisted` | current |
+| `budgets.owner_tag_invalid` | current |
 | `budgets.several_owner_tags` | current |
 | `alerts.policies_outdated` | current |
 | `budgets.policies_outdated` | current |

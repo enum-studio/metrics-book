@@ -16,6 +16,7 @@ from writes_support import write
 
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError, load_project
+from metrics_book.project.owner_policies import owner_roles
 from metrics_book.semantic_rules.__main__ import main
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import Problem
@@ -486,3 +487,91 @@ def test_a_split_key_bound_to_the_same_field_in_every_dataset_passes(
     # The bare copy has no plan contract, another refusal; this proves the binding only.
     codes = [problem.code for problem in budget_problems(declared)]
     assert "budgets.split_binding_conflict" not in codes
+
+
+def by_folder(root: Path) -> None:
+    """Every metric takes a target, set by the roles on its catalog folder."""
+    document = budget(root)
+    document["attach"]["metrics"] = "any"
+    document["owners_from"] = ["domain"]
+    document.pop("split_by", None)
+    write(root, BUDGET, document)
+
+
+def test_any_metric_takes_a_target_owned_by_its_folder(declared: Path) -> None:
+    by_folder(declared)
+    assert budget_problems(declared) == []
+    load_project(declared)
+
+
+def test_the_build_writes_out_the_metrics_any_names(declared: Path) -> None:
+    by_folder(declared)
+    catalog = json.loads(page_catalog_json(declared))
+    [compiled] = [t for t in catalog["record_types"] if t["name"] == "budget"]
+    listed = compiled["attach"]["metrics"]
+    names = [each["metric"] for each in listed]
+    shown = {
+        field.name: field.hidden
+        for block in read_repo(declared / "semantic")
+        if block.kind == "dataset"
+        for field in block.fields
+        if field.kind == "metric"
+    }
+    # A ratio takes a target too; a plan and a hidden metric take none.
+    assert {"average_order_value_excl_vat", "number_of_orders"} <= set(names)
+    assert all(not shown[name] and not name.startswith("plan_") for name in names)
+    assert len(names) == len(set(names))
+
+
+def test_a_folder_owner_needs_policies_that_match_folders(declared: Path) -> None:
+    # Policies from before folder roles match a team by its whole name, so a
+    # folder's role would set nothing: the check says so.
+    by_folder(declared)
+    for path in (OWNERS, RECORD_TYPE):
+        file = declared / path
+        text = file.read_text()
+        assert '.replace(".", "__")' in text
+        file.write_text(
+            text.replace('.replace(".", "__")', "").replace(
+                'role.endsWith("_budget_owner")',
+                'tag.substring(size(key) + 1) + "_budget_owner" in P.roles',
+            )
+        )
+    [problem] = outdated(declared)
+    assert 'record_owners.yaml budget_owner: .replace(".", "__")' in problem.value
+    assert 'record_type.yaml budget_owner output: .replace(".", "__")' in problem.value
+    # The same policies decide a team's flat tag, as they did.
+    document = budget(declared)
+    document["owners_from"] = ["budget"]
+    write(declared, BUDGET, document)
+    assert outdated(declared) == []
+
+
+@pytest.mark.parametrize(
+    "team", ["sales__orders", "sales_.orders", "sales..orders", "sales.", "Sales.a"]
+)
+def test_a_folder_whose_role_could_be_another_folders_is_refused(
+    declared: Path, team: str
+) -> None:
+    path = declared / SALES
+    text = path.read_text()
+    old = "  @tag('budget:finance')\n  metric number_of_orders {"
+    assert old in text
+    path.write_text(text.replace(old, old.replace("finance", team)))
+    [problem] = budget_problems(declared)
+    assert (problem.code, problem.field, problem.value) == (
+        "budgets.owner_tag_invalid",
+        "owners_from",
+        team,
+    )
+    assert "@tag('budget:sales.orders')" in problem.suggestion
+    assert owner_roles(team) == []
+
+
+def test_a_folders_roles_run_from_the_top_folder_to_its_own() -> None:
+    assert owner_roles("sales.orders.returns") == [
+        "sales_budget_owner",
+        "sales__orders_budget_owner",
+        "sales__orders__returns_budget_owner",
+    ]
+    assert owner_roles("sales_ops") == ["sales_ops_budget_owner"]

@@ -865,6 +865,7 @@ BUDGETS_NO_PLAN_METRIC: Final = "budgets.no_plan_metric"
 BUDGETS_NOT_ADDITIVE: Final = "budgets.not_additive"
 BUDGETS_METRIC_UNLISTED: Final = "budgets.metric_unlisted"
 BUDGETS_SEVERAL_OWNER_TAGS: Final = "budgets.several_owner_tags"
+BUDGETS_OWNER_TAG_INVALID: Final = "budgets.owner_tag_invalid"
 ALERTS_POLICIES_OUTDATED: Final = "alerts.policies_outdated"
 BUDGETS_POLICIES_OUTDATED: Final = "budgets.policies_outdated"
 
@@ -964,6 +965,8 @@ RECORDS_FOLLOW_UP_ACTION_REQUIRED: Final = "records.follow_up_action_required"
 RECORDS_PERIOD_TAKEN: Final = "records.period_taken"
 RECORDS_PERIOD_OVERLAPS: Final = "records.period_overlaps"
 RECORDS_PERIOD_CLOSED: Final = "records.period_closed"
+RECORDS_DAYS_INCOMPLETE: Final = "records.days_incomplete"
+RECORDS_REPLACE_UNCOVERED: Final = "records.replace_uncovered"
 
 RECORDS_SPLIT_AND_TOTAL: Final = "records.split_and_total"
 RECORDS_SPLIT_CONFLICT: Final = "records.split_conflict"
@@ -998,6 +1001,8 @@ ACTIONS_CODES: Final = (
     RECORDS_SPLIT_VALUE_CASE,
     RECORDS_METRIC_QUALIFIED,
     RECORDS_PERIOD_OVERLAPS,
+    RECORDS_DAYS_INCOMPLETE,
+    RECORDS_REPLACE_UNCOVERED,
     RECORDS_PERIOD_CLOSED,
 )
 SEMANTIC_IMPORTANCE_REQUIRED: Final = "semantic.importance_required"

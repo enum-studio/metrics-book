@@ -45,6 +45,8 @@ const STATUS: Record<RecordRefusalCode, 400 | 403 | 404 | 409> = {
   "records.split_value_case": 409,
   "records.period_overlaps": 409,
   "records.period_closed": 409,
+  "records.days_incomplete": 409,
+  "records.replace_uncovered": 409,
 };
 
 const SUGGESTION: Record<RecordRefusalCode, string> = {
@@ -75,9 +77,13 @@ const SUGGESTION: Record<RecordRefusalCode, string> = {
   "records.period_taken":
     "Edit the record that holds this period, whose id is the value, instead of adding one.",
   "records.period_overlaps":
-    "Use the grain of the record that holds the overlapping period, whose id is the value, or hide that record first.",
+    "Use the grain of the record that holds the overlapping period, whose id is the value, or send replace: true with periods that cover it whole.",
   "records.period_closed":
     "Change a closed period's number in a pull request that names the metric in expected_changes.",
+  "records.days_incomplete":
+    "Send a value for every day of the month in one write; a day with no target to reach takes 0.",
+  "records.replace_uncovered":
+    "Send periods that cover the replaced record's whole period, or split it into months first.",
 };
 
 const problem = z.strictObject({
@@ -136,6 +142,50 @@ export type BudgetChange = Omit<BudgetItem, "fields"> &
     new: string;
     change: "new" | "changed" | "unchanged";
   };
+/** A record at another grain that a batch replaced: hidden, its history kept. */
+export type BudgetReplaced = Omit<BudgetItem, "fields"> & {
+  id: string;
+  value: string;
+};
+export type BudgetBatch = {
+  changes: BudgetChange[];
+  replaced: BudgetReplaced[];
+};
+
+/** The most records one batch sets, and the most it replaces. */
+export const MAX_BUDGET_BATCH = 400;
+
+/** The dimension an item or record splits by, or null for a total. */
+const splitOf = (narrow: Record<string, string> | undefined) =>
+  Object.keys(narrow ?? {})[0] ?? null;
+
+/**
+ * Whether the items hold every day of the record's period at its own split
+ * value. ISO dates compare as text.
+ */
+function covers(items: readonly BudgetItem[], held: BudgetReplaced): boolean {
+  const dimension = splitOf(held.narrow);
+  const spans = items
+    .filter(
+      (item) =>
+        item.attach_metric === held.attach_metric &&
+        splitOf(item.narrow) === dimension &&
+        (dimension === null ||
+          item.narrow?.[dimension] === held.narrow?.[dimension]),
+    )
+    .map((item) => ({ from: item.attach_from, to: item.attach_to }))
+    .sort((a, b) => (a.from < b.from ? -1 : 1));
+  let next = held.attach_from;
+  for (const span of spans) {
+    if (span.from > next) break;
+    if (span.to >= next) {
+      const day = new Date(`${span.to}T00:00:00Z`);
+      day.setUTCDate(day.getUTCDate() + 1);
+      next = day.toISOString().slice(0, 10);
+    }
+  }
+  return next > held.attach_to;
+}
 
 /** Indexes refer to the caller's zero-based items array, never a resource name. */
 export function batchRefusal(error: unknown, index: number): unknown {
@@ -399,6 +449,78 @@ export function createRecordStore(
     return recordRefusal(type, detail, nearest);
   }
 
+  /**
+   * Runs the deferred day check now, so it refuses as a statement and a dry
+   * run, which never commits, refuses what the write would.
+   */
+  async function completeDays(client: PoolClient, type: string): Promise<void> {
+    try {
+      await client.query("set constraints record_days_complete immediate");
+    } catch (error) {
+      await refusal(type, error);
+    }
+  }
+
+  /**
+   * The live records at another grain that the items' periods meet, at the
+   * level the items are entered at. Each must be covered whole: a record for
+   * the year replaced by one month's days would lose its other months.
+   * Records at another level stay, and Postgres refuses the write beside them.
+   */
+  async function replacedBy(
+    client: PoolClient,
+    items: readonly BudgetItem[],
+  ): Promise<BudgetReplaced[]> {
+    const { rows } = await client.query<BudgetReplaced>(
+      `select r.id, r.attach_metric, to_char(r.attach_from,'YYYY-MM-DD') as attach_from,
+        to_char(r.attach_to,'YYYY-MM-DD') as attach_to, r.attach_grain, r.narrow, v.fields->>'value' as value
+      from record r
+      cross join lateral (select hidden, fields from record_version where record_id=r.id order by version desc limit 1) v
+      where r.type='budget' and not v.hidden and exists(
+        select from jsonb_to_recordset($1::jsonb) as i(attach_metric text, attach_from date, attach_to date, attach_grain text, split text)
+        where i.attach_metric=r.attach_metric and i.attach_grain<>r.attach_grain
+          and i.attach_from<=r.attach_to and i.attach_to>=r.attach_from
+          and i.split is not distinct from (select k from jsonb_object_keys(r.narrow) k limit 1))
+      order by r.attach_metric, r.attach_from, r.id
+      limit ${String(MAX_BUDGET_BATCH + 1)}`,
+      [
+        JSON.stringify(
+          items.map((item) => ({
+            attach_metric: item.attach_metric,
+            attach_from: item.attach_from,
+            attach_to: item.attach_to,
+            attach_grain: item.attach_grain,
+            split: splitOf(item.narrow),
+          })),
+        ),
+      ],
+    );
+    if (rows.length > MAX_BUDGET_BATCH)
+      throw new ServiceError(
+        400,
+        "actions.batch_size",
+        "The write replaces too many budgets.",
+        undefined,
+        {
+          field: "replace",
+          value: rows.length,
+          rule: `at most ${String(MAX_BUDGET_BATCH)} replaced records`,
+          suggestion: "Send fewer periods or split values at a time.",
+        },
+      );
+    for (const held of rows)
+      if (!covers(items, held))
+        // A split value may be masked for the writer: the refusal names the
+        // record and its period, never its value.
+        return recordRefusal("budget", {
+          code: "records.replace_uncovered",
+          field: "replace",
+          value: held.id,
+          rule: `periods that cover the replaced ${held.attach_grain} from ${held.attach_from} to ${held.attach_to} whole, for the same split value`,
+        });
+    return rows;
+  }
+
   /** A dry run asks Postgres for every check, then rolls the write back. */
   async function send<Row extends QueryResultRow>(
     dryRun: boolean,
@@ -409,7 +531,9 @@ export function createRecordStore(
     const client = await pool.connect();
     try {
       await client.query("begin");
-      return await client.query<Row>(text, values);
+      const result = await client.query<Row>(text, values);
+      await client.query("set constraints all immediate");
+      return result;
     } finally {
       await client.query("rollback").then(
         () => {
@@ -559,7 +683,8 @@ export function createRecordStore(
       requestId: string,
       items: readonly BudgetItem[],
       dryRun = false,
-    ): Promise<BudgetChange[]> {
+      replace = false,
+    ): Promise<BudgetBatch> {
       if (principal.impersonation)
         throw new ServiceError(
           403,
@@ -601,6 +726,26 @@ export function createRecordStore(
             "select pg_advisory_xact_lock(hashtextextended(jsonb_build_array('record_period','budget',$1::text)::text,0))",
             [metric],
           );
+        const transaction = {
+          client,
+          denied: (values: unknown[]) => {
+            deniedValues = values;
+          },
+        };
+        // Under the metric locks: what is read here is what is replaced.
+        const replaced = replace ? await replacedBy(client, items) : [];
+        for (const { id } of replaced)
+          await apply(
+            principal,
+            requestId,
+            "hide",
+            "budget",
+            id,
+            null,
+            null,
+            false,
+            transaction,
+          );
         const changes: BudgetChange[] = [];
         for (const [index, item] of items.entries()) {
           try {
@@ -615,21 +760,17 @@ export function createRecordStore(
                 target,
                 fields,
                 false,
-                {
-                  client,
-                  denied: (values) => {
-                    deniedValues = values;
-                  },
-                },
+                transaction,
               ),
             );
           } catch (error) {
             throw batchRefusal(error, index);
           }
         }
+        await completeDays(client, "budget");
         await client.query(dryRun ? "rollback" : "commit");
         completed = true;
-        return changes;
+        return { changes, replaced };
       } catch (error) {
         await client.query("rollback");
         completed = true;

@@ -28,6 +28,11 @@ export function budgetBatchFixture() {
     [sales, spend].map((metric) => ({ metric, dataset: "orders" })),
   );
   budget.split_by = { [sales]: ["country", "channel"] };
+  budget.attach = {
+    metrics: [sales, spend].map((metric) => ({ metric, dataset: "orders" })),
+    date: "period",
+    grains: ["day", "month", "quarter", "year"],
+  };
   const actions: CatalogAction[] = [
     {
       name: "set_budget",
@@ -89,6 +94,28 @@ export function budgetBatchFixture() {
       ...(narrow && { narrow }),
     };
   }
+  /** One item for each day of the month, with the value `valueOf` gives it. */
+  function days(
+    month: string,
+    valueOf: (day: number) => string = () => "10",
+    narrow?: Record<string, string>,
+    metric = sales,
+  ): BudgetItem[] {
+    const whole = item("0", month, metric, narrow);
+    return Array.from(
+      { length: Number(whole.attach_to.slice(-2)) },
+      (_, index) => {
+        const day = `${whole.attach_from.slice(0, 8)}${String(index + 1).padStart(2, "0")}`;
+        return {
+          ...whole,
+          attach_grain: "day",
+          attach_from: day,
+          attach_to: day,
+          fields: { value: valueOf(index + 1) },
+        };
+      },
+    );
+  }
   return {
     owner,
     api,
@@ -98,6 +125,7 @@ export function budgetBatchFixture() {
     spend,
     decisions,
     item,
+    days,
     principal: () => principal,
     async setup() {
       await deployRecordTypes(roleUrl("migrator"), types);

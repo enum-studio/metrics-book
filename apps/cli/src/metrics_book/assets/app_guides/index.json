@@ -127,13 +127,13 @@
   {
     "slug": "budgets",
     "path": "help/budgets",
-    "title": "Set a budget",
-    "description": "For a budget owner, setting a metric's budget by month, quarter or year.",
+    "title": "Set a target",
+    "description": "For a target owner, setting a metric's target by day, month, quarter or year.",
     "screens": [],
     "feature": null,
     "order": 8,
     "section": "plan",
-    "digest": "f1081999a8973f33",
+    "digest": "5bf30fcb45ef8635",
     "jobs": []
   },
   {

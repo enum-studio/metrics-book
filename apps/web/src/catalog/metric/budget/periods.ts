@@ -1,12 +1,15 @@
 /*
- * The Budget tab's logic, apart from React: a year's periods, which of them
- * are closed, the spreadsheet block a person pastes, and decimal entries.
+ * The Targets tab's logic, apart from React: a year's periods and a month's
+ * days, which of them are closed, the spreadsheet block a person pastes, and
+ * decimal entries.
  * Money stays a string from the cell to the API (rule 8); only the display
  * of an Actual and a Variance goes through numbers.
  */
 
-export const GRAINS = ["month", "quarter", "year"] as const;
+export const GRAINS = ["day", "month", "quarter", "year"] as const;
 export type Grain = (typeof GRAINS)[number];
+/** A record's grain: a type may also take weeks, which this tab shows and does not enter. */
+export type RecordGrain = Grain | "week";
 
 export type Period = {
   grain: Grain;
@@ -33,22 +36,51 @@ const MONTHS = [
 const lastDay = (year: number, month: number) =>
   new Date(Date.UTC(year, month, 0)).getUTCDate();
 
+/** A period as a person names it: Jun 2027, Q2 2027 or 2027. */
+export function labelOf(grain: RecordGrain, from: string): string {
+  const year = from.slice(0, 4);
+  const month = Number(from.slice(5, 7));
+  const day = `${String(Number(from.slice(8)))} ${MONTHS[month - 1] ?? ""}`;
+  if (grain === "day") return day;
+  if (grain === "week") return `the week of ${day}`;
+  if (grain === "month") return `${MONTHS[month - 1] ?? ""} ${year}`;
+  return grain === "quarter" ? `Q${String((month - 1) / 3 + 1)} ${year}` : year;
+}
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+/** The days of a month: each is a period of one day. */
+export function daysOf(year: number, month: number): Period[] {
+  return Array.from({ length: lastDay(year, month) }, (_, index) => {
+    const from = `${String(year)}-${pad(month)}-${pad(index + 1)}`;
+    const weekday = new Date(`${from}T00:00:00Z`).getUTCDay();
+    return {
+      grain: "day",
+      from,
+      to: from,
+      label: `${WEEKDAYS[weekday] ?? ""} ${labelOf("day", from)}`,
+    };
+  });
+}
+
+/** The number of days from the first to the last, both counted. */
+export const spanOf = (from: string, to: string) =>
+  Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
+
 /** The periods of a year at a grain, with the first and last day a record attaches to. */
-export function periodsOf(year: number, grain: Grain): Period[] {
+export function periodsOf(
+  year: number,
+  grain: Exclude<Grain, "day">,
+): Period[] {
   const span = grain === "month" ? 1 : grain === "quarter" ? 3 : 12;
   const periods: Period[] = [];
   for (let first = 1; first <= 12; first += span) {
     const last = first + span - 1;
+    const from = `${String(year)}-${pad(first)}-01`;
     periods.push({
       grain,
-      from: `${String(year)}-${pad(first)}-01`,
+      from,
       to: `${String(year)}-${pad(last)}-${pad(lastDay(year, last))}`,
-      label:
-        grain === "month"
-          ? `${MONTHS[first - 1] ?? ""} ${String(year)}`
-          : grain === "quarter"
-            ? `Q${String((first - 1) / 3 + 1)} ${String(year)}`
-            : String(year),
+      label: labelOf(grain, from),
     });
   }
   return periods;
@@ -76,6 +108,50 @@ export function decimal(entry: string): string | null {
   return DECIMAL.test(text) ? text : null;
 }
 
+/**
+ * An amount shared over a number of periods, exactly: every part is the same
+ * and the last takes what does not divide, so the parts add up to the amount.
+ */
+export function shareOf(amount: string, parts: number, scale: number) {
+  const negative = amount.startsWith("-");
+  const [whole = "0", fraction = ""] = amount.replace("-", "").split(".");
+  const places = Math.max(scale, fraction.length);
+  const units = BigInt(whole + fraction.padEnd(places, "0"));
+  const each = units / BigInt(parts);
+  const text = (value: bigint) => {
+    const digits = value.toString().padStart(places + 1, "0");
+    const point = digits.length - places;
+    const decimals = digits.slice(point).replace(/0+$/u, "");
+    const number = `${digits.slice(0, point)}${decimals === "" ? "" : `.${decimals}`}`;
+    return negative && value !== 0n ? `-${number}` : number;
+  };
+  return Array.from({ length: parts }, (_, index) =>
+    text(index === parts - 1 ? units - each * BigInt(parts - 1) : each),
+  );
+}
+
+/** Days as runs a person reads: 1 Jun to 9 Jun, 20 Jun. */
+export function runsOf(
+  all: readonly Period[],
+  some: ReadonlySet<string>,
+): string {
+  const runs: [string, string][] = [];
+  let open = false;
+  for (const { from, grain } of all) {
+    const label = labelOf(grain, from);
+    const last = runs.at(-1);
+    if (!some.has(from)) open = false;
+    else if (open && last !== undefined) last[1] = label;
+    else {
+      runs.push([label, label]);
+      open = true;
+    }
+  }
+  return runs
+    .map(([first, last]) => (first === last ? first : `${first} to ${last}`))
+    .join(", ");
+}
+
 /** A spreadsheet block: tab-separated cells, one row per line. */
 export function parsePaste(text: string): string[][] {
   const lines = text.replace(/\r\n?/gu, "\n").split("\n");
@@ -83,10 +159,17 @@ export function parsePaste(text: string): string[][] {
   return lines.map((line) => line.split("\t").map((cell) => cell.trim()));
 }
 
-/** Display arithmetic for Actual minus Budget; never sent anywhere. */
+/** Display arithmetic for Actual minus Target; never sent anywhere. */
 export function variance(actual: number | null, budget: string | null) {
   if (actual === null || budget === null) return null;
   const planned = Number(budget);
   const amount = actual - planned;
   return { amount, percent: planned === 0 ? null : amount / planned };
 }
+
+/** A pasted block turned over, for a grid whose periods run down. */
+export const turned = (block: readonly string[][]): string[][] =>
+  Array.from(
+    { length: Math.max(0, ...block.map((row) => row.length)) },
+    (_, at) => block.map((row) => row[at] ?? ""),
+  );

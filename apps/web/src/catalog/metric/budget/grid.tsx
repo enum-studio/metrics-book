@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { DataRow, DataTable } from "../../../shell/data-table";
+import { parsePaste, turned } from "./periods";
+import { useReveal } from "./reveal";
 
 /**
  * The row-label column stays while the months scroll; the shadow under it and
@@ -49,24 +51,31 @@ function ScrollEdges({ children }: { children: ReactNode }) {
   );
 }
 
-/** One cell of the grid: a budget a person may type into, or text. */
+/** One cell of the grid: a target a person may type into, or text. */
 export type Cell =
   | {
       kind: "input";
       key: string;
       text: string;
-      /** The budget is stored and shows in the plan after the next run. */
-      saved: boolean;
+      /** Why a stored target is not in the plan yet, on hover. */
+      hint?: string;
       /** The stored value in the metric's format, shown while the cell is not focused. */
       formatted?: string;
-      /** The plan in effect when no budget is stored, shown until one is typed. */
+      /** The plan in effect when no target is stored, shown until one is typed. */
       placeholder?: string;
       /** Where the shown value comes from, in muted text under the input. */
       note?: string;
       /** Why the entry is not a number, or the API's refusal for this cell. */
       problem?: string;
     }
-  | { kind: "locked"; text: string; reason: string; note?: string }
+  | {
+      kind: "locked";
+      text: string;
+      reason: string;
+      note?: string;
+      /** What takes the lock off, such as one target in place of its days. */
+      unlock?: { label: string; run: () => void };
+    }
   | { kind: "text"; text: string; tone?: "better" | "worse" | "muted" };
 
 export type Row = { label: string; cells: Cell[] };
@@ -90,58 +99,14 @@ const Note = ({ children }: { children: string }) => (
  * elsewhere closes it. The screen-reader text stays.
  */
 function LockedCell({ cell }: { cell: Extract<Cell, { kind: "locked" }> }) {
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [tapped, setTapped] = useState(false);
-  const cellRef = useRef<HTMLSpanElement>(null);
-  const open = hovered || focused || tapped;
-  useEffect(() => {
-    if (!open) return;
-    const close = () => {
-      setHovered(false);
-      setFocused(false);
-      setTapped(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    const onPointer = (event: Event) => {
-      if (
-        event.target instanceof Node &&
-        cellRef.current?.contains(event.target)
-      )
-        return;
-      close();
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
-    };
-  }, [open]);
+  const { open, ref, handlers } = useReveal<HTMLSpanElement>();
   return (
     <span
-      ref={cellRef}
+      ref={ref}
       className={`${CELL} relative rounded`}
       tabIndex={0}
       data-locked
-      onMouseEnter={() => {
-        setHovered(true);
-      }}
-      onMouseLeave={() => {
-        setHovered(false);
-      }}
-      onFocus={() => {
-        setFocused(true);
-      }}
-      onBlur={() => {
-        setFocused(false);
-        setTapped(false);
-      }}
-      onClick={() => {
-        setTapped(true);
-      }}
+      {...handlers}
     >
       <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
         <Lock size={12} strokeWidth={1.5} aria-hidden="true" />
@@ -149,6 +114,15 @@ function LockedCell({ cell }: { cell: Extract<Cell, { kind: "locked" }> }) {
       </span>
       {cell.note !== undefined && <Note>{cell.note}</Note>}
       <span className="sr-only">{cell.reason}</span>
+      {cell.unlock !== undefined && (
+        <button
+          type="button"
+          className="link text-meta whitespace-nowrap"
+          onClick={cell.unlock.run}
+        >
+          {cell.unlock.label}
+        </button>
+      )}
       {open && (
         <span
           data-reason
@@ -171,7 +145,7 @@ function CellView({
   cell: Cell;
   label: string;
   onEdit: (key: string, text: string) => void;
-  onPaste?: (text: string) => void;
+  onPaste: (block: string[][]) => void;
 }) {
   const [focused, setFocused] = useState(false);
   if (cell.kind === "text")
@@ -201,21 +175,17 @@ function CellView({
           setFocused(false);
         }}
         placeholder={cell.placeholder}
-        title={cell.saved ? "In the plan after the next run" : undefined}
+        title={cell.hint}
         onChange={(event) => {
           onEdit(cell.key, event.target.value);
         }}
-        onPaste={
-          onPaste === undefined
-            ? undefined
-            : (event) => {
-                const text = event.clipboardData.getData("text/plain");
-                // A single cell pastes as plain text into the input.
-                if (!/[\t\n]/u.test(text)) return;
-                event.preventDefault();
-                onPaste(text);
-              }
-        }
+        onPaste={(event) => {
+          const text = event.clipboardData.getData("text/plain");
+          // A single cell pastes as plain text into the input.
+          if (!/[\t\n]/u.test(text)) return;
+          event.preventDefault();
+          onPaste(parsePaste(text));
+        }}
       />
       {cell.note !== undefined && cell.text === "" && <Note>{cell.note}</Note>}
       {cell.problem !== undefined && (
@@ -228,30 +198,31 @@ function CellView({
 }
 
 /**
- * The rows by the periods. Where there is room the periods are the columns
- * and a block pasted from a spreadsheet fills the grid from the focused cell;
- * below 1024 px each period is one card and pasting is left to the desktop.
+ * The rows by the periods. Where there is room the periods are the columns.
+ * With `down` they are the rows instead: a month's days, and every grain below
+ * 1024 px, where a phone shows each as a card. A block pasted from a
+ * spreadsheet fills the grid from the focused cell, the way the grid runs.
  */
 export function BudgetGrid({
   corner,
   periods,
   rows,
-  narrow,
+  down,
   onEdit,
   onPaste,
 }: {
   corner: string;
   periods: readonly string[];
   rows: readonly Row[];
-  narrow: boolean;
+  down: boolean;
   onEdit: (key: string, text: string) => void;
-  /** The block, and the row and column of the cell it was pasted into. */
-  onPaste: (text: string, row: number, column: number) => void;
+  /** The block as rows by periods, and the row and period of the cell it was pasted into. */
+  onPaste: (block: string[][], row: number, period: number) => void;
 }) {
-  if (narrow)
+  if (down)
     return (
       <DataTable
-        label="Budget by period"
+        label="Targets by period"
         head={[corner, ...rows.map((row) => row.label)]}
       >
         {periods.map((period, column) => (
@@ -259,7 +230,7 @@ export function BudgetGrid({
             key={period}
             cells={[
               period,
-              ...rows.map((row) => {
+              ...rows.map((row, rowIndex) => {
                 const cell = row.cells[column];
                 return cell === undefined ? null : (
                   <CellView
@@ -267,6 +238,9 @@ export function BudgetGrid({
                     cell={cell}
                     label={`${row.label} ${period}`}
                     onEdit={onEdit}
+                    onPaste={(block) => {
+                      onPaste(turned(block), rowIndex, column);
+                    }}
                   />
                 );
               }),
@@ -278,7 +252,7 @@ export function BudgetGrid({
   return (
     <ScrollEdges>
       <DataTable
-        label="Budget by period"
+        label="Targets by period"
         head={[{ label: corner, className: STICKY }, ...periods]}
       >
         {rows.map((row, rowIndex) => (
@@ -295,8 +269,8 @@ export function BudgetGrid({
                   cell={cell}
                   label={`${row.label} ${periods[column] ?? ""}`}
                   onEdit={onEdit}
-                  onPaste={(text) => {
-                    onPaste(text, rowIndex, column);
+                  onPaste={(block) => {
+                    onPaste(block, rowIndex, column);
                   }}
                 />
               )),

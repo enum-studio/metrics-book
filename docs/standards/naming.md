@@ -204,6 +204,10 @@ area's domain. A domain without an area file uses its name as its label.
 - A metric's `domain:` may nest with dots, to any depth: `domain:sales.orders`
   is Orders inside Sales in the catalog's tree. A dataset's own `domain:` tag
   stays one word, because the `<domain>_viewer` role reads it exactly.
+- Each part of a nested `domain:` is lowercase letters and digits joined by
+  single underscores, where `records/budget.yml` sets `owners_from: [domain]`:
+  a dot becomes two underscores in the folder's role,
+  `sales__orders_budget_owner`.
 
 ```
 @tag('domain:sales.orders')

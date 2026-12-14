@@ -44,6 +44,9 @@ it.each(["named", "team", "anonymous", "library"])(
         can_assign: false,
         budget: {
           record_type: "budget",
+          kind: "amount",
+          scale: 2,
+          owners_from: ["budget"],
           grains: ["month", "quarter", "year"],
           split_by: ["country"],
           can_set: false,
@@ -124,7 +127,7 @@ it.each(["named", "team", "anonymous", "library"])(
       );
       // Only a signed-in person's owners answer says the metric has a budget.
       if (library || mode === "anonymous") expect(budget).toBeNull();
-      else expect(budget?.textContent).toBe("Budget");
+      else expect(budget?.textContent).toBe("Targets");
       // A library metric has no score; a project metric's Quality tab is its overview with ?tab=quality.
       const quality = [
         ...container.querySelectorAll('nav[aria-label="Metric tabs"] a'),
