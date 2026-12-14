@@ -2890,7 +2890,9 @@ export const usageRead = pgTable(
       "usage_read_team_check",
       sql`${table.team} is null or ${table.team} ~ '^[a-z][a-z0-9_]*$'`,
     ),
-    check("usage_read_reads_check", sql`${table.reads} > 0`),
+    // Zero is a person who loaded a page whose visit the app did not record;
+    // usage_day counts them as one read (usage_rollup).
+    check("usage_read_reads_check", sql`${table.reads} >= 0`),
     index("usage_read_resource_idx").on(
       table.resourceKind,
       table.resourceKey,

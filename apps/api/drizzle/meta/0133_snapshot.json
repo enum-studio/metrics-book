@@ -1,5 +1,5 @@
 {
-  "id": "8ec3577d-f6d4-4b9b-ba97-55e9835fb956",
+  "id": "59817f71-bf76-4911-9cd0-b991cc0a6f2e",
   "prevId": "26b08a9d-ab9c-4b42-9dc8-cda694295b46",
   "version": "7",
   "dialect": "postgresql",
@@ -2875,24 +2875,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "clock_timestamp()"
-        },
-        "data_source": {
-          "name": "data_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "columns": {
-          "name": "columns",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "mac": {
-          "name": "mac",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -2932,10 +2914,6 @@
         "compiled_sql_bytes_check": {
           "name": "compiled_sql_bytes_check",
           "value": "octet_length(\"compiled_sql\".\"sql\") <= 262144 and octet_length(\"compiled_sql\".\"aql\") <= 65536 and (\"compiled_sql\".\"input\" is null or octet_length(\"compiled_sql\".\"input\"::text) <= 65536)"
-        },
-        "compiled_sql_run_check": {
-          "name": "compiled_sql_run_check",
-          "value": "(\"compiled_sql\".\"mac\" is null or \"compiled_sql\".\"mac\" ~ '^[0-9a-f]{64}$') and (\"compiled_sql\".\"columns\" is null or octet_length(\"compiled_sql\".\"columns\") <= 65536) and (\"compiled_sql\".\"data_source\" is null or char_length(\"compiled_sql\".\"data_source\") between 1 and 200)"
         }
       },
       "isRLSEnabled": false
@@ -9784,7 +9762,7 @@
         },
         "usage_read_reads_check": {
           "name": "usage_read_reads_check",
-          "value": "\"usage_read\".\"reads\" > 0"
+          "value": "\"usage_read\".\"reads\" >= 0"
         }
       },
       "isRLSEnabled": false

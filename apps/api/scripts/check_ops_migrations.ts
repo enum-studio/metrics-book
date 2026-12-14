@@ -219,7 +219,8 @@ const tags = [
   "0130_kept_answer",
   "0131_browser_read_limit",
   "0132_impersonated_read_links",
-  "0133_compiled_sql_mac",
+  "0133_page_visit_once",
+  "0134_compiled_sql_mac",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);
