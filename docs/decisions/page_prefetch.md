@@ -87,6 +87,7 @@ the warehouse ran them.
 
 ## Checked by
 
-`apps/web/src/pages/hover-prefetch.test.ts`, "a read ahead of a click" in
+`apps/web/src/pages/hover-prefetch.test.ts` and, in a real browser,
+`hover-prefetch.stack.test.ts`; "a read ahead of a click" in
 `apps/api/src/rest/page-read_security_test.ts`, and the rollup's cases in
 `apps/api/src/db/saved-usage-questions_security_test.ts`.
