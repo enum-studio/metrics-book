@@ -72,8 +72,8 @@ it("opens on ⌘K with Go to and Actions, the field focused", async () => {
       "Keyboard shortcuts",
     ]),
   );
-  // An entity page is reached from its rows, never from the menu.
-  expect(labels()).not.toContain("Partner");
+  // An entity page opens on the choice of its entity.
+  expect(labels()).toContain("Partner");
   // The filter bar's actions belong to a dashboard page.
   expect(labels()).not.toContain("Add a filter");
   expect(field().getAttribute("aria-activedescendant")).toBe(options()[0]?.id);

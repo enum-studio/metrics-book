@@ -4,6 +4,7 @@ from pathlib import Path
 import yaml
 from testkit.projects import project
 
+from metrics_book.project.pages import entity_label, load_pages
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.pages import check_pages
 from metrics_book.semantic_rules.writes import check_writes
@@ -102,6 +103,12 @@ def test_product_detail_identifies_the_product_and_list_shows_its_latest_note(
     overview = yaml.safe_load((pages / "overview.yml").read_text())
     table = overview["sections"][0]["blocks"][0]["table"]
     assert table["link"] == "products/[product]"
+    # The list names each product, so the detail page's picker does too.
+    loaded = {page.path: page for page in load_pages(pages.parents[1])}
+    assert entity_label(loaded["products/[product]"], list(loaded.values())) == {
+        "dimension": "dim_products_base__products.product_title",
+        "dataset": None,
+    }
     assert {"record": "product_note", "show": "latest"} in table["columns"]
     detail = yaml.safe_load((pages / "[product].yml").read_text())
     identity = detail["sections"][0]["blocks"][0]["table"]

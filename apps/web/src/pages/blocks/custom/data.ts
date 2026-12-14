@@ -15,7 +15,7 @@ import { trendData, trendNotesQuery } from "../trend";
 import type { PageCsv } from "../../page-csv";
 import type { PageViewer } from "../../viewer";
 import type { MetricRef, PageMetricDescriptors } from "../../data";
-import { columnsOf, tableQuery } from "../table/data";
+import { columnsOf, tableCsv, tableQuery } from "../table/data";
 import { mapQuery } from "../map/data";
 import { historyQuery, recordsQuery, recordText } from "../records/data";
 import { treeQuery } from "../../../api/catalog";
@@ -258,7 +258,15 @@ export const customDataQuery = (
             ),
             read,
             signal,
-          ).then(scriptResult);
+          )
+            // A joined table or one with a total has no stored CSV to link.
+            .then((answer) => ({
+              ...answer,
+              csv:
+                answer.csv ??
+                `data:text/csv;charset=utf-8,${encodeURIComponent(tableCsv(answer))}`,
+            }))
+            .then(scriptResult);
           const columns = columnsOf(inputs).filter(
             (column) => privateViewer !== null || column.kind !== "record",
           );

@@ -30,6 +30,20 @@ const overview = {
   sections: [],
 };
 
+const product = {
+  ...overview,
+  path: "products/[product]",
+  title: "Product",
+  parameter: "product",
+  dimension: "products.product",
+  entity_datasets: ["profit", "sales"],
+  entity_label: {
+    dimension: "products.title",
+    dataset: "sales",
+    datasets: ["sales"],
+  },
+};
+
 const store = {
   ...overview,
   path: "stores/[store]",
@@ -83,7 +97,7 @@ function service(
   const audit: AuditLog = { record: () => Promise.resolve() };
   const pages = {
     shell: { groups: [], filters: [], exports: [], csv: true },
-    pages: [overview, store, usage],
+    pages: [overview, product, store, usage],
     actions,
     record_types: [],
     goals: [],
@@ -174,6 +188,39 @@ it("decides a page export's page before it asks about any dataset", async () => 
     pageService.getPage(exporting, "overview"),
   ).rejects.toMatchObject({ status: 404 });
   expect(asked.map(({ kind }) => kind)).toEqual(["page"]);
+});
+
+it("names where an entity page's entities are read: the label's dataset, else another the reader may query", async () => {
+  const parameter = {
+    name: "product",
+    dimension: "products.product",
+    value: "SKU-1",
+  };
+  const answer = async (refused: string[]) =>
+    (
+      await service(new Set(refused)).pageService.getPage(
+        person,
+        "products/SKU-1",
+      )
+    ).parameter;
+  expect(await answer([])).toEqual({
+    ...parameter,
+    choices: { dataset: "sales", label: "products.title" },
+  });
+  expect(await answer(["sales"])).toEqual({
+    ...parameter,
+    // It holds the products but not their title, so it names no title.
+    choices: { dataset: "profit", label: null },
+  });
+  // Nothing to choose from where no dataset that holds them is the reader's.
+  expect(await answer(["sales", "profit"])).toEqual(parameter);
+});
+
+it("asks whether the reader may query an entity page's datasets in the page's one check", async () => {
+  const { pageService, asked } = service(new Set(), new Set(), []);
+  await pageService.getPage(person, "products/SKU-1");
+  expect(asked.filter(({ action }) => action === "query")).toHaveLength(2);
+  expect(new Set(asked.map(({ turn }) => turn)).size).toBe(1);
 });
 
 it("reads an entity page for a key that holds a colon, a slash and a space", async () => {

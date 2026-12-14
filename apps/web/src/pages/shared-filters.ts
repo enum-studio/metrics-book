@@ -12,6 +12,11 @@ import { pageFilters, type FilterSearch, type ShellFilter } from "./filters";
  * document's answers are compressed (apps/api/src/http/compression.ts).
  */
 export const SHARED_FILTERS_KEY = "mb-shared-filters";
+/**
+ * The last entity a person opened on each entity page, by that page's path,
+ * kept under the same rules as the filter values.
+ */
+export const LAST_ENTITIES_KEY = "mb-last-entities";
 
 export type SharedFilters = Readonly<Record<string, string | string[]>>;
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -51,13 +56,19 @@ function cleanValues(parsed: unknown): SharedFilters {
  * the stored entry belongs to someone else or has the old flat format, or
  * storage is missing, refuses or holds something else.
  */
-export function readShared(
+export const readShared = (
   person: string | undefined,
   storage: Store | undefined = browserStore(),
+): SharedFilters => readEntry(SHARED_FILTERS_KEY, person, storage);
+
+function readEntry(
+  key: string,
+  person: string | undefined,
+  storage: Store | undefined,
 ): SharedFilters {
   if (person === undefined) return {};
   try {
-    const stored = storage?.getItem(SHARED_FILTERS_KEY);
+    const stored = storage?.getItem(key);
     if (stored === null || stored === undefined) return {};
     const parsed: unknown = JSON.parse(stored);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
@@ -81,12 +92,21 @@ export function writeShared(
   person: string | undefined,
   storage: Store | undefined = browserStore(),
 ) {
+  writeEntry(SHARED_FILTERS_KEY, next, person, storage);
+}
+
+function writeEntry(
+  key: string,
+  next: SharedFilters,
+  person: string | undefined,
+  storage: Store | undefined,
+) {
   try {
     if (person === undefined || Object.keys(next).length === 0)
-      storage?.removeItem(SHARED_FILTERS_KEY);
+      storage?.removeItem(key);
     else
       storage?.setItem(
-        SHARED_FILTERS_KEY,
+        key,
         JSON.stringify({
           person,
           values: next,
@@ -99,11 +119,33 @@ export function writeShared(
 }
 
 /**
- * Forget every shared value. Sign-out and the start and end of a view as
+ * Forget every shared value and last entity. Sign-out and the start and end of a view as
  * another person call it, so the next person in this browser starts clean.
  */
 export function clearShared(storage: Store | undefined = browserStore()) {
   writeShared({}, undefined, storage);
+  writeEntry(LAST_ENTITIES_KEY, {}, undefined, storage);
+}
+
+/** The key of the entity this person last opened on an entity page, by the page's path. */
+export function lastEntity(
+  page: string,
+  person: string | undefined,
+  storage: Store | undefined = browserStore(),
+): string | undefined {
+  const key = readEntry(LAST_ENTITIES_KEY, person, storage)[page];
+  return typeof key === "string" ? key : undefined;
+}
+
+export function rememberEntity(
+  page: string,
+  key: string,
+  person: string | undefined,
+  storage: Store | undefined = browserStore(),
+) {
+  const kept = readEntry(LAST_ENTITIES_KEY, person, storage);
+  if (kept[page] !== key)
+    writeEntry(LAST_ENTITIES_KEY, { ...kept, [page]: key }, person, storage);
 }
 
 const ANY_DAY = { today: "2026-01-01", weekStarts: "monday" };

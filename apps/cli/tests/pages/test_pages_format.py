@@ -585,6 +585,8 @@ def test_blocks_list_and_page_commands(page_project: Path, path: str) -> None:
     result = runner.invoke(app, ["page", "list", "--json"])
     assert result.exit_code == 0, result.output
     listed = json.loads(result.output)["pages"]
+    # Only an entity page has names to state; this one has no label yet.
+    assert {item["entity_label"] for item in listed} == {None}
     assert {item["path"] for item in listed} == {
         "partners/overview",
         "partners/[partner]",
@@ -959,33 +961,116 @@ def test_statement_label_disambiguates_shared_models(
         assert problem.suggestion
 
 
-@pytest.mark.parametrize(
-    "column", ["net_profit", {"metric": "net_profit", "bar": True}]
+COSTS = (
+    "Model managers { dimension manager_id { type: 'text' primary_key: true } "
+    "dimension team { type: 'text' } }\n"
+    "Dataset costs { models: [partners, managers] "
+    "metric total_cost { type: 'number' } }"
 )
-def test_table_refuses_metrics_from_another_dataset(
+
+
+def test_table_joins_metrics_from_a_dataset_that_holds_its_rows_and_filters(
+    page_project: Path,
+) -> None:
+    (page_project / "semantic/models/costs.aml").write_text(COSTS)
+    table = {
+        "rows": "partners.partner",
+        "columns": ["number_of_partners", {"metric": "total_cost", "bar": True}],
+        "totals": True,
+        "sort": "total_cost",
+    }
+    write_page(page_project, [{"table": table}])
+    assert findings(page_project) == []
+    # The team lives in costs alone, so costs decides the rows.
+    table["columns"] = ["number_of_partners", "managers.team", "total_cost"]
+    write_page(page_project, [{"table": table}])
+    assert findings(page_project) == []
+    write_page(page_project, [{"table": {**table, "dataset": "sales"}}])
+    [problem] = findings(page_project)
+    assert problem.code == "pages.table_dataset"
+    assert problem.field.endswith(".table.dataset")
+    assert problem.suggestion == "Set dataset to costs"
+
+
+@pytest.mark.parametrize(
+    "column", ["total_cost", {"metric": "total_cost", "bar": True}]
+)
+def test_table_names_the_filter_a_joined_dataset_lacks(
     page_project: Path, column: str | dict[str, object]
 ) -> None:
-    (page_project / "semantic/models/profit.aml").write_text(
-        "Dataset profit { models: [partners] metric net_profit { type: 'number' } }"
+    (page_project / "semantic/models/costs.aml").write_text(
+        COSTS.replace("partners, managers", "partners")
     )
-    write_page(
-        page_project,
-        [
-            {
-                "table": {
-                    "rows": "partners.partner",
-                    "columns": ["number_of_partners", column],
-                }
+    shell = page_project / "shell.yml"
+    document = yaml.safe_load(shell.read_text())
+    document["filters"].append({"name": "region", "dimension": "regions.region"})
+    shell.write_text(yaml.safe_dump(document))
+    (page_project / "semantic/models/regions.aml").write_text(
+        "Model regions { dimension region { type: 'text' } }"
+    )
+    sales = page_project / "semantic/models/partners.aml"
+    sales.write_text(
+        sales.read_text().replace("models: [partners]", "models: [partners, regions]")
+    )
+    blocks = [
+        {
+            "table": {
+                "rows": "partners.partner",
+                "columns": ["number_of_partners", column],
             }
-        ],
+        }
+    ]
+    path = write_page(page_project, blocks)
+    page = yaml.safe_load(path.read_text())
+    path.write_text(
+        yaml.safe_dump({**page, "filters": ["period", "country", "region"]})
     )
-    problem = next(p for p in findings(page_project) if p.code == "pages.table_dataset")
+    [problem] = findings(page_project)
+    assert problem.code == "pages.table_dataset"
     suffix = ".columns.1" if isinstance(column, str) else ".columns.1.metric"
     assert problem.field.endswith(suffix)
-    assert problem.value == "net_profit"
-    assert "one dataset" in problem.rule
-    assert "sales" in problem.suggestion
-    assert "separate table or custom block" in problem.suggestion
+    assert problem.value == "total_cost"
+    assert "total_cost comes from costs" in problem.rule
+    assert "does not hold regions.region" in problem.rule
+    assert problem.suggestion == (
+        "Move total_cost to a page that is not filtered by regions.region, "
+        "or add regions and its join to costs"
+    )
+    # The same holds for the dataset that decides the rows: named by its column,
+    # or by `dataset` where it answers none.
+    table = {"rows": "partners.partner", "columns": [column, "number_of_partners"]}
+    for extra, at, value in (
+        ({}, ".columns.0", "total_cost"),
+        ({"dataset": "costs", "columns": ["number_of_partners"]}, ".dataset", "costs"),
+    ):
+        page["sections"] = [{"blocks": [{"table": {**table, **extra}}]}]
+        path.write_text(
+            yaml.safe_dump({**page, "filters": ["period", "country", "region"]})
+        )
+        [problem] = findings(page_project)
+        assert problem.code == "pages.table_dataset"
+        assert problem.field.removesuffix(".metric").endswith(at)
+        assert problem.value == value
+    # The suggestion passes: the same table on a page without the filter.
+    path.write_text(yaml.safe_dump({**page, "filters": ["period", "country"]}))
+    assert findings(page_project) == []
+
+
+def test_table_refuses_a_total_over_segments(page_project: Path) -> None:
+    table = {
+        "rows": "partners.partner",
+        "columns": ["number_of_partners"],
+        "segments": {"country": ["DK", "SE"]},
+        "totals": True,
+    }
+    write_page(page_project, [{"table": table}])
+    [problem] = findings(page_project)
+    assert problem.code == "pages.table_totals"
+    assert problem.field.endswith(".table.totals")
+    assert problem.value == "country"
+    table["totals"] = False
+    write_page(page_project, [{"table": table}])
+    assert findings(page_project) == []
 
 
 def test_table_refuses_a_metric_whose_dataset_does_not_contain_its_rows(
