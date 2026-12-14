@@ -13,9 +13,11 @@ A chain's arguments are transform's: its selection, {"select": ...,
 builds incremental models from nothing. The other jobs run with none.
 
 {"skip_load": true} is the chain's own: it loads no source and builds from the
-rows the last load left. The run records a skipped `load` step, every source
-keeps the time it last loaded, and monitoring hears no success from the run
-(report.py), since a chain whose sources fail to load would pass this way.
+rows the last load left, and refuses when that load may have left half of them
+(load.refuse_unless_complete). The run records a skipped `load` step. It
+records no dlt step, so a source's load time stays what catalog/freshness.py
+made of the earlier ones. Monitoring hears no success from the run (report.py),
+since a chain whose sources fail to load could pass this way.
 """
 
 import os
@@ -27,7 +29,7 @@ from datetime import UTC, datetime
 from metrics_book.output.codes import CHAIN_ARGUMENT_UNKNOWN, CHAIN_SKIP_LOAD_INVALID
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.jobs import find_job, quality_score, transform
+from metrics_book_runner.jobs import find_job, load, quality_score, transform
 from metrics_book_runner.report import LOAD_STEP, Outcome, report
 
 JOBS = ("load", "transform", "policy_tag_lineage", "publish", "catalog", "prune")
@@ -62,6 +64,9 @@ def run(context: JobContext) -> None:
     # So is the served generation the build will start from: a refusal at
     # prepare_lake would otherwise come after every source has loaded.
     context.warehouse.refuse_unreadable_served_generation()
+    if without_load:
+        refuse_scheduled(context)
+        load.refuse_unless_complete(context)
     catalog_ran = False
     try:
         for name in JOBS:
@@ -138,6 +143,27 @@ def skip_load(arguments: Mapping[str, object]) -> bool:
             exit_code=2,
         )
     return value
+
+
+def refuse_scheduled(context: JobContext) -> None:
+    """A run the schedule counts as its own must have loaded."""
+    if context.connection.execute(
+        "select trigger from run where id = %s", (context.run_id,)
+    ).fetchone() != ("schedule",):
+        return
+    raise RefusalError(
+        [
+            Refusal(
+                CHAIN_SKIP_LOAD_INVALID,
+                f"args.{SKIP_LOAD_ARGUMENT}",
+                "schedule",
+                "A scheduled chain always loads its sources.",
+                "Leave out --trigger schedule, or skip_load.",
+            )
+        ],
+        f"{CHAIN_SKIP_LOAD_INVALID}: a scheduled chain always loads",
+        exit_code=2,
+    )
 
 
 def record_orphans(context: JobContext) -> None:
