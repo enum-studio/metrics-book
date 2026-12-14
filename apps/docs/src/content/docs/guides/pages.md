@@ -40,6 +40,24 @@ The page path is `sales/overview`. A signed-in reader can open it at `/pages/sal
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
 
 - For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page.
+- To let a reader split key numbers without leaving the page, add `breakdown` to `kpi_tiles`. The section then shows one Show breakdowns button, and every tile unfolds into its number per value. Name a breakdown the metric offers in `semantic/metric_values.yml`, the same one its own page splits by: the field is named there once, and `mb check` refuses a tile whose metric does not offer it. Counts and amounts that add up show as one bar with each part's share, a rate as a meter with a mark at 100%, and anything else, such as a cost per visit or a rate that stays under 20%, as dots on one line. A value keeps its place and colour on every tile of a block. `value_order` in `metric_values.yml` sets the first ones for every page; the rest follow A to Z, and after eight the tile says how many more there are. The order is sent with the page as written, so `mb check` refuses one over a field that carries a policy tag, and a tile over a dataset with row rules comes without it, for every reader. Nothing is read until a reader presses the button, so a page opens as fast as without it. A metric can name a breakdown of its own, or `none` to stay as it is, and a block's `title` is a small heading above its tiles. The Markdown export and `get_page` write each breakdown as a table; PDF and PowerPoint show the tiles folded.
+
+  ```yaml
+  - kpi_tiles:
+      title: Sales
+      breakdown: channel
+      metrics:
+        - total_net_sales_excl_vat
+        - number_of_orders
+        - { metric: return_rate_items, breakdown: category }
+  ```
+
+  ```yaml
+  # semantic/metric_values.yml
+  value_order:
+    fct_orders_base__orders.channel: [web, app, store]
+  ```
+
 - For a profit and loss statement, use `profit_and_loss`. `lines` lists metrics from the top line down. A line is a metric name, or a metric with a `label`, `sign: -1` for an amount taken off such as a cost, `total: true` for a subtotal of the lines above it, and `base: true` for the line every share is a share of, such as net sales. `lines` under a line nests lines that fold, up to three deep and 40 lines in all; a group with only a `label` shows the sum of its lines. Amounts taken off show as negative, so each column adds down to the bottom line, the last total. The statement has a column per month of the period (`grain: week` for weeks), the period's total, each line's share of the base line and its change on the comparison period, green when it helps the bottom line and red when it hurts it. In a narrow block or on a phone the months give way and the total, share and change stay. Subtotals show bold over a rule and the bottom line alone on a light tint, so colour means only better or worse. A line with `ratio: true` shows a rate your semantic layer already defines, such as gross margin rate, in its own format, with its change in points; it adds to nothing, so it is never a total or the base. A `section` line opens a part of the statement with a bold heading; `section: ""` draws a plain gap. Rates and sections stand only at the top level. Where `metric_tree.yml` makes a total or a group a sum of other metrics, `mb check` proves the lines add up to it and names the tree's terms when they do not.
 
   ```yaml
@@ -77,6 +95,16 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme`. The host checks reads and only bridges actions declared on that Page.
+- For a report drawn as one sheet, give the `custom` block a `height` in pixels (160 to 2000, 320 without one) and set `exports: [pdf]` on the Page. Its header then shows a `Download PDF` button in place of the Export menu. The PDF is A4 with 24 px around the Page, so under a one-line Page title a block of 1008 px fills the first page and nothing runs over.
+
+  ```yaml
+  page: Client report
+  exports: [pdf]
+  sections:
+    - blocks:
+        - custom: {script: client_report, datasets: [sales], height: 1008}
+  ```
+
 
 Use `mb blocks list --json` for each block's inputs and examples. The ecommerce project draws a trend with `draw: step_chart` in `pages/management/overview.yml`. It combines reading blocks in `pages/guides/how-the-shop-makes-money.yml`.
 

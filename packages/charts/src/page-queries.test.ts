@@ -17,6 +17,13 @@ import {
   pivotHeading,
   pivotText,
   pivotAliases,
+  breakdownAql,
+  breakdownCategories,
+  breakdownColours,
+  breakdownForm,
+  breakdownGroups,
+  breakdownUnsplit,
+  pivotLabel,
   pivotMetricPlanned,
   pivotOf,
   pivotParts,
@@ -687,5 +694,114 @@ describe("pageReadRequest", () => {
         parameter: null,
       }),
     ).toBe("{}");
+  });
+});
+
+describe("tile breakdowns", () => {
+  const COUNTRY = "countries.country";
+  const breakdown = { by: COUNTRY, order: [] };
+  const inputs = {
+    metrics: [
+      { metric: "orders", dataset: "sales", breakdown },
+      {
+        metric: "returns",
+        dataset: "sales",
+        breakdown: { by: "reasons.reason", order: [] },
+      },
+      { metric: "net_sales", dataset: "sales", breakdown },
+      { metric: "sessions", dataset: "site", breakdown },
+      { metric: "undated", dataset: "sales", breakdown },
+      { metric: "plain", dataset: "sales" },
+    ],
+  };
+
+  it("reads the tiles of one dataset, date and dimension in one query, and skips a metric without a date", () => {
+    const groups = breakdownGroups(inputs, ({ metric }) =>
+      metric === "undated" ? null : DATE,
+    );
+    expect(
+      groups.map(({ dataset, by, tiles }) => [
+        dataset,
+        by,
+        tiles.map((tile) => tile.index),
+      ]),
+    ).toEqual([
+      ["sales", COUNTRY, [0, 2]],
+      ["sales", "reasons.reason", [1]],
+      ["site", COUNTRY, [3]],
+    ]);
+    const [first] = groups;
+    if (first === undefined) throw new Error("no group");
+    expect(breakdownAql(first, RANGE)).toBe(
+      `explore { dimensions { category: countries.country } measures { value_0: orders, value_2: net_sales } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } sorts { category asc } }`,
+    );
+  });
+
+  it("keeps the declared order, then A to Z, and past eight the largest first", () => {
+    expect(
+      breakdownCategories(
+        ["b", "a", "gym", "hotel"],
+        ["hotel", "gym"],
+        () => 0,
+      ),
+    ).toEqual(["hotel", "gym", "a", "b"]);
+    const many = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    expect(breakdownCategories(many, [], (each) => many.indexOf(each))[0]).toBe(
+      "i",
+    );
+  });
+
+  it("gives every shown category a colour of its own, declared ones theirs", () => {
+    const order = ["a", "b", "c"];
+    expect([...breakdownColours(["b", "x"], order)]).toEqual([
+      ["b", 1],
+      ["x", 3],
+    ]);
+    // One of three declared occurs, with seven others: no shown row is grey.
+    const full = breakdownColours(["b", ..."stuvwxyz"], order);
+    expect(full.get("b")).toBe(1);
+    expect(full.has("z")).toBe(false);
+    expect([...full.values()].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    const none = pivotLabel(null);
+    expect(breakdownCategories([none, "a"], [none, "a"], () => 0)).toEqual([
+      "a",
+      none,
+    ]);
+  });
+
+  it("calls a metric unsplit when the api says so, or cannot check one repeated number", () => {
+    const repeated = { code: "repeated_total", field: "shop.net_sales" };
+    expect(
+      breakdownUnsplit(
+        [{ code: "breakdown_not_applied", metric: "shop.net_sales" }],
+        "net_sales",
+      ),
+    ).toBe(true);
+    // Checked and split: two countries may well hold the same number.
+    expect(breakdownUnsplit([repeated], "net_sales")).toBe(false);
+    const unchecked = [repeated, { code: "warnings_not_checked" }];
+    expect(breakdownUnsplit(unchecked, "net_sales")).toBe(true);
+    expect(breakdownUnsplit(unchecked, "orders")).toBe(false);
+  });
+
+  it("stacks only parts that make up the tile's value, and puts a rate on a meter", () => {
+    const sum = ["unit:count", "rollup:sum"];
+    expect(breakdownForm(sum, [6, 4], 10)).toBe("stack");
+    expect(breakdownForm(sum, [6, 4, null], 10)).toBe("stack");
+    // A distinct count's parts overlap: one customer in two countries.
+    expect(breakdownForm(["unit:count", "rollup:distinct"], [6, 6], 10)).toBe(
+      "dot",
+    );
+    expect(breakdownForm(["unit:money", "rollup:sum"], [12, -2], 10)).toBe(
+      "dot",
+    );
+    expect(breakdownForm(["unit:rate", "rollup:ratio"], [0.4, 1.2], 0.5)).toBe(
+      "meter",
+    );
+    expect(breakdownForm(["unit:rate", "rollup:ratio"], [-0.4], 0.5)).toBe(
+      "dot",
+    );
+    // A return rate of 6% would draw as an empty bar.
+    expect(breakdownForm(["unit:rate"], [0.06, 0.07], 0.06)).toBe("dot");
   });
 });

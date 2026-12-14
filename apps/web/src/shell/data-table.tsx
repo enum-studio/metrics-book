@@ -1,4 +1,5 @@
 import { createContext, use, type ReactNode } from "react";
+import "./data-matrix.css";
 import "./link-card.css";
 
 /** A column's heading, and a class for its heading and every cell under it. */
@@ -28,6 +29,8 @@ const isEmpty = (cell: ReactNode) =>
   cell === "" || cell === null || cell === undefined || cell === false;
 
 const Head = createContext<readonly Column[] | null>(null);
+/** Whether the open `DataTable` is a matrix, for its rows. */
+const Matrix = createContext(false);
 function useHead() {
   const head = use(Head);
   if (head === null) throw new Error("A row belongs in a DataTable.");
@@ -37,8 +40,9 @@ function useHead() {
 /*
  * One table, the kit's (`mb-table`), which the stylesheet lays out as a card
  * per row below 1024 or where the list is narrower than 56rem (`.data-table`
- * in styles.css). The roles are spelled out because a table shown as blocks
- * loses them in some browsers.
+ * in styles.css), unless it is a matrix (`.data-matrix` in data-matrix.css).
+ * The roles are spelled out because a table shown as blocks loses them in
+ * some browsers.
  */
 
 /**
@@ -52,6 +56,7 @@ export function DataTable({
   head,
   grouped = false,
   fixed = false,
+  matrix = false,
   columnWidths,
   children,
 }: {
@@ -60,62 +65,72 @@ export function DataTable({
   grouped?: boolean;
   /** Columns keep the widths their classes give them and long text is cut, not widened. */
   fixed?: boolean;
+  /**
+   * The rows are compared column by column: the list stays a table where it
+   * has no room, its first column held while the rest scrolls sideways. Not
+   * for rows with long text or actions, which read better as cards.
+   */
+  matrix?: boolean;
   /** Width utilities apply to columns, so phone card cells retain their full width. */
   columnWidths?: readonly string[];
   children: ReactNode;
 }) {
   return (
     <Head value={head}>
-      <div className="data-table">
-        <div
-          className="table-frame mb-table"
-          tabIndex={0}
-          role="region"
-          aria-label={label}
-        >
-          <table
-            role="table"
+      <Matrix value={matrix}>
+        <div className={matrix ? "data-matrix" : "data-table"}>
+          <div
+            className="table-frame mb-table"
+            tabIndex={0}
+            role="region"
             aria-label={label}
-            className={joined("table", fixed && "table-fixed")}
           >
-            {columnWidths !== undefined && (
-              <colgroup>
-                {columnWidths.map((width, index) => (
-                  <col key={String(index)} className={width} />
-                ))}
-              </colgroup>
-            )}
-            <thead role="rowgroup">
-              <tr role="row">
-                {head.map((column) => (
-                  <th
-                    key={labelOf(column)}
-                    role="columnheader"
-                    scope="col"
-                    aria-sort={
-                      typeof column === "object" ? column.sort : undefined
-                    }
-                    className={classOf(column)}
-                  >
-                    {typeof column === "object" &&
-                    column.heading !== undefined ? (
-                      <>
-                        <span className="data-heading">{column.heading}</span>
-                        <span className="data-heading-text">
-                          {column.label}
-                        </span>
-                      </>
-                    ) : (
-                      labelOf(column)
-                    )}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            {grouped ? children : <tbody role="rowgroup">{children}</tbody>}
-          </table>
+            <table
+              role="table"
+              aria-label={label}
+              className={joined("table", fixed && "table-fixed")}
+            >
+              {columnWidths !== undefined && (
+                <colgroup>
+                  {columnWidths.map((width, index) => (
+                    <col key={String(index)} className={width} />
+                  ))}
+                </colgroup>
+              )}
+              <thead role="rowgroup">
+                <tr role="row">
+                  {head.map((column) => (
+                    <th
+                      key={labelOf(column)}
+                      role="columnheader"
+                      scope="col"
+                      aria-sort={
+                        typeof column === "object" ? column.sort : undefined
+                      }
+                      className={classOf(column)}
+                    >
+                      {typeof column === "object" &&
+                      column.heading !== undefined ? (
+                        <>
+                          <span className="data-heading">{column.heading}</span>
+                          {!matrix && (
+                            <span className="data-heading-text">
+                              {column.label}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        labelOf(column)
+                      )}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              {grouped ? children : <tbody role="rowgroup">{children}</tbody>}
+            </table>
+          </div>
         </div>
-      </div>
+      </Matrix>
     </Head>
   );
 }
@@ -181,6 +196,7 @@ export function DataRow({
   className?: string;
 }) {
   const head = useHead();
+  const matrix = use(Matrix);
   const [title, ...rest] = cells;
   return (
     <>
@@ -194,17 +210,19 @@ export function DataRow({
           scope="row"
           className={joined("data-title break-words", classOf(head[0]))}
         >
-          {title}
+          {matrix ? <div className="data-title-text">{title}</div> : title}
         </th>
         {rest.map((cell, index) => {
           const column = head[index + 1];
-          const card = index + 1 === lead ? undefined : cardOf(column);
+          // Only a card names its values; a matrix keeps its header in view.
+          const card =
+            matrix || index + 1 === lead ? undefined : cardOf(column);
           return (
             <td
               key={labelOf(column)}
               role="cell"
               data-label={
-                index + 1 === lead || card !== undefined
+                matrix || index + 1 === lead || card !== undefined
                   ? undefined
                   : labelOf(column)
               }

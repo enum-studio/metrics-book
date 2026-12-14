@@ -347,6 +347,7 @@ pages.area_too_long
 pages.block_export_off
 pages.book_group_repeated
 pages.book_too_long
+pages.breakdown_not_offered
 pages.bridge_needs_sum
 pages.column_label_empty
 pages.column_label_long
@@ -439,6 +440,7 @@ policy_tags.rollback_unrecorded
 policy_tags.split_by_tagged
 policy_tags.undeclared
 policy_tags.upstream_untagged
+policy_tags.value_order_tagged
 project.assignments_retired
 project.definition_file
 project.input_type
@@ -551,6 +553,7 @@ secrets.shared_split
 secrets.unknown_name
 secrets.value_on_command_line
 secrets.value_too_large
+semantic.breakdown_metric
 semantic.format_invalid
 semantic.importance_required
 semantic.moves_with_form

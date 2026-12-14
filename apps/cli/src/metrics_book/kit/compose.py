@@ -180,7 +180,9 @@ def _rows(root: yaml.nodes.Node | None, name: str) -> list[Finding]:
                     # and the tiles on either side merge.
                     continue
                 tiles = _tiles(inputs) if key.value == "kpi_tiles" else 0
-                if tiles and rows and rows[-1][-1][2]:
+                # A block with a title starts a row of its own.
+                titled = _get(inputs, "title") is not None
+                if tiles and not titled and rows and rows[-1][-1][2]:
                     rows[-1].append((b, key, tiles))
                 else:
                     rows.append([(b, key, tiles)])

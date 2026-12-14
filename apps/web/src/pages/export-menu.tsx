@@ -162,6 +162,43 @@ function ContextExportMenu({
   const pending =
     request.isPending ||
     (id !== undefined && result?.kind !== "file" && error === null);
+  // One format needs no menu: the button names what it does, and gives way to
+  // the file's own link once that is ready.
+  const [only] = formats;
+  if (formats.length === 1 && only !== undefined)
+    return (
+      <div
+        className="relative flex flex-wrap items-center gap-2"
+        data-export-menu
+      >
+        {result?.kind === "file" ? (
+          <Download
+            key={request.submittedAt}
+            file={result.file}
+            path={page.path}
+            format={format}
+          />
+        ) : (
+          <button
+            type="button"
+            className="mb-button"
+            disabled={pending}
+            onClick={() => {
+              if (only === "present") {
+                present();
+                return;
+              }
+              setFormat(only);
+              request.mutate(only);
+            }}
+          >
+            {only === "present" ? LABELS.present : `Download ${LABELS[only]}`}
+          </button>
+        )}
+        {pending && <p role="status">Preparing {LABELS[format]}…</p>}
+        <Refused error={error} />
+      </div>
+    );
   return (
     // Popover closes itself on focus leaving its panel, Escape and an outside
     // pointer. Its panel renders under body, so a blur check here would close

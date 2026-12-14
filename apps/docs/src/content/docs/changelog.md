@@ -7,7 +7,18 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+Key number tiles unfold into a breakdown. `breakdown: country` on `kpi_tiles`
+gives the section one Show breakdowns button that splits every tile by a
+breakdown its metric already offers in `semantic/metric_values.yml`: amounts
+and counts as shares of one bar, rates on a meter to 100%, the rest as dots on
+one line. Nothing is read until a reader presses it. A metric can name a
+breakdown of its own, and a block of tiles takes a `title`. `value_order` in
+`metric_values.yml` sets the order and colours of a field's values once, for
+every tile. `mb check` refuses an order over a field with a policy tag, and now
+warns about a budget split by one, which it never did. With `change: inline`, a rate's change now reads in points
+("-3.0 pp") instead of percent of a percent. A `trend` shows up to
+six metrics as buttons under their governed names, where it showed three.
+Existing pages stay valid.
 
 ## 0.5.11 (2026-12-14)
 

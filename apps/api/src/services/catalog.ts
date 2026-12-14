@@ -1295,9 +1295,10 @@ function catalogService(
               answer[row.id.slice("metric:".length)] = {
                 label: row.label,
                 format: attrs.format,
-                tags: attrs.tags.filter(
-                  (tag) =>
-                    tag.startsWith("direction:") || tag.startsWith("tier:"),
+                // How a tile reads its number: verdict, size, and the form of
+                // its breakdown.
+                tags: attrs.tags.filter((tag) =>
+                  /^(?:direction|tier|unit|rollup):/u.test(tag),
                 ),
                 values:
                   attrs.values === null ? null : { date: attrs.values.date },
