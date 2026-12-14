@@ -44,6 +44,14 @@ describe("personReadBody", () => {
     );
   });
 
+  it("offers none for an entity page opened without an entity", () => {
+    expect(
+      personReadBody({
+        parameter: { name: "customer", dimension: "c.id", value: "[customer]" },
+      }),
+    ).toBeUndefined();
+  });
+
   it("offers none for an answer it cannot read", () => {
     expect(personReadBody(null)).toBeUndefined();
     expect(personReadBody({ parameter: { value: 7 } })).toBeUndefined();

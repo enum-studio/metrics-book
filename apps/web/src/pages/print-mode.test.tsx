@@ -132,6 +132,28 @@ it("prints an exported statement page as a document: a table in order, with no c
   );
 });
 
+it("prints a table's total as its last row, under the columns that print", async () => {
+  const totalled = { ...DAYS, totals: true };
+  const document_ = page({ blocks: [STATEMENT, { table: totalled }] });
+  await openAt("/pages/sales/overview?export=pdf", (client) => {
+    seed(document_)(client);
+    client.setQueryData(
+      tableQuery(totalled, FILTERS, null, undefined, "person:viewer").queryKey,
+      {
+        ...result(DAY_ROWS, "shop.day"),
+        totals: { visits: 23, refunds: null, gifts: null, credits: 0 },
+      },
+    );
+  });
+  const last = document.querySelector(".print-table tbody tr:last-child");
+  expect(last?.hasAttribute("data-table-total")).toBe(true);
+  expect([...(last?.children ?? [])].map((each) => each.textContent)).toEqual([
+    "Total",
+    "23",
+    "0",
+  ]);
+});
+
 it("leaves out a printed section whose blocks read nothing, and keeps one that reads a value", async () => {
   await openAt(
     "/pages/sales/overview?export=pdf",

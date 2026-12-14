@@ -105,19 +105,29 @@ it("lists pages with our path or the template, and their target", async () => {
               { path: "sales/overview/by market", title: "By market" },
             ],
           },
+          { path: "sales/[partner]", title: "Partner", subpages: [] },
         ],
       },
     ],
+  };
+  const PARAMETER = {
+    name: "partner",
+    dimension: "partners.partner",
+    choices: { dataset: "sales", label: "partners.partner_name" },
   };
   const list = (ui: Ui) =>
     createPageExports({
       gitSha: "abc",
       ui,
-      datasets: {} as never,
+      datasets: { names: () => [] } as never,
       authorizer: allow,
       audit: {} as never,
       pageMarkdown: {} as never,
-      pageService: { getShell: () => Promise.resolve(shell) } as never,
+      pageService: {
+        getShell: () => Promise.resolve(shell),
+        entityOf: (path: string) =>
+          path === "sales/[partner]" ? PARAMETER : null,
+      } as never,
     }).list(person);
   expect((await list(ON)).pages).toEqual([
     {
@@ -134,6 +144,15 @@ it("lists pages with our path or the template, and their target", async () => {
       link: "/pages/sales/overview/by%20market",
       link_target: { kind: "page", key: { path: "sales/overview/by market" } },
     },
+    {
+      path: "sales/[partner]",
+      title: "Partner",
+      parent: null,
+      // Where an agent finds the keys to read this page for.
+      parameter: PARAMETER,
+      link: "/pages/sales/%5Bpartner%5D",
+      link_target: { kind: "page", key: { path: "sales/[partner]" } },
+    },
   ]);
   const off = await list({
     ...OFF,
@@ -142,8 +161,10 @@ it("lists pages with our path or the template, and their target", async () => {
   expect(off.pages.map((page) => page.link)).toEqual([
     "https://app.example.com/p/sales/overview",
     "https://app.example.com/p/sales/overview/by%20market",
+    "https://app.example.com/p/sales/%5Bpartner%5D",
   ]);
   expect((await list(OFF)).pages.map((page) => page.link)).toEqual([
+    null,
     null,
     null,
   ]);

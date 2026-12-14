@@ -28,10 +28,22 @@ import {
   statementValues,
 } from "@metrics-book/charts/profit-and-loss";
 import {
+  compareTableKeys,
+  joinTableRows,
+  refuseSharedKeyMask,
+  tableColumnsQuery,
   tableDataset,
   passOverHidden,
   tableDatasetOrder,
+  TableJoinError,
   tableLabel,
+  tableParts,
+  tableQuery,
+  tableRecordKey,
+  tableSortKey,
+  tableTotal,
+  tableTotalQuery,
+  type TablePart,
 } from "@metrics-book/charts/page-queries";
 import {
   ANONYMOUS_ANSWER_BYTES,
@@ -305,7 +317,7 @@ export function renderPageMarkdown(
 type Deps = {
   queries: Pick<
     QueryService,
-    "queryDataset" | "queryPageDataset" | "weekStarts"
+    "queryDataset" | "queryPageDataset" | "readQueryPage" | "weekStarts"
   >;
   catalog: Pick<
     CatalogService,
@@ -1133,6 +1145,121 @@ export function createPageMarkdown(deps: Deps) {
         return table;
       });
     }
+    /**
+     * Every row of a table whose metric columns come from several datasets,
+     * through the queries the screen sends, joined on the row key. Each is
+     * decided, masked and audited as any other.
+     */
+    async function joinedRows(
+      inputs: CatalogBlock[string],
+      schema: DatasetAnswer,
+      parts: ReturnType<typeof tableParts>,
+      linked: boolean,
+    ) {
+      const dates = await mapReads(parts, tableDate);
+      const options = {
+        entity: entity !== null,
+        recordKey: tableRecordKey(inputs, page.record_types, anonymous),
+        anonymous,
+        range: applied.range,
+      };
+      const [{ dataset }, ...rest] = parts;
+      const built = tableQuery(inputs, schema, {
+        ...options,
+        date: dates[0] ?? null,
+      });
+      if (built === null)
+        throw new Error("The table's dataset does not hold its rows.");
+      const readAll = async ({
+        fields,
+        ...sent
+      }: MarkdownQuery & { fields: { name: string; alias: string }[] }) => {
+        const answer = await query({ ...sent, input }, linked);
+        const rows: Record<string, unknown>[] = [];
+        const add = (result: QueryAnswer["result"]) => {
+          for (const row of result.records)
+            rows.push(
+              Object.fromEntries(
+                fields.map(({ name, alias }) => [
+                  name,
+                  row[result.fields.indexOf(alias)],
+                ]),
+              ),
+            );
+        };
+        add(answer.result);
+        const id = answer.result_id;
+        let cursor = answer.next_cursor;
+        while (id !== null && cursor !== null) {
+          const at = { cursor, page_size: 1000 };
+          const next = await read(() =>
+            deps.queries.readQueryPage(principal, id, at),
+          );
+          add(next.result);
+          cursor = next.next_cursor;
+        }
+        return { answer, rows };
+      };
+      const { aql, key, limit, page_size } = built;
+      const fields = [...built.aliases, ...built.measures];
+      const queries = rest.map(({ dataset, metrics }, index) => ({
+        dataset,
+        ...tableColumnsQuery(key, metrics, {
+          ...options,
+          date: dates[index + 1] ?? null,
+        }),
+      }));
+      const [main, ...others] = await mapReads(
+        [{ dataset, aql, limit, page_size, fields }, ...queries],
+        readAll,
+      );
+      if (main === undefined) throw new Error("The table's rows are missing.");
+      refuseSharedKeyMask(
+        main.answer.masked_fields,
+        fields.find(({ name }) => name === key)?.alias ?? "",
+      );
+      if (anonymous && main.rows.length >= limit) main.rows.length = limit - 1;
+      const rows = joinTableRows(
+        key,
+        main.rows,
+        rest.map((part, index) => ({
+          ...part,
+          rows: others[index]?.rows ?? [],
+          limit,
+        })),
+      );
+      const csv = [main, ...others].flatMap(({ answer }, index) =>
+        linked && answer.result_id !== null
+          ? [
+              `${parts[index]?.dataset ?? ""} /api/v1/query-results/${answer.result_id}.csv`,
+            ]
+          : [],
+      );
+      return { key, rows, csv };
+    }
+    /** The date field a table's query on one dataset filters: its first metric's. */
+    async function tableDate({ dataset, metrics: [first] }: TablePart) {
+      if (first === undefined) return null;
+      return (await metric({ dataset, metric: first })).values?.date ?? null;
+    }
+    /** A table's Total row by metric: one query per dataset, without the rows. */
+    async function tableTotals(parts: readonly TablePart[]) {
+      const totals = await mapReads(
+        parts.filter(({ metrics }) => metrics.length > 0),
+        async (part) => {
+          const { aql, fields } = tableTotalQuery(part.metrics, {
+            date: await tableDate(part),
+            range: applied.range,
+          });
+          const { result } = await query({ dataset: part.dataset, aql, input });
+          return fields.map(({ name, alias }): [string, unknown] => [
+            name,
+            tableTotal(result.records[0]?.[result.fields.indexOf(alias)]),
+          ]);
+        },
+      );
+      return new Map(totals.flat());
+    }
     async function renderBlock(
       kind: string,
       inputs: CatalogBlock[string],
@@ -1263,9 +1390,12 @@ export function createPageMarkdown(deps: Deps) {
             !schema.dimensions.some((field) => field.name === inputs.rows)
           )
             continue;
-          const detail = first
-            ? await metric({ dataset, metric: first.metric })
-            : null;
+          const parts = tableParts(inputs, dataset);
+          const joins = parts.length > 1;
+          const detail =
+            first && !joins
+              ? await metric({ dataset, metric: first.metric })
+              : null;
           const date = detail?.values?.date;
           const qualify = (field: string) =>
             field.includes(".") || !model ? field : `${model.name}.${field}`;
@@ -1365,24 +1495,80 @@ export function createPageMarkdown(deps: Deps) {
               ? ""
               : ` sorts { ${sortAlias} ${direction} }`;
           const linked = !anonymous && page.csv && inputs.csv !== false;
-          const answer = await query(
-            {
-              dataset,
-              aql: `explore { dimensions { ${dimensions.join(", ")} } ${measures.length ? `measures { ${measures.join(", ")} }` : ""} ${date ? `filters { ${rangeFilter(date, applied.range)} }` : ""}${sorts} }`,
-              input,
-              limit: 50000,
-              page_size:
-                typeof inputs.page_size === "number" ? inputs.page_size : 50,
-            },
-            linked,
-          );
+          const size =
+            typeof inputs.page_size === "number" ? inputs.page_size : 50;
+          let joined;
+          try {
+            joined = joins
+              ? await joinedRows(inputs, schema, parts, linked)
+              : null;
+          } catch (error) {
+            if (!(error instanceof TableJoinError)) throw error;
+            text = error.message;
+            break;
+          }
+          const answer =
+            joined === null
+              ? await query(
+                  {
+                    dataset,
+                    aql: `explore { dimensions { ${dimensions.join(", ")} } ${measures.length ? `measures { ${measures.join(", ")} }` : ""} ${date ? `filters { ${rangeFilter(date, applied.range)} }` : ""}${sorts} }`,
+                    input,
+                    limit: 50000,
+                    page_size: size,
+                  },
+                  linked,
+                )
+              : null;
+          /** The shown rows, whichever way they were read. */
+          let shown: {
+            key: string | null;
+            label: unknown;
+            value: (column: Exclude<Column, { kind: "record" }>) => unknown;
+          }[] = [];
+          let total = 0;
+          let csv = "";
+          if (answer !== null) {
+            const { fields, records } = answer.result;
+            shown = records.map((row) => ({
+              key: recordKey(row[fields.indexOf("record_key")]),
+              label: row[fields.indexOf("row_label")],
+              value: (column) => row[fields.indexOf(column.alias)],
+            }));
+            total = answer.total_rows;
+            if (linked && answer.result_id !== null)
+              csv = ` CSV: /api/v1/query-results/${answer.result_id}.csv`;
+          } else if (joined !== null) {
+            const { key, rows } = joined;
+            const { sort } = inputs;
+            const ordered =
+              typeof sort !== "string"
+                ? rows
+                : rows
+                    .map((row) => ({
+                      row,
+                      by: tableSortKey(row[sort]),
+                      tie: tableSortKey(row[key]),
+                    }))
+                    .sort(
+                      (left, right) =>
+                        (direction === "desc" ? -1 : 1) *
+                          compareTableKeys(left.by, right.by) ||
+                        compareTableKeys(left.tie, right.tie),
+                    )
+                    .map(({ row }) => row);
+            shown = ordered.slice(0, size).map((row) => ({
+              key: recordKey(row[key]),
+              label: label === undefined ? null : row[label],
+              value: (column) => row[column.name],
+            }));
+            total = rows.length;
+            if (joined.csv.length > 0)
+              csv = ` CSV of each dataset: ${joined.csv.join(", ")}`;
+          }
           const keys = [
             ...new Set(
-              answer.result.records
-                .map((row) =>
-                  recordKey(row[answer.result.fields.indexOf("record_key")]),
-                )
-                .filter((key) => key !== null),
+              shown.map(({ key }) => key).filter((key) => key !== null),
             ),
           ];
           const records = new Map<string, RecordAnswer[]>();
@@ -1398,17 +1584,11 @@ export function createPageMarkdown(deps: Deps) {
               : { records: [] };
             records.set(type, result.records);
           }
-          const labelAt = answer.result.fields.indexOf("row_label");
-          const rows = answer.result.records.map((row) =>
+          const rows = shown.map(({ key, label, value }) =>
             columns.map((column, index) => {
-              const shown = labelAt < 0 ? null : row[labelAt];
-              if (index === 0 && typeof shown === "string" && shown !== "")
-                return shown;
-              if (column.kind !== "record")
-                return row[answer.result.fields.indexOf(column.alias)];
-              const key = recordKey(
-                row[answer.result.fields.indexOf("record_key")],
-              );
+              if (index === 0 && typeof label === "string" && label !== "")
+                return label;
+              if (column.kind !== "record") return value(column);
               const joined = (records.get(column.type) ?? [])
                 .filter((record) => key !== null && record.key === key)
                 .sort((left, right) =>
@@ -1433,7 +1613,19 @@ export function createPageMarkdown(deps: Deps) {
             ),
             rows,
           );
-          text += `\n\nFirst ${String(answer.result.records.length)} of ${String(answer.total_rows)} rows.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+          if (inputs.totals === true) {
+            const totals = await tableTotals(parts);
+            text += `\n${markdownRow(
+              columns.map((column, index) =>
+                index === 0
+                  ? "Total"
+                  : column.kind === "metric"
+                    ? totals.get(column.name)
+                    : "",
+              ),
+            )}`;
+          }
+          text += `\n\nFirst ${String(shown.length)} of ${String(total)} rows.${inputs.totals === true && shown.length < total ? " The total covers every row." : ""}${csv}`;
           break;
         }
       } else if (kind === "profit_and_loss") {

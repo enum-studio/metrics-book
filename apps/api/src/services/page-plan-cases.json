@@ -310,6 +310,38 @@
       "queries": 2
     },
     {
+      "name": "a table reads one query per dataset and one per dataset's total",
+      "compare": true,
+      "entity": false,
+      "sections": [
+        {
+          "blocks": [
+            {
+              "table": {
+                "rows": "orders.channel",
+                "dataset": "sales",
+                "totals": true,
+                "columns": [
+                  { "metric": "net_sales", "dataset": "sales" },
+                  { "metric": "cost", "dataset": "profit" },
+                  { "metric": "orders", "dataset": "sales" }
+                ]
+              }
+            },
+            {
+              "table": {
+                "rows": "orders.channel",
+                "dataset": "sales",
+                "totals": true,
+                "columns": [{ "metric": "cost", "dataset": "profit" }]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 7
+    },
+    {
       "name": "forty one compared trends pass the bound",
       "compare": true,
       "entity": false,

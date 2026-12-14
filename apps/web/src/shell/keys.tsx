@@ -57,15 +57,12 @@ export function inPanel(target: EventTarget | null) {
   );
 }
 
-/** The project's pages as the rail lists them; entity pages are reached from their rows. */
+/** The project's pages as the rail lists them. */
 export function useShellPages(): ShellPage[] {
   const { data: shell } = useQuery(shellQuery);
   const ui = uiOf(shell);
   return (shell?.groups ?? []).flatMap((group) =>
-    group.pages.filter(
-      (page) =>
-        !page.path.includes("[") && (group.book === true || entryOn(ui, page)),
-    ),
+    group.pages.filter((page) => group.book === true || entryOn(ui, page)),
   );
 }
 

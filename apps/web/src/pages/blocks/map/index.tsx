@@ -25,7 +25,8 @@ import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { pagesSearch } from "../../../url-state";
-import { entityPagePath, trendComparisonName } from "../../filters";
+import { linkedPage } from "../../entity";
+import { trendComparisonName } from "../../filters";
 import { partSource, useBlockRead } from "../../page-read";
 import {
   usePageMetricRead,
@@ -61,7 +62,7 @@ function valueText(
 
 /** The entity page a point opens, when the map links its points. */
 const pointPage = (link: unknown, point: MapPoint) =>
-  typeof link === "string" ? entityPagePath(link, point.key) : null;
+  typeof link === "string" ? linkedPage(link, point.key) : null;
 
 function PointName({ link, point }: { link: unknown; point: MapPoint }) {
   const page = pointPage(link, point);

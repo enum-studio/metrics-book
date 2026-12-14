@@ -937,6 +937,13 @@ sections:
 
 A file named `[partner].yml` is an entity page whose parameter names one
 semantic dimension. `mb page list --json` lists the paths and parameters.
+List it in a `shell.yml` group like any page, its path quoted:
+`{page: "partners/[partner]", icon: handshake}`. The sidebar opens the partner
+the reader opened last, or a searchable list to choose from; a button beside
+the title switches partner and keeps the filters and the tab. Names come from
+the `label` of the page's `statement`, else of a table of partners on it, else
+of the table that links to it (`entity_label` in `mb page list --json`); without
+one the list shows keys, so give one of them a `label`.
 
 A page's sub pages are the files in the folder named after it, shown as tabs
 under its title. `pages/partners/overview.yml` lists them in tab order with
@@ -985,18 +992,23 @@ policy tag (`policy_tags.value_order_tagged`). `title` puts a small
 heading above the block's tiles. The tile picks the form: shares of one bar for
 counts and amounts that add up, a meter for rates, dots for the rest.
 `get_page` gives each breakdown as a table.
-A `table` reads every column from one dataset that holds its rows. Set
-`dataset: sales` when several datasets hold them; otherwise the table
-reads from the first dataset holding its rows, label, columns and the page's
-active filter fields. `label: orders.order_number` shows a display dimension
+A `table` reads its rows from one main dataset. Set `dataset: sales` when
+several datasets hold them. `label: orders.order_number` shows a display dimension
 of the rows' model in the first column while the stable key still links the
 row. `sort: net_sales` with `direction: asc` or `desc` sets the order the
 table opens in; leave `direction` out and a metric sorts highest first, a
 dimension A to Z. A text or date metric, such as a status or latest order date,
 shows as text. Each table keeps its own search, sort and page in the address,
-so two tables with the same rows never share them. `mb check` refuses a
-`dataset` that lacks a column and a table no one dataset can answer
-(`pages.table_dataset`), a label outside the rows' model
+so two tables with the same rows never share them. Metric columns may come
+from several datasets: the main one (`dataset`, else the first in column order
+that answers a metric and holds the rows, label, dimension columns and segments)
+decides the rows, and each other dataset is one more query joined on the row
+key, with an empty cell where nothing matches. `totals: true` adds a Total row:
+each metric over every row by its own query, one per dataset, never a sum of
+the rows; search does not change it. `mb check` refuses a dataset that lacks
+the rows, a filter the page shows or the entity parameter
+(`pages.table_dataset`, naming the metric, dataset and field), `totals` with
+`segments` (`pages.table_totals`), a label outside the rows' model
 (`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
 
 A `map` block places one point per value of `points` (a dimension such as
@@ -1036,7 +1048,9 @@ change in points; it adds to nothing and is never a total or the base. `{section
 top level opens a part with a bold heading (`section: ""` for a plain gap). Totals merge with
 the page's other numbers of their dataset; the columns are one query per dataset. `get_page` gives
 the statement as one table.
-The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
+The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view. A listed
+entity page carries `parameter`: query `dimension`, with `choices.label` for the
+names, on `choices.dataset`, then pass a key as `parameter`.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:
 `{page: partners/cost, icon: coins, badge: number_of_orders}`. The value is a
