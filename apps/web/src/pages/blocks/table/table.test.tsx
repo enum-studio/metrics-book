@@ -527,3 +527,58 @@ it("shows the declared label in the first column while the key links the row", a
   ).toBe("Zest Foods");
   expect(document.querySelector("th button")?.textContent).toBe("Trading name");
 });
+
+it("stays a matrix for figures and short words, and becomes cards for notes, long text and actions", async () => {
+  const long = "Makes outerwear and knitwear for cold coasts and long winters.";
+  const layoutOf = async (inputs: Inputs, status = "watch") => {
+    await openAt("/pages/sales/overview", (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        actions: [ACTION],
+        sections: [{ blocks: [{ table: inputs }] }],
+      });
+      client.setQueryData(
+        tableQuery(inputs, FILTERS, null, undefined, "person:viewer").queryKey,
+        {
+          rows: ROWS.map((row, index) => ({
+            ...row,
+            // One long text anywhere in the answer, on the page shown or not.
+            "shop.status": index === 2 ? status : "watch",
+          })),
+          key: "shop.id",
+          types: {},
+          data: { columns: [], rows: [] },
+          formats: {},
+          csv: "/api/v1/query-results/result.csv",
+          capped: false,
+        },
+      );
+    });
+    const found = {
+      matrix: document.querySelector(".data-matrix") !== null,
+      cards: document.querySelector(".data-table") !== null,
+      select: document.querySelector("[aria-label='Sort rows']") !== null,
+    };
+    close();
+    return found;
+  };
+  const matrix = { matrix: true, cards: false, select: false };
+  const cards = { matrix: false, cards: true, select: true };
+  const figures: Inputs = {
+    rows: "shop.name",
+    columns: [
+      { dimension: "shop.status" },
+      { metric: "sales", dataset: "shop" },
+    ],
+    page_size: 2,
+  };
+  expect(await layoutOf(figures)).toEqual(matrix);
+  expect(await layoutOf(figures, long)).toEqual(cards);
+  expect(await layoutOf({ ...figures, actions: ["add_note"] })).toEqual(cards);
+  const noted = (show: string): Inputs => ({
+    ...figures,
+    columns: [{ record: "note", show }],
+  });
+  expect(await layoutOf(noted("count"))).toEqual(matrix);
+  expect(await layoutOf(noted("latest"))).toEqual(cards);
+});

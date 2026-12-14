@@ -108,8 +108,15 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
 - **The components.** `packages/kit/kit.css` draws the twelve components of
   K3 in `--mb-` tokens only, at the app's sizes: the KPI tile's label,
   value and change, the table's tinted header, the button, the segmented
-  control and the pane take the SPA's sizes. Below 1024 the app draws a
-  card per row on its pages; the kit draws a table as a divided list,
+  control and the pane take the SPA's sizes. Below 1024, and in a column
+  narrower than 56rem, the app draws a card per row for a list whose rows
+  are read one by one: a row with a long text, a note or actions. A list
+  whose rows are compared down their columns is a matrix (`DataTable` with
+  `matrix`, `data-matrix.css`): it stays a table at every width, its first
+  column held at the left edge while the rest scrolls inside its own frame,
+  as the pivot's does. A page's `table` block picks the matrix on its own
+  when every text after the first column is 40 characters or less and it
+  shows no latest note and no action. The kit draws a table as a divided list,
   because the kit's table sits inside a card, where a card per row would
   nest borders. Its column labels have empty alternative text, so a
   screen reader does not hear a label twice. KPI tiles wrap at 14rem or
