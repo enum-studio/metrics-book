@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { catalogKept } from "./catalog-kept.js";
 import {
   type MaskedOutput,
   type PlanTags,
@@ -55,24 +56,12 @@ export type Placements = ReadonlyMap<
   ReadonlyMap<string, readonly string[]>
 >;
 
-type Kept = {
-  outputs: readonly MaskedOutput[];
-  bytes: number;
-  /** The catalog's proofs it is kept in, to drop it from them. */
-  proofs: Map<string, Kept>;
-  key: string;
-};
-const kept = new WeakMap<object, Map<string, Kept>>();
-/** Every kept proof, used longest ago first. */
-const order = new Set<Kept>();
-let keptBytes = 0;
+const kept = catalogKept<readonly MaskedOutput[]>({
+  perCatalog: PROOFS_PER_CATALOG,
+  maxBytes: PLAN_PROOF_MAX_BYTES,
+  budgetBytes: PLAN_PROOFS_BUDGET_BYTES,
+});
 let proved = 0;
-
-const drop = (proof: Kept) => {
-  if (!order.delete(proof)) return;
-  keptBytes -= proof.bytes;
-  if (proof.proofs.get(proof.key) === proof) proof.proofs.delete(proof.key);
-};
 
 /** What a proof is counted as: two bytes a character and a slot a string. */
 const weigh = (outputs: readonly MaskedOutput[]) => {
@@ -154,43 +143,15 @@ export async function provedPlan(
   placements: Placements,
 ): Promise<readonly MaskedOutput[]> {
   const key = proofKey(sql, tags, placements);
-  const found = kept.get(catalog)?.get(key);
-  if (found !== undefined) {
-    // Most recently used last, in both orders: the proof used longest ago
-    // goes first, whichever limit drops it.
-    order.delete(found);
-    order.add(found);
-    found.proofs.delete(key);
-    found.proofs.set(key, found);
-    return found.outputs;
-  }
+  const found = kept.get(catalog, key);
+  if (found !== undefined) return found;
   proved++;
   const proof = await verifyMaskedPlan(sql, tags);
   const bytes = weigh(proof);
+  // Too large to keep: used as it is, without a frozen copy.
   if (bytes > PLAN_PROOF_MAX_BYTES) return proof;
   const outputs = frozen(proof);
-  // Read after the proof: another first proof of this catalog may have made
-  // its map while this one ran.
-  let proofs = kept.get(catalog);
-  if (proofs === undefined) {
-    proofs = new Map();
-    kept.set(catalog, proofs);
-  }
-  const earlier = proofs.get(key);
-  if (earlier !== undefined) drop(earlier);
-  const entry: Kept = { outputs, bytes, proofs, key };
-  proofs.set(key, entry);
-  order.add(entry);
-  keptBytes += bytes;
-  if (proofs.size > PROOFS_PER_CATALOG)
-    for (const each of proofs.values()) {
-      drop(each);
-      break;
-    }
-  for (const oldest of order) {
-    if (keptBytes <= PLAN_PROOFS_BUDGET_BYTES) break;
-    drop(oldest);
-  }
+  kept.keep(catalog, key, outputs, bytes);
   return outputs;
 }
 
@@ -201,5 +162,6 @@ export function planProofsRun(): number {
 
 /** What every catalog's kept proofs hold now, for tests. */
 export function planProofsKept(): { proofs: number; bytes: number } {
-  return { proofs: order.size, bytes: keptBytes };
+  const { values, bytes } = kept.size();
+  return { proofs: values, bytes };
 }

@@ -1,0 +1,181 @@
+import pg from "pg";
+import { afterAll, expect, it } from "vitest";
+import { roleUrl } from "../../test/database.js";
+import { serveFlaggedRun } from "../../test/lineage-flags.js";
+import { planNames } from "../semantic/masked-plan.js";
+import { readRunsInForce } from "./lineage-flags.js";
+import {
+  BIND_MAX_BYTES,
+  boundPlan,
+  createPlacementReader,
+  planBinds,
+} from "./query-masking.js";
+
+// A plan's binding to the recorded columns is kept with its tag catalog
+// (catalog-kept.ts, threat model: "A masked plan's proof is kept with its tag
+// catalog"). These prove a kept binding is only ever the answer
+// refuseUnrecorded would give again: another plan or another catalog binds
+// afresh, a publish or a rollback is another catalog, a refusal is never
+// kept, and a kept binding cannot be changed.
+
+type Catalog = Parameters<typeof boundPlan>[0];
+
+/** A catalog whose served run recorded `columns` for each relation. */
+const recording = (columns: Record<string, string[]>): Catalog =>
+  ({
+    recorded: {
+      run: "run_1",
+      relations: new Set(Object.keys(columns)),
+      columns: new Map(
+        Object.entries(columns).map(([mart, names]) => [mart, new Set(names)]),
+      ),
+    },
+    served: new Map(),
+    models: new Map(),
+  }) as unknown as Catalog;
+
+const reads = (column: string, relation = "orders") =>
+  `select "${relation}"."${column}" as c from marts.${relation} "${relation}"`;
+
+async function bind(catalog: Catalog, sql: string) {
+  return boundPlan(catalog, sql, await planNames(sql));
+}
+
+/** How many bindings `work` made refuseUnrecorded work out. */
+async function bindsDuring(work: () => Promise<unknown>) {
+  const before = planBinds().bound;
+  await work();
+  return planBinds().bound - before;
+}
+
+it("keeps a binding for the same catalog and plan", async () => {
+  const catalog = recording({ orders: ["customer", "total"] });
+  const first = await bind(catalog, reads("customer"));
+  let again: unknown;
+  expect(
+    await bindsDuring(async () => {
+      again = await bind(catalog, reads("customer"));
+    }),
+  ).toBe(0);
+  expect(again).toBe(first);
+});
+
+it("never reuses a binding for another plan", async () => {
+  const catalog = recording({ orders: ["customer"] });
+  await bind(catalog, reads("customer"));
+  // The same catalog: a plan reading a column the record does not list is
+  // refused, not answered with the first plan's binding.
+  await expect(bind(catalog, reads("secret"))).rejects.toMatchObject({
+    status: 503,
+    field: "orders.secret",
+  });
+});
+
+it("never reuses a binding across catalogs", async () => {
+  const listed = recording({ orders: ["customer"] });
+  await bind(listed, reads("customer"));
+  // A publish whose record no longer lists the column is a new catalog.
+  await expect(
+    bind(recording({ orders: ["total"] }), reads("customer")),
+  ).rejects.toMatchObject({ status: 503 });
+  // A new catalog with the same record binds afresh too.
+  expect(
+    await bindsDuring(() =>
+      bind(recording({ orders: ["customer"] }), reads("customer")),
+    ),
+  ).toBe(1);
+});
+
+it("never keeps a refusal", async () => {
+  const catalog = recording({ orders: ["customer"] });
+  expect(
+    await bindsDuring(async () => {
+      await expect(bind(catalog, reads("secret"))).rejects.toThrow();
+      await expect(bind(catalog, reads("secret"))).rejects.toThrow();
+    }),
+  ).toBe(2);
+});
+
+it("hands out a kept binding no caller can change", async () => {
+  const catalog = recording({ orders: ["customer"] });
+  const output = await bind(catalog, reads("customer"));
+  expect(output).toBeDefined();
+  expect(() => {
+    (output?.segments as unknown[]).push({ columns: [] });
+  }).toThrow(TypeError);
+  expect(() => {
+    (output?.segments[0]?.columns as (string | null)[]).push("secret");
+  }).toThrow(TypeError);
+  expect(await bind(catalog, reads("customer"))).toEqual(output);
+});
+
+it("never keeps a binding above BIND_MAX_BYTES", async () => {
+  const columns = Array.from({ length: 1500 }, (_, n) => `column_${String(n)}`);
+  const catalog = recording({ orders: columns });
+  const plan = `select ${columns.map((column) => `"orders"."${column}"`).join(", ")} from marts.orders "orders"`;
+  const kept = planBinds().values;
+  expect(
+    await bindsDuring(async () => {
+      await bind(catalog, plan);
+      await bind(catalog, plan);
+    }),
+  ).toBe(2);
+  expect(planBinds().values).toBe(kept);
+  // 1,500 outputs at 64 bytes a slot at least are above the limit.
+  expect(1500 * 64).toBeGreaterThan(BIND_MAX_BYTES);
+});
+
+const db = new pg.Pool({ connectionString: roleUrl("migrator") });
+const api = new pg.Pool({ connectionString: roleUrl("api_rw") });
+afterAll(() => Promise.all([db.end(), api.end()]));
+
+it("never serves a binding across a publish or a rollback", async () => {
+  const plan =
+    'select "binds_mart"."customer" as c from marts.binds_mart "binds_mart"';
+  const first = await serveFlaggedRun(
+    db,
+    {},
+    {
+      catalogColumns: false,
+      columns: { "dbt_column:binds_mart.customer": { tags: [] } },
+    },
+  );
+  const read = createPlacementReader(api);
+  const catalogOf = async () => read("orders", await readRunsInForce(api));
+  let second: Awaited<ReturnType<typeof serveFlaggedRun>> | undefined;
+  try {
+    const before = await catalogOf();
+    expect(await bindsDuring(() => bind(before, plan))).toBe(1);
+    const again = await catalogOf();
+    expect(again).toBe(before);
+    expect(await bindsDuring(() => bind(again, plan))).toBe(0);
+
+    // A publish whose lineage record does not list the column: the plan the
+    // last generation bound is refused under the new one.
+    second = await serveFlaggedRun(
+      db,
+      {},
+      {
+        catalogColumns: false,
+        columns: { "dbt_column:binds_mart.total": { tags: [] } },
+      },
+    );
+    const published = await catalogOf();
+    expect(published).not.toBe(before);
+    await expect(bind(published, plan)).rejects.toMatchObject({
+      status: 503,
+      field: "binds_mart.customer",
+    });
+
+    // A rollback to the first generation binds by its own record again, and
+    // the refusal of the second was not kept for it.
+    await second.drop();
+    second = undefined;
+    const rolledBack = await catalogOf();
+    expect(rolledBack).not.toBe(published);
+    expect(await bind(rolledBack, plan)).toBeDefined();
+  } finally {
+    await second?.drop();
+    await first.drop();
+  }
+});

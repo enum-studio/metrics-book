@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
+import { catalogKept } from "./catalog-kept.js";
 import { provedPlan } from "./plan-proofs.js";
 import {
   decideTags,
@@ -691,6 +692,75 @@ function createValidatedPlacementReader(pool: Pool, catalogs: number) {
       .map(([dataset]) => dataset);
   };
   return Object.assign(read, { kept });
+}
+
+/** At most this many plans' bindings are kept per tag catalog. */
+export const BINDS_PER_CATALOG = 1024;
+/** A binding counted above this is used and not kept. */
+export const BIND_MAX_BYTES = 64 * 1024;
+/** What every catalog's kept bindings together may hold. */
+export const BINDS_BUDGET_BYTES = 4 * 1024 * 1024;
+const binds = catalogKept<PlanOutput>({
+  perCatalog: BINDS_PER_CATALOG,
+  maxBytes: BIND_MAX_BYTES,
+  budgetBytes: BINDS_BUDGET_BYTES,
+});
+let bound = 0;
+
+/** A binding counted as two bytes a character and a slot a string or segment. */
+function bindBytes(output: PlanOutput): number {
+  let bytes = 512;
+  for (const segment of output.segments) {
+    bytes += 64 + 2 * (segment.open?.length ?? 0);
+    for (const column of segment.columns)
+      bytes += 64 + 2 * (column?.length ?? 0);
+  }
+  return bytes;
+}
+
+const frozenOutput = (output: PlanOutput): PlanOutput =>
+  Object.freeze({
+    segments: Object.freeze(
+      output.segments.map((segment) =>
+        Object.freeze({
+          ...segment,
+          columns: Object.freeze([...segment.columns]),
+        }),
+      ),
+    ),
+  }) as PlanOutput;
+
+/**
+ * refuseUnrecorded's answer for this plan against this catalog: a plan that
+ * bound is kept under the catalog object and a sha256 of its text, and served
+ * again only for exactly those. The binding reads nothing but the plan's
+ * names, which its text decides, and the catalog's record, served marts and
+ * models, which a new catalog object replaces on any catalog write, publish
+ * or rollback. A refusal is never kept.
+ */
+export function boundPlan(
+  catalog: TagCatalog,
+  sql: string,
+  names: PlanNames,
+): PlanOutput | undefined {
+  if (catalog.recorded === null) return undefined;
+  const key = createHash("sha256").update(sql).digest("base64");
+  const found = binds.get(catalog, key);
+  if (found !== undefined) return found;
+  bound++;
+  const output = refuseUnrecorded(catalog, names);
+  if (output === undefined) return output;
+  const bytes = bindBytes(output);
+  // Too large to keep: used as it is, without a frozen copy.
+  if (bytes > BIND_MAX_BYTES) return output;
+  const kept = frozenOutput(output);
+  binds.keep(catalog, key, kept, bytes);
+  return kept;
+}
+
+/** How many plans refuseUnrecorded has bound, and what is kept, for tests. */
+export function planBinds(): { bound: number; values: number; bytes: number } {
+  return { bound, ...binds.size() };
 }
 
 /**
@@ -1524,7 +1594,7 @@ async function readMasking(
       // every semantic tag of the models it reads, before anfra runs it.
       const names = await planNames(sql);
       refuseLineage(catalog, names);
-      lastOutput = refuseUnrecorded(catalog, names);
+      lastOutput = boundPlan(catalog, sql, names);
       const touched: string[] = names.everything ? [...catalog.all] : [];
       for (const name of names.columns)
         touched.push(
