@@ -216,8 +216,12 @@ request begins, and a resource's attributes are part of the question. What
 it does not see is the clock: a policy condition on `now()` is read once per
 question, as of its first asking. An answer is kept at most 5 s
 (`MAX_AGE_MS`), so a long stream asks again. A failed check leaves nothing
-behind, and the next asking calls Cerbos. Work no HTTP request started has
-no memo, and the sync lane's own
+behind, and the next asking calls Cerbos. The answer warm-up
+(`services/answer-warm-up.ts`), which reads pages as each reader shape would,
+opens a memo for each set of reads it runs side by side, as a request does:
+without one, a cold start's warm-up asked Cerbos every question of every read
+and every query in a check of its own, beside the first person's read. Other
+work no HTTP request started has no memo, and the sync lane's own
 check, with its reserved slot and 1 s deadline, never uses one. `decide`,
 which returns the outputs an audit rests on, and `hasAdminPermission` ask
 every time.
