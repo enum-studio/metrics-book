@@ -32,6 +32,7 @@ from metrics_book.semantic_rules.breakdown_metric import breakdown_metric_warnin
 from metrics_book.semantic_rules.calendar_replay import calendar_replay_warnings
 from metrics_book.semantic_rules.goals import check_goals
 from metrics_book.semantic_rules.golden import check_golden
+from metrics_book.semantic_rules.linked_files import linked_files
 from metrics_book.semantic_rules.pages import check_pages
 from metrics_book.semantic_rules.raw_sql import check_raw_sql
 from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
@@ -66,9 +67,14 @@ def run_rules(
     house_style: bool = False,
     exceptions: Exceptions | None = None,
 ) -> list[Problem]:
-    blocks = read_repo(root)
+    findings = list(linked_files(root))
+    try:
+        blocks = read_repo(root)
+    except (AmlReadError, OSError, UnicodeDecodeError):
+        if findings:
+            return findings  # name the link, not what reading through it met
+        raise
     validate_row_policy_sources(blocks)
-    findings: list[Problem] = []
     for rules in RULE_SETS:
         if rules is check_pages and any(
             problem.code == codes.GOALS_INVALID
