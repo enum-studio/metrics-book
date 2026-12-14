@@ -456,6 +456,7 @@ export function createCompilePagesAhead(deps: {
     // Inside the window before 00:00 UTC, once a day.
     const at = now();
     if (
+      !stopped &&
       deps.compileTomorrow !== undefined &&
       aheadOfMidnightAt(at) === at &&
       tomorrowDone !== nextUtcDayOf(at)

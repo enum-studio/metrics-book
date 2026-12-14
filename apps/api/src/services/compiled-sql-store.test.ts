@@ -660,6 +660,10 @@ describe("compiled SQL shared across api processes", () => {
       requests: () => new Promise((give) => (plan = give)),
       settled: () => undefined,
     });
+    // The api shuts down while the boot still compiles: the pass ends.
+    expect(
+      await store.compilePlanned([request(`${SALES}  `)], () => true),
+    ).toMatchObject({ kept: 0, stopped: true });
     const later = `${SALES} `;
     const pass = store.compilePlanned([request(later)]);
     await delay(200);
@@ -667,9 +671,6 @@ describe("compiled SQL shared across api processes", () => {
     plan([request(SALES)]);
     expect(await pass).toMatchObject({ asked: 1, kept: 1 });
     expect(compiles.slice(-2)).toEqual([SALES, later]);
-    expect(
-      await store.compilePlanned([request(`${SALES}  `)], () => true),
-    ).toMatchObject({ kept: 0, stopped: true });
   });
 
   it("compiles a later pass only while no reader waits for anfra", async () => {

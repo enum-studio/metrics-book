@@ -100,6 +100,8 @@ export const RECOMPILED_AT_BOOT = AHEAD_PER_PROCESS;
  * start about a minute (stack/compose.yml).
  */
 export const BOOT_COMPILE_MS = 20_000;
+/** How often a later pass that waits for them looks whether the api stops. */
+const BOOT_LOOK_MS = 250;
 /** A SQL row larger than the evidence table's bound is not stored. */
 export const STORED_SQL_BYTES = 262_144;
 /** used_at is written at most this often for one row. */
@@ -788,6 +790,18 @@ export function sharedCompiledSql(options: {
   });
   // What the boot still compiles after it stopped waiting (BOOT_COMPILE_MS).
   let booting: Promise<void> | undefined;
+  /** Waits for the boot's compiles, or until `stop` says so. */
+  const bootEnded = async (stop: () => boolean) => {
+    let ended = booting === undefined;
+    void booting?.then(() => {
+      ended = true;
+    });
+    while (!ended && !closed && !stop())
+      await Promise.race([
+        booting,
+        new Promise((resolve) => setTimeout(resolve, BOOT_LOOK_MS).unref()),
+      ]);
+  };
   const planned = (requests: readonly AheadRequest[]) =>
     admittedAll(requests).map((request) => ({
       ...request,
@@ -824,7 +838,7 @@ export function sharedCompiledSql(options: {
     recentDatasets: async (limit) =>
       (await probeOrder(pool, catalog)).slice(0, limit),
     compilePlanned: async (requests, stop = () => false) => {
-      await booting;
+      await bootEnded(stop);
       return compileAhead(
         plannedDeps(() => closed || stop()),
         planned(requests),
@@ -832,7 +846,7 @@ export function sharedCompiledSql(options: {
       );
     },
     compilePlannedTomorrow: async (requests, stop = () => false) => {
-      await booting;
+      await bootEnded(stop);
       const all = planned(requests);
       // Stops at the day's turn, as compileNextDay does: what is left is the
       // new day's, which its readers compile.
