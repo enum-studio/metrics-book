@@ -324,6 +324,9 @@ class JobContext:
     ) -> None:
         self.sync_environment = sync_environment
         self.saved_manifest: Mapping[str, object] | None = None
+        # The manifest.json and catalog.json dbt wrote about this run's build,
+        # as the lineage step read them (catalog/dbt.py, keep_artifacts).
+        self.docs_artifacts: tuple[bytes, bytes] | None = None
         self.benchmark_environment = benchmark_environment
         self.connection = connection
         self.run_id = run_id

@@ -28,6 +28,7 @@ from metrics_book_runner.catalog.dbt import (
     mart_relations,
     read_artifacts,
     read_dbt,
+    take_artifacts,
 )
 from metrics_book_runner.catalog.embed import (
     BATCH_SIZE,
@@ -260,11 +261,15 @@ def run(context: JobContext) -> None:
     digest = ""
     embedder: Embedder | None = None
     try:
-        with tempfile.TemporaryDirectory(prefix="mb_catalog_") as directory:
-            root = Path(directory).resolve()
-            share_directory(root)
-            generate_artifacts(context, root)
-            manifest, catalog = read_artifacts(root)
+        # A chain's lineage step already had dbt describe the build now served.
+        artifacts = take_artifacts(context)
+        if artifacts is None:
+            with tempfile.TemporaryDirectory(prefix="mb_catalog_") as directory:
+                root = Path(directory).resolve()
+                share_directory(root)
+                generate_artifacts(context, root)
+                artifacts = read_artifacts(root)
+        manifest, catalog = artifacts
         sources = read_sources(
             context.project.root, context.warehouse, context.project.stack.schedules
         )
