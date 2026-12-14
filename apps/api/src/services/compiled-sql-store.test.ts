@@ -451,18 +451,14 @@ describe("compiled SQL shared across api processes", () => {
   });
 
   it("reads back at most its byte budget at boot", async () => {
-    const day = utcDayOf(Date.now());
     const size = 250_000;
     const rows = Math.ceil((PRELOADED_SQL_BYTES * 1.25) / size);
-    await migrator.query(
-      `insert into compiled_sql
-         (key, compiler, dataset, aql, semantic_source_digest, utc_day, sql, used_at)
-       select encode(sha256(convert_to('row ' || n, 'UTF8')), 'hex'),
-              'anfra 0.25.1; week monday', 'ecommerce_sales', 'explore { }',
-              $1, $2, repeat('x', $3), clock_timestamp() - make_interval(secs => n)
-         from generate_series(1, $4) n`,
-      [DIGEST, day, size, rows],
-    );
+    const writer = apiProcess();
+    for (let at = 0; at < rows; at += 1) {
+      const asked = compile(`explore { measures { m${String(at)} } }`);
+      writer.store.set(asked.key, held("x".repeat(size)), asked);
+    }
+    await stored(rows);
     const report = await apiProcess().store.warm();
     expect(report.preloaded).toBe(Math.floor(PRELOADED_SQL_BYTES / size));
   });

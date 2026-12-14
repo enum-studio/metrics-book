@@ -47,9 +47,12 @@ const COLUMNS: CompiledColumn[] = [
   },
 ];
 // Keys in an order jsonb does not keep.
-const INPUT = {
+const INPUT: QueryTransforms = {
+  sorts: [],
   filters: [{ values: ["DK", "SE"], operator: "is", field: "orders.country" }],
-} as unknown as QueryTransforms;
+  dateDrills: [],
+  conditions: [],
+};
 
 const request = (aql = "explore { measures { order_count } }") => ({
   dataset: "ecommerce_sales",
