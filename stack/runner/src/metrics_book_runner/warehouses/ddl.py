@@ -50,6 +50,25 @@ def string_literal(path: Path | str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
+def cast_parameter(text: str) -> str:
+    """A query that casts its one bound parameter to a checked column type:
+    DuckDB binds no type."""
+    return f"select cast(? as {column_type(text)})"
+
+
+def equals_bound(
+    connection: duckdb.DuckDBPyConnection, expression: str, value: object
+) -> bool:
+    """Whether a SQL expression equals a bound value. A view holds no bound
+    value, so its caller writes one as SQL text, built from this module's
+    quoting, and proves here that the text means the value. The expression is
+    SQL from the caller: the Semgrep rule treats it as a query on its way in."""
+    row = connection.execute(
+        f"select ({expression}) is not distinct from ?", [value]
+    ).fetchone()
+    return row == (True,)
+
+
 def create_schema(connection: duckdb.DuckDBPyConnection, schema: str) -> None:
     connection.execute(f"create schema {identifier(schema)}")
 
@@ -61,6 +80,15 @@ def create_view_over_parquet(
         f"create view {identifier(schema)}.{identifier(view)} "
         f"as from read_parquet({string_literal(parquet)})"
     )
+
+
+def create_view_as(
+    connection: duckdb.DuckDBPyConnection, schema: str, view: str, body: str
+) -> None:
+    """A view over body, SQL its caller built from this module's quoting: DuckDB
+    binds no parameter in a view. The Semgrep rule treats body as a query on its
+    way in."""
+    connection.execute(f"create view {identifier(schema)}.{identifier(view)} as {body}")
 
 
 def create_empty_view(

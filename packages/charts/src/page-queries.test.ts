@@ -19,8 +19,11 @@ import {
   pivotAliases,
   breakdownAql,
   breakdownCategories,
+  breakdownColours,
   breakdownForm,
   breakdownGroups,
+  breakdownUnsplit,
+  pivotLabel,
   pivotMetricPlanned,
   pivotOf,
   pivotParts,
@@ -898,6 +901,39 @@ describe("tile breakdowns", () => {
     expect(breakdownCategories(many, [], (each) => many.indexOf(each))[0]).toBe(
       "i",
     );
+  });
+
+  it("gives every shown category a colour of its own, declared ones theirs", () => {
+    const order = ["a", "b", "c"];
+    expect([...breakdownColours(["b", "x"], order)]).toEqual([
+      ["b", 1],
+      ["x", 3],
+    ]);
+    // One of three declared occurs, with seven others: no shown row is grey.
+    const full = breakdownColours(["b", ..."stuvwxyz"], order);
+    expect(full.get("b")).toBe(1);
+    expect(full.has("z")).toBe(false);
+    expect([...full.values()].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    const none = pivotLabel(null);
+    expect(breakdownCategories([none, "a"], [none, "a"], () => 0)).toEqual([
+      "a",
+      none,
+    ]);
+  });
+
+  it("calls a metric unsplit when the api says so, or cannot check one repeated number", () => {
+    const repeated = { code: "repeated_total", field: "shop.net_sales" };
+    expect(
+      breakdownUnsplit(
+        [{ code: "breakdown_not_applied", metric: "shop.net_sales" }],
+        "net_sales",
+      ),
+    ).toBe(true);
+    // Checked and split: two countries may well hold the same number.
+    expect(breakdownUnsplit([repeated], "net_sales")).toBe(false);
+    const unchecked = [repeated, { code: "warnings_not_checked" }];
+    expect(breakdownUnsplit(unchecked, "net_sales")).toBe(true);
+    expect(breakdownUnsplit(unchecked, "orders")).toBe(false);
   });
 
   it("stacks only parts that make up the tile's value, and puts a rate on a meter", () => {

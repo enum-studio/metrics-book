@@ -1151,12 +1151,12 @@ describe("the link", () => {
     );
     expect(account.rows).toEqual([]);
     // api_rw reads no hash and no link but through their functions.
-    for (const table of ["password_credential", "password_link"])
-      await expect(
-        pool.query(`select * from ${table} limit 1`),
-      ).rejects.toMatchObject({
-        code: "42501",
-      });
+    await expect(
+      pool.query("select * from password_credential limit 1"),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      pool.query("select * from password_link limit 1"),
+    ).rejects.toMatchObject({ code: "42501" });
   });
 
   it("refuses a weak or mistyped password and keeps the link live", async () => {

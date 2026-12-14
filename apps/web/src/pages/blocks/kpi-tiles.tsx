@@ -122,7 +122,7 @@ export function changeHint({
   // A rate moves in points, as the tile's own change says.
   const amount = (change: number, signDisplay: "never" | "exceptZero") =>
     percentFormat(format)
-      ? pointsText(change, { ...brand, signDisplay })
+      ? pointsText(change, format, { ...brand, signDisplay })
       : formatDifference(change, format, { ...brand, signDisplay });
   // "Level with" follows the tile's verdict: the percent decides when there is
   // one. An amount that rounds to zero beside a percent that does not is said
@@ -334,7 +334,7 @@ function TileView({
     delta === null
       ? null
       : points
-        ? verdict(delta, direction, null, pointsRoundToZero(delta))
+        ? verdict(delta, direction, null, pointsRoundToZero(delta, format))
         : verdict(
             delta,
             direction,
@@ -446,7 +446,7 @@ function TileView({
             <span>
               {changeArrow(delta, result)}
               {points
-                ? pointsText(delta, brand)
+                ? pointsText(delta, format, brand)
                 : percent !== null
                   ? changeText(percent, brand)
                   : formatDifference(delta, format, {
@@ -591,7 +591,7 @@ function GroupedTiles({
   if (viewer == null) return <Loading what="the tiles" />;
   return metrics.map((metric, index) => (
     <TileView
-      key={`${metric.dataset}.${metric.metric}`}
+      key={`${String(index)} ${metric.dataset}.${metric.metric}`}
       metric={metric}
       filters={props.filters}
       data={tiles.data?.[index]?.data}
@@ -644,7 +644,7 @@ export default function KpiTiles(props: BlockProps) {
         // The page read merges what one query can answer: each tile reads its own parts.
         metrics.map((metric, index) => (
           <Tile
-            key={`${metric.dataset}.${metric.metric}`}
+            key={`${String(index)} ${metric.dataset}.${metric.metric}`}
             metric={metric}
             props={props}
             brand={brand}
@@ -667,7 +667,7 @@ export default function KpiTiles(props: BlockProps) {
       ) : (
         metrics.map((metric, index) => (
           <Tile
-            key={`${metric.dataset}.${metric.metric}`}
+            key={`${String(index)} ${metric.dataset}.${metric.metric}`}
             metric={metric}
             props={props}
             brand={brand}

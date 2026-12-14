@@ -3,7 +3,7 @@
 Decided on 9 December 2026: the `duckdb` warehouse builds marts in DuckLake.
 Martin approved the implementation spec,
 `docs/specs/2026-12-09-ducklake-marts.md`, which is what was built. The
-evidence is in `stack/probe/ducklake/README.md`. Its numbers come from a
+evidence is in [evidence/ducklake/README.md](evidence/ducklake/README.md). Its numbers come from a
 shared laptop and are indicative, not a VM verdict.
 
 This record is the case that led there. The spec changes four things below,

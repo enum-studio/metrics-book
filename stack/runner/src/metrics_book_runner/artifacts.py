@@ -140,8 +140,12 @@ def fields(
 
 
 def read_json(path: Path) -> dict[str, Any]:
+    return parse_json(read_file(path))
+
+
+def parse_json(data: bytes) -> dict[str, Any]:
     try:
-        return fields(json.loads(read_file(path)), {})
+        return fields(json.loads(data), {})
     except (ValueError, RecursionError) as error:
         raise ArtifactError("artifact is invalid JSON") from error
 

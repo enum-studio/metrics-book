@@ -249,6 +249,32 @@ export const breakdownAql = (group: BreakdownGroup, range: Range) =>
       ", ",
     )} } filters { ${rangeFilter(group.date, range)} } sorts { category asc } }`;
 
+/** A breakdown's category as its row reads it. An empty text and a missing value are two rows of the query, so they keep two names. */
+export const breakdownLabel = (value: unknown) =>
+  value === "" ? "Blank" : pivotLabel(value);
+
+/**
+ * Whether the dimension does not split the metric, so every category would
+ * repeat its total: the query service says so, or it could not check yet and
+ * the answer holds one number throughout.
+ */
+export function breakdownUnsplit(
+  warnings: readonly { code: string; metric?: string; field?: string }[],
+  metric: string,
+): boolean {
+  const names = (value: string | undefined) =>
+    value?.split(".").at(-1) === metric;
+  const unchecked = warnings.some(
+    ({ code }) =>
+      code === "warnings_incomplete" || code === "warnings_not_checked",
+  );
+  return warnings.some(
+    (warning) =>
+      (warning.code === "breakdown_not_applied" && names(warning.metric)) ||
+      (unchecked && warning.code === "repeated_total" && names(warning.field)),
+  );
+}
+
 /**
  * A breakdown's categories in the one order every tile of a block keeps, so a
  * category has one place and one colour: the declared ones first, then the
@@ -260,9 +286,12 @@ export function breakdownCategories(
   order: readonly string[],
   size: (category: string) => number,
 ): string[] {
-  const declared = order.filter((each) => found.includes(each));
+  const missing = pivotLabel(null);
+  const declared = order.filter(
+    (each) => each !== missing && found.includes(each),
+  );
   const rest = found.filter(
-    (each) => !declared.includes(each) && each !== pivotLabel(null),
+    (each) => !declared.includes(each) && each !== missing,
   );
   return [
     ...declared,
@@ -271,8 +300,35 @@ export function breakdownCategories(
         ? size(b) - size(a) || a.localeCompare(b)
         : a.localeCompare(b),
     ),
-    ...(found.includes(pivotLabel(null)) ? [pivotLabel(null)] : []),
+    ...(found.includes(missing) ? [missing] : []),
   ];
+}
+
+/**
+ * Each shown category's colour, by its place in the palette. A declared value
+ * has the colour of its place in the order, so it keeps it while others come
+ * and go; the rest take the colours no declared value has, then those of
+ * declared values that are not shown. Past `BREAKDOWN_SHOWN` there is none.
+ */
+export function breakdownColours(
+  categories: readonly string[],
+  order: readonly string[],
+): Map<string, number> {
+  const shown = categories.slice(0, BREAKDOWN_SHOWN);
+  const own = new Map(
+    shown.flatMap((each): [string, number][] => {
+      const place = order.indexOf(each);
+      return place >= 0 && place < BREAKDOWN_SHOWN ? [[each, place]] : [];
+    }),
+  );
+  const taken = new Set(own.values());
+  const free = Array.from({ length: BREAKDOWN_SHOWN }, (_, place) => place)
+    .filter((place) => !taken.has(place))
+    .sort(
+      (a, b) => Number(a < order.length) - Number(b < order.length) || a - b,
+    );
+  for (const each of shown) if (!own.has(each)) own.set(each, free.shift()!);
+  return own;
 }
 
 /**

@@ -259,7 +259,10 @@ function ReportSection({
       <section>
         {title && <h2 id={anchor ?? sectionAnchor(title)}>{title}</h2>}
         <div className="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6">
-          {children}
+          {/* A guide's blocks each draw their own toggle; its picture draws none. */}
+          <SectionBreakdowns value={interactive ? undefined : false}>
+            {children}
+          </SectionBreakdowns>
         </div>
       </section>
     );
@@ -302,6 +305,7 @@ function ReportSection({
           {(open || !collapsible) && (
             <BreakdownToggle
               shown={shown}
+              of={title}
               toggle={() => {
                 if (shown) unfolded.delete(id);
                 else unfolded.add(id);

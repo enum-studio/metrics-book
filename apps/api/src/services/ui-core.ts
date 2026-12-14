@@ -10,7 +10,7 @@
 
 /**
  * The web app's top-level screens, in navigation order. The same list is
- * `SECTIONS` in ui.py and the enum in shell.schema.json; ui.test.ts keeps
+ * `SECTIONS` in ui.py and the allowed values in shell.schema.json; ui.test.ts keeps
  * the three equal.
  */
 export const SECTIONS = [

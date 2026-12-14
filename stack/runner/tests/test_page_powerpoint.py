@@ -38,6 +38,7 @@ def test_deck_has_title_native_table_kpis_images_and_project_look() -> None:
                         "kpi_tiles",
                         (520, 0, 500, 250),
                         tiles=(Tile("Orders", "123", "↑ 12 better"),),
+                        title="Scale",
                     ),
                 ),
             ),
@@ -72,6 +73,9 @@ def test_deck_has_title_native_table_kpis_images_and_project_look() -> None:
         ["Denmark", "€123.45"],
     ]
     assert table.cell(1, 1).text_frame.paragraphs[0].font.name == "Acme Sans"
+    assert any(
+        shape.text == "Scale" for shape in deck.slides[1].shapes if shape.has_text_frame
+    )
     assert any(
         shape.text == "Orders\n123\n↑ 12 better"
         for shape in deck.slides[1].shapes

@@ -7,10 +7,10 @@ import {
 import {
   BREAKDOWN_SHOWN,
   breakdownCategories,
+  breakdownColours,
   breakdownForm,
   pivotHeading,
   tileBreakdown,
-  type Breakdown,
 } from "@metrics-book/charts/page-queries";
 import { useQueries } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
@@ -29,12 +29,15 @@ import "./breakdown.css";
  */
 export const SectionBreakdowns = createContext<boolean | undefined>(undefined);
 
-/** The one button that unfolds every breakdown of a section, and folds them again. */
+/** The one button that unfolds every breakdown of a section, and folds them again. Its words say the state, so it carries no expanded state beside them. */
 export function BreakdownToggle({
   shown,
+  of,
   toggle,
 }: {
   shown: boolean;
+  /** The section's title, read out where a page has several of these. */
+  of?: string;
   toggle: () => void;
 }) {
   const Icon = shown ? X : Plus;
@@ -42,12 +45,13 @@ export function BreakdownToggle({
     <button
       type="button"
       data-breakdown-toggle
-      aria-expanded={shown}
+      data-shown={shown ? "" : undefined}
       className={shown ? "mb-button primary" : "mb-button"}
       onClick={toggle}
     >
       <Icon size={14} aria-hidden="true" />
       {shown ? "Hide breakdowns" : "Show breakdowns"}
+      {of !== undefined && <span className="sr-only">{` for ${of}`}</span>}
     </button>
   );
 }
@@ -64,6 +68,7 @@ export type TileBreakdownState =
   | { state: "loading" }
   | { state: "failed"; error: unknown }
   | { state: "unsplit"; by: string }
+  | { state: "cut"; by: string }
   | { state: "parts"; by: string; parts: Part[] };
 
 /**
@@ -94,7 +99,12 @@ export function useTileBreakdowns(
     })),
   });
   const categories = new Map<string, string[]>();
-  const categoriesOf = ({ by, order }: Breakdown) => {
+  // A tile over a dataset with row rules comes without the order: the tiles
+  // beside it say it, so a category has one place and colour on all of them.
+  const orderOf = (by: string) =>
+    declared.find((each) => each?.by === by && each.order.length > 0)?.order ??
+    [];
+  const categoriesOf = (by: string) => {
     let found = categories.get(by);
     if (found === undefined) {
       // Every tile split by this dimension, whatever its dataset, so a
@@ -104,10 +114,18 @@ export function useTileBreakdowns(
           ? [...(answers[at]?.data?.values() ?? [])]
           : [],
       );
+      const ranked = refs
+        .map((ref, index) =>
+          declared[index]?.by === by
+            ? answers[keys.indexOf(`${ref.dataset} ${by}`)]?.data?.get(index)
+            : undefined,
+        )
+        .find((tile) => tile?.splits);
       found = breakdownCategories(
         [...new Set(tiles.flatMap(({ values }) => [...values.keys()]))],
-        order,
-        (category) => tiles[0]?.values.get(category) ?? 0,
+        orderOf(by),
+        // The first tile on the page that the dimension splits ranks them.
+        (category) => ranked?.values.get(category) ?? 0,
       );
       categories.set(by, found);
     }
@@ -122,8 +140,9 @@ export function useTileBreakdowns(
     const tile = answer.data.get(index);
     const by = breakdown.by;
     if (tile?.splits === false) return { state: "unsplit", by };
-    const all = categoriesOf(breakdown);
-    const undeclared = all.filter((each) => !breakdown.order.includes(each));
+    if (tile?.cut) return { state: "cut", by };
+    const all = categoriesOf(by);
+    const colours = breakdownColours(all, orderOf(by));
     return {
       state: "parts",
       by,
@@ -132,9 +151,7 @@ export function useTileBreakdowns(
       parts: all.map((category) => ({
         category,
         value: tile?.values.get(category) ?? null,
-        colour: breakdown.order.includes(category)
-          ? breakdown.order.indexOf(category)
-          : breakdown.order.length + undeclared.indexOf(category),
+        colour: colours.get(category) ?? BREAKDOWN_SHOWN,
       })),
     };
   });
@@ -182,6 +199,10 @@ export function TileBreakdown({
         ) : breakdown.state === "unsplit" ? (
           <p className="text-meta text-ink-secondary">
             {`This number is not split by ${pivotHeading(breakdown.by).toLowerCase()}.`}
+          </p>
+        ) : breakdown.state === "cut" ? (
+          <p className="text-meta text-ink-secondary">
+            {`There are too many values of ${pivotHeading(breakdown.by).toLowerCase()} to show here.`}
           </p>
         ) : (
           <Parts

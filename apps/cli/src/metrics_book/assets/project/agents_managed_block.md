@@ -968,7 +968,8 @@ one the metric does not offer (`pages.breakdown_not_offered`). A metric entry
 may name its own: `{metric: number_of_orders, breakdown: category}`, or `none`
 to stay as it is. Set the
 order and colours of a field's values once, for every page, in the same file:
-`value_order: {dim_products.category: [shoes, bags]}`. `title` puts a small
+`value_order: {dim_products.category: [shoes, bags]}`, never over a field with a
+policy tag (`policy_tags.value_order_tagged`). `title` puts a small
 heading above the block's tiles. The tile picks the form: shares of one bar for
 counts and amounts that add up, a meter for rates, dots for the rest.
 `get_page` gives each breakdown as a table.

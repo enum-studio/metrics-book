@@ -1563,9 +1563,10 @@ const seedBreakdown = (client: QueryClient, unsplit = false) => {
             ["hotel", 600],
           ]),
           splits: !unsplit,
+          cut: false,
         },
       ],
-      [1, { values: new Map([["gym", 0.5]]), splits: true }],
+      [1, { values: new Map([["gym", 0.5]]), splits: true, cut: false }],
     ]),
   );
 };
@@ -1585,7 +1586,6 @@ it("unfolds every tile of a section from one toggle, in one order and the form e
   });
   const toggle = toggleOf();
   expect(toggle.textContent).toBe("Show breakdowns");
-  expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(document.querySelectorAll("[data-kpi-breakdown][inert]").length).toBe(
     2,
   );
@@ -1619,11 +1619,85 @@ it("unfolds every tile of a section from one toggle, in one order and the form e
   expect(toggle.textContent).toBe("Show breakdowns");
 });
 
+it("asks for a breakdown only once it is shown, and gives every row of the answer its own name", async () => {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (input: Request) => {
+    const { pathname } = new URL(input.url);
+    if (pathname === "/api/auth/impersonation/context")
+      return Response.json(null);
+    if (pathname === "/api/v1/me/recents")
+      return Response.json({ recorded: true });
+    if (pathname.startsWith("/api/v1/metrics/"))
+      return Response.json({ values: { date: "days.day" } });
+    if (pathname !== "/api/v1/query")
+      return new Response(null, { status: 404 });
+    asked.push(((await input.json()) as { aql: string }).aql);
+    return Response.json({
+      result: {
+        fields: ["category", "value_0", "value_1"],
+        records: [
+          [null, "500", "0.4"],
+          [null, null, null],
+          ["", "100", "0.4"],
+          ["hotel", "600", "0.4"],
+        ],
+      },
+      columns: [],
+      has_more: false,
+      warnings: [
+        { code: "warnings_incomplete", suggestion: "" },
+        {
+          code: "repeated_total",
+          field: "fill_rate",
+          value: "0.4",
+          message: "",
+          rule: "",
+          suggestion: "",
+        },
+      ],
+    });
+  });
+  const rate = { metric: "fill_rate", dataset: "shop" };
+  const metrics = [SALES, rate].map((ref) => ({ ...ref, breakdown: BY_KIND }));
+  await show([{ kpi_tiles: { metrics } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+      ...TILE,
+      tags: ["unit:count", "rollup:sum"],
+    });
+    client.setQueryData(tileQuery(rate, FILTERS, null, false).queryKey, TILE);
+  });
+  if (toggleOf().hasAttribute("data-shown"))
+    act(() => {
+      toggleOf().click();
+    });
+  expect(asked).toEqual([]);
+  act(() => {
+    toggleOf().click();
+  });
+  await vi.waitFor(() => {
+    expect(document.querySelector(".kpi-parts")).not.toBeNull();
+  });
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain(
+    "category: places.kind } measures { value_0: net_sales, value_1: fill_rate }",
+  );
+  const [sales, filled] = document.querySelectorAll("[data-kpi-breakdown]");
+  // A missing kind and an empty one are two rows, and neither eats the other.
+  expect(
+    [...(sales?.querySelectorAll("li") ?? [])].map((row) => row.textContent),
+  ).toEqual(["Hotel600 · 50%", "Blank100 · 8%", "No value500 · 42%"]);
+  // The api could not check this one yet and it repeats one number.
+  expect(filled?.textContent).toBe("This number is not split by kind.");
+  act(() => {
+    toggleOf().click();
+  });
+});
+
 it("says a number is not split by the dimension instead of repeating its total", async () => {
   await show([{ kpi_tiles: BREAKDOWN }], (client) => {
     seedBreakdown(client, true);
   });
-  if (toggleOf().getAttribute("aria-expanded") === "false")
+  if (!toggleOf().hasAttribute("data-shown"))
     act(() => {
       toggleOf().click();
     });

@@ -6,18 +6,25 @@ anfra reads. All numbers come from an Apple silicon laptop shared with other
 agent sessions, so they are indicative, not a VM verdict. Each number carries
 the load average it was measured under.
 
+The probe scripts named below ran by hand and nothing ran or shipped them
+afterwards, so they are no longer in the tree. They are in git history at
+b408d2e46d13ad61611329fac4c030c6359fa21e, the last commit that held them, under
+`stack/probe/ducklake/`: `git show b408d2e46d13:stack/probe/ducklake/views.py`
+prints one. This folder keeps this record and the raw numbers.
+
 Pins: DuckDB 1.5.6 (the build and anfra's query runner), the `ducklake`
 extension that DuckDB 1.5.6 installs, dbt-duckdb 1.11.0, dlt 1.31.0, anfra
 0.25.0, Postgres 18 (`pgvector/pgvector:pg18`) as the DuckLake catalog.
 
-| File | What it is |
+| File (in git history) | What it is |
 |---|---|
 | `lake.py` | Postgres catalog helpers and `freeze`, which writes the Postgres catalog as of one snapshot into a DuckLake file catalog |
 | `bench.py` | Check 2: the e-commerce example built three ways, five interleaved repeats |
 | `scale.py` | Check 2 at a larger size: one 73-million-row daily snapshot fact |
 | `views.py` | The route that leaves anfra unchanged: publish rewrites partial deletes and writes today's views file over the snapshot's Parquet files |
 | `anfra_query.py` | Sends SQL or AQL to anfra's core API from a helper container |
-| `bench_results.json`, `scale_results.json`, `views_scale_results.json`, `views_files_results.json`, `dbt_config_results.json` | The raw numbers below |
+| `dbt_config.py` | dbt-duckdb on a DuckDB-file catalog |
+| `bench_results.json`, `scale_results.json`, `views_scale_results.json`, `views_files_results.json`, `dbt_config_results.json` | The raw numbers below, kept in this folder |
 
 ## Check 1: anfra reads DuckLake's marts, unchanged
 

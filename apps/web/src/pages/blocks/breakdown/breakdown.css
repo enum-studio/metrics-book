@@ -161,6 +161,12 @@
   margin-block-end: 0;
 }
 
+/* A look that joins the tiles draws the row's background as their hairlines. */
+:root[data-kpi-layout="joined"] .dashboard-metrics [data-kpi-title] {
+  padding: var(--space-3) var(--space-4) 0;
+  background: var(--mb-surface);
+}
+
 /* A row of tiles' own small heading, across the row. */
 [data-kpi-title] {
   flex: 1 1 100%;

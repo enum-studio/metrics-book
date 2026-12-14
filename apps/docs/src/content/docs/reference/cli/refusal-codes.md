@@ -228,6 +228,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.split_by_tagged` | current |
 | `policy_tags.undeclared` | current |
 | `policy_tags.upstream_untagged` | current |
+| `policy_tags.value_order_tagged` | current |
 | `records.drop_required` | current |
 | `records.key_not_unique` | current |
 | `records.key_other_model` | current |
@@ -841,6 +842,11 @@ a policy tag. The split's value is published to the warehouse as
 that column of `raw_records.<type>` with the same tags, or to split by an
 untagged breakdown.
 
+`policy_tags.value_order_tagged`: field
+`semantic/metric_values.yml:value_order.<dimension>`, value the dimension. The
+order lists values a policy tag masks, and it reaches every reader of a page
+as written. The suggestion is to remove it: the values then sort on their own.
+
 `policy_tags.upstream_untagged`: field `<file>:<model>.<column>.meta.policy_tags`,
 value the upstream column. A tag on a model column is on every column it passes
 through unchanged or renamed too, so an upstream preview never shows what the
@@ -995,6 +1001,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-14: `pages.table_dataset` no longer refuses metric columns of several
   datasets. It refuses a metric whose dataset does not hold the table's rows or
   a filter the page shows, and names the missing field.
+- 2026-12-14: `policy_tags.value_order_tagged` added. `mb check` refuses a
+  `value_order` in `semantic/metric_values.yml` over a dimension carrying a
+  policy tag, since the order is sent with the page unmasked.
+- 2026-12-14: `policy_tags.split_by_tagged` now reads
+  `semantic/metric_values.yml`. It read a path no project has, so a budget
+  split by a tagged dimension gave no warning. It may now show one; a warning
+  does not fail `mb check`.
 - 2026-12-14: `pages.breakdown_not_offered` added. `mb check` refuses a tile
   whose `breakdown` its metric does not offer in `semantic/metric_values.yml`,
   and names the ones it does.
