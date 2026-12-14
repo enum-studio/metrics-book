@@ -41,6 +41,12 @@ it.each(["C-1", "a$&b", "x$`y", "$'", "$1"])(
   },
 );
 
+it("keeps a key with a slash in one segment", () => {
+  expect(
+    withParameter("customers/[customer]/orders", "customer", "AE:12/3 b"),
+  ).toBe("customers/AE:12%2F3 b/orders");
+});
+
 it("fills only the first parameter segment, as page resolution reads it", () => {
   expect(withParameter("[customer]/[customer]", "customer", "C-1")).toBe(
     "C-1/[customer]",

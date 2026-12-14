@@ -1,8 +1,9 @@
 import { act } from "react";
 import { afterEach, expect, it } from "vitest";
-import { optionsQuery, pageQuery } from "./data";
+import { optionsQuery, pageQuery, shellQuery } from "./data";
+import { entityPagePath } from "./filters";
 import { FILTER_COMMAND, type FilterCommand } from "./filter-bar";
-import { close, openAt, PAGE } from "./test-open";
+import { close, openAt, PAGE, SHELL } from "./test-open";
 
 afterEach(close);
 
@@ -243,6 +244,36 @@ it("removes a set dimension with its chip's remove button", async () => {
   expect(bar().querySelector("[data-filter='country']")).toBeNull();
 });
 
+it("opens on a dimension's default, clears it to a link that stays clear, and resets to it", async () => {
+  const { router } = await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(shellQuery.queryKey, {
+      ...SHELL,
+      filters: SHELL.filters.map((filter) =>
+        filter.name === "country" ? { ...filter, default: "DK" } : filter,
+      ),
+    });
+  });
+  const button = (text: string) =>
+    [...bar().querySelectorAll("button")].find(
+      (each) => each.textContent === text,
+    );
+  expect(chip("country").textContent).toContain("DK");
+  expect(router.state.location.search).toEqual({});
+  expect(button("Reset filters")).toBeUndefined();
+  await act(async () => {
+    chip("country").querySelector<HTMLButtonElement>(".dim-x")?.click();
+    await router.invalidate();
+  });
+  expect(bar().querySelector("[data-filter='country']")).toBeNull();
+  expect(router.state.location.searchStr).toBe("?country=");
+  await act(async () => {
+    button("Reset filters")?.click();
+    await router.invalidate();
+  });
+  expect(chip("country").textContent).toContain("DK");
+  expect(router.state.location.search).toEqual({});
+});
+
 it("shows a dimension's values as words, keeping the raw value as the filter value and in title", async () => {
   const { router } = await openAt(
     "/pages/sales/overview?country=no_tracked_visit",
@@ -329,3 +360,24 @@ it("does nothing on a command for a filter the page lacks", async () => {
   expect(chip("period").getAttribute("aria-expanded")).toBe("true");
   expect(document.querySelectorAll(".pop")).toHaveLength(1);
 });
+
+it.each(["AE:12", "AE:12/3 b", "50%", "A%2FB"])(
+  "shows the default an entity page opens on when its key is %s",
+  async (key) => {
+    const path = entityPagePath("sales/[partner]", key);
+    const { router } = await openAt(
+      `/pages/${path.split("/").map(encodeURIComponent).join("/")}`,
+      (client) => {
+        client.setQueryData(shellQuery.queryKey, {
+          ...SHELL,
+          filters: SHELL.filters.map((filter) =>
+            filter.name === "country" ? { ...filter, default: "DK" } : filter,
+          ),
+        });
+        client.setQueryData(pageQuery(path).queryKey, { ...PAGE, path });
+      },
+    );
+    expect(router.state.matches.at(-1)?.params).toMatchObject({ _splat: path });
+    expect(chip("country").querySelector(".chip-v")?.textContent).toBe("DK");
+  },
+);
