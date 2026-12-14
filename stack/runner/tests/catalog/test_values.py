@@ -136,6 +136,12 @@ def test_bad_values_entries_warn_without_losing_metrics(
     [
         ("datasets: {sales: {periods: [7d, 28d]}}", ["7d", "28d"], "7d"),
         ("defaults: {periods: [12m]}", ["12m"], "12m"),
+        # The pages' own key: the sync has no use for it and must not warn.
+        (
+            "{defaults: {periods: [12m]}, value_order: {orders.channel: [web]}}",
+            ["12m"],
+            "12m",
+        ),
     ],
 )
 def test_values_implicit_period_is_offered(

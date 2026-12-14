@@ -18,6 +18,7 @@ it("draws a tile from a page descriptor's tags: its direction and a north-star h
     format: "#,##0",
     direction: "higher",
     hero: true,
+    tags: ["direction:higher_is_better", "tier:north_star"],
   });
   expect(
     tileDefinition(

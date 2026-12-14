@@ -3,13 +3,16 @@ import {
   changeRoundsToZero,
   changeText,
   differenceRoundsToZero,
+  percentFormat,
+  pointsRoundToZero,
+  pointsText,
   formatDifference,
   formatStatus,
   formatValue,
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { partNames } from "@metrics-book/charts/page-queries";
+import { partNames, tilesBreakDown } from "@metrics-book/charts/page-queries";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -58,6 +61,13 @@ import {
   type Point,
   type TileSummary,
 } from "./data";
+import {
+  BreakdownToggle,
+  SectionBreakdowns,
+  TileBreakdown,
+  useTileBreakdowns,
+  type TileBreakdownState,
+} from "./breakdown";
 import { BlockEmpty, BlockFailure, FilteredNoData } from "./state";
 import "./tiles.css";
 import { metricRefs, type BlockProps } from "./types";
@@ -109,6 +119,11 @@ export function changeHint({
   const before = formatValue(comparison, format, brand);
   const percent = relativeChange(value, comparison);
   const direction = delta > 0 ? "Up" : "Down";
+  // A rate moves in points, as the tile's own change says.
+  const amount = (change: number, signDisplay: "never" | "exceptZero") =>
+    percentFormat(format)
+      ? pointsText(change, format, { ...brand, signDisplay })
+      : formatDifference(change, format, { ...brand, signDisplay });
   // "Level with" follows the tile's verdict: the percent decides when there is
   // one. An amount that rounds to zero beside a percent that does not is said
   // in the percent.
@@ -116,7 +131,7 @@ export function changeHint({
     ? `Level with ${before} ${when}.`
     : percent !== null && differenceRoundsToZero(delta, format, brand)
       ? `${direction} ${formatValue(Math.abs(percent), "0.0%", brand)} on ${before} ${when}.`
-      : `${direction} ${formatDifference(delta, format, { ...brand, signDisplay: "never" })} on ${before} ${when}.`;
+      : `${direction} ${amount(delta, "never")} on ${before} ${when}.`;
   let gap: { date: string; difference: number } | null = null;
   for (const [index, point] of spark.entries()) {
     const earlier = previousSpark[index]?.value;
@@ -127,7 +142,7 @@ export function changeHint({
       gap = { date: point.date, difference };
   }
   if (gap === null || gap.difference === 0) return lead;
-  return `${lead} The biggest gap was the week of ${calendarDate(gap.date, "week")}, ${formatDifference(gap.difference, format, { ...brand, signDisplay: "exceptZero" })}.`;
+  return `${lead} The biggest gap was the week of ${calendarDate(gap.date, "week")}, ${amount(gap.difference, "exceptZero")}.`;
 }
 
 /** Below this a value fits a narrow tile in full. */
@@ -163,6 +178,7 @@ function Tile({
   viewer,
   source,
   waiting = false,
+  unfold,
 }: {
   metric: MetricRef;
   props: BlockProps;
@@ -172,6 +188,7 @@ function Tile({
   source?: PartSource;
   /** The page read has not started: nothing to read yet. */
   waiting?: boolean;
+  unfold: Unfold;
 }) {
   const descriptor = usePageMetricRead(viewer, metric);
   const deferComparison =
@@ -199,9 +216,16 @@ function Tile({
       data={descriptor === null ? undefined : data}
       error={descriptor === null ? null : error}
       brand={brand}
+      unfold={unfold}
     />
   );
 }
+
+/** What a tile unfolds into, and whether it does now. */
+type Unfold = {
+  breakdown?: TileBreakdownState;
+  shown: boolean;
+};
 
 function TileView({
   metric,
@@ -210,6 +234,7 @@ function TileView({
   error,
   brand,
   comparisonRead,
+  unfold: { breakdown, shown },
 }: {
   metric: MetricRef;
   filters: PageFilters;
@@ -217,6 +242,7 @@ function TileView({
   comparisonRead?: ReturnType<typeof comparisonSparkQuery>;
   error: unknown;
   brand: TileBrand;
+  unfold: Unfold;
 }) {
   const key = morphKey(metric.dataset, metric.metric);
   const dashboard = useContext(DashboardTiles);
@@ -299,15 +325,22 @@ function TileView({
     delta !== null && comparison !== null && comparison !== 0
       ? delta / Math.abs(comparison)
       : null;
+  // A rate against a rate moves in points: "-7%" beside "42%" reads as 35%.
+  const points =
+    delta !== null &&
+    brand.components?.kpi_tiles.change === "inline" &&
+    percentFormat(format);
   const result =
     delta === null
       ? null
-      : verdict(
-          delta,
-          direction,
-          percent,
-          changeRoundsToZero(delta, percent, format, brand),
-        );
+      : points
+        ? verdict(delta, direction, null, pointsRoundToZero(delta, format))
+        : verdict(
+            delta,
+            direction,
+            percent,
+            changeRoundsToZero(delta, percent, format, brand),
+          );
   // The kit colours a change by its outcome; flat or no direction stays secondary.
   const outcome =
     result === "better" || result === "worse" ? result : undefined;
@@ -412,13 +445,15 @@ function TileView({
           >
             <span>
               {changeArrow(delta, result)}
-              {percent !== null
-                ? changeText(percent, brand)
-                : formatDifference(delta, format, {
-                    ...brand,
-                    // A flat change has no sign: never "-€0.00".
-                    signDisplay: result === "flat" ? "never" : "exceptZero",
-                  })}
+              {points
+                ? pointsText(delta, format, brand)
+                : percent !== null
+                  ? changeText(percent, brand)
+                  : formatDifference(delta, format, {
+                      ...brand,
+                      // A flat change has no sign: never "-€0.00".
+                      signDisplay: result === "flat" ? "never" : "exceptZero",
+                    })}
             </span>{" "}
             <span data-kpi-against className="text-ink-muted">
               {filters.compare === "prior_year"
@@ -478,6 +513,17 @@ function TileView({
       {spark.length > 1 && (
         <Sparkline spark={spark} label={label} format={format} brand={brand} />
       )}
+      {breakdown !== undefined && (
+        <TileBreakdown
+          breakdown={breakdown}
+          shown={shown}
+          label={label}
+          total={data.value}
+          tags={data.tags ?? []}
+          format={format}
+          brand={brand}
+        />
+      )}
     </div>
   );
 }
@@ -517,11 +563,13 @@ function GroupedTiles({
   props,
   brand,
   viewer,
+  unfold,
 }: {
   metrics: MetricRef[];
   props: BlockProps;
   brand: TileBrand;
   viewer: PageViewer | null | undefined;
+  unfold: (index: number) => Unfold;
 }) {
   const descriptors = usePageMetricDescriptors(viewer);
   const tiles = useQuery({
@@ -543,12 +591,13 @@ function GroupedTiles({
   if (viewer == null) return <Loading what="the tiles" />;
   return metrics.map((metric, index) => (
     <TileView
-      key={`${metric.dataset}.${metric.metric}`}
+      key={`${String(index)} ${metric.dataset}.${metric.metric}`}
       metric={metric}
       filters={props.filters}
       data={tiles.data?.[index]?.data}
       error={tiles.data?.[index]?.error ?? tiles.error}
       brand={brand}
+      unfold={unfold(index)}
     />
   ));
 }
@@ -561,25 +610,48 @@ export default function KpiTiles(props: BlockProps) {
   const viewerFailure = usePageViewerFailure();
   const read = useBlockRead();
   const metrics = metricRefs(props.inputs.metrics);
+  // A section's toggle unfolds all of its tiles; a block no section holds,
+  // such as one in a person's space, draws its own.
+  const section = useContext(SectionBreakdowns);
+  const [own, setOwn] = useState(false);
+  const shown = section ?? own;
+  const breakdowns = useTileBreakdowns(props, viewer, shown);
+  const unfold = (index: number): Unfold => ({
+    breakdown: breakdowns[index],
+    shown,
+  });
   if (metrics.length === 0)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
   if (brandError !== null) return <BlockFailure error={brandError} />;
   if (viewer === null && viewerFailure !== null)
     return <BlockFailure error={viewerFailure} />;
   if (brand === undefined) return <Loading what="the tiles" />;
+  const title = props.inputs.title;
   return (
     <div className="mb-kpi-row" data-layout={brand.components.kpi_tiles.layout}>
+      {typeof title === "string" && <h3 data-kpi-title>{title}</h3>}
+      {section === undefined && tilesBreakDown(props.inputs) && (
+        <div data-own-toggle>
+          <BreakdownToggle
+            shown={own}
+            toggle={() => {
+              setOwn(!own);
+            }}
+          />
+        </div>
+      )}
       {read !== undefined ? (
         // The page read merges what one query can answer: each tile reads its own parts.
         metrics.map((metric, index) => (
           <Tile
-            key={`${metric.dataset}.${metric.metric}`}
+            key={`${String(index)} ${metric.dataset}.${metric.metric}`}
             metric={metric}
             props={props}
             brand={brand}
             viewer={viewer}
             source={partSource(read ?? undefined, partNames.tile(index))}
             waiting={read === null}
+            unfold={unfold(index)}
           />
         ))
       ) : previewIdentity === undefined &&
@@ -590,15 +662,17 @@ export default function KpiTiles(props: BlockProps) {
           props={props}
           brand={brand}
           viewer={viewer}
+          unfold={unfold}
         />
       ) : (
-        metrics.map((metric) => (
+        metrics.map((metric, index) => (
           <Tile
-            key={`${metric.dataset}.${metric.metric}`}
+            key={`${String(index)} ${metric.dataset}.${metric.metric}`}
             metric={metric}
             props={props}
             brand={brand}
             viewer={viewer}
+            unfold={unfold(index)}
           />
         ))
       )}

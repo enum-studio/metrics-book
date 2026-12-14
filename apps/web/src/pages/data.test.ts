@@ -213,6 +213,7 @@ it.each(["tile", "trend", "notice"])(
         label: "Orders",
         format: "#,##0",
         direction: "lower",
+        tags: ["direction:lower_is_better"],
         data: {
           current: { value: 42, columns: COLUMNS, rows: [["42"]] },
           comparison: { value: 42, columns: COLUMNS, rows: [["42"]] },

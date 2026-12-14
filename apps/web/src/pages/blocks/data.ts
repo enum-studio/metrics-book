@@ -36,6 +36,8 @@ type TileDisplay = {
   direction: Direction;
   /** A north-star metric's tile is drawn larger. */
   hero?: boolean;
+  /** The metric's tags, which say how its parts are drawn (`breakdownForm`). */
+  tags?: readonly string[];
 };
 
 /** A `direction:` tag's value (or a book answer's direction) as the direction a verdict reads. */
@@ -61,6 +63,7 @@ export function tileDefinition(
     format: metric.format,
     direction,
     hero: metric.tags.includes("tier:north_star"),
+    tags: metric.tags,
   };
 }
 
@@ -150,7 +153,10 @@ export const tileQuery = (
       const metric =
         descriptor?.metric ??
         (await metricDefinition(client, ref, descriptor?.viewer));
-      const { label, format, direction, hero } = tileDefinition(metric, ref);
+      const { label, format, direction, hero, tags } = tileDefinition(
+        metric,
+        ref,
+      );
       const date = metric.values?.date ?? null;
       const scalar = (range: Range, part: PartPeriod) =>
         source === undefined
@@ -175,6 +181,7 @@ export const tileQuery = (
         format,
         direction,
         hero,
+        tags,
         value: value.value,
         comparison: comparison?.value ?? null,
         spark: spark?.points ?? [],

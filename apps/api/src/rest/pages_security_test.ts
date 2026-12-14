@@ -1139,6 +1139,9 @@ it.each(
               tags: [
                 "direction:higher_is_better",
                 "tier:north_star",
+                "unit:money",
+                "rollup:sum",
+                "owner:finance",
                 "classification:test",
               ],
               values,
@@ -1158,7 +1161,20 @@ it.each(
       probe.sections = Object.values(refs).map((ref) => ({
         blocks: [
           kind === "kpi_tiles"
-            ? { kpi_tiles: { metrics: [ref], draw: "big" } }
+            ? {
+                kpi_tiles: {
+                  metrics: [
+                    {
+                      ...ref,
+                      breakdown: {
+                        by: "stores.region",
+                        order: [`region of ${ref.metric}`],
+                      },
+                    },
+                  ],
+                  draw: "big",
+                },
+              }
             : kind === "trend"
               ? { trend: { metrics: [ref], draw: "step_chart" } }
               : kind === "notice"
@@ -1210,13 +1226,26 @@ it.each(
       const text = JSON.stringify(projected);
       for (const hidden of [refs.revenue, refs.eu, refs.margin])
         expect(text).not.toContain(hidden.metric);
+      // The order names values from git. A row-scoped reader may not be allowed
+      // to see one of them, so only the ordinary metric keeps its order.
+      if (kind === "kpi_tiles") {
+        const served = JSON.stringify(answer.sections);
+        expect(served).toContain(`region of ${refs.net.metric}`);
+        for (const hidden of [refs.revenue, refs.eu, refs.margin])
+          expect(served).not.toContain(`region of ${hidden.metric}`);
+      }
       // And it holds nothing GET /metrics/<id> would not return to this viewer.
       const descriptor = projected?.items[name(refs.net)];
       const read = await service.getMetric(principal, { name: name(refs.net) });
       expect(descriptor).toEqual({
         label: read.label,
         format: read.format,
-        tags: ["direction:higher_is_better", "tier:north_star"],
+        tags: [
+          "direction:higher_is_better",
+          "tier:north_star",
+          "unit:money",
+          "rollup:sum",
+        ],
         values: { date: read.values?.date },
       });
       for (const tag of descriptor?.tags ?? [])
