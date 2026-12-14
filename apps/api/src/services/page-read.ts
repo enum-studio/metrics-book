@@ -71,6 +71,15 @@ export {
 // through queryDataset, so Cerbos decides it, the audit records it linked to
 // this read, and it is masked for each reader like every other query.
 
+/**
+ * The reason a query's own signal is aborted with once its parts are sent or
+ * it failed: the same AbortError a bare abort() makes, made once, as each new
+ * DOMException captures a stack.
+ */
+const QUERY_DONE = Object.freeze(
+  new DOMException("This operation was aborted", "AbortError"),
+);
+
 export const pageReadInput = z.strictObject({
   /** The page's filter bar, as the page's address holds it. */
   filters: z
@@ -774,13 +783,13 @@ export function createPageRead(deps: Deps) {
                 } catch (error) {
                   fail(error);
                 } finally {
-                  child.abort();
+                  child.abort(QUERY_DONE);
                 }
               })(),
             );
           }
         } finally {
-          if (!handed) child.abort();
+          if (!handed) child.abort(QUERY_DONE);
         }
       } catch (error) {
         // The read's rows go out together: one failed insert refuses the
