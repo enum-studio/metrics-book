@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { roleUrl, superuserUrl } from "../../test/database.js";
+import { WARM_ACCOUNT_PREFIX } from "../semantic/query-admission.js";
 
 // The schema layer of docs/specs/2026-11-30-saved-usage-questions-adoption.md:
 // who may touch which table, the database's own refusals, the answer trigger
@@ -628,6 +629,271 @@ it("rolls allowed reads up into usage_read and usage_day, once, and purges past 
   await migrator.query("delete from team_home where role = any($1)", [
     [team, other],
   ]);
+});
+
+it("counts one read for each visit a browser makes to a page, and every person who read it", async () => {
+  const area = `visit_${suffix}`;
+  const write = (fields: {
+    page: string;
+    action?: "view" | "record_visit";
+    who?: string;
+    via?: string;
+    kind?: string;
+    decision?: string;
+    when?: string;
+  }) => {
+    const action = fields.action ?? "view";
+    const decision = fields.decision ?? "allow";
+    return migrator.query(
+      `insert into audit_event(at,principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status)
+        values(${fields.when ?? "now()"},$1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [
+        fields.kind ?? "person",
+        fields.who ?? alice,
+        fields.via ?? "browser",
+        randomUUID(),
+        action,
+        action === "view" ? "page" : "recent_visit",
+        `page:${area}/${fields.page}`,
+        decision,
+        decision === "allow" ? "ok" : "forbidden",
+      ],
+    );
+  };
+  const visit = (page: string, who = alice, when?: string) =>
+    write({ page, who, action: "record_visit", ...(when && { when }) });
+  /** The rows the api writes as a page opens: definition, data, then the visit. */
+  const click = async (page: string, who = alice) => {
+    await write({ page, who });
+    await write({ page, who });
+    await visit(page, who);
+  };
+  const rollup = () => jobs.query("select usage_rollup('0 seconds')");
+  const counted = async () =>
+    Object.fromEntries(
+      (
+        await migrator.query<{ key: string; reads: number; people: number }>(
+          `select resource_key as key, sum(reads)::integer as reads, sum(people)::integer as people
+            from usage_day where resource_kind='page' and resource_key like $1 group by 1 order by 1`,
+          [`${area}/%`],
+        )
+      ).rows.map(({ key, reads, people }) => [
+        key.slice(area.length + 1),
+        [reads, people],
+      ]),
+    );
+
+  await click("click");
+  await click("filtered");
+  for (const page of ["filtered", "filtered", "filtered"])
+    await write({ page });
+  // Back within the fresh window: the tab asks for nothing but the visit.
+  await click("back");
+  await visit("back");
+  await click("two_people");
+  await click("two_people", bob);
+  // Left before the app recorded the visit: the person still read it, once.
+  await write({ page: "left" });
+  await write({ page: "left" });
+  // An entity page is viewed under its pattern and visited under its value.
+  await write({ page: "customers/[id]" });
+  await visit("customers/C-1");
+  // The api door has no visits: each of its reads counts as it always did.
+  await write({ page: "api", via: "api" });
+  await write({ page: "api", via: "api" });
+  await write({ page: "agent", via: "mcp" });
+  // A visit to a page nobody let them into, or let them into long ago.
+  await write({ page: "refused", decision: "deny" });
+  await visit("refused");
+  await write({ page: "theirs", who: bob });
+  await visit("theirs");
+  await write({ page: "old", when: "now() - interval '2 days'" });
+  await visit("old");
+  await visit("no-such-page");
+  // The page of the very address goes before the entity page beside it, as the
+  // api picks it, whichever was read last.
+  await click("partners/new");
+  await write({ page: "partners/[id]" });
+  await visit("partners/P-1");
+  await visit("partners/new");
+  // A path is never read as a pattern: one that would not parse as one, one
+  // that would match another page, and one that would not match itself.
+  await write({ page: "sales (EU/[id]" });
+  await visit("sales (EU/S+1");
+  await write({ page: "v1.2/[id]" });
+  await visit("v1x2/q");
+  await visit("v1.2/a/b");
+  await visit("v1.2/");
+  await click("regions (EU)");
+  // Read before midnight UTC and come back to after it: a reader on each day.
+  const midnight = "date_trunc('day', now(), 'UTC')";
+  await write({ page: "late", when: `${midnight} - interval '1 minute'` });
+  await visit("late", alice, midnight);
+  // Let in a little after the visit still counts; the next day's read does
+  // not make them a reader on the day of the visit.
+  await visit("soon", alice, `${midnight} - interval '4 minutes'`);
+  await visit("soon", alice, `${midnight} - interval '3 minutes'`);
+  await write({ page: "soon", when: `${midnight} - interval '1 minute'` });
+  await visit("after", alice, `${midnight} - interval '10 minutes'`);
+  await write({ page: "after", when: midnight });
+  await rollup();
+  const first = {
+    after: [1, 1],
+    agent: [1, 0],
+    api: [2, 1],
+    back: [2, 1],
+    click: [1, 1],
+    "customers/[id]": [1, 1],
+    "partners/[id]": [1, 1],
+    "partners/new": [2, 1],
+    "regions (EU)": [1, 1],
+    "sales (EU/[id]": [1, 1],
+    "v1.2/[id]": [1, 1],
+    filtered: [1, 1],
+    late: [2, 2],
+    left: [1, 1],
+    old: [1, 1],
+    soon: [2, 1],
+    theirs: [1, 1],
+    two_people: [2, 2],
+  };
+  expect(await counted()).toEqual(first);
+
+  // A rollup between a page's rows and its visit still counts it once, and
+  // so does a second rollup over the same rows.
+  await visit("left");
+  await rollup();
+  await rollup();
+  expect(await counted()).toEqual(first);
+  await visit("click");
+  await rollup();
+  expect(await counted()).toEqual({ ...first, click: [2, 1] });
+});
+
+it("counts none of the api's own warm-up reads, and every read beside them", async () => {
+  const area = `warm_${suffix}`;
+  const read = async (who: string, kind = "service_account") => {
+    for (const [action, resource, id] of [
+      ["view", "page", `page:${area}/overview`],
+      ["query", "dataset", `${area}_orders`],
+    ])
+      await migrator.query(
+        `insert into audit_event(principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status,metrics)
+          values($1,$2,'api',$3,$4,$5,$6,'allow','ok',$7)`,
+        [
+          kind,
+          who,
+          randomUUID(),
+          action,
+          resource,
+          id,
+          action === "query" ? ["net"] : null,
+        ],
+      );
+  };
+  const warm = `${WARM_ACCOUNT_PREFIX}${suffix}`;
+  const counted = async () =>
+    (
+      await migrator.query<{
+        kind: string;
+        reads: number;
+        people: number;
+        agents: number;
+      }>(
+        `select resource_kind as kind, sum(reads)::integer as reads, sum(people)::integer as people, sum(agents)::integer as agents
+          from usage_day where resource_key like $1 group by 1 order by 1`,
+        [`${area}%`],
+      )
+    ).rows;
+  await read(warm);
+  await read(warm);
+  await jobs.query("select usage_rollup('0 seconds')");
+  expect(await counted()).toEqual([]);
+  // A project's own account, one named beside the prefix, and a person who
+  // happens to have such an id.
+  await read(`agent_${suffix}`);
+  await read(`answer_warm_upx_${suffix}`);
+  await read(warm, "person");
+  await read(warm);
+  await jobs.query("select usage_rollup('0 seconds')");
+  expect(await counted()).toEqual(
+    ["dataset", "metric", "page"].map((kind) => ({
+      kind,
+      reads: 3,
+      people: 1,
+      agents: 2,
+    })),
+  );
+  // Left out of the counts, never of the log.
+  const { rowCount } = await migrator.query(
+    "select 1 from audit_event where principal_kind='service_account' and principal_id=$1",
+    [warm],
+  );
+  expect(rowCount).toBe(6);
+});
+
+it("finds a visit's page among a day of reads without reading them all for each visit", async () => {
+  const who = `${alice}-many`;
+  await migrator.query(
+    `insert into audit_event(principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status)
+      select 'person',$1,'browser',gen_random_uuid(),'view','page','page:many/'||(n % 20),'allow','ok' from generate_series(1,10000) n
+      union all
+      select 'person',$1,'browser',gen_random_uuid(),'record_visit','recent_visit','page:none/'||n,'allow','ok' from generate_series(1,500) n`,
+    [who],
+  );
+  // Rows read, not time: one look at every read for each visit is 5 million.
+  const client = await jobs.connect();
+  try {
+    await client.query("begin");
+    await client.query("select usage_rollup('0 seconds')");
+    const { rows } = await client.query<{ read: number }>(
+      `select (seq_tup_read + coalesce(idx_tup_fetch, 0))::integer as read
+        from pg_stat_xact_user_tables where relname = 'audit_event'`,
+    );
+    await client.query("commit");
+    expect(rows[0]?.read).toBeGreaterThan(10_000);
+    expect(rows[0]?.read).toBeLessThan(500_000);
+  } finally {
+    client.release();
+  }
+  const { rows } = await migrator.query<{ keys: number; reads: number }>(
+    "select count(*)::integer as keys, sum(reads)::integer as reads from usage_read where principal_id=$1",
+    [who],
+  );
+  expect(rows).toEqual([{ keys: 20, reads: 0 }]);
+});
+
+it("matches the visits of many people before anything has analyzed their rows", async () => {
+  // 5,000 people, 20 pages and 4 visits each: pairing every visit with every
+  // page anyone read is 2 billion looks, and minutes past the limit below.
+  const who = `${alice}-crowd-`;
+  await migrator.query(
+    `insert into audit_event(principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status)
+      select 'person',$1||p,'browser',gen_random_uuid(),'view','page','page:crowd/'||n,'allow','ok'
+        from generate_series(1,5000) p, generate_series(1,20) n
+      union all
+      select 'person',$1||p,'browser',gen_random_uuid(),'record_visit','recent_visit','page:crowd/'||n,'allow','ok'
+        from generate_series(1,5000) p, generate_series(1,4) n`,
+    [who],
+  );
+  const client = await jobs.connect();
+  try {
+    await client.query("begin");
+    await client.query("set local statement_timeout = '60s'");
+    await client.query("set local enable_nestloop = on");
+    await client.query("select usage_rollup('0 seconds')");
+    // The setting it changes for one step is put back.
+    const { rows } = await client.query("show enable_nestloop");
+    expect(rows).toEqual([{ enable_nestloop: "on" }]);
+    await client.query("commit");
+  } finally {
+    client.release();
+  }
+  const { rows } = await migrator.query<{ keys: number; reads: number }>(
+    "select count(*)::integer as keys, sum(reads)::integer as reads from usage_read where starts_with(principal_id,$1)",
+    [who],
+  );
+  expect(rows).toEqual([{ keys: 100_000, reads: 20_000 }]);
 });
 
 it("refuses a search miss that is not normalized or is too long", async () => {

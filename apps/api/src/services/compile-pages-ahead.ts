@@ -17,6 +17,11 @@ import { createPageRead } from "./page-read.js";
 import { createPageService, type PageDeps } from "./pages.js";
 import type { DatasetCatalog } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
+import {
+  createRailQueries,
+  openPageBody,
+  type RailQueries,
+} from "./visit-queries.js";
 
 // Compiles every page's default read before anyone reads it, so the first
 // reader after a deploy, a catalog sync, a restart or 00:00 UTC finds each
@@ -111,8 +116,9 @@ export function planningAudit(): AuditLog {
 export type PlanningRead = Pick<ReturnType<typeof createPageRead>, "start">;
 
 /**
- * Every query each page's default read sends, as a person's open page sends
- * it: planned and deferred, in page order. A page planning refuses is left
+ * Every query a visit with no filter set sends, as a person's browser sends
+ * it (visit-queries.ts): the rail's badges, then each page's default read,
+ * planned and deferred, in page order. A page planning refuses is left
  * to its first reader. Given a time, each page is planned as of it: a page's
  * periods end on its day, so the next day's reads are new queries.
  */
@@ -120,6 +126,8 @@ export function plannedRequests(deps: {
   pageRead: PlanningRead;
   /** The page read as of another time, for the next day's reads. */
   pageReadAt?: (at: number) => PlanningRead;
+  /** The rail's badges, where the project declares any. */
+  railQueries?: RailQueries;
   pagePaths: () => readonly string[];
   /** Waits while readers wait for anfra, before each page. */
   idle?: () => Promise<void>;
@@ -135,18 +143,25 @@ export function plannedRequests(deps: {
     const principal = compileAheadPrincipal();
     const requests: AheadRequest[] = [];
     let refused = 0;
+    if (deps.railQueries !== undefined) {
+      await deps.idle?.();
+      try {
+        const badges = await deps.railQueries(principal, randomUUID(), at);
+        requests.push(
+          ...badges.map(({ dataset, aql, input }) => ({ dataset, aql, input })),
+        );
+      } catch (error) {
+        if (plannerRefused(error)) throw error;
+        deps.logger.info("the rail's badges not planned ahead");
+      }
+    }
     for (const path of deps.pagePaths()) {
       await deps.idle?.();
       try {
         const started = await pageRead.start(
           principal,
           path,
-          {
-            filters: {},
-            defer_kpi_comparison_series: true,
-            inline_complete: true,
-            plan: true,
-          },
+          { ...openPageBody(), plan: true },
           randomUUID(),
           { interactive: true },
         );
@@ -230,8 +245,15 @@ export function createPagePlanner(deps: {
       limiter: deps.limiter,
       ...(now && { now }),
     });
+  const railQueries = createRailQueries({
+    shell: deps.pages.shell,
+    pages: pageService,
+    catalog: catalogService,
+    weekStarts: deps.weekStarts,
+  });
   return plannedRequests({
     pageRead: pageRead(),
+    ...(railQueries && { railQueries }),
     pageReadAt: (at) => pageRead(() => new Date(at)),
     pagePaths: () => deps.pages.pages.map((page) => page.path),
     ...(deps.idle && { idle: deps.idle }),

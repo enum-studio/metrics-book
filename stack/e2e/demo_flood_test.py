@@ -22,6 +22,18 @@ if TYPE_CHECKING:
 MIB = 1024 * 1024
 
 
+def test_every_anfra_process_is_sampled() -> None:
+    services = ["api", "anfra", "anfra", "jobs", "anfra"]
+    entries = [{"Service": name, "ID": str(n)} for n, name in enumerate(services)]
+    assert demo_flood.sampled_containers(entries) == {
+        "api": "0",
+        "anfra": "1",
+        "anfra_2": "2",
+        "jobs": "3",
+        "anfra_3": "4",
+    }
+
+
 def test_preview_selector_uses_the_current_overview_page() -> None:
     shell = {
         "groups": [

@@ -53,9 +53,12 @@ def project_factory() -> ProjectFactory:
             services["jobs"]["environment"].update(dict.fromkeys(pair))
             services["anfra"].setdefault("environment", {})[pair[1]] = None
         for name in (*services, "warehouse_relay", "warehouse_gateway"):
-            services.setdefault(name, {})["container_name"] = label(
-                "mb_p12", checkout_id(CORE_ROOT), warehouse, name
-            )
+            service = services.setdefault(name, {})
+            # Compose refuses one name for a service with several containers.
+            if "replicas" not in service.get("deploy", {}):
+                service["container_name"] = label(
+                    "mb_p12", checkout_id(CORE_ROOT), warehouse, name
+                )
         path.write_text(yaml.safe_dump(compose, sort_keys=False))
         (root / "warehouse_drops.yml").write_text("""version: 1
 drops:
