@@ -2373,6 +2373,20 @@ it("pages a query exactly once with fresh CSV credentials and each call's audit 
   expect(answer.structuredContent.columns).toEqual(expect.any(Array));
   const first = storedPage.parse(answer.structuredContent);
   expect(first.result.records).toHaveLength(7);
+  // A page read while the result is still publishing waits, then decides the
+  // reader's access a second time, which is one more "decided" row.
+  await expect
+    .poll(
+      async () =>
+        (
+          await api.query<{ publication_xid: string | null }>(
+            "select publication_xid::text from query_result where id=$1",
+            [first.result_id],
+          )
+        ).rows,
+      { timeout: 30_000 },
+    )
+    .toEqual([{ publication_xid: null }]);
   const rows: unknown[][] = [],
     links = new Set<string>();
   let calls = 0;
