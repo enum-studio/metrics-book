@@ -446,6 +446,8 @@ latest start time, and summed CPU and memory. So one unhealthy or restarted
 process shows, and the restart alert still fires once per service. A container
 that has stopped and is not restarting is not listed by Docker, so with several
 its absence shows only as one info row fewer.
+Restarts of several containers within one collection count as one, and removing
+the newest container reads as a restart.
 
 A sample a minute is sufficient for the one-hour usage chart step. The chart
 shows sampled utilization, not an hourly average or peak. CPU bursts and
