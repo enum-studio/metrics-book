@@ -64,10 +64,13 @@ def reviewed_preview_scope(
     graph: Graph,
     dialect: str,
     packages: Mapping[str, str] | None = None,
+    *,
+    functions: Collection[str],
 ) -> dict[str, tuple[str, ...]]:
     """A declared dependency is not proof the SQL read only those relations, so
     each model's compiled SQL is. `packages` names each dbt package's locked
-    revision, which decides whether its hooks are known ones."""
+    revision, which decides whether its hooks are known ones. `functions` are
+    the warehouse's own, which no proved model may name."""
     hooks = unlisted_package_hooks(manifest, packages or {})
     package_hook = hooks[0].reason() if hooks else ""
     unproved = {
@@ -75,7 +78,7 @@ def reviewed_preview_scope(
         for key, node in manifest["nodes"].items()
         if node["resource_type"] == "model"
         and not compiled_reads_declared(
-            manifest, node, dialect, package_hook=package_hook
+            manifest, node, dialect, functions=functions, package_hook=package_hook
         )
     }
     # An unproved node also leaves out every preview that depends on it. The
@@ -549,14 +552,20 @@ def collect_model_previews(
     )
     if not configured and not configured_raw:
         return {}
-    if configured and not synthetic:
-        model_scopes = reviewed_preview_scope(
-            manifest,
-            graph,
-            context.warehouse.sql_dialect,
-            locked_revisions(context.project.root),
-        )
     try:
+        if configured and not synthetic:
+            functions = context.warehouse.defined_functions()
+            model_scopes = (
+                {}
+                if functions is None
+                else reviewed_preview_scope(
+                    manifest,
+                    graph,
+                    context.warehouse.sql_dialect,
+                    locked_revisions(context.project.root),
+                    functions=functions,
+                )
+            )
         history = replay_publications(context.connection)
         current = context.warehouse.current_run()
         if not current or not history or history[0].run_id != current:

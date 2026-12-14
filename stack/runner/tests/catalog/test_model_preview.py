@@ -110,12 +110,12 @@ def test_unknown_input_denies_private_preview_and_downstream_models() -> None:
             },
         },
     }
-    assert reviewed_preview_scope(manifest, graph, "postgres") == {
+    assert reviewed_preview_scope(manifest, graph, "postgres", functions=()) == {
         MODEL: ("sales",),
         leaf: ("sales",),
     }
     model["raw_code"] = model["compiled_code"] = 'select status from "private"."orders"'
-    assert reviewed_preview_scope(manifest, graph, "postgres") == {}
+    assert reviewed_preview_scope(manifest, graph, "postgres", functions=()) == {}
 
 
 def seeded_project() -> tuple[dict[str, Any], Graph]:
@@ -183,7 +183,7 @@ def test_a_macro_and_a_seed_keep_the_preview_scope_of_every_reader() -> None:
     manifest, graph = seeded_project()
     # The seed carries the datasets of every model that reads it, as a raw table
     # does, so a reader of either model needs both.
-    assert reviewed_preview_scope(manifest, graph, "duckdb") == {
+    assert reviewed_preview_scope(manifest, graph, "duckdb", functions=()) == {
         MODEL: ("fx", "sales"),
         "dbt_model:rates": ("fx", "sales"),
     }
@@ -207,7 +207,41 @@ def test_a_macro_that_reads_anything_undeclared_loses_the_preview(
 ) -> None:
     manifest, graph = seeded_project()
     manifest["nodes"]["model.project.orders"]["compiled_code"] = compiled
-    assert MODEL not in reviewed_preview_scope(manifest, graph, "duckdb")
+    assert MODEL not in reviewed_preview_scope(manifest, graph, "duckdb", functions=())
+
+
+@pytest.mark.parametrize("name", ["md5", "MD5", "if"])
+def test_a_function_the_warehouse_defines_loses_the_preview(name: str) -> None:
+    """A macro may carry a built-in's name and read any table."""
+    manifest, graph = seeded_project()
+    found = reviewed_preview_scope(manifest, graph, "duckdb", functions=(name,))
+    assert set(found) == {"dbt_model:rates"}
+
+
+def test_a_sql_header_loses_the_preview() -> None:
+    manifest, graph = seeded_project()
+    manifest["nodes"]["model.project.orders"]["config"]["sql_header"] = (
+        "create temp macro md5(a) as (select max(pay) from build.raw.salaries);"
+    )
+    assert MODEL not in reviewed_preview_scope(manifest, graph, "duckdb", functions=())
+
+
+def test_a_hidden_reader_of_a_seed_still_adds_its_datasets() -> None:
+    manifest, graph = seeded_project()
+    rates = graph.nodes["dbt_model:rates"]
+    graph.nodes["dbt_model:rates"] = replace(rates, attrs={"hidden": True})
+    assert reviewed_preview_scope(manifest, graph, "duckdb", functions=()) == {
+        MODEL: ("fx", "sales")
+    }
+
+
+def test_duckdb_names_the_macros_the_build_file_holds(tmp_path: Path) -> None:
+    build = tmp_path / "build.duckdb"
+    with duckdb.connect(str(build)) as connection:
+        connection.execute("create macro md5(a) as a")
+    (tmp_path / "marts").mkdir()
+    warehouse = DuckdbWarehouse(build_path=build, marts=tmp_path / "marts")
+    assert warehouse._defined_functions() == ["md5"]
 
 
 def test_a_hook_or_a_private_seed_loses_the_preview() -> None:
@@ -216,9 +250,9 @@ def test_a_hook_or_a_private_seed_loses_the_preview() -> None:
     orders["config"]["post-hook"] = [
         {"sql": "insert into {{ this }} select * from build.raw.salaries"}
     ]
-    assert MODEL not in reviewed_preview_scope(manifest, graph, "duckdb")
+    assert MODEL not in reviewed_preview_scope(manifest, graph, "duckdb", functions=())
     orders["config"]["post-hook"] = [{"sql": "grant select on {{ this }} to reader"}]
-    assert MODEL in reviewed_preview_scope(manifest, graph, "duckdb")
+    assert MODEL in reviewed_preview_scope(manifest, graph, "duckdb", functions=())
     manifest["nodes"]["model.package.log"] = {
         "name": "log",
         "resource_type": "model",
@@ -226,11 +260,16 @@ def test_a_hook_or_a_private_seed_loses_the_preview() -> None:
         "config": {"post-hook": [{"sql": "insert into staging.orders select 1"}]},
         "depends_on": {"nodes": []},
     }
-    assert reviewed_preview_scope(manifest, graph, "duckdb") == {}
+    assert reviewed_preview_scope(manifest, graph, "duckdb", functions=()) == {}
     del manifest["nodes"]["model.package.log"]
     seed = manifest["nodes"]["seed.project.markets"]
+    seed["config"] = {
+        "post-hook": [{"sql": "insert into {{ this }} select * from hr.pay"}]
+    }
+    assert reviewed_preview_scope(manifest, graph, "duckdb", functions=()) == {}
+    del seed["config"]
     seed["columns"]["code"] = {"meta": {"pii": True}}
-    assert reviewed_preview_scope(manifest, graph, "duckdb") == {}
+    assert reviewed_preview_scope(manifest, graph, "duckdb", functions=()) == {}
 
 
 def test_every_model_takes_the_first_twelve_fields_no_flag_keeps_out() -> None:
@@ -377,12 +416,12 @@ def test_the_versions_of_one_model_get_no_preview_scope() -> None:
         "sources": {secret_id: source("secret"), public_id: source("public")},
         "nodes": nodes,
     }
-    assert reviewed_preview_scope(manifest, graph, "postgres") == {}
+    assert reviewed_preview_scope(manifest, graph, "postgres", functions=()) == {}
     v1["compiled_code"] = "select status from"
-    assert reviewed_preview_scope(manifest, graph, "postgres") == {}
+    assert reviewed_preview_scope(manifest, graph, "postgres", functions=()) == {}
     # One version alone keeps its preview scope.
     del nodes["model.project.orders.v1"]
-    assert reviewed_preview_scope(manifest, graph, "postgres")[MODEL] == (
+    assert reviewed_preview_scope(manifest, graph, "postgres", functions=())[MODEL] == (
         "pub",
         "sales",
     )

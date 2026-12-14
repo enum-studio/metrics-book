@@ -180,8 +180,9 @@ MARKER_MODE = 0o644
 # Metadata refresh and the final commit share one transaction. Give large prunes
 # ten minutes while still bounding a native wait on step-written bytes.
 PRUNE_TIMEOUT_SECONDS = 600
-# Row previews one child session reads, and how many sessions may fail before
-# the rest are left out: at most two minutes of the build lock are lost.
+# Row previews one child session of at most 30 seconds reads, and how many
+# sessions may fail before the rest are left out. Failures hold the build lock
+# for at most two minutes; sessions that answer hold it as long as they read.
 PREVIEW_BATCH = 32
 PREVIEW_REFUSALS = 4
 
@@ -1002,6 +1003,25 @@ class DuckdbWarehouse(PruningWarehouse):
             except (native.WarehouseRefusalError, WarehouseError):
                 refused += 1
         return result
+
+    def defined_functions(self) -> frozenset[str] | None:
+        try:
+            with native.session(self.native_configuration()) as child:
+                return frozenset(native.strings(child.call("functions")))
+        except (native.WarehouseRefusalError, WarehouseError):
+            return None
+
+    def _defined_functions(self) -> list[str]:
+        self._refuse_unsafe_build_paths()
+        with duckdb.connect() as connection:
+            ddl.attach_read_only(connection, self.build_path, "build")
+            ddl.allow_only_directory(connection, self.marts.resolve())
+            with diagnostics.cancellation(connection):
+                rows = connection.execute(
+                    "select distinct function_name from duckdb_functions() "
+                    "where not internal order by function_name"
+                ).fetchall()
+        return [name for (name,) in rows]
 
     def profile_model(self, relation: ModelPreviewRelation) -> ModelProfile | None:
         resources = ProfileResources.read(self._run_connection)

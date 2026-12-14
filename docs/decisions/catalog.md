@@ -630,23 +630,36 @@ proof that its SQL reads only its declared dependencies. The proof used to
 compare the raw file with the compiled one, so any macro in a model or above it
 lost the preview: on a larger real project 3 of 282 models passed. It now reads
 the compiled SQL alone (`compiled_reads_declared`). Every relation must be one
-the model depends on. A table function other than `unnest`, `range` and
-`generate_series` refuses the model, and so do a function sqlglot does not know,
-bar a short list, and a hook other than a grant or the shipped profiling one.
+the model depends on. These refuse the model:
+
+- a table function other than `unnest`, `range` and `generate_series`;
+- a scalar function sqlglot has no type for, bar a short list;
+- the name of any function or macro defined in the warehouse, anywhere in the
+  SQL, since such a function may read a table and shadow a built-in one;
+- a `sql_header`, a hook of its own other than a grant or the shipped profiling
+  one, an on-run hook, and a package hook the core does not list.
+
 Published SQL keeps the old proof, because it shows the text a macro wrote.
 
 A seed counts as a raw table does: it carries the datasets of every model that
-reads it, so a reader needs all of them. A seed with a private flag refuses
-everything built on it. This applies wherever a model's dataset scope is read:
-previews, profiles, published SQL and test details.
+reads it, hidden models included, so a reader needs all of them. A seed with a
+private flag or a writing hook refuses everything built on it. This applies
+wherever a model's dataset scope is read: previews, profiles, published SQL and
+test details.
+
+The proof covers the query, not everything that can put a row in the table.
+Three cases stay with the review of the project's own dbt code: a `run_query`
+or `statement` that writes or makes a temporary macro during the build, a hook
+on another project model that writes into this one, and an incremental model
+that holds rows from an earlier definition. A mart's readers can already query
+those rows through its dataset.
 
 `publish_model_previews` opts a project in to every model at once, because a
 list of reviewed fields stops at 128 models and goes stale with each new one.
 Policy tags are then the review. It is off by default.
 
-This stops being right when dbt can build a model from SQL other than the
-compiled SQL in its manifest, or when a warehouse macro can shadow a built-in
-function without a reviewed change to the project.
+This stops being right when someone who does not review the project's dbt code
+can change it, or when those three cases need to be refused too.
 
 ### Policy tags decide preview, profile and test details per reader
 

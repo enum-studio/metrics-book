@@ -5,7 +5,7 @@ from collections import defaultdict, deque
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from sqlglot import exp, parse
+from sqlglot import exp, parse, tokenize
 from sqlglot.errors import SqlglotError
 
 from metrics_book.project.column_tags import hook_reason
@@ -74,12 +74,17 @@ def physical_compilation(manifest: Artifact, node: Artifact, dialect: str) -> bo
 
 
 # Functions sqlglot has no type for that read nothing but their arguments. Any
-# other name it does not know may be a macro in the warehouse that reads a table.
+# other name it does not know is refused, as it may read a table.
 ARGUMENT_FUNCTIONS = frozenset({"now", "row", "to_json", "to_months", "try_strptime"})
 
 
 def compiled_reads_declared(
-    manifest: Artifact, node: Artifact, dialect: str, *, package_hook: str = ""
+    manifest: Artifact,
+    node: Artifact,
+    dialect: str,
+    *,
+    functions: Collection[str],
+    package_hook: str = "",
 ) -> bool:
     """Whether the SQL a model ran reads only the relations it depends on.
 
@@ -87,14 +92,20 @@ def compiled_reads_declared(
     wrote is what is checked. The raw file is not compared, because nothing of
     it is shown; published SQL keeps physical_compilation. A hook that can
     write rows beside the query refuses the model, `package_hook` (why a
-    package's hook can) refuses every one."""
+    package's hook can) refuses every one, and so does a sql_header, which
+    runs before the query and is no part of it. `functions` are the names of
+    the functions defined in the warehouse itself. One may read any table and
+    may carry the name of a built-in one, so a query that writes such a name
+    anywhere is refused."""
     compiled = node.get("compiled_code")
     if (
         not isinstance(compiled, str)
         or len(compiled) > 262_144
+        or (node.get("config") or {}).get("sql_header") not in (None, "")
         or hook_reason(node, manifest, package_hook)
     ):
         return False
+    defined = {name.casefold() for name in functions}
     allowed: set[tuple[str, ...]] = set()
     try:
         for dependency in node["depends_on"]["nodes"]:
@@ -107,12 +118,20 @@ def compiled_reads_declared(
             table = exp.to_table(relation, dialect=dialect)
             allowed.add(tuple(part.name for part in table.parts))
         statements = parse(compiled, dialect=dialect)
+        if any(
+            token.text.casefold() in defined
+            for token in tokenize(compiled, read=dialect)
+        ):
+            return False
     except SqlglotError:
         return False
     if len(statements) != 1 or not isinstance(statements[0], exp.Query):
         return False
     for part in statements[0].walk():
-        if isinstance(part, (exp.DDL, exp.DML, exp.Command, exp.Into, exp.Lock)):
+        if isinstance(
+            part,
+            (exp.DDL, exp.DML, exp.Command, exp.Into, exp.Lock, exp.Operator),
+        ):
             return False
         if isinstance(part, exp.Func) and (
             isinstance(part.parent, exp.Dot)
@@ -158,7 +177,8 @@ def model_dataset_scope(
     manifest nodes share (shared_model_ids) has none either, until scopes
     are keyed by unique_id, nor has anything downstream of it. A seed of the
     project counts as a raw table does: its datasets are those of every model
-    that reads it, and one with a private flag on it or a column has none."""
+    that reads it, hidden ones included. One with a private flag on it or a
+    column, or with a hook that may write rows into it, has none."""
     project = manifest["metadata"]["project_name"]
     shared = shared_model_ids(manifest)
     models = {
@@ -193,11 +213,13 @@ def model_dataset_scope(
         and not any(
             private_metadata(column) for column in node.get("columns", {}).values()
         )
+        and not hook_reason(node, manifest)
     }
     for key, model in models.items():
+        reader = graph.nodes.get(model)
         for parent in manifest["nodes"][key]["depends_on"]["nodes"]:
-            if parent in seeds:
-                seeds[parent].update(memberships(model))
+            if parent in seeds and reader:
+                seeds[parent].update(reader.datasets)
 
     remaining: dict[str, int] = {}
     required: dict[str, set[str]] = {}

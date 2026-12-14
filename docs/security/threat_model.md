@@ -6279,9 +6279,16 @@ guard in Phase 7.
   (`model_previews`) or every model at once (`publish_model_previews`), where
   the policy tags are the review: an untagged field shows its real values to a
   reader of every dataset behind the model. Either way the compiled SQL of the
-  model and of every model above it must read only declared dependencies, with
-  no unknown function, table function or writing hook. A seed carries the
-  datasets of every model that reads it.
+  model and of every model above it must read only declared dependencies. A
+  function the warehouse defines itself, a function sqlglot has no type for
+  outside a short list, a `sql_header` and a writing hook of the model, the
+  run or a package refuse it. A seed carries the datasets of every model that
+  reads it, hidden ones included, and a writing hook on it refuses them.
+  Accepted residual: the proof reads the query, not all that fills the table.
+  A `run_query` that writes or makes a temporary macro, a hook on another
+  project model that writes into this one, and rows an incremental model kept
+  from an earlier definition are not seen. Each needs a change to the
+  project's own dbt code, so its review is the guard.
   The API records its decision in the audit log. Backups keep the schema only.
 
 - Two volumes cross B5. `jobs` and `serve_init` write `marts` and
