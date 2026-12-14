@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1755,13 +1757,50 @@ describe("a figure limited by where", () => {
     ]);
     const [whole, limited] = tiles;
     expect(whole?.querySelector("[data-figure-about]")).toBeNull();
-    const about = limited?.querySelector("[data-kpi-hint]");
-    expect(about?.textContent.trim()).toBe(ABOUT);
+    const about = limited?.querySelector("[data-figure-about]");
+    expect(about?.textContent).toBe(ABOUT);
     const link = limited?.querySelector("[data-kpi-link]");
-    expect(link?.getAttribute("aria-describedby")).toBe(about?.id);
     expect(link?.getAttribute("href")).toContain(
       "/catalog/metrics/shop/net_sales",
     );
+  });
+
+  it("says its filter in view on the tile, not in the sentence that opens on hover", async () => {
+    const css = document.createElement("style");
+    css.textContent = readFileSync(
+      join(import.meta.dirname, "tiles.css"),
+      "utf8",
+    );
+    document.head.append(css);
+    try {
+      await show([{ kpi_tiles: { metrics: [LIMITED] } }], (client) => {
+        client.setQueryData(tileQuery(FIGURE, FILTERS, null, false).queryKey, {
+          ...TILE,
+          label: "Web sales",
+          about: ABOUT,
+        });
+      });
+      const tile = block("kpi_tiles").querySelector("[data-kpi-tile]");
+      const inView = (element: Element | null | undefined) => {
+        if (element == null) return false;
+        for (let at: Element | null = element; at; at = at.parentElement)
+          if (
+            getComputedStyle(at).display === "none" ||
+            at.matches("[hidden], [aria-hidden=true], .sr-only")
+          )
+            return false;
+        return true;
+      };
+      // The change's sentence stays folded, so the sheet is read here.
+      const hint = tile?.querySelector("[data-kpi-hint]");
+      expect(hint?.textContent).toBe("Up 200 on 1,000 in the previous period.");
+      expect(inView(hint)).toBe(false);
+      const about = tile?.querySelector("[data-figure-about]");
+      expect(about?.textContent).toBe(ABOUT);
+      expect(inView(about)).toBe(true);
+    } finally {
+      css.remove();
+    }
   });
 
   it("has its own line on a trend, with the filter in words above it", async () => {

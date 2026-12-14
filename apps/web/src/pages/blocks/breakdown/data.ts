@@ -25,7 +25,7 @@ export type TileParts = {
 /**
  * The parts of every tile in a block that unfold by one dimension of one
  * dataset, by the tile's place in the block: one query, or one per date field
- * when the dataset's metrics have several. The page read plans none of it, so
+ * when the dataset's metrics have several, and the limited tiles' own. The page read plans none of it, so
  * a page whose tiles stay folded never pays for them.
  */
 export const breakdownRead = (
@@ -79,16 +79,16 @@ export const breakdownRead = (
           const rows = answer.result.records.filter((row) =>
             row.some((value) => value !== null),
           );
-          for (const { index, metric } of group.tiles) {
-            const value = at(`value_${String(index)}`);
-            parts.set(index, {
+          for (const tile of group.tiles) {
+            const value = at(`value_${String(tile.index)}`);
+            parts.set(tile.index, {
               values: new Map(
                 rows.map((row) => [
                   breakdownLabel(row[category]),
                   numberCell(row[value]),
                 ]),
               ),
-              splits: !breakdownUnsplit(answer.warnings, metric),
+              splits: !breakdownUnsplit(answer.warnings, tile),
               cut: answer.has_more,
             });
           }

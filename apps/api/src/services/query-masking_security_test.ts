@@ -719,13 +719,13 @@ describe("a query answer", () => {
         "masked_field_filter",
       ],
       // A page figure limited by a value of the masked field, beside the whole
-      // metric: refused, as a filter or as the condition of its sum.
+      // metric: refused as a filter on it.
       ...(["c_1", ["c_1", "c_2"]] as const).map(
         (values) =>
           [
             sha256,
             `explore { measures { whole: count(${orders}.order_id), part: ${figureAql({ metric: `count(${orders}.order_id)`, where: [{ field: `${orders}.customer_id`, label: "Customer", values: [values].flat() }] })} } }`,
-            expect.stringMatching(/^masked_field_(filter|use)$/) as string,
+            "masked_field_filter",
           ] as const,
       ),
       [

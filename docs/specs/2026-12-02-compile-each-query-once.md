@@ -294,12 +294,15 @@ So a kept answer replays without a compile when its query holds for one day:
 - a table's segment columns: before the explore, one line per segment exactly
   as `segmentDimension` writes it, `dimension <model>.page_segment_<alias> =
   coalesce(<plain field>, '');`. No other text ahead of an explore counts.
+- a measure limited by a page's `where`, exactly as `figureAql` writes it,
+  `<metric> | where(<plain field> == 'web')` or `in ['web', 'app']`: numbers,
+  booleans, and text under the same rules as an `is` filter's.
 
 A window of hours or minutes, `now`, a condition, a filter through a function
 (`| month() == ...`), and anything else this check does not recognize count
 as neither horizon: the hit compiles again and the stream check compares, as
-before. So does a clause with a quote or with unbalanced parentheses, whose
-items cannot be told apart. Unknown means recompile. A name such as "Last Minute Deals" is refused
+before. So does any other clause with a quote, or one with unbalanced
+parentheses, whose items cannot be told apart. Unknown means recompile. A name such as "Last Minute Deals" is refused
 with the periods and costs a compile. The answer key's UTC day means a key
 written at 23:59:59 UTC is never read at 00:00.
 

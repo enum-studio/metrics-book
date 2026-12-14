@@ -428,7 +428,7 @@ export const tilesBreakDown = (inputs: Readonly<Record<string, unknown>>) =>
   Array.isArray(inputs.metrics) &&
   inputs.metrics.some((_, index) => tileBreakdown(inputs, index) !== null);
 
-/** Tiles one query breaks down: the same dataset, date field and dimension. */
+/** Tiles one query breaks down: the same dataset, date field and dimension, all whole or all limited. */
 export type BreakdownGroup = {
   dataset: string;
   date: string;
@@ -440,7 +440,9 @@ export type BreakdownGroup = {
  * A block's tiles as the queries their breakdowns take, in tile order. The
  * page read plans none of them: a breakdown opens closed, and reads only once
  * the reader unfolds it, as a trend's other tabs do. A metric without a values
- * date has no value to break down.
+ * date has no value to break down. Limited tiles have a query of their own: the
+ * api checks no query that holds a `where`, so the whole tiles keep theirs
+ * checked (`breakdownUnsplit`).
  */
 export function breakdownGroups(
   inputs: Readonly<Record<string, unknown>>,
@@ -459,7 +461,12 @@ export function breakdownGroups(
     const { metric, where } = figure;
     const date = dateOf({ dataset, metric });
     if (date === null) continue;
-    const key = JSON.stringify([dataset, date, breakdown.by]);
+    const key = JSON.stringify([
+      dataset,
+      date,
+      breakdown.by,
+      where !== undefined,
+    ]);
     const group = groups.get(key) ?? {
       dataset,
       date,
@@ -487,18 +494,22 @@ export const breakdownLabel = (value: unknown) =>
 /**
  * Whether the dimension does not split the metric, so every category would
  * repeat its total: the query service says so, or it could not check yet and
- * the answer holds one number throughout.
+ * the answer holds one number throughout. The api never checks a limited
+ * metric, whose categories may well hold the same number: `mb check` proved the
+ * breakdown splits it.
  */
 export function breakdownUnsplit(
   warnings: readonly { code: string; metric?: string; field?: string }[],
-  metric: string,
+  { metric, where }: Figure,
 ): boolean {
   const names = (value: string | undefined) =>
     value?.split(".").at(-1) === metric;
-  const unchecked = warnings.some(
-    ({ code }) =>
-      code === "warnings_incomplete" || code === "warnings_not_checked",
-  );
+  const unchecked =
+    where === undefined &&
+    warnings.some(
+      ({ code }) =>
+        code === "warnings_incomplete" || code === "warnings_not_checked",
+    );
   return warnings.some(
     (warning) =>
       (warning.code === "breakdown_not_applied" && names(warning.metric)) ||

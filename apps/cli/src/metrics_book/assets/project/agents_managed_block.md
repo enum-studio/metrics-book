@@ -1000,13 +1000,16 @@ text or a number, as the field is, never a date. `label` is required with it,
 1 to 60 characters, and may rename a tile or trend line without it. The filter
 covers the figure's comparison, sparkline, breakdown, Total row, CSV and
 exports, shows in words on the page and in `get_page`, and costs no query beside
-the whole metric. A table's `sort` names such a column by its label. `mb check`
+the whole metric, except for an unfolded breakdown. A table's `sort` names such a column by its label. `mb check`
 refuses a name the metric does not offer (`pages.breakdown_not_offered`), a
 value that does not fit the field (`pages.where_value`), a tile broken down by
 the field it is limited by (`pages.where_is_breakdown`), a missing label or one
 that reads as another figure (`pages.figure_label`) and a table column written
-twice (`pages.figure_repeated`). A reader who sees the field masked gets the
-page without the figure.
+twice (`pages.figure_repeated`). A reader who sees the field masked, or whose
+dataset has a row rule, gets the page without the figure. A browser tab opened
+before the upgrade does not know `where` and can show the whole metric's number
+in a limited table column: upgrade first, and add `where` in a later deploy,
+once open tabs were reloaded.
 A `table` reads its rows from one main dataset. Set `dataset: sales` when
 several datasets hold them. `label: orders.order_number` shows a display dimension
 of the rows' model in the first column while the stable key still links the

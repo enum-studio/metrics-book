@@ -26,9 +26,14 @@ project no longer needs a metric per value:
 takes breakdowns the metric offers in `semantic/metric_values.yml`, and the
 label is required. The filter covers the figure's comparison, sparkline,
 breakdown, Total row, CSV and exports, and shows in words on the page and in
-`get_page`. It costs no query beside the whole metric. A reader who sees the
-field masked gets the page without the figure. `label` alone renames a tile or a
+`get_page`. It costs no query beside the whole metric, except for an unfolded
+breakdown. A reader who sees the field masked, or who reads the dataset under a
+row rule, gets the page without the figure. `label` alone renames a tile or a
 trend line.
+
+Upgrade before you use `where`. A browser tab opened before the upgrade does not
+know it and can show the whole metric's number in a limited table column. Add
+`where` in a later deploy, after open tabs were reloaded.
 
 A `table` shows metric columns from several datasets. Its main dataset decides
 the rows, each other dataset is one more query, and the answers join on the

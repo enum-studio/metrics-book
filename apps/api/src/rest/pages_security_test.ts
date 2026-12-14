@@ -1187,6 +1187,12 @@ it.each(
         [fixture.id.euDataset],
       );
       const probe = page("descriptor-kinds", "Descriptor kinds", "everyone");
+      // The same metric limited to one value, named by its metric.
+      const limited = (ref: { dataset: string; metric: string }) => ({
+        ...ref,
+        label: `north only: ${ref.metric}`,
+        where: [{ field: "stores.region", label: "Region", values: ["north"] }],
+      });
       probe.sections = Object.values(refs).map((ref) => ({
         blocks: [
           kind === "kpi_tiles"
@@ -1200,15 +1206,16 @@ it.each(
                         order: [`region of ${ref.metric}`],
                       },
                     },
+                    limited(ref),
                   ],
                   draw: "big",
                 },
               }
             : kind === "trend"
-              ? { trend: { metrics: [ref], draw: "step_chart" } }
+              ? { trend: { metrics: [ref, limited(ref)], draw: "step_chart" } }
               : kind === "notice"
                 ? { notice: { metric: ref, text: "{value}" } }
-                : { table: { columns: ["day", { ...ref }] } },
+                : { table: { columns: ["day", { ...ref }, limited(ref)] } },
         ],
       })) as unknown as typeof probe.sections;
       const service = createCatalogService({
@@ -1223,7 +1230,8 @@ it.each(
       const asked = vi.spyOn(service, "pageMetricDescriptors");
       const pages = createPageService({
         pages: { ...catalog, pages: [...catalog.pages, probe] },
-        pool,
+        // The fixture's rows are its transaction's: the page reads them there.
+        pool: fixture.pool as pg.Pool,
         authorizer: real,
         catalog: fixture.datasetCatalog,
         catalogService: service,
@@ -1262,6 +1270,25 @@ it.each(
         expect(served).toContain(`region of ${refs.net.metric}`);
         for (const hidden of [refs.revenue, refs.eu, refs.margin])
           expect(served).not.toContain(`region of ${hidden.metric}`);
+      }
+      // Nor does a figure limited to one value reach a reader of a row-scoped
+      // dataset, shown, planned or listed; the whole metric beside it does.
+      if (kind !== "notice") {
+        const planned = await pages.getPage(
+          principal,
+          "descriptor-kinds",
+          undefined,
+          "plan",
+        );
+        const listed = (await pages.linkPages(principal)).find(
+          ({ path }) => path === "descriptor-kinds",
+        );
+        for (const read of [answer, planned, listed]) {
+          const served = JSON.stringify(read?.sections);
+          expect(served).toContain(`north only: ${refs.net.metric}`);
+          expect(served).toContain(refs.eu.metric);
+          expect(served).not.toContain(`north only: ${refs.eu.metric}`);
+        }
       }
       // And it holds nothing GET /metrics/<id> would not return to this viewer.
       const descriptor = projected?.items[name(refs.net)];

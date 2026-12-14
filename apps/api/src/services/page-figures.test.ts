@@ -8,9 +8,11 @@ import { readableFigures } from "./page-figures.js";
 // The tags each dimension carries, as the catalog tables would answer. The
 // same decision on real Postgres, Cerbos and anfra: page-read_security_test.ts.
 const tags = new Map<string, DimensionTags>();
-const read = vi.fn(() => Promise.resolve(tags));
+const ruled = new Set<string>();
+const read = vi.fn(() => Promise.resolve({ tags, ruled }));
 beforeEach(() => {
   tags.clear();
+  ruled.clear();
   read.mockClear();
 });
 const viewer: Principal = {
@@ -64,8 +66,22 @@ const decide = (allowed: boolean) => {
   return { authorize } as unknown as Authorizer;
 };
 const pool = { connect: () => Promise.reject(new Error("not read")) };
-const readAs = (allowed: boolean, of: CatalogPage["sections"] = sections) =>
-  readableFigures({ pool, authorizer: decide(allowed) }, viewer, of, read);
+const catalog = {
+  names: () => [],
+  attributes: () => Promise.resolve(null),
+};
+const readAs = async (
+  allowed: boolean,
+  of: CatalogPage["sections"] = sections,
+) => {
+  const { pages, masking } = await readableFigures(
+    { pool, authorizer: decide(allowed), catalog },
+    viewer,
+    [of],
+    read,
+  );
+  return { sections: pages[0], ...(masking && { masking }) };
+};
 
 it("leaves out each figure limited by a field masked for the reader, with its label, and never shows the whole metric instead", async () => {
   tags.set("customers.email", carries(["pii"]));
@@ -110,6 +126,53 @@ it("keeps a table's sort by a column that stays", async () => {
   ]);
 });
 
+it("leaves out every limited figure over a dataset with a row rule, whose whole metric stays", async () => {
+  tags.set("orders.channel", carries([]));
+  tags.set("customers.email", carries([]));
+  ruled.add("shop.sales");
+  const other = { ...open, dataset: "site" };
+  const tiles = { kpi_tiles: { metrics: [whole, open, other] } };
+  const { sections: shown } = await readAs(true, [
+    ...sections,
+    { blocks: [tiles] },
+  ]);
+  expect(shown).toEqual([
+    {
+      blocks: [
+        { kpi_tiles: { metrics: [whole] } },
+        { table: { rows: "orders.channel", columns: [whole] } },
+      ],
+    },
+    { blocks: [{ kpi_tiles: { metrics: [whole, other] } }] },
+  ]);
+});
+
+it("reads the tags of many pages at once and asks for them in one decision", async () => {
+  tags.set("customers.email", carries(["pii"]));
+  tags.set("orders.channel", carries(["internal"]));
+  const authorizer = decide(false);
+  const one = (figure: object): CatalogPage["sections"] => [
+    { blocks: [{ kpi_tiles: { metrics: [whole, figure as typeof open] } }] },
+  ];
+  const { pages } = await readableFigures(
+    { pool, authorizer, catalog },
+    viewer,
+    [one(open), one(closed), one(open)],
+    read,
+  );
+  expect(pages).toEqual(
+    Array.from({ length: 3 }, () => [
+      { blocks: [{ kpi_tiles: { metrics: [whole] } }] },
+    ]),
+  );
+  expect(read).toHaveBeenCalledExactlyOnceWith(
+    ["orders.channel", "customers.email"],
+    ["shop.sales"],
+  );
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- a mock, only counted
+  expect(authorizer.authorize).toHaveBeenCalledTimes(1);
+});
+
 it("reads no tags for a page without a limited figure", async () => {
   const plain = [{ blocks: [{ kpi_tiles: { metrics: [whole] } }] }];
   expect(await readAs(false, plain)).toEqual({ sections: plain });
@@ -122,6 +185,6 @@ it("refuses the page when the decision cannot be made", async () => {
     authorize: () => Promise.reject(new Error("no answer")),
   } as unknown as Authorizer;
   await expect(
-    readableFigures({ pool, authorizer }, viewer, sections, read),
+    readableFigures({ pool, authorizer, catalog }, viewer, [sections], read),
   ).rejects.toMatchObject({ status: 503 });
 });

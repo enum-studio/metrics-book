@@ -459,18 +459,24 @@ export function createPageService({
             visibleDatasets(authorizer, catalog, principal, "query"),
           ]);
           const allowed = new Set(datasets);
-          const visible = listed
-            .filter((_, index) => decisions[index])
-            .map((page) => ({
-              path: page.path,
-              title: page.title,
-              sections: visibleSections(
-                page.sections,
-                allowed,
-                new Set(queryable),
-              ),
-            }));
-          return { answer: visible, rows: visible.length };
+          const visible = listed.filter((_, index) => decisions[index]);
+          // The same blocks at the same places as getPage answers.
+          const { pages: shown, masking } = await readableFigures(
+            { pool, authorizer, catalog },
+            principal,
+            visible.map((page) =>
+              visibleSections(page.sections, allowed, new Set(queryable)),
+            ),
+          );
+          return {
+            answer: visible.map(({ path, title }, index) => ({
+              path,
+              title,
+              sections: shown[index] ?? [],
+            })),
+            rows: visible.length,
+            ...(masking && { masking }),
+          };
         },
         requestId,
       ),
@@ -730,11 +736,12 @@ export function createPageService({
               )
               .map(({ entity }) => entity),
           );
-          const { sections, masking } = await readableFigures(
-            { pool, authorizer },
-            principal,
+          const {
+            pages: [sections = []],
+            masking,
+          } = await readableFigures({ pool, authorizer, catalog }, principal, [
             visibleSections(page.sections, datasets, queryable),
-          );
+          ]);
           const needsAreas = sections.some((section) =>
             section.blocks.some((block) =>
               ["areas", "metrics", "metric_list"].some((name) => name in block),

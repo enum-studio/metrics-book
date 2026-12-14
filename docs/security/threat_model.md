@@ -3690,19 +3690,27 @@ from runtime resolution to the merge.
   that each limit holds. The snapshot test proves on Postgres that a
   committed catalog write makes a new catalog with no proofs, even when
   the policy is unchanged.
-- **A page leaves out a figure limited by a masked field, 14 December 2026.**
+- **A page leaves out a figure limited by a masked field or over a row-ruled
+  dataset, 14 December 2026.**
   A tile, trend line or table column may carry `where`: a field and its values,
   written in git. `getPage` (`services/page-figures.ts`) decides the tags of
   those fields for the reader through Cerbos, as a records read does, and drops
   each figure whose field is masked, flagged by lineage or unplaceable, with
   its label and a sort that names it, so the answer names no field or value the
-  reader may not see. It never sends the whole metric instead, and a failed
+  reader may not see. It also drops every limited figure of a metric that reads
+  a dataset a row rule protects, for each reader of it, by the published row
+  policies that keep the metric's descriptor and a breakdown's order of values
+  back (`publishedRowPolicies`). This happens before the page is planned, so the
+  planner still emits no filtered measure on a ruled dataset. `linkPages` drops
+  the same figures, so a block saved by its place is the block the reader saw.
+  It never sends the whole metric instead, and a failed
   Cerbos call refuses the page. This hides text; it guards no number. The
   figure's query goes through the query service, which refuses a filter on a
-  masked field whoever sends it. Residual: a figure on a field with no tag shows
-  its values to every reader of the page, a row-ruled one included, as a page's
-  prose does. `rest/page-read_security_test.ts` and
-  `services/query-masking_security_test.ts` prove both.
+  masked field whoever sends it. Residual: a figure on a field with no tag, over a
+  dataset with no row rule, shows its values to every reader of the page, as a
+  page's prose does. `rest/page-read_security_test.ts`,
+  `rest/pages_security_test.ts` and `services/query-masking_security_test.ts`
+  prove these.
 - **A plan's binding to the recorded columns is kept with its tag catalog,
   14 December 2026.** Every query also bound each column reference of its
   plan to the columns the served run's lineage step recorded

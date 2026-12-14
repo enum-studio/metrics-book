@@ -186,6 +186,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "access/page-catalog.ts", "aqlLiteral"],
     ["@metrics-book/charts/page-queries", "semantic/engine-errors.ts", "aqlLiteral"],
     ["@metrics-book/charts/page-queries", "services/metric-values-data.ts", "aqlLiteral"],
+    ["@metrics-book/charts/page-queries", "services/compiled-sql.ts", "figureAql"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "figureAql"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "figureMetric"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "figureOf"],

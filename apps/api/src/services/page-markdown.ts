@@ -1136,11 +1136,9 @@ export function createPageMarkdown(deps: Deps) {
         // A metric the dimension does not split would repeat its total on
         // every row, so it is named under the table instead.
         const unsplit = new Set(
-          group.tiles
-            .map((tile) => tile.metric)
-            .filter((name) => breakdownUnsplit(answer.warnings, name)),
+          group.tiles.filter((tile) => breakdownUnsplit(answer.warnings, tile)),
         );
-        const tiles = group.tiles.filter((tile) => !unsplit.has(tile.metric));
+        const tiles = group.tiles.filter((tile) => !unsplit.has(tile));
         const table = [
           `#### By ${heading.toLowerCase()}`,
           ...(tiles.length === 0
@@ -1162,7 +1160,7 @@ export function createPageMarkdown(deps: Deps) {
                 ),
               ]),
           ...group.tiles
-            .filter((tile) => unsplit.has(tile.metric))
+            .filter((tile) => unsplit.has(tile))
             .map(
               (tile) =>
                 `${cell(nameOf(tile))} is not split by ${heading.toLowerCase()}.`,

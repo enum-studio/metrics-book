@@ -354,6 +354,10 @@ function TileView({
       : statusChange(value, comparison, format, filters.compare, brand);
   const full = value === null ? "No value" : formatValue(value, format, brand);
   const compact = value === null ? null : compactValue(value, format, brand);
+  // A limited figure says so on the tile: its label alone could read as the
+  // whole metric. A renamed one names its metric with the change's sentence.
+  const limited = metric.where !== undefined;
+  const renamed = limited ? undefined : about;
   const hint =
     data.value !== null && data.comparison !== null
       ? changeHint({
@@ -385,7 +389,7 @@ function TileView({
             params={{ dataset: metric.dataset, metric: metric.metric }}
             data-kpi-link
             aria-describedby={
-              hint === null && about === undefined ? undefined : hintId
+              hint === null && renamed === undefined ? undefined : hintId
             }
             className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
             onClick={(event) => {
@@ -493,7 +497,7 @@ function TileView({
             )}
           </p>
         ) : null}
-        {((delta !== null && hint !== null) || about !== undefined) && (
+        {((delta !== null && hint !== null) || renamed !== undefined) && (
           <span
             id={hintId}
             role="tooltip"
@@ -501,14 +505,20 @@ function TileView({
             aria-busy={weekly?.isFetching || undefined}
             data-kpi-hint
           >
-            {about !== undefined && (
+            {renamed !== undefined && (
               <>
-                <span data-figure-about className="block">
-                  {about}
-                </span>{" "}
+                <span className="block">{renamed}</span>{" "}
               </>
             )}
             {delta !== null && hint}
+          </span>
+        )}
+        {limited && about !== undefined && (
+          <span
+            data-figure-about
+            className="text-meta text-ink-secondary wrap-anywhere"
+          >
+            {about}
           </span>
         )}
         {atPoint !== undefined && (

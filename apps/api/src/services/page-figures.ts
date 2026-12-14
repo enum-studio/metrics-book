@@ -9,8 +9,11 @@ import {
 } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { ReadPool } from "./catalog.js";
+import type { Queryable } from "./freshness.js";
+import type { DatasetCatalog } from "./query.js";
 import { dimensionTags, invalidPolicyTagRefusal } from "./query-masking.js";
 import { readSnapshot } from "./read-snapshot.js";
+import { publishedRowPolicies } from "./row-scope.js";
 import { unavailable } from "./service-error.js";
 
 type Sections = CatalogPage["sections"];
@@ -24,6 +27,12 @@ const fieldsOf = (entry: unknown): string[] =>
   Array.isArray(entry.where)
     ? entry.where.map((each: { field: string }) => each.field)
     : [];
+
+/** The metric an entry names, `dataset.metric`. */
+const metricOf = (entry: unknown): string => {
+  const { dataset, metric } = entry as { dataset: string; metric: string };
+  return `${dataset}.${metric}`;
+};
 
 const entriesOf = (inputs: Inputs): unknown[] => [
   ...(inputs.metrics ?? []),
@@ -54,38 +63,90 @@ function withoutHidden(
   };
 }
 
+/** What the catalog says of the limited figures' fields and metrics. */
+type Evidence = {
+  tags: Awaited<ReturnType<typeof dimensionTags>>;
+  /** The metrics a row rule protects, `dataset.metric`. */
+  ruled: ReadonlySet<string>;
+};
+
 /**
- * The sections without the figures a page limits by a field this reader sees
- * masked. The page names the field and its values, as git wrote them, and a
- * query filtering on a masked field is refused, so neither the figure nor its
- * filter is sent: never the whole metric in its place. A block left with no
- * figure goes too, as a block over a dataset the reader may not see does.
- * Cerbos failing refuses the page. The query's own masking decides every
+ * The metrics whose dataset, or another the catalog says they read, a row rule
+ * protects: the policies that keep a metric's descriptor from every reader of
+ * it (catalog.ts, pageMetricDescriptors).
+ */
+async function ruledMetrics(
+  db: Queryable,
+  catalog: DatasetCatalog,
+  metrics: readonly string[],
+): Promise<Set<string>> {
+  const { rows } = await db.query<{ id: string; datasets: string[] }>(
+    "select id, datasets from catalog_node where kind = 'metric' and id = any($1::text[])",
+    [metrics.map((metric) => `metric:${metric}`)],
+  );
+  const reads = new Map(
+    metrics.map((metric) => [
+      metric,
+      [
+        metric.slice(0, metric.lastIndexOf(".")),
+        ...(rows.find(({ id }) => id === `metric:${metric}`)?.datasets ?? []),
+      ],
+    ]),
+  );
+  const policies = await publishedRowPolicies(db, catalog, [
+    ...new Set([...reads.values()].flat()),
+  ]);
+  return new Set(
+    metrics.filter((metric) =>
+      reads.get(metric)?.some((name) => policies.get(name)?.protected),
+    ),
+  );
+}
+
+/**
+ * Each page's sections without the limited figures this reader may not have:
+ * one whose field they see masked, and one over a dataset a row rule protects.
+ * The page names the field and its values, as git wrote them, which the mask or
+ * the rule may keep from this reader; a query filtering on a masked field is
+ * refused, and a ruled dataset's plan holds no filtered measure (page-plan.ts).
+ * So neither the figure nor its filter is sent: never the whole metric in its
+ * place. A block left with no figure goes too, as a block over a dataset the
+ * reader may not see does. One tag read and one decision cover every page
+ * given. Cerbos failing refuses them all. The query's own masking decides every
  * figure that is left (query-masking.ts).
  */
 export async function readableFigures(
-  deps: { pool: ReadPool; authorizer: Authorizer },
+  deps: { pool: ReadPool; authorizer: Authorizer; catalog: DatasetCatalog },
   principal: Principal,
-  sections: Sections,
-  readTags: (fields: readonly string[]) => ReturnType<typeof dimensionTags> = (
-    fields,
-  ) => readSnapshot(deps.pool, (db) => dimensionTags(db, fields)),
-): Promise<{ sections: Sections; masking?: MaskingAudit }> {
-  const fields = [
-    ...new Set(
-      sections.flatMap(({ blocks }) =>
-        blocks.flatMap((block) =>
-          Object.values(block).flatMap((inputs) =>
-            entriesOf(inputs).flatMap(fieldsOf),
-          ),
+  pages: readonly Sections[],
+  read: (
+    fields: readonly string[],
+    metrics: readonly string[],
+  ) => Promise<Evidence> = (fields, metrics) =>
+    readSnapshot(deps.pool, async (db) => ({
+      tags: await dimensionTags(db, fields),
+      ruled: await ruledMetrics(db, deps.catalog, metrics),
+    })),
+): Promise<{ pages: readonly Sections[]; masking?: MaskingAudit }> {
+  const limited = pages.flatMap((sections) =>
+    sections.flatMap(({ blocks }) =>
+      blocks.flatMap((block) =>
+        Object.values(block).flatMap((inputs) =>
+          entriesOf(inputs).filter((entry) => fieldsOf(entry).length > 0),
         ),
       ),
     ),
-  ];
-  if (fields.length === 0) return { sections };
-  const tags = await readTags(fields);
-  if (tags === null) return { sections };
-  const found = fields.map((field) => ({ field, carried: tags.get(field) }));
+  );
+  if (limited.length === 0) return { pages };
+  const fields = [...new Set(limited.flatMap(fieldsOf))];
+  const { tags, ruled } = await read(fields, [
+    ...new Set(limited.map(metricOf)),
+  ]);
+  // No tags at all: no field is masked.
+  const found =
+    tags === null
+      ? []
+      : fields.map((field) => ({ field, carried: tags.get(field) }));
   const decision = await decideTags(
     deps.authorizer,
     principal,
@@ -110,32 +171,43 @@ export async function readableFigures(
         : [],
     ),
   );
-  const masking = maskingAudit(decision);
-  if (hidden.size === 0) return { sections, masking };
-  const shown = (entry: unknown) =>
-    !fieldsOf(entry).some((field) => hidden.has(field));
+  const masking = tags === null ? {} : { masking: maskingAudit(decision) };
+  if (hidden.size === 0 && ruled.size === 0) return { pages, ...masking };
+  const shown = (entry: unknown) => {
+    const by = fieldsOf(entry);
+    return (
+      by.length === 0 ||
+      (!ruled.has(metricOf(entry)) && !by.some((field) => hidden.has(field)))
+    );
+  };
   return {
-    masking,
-    sections: sections.flatMap((section) => {
-      const blocks = section.blocks.flatMap((block) => {
-        if (
-          Object.values(block).every((inputs) => entriesOf(inputs).every(shown))
-        )
-          return [block];
-        const kept = Object.fromEntries(
-          Object.entries(block).map(([kind, inputs]) => [
-            kind,
-            withoutHidden(inputs, shown),
-          ]),
-        );
-        return Object.values(kept).some(
-          ({ metrics, columns }) =>
-            metrics?.length === 0 || columns?.length === 0,
-        )
-          ? []
-          : [kept];
-      });
-      return blocks.length === 0 ? [] : [{ ...section, blocks }];
-    }),
+    ...masking,
+    pages: pages.map((sections) => readableSections(sections, shown)),
   };
 }
+
+const readableSections = (
+  sections: Sections,
+  shown: (entry: unknown) => boolean,
+): Sections =>
+  sections.flatMap((section) => {
+    const blocks = section.blocks.flatMap((block) => {
+      if (
+        Object.values(block).every((inputs) => entriesOf(inputs).every(shown))
+      )
+        return [block];
+      const kept = Object.fromEntries(
+        Object.entries(block).map(([kind, inputs]) => [
+          kind,
+          withoutHidden(inputs, shown),
+        ]),
+      );
+      return Object.values(kept).some(
+        ({ metrics, columns }) =>
+          metrics?.length === 0 || columns?.length === 0,
+      )
+        ? []
+        : [kept];
+    });
+    return blocks.length === 0 ? [] : [{ ...section, blocks }];
+  });

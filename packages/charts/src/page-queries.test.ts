@@ -931,14 +931,14 @@ describe("tile breakdowns", () => {
     expect(
       breakdownUnsplit(
         [{ code: "breakdown_not_applied", metric: "shop.net_sales" }],
-        "net_sales",
+        { metric: "net_sales" },
       ),
     ).toBe(true);
     // Checked and split: two countries may well hold the same number.
-    expect(breakdownUnsplit([repeated], "net_sales")).toBe(false);
+    expect(breakdownUnsplit([repeated], { metric: "net_sales" })).toBe(false);
     const unchecked = [repeated, { code: "warnings_not_checked" }];
-    expect(breakdownUnsplit(unchecked, "net_sales")).toBe(true);
-    expect(breakdownUnsplit(unchecked, "orders")).toBe(false);
+    expect(breakdownUnsplit(unchecked, { metric: "net_sales" })).toBe(true);
+    expect(breakdownUnsplit(unchecked, { metric: "orders" })).toBe(false);
   });
 
   it("stacks only parts that make up the tile's value, and puts a rate on a meter", () => {
@@ -1159,9 +1159,9 @@ describe("a figure limited by where", () => {
     expect(Math.max(one.length, two.length)).toBeLessThanOrEqual(63);
   });
 
-  it("carries the filter into a tile's breakdown, and leaves the tile beside it whole", () => {
+  it("breaks limited tiles down in a query of their own, so the api still checks the whole tiles beside them", () => {
     const breakdown = { by: "dim_partners.city", order: [] };
-    const [group, ...rest] = breakdownGroups(
+    const groups = breakdownGroups(
       {
         metrics: [
           { metric: "visits", dataset: "usage", breakdown },
@@ -1172,17 +1172,36 @@ describe("a figure limited by where", () => {
             label: "Uncovered visits",
             where: limited(["no_terms"]),
           },
+          {
+            metric: "visits",
+            dataset: "usage",
+            breakdown,
+            label: "Covered visits",
+            where: limited(["covered"]),
+          },
         ],
       },
       ({ metric }) => (metric === "visits" ? "fct_visits.visit_date" : null),
     );
-    expect(rest).toEqual([]);
-    expect(group?.tiles.map(({ metric }) => metric)).toEqual([
-      "visits",
-      "visits",
+    expect(
+      groups.map(
+        (group) =>
+          / measures \{ (.*?) \}/u.exec(breakdownAql(group, period))?.[1],
+      ),
+    ).toEqual([
+      "value_0: visits",
+      "value_1: visits | where(fct_visits.coverage == 'no_terms'), value_2: visits | where(fct_visits.coverage == 'covered')",
     ]);
-    expect(group && breakdownAql(group, period)).toContain(
-      "measures { value_0: visits, value_1: visits | where(fct_visits.coverage == 'no_terms') }",
-    );
+    // The api checks no query with a where. One number in every category may
+    // then be the limited metric's own, and means nothing said of the whole.
+    const answered = [
+      { code: "repeated_total", field: "visits" },
+      { code: "warnings_not_checked" },
+    ];
+    expect(
+      groups.map((group) =>
+        group.tiles.map((tile) => breakdownUnsplit(answered, tile)),
+      ),
+    ).toEqual([[true], [false, false]]);
   });
 });
