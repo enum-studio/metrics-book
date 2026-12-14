@@ -1007,21 +1007,28 @@ class DuckdbWarehouse(PruningWarehouse):
     def defined_functions(self) -> frozenset[str] | None:
         try:
             with native.session(self.native_configuration()) as child:
-                return frozenset(native.strings(child.call("functions")))
+                names = child.call("functions")
+                return None if names is None else frozenset(native.strings(names))
         except (native.WarehouseRefusalError, WarehouseError):
             return None
 
-    def _defined_functions(self) -> list[str]:
+    def _defined_functions(self) -> list[str] | None:
+        """None when a macro carries a built-in's name: DuckDB calls many
+        built-ins from syntax that never writes it (`like`, `[a, b]`,
+        `count(*)`), so no query's text could show whether it runs."""
         self._refuse_unsafe_build_paths()
         with duckdb.connect() as connection:
             ddl.attach_read_only(connection, self.build_path, "build")
             ddl.allow_only_directory(connection, self.marts.resolve())
             with diagnostics.cancellation(connection):
                 rows = connection.execute(
-                    "select distinct function_name from duckdb_functions() "
-                    "where not internal order by function_name"
+                    "select lower(function_name) as name, bool_or(internal) "
+                    "from duckdb_functions() group by name "
+                    "having bool_or(not internal) order by name"
                 ).fetchall()
-        return [name for (name,) in rows]
+        if any(built_in for _, built_in in rows):
+            return None
+        return [name for name, _ in rows]
 
     def profile_model(self, relation: ModelPreviewRelation) -> ModelProfile | None:
         resources = ProfileResources.read(self._run_connection)

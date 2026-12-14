@@ -634,8 +634,13 @@ the model depends on. These refuse the model:
 
 - a table function other than `unnest`, `range` and `generate_series`;
 - a scalar function sqlglot has no type for, bar a short list;
-- the name of any function or macro defined in the warehouse, anywhere in the
-  SQL, since such a function may read a table and shadow a built-in one;
+- a word in the SQL equal to the name of a function or macro defined in the
+  warehouse, since such a function may read a table. The word may be a column
+  or a text value, so this can refuse more than it needs to: on a Postgres
+  warehouse with pgvector, which defines its own `sum` and `avg`, most
+  aggregate models lose their preview. On DuckDB a macro that carries a
+  built-in's name refuses every model, because `like` or `[a, b]` can call it
+  without writing the name;
 - a `sql_header`, a hook of its own other than a grant or the shipped profiling
   one, an on-run hook, and a package hook the core does not list.
 
@@ -651,8 +656,8 @@ The proof covers the query, not everything that can put a row in the table.
 Three cases stay with the review of the project's own dbt code: a `run_query`
 or `statement` that writes or makes a temporary macro during the build, a hook
 on another project model that writes into this one, and an incremental model
-that holds rows from an earlier definition. A mart's readers can already query
-those rows through its dataset.
+that holds rows from an earlier definition or from a first run whose SQL
+differed.
 
 `publish_model_previews` opts a project in to every model at once, because a
 list of reviewed fields stops at 128 models and goes stale with each new one.

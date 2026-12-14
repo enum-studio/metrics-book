@@ -235,13 +235,19 @@ def test_a_hidden_reader_of_a_seed_still_adds_its_datasets() -> None:
     }
 
 
-def test_duckdb_names_the_macros_the_build_file_holds(tmp_path: Path) -> None:
+def test_duckdb_names_its_macros_unless_one_overrides_a_built_in(
+    tmp_path: Path,
+) -> None:
     build = tmp_path / "build.duckdb"
-    with duckdb.connect(str(build)) as connection:
-        connection.execute("create macro md5(a) as a")
     (tmp_path / "marts").mkdir()
     warehouse = DuckdbWarehouse(build_path=build, marts=tmp_path / "marts")
-    assert warehouse._defined_functions() == ["md5"]
+    with duckdb.connect(str(build)) as connection:
+        connection.execute("create macro Safe_Divide(a, b) as a / b")
+    assert warehouse._defined_functions() == ["safe_divide"]
+    # `status like 'p%'` would call this one without writing its name.
+    with duckdb.connect(str(build)) as connection:
+        connection.execute('create macro "~~"(a, b) as true')
+    assert warehouse._defined_functions() is None
 
 
 def test_a_hook_or_a_private_seed_loses_the_preview() -> None:

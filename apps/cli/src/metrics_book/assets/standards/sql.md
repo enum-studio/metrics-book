@@ -684,7 +684,7 @@ A model gets a preview when the catalog can prove what its SQL reads. The
 compiled SQL may come from macros, but it may read only the sources, seeds and
 models the model depends on, and every model above it must pass the same check.
 It may not use a function or macro defined in the warehouse, a `sql_header`, or
-a hook other than a grant. Rows written beside the query, by `run_query` or by
+a hook other than a grant or the shipped profiling one. Rows written beside the query, by `run_query` or by
 another model's hook, are not checked: never write into a model that way.
 A reader needs every dataset behind all of them. A model that no dataset uses
 has no preview, because no dataset decides who may read it.

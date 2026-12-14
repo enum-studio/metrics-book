@@ -6287,7 +6287,8 @@ guard in Phase 7.
   Accepted residual: the proof reads the query, not all that fills the table.
   A `run_query` that writes or makes a temporary macro, a hook on another
   project model that writes into this one, and rows an incremental model kept
-  from an earlier definition are not seen. Each needs a change to the
+  from an earlier definition or a first run whose SQL differed are not seen.
+  Each needs a change to the
   project's own dbt code, so its review is the guard.
   The API records its decision in the audit log. Backups keep the schema only.
 
