@@ -55,6 +55,14 @@ shows after the upgrade.
 A `table` or `map` link to an entity page encodes the row's key once. A key
 with a colon, a space or another special character opened an empty page.
 
+Readers who see a column masked now get tiles, trends and goals with a
+comparison. A page reads a metric's two periods in one query, and that query
+was refused when the table behind the metric held a masked column, such as a
+customer id, that the metric never reads. It is now masked as the metric alone
+is, also with a page filter such as one country set, on an entity page and in a
+page export. A metric that carries a masked tag itself and a filter on a masked
+column are still refused.
+
 ## 0.5.11 (2026-12-14)
 
 A warm page read spends less CPU on checks. A masked query's plan proof is

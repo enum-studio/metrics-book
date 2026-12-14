@@ -29,9 +29,11 @@ import {
   type PassthroughCall,
   passthroughCall,
 } from "../semantic/passthrough.js";
+import type { QueryTransforms } from "../semantic/query-input.js";
 import type { QueryColumn } from "../semantic/types.js";
 import { clipName } from "../semantic/plan-syntax.js";
 import type { ReadPool } from "./catalog.js";
+import { type FilteredMetric, filteredMetrics } from "./filtered-metrics.js";
 import type { Queryable } from "./freshness.js";
 import {
   columnUnrecorded,
@@ -1279,6 +1281,40 @@ function fieldTags(
   return [...every].sort();
 }
 
+/**
+ * The tags the conditions of a filtered metric add to the metric's own
+ * (filtered-metrics.ts): those of each field its `where` and the structured
+ * input name. The catalog must list the field as a dimension whose tags all
+ * fit and sit on the columns it reads, so the plan's proof finds them there.
+ * Any other field adds every tag of its model and those the output carries as
+ * an ad hoc field. A column the lineage check flags was refused with its plan
+ * (refuseLineage).
+ */
+function conditionTags(
+  catalog: TagCatalog,
+  { fields }: FilteredMetric,
+  adhoc: () => string[],
+): string[] {
+  // Read once, however many fields a caller's input names.
+  let every: string[] | undefined;
+  return fields.flatMap((field) => {
+    const key = fold(field);
+    const tags = catalog.fields.get(key);
+    // A measure always has an entry here and is never placed.
+    if (
+      catalog.listed.has(key) &&
+      !catalog.fieldsUnfit.has(key) &&
+      (tags === undefined || catalog.placed.has(key))
+    )
+      return tags ?? [];
+    return [
+      ...(tags ?? []),
+      ...modelTags(catalog, key.slice(0, key.indexOf("."))),
+      ...(every ??= adhoc()),
+    ];
+  });
+}
+
 /** The tags one semantic dimension carries, as a query that outputs it would read them. */
 export type DimensionTags = {
   tags: string[];
@@ -1401,11 +1437,13 @@ export type QueryMasking = {
    * Decides the tags of the answer's fields, places each masked semantic tag
    * on the columns its field reads, proves the streamed plan again with
    * them, and fixes how each output column is masked. Refuses before any row
-   * is kept.
+   * is kept. `query` is the text and input anfra ran, which say whether an
+   * output is a filtered metric; without it none is.
    */
   header(
     columns: readonly QueryColumn[],
     fields: readonly string[],
+    query?: { aql: string; input: QueryTransforms | undefined },
   ): Promise<void>;
   /** Masks one batch in place of the received one. */
   mask(rows: (string | boolean | null)[][]): (string | boolean | null)[][];
@@ -1622,23 +1660,57 @@ async function readMasking(
       checked = undefined;
       if (masked.size > 0) await prove(sql);
     },
-    async header(columns, fields) {
+    async header(answered, fields, query) {
+      const written =
+        query === undefined
+          ? undefined
+          : filteredMetrics(query.aql, query.input);
+      // A listed metric limited by its conditions, where anfra says the
+      // output is the query's own measure of that name. It is read as the
+      // metric's own query describes its output, so it carries the metric's
+      // tags, and denies those that do not fit it.
+      const filtered = new Map<string, FilteredMetric & { as: QueryColumn }>();
+      const columns = answered.map((column) => {
+        const found = written?.get(column.name);
+        if (
+          found === undefined ||
+          column.modelId !== undefined ||
+          !column.adhoc ||
+          !column.isMeasure ||
+          column.fieldName !== column.name ||
+          catalog.metrics.has(fold(column.name)) ||
+          !catalog.metrics.has(fold(found.metric))
+        )
+          return column;
+        filtered.set(column.name, { ...found, as: column });
+        return { ...column, fieldName: found.metric, adhoc: false };
+      });
       const fieldOf = (name: string) =>
         columns.find((column) => column.name === name);
       if (lastPlan === undefined) throw notChecked(fields[0] ?? "aql", masked);
-      refuseUnrecordedAnswer(catalog, lastOutput, columns);
+      refuseUnrecordedAnswer(catalog, lastOutput, answered);
       const plan = lastPlan;
       // Where each output's values come from decides an ad hoc field's tags.
       const outputs = checked ?? (await prove(plan));
-      const tagsOf = (name: string, column: QueryColumn) =>
-        fieldTags(
-          catalog,
-          column,
-          outputs.find((each) => fold(each.name) === planName(name))?.reads ??
-            [],
-          lastRelations,
-          context.sourceCheck,
-        );
+      const tagsOf = (name: string, column: QueryColumn) => {
+        const carried = (each: QueryColumn) =>
+          fieldTags(
+            catalog,
+            each,
+            outputs.find((output) => fold(output.name) === planName(name))
+              ?.reads ?? [],
+            lastRelations,
+            context.sourceCheck,
+          );
+        const found = filtered.get(name);
+        if (!found) return carried(column);
+        return [
+          ...new Set([
+            ...carried(column),
+            ...conditionTags(catalog, found, () => carried(found.as)),
+          ]),
+        ].sort();
+      };
       await decide(
         fields.flatMap((name) => {
           const column = fieldOf(name);

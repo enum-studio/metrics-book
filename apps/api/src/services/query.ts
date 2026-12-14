@@ -3274,7 +3274,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 fields: string[],
               ) => {
                 await confirmRuns();
-                await masking?.header(header, fields);
+                await masking?.header(header, fields, { aql, input });
               };
               let recorder: ReturnType<typeof answerRecorder> | undefined;
               const onBatch = async (
