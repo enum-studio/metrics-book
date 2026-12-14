@@ -102,7 +102,28 @@ ${filler("Filler A", 30)}${trend("Trend one")}${filler("Filler B", 12)}${pivot("
               label: Net sales
 `,
     );
-    // The page catalog was written when the project was staged, before this page.
+    // A statement without a label prints the key its page was opened for.
+    mkdirSync(join(folder, "pages/key_probe"), { recursive: true });
+    writeFileSync(
+      join(folder, "pages/key_probe/[product].yml"),
+      `page: Key probe
+filters:
+  - period
+sections:
+  - blocks:
+      - statement:
+          dataset: ecommerce_sales
+          size: a4
+  - title: Orders of this key
+    blocks:
+      - table:
+          rows: fct_orders_base__orders.order
+          columns:
+            - metric: total_net_sales_excl_vat
+              label: Net sales
+`,
+    );
+    // The page catalog was written when the project was staged, before these pages.
     execFileSync(
       "uv",
       [

@@ -25,7 +25,13 @@ Use the [AML reference](https://amql.org/docs/reference/aml) and [AQL reference]
    owner and explicit audience of existing roles. Preserve template provenance
    for an app derived from the template. Report visibility grants no dataset
    access: check the audience can query every dataset the report uses.
-5. Style it with the `design-with-the-kit` skill: `--mb-` tokens only, each
+5. Choose each interaction from what the reader wants next: the parts of a
+   number, the rows behind it, the rest of the report narrowed, or one
+   customer's own page. `mb help reports` has the table, and the limits of the
+   report frame. Two that cost time when missed: anfra's "View underlying
+   data" menu item is not loaded here, so list the rows with a second query;
+   and images load only from `data:` and `blob:` addresses.
+6. Style it with the `design-with-the-kit` skill: `--mb-` tokens only, each
    colour for what it may colour. Follow the report decisions for number
    formatting, chart axes and interactions. Run `mb fmt` to generate its
    palette, font and look blocks.

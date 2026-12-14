@@ -22,6 +22,7 @@ from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from metrics_book.column_lineage import (
     ColumnEdge,
     CompiledModel,
+    KeptTraces,
     UnresolvedColumn,
     column_edges,
 )
@@ -59,6 +60,8 @@ from metrics_book_runner.warehouses.model_profile import (
 )
 
 DOCS_STEP = "dbt docs generate"
+# dbt's selector for the tests a YAML file declares, such as not_null.
+GENERIC_TESTS = "test_type:generic"
 # mb check builds dbt_project_evaluator on its own; it is no part of what the
 # catalog reads. Compiling one of its rules queries the project's exceptions
 # seed (its filter_exceptions macro), which a generation built without the seed
@@ -149,7 +152,9 @@ def generate_artifacts(
 
     dbt reads warehouse metadata with `dbt_catalog_environment` and builds no
     models. A matching current build supplies compiled SQL; other provenance
-    compiles anew. The profile is transform's prod target and holds no password.
+    compiles anew, without the generic tests when this run built a selection:
+    its build compiled and ran the ones it selected. The profile is transform's
+    prod target and holds no password.
     With `run_id`, dbt reads that run's own build, published or not; without
     it, the served generation.
     """
@@ -183,13 +188,21 @@ def generate_artifacts(
     # A partial build compiled only what it selected, so its manifest lacks
     # the compiled SQL of every model it skipped: docs generate compiles them.
     built = context.connection.execute(
-        "select r.git_sha from run r where r.id = %s and r.trigger <> 'bench' "
-        "and exists (select 1 from run_step s where s.run_id = r.id "
+        "select r.git_sha, s.detail ? 'selection' from run r "
+        "join run_step s on s.run_id = r.id where r.id = %s and r.trigger <> 'bench' "
         "and s.kind = 'dbt_build' and s.name = 'dbt build' and s.status = 'passed' "
-        "and not s.detail ? 'selection')",
+        "order by s.id desc limit 1",
         (context.run_id,),
     ).fetchone()
-    if built == (context.git_sha,) and environment.get("MB_RUN_ID") == context.run_id:
+    partial = built is not None and built[1]
+    if partial and not (context.project.root / "access/anonymous.yml").is_file():
+        # Most of a project's nodes, and only the public demo publishes their
+        # SQL (model_sql.py). They stay in the manifest, uncompiled.
+        argv.append(GENERIC_TESTS)
+    if (
+        built == (context.git_sha, False)
+        and environment.get("MB_RUN_ID") == context.run_id
+    ):
         try:
             manifest = read_run_manifest(
                 context, context.run_id, current=True, target=TARGET_NAME
@@ -260,8 +273,18 @@ def mart_relations(manifest: Mapping[str, object]) -> dict[str, str]:
     return relations
 
 
+# A trace serves the chain's later jobs, and in the worker its later runs, while
+# the model's SQL and all it reads are the same. No child process can write it,
+# and every process, `mbr run` included, starts empty.
+KEPT_TRACES = KeptTraces()
+
+
 def read_dbt(
-    manifest: Artifact, catalog: Artifact, raw_tables: Graph, dialect: str
+    manifest: Artifact,
+    catalog: Artifact,
+    raw_tables: Graph,
+    dialect: str,
+    kept: KeptTraces | None = None,
 ) -> DbtRead:
     """The project's dbt models and columns added to the raw tables read_sources
     found, with the edges between them.
@@ -275,7 +298,8 @@ def read_dbt(
     as well, since a model's edge to a raw table needs both ends in one graph.
     `dialect` is the warehouse's `sql_dialect`. A source dbt names that no
     raw table matches (nothing has loaded it) gets no edge, and the columns
-    that read it are unresolved.
+    that read it are unresolved. `kept` holds the column traces of earlier
+    calls (KeptTraces).
     """
     fields(manifest, {"metadata": dict, "nodes": dict, "sources": dict})
     fields(manifest["metadata"], {"project_name": str})
@@ -349,7 +373,9 @@ def read_dbt(
             primary_keys.get(model_id),
         )
     _add_depends_on(graph, models, manifest["sources"])
-    read = _add_column_lineage(graph, models, columns, manifest["sources"], dialect)
+    read = _add_column_lineage(
+        graph, models, columns, manifest["sources"], dialect, kept
+    )
     return replace(read, tests=_tests(manifest, models, columns))
 
 
@@ -446,6 +472,7 @@ def _add_column_lineage(
     columns: Mapping[str, list[tuple[str, str | None]]],
     sources: Artifact,
     dialect: str,
+    kept: KeptTraces | None,
 ) -> DbtRead:
     # The columns of each relation sqlglot may read, and the node of each, by
     # (relation name, column as the dialect compares it). A relation that is
@@ -491,7 +518,7 @@ def _add_column_lineage(
         for node in models
         if node["relation_name"] is not None
     ]
-    trace = column_edges(compiled, schema, dialect)
+    trace = column_edges(compiled, schema, dialect, kept)
     unresolved = list(trace.unresolved)
     by_column: dict[tuple[str, str], list[ColumnEdge]] = {}
     for edge in trace.edges:

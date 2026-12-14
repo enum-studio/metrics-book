@@ -436,7 +436,8 @@ def test_pipeline_and_resource_steps_have_canonical_project_source_paths(
     )
     context = runs.start("load")
     load.run(context)
-    recorded = steps(context.run_id)
+    started, *recorded = steps(context.run_id)
+    assert (started.name, started.kind) == ("load_started", "ops")
     assert [step.kind for step in recorded] == ["dlt_pipeline", "dlt_resource"]
     assert all(
         step.detail["original_file_path"] == "pipelines/probe/__init__.py"

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -6,7 +7,9 @@ import pytest
 from metrics_book.column_lineage import (
     ColumnTrace,
     CompiledModel,
+    KeptTraces,
     column_edges,
+    trace_model,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures" / "columns"
@@ -395,3 +398,34 @@ def test_the_template_models_trace_alike_in_both_dialects() -> None:
     assert column_edges(models, schema, "duckdb") == column_edges(
         models, schema, "postgres"
     )
+
+
+def test_kept_edges_are_used_again_only_for_equal_sql_and_parents() -> None:
+    """The catalog's graph, which the check in front of publish reads too."""
+    kept = KeptTraces()
+    schema = {ORDERS: {"id": "int", "email": "text"}}
+    asked = CompiledModel("m", "", f"select id as a, email as b from {ORDERS}", ["a"])
+
+    def traced(model: CompiledModel, known: dict[str, dict[str, str]]) -> ColumnTrace:
+        trace = column_edges([model], known, "duckdb", kept)
+        assert trace == column_edges([model], known, "duckdb")
+        return trace
+
+    first = traced(asked, schema)
+    assert traced(asked, schema) == first
+    assert (kept.traced, kept.reused) == (1, 1)
+
+    assert traced(replace(asked, columns=["b"]), schema) != first
+    changed = replace(asked, compiled_sql=f"select email as a from {ORDERS}")
+    assert traced(changed, schema) != first
+    # id is gone from the parent, so a can no longer be traced to it.
+    traced(asked, schema)
+    assert traced(asked, {ORDERS: {"email": "text"}}) != first
+    assert kept.reused == 1
+
+    # The check's trace of the same model is another one.
+    traced(asked, schema)
+    trace = trace_model(asked, schema, "duckdb", kept=kept)
+    assert trace == trace_model(asked, schema, "duckdb")
+    assert trace.columns == ("a", "b")
+    assert kept.reused == 1

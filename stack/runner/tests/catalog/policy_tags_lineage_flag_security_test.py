@@ -9,6 +9,7 @@ clears it.
 
 import pytest
 
+from metrics_book.column_lineage import KeptTraces
 from metrics_book.project.policy_tags import PolicyTag
 from metrics_book_runner.catalog.graph import (
     Edge,
@@ -199,6 +200,30 @@ def test_without_a_dialect_the_sync_publishes_no_flag() -> None:
     built = graph()
     apply_policy_tags(built, manifest(), POLICIES, ())
     assert LINEAGE_UNTAGGED not in built.nodes[EMAIL].attrs
+
+
+def test_a_kept_trace_flags_a_column_whose_source_has_since_been_tagged() -> None:
+    """The step before publish keeps traces between runs, never tags or flags."""
+    kept = KeptTraces()
+
+    def flagged(found: dict[str, object]) -> dict[str, list[str]]:
+        built = graph()
+        apply_policy_tags(
+            built, found, POLICIES, (), catalog=CATALOG, dialect="duckdb", kept=kept
+        )
+        return {
+            id: built.nodes[id].attrs[LINEAGE_UNTAGGED]
+            for id in (EMAIL, ID, WIDE)
+            if LINEAGE_UNTAGGED in built.nodes[id].attrs
+        }
+
+    assert flagged(manifest()) == {EMAIL: [PII], WIDE: [PII]}
+
+    retagged = manifest()
+    columns = retagged["sources"][SOURCE_ID]["columns"]  # type: ignore[index]
+    columns["id"] = {"name": "id", "meta": {"policy_tags": [PII]}}
+    assert flagged(retagged) == {EMAIL: [PII], ID: [PII], WIDE: [PII]}
+    assert (kept.traced, kept.reused) == (1, 1)
 
 
 # Wave 4c: what the tracer does not understand is flagged at run time too.

@@ -57,6 +57,8 @@ and add a line under Changes. Do not delete the row.
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
+| `chain_load_incomplete` | current |
+| `chain_skip_load_invalid` | current |
 | `conventions.required_section_off` | current |
 | `kit.block.duplicate` | current |
 | `kit.block.foreign` | current |
@@ -1009,6 +1011,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `semantic/metric_values.yml`. It read a path no project has, so a budget
   split by a tagged dimension gave no warning. It may now show one; a warning
   does not fail `mb check`.
+- 2026-12-14: `chain_skip_load_invalid` and `chain_load_incomplete` added. The
+  first: a chain's `skip_load` argument is not true or false, or the chain is a
+  scheduled one, which always loads. The second: `skip_load` was asked for, but
+  the last load did not finish for every source, so its rows may be half there.
 - 2026-12-14: `pages.breakdown_not_offered` added. `mb check` refuses a tile
   whose `breakdown` its metric does not offer in `semantic/metric_values.yml`,
   and names the ones it does.
