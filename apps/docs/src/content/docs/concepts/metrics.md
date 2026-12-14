@@ -21,7 +21,7 @@ Each metric has a stable key, a display label, tags, a definition and a descript
 definition: @aql fct_orders_base__order_lines.total_net_sales_excl_vat ;;
 ```
 
-Create a new metric when a business question needs a different calculation, such as sales before refunds. For a period comparison, query the same metric for two periods. Its definition stays the same.
+Create a new metric when a business question needs a different calculation, such as sales before refunds. For a period comparison, query the same metric for two periods. For a breakdown, such as orders by channel, query the same metric with the field. Its definition stays the same, and neither is a metric of its own. `mb check` warns with `semantic.breakdown_metric` when a metric repeats another one for a single value of a field.
 
 ## Describe how to use the number
 
