@@ -3450,12 +3450,15 @@ SQL for the same request. What replaces anfra's second compile as the control:
   header's before any row is read, in order and byte for byte; otherwise the
   AQL runs, for that key from then on.
 - **Held SQL is compiled again after it runs**, once per key and process,
-  behind readers: SQL that differs is replaced, its kept answers are dropped,
-  and it is refused from Postgres for the life of the process, with its valid
-  MAC too. One `audit_event` row a batch, action `compile_ahead`, resource
+  behind readers. SQL that differs is replaced and refused for the life of the
+  process, from Postgres with its valid MAC and from a read that compiled it
+  earlier. Every read that ran it drops its kept answer, and so does one whose
+  check failed or found no room. Until the check passes such an answer is kept
+  in memory only, so none outlives a process that stopped before it. One `audit_event` row a batch, action `compile_ahead`, resource
   `compiled_sql` `recheck`, with counts only.
 - **anfra restarting or changing version** drops everything held, a compile
-  still on its way into memory too.
+  still on its way into memory too. The api sees a restart at its next health
+  check, every 5 seconds, so SQL the older anfra compiled can run until then.
 - **It stays AQL** for a `limit:` directive, which anfra applies outside the
   SQL; a window that moves with the clock; SQL of a UTC day within 30 seconds
   of its end; `page_size` reads of the engine, exports and syncs.
@@ -4180,8 +4183,9 @@ while the warm-up reads after a start.
 #### One compile for a governed query, 2 December 2026
 
 Spec: `docs/specs/2026-12-02-compile-each-query-once.md`. A query with row
-rules or policy tags is proved on its compiled SQL before anfra runs it, and
-anfra compiles it again to run it. The api keeps the first compile's SQL
+rules or policy tags is proved on its compiled SQL before anfra runs it. Until
+14 December 2026 anfra then compiled it again to run it; now it runs the proved
+SQL ("Run the SQL anfra compiled, 14 December 2026"). The api keeps the first compile's SQL
 (`apps/api/src/services/compiled-sql.ts`), so a repeated query costs anfra one
 compile instead of two.
 
@@ -4196,9 +4200,9 @@ compile instead of two.
   A dataset whose inputs cannot all be placed (a model declared twice, a
   file the reader does not parse) has none, and is keyed by the whole served
   semantic source digest, as is everything when the catalog has no
-  `dataset_digests`. A digest that missed an input would cost a compile and
-  one warehouse run of SQL proved only as it streams, never a wrong answer:
-  the next bullet but two. SQL with no date literal is
+  `dataset_digests`. A digest that missed an input can serve the SQL of the
+  older definition until its check behind readers replaces it, always proved
+  for the reader that asked: "Run the SQL anfra compiled" accepts that. SQL with no date literal is
   keyed without the UTC day. SQL with a date bound is kept only from a source
   that qualifies for calendar replay (see "No clock read is replayed on a
   later day" under kept answers): with fixed page dates it is keyed without
@@ -4216,8 +4220,8 @@ compile instead of two.
 - **What may be kept.** SQL is kept only after a run that proved it and
   whose streamed `compiled` SQL equalled it. A plan a proof refused on its
   first compile is never kept.
-- **anfra runs the kept SQL.** On a hit, the streamed `compiled` SQL is
-  compared with the kept SQL. When it differs, the kept SQL and any kept
+- **anfra runs the kept SQL.** On a hit that still runs as AQL, the streamed
+  `compiled` SQL is compared with the kept SQL. When it differs, the kept SQL and any kept
   answer for the request are dropped, a warning with reason
   `compiled_plan_changed` is logged, and the streamed SQL is proved for this
   reader before its first row is read, as a fresh compile's is (below):
@@ -4242,8 +4246,8 @@ compile instead of two.
   version: 5,000 rows, 256 KiB of SQL each, deleted after 7 days unread. A
   row-scoped request neither writes nor reads it. A stored row is read back
   only under its MAC, then proved like a kept one; a row that fails it is
-  deleted and never proved, so a writer of the table can cost a compile and
-  nothing else.
+  deleted and never proved, so a writer of the table can cost compiles, or put
+  back a true row of the same key, which "Run the SQL anfra compiled" covers.
 - **At boot.** Before it serves, the api reads its rows back into memory,
   at most 1,000 and 8 MiB of SQL. Then, without a principal and one at a
   time, it compiles one fixed probe per served dataset

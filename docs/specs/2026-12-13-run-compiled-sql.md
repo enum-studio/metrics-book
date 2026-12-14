@@ -336,7 +336,8 @@ path:
   refused: denylisted SQL is a miss.
 - **Compiler and day.** Memory entries carry the compiler stamp, and every
   entry is dropped when the stamp changes or any anfra process restarts, so
-  an anfra upgrade under a running api sends no old compiler's SQL. Day-keyed SQL compiled
+  an anfra upgrade under a running api sends an old compiler's SQL only until
+  the next health check sees the restart, at most about 5 seconds. Day-keyed SQL compiled
   just before UTC midnight is not sent after it: the `DAY_TURN_MS` guard
   that `compiledSqlDay` applies to stored SQL applies to SQL runs too.
 
@@ -413,6 +414,9 @@ Each in a `*_security_test.ts` beside the code:
   engine compares with the request. The compile digest and the day are in the
   key it is looked up by, and an entry's age, not a stamp of its own, tells
   whether anfra restarted since.
+- An answer of held SQL is kept in memory at once, and in Postgres only when
+  its check found the same SQL. A check that fails, or finds no room in the
+  queue, drops the answer, so the next read runs and asks again.
 - A dataset with nothing to prove runs SQL only when it is already held. A
   fresh compile for it would be a compile more, not less.
 

@@ -165,6 +165,8 @@ import {
 import {
   answerRecorder,
   maskSetOf,
+  persistAnswer,
+  persistWhenChecked,
   queryAnswerCache,
   queryAnswerKey,
   type QueryAnswerCache,
@@ -3563,6 +3565,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   : undefined;
               // Whether this run's answer was kept for the readers after it.
               let answerKept = false;
+              // SQL compiled before this request ran, with no compile since.
+              const heldRan = ran.compiled && proved?.kept === true;
+              let persistChecked: (() => void) | undefined;
               if (
                 noTimestampBounds &&
                 (fixedDates ||
@@ -3683,37 +3688,46 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     keptStore !== undefined &&
                     (masking?.stored().unmasked.length ?? 0) === 0
                   ) {
-                    keptStore.keep(
-                      answerKey,
-                      {
-                        sql: answer.sql,
-                        columns: answer.columns,
-                        queryColumns: answer.queryColumns,
-                        fields: answer.fields,
-                        has_more: answer.has_more,
-                        timings: answer.timings,
-                      },
-                      { ...parts, sql: answer.sql, mask: answer.mask },
-                      masking
-                        ? answer.batches.map((rows) => masking.mask(rows))
-                        : answer.batches,
-                    );
+                    const rowsParts = {
+                      ...parts,
+                      sql: answer.sql,
+                      mask: answer.mask,
+                    };
+                    if (heldRan)
+                      persistChecked = persistWhenChecked(
+                        queryAnswers,
+                        keptStore,
+                        answerKey,
+                        rowsParts,
+                        masking && ((rows) => masking.mask(rows)),
+                      );
+                    else
+                      persistAnswer(
+                        keptStore,
+                        answerKey,
+                        answer,
+                        answer.batches,
+                        rowsParts,
+                        masking && ((rows) => masking.mask(rows)),
+                      );
                   }
                 }
               }
               // Held SQL ran with no compile of its own: compile it once more
               // behind readers, so a key that missed an input is caught.
-              if (ran.compiled && proved?.kept && proved.key !== null)
+              if (heldRan && proved !== undefined && proved.key !== null)
                 compiledSql.recheck?.({
                   key: proved.key,
                   sql: proved.sql,
                   request: { dataset, aql, input },
                   ...(sqlDay !== undefined && { day: sqlDay }),
                   ...(sharedCompile && { shared: sharedCompile }),
-                  changed: () => {
-                    if (answerKey === null) return;
-                    queryAnswers.delete(answerKey);
-                    keptStore?.delete(answerKey);
+                  settled: (same) => {
+                    if (same) persistChecked?.();
+                    else if (answerKey !== null) {
+                      queryAnswers.delete(answerKey);
+                      keptStore?.delete(answerKey);
+                    }
                   },
                 });
               // Whoever waits for this read looks it up now, or runs its own.

@@ -114,6 +114,8 @@ const STORED_COLUMNS_BYTES = 65_536;
 const RECHECKED = 10_000;
 /** Compiles waiting to check held SQL; past this the next read asks again. */
 const RECHECKS_WAITING = 500;
+/** Kept answers one waiting check may drop; past this an answer is not kept. */
+const ANSWERS_WAITING = 1_000;
 /**
  * SQL this process saw anfra replace. Past this many, no stored row is read
  * back at all: a refused row is never let in by forgetting it.
@@ -178,7 +180,14 @@ const macOf = (macKey: Buffer, row: MacFields): string =>
 
 function macHolds(macKey: Buffer, row: StoredRow): boolean {
   if (row.mac === null) return false;
-  const expected = Buffer.from(macOf(macKey, row), "hex");
+  let expected: Buffer;
+  try {
+    expected = Buffer.from(macOf(macKey, row), "hex");
+  } catch {
+    // Nested too deep to read: nothing this api wrote, so it fails its MAC
+    // like any other planted row, and never stops the boot's warm-up.
+    return false;
+  }
   const given = Buffer.from(row.mac, "hex");
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
@@ -294,7 +303,9 @@ export function sharedCompiledSql(options: {
   const refuse = (key: string, sql: string) => {
     if (refused.size < REFUSED_SQL) refused.add(`${key}:${sqlHash(sql)}`);
   };
-  // Keys whose held SQL was compiled again here, or is waiting to be.
+  const isRefused = (key: string, sql: string) =>
+    refused.size > 0 && refused.has(`${key}:${sqlHash(sql)}`);
+  // Keys whose held SQL was compiled again here and was still the same.
   const checked = new Set<string>();
   // Nothing from before this moment is held or stored: another compiler, or
   // an anfra that has since restarted, may have made it.
@@ -304,8 +315,10 @@ export function sharedCompiledSql(options: {
     memory.clear();
     checked.clear();
   };
+  // SQL anfra replaced here does not come back through a read that compiled
+  // it before the check and ends after it.
   const remember = (key: string, kept: KeptSql) => {
-    if (kept.at > forgotten) memory.set(key, kept);
+    if (kept.at > forgotten && !isRefused(key, kept.sql)) memory.set(key, kept);
   };
   let stamp: Promise<string | null> | undefined;
   let stampAt = 0;
@@ -377,10 +390,7 @@ export function sharedCompiledSql(options: {
       void deleteRow(row).catch(failed("delete"));
       return undefined;
     }
-    if (
-      row.data_source !== SERVED_DATA_SOURCE ||
-      refused.has(`${row.key}:${sqlHash(row.sql)}`)
-    )
+    if (row.data_source !== SERVED_DATA_SOURCE || isRefused(row.key, row.sql))
       return undefined;
     const kept: KeptSql = { sql: row.sql, origin: "stored", at };
     if (row.columns === null) return kept;
@@ -409,6 +419,7 @@ export function sharedCompiledSql(options: {
       stamp === null ||
       kept.origin !== "compiled" ||
       kept.at <= forgotten ||
+      isRefused(key, kept.sql) ||
       Buffer.byteLength(kept.sql) > STORED_SQL_BYTES
     )
       return;
@@ -564,6 +575,14 @@ export function sharedCompiledSql(options: {
   // Held SQL that ran without a compile, compiled again behind readers, one
   // at a time, and one audit row a batch.
   const waiting: CompiledRecheck[] = [];
+  // Every read of SQL still waiting for its check: one SQL key answers reads
+  // of several row limits, each with a kept answer of its own.
+  const unsettled = new Map<string, ((same: boolean) => void)[]>();
+  const settle = (id: string, same: boolean) => {
+    const answers = unsettled.get(id) ?? [];
+    unsettled.delete(id);
+    for (const settled of answers) settled(same);
+  };
   let checking: Promise<void> | undefined;
   const keyNow = (check: CompiledRecheck) =>
     compiledSqlKey(
@@ -583,8 +602,10 @@ export function sharedCompiledSql(options: {
     // A key of another day or definition is no reader's now: anfra would
     // compile something else for it, which says nothing of the SQL that ran.
     if (keyNow(check) !== check.key) return undefined;
+    const asked = performance.now();
     const fresh = compiledHere(await engine.compile(check.request));
-    if (keyNow(check) !== check.key) return undefined;
+    // An anfra that restarted since says nothing of the SQL held from now on.
+    if (keyNow(check) !== check.key || asked <= forgotten) return undefined;
     if (fresh.sql === check.sql) return false;
     logger.warn(
       "anfra compiled SQL other than the held SQL it ran; replacing it",
@@ -592,10 +613,10 @@ export function sharedCompiledSql(options: {
     );
     // The old row goes before the fresh one is written, never after it.
     refuse(check.key, check.sql);
+    settle(`${check.key}:${sqlHash(check.sql)}`, false);
     memory.delete(check.key);
     dropped.set(check.key, now() + DROPPED_MS);
     await pool.query("delete from compiled_sql where key = $1", [check.key]);
-    check.changed?.();
     const { anyDay } = compiledSqlHorizon(
       catalog,
       check.request.aql,
@@ -623,14 +644,20 @@ export function sharedCompiledSql(options: {
       const id = `${check.key}:${sqlHash(check.sql)}`;
       try {
         const changed = await recheckOne(check);
-        if (changed === undefined) checked.delete(id);
-        else report.checked += 1;
+        if (changed !== undefined) report.checked += 1;
         if (changed === true) report.changed += 1;
+        if (changed === false) {
+          if (checked.size >= RECHECKED)
+            checked.delete(checked.values().next().value ?? "");
+          checked.add(id);
+          settle(id, true);
+        }
       } catch (error) {
-        // Refused or failed: the next read of the held SQL asks again.
-        checked.delete(id);
         logger.warn("held compiled SQL not checked", { code: sqlState(error) });
       }
+      // Replaced, refused or not checked: no answer of that SQL is replayed,
+      // so the next read runs, and asks for its own check.
+      settle(id, false);
     }
     report.ms = now() - started;
     if (report.checked > 0)
@@ -638,10 +665,27 @@ export function sharedCompiledSql(options: {
   };
   const recheck = (check: CompiledRecheck) => {
     const id = `${check.key}:${sqlHash(check.sql)}`;
-    if (closed || checked.has(id) || waiting.length >= RECHECKS_WAITING) return;
-    if (checked.size >= RECHECKED)
-      checked.delete(checked.values().next().value ?? "");
-    checked.add(id);
+    const settled = check.settled ?? (() => undefined);
+    if (checked.has(id)) {
+      settled(true);
+      return;
+    }
+    const open = unsettled.get(id);
+    if (open !== undefined && open.length < ANSWERS_WAITING) {
+      open.push(settled);
+      return;
+    }
+    // SQL already replaced, or no room to check it: its answer is not kept.
+    if (
+      closed ||
+      open !== undefined ||
+      isRefused(check.key, check.sql) ||
+      waiting.length >= RECHECKS_WAITING
+    ) {
+      settled(false);
+      return;
+    }
+    unsettled.set(id, [settled]);
     waiting.push(check);
     // Once the batch before it has ended, so none is left waiting.
     checking = (checking ?? Promise.resolve()).then(() =>

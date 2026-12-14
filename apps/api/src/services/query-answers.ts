@@ -285,3 +285,50 @@ export function queryAnswerCache(
     },
   };
 }
+
+type AnswerStore = {
+  keep(
+    key: string,
+    kept: KeptHeader,
+    parts: Parameters<typeof keptRowsKey>[0],
+    rows: AnswerRow[][],
+  ): void;
+};
+type MaskRows = (rows: AnswerRow[]) => AnswerRow[];
+
+/** Keeps an answer across a restart, its rows masked for its mask set. */
+export function persistAnswer(
+  store: AnswerStore,
+  key: string,
+  header: KeptHeader,
+  batches: AnswerRow[][],
+  parts: Parameters<typeof keptRowsKey>[0],
+  mask: MaskRows | null,
+): void {
+  const { sql, columns, queryColumns, fields, has_more, timings } = header;
+  store.keep(
+    key,
+    { sql, columns, queryColumns, fields, has_more, timings },
+    parts,
+    mask === null ? batches : batches.map(mask),
+  );
+}
+
+/**
+ * The same, for an answer of SQL that still waits for its check: the rows are
+ * read from memory once the check ends, so what waits holds none of its own.
+ */
+export function persistWhenChecked(
+  answers: QueryAnswerCache,
+  store: AnswerStore,
+  key: string,
+  parts: Parameters<typeof keptRowsKey>[0],
+  mask: MaskRows | null,
+): () => void {
+  return () => {
+    const header = answers.header(key);
+    const batches = answers.rows(parts);
+    if (header?.sql === parts.sql && batches !== undefined)
+      persistAnswer(store, key, header, batches, parts, mask);
+  };
+}

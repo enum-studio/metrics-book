@@ -517,8 +517,12 @@ export type CompiledRecheck = {
   day?: string;
   /** What its row is stored with; absent for a request a row rule shaped. */
   shared?: SharedCompile;
-  /** Drops the answers kept for the SQL that no longer holds. */
-  changed?: () => void;
+  /**
+   * Called once with whether anfra still compiles the SQL that ran, or false
+   * when that could not be checked: only then may this read's answer outlive
+   * the process, and without it the answer is dropped.
+   */
+  settled?: (same: boolean) => void;
 };
 
 /** What one kept column is counted as: its names, label and flags. */

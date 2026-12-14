@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Principal } from "../access/principal.js";
 import {
+  AnfraError,
   CompiledColumnsChanged,
   createAnfraSender,
   createAnfraStreamSender,
@@ -272,6 +273,18 @@ describe("the one body that carries SQL", () => {
     expect(received).toEqual([]);
   });
 
+  it("refuses AQL the AQL run would refuse, such as a constant too wide for a row", async () => {
+    const wide = {
+      ...asked,
+      aql: `explore { dimensions { d: '${"x".repeat(20_000)}' } measures { net_sales } }`,
+    };
+    const { error } = await run(RunnableSql.fromCompile(wide, SQL, COLUMNS), {
+      aql: wide.aql,
+    });
+    expect(error).toBeInstanceOf(SemanticRefusal);
+    expect(received).toEqual([]);
+  });
+
   it("leaves every other way to anfra refusing SQL and a data source", async () => {
     for (const body of [
       { dataset: "ecommerce_sales", query: SQL, lang: "sql" },
@@ -359,15 +372,20 @@ describe("an answer to compiled SQL", () => {
       body: {
         error: {
           code: "query_failed",
-          message: `Binder Error: column "secret_net" in ${SQL}`,
+          message: `Conversion Error: could not read 'ZZ' near ${SQL}`,
           request_id: "req_1",
         },
       },
     };
-    const { error } = await run(fromAnfra());
-    expect(error).toBeInstanceOf(Error);
-    expect(JSON.stringify(error) + String(error)).not.toContain("sum(");
-    expect(JSON.stringify(error) + String(error)).not.toContain("secret_net");
+    // 'ZZ' is a literal of the SQL alone: no caller sent it.
+    const { error } = await run(
+      RunnableSql.fromCompile(asked, `${SQL} where 'ZZ' <> ''`, COLUMNS),
+    );
+    if (!(error instanceof AnfraError)) throw new Error("expected a refusal");
+    const told = JSON.stringify([error, String(error), error.detail()]);
+    expect(error.detail()).toBeDefined();
+    expect(told).not.toContain("ZZ");
+    expect(told).not.toContain("sum(");
   });
 });
 

@@ -66,7 +66,7 @@ function apiProcess(
   options: {
     maskingKey?: Buffer | undefined;
     version?: () => string;
-    sql?: () => string;
+    sql?: () => string | Promise<string>;
   } = {},
 ) {
   const compiles: string[] = [];
@@ -78,14 +78,15 @@ function apiProcess(
       weekStarts: "monday",
       status: () =>
         Promise.resolve({ ok: true, version: options.version?.() ?? "0.25.1" }),
-      compile: ({ dataset, aql, input }) => {
+      compile: async ({ dataset, aql, input }) => {
         compiles.push(aql);
-        const sql = options.sql?.() ?? "select count(*) as n from fresh";
-        return Promise.resolve({
+        const sql =
+          (await options.sql?.()) ?? "select count(*) as n from fresh";
+        return {
           sql,
           sql_hash: "",
           run: RunnableSql.fromCompile({ dataset, aql, input }, sql, COLUMNS),
-        });
+        };
       },
     },
     catalog: { semanticSourceDigest: DIGEST, fixedCalendarSource: true },
@@ -221,6 +222,50 @@ describe("a stored compile", () => {
     expect(booted.store.takePreloaded()).toEqual([]);
   });
 
+  it("with an input nested too deep to read fails its MAC, and the boot goes on", async () => {
+    const asked = request();
+    const key = await storedRow(asked);
+    const good = request("explore { measures { customer_count } }");
+    apiProcess().store.set(compiledSqlKey(good), compiled(good, SQL), good);
+    await settled(2);
+    const depth = 5_000;
+    await migrator.query(
+      "update compiled_sql set input = $1::jsonb where key = $2",
+      [`${"[".repeat(depth)}1${"]".repeat(depth)}`, key],
+    );
+    const booted = apiProcess();
+    expect(await booted.store.warm()).toMatchObject({ preloaded: 1 });
+    await settled(1);
+    expect(await booted.store.get(compiledSqlKey(good))).toBeDefined();
+    expect(await apiProcess().store.get(key)).toBeUndefined();
+  });
+
+  it("forged does not stand in for the compile ahead of readers", async () => {
+    const { dataset, aql, input } = request();
+    const pass = async () => {
+      const ahead = apiProcess({ sql: () => SQL });
+      await ahead.store.compilePlanned([{ dataset, aql, input }]);
+      return ahead.compiles.length;
+    };
+    expect(await pass()).toBe(1);
+    await settled(1);
+    // A true row is found, so nothing is compiled; a changed one is not.
+    expect(await pass()).toBe(0);
+    await migrator.query("update compiled_sql set sql = 'select 1 as n'");
+    expect(await pass()).toBe(1);
+  });
+
+  it("is read back no more once too much SQL was refused to remember it all", async () => {
+    const key = await storedRow();
+    const own = apiProcess();
+    expect(await own.store.get(key)).toBeDefined();
+    own.store.anfraRestarted();
+    for (let at = 0; at < 10_000; at += 1)
+      own.store.delete(`refused-${String(at)}`, SQL);
+    expect(await own.store.get(key)).toBeUndefined();
+    expect(await apiProcess().store.get(key)).toBeDefined();
+  }, 60_000);
+
   it("is not read for a row-scoped request, whose look-up stays in this process", async () => {
     const key = await storedRow();
     expect(await apiProcess().store.get(key, false)).toBeUndefined();
@@ -277,15 +322,23 @@ describe("held SQL that ran without a compile", () => {
     ).rows[0]?.row;
     const reader = apiProcess();
     expect((await reader.store.get(key))?.sql).toBe(SQL);
-    let dropped = 0;
-    reader.store.recheck({
+    // Two row limits share the SQL, each with a kept answer of its own.
+    const told: string[] = [];
+    const read = (limit: string) => ({
       ...check(asked),
-      changed: () => {
-        dropped += 1;
+      settled: (same: boolean) => {
+        told.push(`${limit} ${String(same)}`);
       },
     });
+    reader.store.recheck(read("100"));
+    reader.store.recheck(read("1000"));
     await reader.store.settled();
-    expect(dropped).toBe(1);
+    expect(told).toEqual(["100 false", "1000 false"]);
+    // A read that ran the old SQL before the check and ends after it.
+    reader.store.recheck(read("late"));
+    reader.store.set(key, compiled(asked, SQL), asked);
+    expect(told).toEqual(["100 false", "1000 false", "late false"]);
+    await delay(100);
     expect(reader.reports).toMatchObject([{ checked: 1, changed: 1 }]);
     const fresh = "select count(*) as n from fresh";
     expect(await reader.store.get(key)).toMatchObject({
@@ -305,6 +358,38 @@ describe("held SQL that ran without a compile", () => {
     // The MAC holds, and this process still refuses the SQL anfra replaced.
     expect((await apiProcess().store.get(key))?.sql).toBe(SQL);
     expect(await reader.store.get(key)).toBeUndefined();
+  });
+
+  it("says an answer may be kept only once anfra compiled the same SQL again", async () => {
+    const asked = request();
+    await storedRow(asked);
+    const told: string[] = [];
+    const read = (name: string) => ({
+      ...check(asked),
+      settled: (same: boolean) => {
+        told.push(`${name} ${String(same)}`);
+      },
+    });
+    const gate = Promise.withResolvers<string>();
+    const same = apiProcess({ sql: () => gate.promise });
+    same.store.recheck(read("first"));
+    same.store.recheck(read("second"));
+    await delay(50);
+    expect(told).toEqual([]);
+    gate.resolve(SQL);
+    await same.store.settled();
+    same.store.recheck(read("later"));
+    expect(told).toEqual(["first true", "second true", "later true"]);
+    told.length = 0;
+    // anfra refuses the compile, or the api stops: not checked, not kept.
+    const failing = apiProcess({
+      sql: () => Promise.reject(new Error("anfra stopped")),
+    });
+    failing.store.recheck(read("failed"));
+    await failing.store.settled();
+    await failing.store.close();
+    failing.store.recheck(read("closed"));
+    expect(told).toEqual(["failed false", "closed false"]);
   });
 
   it("of a row-scoped request is never written to Postgres by the check", async () => {

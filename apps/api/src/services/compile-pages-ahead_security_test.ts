@@ -21,6 +21,7 @@ import {
   plannedRequests,
   planningAudit,
   planningAuthorizer,
+  recordRecheck,
   type PlanningRead,
 } from "./compile-pages-ahead.js";
 import type { AheadReport } from "./compile-ahead.js";
@@ -269,6 +270,29 @@ describe("the pages' planner", () => {
     });
     // Usage counts describe, query and view rows (usage-report.ts, ops-usage.ts).
     expect(["describe", "query", "view"]).not.toContain(rows[0]?.action);
+  });
+
+  it("audits a batch of held SQL compiled again as one row of counts", async () => {
+    await recordRecheck(createAuditLog(auditPool, pool), {
+      checked: 3,
+      changed: 1,
+      ms: 12.6,
+    });
+    const { rows } = await pool.query<Record<string, unknown>>(
+      `select action, resource_kind, resource_id, decision, status, rows, aql_hash, after
+         from audit_event where principal_id = $1 order by at desc, id desc limit 1`,
+      [COMPILE_AHEAD_ACCOUNT],
+    );
+    expect(rows[0]).toEqual({
+      action: "compile_ahead",
+      resource_kind: "compiled_sql",
+      resource_id: "recheck",
+      decision: "allow",
+      status: "ok",
+      rows: 3,
+      aql_hash: null,
+      after: null,
+    });
   });
 
   it("plans a page through services of its own: decided for the planner alone, no audit row, no query", async () => {

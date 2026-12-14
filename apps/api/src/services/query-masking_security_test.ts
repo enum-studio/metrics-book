@@ -45,6 +45,7 @@ import { keptAnswerStore, type KeptAnswerStore } from "./kept-answer-store.js";
 import { createRateLimiter } from "./rate-limit.js";
 import {
   compiledSqlCache,
+  type CompiledRecheck,
   type CompiledSql,
   type KeptSql,
 } from "./compiled-sql.js";
@@ -3489,6 +3490,127 @@ describe("SQL anfra compiled, run without compiling it again", () => {
       aql: `explore { measures { n: count(${orders}.order_id) } filters { ${orders}.order_created_timestamp matches @(last 2 minutes) } }`,
     });
     expect(ran).toEqual(["aql"]);
+  });
+
+  it("runs a period's SQL only on the UTC day it was compiled for, and never near its turn", async () => {
+    let at = Date.UTC(2026, 11, 11, 12);
+    // The day can end between this request's compile and its run.
+    let turns = false;
+    const { inner, ran } = watched({
+      compile: async (input) => {
+        const answer = await engine.compile(input);
+        if (turns) at = Date.UTC(2026, 11, 12, 0, 0, 1);
+        return answer;
+      },
+    });
+    const { queries } = services(
+      sha256,
+      [],
+      false,
+      undefined,
+      inner,
+      undefined,
+      undefined,
+      true,
+      undefined,
+      () => at,
+    );
+    const date = `${orders}.order_created_date`;
+    const read = (filter: string) =>
+      queries.queryDataset(reader(), {
+        dataset,
+        aql: `explore { measures { n: count(${orders}.order_id) } filters { ${filter} } }`,
+      });
+    // A period of days, and one no horizon reads, whose SQL is never kept.
+    for (const filter of [
+      `${date} matches @(last month)`,
+      `${date} | month() == @2026-08-01`,
+    ]) {
+      ran.length = 0;
+      turns = false;
+      at = Date.UTC(2026, 11, 11, 12);
+      await read(filter);
+      at = Date.UTC(2026, 11, 11, 23, 59, 45);
+      await read(filter);
+      at = Date.UTC(2026, 11, 11, 13);
+      turns = true;
+      await read(`${filter}, ${date} >= @2020-01-01`);
+      expect(ran, filter).toEqual(["sql compiled", "aql", "aql"]);
+    }
+  });
+
+  it("runs held SQL as AQL when nothing would compile it again afterwards", async () => {
+    const kept = new Map<string, KeptSql>();
+    const store: CompiledSql = {
+      get: (at) => kept.get(at),
+      set: (at, sql) => void kept.set(at, sql),
+      delete: (at) => void kept.delete(at),
+    };
+    const { inner, ran } = watched();
+    const { queries } = serving(inner, store);
+    const ask = () =>
+      queries.queryDataset(reader(), { dataset, aql: byCountry, limit: 100 });
+    await ask();
+    await ask();
+    expect(ran).toEqual(["sql compiled", "aql"]);
+  });
+
+  it("keeps an answer of held SQL across a restart only once anfra compiled the same SQL again", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const first = watched();
+      await serving(first.inner, apiProcess()).queries.queryDataset(reader(), {
+        dataset,
+        aql: byCountry,
+        limit: 100,
+      });
+      await settled(1);
+      for (const same of [true, false]) {
+        const persisted: string[] = [];
+        const deleted: string[] = [];
+        const checks: CompiledRecheck[] = [];
+        const store = apiProcess();
+        const { queries, asked } = services(
+          sha256,
+          [],
+          false,
+          undefined,
+          watched().inner,
+          queryAnswerCache(),
+          undefined,
+          true,
+          { ...store, recheck: (check) => void checks.push(check) },
+          undefined,
+          {
+            enabled: true,
+            header: () => Promise.resolve(undefined),
+            rows: () => Promise.resolve(undefined),
+            keep: (at) => void persisted.push(at),
+            delete: (at) => void deleted.push(at),
+            flush: () => Promise.resolve(),
+          },
+        );
+        const ask = () =>
+          queries.queryDataset(viewer(), {
+            dataset,
+            aql: byCountry,
+            limit: 100,
+          });
+        await ask();
+        expect(asked).toEqual({ rows: 1, compiles: 0 });
+        expect(checks).toHaveLength(1);
+        expect(persisted).toEqual([]);
+        checks[0]?.settled?.(same);
+        expect([persisted.length, deleted.length]).toEqual(
+          same ? [1, 0] : [0, 1],
+        );
+        // Dropped from memory too: the next read runs.
+        await ask();
+        expect(asked.rows).toBe(same ? 1 : 2);
+      }
+    } finally {
+      await served.drop();
+    }
   });
 
   it("sends no caller's SQL, language or data source, wherever the caller puts it", async () => {
