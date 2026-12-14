@@ -287,6 +287,8 @@ def test_the_lineage_step_writes_flags_for_the_run_before_its_publish(
     assert served["raw_column:raw_fixture_orders.orders.order_id"] is None
     assert FCT_ORDERS in seen["catalog"]
     names = [(step.name, step.kind) for step in steps(outcome.run_id)]
+    # The catalog job reuses what this step read, so dbt describes a run once.
+    assert names.count(("dbt docs generate", "lineage")) == 1
     assert names.index(("policy_tag_lineage", "lineage")) < names.index(
         ("publish", "publish")
     )

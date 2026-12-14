@@ -34,8 +34,8 @@ from metrics_book.semantic_source import read_semantic_source
 from metrics_book_runner.artifacts import read_file, read_run_manifest
 from metrics_book_runner.catalog.dbt import (
     generate_artifacts,
+    keep_artifacts,
     mart_relations,
-    read_artifacts,
     read_dbt,
 )
 from metrics_book_runner.catalog.policy_tags import (
@@ -69,7 +69,7 @@ def run(context: JobContext) -> None:
             root = Path(directory).resolve()
             share_directory(root)
             generate_artifacts(context, root, run_id=context.run_id)
-            manifest, catalog = read_artifacts(root)
+            manifest, catalog = keep_artifacts(context, root)
         sources = read_sources(
             context.project.root, context.warehouse, context.project.stack.schedules
         )
