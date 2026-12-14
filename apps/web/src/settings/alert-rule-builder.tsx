@@ -95,6 +95,15 @@ function condition(draft: Draft): Condition | null {
     : { below: Number(threshold) };
 }
 
+/** A far bound on the wrong side of the threshold: the range would be empty. */
+function limitWrongSide({ condition, threshold, limit }: Draft) {
+  if (!DECIMAL.test(threshold.trim()) || !DECIMAL.test(limit.trim()))
+    return false;
+  return condition === "above"
+    ? Number(limit) <= Number(threshold)
+    : Number(limit) >= Number(threshold);
+}
+
 function yaml(draft: Draft, trigger: Condition | null, notify: string[]) {
   const metric = draft.metric.trim();
   const by = names(draft.by);
@@ -481,6 +490,13 @@ export function AlertRuleBuilder({
                   edit("limit", event.target.value);
                 }}
               />
+              {limitWrongSide(draft) && (
+                <span className="text-worse" role="alert">
+                  {conditionName === "above"
+                    ? `Use a number above ${draft.threshold.trim()}.`
+                    : `Use a number below ${draft.threshold.trim()}.`}
+                </span>
+              )}
             </label>
           )}
           {comparison && (

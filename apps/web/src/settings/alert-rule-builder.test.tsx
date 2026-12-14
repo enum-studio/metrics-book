@@ -387,9 +387,11 @@ it("sets a range on a personal alert and refuses one that points the wrong way",
     });
     builder.input("limit", "50");
     expect(builder.container.querySelector("button[disabled]")).not.toBeNull();
+    expect(builder.container.textContent).toContain("Use a number above 50.");
     builder.submit();
     expect(save).toHaveBeenCalledTimes(1);
     builder.select("condition", "below");
+    expect(builder.container.textContent).not.toContain("Use a number");
     expect(
       builder.container.querySelector<HTMLInputElement>('input[name="limit"]')
         ?.value,
