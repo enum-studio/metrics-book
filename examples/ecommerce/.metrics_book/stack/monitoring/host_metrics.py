@@ -227,7 +227,11 @@ def collect(
                 ]
             )
         }
-        services = set()
+        # A service can have several containers: mb sizing gives anfra one per
+        # process. Its one series of each kind then reads them all: healthy only
+        # when every one is, started when the newest did, and their usage summed.
+        healthy: dict[str, bool] = {}
+        newest: dict[str, float] = {}
         service_of: dict[str, str] = {}
         for container, service, started_at, health in inspect_batches(
             ["container", "inspect", "--format", CONTAINER_FORMAT], containers
@@ -235,24 +239,30 @@ def collect(
             service_label(service)
             if health not in {"healthy", "unhealthy", "starting", "none"}:
                 raise InventoryError("Docker returned an invalid health status")
-            if service in services:
-                raise InventoryError("Multiple containers have the same service label")
-            services.add(service)
             service_of[container] = service
             started = datetime.fromisoformat(started_at)
             if started.utcoffset() is None or started.timestamp() <= 0:
                 raise InventoryError("Docker returned an invalid start time")
+            healthy[service] = healthy.get(service, True) and health in {
+                "healthy",
+                "none",
+            }
+            newest[service] = max(newest.get(service, 0), started.timestamp())
+            samples.append(
+                "metrics_book_container_info"
+                f'{{container_id="{container}",service="{service}"}} 1'
+            )
+        for service, all_healthy in healthy.items():
             samples.extend(
                 [
-                    "metrics_book_container_info"
-                    f'{{container_id="{container}",service="{service}"}} 1',
                     "metrics_book_container_healthy"
-                    f'{{service="{service}"}} {int(health in {"healthy", "none"})}',
+                    f'{{service="{service}"}} {int(all_healthy)}',
                     "metrics_book_container_start_time_seconds"
-                    f'{{service="{service}"}} {started.timestamp():.9f}',
+                    f'{{service="{service}"}} {newest[service]:.9f}',
                 ]
             )
-        utilization = []
+        cpu_used: dict[str, Decimal] = {}
+        memory_used: dict[str, int] = {}
         # One stats call per batch, not per container: each call samples for a
         # second or more, and the total stays inside the deadline.
         for row in inspect_batches(
@@ -272,14 +282,17 @@ def collect(
                 Decimal(sample[3])
                 * 1024 ** ("B", "KiB", "MiB", "GiB", "TiB", "PiB").index(sample[4])
             )
-            utilization.extend(
-                [
-                    "metrics_book_container_cpu_percent"
-                    f'{{service="{service}"}} {sample[2]}',
-                    "metrics_book_container_memory_bytes"
-                    f'{{service="{service}"}} {memory}',
-                ]
+            cpu_used[service] = cpu_used.get(service, Decimal()) + Decimal(sample[2])
+            memory_used[service] = memory_used.get(service, 0) + memory
+        utilization = [
+            line
+            for service, percent in cpu_used.items()
+            for line in (
+                f'metrics_book_container_cpu_percent{{service="{service}"}} {percent}',
+                "metrics_book_container_memory_bytes"
+                f'{{service="{service}"}} {memory_used[service]}',
             )
+        ]
         samples.extend(crash_dump_samples(sysctl or PROC_SYS))
         samples.extend(
             [

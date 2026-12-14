@@ -90,6 +90,70 @@ def test_container_health(tmp_path: Path, health: str, value: int) -> None:
     )
 
 
+@pytest.mark.parametrize("sick", [None, 0, 1, 2])
+@pytest.mark.parametrize("newest", [0, 1, 2])
+def test_a_service_with_several_containers_is_reported_once_from_all_of_them(
+    tmp_path: Path, sick: int | None, newest: int
+) -> None:
+    # mb sizing runs several anfra processes on a larger host. One that is
+    # unhealthy or has restarted must show, whichever of them it is.
+    anfra = [character * 64 for character in "def"]
+    listed = [*anfra, CONTAINER]
+
+    def inspected(container: str) -> str:
+        if container == CONTAINER:
+            return f"{container} api 2026-10-28T12:00:00Z healthy"
+        index = anfra.index(container)
+        started = "2026-10-28T12:30:00Z" if index == newest else "2026-10-28T12:00:00Z"
+        health = "unhealthy" if index == sick else "healthy"
+        return f"{container} anfra {started} {health}"
+
+    def used(container: str) -> str:
+        if container == CONTAINER:
+            return f"{container} 1.00% 12MiB / 1GiB"
+        cpu = ("10.25", "100.50", "0.00")[anfra.index(container)]
+        return f"{container} {cpu}% 512.5MiB / 2GiB"
+
+    def run(argv: list[str]) -> str:
+        if argv[1:3] == ["image", "ls"]:
+            return ""
+        if argv[1] == "ps":
+            return "\n".join(listed)
+        if argv[1:3] == ["container", "inspect"]:
+            return "\n".join(map(inspected, argv[5:]))
+        return "\n".join(map(used, argv[6:]))
+
+    assert host.collect(tmp_path, "host_usage_probe", run, now=1234)
+    assert (tmp_path / "metrics_book_host_status.prom").read_text() == (
+        "metrics_book_host_inventory_failed 0\n"
+    )
+    host_samples = (tmp_path / "metrics_book_host.prom").read_text().splitlines()
+    assert {
+        line for line in host_samples if line.startswith("metrics_book_container_")
+    } == {
+        *(
+            f'metrics_book_container_info{{container_id="{container}",'
+            f'service="{"api" if container == CONTAINER else "anfra"}"}} 1'
+            for container in listed
+        ),
+        'metrics_book_container_healthy{service="api"} 1',
+        f'metrics_book_container_healthy{{service="anfra"}} {int(sick is None)}',
+        'metrics_book_container_start_time_seconds{service="api"} 1793188800.000000000',
+        "metrics_book_container_start_time_seconds"
+        '{service="anfra"} 1793190600.000000000',
+    }
+    usage = (tmp_path / "metrics_book_host_usage.prom").read_text().splitlines()
+    assert sorted(usage) == [
+        'metrics_book_container_cpu_percent{service="anfra"} 110.75',
+        'metrics_book_container_cpu_percent{service="api"} 1.00',
+        'metrics_book_container_memory_bytes{service="anfra"} 1612185600',
+        'metrics_book_container_memory_bytes{service="api"} 12582912',
+    ]
+    # One series each: node_exporter refuses a textfile that repeats one.
+    names = [line.rsplit(" ", 1)[0] for line in [*host_samples, *usage]]
+    assert len(set(names)) == len(names)
+
+
 def create_health_container(docker: Callable[..., str], state: str, name: str) -> None:
     pins = json.loads((Path(__file__).parents[1] / "pins.json").read_text())
     image = pins["images"]["node_exporter"]
