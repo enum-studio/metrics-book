@@ -673,6 +673,22 @@ model_previews:
   fct_orders_base__orders: [order_created_date, sales_channel, financial_status]
 ```
 
+To preview every dbt model, set `publish_model_previews: true`. Each model then
+shows the first 12 fields its YAML declares. A hidden or private field, and one
+whose policy tag denies it or does not fit it, is left out. Masked tags apply to
+each reader as they do in a query, so tag personal data before you turn it on:
+a field without a tag shows its real values. `model_previews` still chooses the
+fields of a model it lists.
+
+A model gets a preview when the catalog can prove what its SQL reads. The
+compiled SQL may come from macros, but it may read only the sources, seeds and
+models the model depends on, and every model above it must pass the same check.
+It may not use a function or macro defined in the warehouse, a `sql_header`, or
+a hook other than a grant or the shipped profiling one. Rows written beside the query, by `run_query` or by
+another model's hook, are not checked: never write into a model that way.
+A reader needs every dataset behind all of them. A model that no dataset uses
+has no preview, because no dataset decides who may read it.
+
 For a raw dlt table, use the physical schema and table name. The columns must
 exist in the dlt schema and be documented by a dbt source. Private fields and
 nested values are ineligible. Every dataset consuming the table must allow

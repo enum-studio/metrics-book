@@ -65,6 +65,11 @@
       "type": "boolean",
       "default": false
     },
+    "publish_model_previews": {
+      "description": "Publish a row preview of every dbt model to readers who may query all datasets behind it. Shows the first 12 declared fields that policy tags allow. model_previews chooses the fields of a model it lists. Defaults to false.",
+      "type": "boolean",
+      "default": false
+    },
     "publish_model_sql": {
       "description": "Publish project-owned dbt source SQL to authorized Metrics Book readers. Defaults to false.",
       "type": "boolean",
