@@ -1049,7 +1049,15 @@ file and grants no read or write operation.
   `/brand/fonts/` (no host, query, traversal or encoded form), and whose
   weight and style are a hundred step and `normal` or `italic`; at most 16.
   The `/report-frame` policy's `font-src` already names that folder at
-  `PUBLIC_BASE_URL`. After the look it writes the kit block, the
+  `PUBLIC_BASE_URL`, but the SDK's own policy inside the frame does not, so
+  the address never loads there. The SPA therefore reads the files a report
+  or a block names, by that same checked file name only and at most 16, from
+  its own origin, and writes each into the document as a `data:` font
+  (`reports/fonts.ts`): only an answer typed as exactly the font its name says,
+  with no redirect followed, and only its base64, at most 16 times in one
+  document, so nothing in an answer can end the rule. The files are public, the frame sends
+  no request for them and neither policy changes
+  (`reports/fonts_security_test.ts`). After the look it writes the kit block, the
   core's static `kit.css` bundled into the SPA, in a `<style>` of its own:
   `look.ts` refuses it if it holds `<`, a backslash, `url(`, `src(`, an image
   function, `expression(` or an at-rule but `@media`, `@keyframes`,
