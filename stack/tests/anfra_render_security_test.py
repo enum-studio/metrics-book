@@ -610,6 +610,29 @@ def test_the_scratch_helpers_receive_no_exported_credential(
     assert list(scratch.iterdir()) == [link.resolve()]
 
 
+def test_anfra_starts_when_it_can_neither_clear_nor_make_a_scratch_folder(
+    renderer: tuple[Path, Path, Path], tmp_path: Path
+) -> None:
+    script, _, _ = renderer
+    scratch, tools = tmp_path / "scratch", tmp_path / "tools"
+    (scratch / "dead").mkdir(parents=True)
+    tools.mkdir()
+    for name, code in (("flock", 0), ("rm", 1), ("mktemp", 1)):
+        (tools / name).write_text(f"#!/bin/sh\nexit {code}\n")
+        (tools / name).chmod(0o755)
+    script.write_text(
+        script.read_text()
+        .replace("/data/anfra_scratch", str(scratch))
+        .replace("/tmp/anfra_scratch", str(tmp_path / "link"))
+    )
+    result = render_process(
+        script, {"PATH": f"{tools}:{TEST_PATH}"}, ["echo", "started"]
+    )
+    assert (result.returncode, result.stdout) == (0, "started\n"), result.stderr
+    assert f"anfra_scratch_left: {scratch / 'dead'}" in result.stderr
+    assert "anfra_scratch_missing" in result.stderr
+
+
 @pytest.mark.parametrize("boundary", ["mktemp", "template"])
 def test_helpers_receive_no_exported_credential(
     renderer: tuple[Path, Path, Path], tmp_path: Path, boundary: str

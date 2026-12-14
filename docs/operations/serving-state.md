@@ -150,8 +150,9 @@ With `anfra_scratch_missing` it could not make its own, most often because the
 disk is full: a query too large for memory is refused until anfra starts again.
 
 **`serving_limits_missing` in the worker's log.** The worker found no limits to
-copy, because the manifest was lost. DuckDB may then take 80% of anfra's memory
-for each open run. Recreate `serve_init` and `anfra` to write them again.
+copy, because the manifest was lost. It says so once; later publishes copy a path
+without limits. DuckDB may then take 80% of anfra's memory for each open run
+until `serve_init` next runs. Recreate `serve_init` and `anfra` to write them again.
 
 **`build.disk_floor` from publish.** Publish needs twice the run's Parquet free
 above `BUILD_DISK_FLOOR_BYTES`, on the lake's disk and on the marts' disk, and

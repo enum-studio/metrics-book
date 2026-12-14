@@ -100,8 +100,8 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
 - Child processes take an argv list, never a shell. Start them with
   `identity.start_child` or `identity.run_child`, which apply the identity
   wrapper. Only modules excluded from `runner-network-confined` call
-  `subprocess`, and only those excluded from `runner-child-launch-confined`
-  call identity's launchers.
+  `subprocess`, and only those excluded from `runner-child-launch-confined`,
+  or named for it in `.semgrep-exceptions.yml`, call identity's launchers.
 - Keep worker/scheduler uid 1001 separate from capability-free uid 1000 steps.
   Build bundles and backups are worker-private; API mounts neither. Native
   reads of step-written warehouse files use the step identity and deadlines.
