@@ -880,10 +880,15 @@ it("takes a range on a personal alert and refuses a bad one without storing it",
     expect(created.status, await created.clone().text()).toBe(200);
     expect(await created.json()).toMatchObject({ when });
   }
-  expect((await list()).map((entry) => entry.when)).toEqual([
-    { above: 50, at_most: 100 },
-    { below: 100, at_least: 50 },
-  ]);
+  // The list's order is not part of this.
+  const stored = (await list()).map((entry) => entry.when);
+  expect(stored).toHaveLength(2);
+  expect(stored).toEqual(
+    expect.arrayContaining([
+      { above: 50, at_most: 100 },
+      { below: 100, at_least: 50 },
+    ]),
+  );
 });
 
 it("refuses a malformed range in the database itself and keeps older forms", async () => {

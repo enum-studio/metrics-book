@@ -16,6 +16,10 @@ it("adds the range to both alert tables and goes down only once none is left", a
     "0134_compiled_sql_mac",
     async ({ owner, migrateUp }) => {
       await migrateUp();
+      await owner.query(
+        'insert into "user"(id,name,email,provider) values($1,$2,$3,$4)',
+        ["p", "Person", "person@example.com", "google"],
+      );
       const run = async (file: string) => {
         for (const sql of await statements(file)) await owner.query(sql);
       };
