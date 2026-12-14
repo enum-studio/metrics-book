@@ -945,12 +945,11 @@ describe("a refresh token", () => {
   it("ends 30 days after the sign-in that connected it, however often it refreshed", async () => {
     const { email, cookie } = await signIn();
     const first = await tokensFor(NATIVE_REQUEST, cookie);
-    const mine = `client_id = $1 and revoked is null
-      and user_id = (select id from "user" where email = $2)`;
     const age = (days: number | null) =>
       migrator.query(
         `update oauth_refresh_token set auth_time = now() - make_interval(days => $3)
-          where ${mine}`,
+          where client_id = $1 and revoked is null
+            and user_id = (select id from "user" where email = $2)`,
         [NATIVE, email, days],
       );
     await age(29);
@@ -960,7 +959,8 @@ describe("a refresh token", () => {
     // The rotated token carries the first sign-in's time, not the refresh's.
     const carried = await migrator.query<{ old: boolean }>(
       `select auth_time < now() - interval '28 days' as old from oauth_refresh_token
-        where ${mine}`,
+        where client_id = $1 and revoked is null
+          and user_id = (select id from "user" where email = $2)`,
       [NATIVE, email],
     );
     expect(carried.rows.map((row) => row.old)).toEqual([true]);
