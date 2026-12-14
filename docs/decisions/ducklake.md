@@ -34,9 +34,10 @@ queries are no worse.
 
 DuckLake stays on the build side. anfra keeps reading the same kind of file it
 reads today: a DuckDB file, named in `data_sources.yml` by our publish. It held
-views over Parquet files when this was decided, and holds tables since
-14 December 2026 (Served as tables, below). Nothing in anfra changes, nothing in its
-image changes, and nothing waits on its maintainers.
+views over Parquet files when this was decided. Since 14 December 2026 it holds
+tables made from those views (`serve_storage.md`), and the views answer when a run's
+tables cannot be served. Nothing in anfra changes, nothing in its image changes, and
+nothing waits on its maintainers.
 
 | What | Where it lives | Today | With DuckLake |
 |---|---|---|---|
@@ -151,74 +152,6 @@ quarter's query took 2.7 times as long.
    `sorted_by` the date. After publish, a maintenance step runs
    `ducklake_merge_adjacent_files`, so the file count each view names stays
    small.
-
-## Served as tables
-
-**anfra reads each run's marts as native DuckDB tables. The sealed Parquet stays
-the source of truth, and the views over it stay as the way to answer when a
-run's tables cannot be served.** Decided on 14 December 2026.
-
-A page asks about nine questions of the marts, and each one opened every
-Parquet footer again. The same page on the template spent 40 to 56% less
-warehouse time on tables, with identical answers, and a 2.9 GB synthetic mart
-took a third of the CPU. Cheaper changes to the views (metadata cache, row
-group size, compression) moved that by 10% or less.
-
-How publish makes them:
-
-1. It seals the generation's Parquet as before, in private staging.
-2. It refuses with `build.disk_floor` unless twice the run's Parquet is free
-   above the floor, on the lake's disk and on the marts' disk, and both
-   amounts when one disk holds them.
-3. A uid 1000 child writes one DuckDB file on the lake's disk, `create table
-   marts.<name> as <the view's SQL>`. `lake.view_sql` stays the one reader of
-   the files, so a renamed, widened or added column reads as it always did, and
-   rows keep the files' order.
-4. The worker checks the marts' disk again for the size the file came to, then
-   copies it into the generation as `.serve/serve.duckdb`, 0640, hashing the
-   bytes it writes.
-5. A second uid 1000 child opens the copy read-only and lists what it holds.
-   The worker refuses with `publish.served_tables` unless that is exactly the
-   recorded marts: the same `create table` statements and row counts, and no
-   view, macro, index, sequence, type, constraint, comment or other schema.
-6. The size and SHA-256 go in `.publication.json`, and the generation installs
-   by one rename. The manifest then names the new file.
-
-None of this holds the serving lock, and nothing switches until all of it is
-done, so readers stay on the old run meanwhile. A failure at any step refuses
-the publish and leaves the old run served.
-
-When a kept run is served again, by a rollback, a restore or a start, the worker
-hashes the whole file against the record first. A file that is missing, changed,
-linked, writable by others or not alone in its folder is never named in the
-manifest: DuckDB replays a `.wal` beside a file it opens. The run's views
-answer instead, from the sealed Parquet: the right numbers, slower. The worker
-logs `served_tables_refused`, and the next publish serves tables again. A run
-published before this change has no tables and is served from its views.
-
-Three choices differ from the first sketch:
-
-- **A step writes the file, not the worker.** No uid 1001 process parses Parquet
-  a step wrote (threat model, B5). The price is one copy, and for its length the
-  lake's disk holds the file too.
-- **It lives in the generation, not on the config volume.** It is run data, so
-  rule 10 keeps it off that volume. The generation already installs by one
-  rename and is pruned whole, after the reader grace and past any sync lease.
-- **A file that stops matching falls back to views, and is not rebuilt.** A
-  start must not take minutes on a large project, and the views need no build.
-
-What it costs, measured on the template (28 marts, 99 MB of Parquet): 10.6
-seconds more per publish, and 135 MB for the tables of each kept run. Across
-marts the tables took 0.93 to 1.4 times their Parquet.
-
-There is no setting to turn tables off. A host without the disk gets a refused
-publish that says how much is missing, and keeps the last run.
-
-Stops being right when publish takes longer than a project's run budget allows.
-Then serve plain views, without the schema map, for the marts whose files'
-footers equal the recorded columns. That costs no publish time and no disk, and
-gives back part of the gain. It also stops being right if anfra keeps Parquet
-metadata between queries in a later release; measure again first.
 
 ## Why DuckLake and not today's Parquet folders
 

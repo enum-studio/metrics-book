@@ -501,7 +501,7 @@ the file. So anfra never reads the file dbt writes:
    SHA-256. It writes `ANFRA_CONFIG_URI/serve-<run_id>.duckdb`,
    whose views read those sealed files with each mart's schema mapped by
    Parquet field id; they answer when the tables do not match their record
-   (`docs/decisions/ducklake.md`, Served as tables). It then writes a complete `data_sources.yml` beside the
+   (`docs/decisions/serve_storage.md`). It then writes a complete `data_sources.yml` beside the
    old one and renames it over the old manifest. Only the connection path
    changes. The last three runs and newest non-empty run are kept, including
    their serving files and catalog copies. Rollback switches the manifest back

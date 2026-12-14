@@ -892,7 +892,7 @@ printing the one Docker picked.
 **Each publish writes `serve-<run_id>.duckdb` with views pinned to that run.**
 Since 14 December 2026 anfra reads the run's tables,
 `MARTS_URI/<run_id>/.serve/serve.duckdb`, and this file of views answers when
-they cannot be served (`ducklake.md`, Served as tables). The design below is
+they cannot be served (`serve_storage.md`). The design below is
 the same for both: a path per run, switched by one rename of the manifest.
 Martin chose this on 2026-11-02 after the `current` design returned three
 mixed answers and left anfra failing in 11 of 24 flips. Replacing a file at

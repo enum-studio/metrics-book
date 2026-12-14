@@ -2,7 +2,7 @@
 
 `MARTS_URI/<run>/.serve/serve.duckdb` holds one table per mart, made once at
 publish from the generation's own sealed Parquet, so a query neither binds a
-schema map nor decodes Parquet (docs/decisions/ducklake.md, "Served as tables").
+schema map nor decodes Parquet (docs/decisions/serve_storage.md).
 The Parquet stays the source of truth: the file is a copy of it, and the
 generation's record carries its size and SHA-256. A generation that is served
 again is checked against that record first; one that does not match is never

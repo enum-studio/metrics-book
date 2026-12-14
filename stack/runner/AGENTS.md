@@ -78,7 +78,7 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   three runs are kept for
   `mb ops rollback`.
 - **On duckdb anfra reads the marts as tables**, `MARTS_URI/<run>/.serve/serve.duckdb`
-  (`warehouses/serve_tables.py`, `docs/decisions/ducklake.md`, Served as tables).
+  (`warehouses/serve_tables.py`, `docs/decisions/serve_storage.md`).
   A uid 1000 child writes the file, the worker copies, hashes and checks it, and
   no uid 1001 process opens it with DuckDB. The manifest names it only after its
   digest matched the record; otherwise the run's views over the sealed Parquet

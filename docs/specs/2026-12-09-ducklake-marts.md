@@ -213,8 +213,7 @@ MARTS_URI/<run_id>/            2750, the supervisor's
                                are hardlinks shared with older generations
   .serve/serve.duckdb          since 14 December 2026: the marts as DuckDB
                                tables, 0640, uid 1001, its size and SHA-256 in
-                               the record (docs/decisions/ducklake.md,
-                               Served as tables)
+                               the record (docs/decisions/serve_storage.md)
 ```
 
 Rollback and `_require_sealed_generation` check the owner and mode of every

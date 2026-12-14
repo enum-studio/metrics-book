@@ -6332,7 +6332,7 @@ guard in Phase 7.
 - Served tables. Since 14 December 2026 the manifest names
   `MARTS_URI/<run>/.serve/serve.duckdb`, the run's marts as DuckDB tables
   (`stack/runner/src/metrics_book_runner/warehouses/serve_tables.py`,
-  `docs/decisions/ducklake.md`). anfra's container, mounts and network do not
+  `docs/decisions/serve_storage.md`). anfra's container, mounts and network do not
   change: it already mounted the marts store read-only. What changes is that
   anfra now opens a DuckDB file whose bytes a uid 1000 process wrote, where
   before it opened one the worker wrote and the Parquet a step wrote.
