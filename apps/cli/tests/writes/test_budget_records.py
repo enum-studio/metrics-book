@@ -618,3 +618,49 @@ def test_an_action_on_another_record_type_gains_no_owner_role(declared: Path) ->
         for action in json.loads(page_catalog_json(declared))["actions"]
     }
     assert {name for name in before if before[name] != after[name]} == {"set_budget"}
+
+
+def test_a_listed_type_may_take_its_owners_from_the_folder(declared: Path) -> None:
+    # Every metric carries a domain: tag, so an unlisted one is no mistake.
+    document = budget(declared)
+    document["owners_from"] = ["domain"]
+    write(declared, BUDGET, document)
+    assert budget_problems(declared) == []
+
+
+def test_any_lets_a_metric_without_a_plan_split(declared: Path) -> None:
+    by_folder(declared)
+    document = budget(declared)
+    document["split_by"] = {"average_number_of_orders_per_customer": ["country"]}
+    write(declared, BUDGET, document)
+    assert budget_problems(declared) == []
+
+
+def test_any_still_asks_a_plan_to_carry_the_split(declared: Path) -> None:
+    by_folder(declared)
+    split_customers_by_country(declared)
+    codes = [problem.code for problem in budget_problems(declared)]
+    assert codes == ["budgets.split_not_in_plan"]
+
+
+def test_a_flat_team_keeps_its_spelling_under_the_policies_that_read_it(
+    declared: Path,
+) -> None:
+    # A project made before folder roles keeps its policies, which match
+    # ops__emea by its whole name: an upgrade alone refuses nothing it passed.
+    path = declared / SALES
+    text = path.read_text()
+    old = "  @tag('budget:finance')\n  metric number_of_orders {"
+    path.write_text(text.replace(old, old.replace("finance", "ops__emea")))
+    assert [p.code for p in budget_problems(declared)] == ["budgets.owner_tag_invalid"]
+    for name in (OWNERS, RECORD_TYPE):
+        file = declared / name
+        file.write_text(
+            file.read_text()
+            .replace('.replace(".", "__")', "")
+            .replace(
+                'role.endsWith("_budget_owner")',
+                'tag.substring(size(key) + 1) + "_budget_owner" in P.roles',
+            )
+        )
+    assert budget_problems(declared) == []

@@ -1237,6 +1237,135 @@ describe("a month's days", () => {
     expect(button("Review changes")?.disabled).toBe(true);
   });
 
+  it("keeps a draft in the view it was typed in", async () => {
+    seedJune([]);
+    seed(2027, []);
+    await show(JUNE, { budget: DAILY });
+    await type("Target Tue 1 Jun", "30000");
+    // The browser's Back changes the grain under the draft.
+    await show({ year: 2027 }, { budget: DAILY });
+    expect(input("Target Jun 2027")?.value).toBe("");
+    expect(button("Review changes")?.disabled).toBe(true);
+    await show(JUNE, { budget: DAILY });
+    expect(input("Target Tue 1 Jun")?.value).toBe("30000");
+  });
+
+  it("takes no target over at another level while there are drafts", async () => {
+    const records = [record("2027-01-01", "900", {}, "quarter")];
+    seed(2027, records, actuals([], [], { DK: [["2027-01-01", 1]] }), {
+      member: "shop.country",
+    });
+    seed(2027, records);
+    const search = vi.fn();
+    await show({ year: 2027, by: "country" }, { budget: DAILY }, search);
+    expect(button("Set Q1 2027 by month")?.disabled).toBe(false);
+    await type("DK Jun 2027", "100");
+    expect(button("Set Q1 2027 by month")?.disabled).toBe(true);
+    await click("Discard changes");
+    await click("Set Q1 2027 by month");
+    // The page follows the target's own level, where the drafts are.
+    expect(search).toHaveBeenLastCalledWith({ by: "total" });
+    await show({ year: 2027, by: "total" }, { budget: DAILY }, search);
+    expect(input("Target Jan 2027")?.value).toBe("300");
+    expect(input("Target Jun 2027")?.value).toBe("");
+  });
+
+  it("adds up a number typed with a space", async () => {
+    seedJune([]);
+    await show(JUNE, { budget: DAILY });
+    await type("Target Tue 1 Jun", "30 000");
+    expect(daysTotal()).toBe("Jun 2027: 30,000");
+  });
+
+  it("fills only the values of the split shown", async () => {
+    const grid = actuals([], [], { DK: [["2027-06-01", 1]] });
+    for (const member of ["shop.country", "shop.channel"])
+      seed(
+        2027,
+        [],
+        member === "shop.country"
+          ? grid
+          : actuals([], [], { Web: [["2027-06-01", 1]] }),
+        { grain: "day", month: 6, member },
+      );
+    const budget = { ...DAILY, split_by: ["country", "channel"] };
+    await show({ ...JUNE, by: "country" }, { budget });
+    await act(async () => {
+      const field = select("for");
+      if (field === null) throw new Error("No select");
+      field.value = "DK";
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await show({ ...JUNE, by: "channel" }, { budget });
+    expect(select("for")?.value).toBe("");
+    await fill("2027-06-01", "2027-06-30", "5");
+    expect(input("Web Tue 1 Jun")?.value).toBe("5");
+    const post = vi.spyOn(api, "POST").mockResolvedValue(answer(30));
+    await click("Review changes");
+    expect(
+      new Set(
+        bodyOf(post.mock.calls[0]).items.map((item) =>
+          JSON.stringify(item.narrow),
+        ),
+      ),
+    ).toEqual(new Set(['{"channel":"Web"}']));
+  });
+
+  it("offers no switch that one save cannot hold", async () => {
+    const values = Array.from({ length: 14 }, (_, n) => `M${String(n)}`);
+    seed(
+      2027,
+      values.map((country) => record("2027-06-01", "30", { country })),
+      actuals(),
+      { grain: "day", month: 6, member: "shop.country" },
+    );
+    await show(JUNE, { budget: DAILY });
+    expect(
+      container.querySelector("[data-longer-target]")?.textContent,
+    ).toContain("By day it needs 420 targets, and one save takes 400.");
+    expect(button("Set Jun 2027 by day")).toBeUndefined();
+    // Days of a quarter for five values, put together at once.
+    const quarter = values
+      .slice(0, 5)
+      .flatMap((country) =>
+        ["04", "05", "06"].flatMap((month) =>
+          Array.from({ length: month === "05" ? 31 : 30 }, (_, day) =>
+            record(
+              `2027-${month}-${String(day + 1).padStart(2, "0")}`,
+              "1",
+              { country },
+              "day",
+            ),
+          ),
+        ),
+      );
+    seed(2027, quarter, actuals(), {
+      grain: "quarter",
+      member: "shop.country",
+    });
+    await show({ year: 2027, grain: "quarter" }, { budget: DAILY });
+    expect(button("Use one target")).toBeUndefined();
+    expect(container.textContent).toContain(
+      "use one target for each month first",
+    );
+  });
+
+  it("offers one target only over parts that lie inside the period", async () => {
+    const week = (from: string, to: string) => ({
+      ...record(from, "10", {}, "day"),
+      attach_grain: "week" as const,
+      to,
+    });
+    seed(2027, [
+      week("2027-03-01", "2027-03-07"),
+      week("2027-03-29", "2027-04-04"),
+    ]);
+    await show({ year: 2027 }, { budget: DAILY });
+    expect(input("Target Mar 2027")).toBeNull();
+    expect(button("Use one target")).toBeUndefined();
+  });
+
   it("offers a reader no way to change the grain", async () => {
     seedJune([record("2027-06-01", "900")]);
     await show(JUNE, { budget: { ...DAILY, can_set: false } });
@@ -1275,6 +1404,8 @@ describe("a month's days", () => {
       await click("Use one target");
       // There is no one value to start from.
       expect(input("Target Jun 2027")?.value).toBe("");
+      expect(missing()).toBe("Jun 2027 has no target.");
+      expect(button("Review changes")?.disabled).toBe(true);
     });
 
     it("leaves the total out of a split", async () => {

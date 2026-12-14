@@ -111,6 +111,13 @@ def _record_type_gaps(document: object, nested: bool) -> list[str]:
     return missing
 
 
+def matches_folders(project: Path) -> bool:
+    """Whether the project's policies give a folder's role the metrics below it.
+    Ones from before folder roles match a team by its whole name alone."""
+    document = _read_policy(project / POLICIES / OWNERS, f"{POLICIES}/{OWNERS}")
+    return f"{OWNERS} budget_owner: {FOLDERS}" not in _owner_gaps(document, True)
+
+
 def owner_policy_gaps(project: Path, nested: bool = False) -> list[str]:
     """What the project's policies lack to decide an owner write, as the
     shipped ones do. `nested` says a metric's tag names a team in a folder,

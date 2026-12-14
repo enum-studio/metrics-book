@@ -16,7 +16,11 @@ from metrics_book.project.metric_values import (
     read_metric_values,
     resolve,
 )
-from metrics_book.project.owner_policies import TEAM, owner_policy_gaps
+from metrics_book.project.owner_policies import (
+    TEAM,
+    matches_folders,
+    owner_policy_gaps,
+)
 from metrics_book.project.syncs import origin_problem
 from metrics_book.project.writes import (
     SCHEMAS,
@@ -39,6 +43,9 @@ def nearest(value: str, choices: Iterable[str], fallback: str) -> str:
 
 
 PLAN_MODEL = "fct_planning_base__daily_targets"
+# Tags a metric carries whether or not it takes a target, so carrying one says
+# nothing about a list that leaves the metric out.
+EVERY_METRIC_TAGS = {"domain", "owner"}
 
 
 def split_plan_column(
@@ -286,6 +293,10 @@ def check_writes(
             if tag.startswith(f"{key}:") and len(tag) > len(key) + 1
         ]
 
+    by_folder = (root.parent / TEMPLATE_MANIFEST).is_file() or matches_folders(
+        root.parent
+    )
+
     def one_owner(d: WriteDefinition, keys: list[str], field: AmlField) -> list[str]:
         """The teams the metric's owner tags name, refused when there are two."""
         owners = sorted({team for key in keys for team in tag_values(field, key)})
@@ -303,7 +314,9 @@ def check_writes(
                 area="budgets",
             )
         for team in owners:
-            if not TEAM.fullmatch(team):
+            # Policies that match a team by its whole name read a flat team
+            # however it is spelt, so a project that keeps them keeps its tags.
+            if not TEAM.fullmatch(team) and ("." in team or by_folder):
                 refuse(
                     d,
                     "owner_tag_invalid",
@@ -393,6 +406,8 @@ def check_writes(
                     area="budgets",
                 )
         for key in keys:
+            if key in EVERY_METRIC_TAGS:
+                continue
             for _, field in sorted(known.values(), key=lambda each: each[1].name):
                 if field.name in names or not tag_values(field, key):
                     continue
@@ -458,7 +473,16 @@ def check_writes(
                     )
                     continue
                 if dimension in offered:
-                    if plan_model is None or planned[dimension]:
+                    # Under `any` a target is read from its record, so only a
+                    # metric with a plan needs the plan to carry the split.
+                    if (
+                        plan_model is None
+                        or planned[dimension]
+                        or (
+                            attached == "any"
+                            and f"plan_{field.name}" not in metric_fields
+                        )
+                    ):
                         continue
                     carried = sorted(key for key, column in planned.items() if column)
                     refuse(

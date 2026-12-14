@@ -30,7 +30,7 @@ A rate, an average or a price is not added up. Its target for June holds on ever
 
 ## Review your changes before you save
 
-Type the numbers with digits and a point, such as 120000.25. "Review changes" lists every change. "Save" writes them.
+Type the numbers with digits and a point, such as 120000.25. "Review changes" checks them and counts what changes. "Save" writes them.
 
 > **A closed period cannot change.** A period that starts before the current month is closed. If the page says only target owners and admins can set it, you need that role. Ask an admin.
 

@@ -9326,13 +9326,18 @@ Extends "Period records and budget owners". The design is
 `docs/specs/2026-12-14-metric-targets.md`. Migration `0133_record_day_targets`.
 
 - **Complete days (rule 3).** On an `edit: owner` type, a deferred constraint
-  trigger on `record` refuses a commit that leaves a calendar month with some
+  trigger on `record_version` refuses a commit that leaves a calendar month with some
   of its days for a metric and split value (`records.days_incomplete`). It
   runs in the writer's transaction, so no route can skip it.
-- **Replacing a grain.** `set_budget` takes `replace`, false unless sent. The
-  records it hides are found under the type and metric advisory lock, must be
+- **Replacing a grain.** `set_budget` takes `replace`, false unless sent. Cerbos
+  decides the write for every metric of the batch before the api looks up what
+  it would replace, so a caller who may not set a metric learns nothing of its
+  targets. A refusal for a split value the caller did not send names no record
+  and no value. The records it hides are found under the type and metric advisory lock, must be
   covered whole by the batch (`records.replace_uncovered`) and pass the same
-  Cerbos decision, closed-period check and audit as a hide on its own. All of
+  Cerbos decision, closed-period check and audit as a hide on its own. A change
+  to one stored record takes the metric's lock before the record, as a batch
+  does, so the two cannot deadlock. All of
   the batch applies or none of it, so a refusal restores the old target.
 - **Owners by folder (rule 5).** With `owners_from: [domain]`, the derived role
   `budget_owner` accepts the role of the metric's folder or of a folder above

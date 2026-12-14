@@ -202,9 +202,16 @@ it("keeps every split value complete, and names no value it replaces", async () 
     }),
   );
   expect(error.code).toBe("records.replace_uncovered");
-  expect(
-    JSON.stringify([error.rule, error.value, error.suggestion]),
-  ).not.toContain("SE");
+  // The caller never named SE, so the refusal names neither it nor its record.
+  const hidden = (await live("05")).find(
+    (row) => row.narrow["country"] === "SE",
+  );
+  expect(hidden).toBeDefined();
+  expect(error.value).toBeNull();
+  for (const secret of ["SE", hidden?.id ?? "", hidden?.day ?? ""])
+    expect(JSON.stringify([error.rule, error.suggestion])).not.toContain(
+      secret,
+    );
   const both = ["DK", "SE"].flatMap((value) =>
     fixture.days("05", undefined, split(value)),
   );
@@ -254,6 +261,55 @@ it("asks Cerbos for each replaced record and replaces nothing for another team",
       (row) => row.resource_kind === "record_type" && row.decision === "deny",
     ),
   ).toBe(true);
+});
+
+it("refuses another team before it looks up what a write would replace", async () => {
+  // Days that cover June in part would name June's record: only its owner may
+  // learn it is there, and the denied write is audited like any other.
+  const request = randomUUID();
+  const error = await budgetRefusal(
+    run(
+      {
+        items: [
+          ...fixture.days("06"),
+          ...fixture
+            .days("06", undefined, undefined, fixture.spend)
+            .slice(0, 3),
+        ],
+        replace: true,
+      },
+      false,
+      request,
+    ),
+  );
+  expect([error.status, error.code]).toEqual([403, "forbidden"]);
+  const [held] = await live("06", fixture.spend);
+  expect(held).toBeDefined();
+  expect(JSON.stringify(error)).not.toContain(held?.id ?? "");
+  expect(await live("06")).toEqual([]);
+  expect(
+    (await fixture.audits(request)).filter(
+      (row) => row.resource_kind === "record_type" && row.decision === "deny",
+    ),
+  ).toHaveLength(1);
+});
+
+it("locks the metric before the record, so a hide and a batch never stop each other", async () => {
+  await run({
+    items: fixture.days("08", undefined, undefined, fixture.sales),
+    replace: true,
+  });
+  const held = await live("08");
+  const outcomes = await Promise.allSettled([
+    ...held
+      .slice(0, 4)
+      .map((row) => run({ record_id: row.id, fields: { value: "12" } })),
+    run({ items: fixture.days("08", () => "13") }),
+    run({ items: [...fixture.days("08", () => "14")].reverse() }),
+  ]);
+  for (const each of outcomes)
+    if (each.status === "rejected") throw each.reason;
+  expect(await live("08")).toHaveLength(31);
 });
 
 it("lets two writers at once leave a month whole", async () => {

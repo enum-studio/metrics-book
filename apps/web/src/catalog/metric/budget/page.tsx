@@ -94,6 +94,18 @@ const PLAN_NOTE = "From the plan data";
 
 export type BudgetBlock = NonNullable<Owners["budget"]>;
 
+/** The most targets the API takes in one write. */
+const MAX_TARGETS = 400;
+
+/** What is typed in one view, and the targets at another grain it takes the place of, by id. */
+type Draft = {
+  view: string;
+  texts: ReadonlyMap<string, string>;
+  replacing: ReadonlySet<string>;
+};
+const NO_TEXTS: ReadonlyMap<string, string> = new Map();
+const NO_IDS: ReadonlySet<string> = new Set();
+
 /** How targets are entered here, behind the question mark by the controls. */
 const howTo = (budget: BudgetBlock, hasPlan: boolean) =>
   [
@@ -138,6 +150,7 @@ function LongerTarget({
   total,
   format,
   closed,
+  free,
   onWriteOut,
 }: {
   target: Held;
@@ -145,8 +158,12 @@ function LongerTarget({
   total: string | null;
   format: (value: string) => string;
   closed: boolean;
+  /** False while there are changes at another level. */
+  free: boolean;
   onWriteOut: () => void;
 }) {
+  const count = target.records.length * (target.parts?.length ?? 0);
+  const tooMany = count > MAX_TARGETS;
   return (
     <div
       data-longer-target
@@ -161,10 +178,18 @@ function LongerTarget({
         {!closed &&
           target.parts === null &&
           ". Set it by month first, then by day"}
+        {!closed &&
+          tooMany &&
+          `. By ${grain} it needs ${String(count)} targets, and one save takes ${String(MAX_TARGETS)}`}
         .
       </span>
-      {!closed && target.parts !== null && (
-        <button type="button" className="mb-button" onClick={onWriteOut}>
+      {!closed && !tooMany && target.parts !== null && (
+        <button
+          type="button"
+          className="mb-button"
+          disabled={!free}
+          onClick={onWriteOut}
+        >
           Set {target.label} by {grain}
         </button>
       )}
@@ -289,9 +314,18 @@ export function BudgetView({
     [records.data, periods],
   );
   const longer = useMemo(() => longerTargets(held, periods), [held, periods]);
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
-  // The targets at another grain that the changes take the place of, by id.
-  const [replacing, setReplacing] = useState<ReadonlySet<string>>(new Set());
+  // What is typed belongs to the view it was typed in: a draft holds a value
+  // and a day, and the same day starts a month, a quarter and a year. So the
+  // browser's Back never turns a day's draft into a month's target.
+  const viewAt = (level: By) =>
+    [year, grain, byDay ? month : "", level ?? ""].join("|");
+  const view = viewAt(by);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const { texts: drafts, replacing } =
+    draft?.view === view ? draft : { texts: NO_TEXTS, replacing: NO_IDS };
+  const setDrafts = (texts: ReadonlyMap<string, string>) => {
+    setDraft({ view, texts, replacing });
+  };
   const [problems, setProblems] = useState<ReadonlyMap<string, string>>(
     new Map(),
   );
@@ -300,6 +334,7 @@ export function BudgetView({
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [answered, setAnswered] = useState(view);
   const editing = drafts.size > 0 || replacing.size > 0;
   const ownerReason = budget.can_set
     ? null
@@ -331,8 +366,7 @@ export function BudgetView({
   };
   /** What is in effect for a cell: its target, or else the plan. */
   const effective = (value: string, from: string) => {
-    const text = valueText(keyOf(value, from));
-    return decimal(text) === null ? planText(value, from) : text;
+    return decimal(valueText(keyOf(value, from))) ?? planText(value, from);
   };
   /** Every stored target of a period, whatever level it was entered at. A level has no sum. */
   const storedSum = (from: string) => {
@@ -355,6 +389,11 @@ export function BudgetView({
     setFailure(null);
     setNotice(null);
   };
+  // A review, a refusal or a notice is about the view it was asked in.
+  if (answered !== view) {
+    setAnswered(view);
+    reset();
+  }
   const edit = (key: string, text: string) => {
     const next = new Map(drafts);
     if (text === (storedText(key) ?? "")) next.delete(key);
@@ -363,20 +402,26 @@ export function BudgetView({
     reset();
   };
   const discard = () => {
-    setDrafts(new Map());
-    setReplacing(new Set());
+    setDraft(null);
     reset();
   };
+  /** Whether targets at a level can be taken over here: never under drafts at another. */
+  const canTake = (level: By) =>
+    level === by ||
+    (!editing && (level === null || dimensions.includes(level)));
   /** Takes the place of targets at another grain, starting from what they say. */
   const replace = (
-    by: By,
+    level: By,
     ids: readonly string[],
     started: ReadonlyMap<string, string>,
   ) => {
-    setDrafts(new Map([...drafts, ...started]));
-    setReplacing(new Set([...replacing, ...ids]));
+    setDraft({
+      view: viewAt(level),
+      texts: new Map([...drafts, ...started]),
+      replacing: new Set([...replacing, ...ids]),
+    });
     reset();
-    onSearch({ by: by ?? "total" });
+    if (level !== by) onSearch({ by: level ?? "total" });
   };
   const writeOut = (target: Held) => {
     replace(
@@ -414,7 +459,10 @@ export function BudgetView({
     const text = valueText(key);
     const [other] = parts;
     if (reason !== null && other !== undefined) {
-      const inside = other.from >= period.from && other.to <= period.to;
+      const inside = parts.every(
+        (part) => part.from >= period.from && part.to <= period.to,
+      );
+      const tooMany = parts.length > MAX_TARGETS;
       const total = targetOf(
         parts,
         period,
@@ -423,13 +471,18 @@ export function BudgetView({
       );
       return {
         kind: "locked",
-        reason,
+        reason:
+          inside && tooMany
+            ? `${reason} It has ${String(parts.length)}, and one save takes ${String(MAX_TARGETS)}: use one target for each month first.`
+            : reason,
         text: total === null ? "No single target" : format(total),
         note: inside
           ? `Set by ${other.attach_grain ?? "day"}`
           : `In ${labelOf(other.attach_grain as RecordGrain, other.from)}`,
         ...(inside &&
+        !tooMany &&
         budget.can_set &&
+        canTake(dimensionOf(other)) &&
         !isClosed(period, now) &&
         (by === null || value === model.values[0])
           ? {
@@ -639,6 +692,7 @@ export function BudgetView({
     text: string,
     only: string | null,
   ) => {
+    if (only !== null && !model.values.includes(only)) return;
     const next = new Map(drafts);
     for (const value of only !== null
       ? [only]
@@ -670,6 +724,21 @@ export function BudgetView({
         : [],
     ),
   ];
+  // One target in place of its parts: each value that had parts needs it.
+  const unset = periods.flatMap((period) => {
+    const parts = (held.get(period.from) ?? []).filter(
+      (part) =>
+        replacing.has(part.id) &&
+        part.from >= period.from &&
+        part.to <= period.to,
+    );
+    return [...new Set(parts.map(valueOf))]
+      .filter((value) => valueText(keyOf(value, period.from)) === "")
+      .map(
+        (value) =>
+          `${value === "" ? period.label : `${value}, ${period.label}`} has no target.`,
+      );
+  });
   const missing = wholes.flatMap(({ label, parts }) => {
     const replaced = new Set(
       longer.flatMap((target) =>
@@ -713,6 +782,15 @@ export function BudgetView({
   );
 
   const changed = itemsOf(metric.name, periods, by, drafts);
+  const blocking = [
+    ...unset,
+    ...missing,
+    ...(changed.length > MAX_TARGETS
+      ? [
+          `One save takes at most ${String(MAX_TARGETS)} targets, and this has ${String(changed.length)}. Set fewer values at a time.`,
+        ]
+      : []),
+  ];
   const invalid = changed.some(({ key }) => problemFor(key) !== undefined);
   const send = async (dryRun: boolean) => {
     setBusy(true);
@@ -730,8 +808,7 @@ export function BudgetView({
       if (dryRun) setReview(answer);
       else {
         setReview(null);
-        setDrafts(new Map());
-        setReplacing(new Set());
+        setDraft(null);
         setSaved(true);
         await client.invalidateQueries({ queryKey: ["budget", "records"] });
       }
@@ -941,6 +1018,7 @@ export function BudgetView({
               total={targetOf(target.records, target, budget.kind)}
               format={format}
               closed={isClosed(target, now)}
+              free={canTake(target.by)}
               onWriteOut={() => {
                 writeOut(target);
               }}
@@ -957,7 +1035,7 @@ export function BudgetView({
       )}
       {byDay && budget.can_set && periods.some((p) => !isClosed(p, now)) && (
         <FillDays
-          key={periods[0]?.from}
+          key={view}
           days={periods}
           values={by === null ? [] : model.values}
           onFill={fill}
@@ -977,9 +1055,9 @@ export function BudgetView({
           {before !== null && `, was ${format(before)}`}
         </p>
       )}
-      {missing.length > 0 && (
+      {blocking.length > 0 && (
         <ul data-missing className="text-ink-secondary">
-          {missing.map((text) => (
+          {blocking.map((text) => (
             <li key={text}>{text}</li>
           ))}
         </ul>
@@ -1018,7 +1096,7 @@ export function BudgetView({
               type="button"
               className="mb-button"
               disabled={
-                changed.length === 0 || invalid || missing.length > 0 || busy
+                changed.length === 0 || invalid || blocking.length > 0 || busy
               }
               onClick={() => {
                 void send(true);

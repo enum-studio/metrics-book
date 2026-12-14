@@ -127,7 +127,7 @@ cannot be replaced.
 
 Day records written before this rule stay. A month of them that has a gap can
 be completed, and it can be replaced whole, but one of its days cannot be
-hidden alone.
+changed or hidden alone.
 
 Stops being right when a campaign needs a target across part of a month beside
 the month's own target. That is a second kind of target with its own name, not

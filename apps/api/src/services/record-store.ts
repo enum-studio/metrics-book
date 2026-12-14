@@ -159,19 +159,28 @@ export const MAX_BUDGET_BATCH = 400;
 const splitOf = (narrow: Record<string, string> | undefined) =>
   Object.keys(narrow ?? {})[0] ?? null;
 
+/** Whether two targets are at one level, and at one value of it. */
+function sameSplit(
+  a: Record<string, string> | undefined,
+  b: Record<string, string> | undefined,
+): boolean {
+  const dimension = splitOf(a);
+  return (
+    dimension === splitOf(b) &&
+    (dimension === null || a?.[dimension] === b?.[dimension])
+  );
+}
+
 /**
  * Whether the items hold every day of the record's period at its own split
  * value. ISO dates compare as text.
  */
 function covers(items: readonly BudgetItem[], held: BudgetReplaced): boolean {
-  const dimension = splitOf(held.narrow);
   const spans = items
     .filter(
       (item) =>
         item.attach_metric === held.attach_metric &&
-        splitOf(item.narrow) === dimension &&
-        (dimension === null ||
-          item.narrow?.[dimension] === held.narrow?.[dimension]),
+        sameSplit(item.narrow, held.narrow),
     )
     .map((item) => ({ from: item.attach_from, to: item.attach_to }))
     .sort((a, b) => (a.from < b.from ? -1 : 1));
@@ -395,6 +404,14 @@ export function recordRefusal(
   );
 }
 
+/** The lock Postgres takes to order writers of one metric's period records. */
+async function lockMetric(client: PoolClient, type: string, metric: string) {
+  await client.query(
+    "select pg_advisory_xact_lock(hashtextextended(jsonb_build_array('record_period',$1::text,$2::text)::text,0))",
+    [type, metric],
+  );
+}
+
 export function createRecordStore(
   pool: Pick<Pool, "query" | "connect">,
   authorizer: Authorizer,
@@ -505,34 +522,52 @@ export function createRecordStore(
           field: "replace",
           value: rows.length,
           rule: `at most ${String(MAX_BUDGET_BATCH)} replaced records`,
-          suggestion: "Send fewer periods or split values at a time.",
+          suggestion:
+            "Send fewer periods at a time, or replace days by their month first and the months after.",
         },
       );
     for (const held of rows)
-      if (!covers(items, held))
-        // A split value may be masked for the writer: the refusal names the
-        // record and its period, never its value.
+      if (!covers(items, held)) {
+        // A split value the caller did not send may be one they cannot read, so
+        // the refusal says only that a value is missing, never which record.
+        const sent = items.some(
+          (item) =>
+            item.attach_metric === held.attach_metric &&
+            sameSplit(item.narrow, held.narrow),
+        );
         return recordRefusal("budget", {
           code: "records.replace_uncovered",
           field: "replace",
-          value: held.id,
-          rule: `periods that cover the replaced ${held.attach_grain} from ${held.attach_from} to ${held.attach_to} whole, for the same split value`,
+          value: sent ? held.id : null,
+          rule: sent
+            ? `periods that cover the replaced ${held.attach_grain} from ${held.attach_from} to ${held.attach_to} whole, for the same split value`
+            : "periods that cover every replaced target whole, for every split value that has one",
         });
+      }
     return rows;
   }
 
-  /** A dry run asks Postgres for every check, then rolls the write back. */
+  /**
+   * A dry run asks Postgres for every check, then rolls the write back. A write
+   * to a stored period record takes its metric's lock first, as a batch does:
+   * the day check takes it at commit, after the row, and two writers that lock
+   * the two in opposite order would stop each other.
+   */
   async function send<Row extends QueryResultRow>(
     dryRun: boolean,
     text: string,
     values: unknown[],
+    period?: { type: string; metric: string },
   ): Promise<QueryResult<Row>> {
-    if (!dryRun) return pool.query<Row>(text, values);
+    if (!dryRun && period === undefined) return pool.query<Row>(text, values);
     const client = await pool.connect();
     try {
-      await client.query("begin");
+      await client.query("begin isolation level read committed");
+      if (period !== undefined)
+        await lockMetric(client, period.type, period.metric);
       const result = await client.query<Row>(text, values);
       await client.query("set constraints all immediate");
+      if (!dryRun) await client.query("commit");
       return result;
     } finally {
       await client.query("rollback").then(
@@ -545,6 +580,57 @@ export function createRecordStore(
         },
       );
     }
+  }
+
+  /** Whether Cerbos lets the principal write the type's records of a metric, and why. */
+  async function decideWrite(
+    principal: Principal,
+    type: string,
+    metric: string,
+    reader: Pick<Pool, "query">,
+  ) {
+    const { resource, owner } = await recordWriteInput(
+      reader,
+      catalog,
+      type,
+      metric,
+    );
+    let allowed: boolean;
+    let matched: string[] = [];
+    try {
+      if (owner === undefined)
+        [allowed = false] = await authorizer.authorize(principal, "write", [
+          resource,
+        ]);
+      else {
+        // Cerbos names the roles an owner write's allow rested on. An
+        // authorizer that cannot say gives no basis, so the write is refused.
+        const decision = (await authorizer.decide?.(
+          principal,
+          "write",
+          resource,
+        )) ?? { allowed: false, outputs: [] };
+        allowed = decision.allowed;
+        if (allowed)
+          matched = matchedOwnerRoles(principal.roles, decision.outputs);
+      }
+    } catch (error) {
+      if (error instanceof AuthorizerUnavailable) throw unavailable(error);
+      throw error;
+    }
+    // An allow with no owner or admin role came from a rule that writes no
+    // budget, such as an older project's writers rule: refuse it, audited.
+    const unexplained = owner !== undefined && allowed && matched.length === 0;
+    if (unexplained) allowed = false;
+    const decisionInputs =
+      owner === undefined
+        ? null
+        : {
+            ...owner,
+            matched_roles: matched,
+            ...(unexplained && { allowed_without_owner_role: true }),
+          };
+    return { allowed, owner, decisionInputs };
   }
 
   async function apply<Written extends RecordWrite = RecordWrite>(
@@ -583,47 +669,13 @@ export function createRecordStore(
       checkBudgetValue(fields?.value);
     }
     const reader = transaction?.client ?? pool;
-    const { resource, owner } = await recordWriteInput(
-      reader,
-      catalog,
+    const metric = await recordMetric(type, id, target, reader);
+    const { allowed, owner, decisionInputs } = await decideWrite(
+      principal,
       type,
-      await recordMetric(type, id, target, reader),
+      metric,
+      reader,
     );
-    let allowed: boolean;
-    let matched: string[] = [];
-    try {
-      if (owner === undefined)
-        [allowed = false] = await authorizer.authorize(principal, "write", [
-          resource,
-        ]);
-      else {
-        // Cerbos names the roles an owner write's allow rested on. An
-        // authorizer that cannot say gives no basis, so the write is refused.
-        const decision = (await authorizer.decide?.(
-          principal,
-          "write",
-          resource,
-        )) ?? { allowed: false, outputs: [] };
-        allowed = decision.allowed;
-        if (allowed)
-          matched = matchedOwnerRoles(principal.roles, decision.outputs);
-      }
-    } catch (error) {
-      if (error instanceof AuthorizerUnavailable) throw unavailable(error);
-      throw error;
-    }
-    // An allow with no owner or admin role came from a rule that writes no
-    // budget, such as an older project's writers rule: refuse it, audited.
-    const unexplained = owner !== undefined && allowed && matched.length === 0;
-    if (unexplained) allowed = false;
-    const decisionInputs =
-      owner === undefined
-        ? null
-        : {
-            ...owner,
-            matched_roles: matched,
-            ...(unexplained && { allowed_without_owner_role: true }),
-          };
     let result: Written | null;
     const values: unknown[] = [
       principal.kind,
@@ -649,7 +701,12 @@ export function createRecordStore(
           : "select record_apply($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) as result";
       const { rows } =
         transaction === undefined
-          ? await send<{ result: Written | null }>(dryRun, text, values)
+          ? await send<{ result: Written | null }>(
+              dryRun,
+              text,
+              values,
+              owner !== undefined && id !== null ? { type, metric } : undefined,
+            )
           : await transaction.client.query<{ result: Written | null }>(
               text,
               values,
@@ -722,16 +779,43 @@ export function createRecordStore(
           ...new Set(items.map((item) => item.attach_metric)),
         ].sort();
         for (const metric of metrics)
-          await client.query(
-            "select pg_advisory_xact_lock(hashtextextended(jsonb_build_array('record_period','budget',$1::text)::text,0))",
-            [metric],
-          );
+          await lockMetric(client, "budget", metric);
         const transaction = {
           client,
           denied: (values: unknown[]) => {
             deniedValues = values;
           },
         };
+        // What is replaced is looked up only for a caller who may write each
+        // metric: a refusal there names records. apply refuses and audits.
+        if (replace)
+          for (const metric of metrics) {
+            const index = items.findIndex(
+              (item) => item.attach_metric === metric,
+            );
+            const { allowed } = await decideWrite(
+              principal,
+              "budget",
+              metric,
+              client,
+            );
+            const item = items[index];
+            if (allowed || item === undefined) continue;
+            const { fields, ...target } = item;
+            await apply(
+              principal,
+              requestId,
+              "create",
+              "budget",
+              null,
+              target,
+              fields,
+              false,
+              transaction,
+            ).catch((error: unknown) => {
+              throw batchRefusal(error, index);
+            });
+          }
         // Under the metric locks: what is read here is what is replaced.
         const replaced = replace ? await replacedBy(client, items) : [];
         for (const { id } of replaced)
