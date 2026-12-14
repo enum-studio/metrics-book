@@ -31,7 +31,8 @@ from metrics_book_runner.artifacts import (
     ArtifactError,
     ArtifactTargetMismatchError,
     fields,
-    read_json,
+    parse_json,
+    read_file,
     read_run_manifest,
 )
 from metrics_book_runner.catalog.graph import (
@@ -210,9 +211,35 @@ def generate_artifacts(
 
 def read_artifacts(out_dir: Path) -> tuple[Artifact, Artifact]:
     """The manifest and the catalog generate_artifacts wrote into out_dir."""
-    manifest = read_json(out_dir / MANIFEST)
-    catalog = read_json(out_dir / CATALOG)
-    return manifest, catalog
+    return _parsed(_written(out_dir))
+
+
+def keep_artifacts(context: JobContext, out_dir: Path) -> tuple[Artifact, Artifact]:
+    """read_artifacts for this run's own build, kept in the worker's memory for
+    the catalog job. Bytes, not objects: what one job changes in its copy never
+    reaches the other."""
+    written = _written(out_dir)
+    artifacts = _parsed(written)
+    context.docs_artifacts = written
+    return artifacts
+
+
+def take_artifacts(context: JobContext) -> tuple[Artifact, Artifact] | None:
+    """What keep_artifacts kept, once. None when nothing was kept, or when
+    another run's build is served: it describes this run's build only."""
+    kept, context.docs_artifacts = context.docs_artifacts, None
+    if kept is None or context.warehouse.current_run() != context.run_id:
+        return None
+    return _parsed(kept)
+
+
+def _written(out_dir: Path) -> tuple[bytes, bytes]:
+    return read_file(out_dir / MANIFEST), read_file(out_dir / CATALOG)
+
+
+def _parsed(written: tuple[bytes, bytes]) -> tuple[Artifact, Artifact]:
+    manifest, catalog = written
+    return parse_json(manifest), parse_json(catalog)
 
 
 def mart_relations(manifest: Mapping[str, object]) -> dict[str, str]:

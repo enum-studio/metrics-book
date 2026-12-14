@@ -204,6 +204,7 @@ class StackConfig:
     source_repository: str | None = None
     publish_model_sql: bool = False
     publish_compiled_model_sql: bool = False
+    publish_model_previews: bool = False
     model_previews: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     raw_previews: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # stack.yml's sign_in.providers, in order; None when the block is absent,
@@ -536,6 +537,7 @@ def parse_stack(text: str, *, allow_missing_search: bool = False) -> StackConfig
         source_repository=document.get("source_repository"),
         publish_model_sql=document.get("publish_model_sql", False),
         publish_compiled_model_sql=document.get("publish_compiled_model_sql", False),
+        publish_model_previews=document.get("publish_model_previews", False),
         raw_previews={
             relation: tuple(columns)
             for relation, columns in document.get("raw_previews", {}).items()

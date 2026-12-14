@@ -1,4 +1,4 @@
-import { allMetrics, counted, TIERS } from "../metrics";
+import { allMetrics, counted, folderOf, TIERS } from "../metrics";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
@@ -25,19 +25,24 @@ export const findMetric = (tree: Tree, target: string) =>
   tree.domains
     .flatMap((domain) => domain.metrics)
     .find((metric) => `${metric.dataset}.${metric.name}` === target);
-const areaOf = (domain: Domain) =>
-  domain.key.slice("domain:".length) || "other";
 
 /** A reference row (a dataset, a term), drawn as a metric row is so the panels read alike. */
 const REFERENCE_ROW =
   "-mx-2 flex min-h-8 items-center rounded px-2 py-1 pointer-coarse:min-h-(--tap)";
 
+/** The tier, where it changes how a number is read: driver is the default, so only these two get a label. */
+export function TierMark({ tier }: { tier: string | null }) {
+  if (tier !== "north_star" && tier !== "guardrail") return null;
+  return (
+    <span
+      className={`shrink-0 rounded-full px-2 text-meta leading-5 ${tier === "north_star" ? "bg-accent-soft font-medium text-accent" : "border border-border text-ink-muted"}`}
+    >
+      {TIERS[tier]}
+    </span>
+  );
+}
+
 export function MetricRow({ metric }: { metric: Metric }) {
-  // Driver is the default tier, so only the two that change how a number is read get a label.
-  const tier =
-    metric.tier === "north_star" || metric.tier === "guardrail"
-      ? metric.tier
-      : undefined;
   return (
     <LinkCard
       as="li"
@@ -50,13 +55,7 @@ export function MetricRow({ metric }: { metric: Metric }) {
       >
         {metric.label ?? sentence(metric.name)}
       </Link>
-      {tier !== undefined && (
-        <span
-          className={`shrink-0 rounded-full px-2 text-meta leading-5 ${tier === "north_star" ? "bg-accent-soft font-medium text-accent" : "border border-border text-ink-muted"}`}
-        >
-          {TIERS[tier]}
-        </span>
-      )}
+      <TierMark tier={metric.tier} />
       <ReaderCount kind="metric" target={`${metric.dataset}.${metric.name}`} />
     </LinkCard>
   );
@@ -107,7 +106,7 @@ export function AreaPanel({ domain }: { domain: Domain }) {
       title={
         <Link
           to="/catalog"
-          search={{ area: areaOf(domain) }}
+          search={{ area: folderOf(domain) }}
           className="row-link min-w-0 pointer-coarse:min-w-(--tap)"
         >
           {domain.label}
@@ -119,7 +118,7 @@ export function AreaPanel({ domain }: { domain: Domain }) {
         metrics.length > KEY_ROWS && (
           <Link
             to="/catalog"
-            search={{ area: areaOf(domain) }}
+            search={{ area: folderOf(domain) }}
             className="link inline-flex items-center gap-0.5 font-medium pointer-coarse:min-h-(--tap)"
           >
             View all {metrics.length}
@@ -313,7 +312,7 @@ export default function CatalogHome() {
     );
   const tree = catalog.data;
   const domain = allDomains(nestedDomains(tree.domains)).find(
-    (each) => areaOf(each) === area,
+    (each) => folderOf(each) === area,
   );
   return (
     <>

@@ -35,7 +35,16 @@ const service = createMetricOwners({
     attributes: () => Promise.resolve(datasetAttributes(["domain:finance"])),
   },
   records: {
-    actions: [],
+    actions: [
+      {
+        name: "set_budget",
+        label: "Set target",
+        entity: "orders.order",
+        fields: [],
+        target: { records: "budget" },
+        roles: ["admin", "finance_budget_owner", "marketing_budget_owner"],
+      },
+    ],
     record_types: [
       budgetType([
         { metric: "total_sales", dataset: "owner_test" },

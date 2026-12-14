@@ -17,6 +17,7 @@ import {
   Table2,
   TriangleAlert,
 } from "lucide-react";
+import { keyNumbers } from "@metrics-book/charts/page-queries";
 import { type ReactNode, useRef, useState } from "react";
 import { type Tree, treeQuery } from "../api/catalog";
 import { ownHomeQuery } from "../api/curation";
@@ -483,26 +484,6 @@ function Glyph({ icon: Icon }: { icon: typeof Bell }) {
 const TILE_GRID = "grid grid-cols-2 gap-3 min-w-0 xl:grid-cols-4 [&>*]:min-w-0";
 
 /**
- * The key numbers: the metrics the project names for its home, in its order,
- * else its `tier:north_star` metrics in catalog order; at most VALUE_TILES,
- * and only metrics the reader's catalog tree lists. A named metric the tree
- * does not list is skipped.
- */
-function keyNumbers(
-  where: ReturnType<typeof locate>,
-  named: readonly { dataset: string; metric: string }[] | undefined,
-) {
-  const leads =
-    named === undefined
-      ? [...where.values()].filter((metric) => metric.tier === "north_star")
-      : named.flatMap((each) => {
-          const metric = where.get(`${each.dataset}.${each.metric}`);
-          return metric === undefined ? [] : [metric];
-        });
-  return leads.slice(0, VALUE_TILES);
-}
-
-/**
  * Key numbers: what the project leads its home with, as tiles with a value,
  * its change on last year and a trend. It gives a home with no pinned metric
  * numbers at a glance: the demo's visitor, a service account, an admin
@@ -514,7 +495,10 @@ function KeyNumbers() {
   const tree = useQuery(treeQuery);
   const shell = useQuery(shellQuery);
   if (tree.data === undefined || shell.isPending) return null;
-  const leads = keyNumbers(locate(tree.data), shell.data?.home?.metrics);
+  const leads = keyNumbers(
+    [...locate(tree.data).values()],
+    shell.data?.home?.metrics,
+  );
   if (leads.length === 0) return null;
   return (
     <HomeSection id="key-numbers" title="Key numbers">

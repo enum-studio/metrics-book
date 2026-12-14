@@ -1,5 +1,5 @@
 {
-  "id": "f6b75b19-9c37-45e9-92f8-1f5fbe13c5c3",
+  "id": "59817f71-bf76-4911-9cd0-b991cc0a6f2e",
   "prevId": "26b08a9d-ab9c-4b42-9dc8-cda694295b46",
   "version": "7",
   "dialect": "postgresql",
@@ -9762,7 +9762,7 @@
         },
         "usage_read_reads_check": {
           "name": "usage_read_reads_check",
-          "value": "\"usage_read\".\"reads\" > 0"
+          "value": "\"usage_read\".\"reads\" >= 0"
         }
       },
       "isRLSEnabled": false

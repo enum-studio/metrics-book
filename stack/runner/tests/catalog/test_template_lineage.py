@@ -6,6 +6,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from jobs.jobs_support import Runs
+from jobs.snapshot_support import rebase_lake_catalogs
 from testkit.dbt import run_dbt
 from testkit.postgres import Database
 
@@ -40,6 +41,7 @@ def test_template_metric_has_a_column_path_to_raw_order_lines(
     run_dbt("deps", "--project-dir", str(root / "transform"))
     build = tmp_path / "build"
     shutil.copytree(template_semantic_state / "build", build)
+    rebase_lake_catalogs(template_semantic_state, tmp_path)
     warehouse = DuckdbWarehouse(
         build_path=build / "build.duckdb", marts=build / "marts"
     )
