@@ -79,6 +79,44 @@ published before this change has no tables and is served from its views.
 There is no setting to turn tables off. A host without the disk gets a refused
 publish that says how much is missing, and keeps the last run.
 
+## Memory and scratch disk
+
+anfra keeps a run's file open for an hour after its last query, and has no
+setting for it. DuckDB gives every open file 80% of the container. Tables fill
+that where views did not: in a 1,536 MiB process, the second run of 845 MB
+tables got anfra's query worker killed, and anfra never starts it again
+(`anfra.md`, "A sidecar that died").
+
+So each data source, tables or views, carries its own limits in the manifest's
+path (`stack/runner/src/metrics_book_runner/warehouses/anfra_limits.py`):
+
+- **`memory_limit`** is the process's memory less 512 MiB, split over three open
+  runs, never under 128 MiB. The 512 MiB is for anfra and the answers its
+  worker builds, which DuckDB's limit does not count.
+- **`temp_directory`** is a disk folder of the process's own. DuckDB writes
+  there only what does not fit in the limit, and removes it when the query ends.
+- **`max_temp_directory_size`** is `ANFRA_SCRATCH_MAX_BYTES`, 20 GiB by default,
+  split over the processes. A query past it, or one that cannot spill, is
+  refused with DuckDB's own out-of-memory error, and anfra keeps answering.
+
+The folder is on the `anfra_scratch` volume, which only anfra mounts. DuckDB's
+file names would meet if two processes shared a folder, so each process makes
+its own at start, holds a lock on it, and clears the ones nobody locks
+(`stack/secrets/anfra_render.sh`).
+
+The limits depend on the sizing alone, never on what is free at that moment.
+DuckDB refuses to open a file again with other settings while it is still open.
+A start after `mb sizing apply` writes the manifest again with the new ones.
+
+Checked with three runs of 1.6 GB of tables open in one 1,280 MiB, 2 CPU process,
+256 MiB each: it peaked at 956 MiB and was never killed. Five queries too large for
+that memory answered in 11 to 39 seconds and spilled up to 1.9 GB. An answer of
+1,000,000 rows took 29 seconds and spilled 3.2 GB. Seven at once gave six
+answers and one out-of-memory error.
+
+Large answers need nothing new. The api already streams one from anfra into
+Postgres, and pages and CSV files are read from there.
+
 ## What it costs
 
 Measured on the template (28 marts, 99 MB of Parquet): 10.6 seconds more per
@@ -94,6 +132,7 @@ by hardlink, and share no table files.
   of the gain.
 - **Disk becomes the limit.** Three kept runs hold three copies of the marts as
   tables.
+- **anfra can close a run's file sooner.** Then each run can have more memory.
 - **anfra keeps Parquet metadata between queries, or reads DuckLake's per-file
   statistics** (the frozen catalog in `ducklake.md`). Measure again first.
 - **Warehouse time is already a small part of a page** on a real project's own

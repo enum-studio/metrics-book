@@ -6358,8 +6358,9 @@ guard in Phase 7.
 - Served tables. Since 14 December 2026 the manifest names
   `MARTS_URI/<run>/.serve/serve.duckdb`, the run's marts as DuckDB tables
   (`stack/runner/src/metrics_book_runner/warehouses/serve_tables.py`,
-  `docs/decisions/serve_storage.md`). anfra's container, mounts and network do not
-  change: it already mounted the marts store read-only. What changes is that
+  `docs/decisions/serve_storage.md`). anfra's network does not change and it
+  already mounted the marts store read-only; its one new mount is the scratch
+  volume below. What changes is that
   anfra now opens a DuckDB file whose bytes a uid 1000 process wrote, where
   before it opened one the worker wrote and the Parquet a step wrote.
   - The writer is uid 1000 because it parses step-written Parquet. The worker
@@ -6413,6 +6414,21 @@ guard in Phase 7.
     with the Parquet. A disk that corrupts served bytes in place is not noticed
     until the next start, rollback or publish. The serving observer checks only
     that the file is there and not empty.
+  - Memory and scratch disk. The manifest's path also carries a memory limit, a
+    scratch folder and that folder's largest size
+    (`warehouses/anfra_limits.py`). The worker accepts exactly that text after
+    the file, with the scratch folder of the same run, and refuses any other
+    option. The `anfra_scratch` volume is the only disk anfra can write. Large
+    queries spill mart rows there, unmasked, as anfra already held them in
+    memory. Only anfra mounts it, mode 0700 for uid 1000, and nothing reads a
+    file back but the query that wrote it. DuckDB removes a file when its query
+    ends; after a kill the rows stay on the host's disk until anfra next starts.
+    The limit on size is DuckDB's own, so it stops a query and not a process
+    that was taken over, which could fill the disk. Until now anfra could write
+    no disk but its own rotated log.
+    Tests: `test_only_anfra_mounts_its_scratch_volume`,
+    `test_every_writer_of_the_serving_manifest_is_told_anfras_own_size` and
+    `test_each_anfra_spills_to_a_folder_of_its_own_and_clears_the_dead_ones`.
   - It holds every mart, so the sync uid 1003 has no entry on it or its folder.
     Tests: `served_tables_security_test.py`,
     `served_generation_security_test.py` and

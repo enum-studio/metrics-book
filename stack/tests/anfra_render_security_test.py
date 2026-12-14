@@ -2,6 +2,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from secrets import token_hex
@@ -9,6 +10,7 @@ from secrets import token_hex
 import pytest
 import yaml
 from anfra_render_support import run_process_group
+from docker_test_support import record_resource
 
 ROOT = Path(__file__).resolve().parents[2]
 TEST_PATH = "/opt/homebrew/opt/coreutils/libexec/gnubin:" + os.defpath
@@ -178,6 +180,69 @@ def anfra_image(
     from anfra_render_support import build_anfra_image
 
     yield from build_anfra_image(tmp_path_factory.mktemp("anfra_image"), ROOT)
+
+
+def start_on_scratch(anfra_image: str, name: str, mount: str) -> str:
+    """anfra's own chain under compose's limits, with a file left as by a spill.
+    Returns the folder it made for itself."""
+    record_resource("container", name)
+    docker(
+        *("run", "--detach", "--name", name, "--network=none", "--read-only"),
+        *("--cap-drop=ALL", "--security-opt=no-new-privileges:true"),
+        *("--pids-limit=64", "--tmpfs=/tmp:size=64m", mount),
+        "--entrypoint=anfra_render.sh",
+        *(anfra_image, "/usr/bin/tini", "--", "sh", "-c"),
+        "mkdir /tmp/anfra_scratch/run && touch /tmp/anfra_scratch/run/spilled"
+        " && echo ready && exec sleep 300",
+    )
+    deadline = time.monotonic() + 60
+    while "ready" not in docker("logs", name):
+        assert time.monotonic() < deadline
+        time.sleep(0.2)
+    return docker("exec", name, "readlink", "/tmp/anfra_scratch").strip()
+
+
+def test_each_anfra_spills_to_a_folder_of_its_own_and_clears_the_dead_ones(
+    anfra_image: str,
+) -> None:
+    from apps.cli.tests.cli_support import resource_prefix
+
+    prefix = f"{resource_prefix()}-scratch-{token_hex(6)}"
+    record_resource("volume", prefix)
+    docker("volume", "create", prefix)
+    mount = f"--volume={prefix}:/data/anfra_scratch"
+    names = [f"{prefix}-{index}" for index in range(3)]
+
+    def folders(name: str) -> set[str]:
+        listed = docker("exec", name, "sh", "-c", "ls -d /data/anfra_scratch/*/run")
+        return {line.removesuffix("/run") for line in listed.split()}
+
+    try:
+        # The project's image holds this folder, and a new volume takes its owner.
+        docker(
+            *("run", "--rm", "--network=none", "--user=0:0", mount),
+            *("--entrypoint=install", anfra_image),
+            *("-d", "-o", "1000", "-g", "1000", "-m", "0700", "/data/anfra_scratch"),
+        )
+        one = start_on_scratch(anfra_image, names[0], mount)
+        two = start_on_scratch(anfra_image, names[1], mount)
+        # The second start left the first one's files alone: it still runs.
+        assert one != two
+        assert folders(names[1]) == {one, two}
+        docker("kill", names[0])
+        three = start_on_scratch(anfra_image, names[2], mount)
+        assert folders(names[2]) == {two, three}
+        mode = docker("exec", names[2], "stat", "-c", "%a %u", three).strip()
+        assert mode == "700 1000"
+    finally:
+        for arguments in (("rm", "--force", *names), ("volume", "rm", prefix)):
+            subprocess.run(["docker", *arguments], check=False, capture_output=True)
+
+
+def docker(*arguments: str) -> str:
+    return subprocess.run(
+        ["docker", *arguments], capture_output=True, check=True, text=True, timeout=120
+    ).stdout
 
 
 @pytest.fixture

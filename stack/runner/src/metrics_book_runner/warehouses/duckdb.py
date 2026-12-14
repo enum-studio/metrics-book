@@ -68,6 +68,7 @@ from metrics_book_runner.artifacts import (
 from metrics_book_runner.descendants import lane_processes, process_uid
 from metrics_book_runner.identity import CHILD_LOCK, PIPE, ChildTimeout, start_child
 from metrics_book_runner.warehouses import (
+    DATA_SOURCE_NAME,
     DATA_SOURCES_FILE,
     KEPT_RUNS,
     ORPHAN_QUERY,
@@ -84,6 +85,7 @@ from metrics_book_runner.warehouses import (
     StorageReport,
     WarehouseError,
     WarehouseRefusal,
+    anfra_limits,
     ddl,
     diagnostics,
     lake,
@@ -1517,7 +1519,7 @@ class DuckdbWarehouse(PruningWarehouse):
                     )
             if selected is not None and (served := self._still(tables, current)):
                 self._keep_views(current)
-                if source != self.anfra_config or selected[1] != served:
+                if not self._activated(current, served):
                     self._activate(current, path=served)
                 return
             path = self._serve_path(current)
@@ -1545,7 +1547,7 @@ class DuckdbWarehouse(PruningWarehouse):
             path = self._replace_serving(
                 current, marts or (), columns=marts, unavailable=unavailable
             )
-            if current == UNPUBLISHED or not selected or selected[1] != path:
+            if current == UNPUBLISHED or not self._activated(current, path):
                 self._activate(current, path=path)
             if current != UNPUBLISHED and empty:
                 logging.getLogger(__name__).warning(
@@ -1812,15 +1814,28 @@ class DuckdbWarehouse(PruningWarehouse):
             raise unsafe_serving_file(path)
 
     def _activate(self, run: str, *, path: Path | None = None) -> None:
-        # With the path alone anfra opens the file read-write, which fails on its
-        # read-only mount (docs/decisions/anfra.md).
         source: dict[str, object] = {
             "type": "duckdb",
-            "connection": {
-                "path": f"{path or self._serve_path(run)}?access_mode=read_only"
-            },
+            "connection": {"path": self._manifest_path(run, path)},
         }
         write_data_sources(self.anfra_config, source)
+
+    def _activated(self, run: str, path: Path) -> bool:
+        """Whether the manifest names this file with this host's limits. A start
+        after an upgrade or `mb sizing apply` finds older ones."""
+        manifest = self.anfra_config / DATA_SOURCES_FILE
+        if not os.path.lexists(manifest) or self._manifest_selection() is None:
+            return False
+        source = yaml.safe_load(manifest.read_text())["data_sources"][DATA_SOURCE_NAME]
+        return bool(source["connection"]["path"] == self._manifest_path(run, path))
+
+    def _manifest_path(self, run: str, path: Path | None = None) -> str:
+        # With the path alone anfra opens the file read-write, which fails on its
+        # read-only mount (docs/decisions/anfra.md).
+        options = anfra_limits.READ_ONLY
+        if run != UNPUBLISHED:
+            options = anfra_limits.options(run)
+        return f"{path or self._serve_path(run)}{options}"
 
     def _replace_serving(
         self,
@@ -3293,18 +3308,13 @@ class DuckdbWarehouse(PruningWarehouse):
         try:
             source = yaml.safe_load(manifest.read_text())["data_sources"]["serve"]
             path = source["connection"]["path"]
-            prefix = str(self.anfra_config / "serve-")
-            suffix = ".duckdb?access_mode=read_only"
-            if isinstance(path, str) and (tables := self._selected_tables(path)):
-                return tables
-            if (
-                not isinstance(path, str)
-                or not path.startswith(prefix)
-                or not path.endswith(suffix)
-            ):
+            if not isinstance(path, str):
                 raise ValueError("unexpected serving path")
-            run = catalog_run(path[len(prefix) : -len(suffix)])
-            return run, Path(path.removesuffix("?access_mode=read_only"))
+            file, limited = anfra_limits.split(path)
+            selected = self._selected_tables(file) or self._selected_views(file)
+            if limited not in (None, selected[0]):
+                raise ValueError("another run's scratch folder")
+            return selected
         except (
             KeyError,
             TypeError,
@@ -3329,15 +3339,21 @@ class DuckdbWarehouse(PruningWarehouse):
                 )
             ) from error
 
-    def _selected_tables(self, path: str) -> tuple[str, Path] | None:
+    def _selected_views(self, file: str) -> tuple[str, Path]:
+        prefix, suffix = str(self.anfra_config / "serve-"), ".duckdb"
+        if not file.startswith(prefix) or not file.endswith(suffix):
+            raise ValueError("unexpected serving path")
+        return catalog_run(file[len(prefix) : -len(suffix)]), Path(file)
+
+    def _selected_tables(self, file: str) -> tuple[str, Path] | None:
         """The run and file of a manifest path that names a generation's tables,
         rebuilt from the run id so nothing else in the path is believed."""
         root = f"{self.marts.resolve()}/"
-        run = path.removeprefix(root).partition("/")[0]
-        if not path.startswith(root) or not RUN_ID.fullmatch(run):
+        run = file.removeprefix(root).partition("/")[0]
+        if not file.startswith(root) or not RUN_ID.fullmatch(run):
             return None
         named = self._tables_path(run)
-        return (run, named) if path == f"{named}?access_mode=read_only" else None
+        return (run, named) if file == str(named) else None
 
     def _current(self) -> str:
         return self._manifest_current() or UNPUBLISHED

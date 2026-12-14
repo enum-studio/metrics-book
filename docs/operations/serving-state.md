@@ -129,6 +129,16 @@ file holds something else than the marts. The last run stays served. `value`
 names what it found. Run the chain again; if it refuses again, the build's marts
 are what to look at.
 
+**A query fails with DuckDB's out-of-memory error.** It needed more than its run's
+share of anfra's memory and could not spill the rest. anfra keeps answering
+others. If the message names `max_temp_directory_size`, raise
+`ANFRA_SCRATCH_MAX_BYTES` in the stack env when the disk has room. Otherwise
+give anfra more memory (`MB_ANFRA_MEMORY`). Recreate the stack for either, so
+`serve_init` writes the new limits.
+
+**`anfra_scratch_busy` in anfra's log.** Two anfra processes were starting and one
+held the scratch volume's lock for 30 seconds. Docker starts it again.
+
 **`build.disk_floor` from publish.** Publish needs twice the run's Parquet free
 above `BUILD_DISK_FLOOR_BYTES`, on the lake's disk and on the marts' disk, and
 both amounts when one disk holds them. Give the disk room and run the chain

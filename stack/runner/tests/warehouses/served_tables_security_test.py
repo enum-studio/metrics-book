@@ -50,6 +50,11 @@ from metrics_book_runner.warehouses import duckdb as duckdb_module
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 QUERY = "select net_sales from marts.fct_orders"
+# Another run's limits, as a manifest names them.
+LIMITED = (
+    "&memory_limit=512MiB&temp_directory=/tmp/anfra_scratch/00000000"
+    "&max_temp_directory_size=1MiB"
+)
 DAILY = (
     "select (i // 1000) as day, i as id, i % 7 as net "
     "from range(300000) t(i) order by i"
@@ -738,6 +743,13 @@ def test_pruning_a_run_removes_its_tables_after_the_reader_grace(
         "{marts}/../{run}/.serve/serve.duckdb?access_mode=read_only",
         "{marts}/not-a-run/.serve/serve.duckdb?access_mode=read_only",
         "/elsewhere/{run}/.serve/serve.duckdb?access_mode=read_only",
+        "{marts}/{run}/.serve/serve.duckdb?access_mode=read_only&threads=1",
+        "{marts}/{run}/.serve/serve.duckdb?access_mode=read_only" + LIMITED,
+        "{marts}/{run}/.serve/serve.duckdb?access_mode=read_only"
+        + LIMITED.replace("0" * 8, "{run}").replace("/tmp/", "/data/"),
+        "{marts}/{run}/.serve/serve.duckdb?access_mode=read_only"
+        + LIMITED.replace("0" * 8, "{run}")
+        + "&allow_community_extensions=true",
     ],
 )
 def test_a_manifest_names_a_runs_tables_by_their_one_path(
@@ -755,6 +767,54 @@ def test_a_manifest_names_a_runs_tables_by_their_one_path(
     )
     with pytest.raises(ServingRefusalError, match="serving_manifest_unsupported"):
         warehouse.current_run()
+
+
+@pytest.mark.parametrize("served", ["tables", "views"])
+def test_each_open_run_gets_a_share_of_anfras_memory_and_a_folder_to_spill_to(
+    duckdb_warehouse: DuckdbWarehouse,
+    served: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    warehouse = duckdb_warehouse
+    manifest = warehouse.anfra_config / "data_sources.yml"
+    first = publish(warehouse, 7)
+    path = tables_path(warehouse, first)
+    if served == "views":
+        path.unlink()
+        path = views_path(warehouse, first)
+    # A start on a stack that was upgraded or sized again writes its own limits.
+    monkeypatch.setenv("ANFRA_MEMORY", "2g")
+    monkeypatch.setenv("ANFRA_PROCESSES", "4")
+    start(warehouse, tmp_path)
+    limits = (
+        "&memory_limit=512MiB&temp_directory=/tmp/anfra_scratch/{}"
+        "&max_temp_directory_size=5120MiB"
+    )
+    assert f"{path}?access_mode=read_only{limits.format(first)}\n" in (
+        manifest.read_text()
+    )
+    assert warehouse.current_run() == first
+    # The same text at every start: DuckDB refuses other settings on an open file.
+    before = manifest.stat().st_ino
+    start(warehouse, tmp_path)
+    assert manifest.stat().st_ino == before
+
+    second = publish(warehouse, 8)
+    assert limits.format(second) in manifest.read_text()
+    assert warehouse.current_run() == second
+    # DuckDB itself takes each setting under these names.
+    with duckdb.connect(
+        str(tables_path(warehouse, second)),
+        read_only=True,
+        config=dict(
+            setting.split("=") for setting in limits.format(second)[1:].split("&")
+        ),
+    ) as connection:
+        assert connection.execute(
+            "select current_setting('memory_limit'), "
+            "current_setting('max_temp_directory_size')"
+        ).fetchall() == [("512.0 MiB", "5.0 GiB")]
 
 
 def test_the_sealed_parquet_stays_the_source_of_truth(

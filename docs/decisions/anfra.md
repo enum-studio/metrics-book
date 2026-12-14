@@ -1316,8 +1316,10 @@ container, the same as the stack's:
 - DuckDB's `memory_limit` set through the served data source's `path` made a
   single such query fail cleanly (a 422 `query_failed`), and four at once
   still had the worker killed, because the worker's own copy of a result is
-  outside DuckDB's limit. It also changes the data source the serving trust
-  tests pin, so the core does not use it.
+  outside DuckDB's limit. So it does not bound an answer. The core sets it
+  since 14 December 2026 for another reason: anfra keeps old runs open, and
+  each would take 80% of the container (`serve_storage.md`, "Memory and scratch
+  disk").
 - 28 concurrent queries with answers of about 7 MiB are fine.
 
 What the core does:

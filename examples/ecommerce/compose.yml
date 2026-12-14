@@ -271,6 +271,12 @@ services:
         source: anfra_config
         target: /data/anfra_config
         read_only: true
+      # On disk, where DuckDB puts what a query cannot hold in its memory limit.
+      # Only anfra mounts it, and each process works in a folder of its own there
+      # (stack/secrets/anfra_render.sh).
+      - type: volume
+        source: anfra_scratch
+        target: /data/anfra_scratch
     healthcheck:
       # anfra checks the server and its sidecars and exits 1 unless they answer.
       # anfra never starts a sidecar again once one has died, and the kernel's
@@ -380,6 +386,12 @@ services:
     networks: [data]
     environment:
       MARTS_URI: file:///data/marts
+      # anfra's size, from which its manifest gives each open run a share of the
+      # memory, and the disk its large queries may take together
+      # (docs/decisions/serve_storage.md). The same in serve_init and jobs.
+      ANFRA_MEMORY: "${MB_ANFRA_MEMORY:-${MB_HOST_ANFRA_MEMORY:-2048m}}"
+      ANFRA_PROCESSES: ${MB_HOST_ANFRA_PROCESSES:-1}
+      ANFRA_SCRATCH_MAX_BYTES: ${ANFRA_SCRATCH_MAX_BYTES:-21474836480}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       # serve_init's own sops age key: the host's SERVE_INIT_AGE_KEY_FILE,
@@ -449,6 +461,12 @@ services:
       GATUS_TOKEN:
       VICTORIAMETRICS_PASSWORD:
       ANFRA_CONFIG_URI: file:///data/anfra_config
+      # anfra's size, from which its manifest gives each open run a share of the
+      # memory, and the disk its large queries may take together
+      # (docs/decisions/serve_storage.md). The same in serve_init and jobs.
+      ANFRA_MEMORY: "${MB_ANFRA_MEMORY:-${MB_HOST_ANFRA_MEMORY:-2048m}}"
+      ANFRA_PROCESSES: ${MB_HOST_ANFRA_PROCESSES:-1}
+      ANFRA_SCRATCH_MAX_BYTES: ${ANFRA_SCRATCH_MAX_BYTES:-21474836480}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       # jobs's own sops age key: the host's JOBS_AGE_KEY_FILE, mode 0400 and
@@ -913,3 +931,5 @@ volumes:
   # It holds no secret: on postgres anfra takes its password from its own
   # environment (docs/decisions/anfra.md).
   anfra_config: {}
+  # What anfra's large queries spill. Nothing here outlives its query.
+  anfra_scratch: {}

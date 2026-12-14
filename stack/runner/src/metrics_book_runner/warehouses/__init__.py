@@ -57,6 +57,7 @@ SUPPORT_MODULES = frozenset(
     {
         "bigquery_pipeline",
         "dbt_identifiers",
+        "anfra_limits",
         "ddl",
         "diagnostics",
         "pruning",

@@ -62,6 +62,9 @@ BUILD_SECRETS = frozenset(
         PSEUDONYMIZE_KEY,
     }
 )
+# anfra's size, which every command that writes its manifest turns into the same
+# limits (warehouses/anfra_limits.py).
+ANFRA_LIMITS = ("ANFRA_MEMORY", "ANFRA_PROCESSES", "ANFRA_SCRATCH_MAX_BYTES")
 BUILD = (
     frozenset(
         [
@@ -80,6 +83,7 @@ BUILD = (
             # dbt-duckdb would fetch the extension while a build runs (D9).
             "MB_DUCKDB_EXTENSION_DIR",
             "ANFRA_CONFIG_URI",
+            *ANFRA_LIMITS,
             "MB_RUNNER_REQUEST_SOCKET",
             "MB_SYNC_ENABLED",
             "BACKUP_URI",
@@ -162,7 +166,7 @@ def lane_environment(
             PUBLIC | {"DATABASE_URL", "VICTORIAMETRICS_URL", "VICTORIAMETRICS_PASSWORD"}
         )
         if lane == "observer":
-            names.update({"MARTS_URI", "ANFRA_CONFIG_URI"})
+            names.update({"MARTS_URI", "ANFRA_CONFIG_URI", *ANFRA_LIMITS})
         elif lane in ("build", "sync"):
             if project is None:
                 secrets = set()

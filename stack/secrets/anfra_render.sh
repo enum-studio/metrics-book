@@ -12,6 +12,29 @@ done < <(compgen -e)
 shopt -u nocasematch
 # The pinned Go driver otherwise probes cloud metadata even for key-pair login.
 export SNOWFLAKE_DISABLE_PLATFORM_DETECTION=true
+# Every anfra process mounts this volume, and DuckDB's file names would meet in one
+# folder, so each takes a folder of its own, behind a link at the one path the
+# manifest names. It holds a lock on that folder through tini until it ends, so a
+# folder nobody locks belonged to a process that is gone.
+scratch=/data/anfra_scratch
+if [[ -d $scratch && ! -L $scratch ]]; then
+  exec 8< "$scratch"
+  if ! flock -w 30 8; then
+    printf 'anfra_scratch_busy: another anfra held its lock for 30 seconds\n' >&2
+    exit 1
+  fi
+  for folder in "$scratch"/*; do
+    [[ -d $folder && ! -L $folder ]] || continue
+    exec 7< "$folder"
+    if flock -n 7; then rm -rf -- "$folder"; fi
+    exec 7<&-
+  done
+  own=$(mktemp -d "$scratch/XXXXXXXXXX")
+  exec 9< "$own"
+  flock -n 9
+  ln -sfnT -- "$own" /tmp/anfra_scratch
+  exec 8<&-
+fi
 config=/data/anfra_config
 if [[ ! -e $config/data_sources.credential && ! -L $config/data_sources.credential ]]; then
   config=/repo/.anfra

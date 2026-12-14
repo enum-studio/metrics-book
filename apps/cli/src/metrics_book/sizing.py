@@ -93,6 +93,14 @@ SERVED_TABLES_RULE = (
     "BUILD_DISK_FLOOR_BYTES, on the marts' disk and on the lake's, and both "
     "amounts when one disk holds them"
 )
+# What anfra's large queries may take of the disk, for all its processes together
+# (stack/runner/src/metrics_book_runner/warehouses/anfra_limits.py).
+ANFRA_SCRATCH_MAX = "ANFRA_SCRATCH_MAX_BYTES"
+DEFAULT_ANFRA_SCRATCH_MAX_BYTES = 20 * 1024**3
+ANFRA_SCRATCH_RULE = (
+    "the most disk anfra's large queries spill to for one run, split evenly "
+    "between its processes; a query past its share is refused"
+)
 # anfra's share of what the fixed services leave; jobs takes the rest.
 ANFRA_SHARE = 4
 # Cores jobs leaves to serving in cap mode, shared by Postgres and the api.
@@ -387,6 +395,14 @@ class Sizing:
                     "min": None,
                     "max": None,
                     "setting": None,
+                },
+                "anfra_scratch_bytes": {
+                    "value": DEFAULT_ANFRA_SCRATCH_MAX_BYTES,
+                    "source": "default",
+                    "rule": ANFRA_SCRATCH_RULE,
+                    "min": 0,
+                    "max": None,
+                    "setting": ANFRA_SCRATCH_MAX,
                 },
             },
             "services": {
