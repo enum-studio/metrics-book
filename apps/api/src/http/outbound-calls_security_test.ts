@@ -161,9 +161,10 @@ const FILE_IMPORTS = new Set(
     // The warm-up keys each page by the same request text a reader's page
     // read sends; pageReadRequest only builds that string.
     ["@metrics-book/charts/page-queries", "services/answer-warm-up.ts", "pageReadRequest"],
-    // What a visit asks beside its page, built by the functions the browser
-    // uses. HOME_TILE_VIEW is a constant; the others pick from the lists they
-    // are given or build request text. None of them sends anything.
+    // What a visit asks beside its page, from the request builders the browser
+    // shares. HOME_TILE_VIEW is a constant; the others pick from the lists they
+    // are given or build request text. railRequests also calls the dateOf its
+    // caller passes, here a Map lookup. None of them sends anything.
     ["@metrics-book/charts/page-queries", "services/visit-queries.ts", "HOME_TILE_VIEW"],
     ["@metrics-book/charts/page-queries", "services/visit-queries.ts", "keyNumbers"],
     ["@metrics-book/charts/page-queries", "services/visit-queries.ts", "pageReadRequest"],
