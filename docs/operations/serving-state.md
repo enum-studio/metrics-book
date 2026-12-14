@@ -146,6 +146,12 @@ held the scratch volume's lock for 30 seconds. Docker starts it again.
 
 **`anfra_scratch_left` in anfra's log.** A start could not clear a dead process's
 folder on the scratch volume. anfra starts anyway; the folder only takes disk.
+With `anfra_scratch_missing` it could not make its own, most often because the
+disk is full: a query too large for memory is refused until anfra starts again.
+
+**`serving_limits_missing` in the worker's log.** The worker found no limits to
+copy, because the manifest was lost. DuckDB may then take 80% of anfra's memory
+for each open run. Recreate `serve_init` and `anfra` to write them again.
 
 **`build.disk_floor` from publish.** Publish needs twice the run's Parquet free
 above `BUILD_DISK_FLOOR_BYTES`, on the lake's disk and on the marts' disk, and

@@ -6427,7 +6427,8 @@ guard in Phase 7.
     the reader credentials from its children. A folder it cannot clear is logged
     and left, so a process that was taken over can leave files there for longer.
     `serve_init` alone works the limits out; the jobs worker copies them from the
-    manifest after checking it.
+    manifest after checking it, and logs `serving_limits_missing` when a lost one
+    leaves it none.
     The limit on size is DuckDB's own, so it stops a query and not a process
     that was taken over, which could fill the disk. Until now anfra could write
     no disk but its own rotated log.

@@ -821,6 +821,34 @@ def test_each_open_run_gets_a_share_of_anfras_memory_and_a_folder_to_spill_to(
         ).fetchall() == [("512.0 MiB", "5.0 GiB")]
 
 
+def test_a_new_stack_hands_anfras_limits_to_its_first_publish(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    warehouse = duckdb_warehouse
+    manifest = warehouse.anfra_config / "data_sources.yml"
+    monkeypatch.setenv("ANFRA_MEMORY", "2048m")
+    start(warehouse, tmp_path)
+    assert "&memory_limit=512MiB" in manifest.read_text()
+    # Nothing is published yet, and a second start reads what the first wrote.
+    assert warehouse.current_run() is None
+    start(warehouse, tmp_path)
+    monkeypatch.delenv("ANFRA_MEMORY")
+    run = publish(warehouse, 7)
+    assert f"&memory_limit=512MiB&temp_directory=/tmp/anfra_scratch/{run}&" in (
+        manifest.read_text()
+    )
+    assert warehouse.current_run() == run
+    assert "serving_limits_missing" not in caplog.text
+    # A lost manifest leaves nothing to copy, and the log says so.
+    manifest.unlink()
+    publish(warehouse, 8)
+    assert "memory_limit" not in manifest.read_text()
+    assert "serving_limits_missing" in caplog.text
+
+
 @pytest.mark.parametrize(
     ("memory", "processes", "scratch", "expected"),
     [
@@ -829,6 +857,7 @@ def test_each_open_run_gets_a_share_of_anfras_memory_and_a_folder_to_spill_to(
         ("512m", "1", "0", (128, 0)),
         # Never more than the manifest's own pattern reads back.
         ("2g", "1", str(10**18), (512, 99_999_999)),
+        ("99999g", "1", "0", (9_999_999, 0)),
     ],
 )
 def test_a_runs_limits_follow_anfras_size(

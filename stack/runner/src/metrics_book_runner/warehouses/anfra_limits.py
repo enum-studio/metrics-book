@@ -16,6 +16,7 @@ settings, and an idle one stays open in anfra.
 """
 
 import json
+import logging
 import os
 import re
 
@@ -29,6 +30,7 @@ from metrics_book.sizing import (
 from metrics_book_runner.disk_floor import ByteSettingError, byte_setting
 from metrics_book_runner.warehouses import ServingRefusalError
 
+logger = logging.getLogger(__name__)
 MEMORY = "ANFRA_MEMORY"
 PROCESSES = "ANFRA_PROCESSES"
 # The link stack/secrets/anfra_render.sh makes in each anfra container, to that
@@ -40,12 +42,13 @@ HELD_MIB = 512
 # The run served now, the one before it, and one more published within the hour.
 OPEN_RUNS = 3
 LEAST_MIB = 128
-# 95 TiB, the most the pattern below reads back.
+# The most the pattern below reads back: 9.5 TiB of memory and 95 TiB of disk.
+MOST_MIB = 9_999_999
 MOST_SCRATCH_MIB = 99_999_999
 LIMITS = re.compile(
     r"&memory_limit=(?P<memory>[1-9][0-9]{0,6})MiB&temp_directory="
     + re.escape(SCRATCH)
-    + r"/(?P<run>[A-Za-z0-9-]{1,64})"
+    + r"/(?P<run>\.unpublished|[A-Za-z0-9-]{1,64})"
     r"&max_temp_directory_size=(?P<scratch>[0-9]{1,8})MiB"
 )
 
@@ -53,17 +56,15 @@ LIMITS = re.compile(
 def options(run: str, current: str | None) -> str:
     """What follows the file in the manifest's path: this host's limits in
     serve_init, and elsewhere those of the path it replaces. Outside a stack
-    neither exists, and DuckDB keeps its own."""
+    neither exists, and DuckDB keeps its own. In one, that takes a lost manifest:
+    the log says so, and the next serve_init writes limits again."""
     if memory := os.environ.get(MEMORY):
         return limited(run, *sized(memory))
-    if current is None:
-        return READ_ONLY
-    found = LIMITS.fullmatch(current.partition("?")[2].removeprefix(READ_ONLY[1:]))
-    return (
-        READ_ONLY
-        if found is None
-        else limited(run, int(found["memory"]), int(found["scratch"]))
-    )
+    options = (current or "").partition("?")[2].removeprefix(READ_ONLY[1:])
+    if found := LIMITS.fullmatch(options):
+        return limited(run, int(found["memory"]), int(found["scratch"]))
+    logger.warning("serving_limits_missing run=%s", run)
+    return READ_ONLY
 
 
 def limited(run: str, memory: int, scratch: int) -> str:
@@ -95,7 +96,7 @@ def sized(memory: str) -> tuple[int, int]:
             )
         ) from error
     return (
-        max(LEAST_MIB, share),
+        min(max(LEAST_MIB, share), MOST_MIB),
         min((allowed // processes) >> 20, MOST_SCRATCH_MIB),
     )
 
