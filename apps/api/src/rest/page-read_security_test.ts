@@ -46,9 +46,15 @@ import { streamedQueryResponse } from "../http/query-response.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { scalarAql } from "@metrics-book/charts/page-queries";
+import { createQueryAdmission } from "../semantic/query-admission.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
 import type { AlertService } from "../services/alerts.js";
+import {
+  type CompiledSql,
+  compiledSqlCache,
+} from "../services/compiled-sql.js";
+import { sharedCompiledSql } from "../services/compiled-sql-store.js";
 import {
   ALERTS_PART,
   createPageRead,
@@ -501,6 +507,7 @@ function services(
     limiter = createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     audit = fixture.audit,
     engineCalls,
+    compiledSql,
   }: {
     before?: (n: number) => Promise<unknown> | undefined;
     anonymousAnswerBytes?: number;
@@ -516,10 +523,13 @@ function services(
     audit?: AuditLog;
     /** Each engine method the read's queries call, by name, as called. */
     engineCalls?: string[];
+    /** Compiled SQL shared with other "processes"; the read's own otherwise. */
+    compiledSql?: CompiledSql;
   } = {},
 ) {
   const datasets: DatasetCatalog = {
     ...fixture.datasets,
+    ...(compiledSql && { fixedCalendarSource: true }),
     semanticSourceDigest: fixtureSemanticDigest(),
     rowRules: (name) => (name === "ecommerce_sales" ? rules : []),
     rowJoins: () => JOINS,
@@ -534,6 +544,7 @@ function services(
     catalog: datasets,
     authorizer,
     audit,
+    ...(compiledSql && { compiledSql }),
     engine: watchedEngine(
       engineCalls,
       eachRun(engine, async (run, ...request) => {
@@ -1728,6 +1739,132 @@ describe("a read ahead of a click", () => {
     expect(
       prefetch.every((row) => row.reason !== null && row.reason !== ""),
     ).toBe(true);
+  });
+
+  it("runs SQL another process stored with its mark on every row, and has it compiled again only behind readers", async () => {
+    await migrator.query(
+      'update catalog_node set attrs = attrs || \'{"policy_tags":["fin"],"policy_tags_own":["fin"]}\'::jsonb where id = $1',
+      [METRIC],
+    );
+    await migrator.query("delete from compiled_sql");
+    const admission = createQueryAdmission({ units: 2, heapBytes: 4 });
+    let looks = 0;
+    const compiledAgain: string[] = [];
+    const reports: { checked: number; changed: number }[] = [];
+    const apiProcess = () =>
+      sharedCompiledSql({
+        memory: compiledSqlCache(),
+        pool,
+        engine: {
+          ...engine,
+          compile: (input) => {
+            compiledAgain.push(input.aql);
+            return engine.compile(input);
+          },
+        },
+        admission: {
+          slots: 2,
+          state: () => {
+            looks += 1;
+            return admission.state();
+          },
+        },
+        catalog: {
+          semanticSourceDigest: fixtureSemanticDigest(),
+          fixedCalendarSource: true,
+        },
+        logger,
+        maskingKey: maskingKey("4e".repeat(32)),
+        rechecked: (report) => {
+          reports.push(report);
+          return Promise.resolve();
+        },
+      });
+    const stores = [apiProcess(), apiProcess()] as const;
+    const calls: string[] = [];
+    const released: (() => void)[] = [];
+    try {
+      const cookie = await signIn(fixture.built, ["viewer"]);
+      const own = await read(
+        services([], { compiledSql: stores[0] }).app(),
+        PATH,
+        { cookie, origin: BASE },
+      );
+      await ndjson(own);
+      await vi.waitFor(async () => {
+        const { rowCount } = await migrator.query("select 1 from compiled_sql");
+        expect(rowCount).toBeGreaterThan(0);
+      });
+
+      // Another reader's queries hold both units, and one more waits.
+      const query = async () => {
+        released.push(
+          await admission.admit({
+            reader: "person:other",
+            lane: "interactive",
+            rank: 0,
+            heapBytes: 1,
+            signal: new AbortController().signal,
+          }),
+        );
+      };
+      await query();
+      await query();
+      const waiting = query();
+      const marked = await ahead(
+        services([], { compiledSql: stores[1], engineCalls: calls }).app(),
+        cookie,
+        randomUUID(),
+      );
+      await ndjson(marked);
+      // anfra ran the stored SQL: nothing was compiled for this read.
+      expect(calls).toContain("runCompiled");
+      expect(calls).not.toContain("compile");
+      expect(calls).not.toContain("queryRows");
+      const rows = await rowsOf(marked);
+      const decided = (each: Row[]) =>
+        each.map(({ action, decision, status, after }) => ({
+          action,
+          decision,
+          status,
+          after,
+        }));
+      expect(decided(rows)).toEqual(decided(await rowsOf(own)));
+      expect(rows.map((row) => row.action)).toContain("query");
+      expect(rows.map((row) => row.after)).toContainEqual({
+        unmasked: [],
+        masked: ["fin"],
+      });
+      expect(new Set(rows.map((row) => row.prefetch_id)).size).toBe(1);
+      expect(rows[0]?.prefetch_id).not.toBeNull();
+
+      const looksTwice = async () => {
+        const before = looks;
+        await vi.waitFor(
+          () => {
+            expect(looks).toBeGreaterThanOrEqual(before + 2);
+          },
+          { timeout: 10_000 },
+        );
+      };
+      await looksTwice();
+      expect(compiledAgain).toEqual([]);
+      // The waiting query runs now: both units are still a reader's.
+      released.shift()?.();
+      await waiting;
+      await looksTwice();
+      expect(compiledAgain).toEqual([]);
+      for (const release of released.splice(0)) release();
+      await stores[1].settled();
+      expect(compiledAgain.length).toBeGreaterThan(0);
+      expect(reports).toMatchObject([
+        { checked: compiledAgain.length, changed: 0 },
+      ]);
+    } finally {
+      for (const release of released) release();
+      for (const store of stores) await store.close();
+      await migrator.query("delete from compiled_sql");
+    }
   });
 
   it("opens no page the person's own read would not, and is refused and recorded alike", async () => {
