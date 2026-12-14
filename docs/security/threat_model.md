@@ -4785,11 +4785,22 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   `count_only` and `deny` only. An ad hoc field, and a field the
   catalog does not list, such as a measure its model's map leaves out, takes
   every tag of the models it reads, or of the whole catalog for a model whose
-  mart the catalog cannot name. One ad hoc measure does not: a listed metric
-  limited to dates, `m0: metric | where(f >= @a, f <= @b)`, is the number the
-  metric answers under those filters, so it takes the metric's tags and those
-  of each field in the `where`. The api reads that only from the exact text
-  the page planner and goals write (`filtered-metrics.ts`). Beside it the
+  mart the catalog cannot name. One made by an aggregate or a window, or that
+  reads no column, also takes the tags of every field the query names that sit
+  on no column it reads, such as a metric's own `policy:` tag, and is denied
+  where one does not fit. The plan checker says which those are: every call
+  off its list of plain functions (`PLAIN_FUNCTIONS`, `masked-plan.ts`), a
+  median included. No aggregate may be filtered or sorted on while the query
+  names a field with such a masked tag. A name counts in the AQL and in the
+  parts of the structured input anfra reads as AQL, never in a filter's
+  values; a field of another model with the same name counts too, which masks
+  more. One ad hoc
+  measure takes neither: a listed metric limited to dates,
+  `m0: metric | where(f >= @a, f <= @b)`, is the number the metric answers
+  under those filters, so it takes the metric's tags and those of each field
+  in the `where` and in the query's own `filters`. The api reads that only
+  from the exact text the page planner and goals write
+  (`filtered-metrics.ts`). Beside it the
   query's structured input may hold only what a page and its export write:
   `is` filters on a plain `model.field`, with a value and no modifier or
   aggregation, and an export's pinned periods of one date field as a
