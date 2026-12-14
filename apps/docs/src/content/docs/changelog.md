@@ -20,6 +20,14 @@ warns about a budget split by one, which it never did. With `change: inline`, a 
 six metrics as buttons under their governed names, where it showed three.
 Existing pages stay valid.
 
+Readers who see a column masked now get tiles, trends and goals with a
+comparison. A page reads a metric's two periods in one query, and that query
+was refused when the table behind the metric held a masked column, such as a
+customer id, that the metric never reads. It is now masked as the metric alone
+is. A metric that carries a masked tag itself is still refused. A page with a
+dimension filter set, such as one country, and a page export still refuse the
+comparison for these readers.
+
 ## 0.5.11 (2026-12-14)
 
 A warm page read spends less CPU on checks. A masked query's plan proof is

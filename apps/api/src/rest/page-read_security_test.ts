@@ -14,6 +14,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -2400,6 +2401,88 @@ describe("each planned query", () => {
       await expect(
         verifyRowPlan(each, [{ ...COUNTRY, values: ["DK"] }], JOINS),
       ).resolves.toBeUndefined();
+  });
+});
+
+describe("a comparison beside a masked key column", () => {
+  // The fact behind gross sales holds a customer id readers see masked; the
+  // metric and its date field read other columns.
+  const DATE = `${ORDERS}.order_created_date`;
+  const NODES = [`dbt_column:${CUSTOMER}`, `dimension:${DATE}`];
+  const pii = tagPolicy("pii", "Identifies a single person.", {
+    mask: "sha256",
+    aggregates: "count_only",
+  });
+  beforeEach(async () => {
+    policies = new Map([[pii.tag, pii]]);
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array['ecommerce_sales']),
+              ($2, 'dimension', 'semantic', 'order_created_date', '{}'::jsonb, array['ecommerce_sales'])`,
+      NODES,
+    );
+  });
+  afterEach(async () => {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [NODES],
+    );
+    await migrator.query(
+      "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
+      [`metric:${GROSS.dataset}.${GROSS.metric}`],
+    );
+  });
+
+  it.each(["sales/gross", "sales/gross-trend"])(
+    "answers a masked reader as each part's own query does: %s",
+    async (path) => {
+      const reader = person(["viewer"]);
+      const { plan, lines } = await readLines(reader, path);
+      expect(plan.queries).toHaveLength(1);
+      expect(plan.queries[0]?.aql).toContain("| where(");
+      const { pageRead } = services();
+      const { asks } = await pageRead.start(reader, path, {}, randomUUID());
+      expect(asks).toHaveLength(2);
+      const queries = ownQueries();
+      for (const ask of asks) {
+        const own = await queries.queryDataset(reader, {
+          dataset: ask.dataset,
+          aql:
+            ask.kind === "scalar"
+              ? scalarAql(ask.metric, ask.date, ask.range)
+              : ask.aql,
+          input: ask.input,
+          ...(ask.kind === "own" && {
+            ...(ask.limit !== undefined && { limit: ask.limit }),
+            ...(ask.page_size !== undefined && { page_size: ask.page_size }),
+          }),
+        });
+        expect(own.result.records.length).toBeGreaterThan(0);
+        expect(own.result.records[0]?.at(-1)).not.toBeNull();
+        const line = parts(lines).find((each) => each.part === ask.part);
+        if (line === undefined || !("answer" in line))
+          throw new Error(`${ask.part} was refused: ${JSON.stringify(line)}`);
+        expect(line.answer.result).toEqual(own.result);
+        expect(line.answer.masked_fields).toEqual(own.masked_fields);
+      }
+    },
+  );
+
+  it("refuses both windows of a metric that carries the tag itself, as its own query is refused", async () => {
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["pii"],"policy_tags_own":["pii"]}'::jsonb where id = $1`,
+      [`metric:${GROSS.dataset}.${GROSS.metric}`],
+    );
+    const { lines } = await readLines(person(["viewer"]), "sales/gross");
+    expect(
+      parts(lines).map((line) => [
+        line.part,
+        "error" in line && line.error.code,
+      ]),
+    ).toEqual([
+      ["tile:0:current", "masked_field_use"],
+      ["tile:0:comparison", "masked_field_use"],
+    ]);
   });
 });
 

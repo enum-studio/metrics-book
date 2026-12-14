@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import { filteredMetrics } from "./filtered-metrics.js";
+import { planPage, type PageAsk } from "./page-plan.js";
+
+const M = "total_net_sales_excl_vat";
+const DATE = "fct_orders_base__orders.order_created_date";
+const RANGE = `${DATE} >= @2026-06-01, ${DATE} <= @2026-06-30`;
+const PRIOR = `${DATE} >= @2025-06-01, ${DATE} <= @2025-06-30`;
+const ONE = `m0: ${M} | where(${RANGE})`;
+const explore = (measures: string) => `explore { measures { ${measures} } }`;
+const read = (aql: string) =>
+  Object.fromEntries(filteredMetrics(aql, undefined));
+const filtered = { metric: M, fields: [DATE] };
+
+describe("the filtered metrics of a query", () => {
+  it("reads what the page planner writes for a tile and a trend with a comparison", () => {
+    const at = {
+      block: "0.0",
+      priority: 0,
+      dataset: "sales",
+      input: undefined,
+    };
+    const ranges = [
+      { start: "2026-06-01", end: "2026-06-30" },
+      { start: "2025-06-01", end: "2025-06-30" },
+    ];
+    const tile = ranges.map((range, part): PageAsk => ({
+      ...at,
+      kind: "scalar",
+      part: String(part),
+      date: DATE,
+      metric: M,
+      range,
+    }));
+    const trend = ranges.map((range, part): PageAsk => ({
+      ...at,
+      kind: "own",
+      part: String(part),
+      aql: "",
+      limit: 1000,
+      page_size: 1000,
+      series: { metric: M, date: DATE, range, grain: "day" },
+    }));
+    for (const asks of [tile, trend]) {
+      const [query, ...rest] = planPage(asks, { ruled: () => false });
+      expect(rest).toEqual([]);
+      expect(query?.aql).toContain("| where(");
+      expect(read(query?.aql ?? "")).toEqual({ m0: filtered, m1: filtered });
+    }
+  });
+
+  it("reads what goals write, with a probe or a split", () => {
+    const measures = `w0m0: ${M} | where(${RANGE}), w1m0: ${M} | where(${PRIOR})`;
+    for (const aql of [
+      explore(measures),
+      explore(`through: max(${DATE}), ${measures}`),
+      `explore { dimensions { member: orders.country } measures { ${measures} } filters { ${RANGE} } }`,
+    ])
+      expect(read(aql), aql).toEqual({ w0m0: filtered, w1m0: filtered });
+  });
+
+  it("names every field the conditions read", () => {
+    expect(
+      read(explore(`m0: ${M} | where(a.b >= @2026-06-01, c.d <= @2026-06-30)`)),
+    ).toEqual({ m0: { metric: M, fields: ["a.b", "c.d"] } });
+  });
+
+  it.each([
+    ["the metric alone", `m0: ${M}`],
+    ["a chained where", `${ONE} | where(${PRIOR})`],
+    ["a where inside a where", `m0: ${M} | where(${M} | where(${RANGE}))`],
+    ["a metric in the where", `m0: ${M} | where(${M} >= @2026-06-01)`],
+    ["another condition", `m0: ${M} | where(${RANGE}, a.b is 'x')`],
+    ["an or", `m0: ${M} | where(${RANGE.replace(",", " or")})`],
+    ["an expression as a bound", `m0: ${M} | where(${RANGE} - 1)`],
+    ["a relative date", `m0: ${M} | where(${DATE} matches @(last month))`],
+    ["an expression", `m0: ${M} * 1 | where(${RANGE})`],
+    ["parentheses", `m0: (${M}) | where(${RANGE})`],
+    ["a model's measure", `m0: orders.${M} | where(${RANGE})`],
+    ["a function", `m0: sum(orders.total) | where(${RANGE})`],
+    ["another pipe", `${ONE} | of_all(orders)`],
+    ["a block comment", `m0: ${M} /* a */ | where(${RANGE})`],
+    ["a quoted name", `m0: "${M}" | where(${RANGE})`],
+    ["an escaped name", `m0: total\\u005fsales | where(${RANGE})`],
+    ["a quoted alias", `'m0': ${M} | where(${RANGE})`],
+    ["another alias", `total: ${M} | where(${RANGE})`],
+    ["an alias in upper case", `M0: ${M} | where(${RANGE})`],
+    ["a letter that folds to k", `m0: Kpis | where(${RANGE})`],
+    ["an alias used twice", `${ONE}, ${ONE}`],
+    ["an alias read as the metric", `${ONE}, m1: m0 | where(${RANGE})`],
+    ["an alias read before it", `m1: M0 | where(${RANGE}), ${ONE}`],
+    [
+      "the probe read as the metric",
+      `through: max(${DATE}), m0: through | where(${RANGE})`,
+    ],
+    ["another measure beside it", `${ONE}, n: sum(orders.total)`],
+    ["no space", `m0:${M} | where(${RANGE})`],
+  ])("reads nothing from %s", (_, measures) => {
+    expect(read(explore(measures))).toEqual({});
+  });
+
+  it.each([
+    [
+      "a measure of the query's own",
+      `measure ${M} = sum(orders.total);\n${explore(ONE)}`,
+    ],
+    [
+      "a name of the query's own",
+      `const ${M} = sum(orders.total);\n${explore(ONE)}`,
+    ],
+    ["two explores", `${explore(ONE)};\n${explore(ONE)}`],
+    ["a line comment after it", `${explore(ONE)} // a`],
+    ["a newline after it", `${explore(ONE)}\n`],
+    ["a directive before it", `limit: 5\n${explore(ONE)}`],
+    ["a select", `orders | select(${ONE})`],
+    [
+      "the bucket read as the metric",
+      `explore { dimensions { bucket: ${DATE} } measures { m0: bucket | where(${RANGE}) } }`,
+    ],
+    [
+      "another dimension",
+      `explore { dimensions { a: orders.a, b: orders.b } measures { ${ONE} } }`,
+    ],
+    [
+      "a filter on anything else",
+      `explore { measures { ${ONE} } filters { orders.a is 'x' } }`,
+    ],
+    [
+      "a sort by the measure",
+      `explore { measures { ${ONE} } sorts { m0 asc } }`,
+    ],
+    [
+      "a second measures clause",
+      `explore { measures { ${ONE} } measures { m1: sum(orders.total) } }`,
+    ],
+  ])("reads nothing from %s", (_, aql) => {
+    expect(read(aql)).toEqual({});
+  });
+
+  it("reads nothing beside structured input, and takes empty input as none", () => {
+    const empty = { filters: [], conditions: [], sorts: [], dateDrills: [] };
+    expect(filteredMetrics(explore(ONE), empty).size).toBe(1);
+    for (const input of [
+      { ...empty, filters: [{ field: "a.b", operator: "is", values: ["x"] }] },
+      { ...empty, conditions: [{ expr: "a.b is 'x'" }] },
+      { ...empty, sorts: [{ field: "m0", direction: "asc" as const }] },
+      { ...empty, dateDrills: [{ field: "a.b", grain: "year" }] },
+    ])
+      expect(filteredMetrics(explore(ONE), input).size).toBe(0);
+  });
+
+  it("reads 256 KB of hostile text in one pass", () => {
+    const size = 256 * 1024;
+    const many = Array.from(
+      { length: Math.floor(size / (ONE.length + 8)) },
+      (_, at) => ONE.replace("m0", `m${String(at)}`),
+    ).join(", ");
+    for (const aql of [
+      explore(many),
+      `explore { measures { ${many}, `,
+      `explore { measures { m0: ${"a".repeat(size)}`,
+      `explore { measures { m${"0".repeat(size)}`,
+      `explore { measures { m0: ${M} | where(${"a.".repeat(size / 2)}`,
+      `explore { measures { ${ONE} } filters { ${`(${RANGE.replace(",", " and")}) or `.repeat(size / 128)}`,
+      " ".repeat(size),
+    ]) {
+      const from = performance.now();
+      filteredMetrics(aql, undefined);
+      expect(performance.now() - from).toBeLessThan(1000);
+    }
+    expect(filteredMetrics(explore(many), undefined).size).toBeGreaterThan(
+      1000,
+    );
+  });
+});
