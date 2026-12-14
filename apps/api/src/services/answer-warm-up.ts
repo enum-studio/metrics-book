@@ -660,9 +660,14 @@ export function createAnswerWarmUp(deps: {
           break;
         }
         const principal = warmPrincipal(shape);
-        await settle(principal, async () => {
-          await queryPageDataset(principal, input, { requestId: randomUUID() });
-        });
+        // A scope of its own, as the API request it repeats had.
+        await withDecisionScope(() =>
+          settle(principal, async () => {
+            await queryPageDataset(principal, input, {
+              requestId: randomUUID(),
+            });
+          }),
+        );
       }
     // Repeated reads anfra kept this pass from are read at the next look.
     repeatsOwed = report.engine_down && asked.length > 0;

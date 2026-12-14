@@ -13,7 +13,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
  *
  * The memo lives only as long as the request that opened it, and an answer
  * older than MAX_AGE_MS is asked again, so a long stream does not keep one.
- * Work outside a request (jobs, the sync lane) has no scope and asks every
+ * The answer warm-up opens one for each set of reads it runs side by side,
+ * and one for each repeated read; such a memo may hold several principals'
+ * answers, each keyed by its whole principal, as one request's may. Other
+ * work outside a request (jobs, the sync lane) has no scope and asks every
  * time. A failed check leaves nothing behind: the next question asks again.
  */
 export const MAX_AGE_MS = 5000;

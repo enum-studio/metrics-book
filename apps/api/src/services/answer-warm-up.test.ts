@@ -619,12 +619,14 @@ describe("a warm-up pass", () => {
   it("reads again only what was asked twice, and keeps no large input", async () => {
     const state = { stamp: "served:run_1@t1", viewed: [] };
     const asked: string[] = [];
+    const memos: (DecisionMemo | undefined)[] = [];
     const warm = createAnswerWarmUp({
       pool: fakePool(state),
       pageRead: { start: () => Promise.reject(new Error("no pages")) },
       queries: {
         queryPageDataset: (_principal, input) => {
           asked.push(input.aql);
+          memos.push(decisionMemo());
           return Promise.resolve({} as never);
         },
       },
@@ -645,6 +647,10 @@ describe("a warm-up pass", () => {
     warm.repeat(reader, read(large));
     expect(await warm.pass()).toMatchObject({ repeats: 1, reads: 1 });
     expect(asked).toEqual(["twice"]);
+    // Each repeated read asks its questions in a decision scope, as the
+    // request it repeats did.
+    expect(memos).toHaveLength(1);
+    expect(memos[0]).toBeInstanceOf(Map);
   });
 
   it("reads the repeated reads an anfra outage kept a pass from at the next look", async () => {

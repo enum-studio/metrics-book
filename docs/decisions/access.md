@@ -218,9 +218,12 @@ question, as of its first asking. An answer is kept at most 5 s
 (`MAX_AGE_MS`), so a long stream asks again. A failed check leaves nothing
 behind, and the next asking calls Cerbos. The answer warm-up
 (`services/answer-warm-up.ts`), which reads pages as each reader shape would,
-opens a memo for each set of reads it runs side by side, as a request does:
-without one, a cold start's warm-up asked Cerbos every question of every read
-and every query in a check of its own, beside the first person's read. Other
+opens a memo for each set of reads it runs side by side, and one for each
+repeated read, as a request does: without one, a cold start's warm-up asked
+Cerbos every question of every read and every query in a check of its own,
+beside the first person's read. One such memo holds the answers of several
+reader shapes, each its own principal; a memo's key and its checks are by the
+whole principal, so no shape takes another's answer. Other
 work no HTTP request started has no memo, and the sync lane's own
 check, with its reserved slot and 1 s deadline, never uses one. `decide`,
 which returns the outputs an audit rests on, and `hasAdminPermission` ask
@@ -265,7 +268,11 @@ one gap, a Cerbos replaced with other policies:
 - at most 4096 answers are kept, the oldest out first, and a question longer
   than 4 KiB is not kept;
 - only a settled answer is kept: a pending one is not shared, and a failed
-  check keeps nothing.
+  check keeps nothing;
+- the answer warm-up reads and fills the store as a request does. Its
+  principals are its own service accounts, one per reader shape, so a person
+  never takes its answers; a full pass can push people's answers out sooner,
+  which only asks Cerbos again.
 
 Every request still writes its audit rows for every decision it uses, kept or
 asked: the store answers the boolean, the caller records the decision as
