@@ -986,6 +986,8 @@
   }
 
   .pop-search {
+    /* A long list scrolls under the field and never squeezes it. */
+    flex: none;
     @apply mx-0.5 mt-0.5 mb-1.5;
   }
 

@@ -180,8 +180,22 @@ const pageAnswer = z.object({
   reading_minutes: z.number().optional(),
   filter_definitions: shellAnswer.shape.filters.optional(),
   areas: z.array(catalogArea).optional(),
+  /**
+   * What an entity page is read for. `value` is the open entity's key, or
+   * `[name]` at the page's own path, such as `products/[product]`, where none
+   * is chosen. `choices` says where the keys are listed: query `dimension`,
+   * and `label` beside it for each one's display name, on `dataset`. It is
+   * left out when no dataset that holds them is yours to query.
+   */
   parameter: z
-    .object({ name: z.string(), dimension: z.string(), value: z.string() })
+    .object({
+      name: z.string(),
+      dimension: z.string(),
+      value: z.string(),
+      choices: z
+        .object({ dataset: z.string(), label: z.string().nullable() })
+        .optional(),
+    })
     .nullable(),
   filters: z.array(z.string()),
   exports: exportsAnswer,

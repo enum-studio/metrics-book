@@ -1,0 +1,111 @@
+import { queryOptions, useQuery } from "@tanstack/react-query";
+import { entitiesAql } from "@metrics-book/charts/page-queries";
+import { runQuery, type Page } from "./data";
+import type { QueryInput } from "./filters";
+
+/** What an entity page is read for, with where its entities are listed. */
+export type EntityParameter = NonNullable<Page["parameter"]>;
+/** One entity: the stable key its address carries, and the name people read. */
+export type Entity = { key: string; name: string };
+
+/** An entity page, or one of its tabs, at the entity with this key. */
+export const withEntity = (path: string, name: string, key: string) =>
+  path.replace(`[${name}]`, () => key);
+
+/** The entity page a tab belongs to: partners/[partner]/usage is under partners/[partner]. */
+export const entityHead = (path: string) =>
+  path.slice(0, path.indexOf("]") + 1);
+
+/** A list this long can be cut: a search then asks the warehouse too. */
+const MOST = 1000;
+
+/** The entities the reader may see, at most 1,000, through the query every block uses. */
+const entities = (
+  parameter: EntityParameter,
+  name: string,
+  narrowed: string,
+  filters: QueryInput["filters"],
+) =>
+  queryOptions({
+    queryKey: [
+      "pages",
+      name,
+      parameter.dimension,
+      parameter.choices ?? null,
+      narrowed,
+    ],
+    staleTime: 5 * 60_000,
+    retry: false,
+    queryFn: async ({ client, signal }) => {
+      if (parameter.choices === undefined)
+        return { entities: [], cut: false, masked: false };
+      const { dataset, label } = parameter.choices;
+      const answer = await runQuery(
+        client,
+        signal,
+        dataset,
+        entitiesAql(parameter.dimension, label),
+        { filters, conditions: [], sorts: [], dateDrills: [] },
+      );
+      const masked = (column: string) =>
+        answer.masked_fields?.some(({ field }) => field === column) === true;
+      const { fields, records } = answer.result;
+      const cell = (row: (typeof records)[number], column: string) => {
+        const value: unknown = row[fields.indexOf(column)];
+        return typeof value === "string" || typeof value === "number"
+          ? String(value)
+          : "";
+      };
+      const found = new Map<string, Entity>();
+      for (const row of records) {
+        const key = cell(row, "entity_key");
+        const shown = masked("entity_name") ? "" : cell(row, "entity_name");
+        if (key !== "" && !found.has(key))
+          found.set(key, { key, name: shown === "" ? key : shown });
+      }
+      return {
+        // A masked key opens no page.
+        entities: masked("entity_key") ? [] : [...found.values()],
+        cut: records.length >= MOST,
+        masked: masked("entity_key"),
+      };
+    },
+  });
+
+/** Every entity, or those whose name holds `search`. */
+export const entitiesQuery = (parameter: EntityParameter, search = "") =>
+  entities(
+    parameter,
+    "entities",
+    search,
+    search === ""
+      ? []
+      : [
+          {
+            field: parameter.choices?.label ?? parameter.dimension,
+            operator: "contains",
+            values: [search],
+          },
+        ],
+  );
+
+/** The one entity with this key, if it is still there for the reader. */
+export const entityQuery = (parameter: EntityParameter, key: string) =>
+  entities(parameter, "entity", key, [
+    { field: parameter.dimension, operator: "is", values: [key] },
+  ]);
+
+/**
+ * The open entity's name where this tab already read it, from the list it was
+ * picked in or the check before it opened; otherwise its key. It asks nothing.
+ */
+export function useEntityName(parameter: Page["parameter"]): string {
+  const { data } = useQuery({
+    ...entityQuery(
+      parameter ?? { name: "", dimension: "", value: "" },
+      parameter?.value ?? "",
+    ),
+    enabled: false,
+  });
+  return data?.entities[0]?.name ?? parameter?.value ?? "";
+}

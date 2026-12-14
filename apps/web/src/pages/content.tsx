@@ -374,8 +374,11 @@ function PageBody({
   only,
   eyebrow,
   period,
+  entity,
 }: {
   page: Page;
+  /** The live page's switcher beside its title; without it an entity page names its key. */
+  entity?: ReactNode;
   /** A guide's section above its title: "Read the numbers", "Metrics Book", "Start guide". */
   eyebrow?: string;
   /** A business guide's values' period, on its meta line beside the minutes. */
@@ -510,12 +513,15 @@ function PageBody({
   ) : (
     <>
       {print !== null && <PrintLogo theme={theme} />}
-      <h1 className="page-title">
-        {tabs !== undefined && page.family !== null
-          ? page.family.title
-          : page.title}
-      </h1>
-      {parameter !== null && (
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 className="page-title">
+          {tabs !== undefined && page.family !== null
+            ? page.family.title
+            : page.title}
+        </h1>
+        {entity}
+      </div>
+      {parameter !== null && entity === undefined && (
         <p data-parameter-title className="text-section">
           {sentence(parameter.name)}:{" "}
           <strong title={parameter.value}>{parameter.value}</strong>

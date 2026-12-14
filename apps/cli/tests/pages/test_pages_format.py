@@ -585,6 +585,8 @@ def test_blocks_list_and_page_commands(page_project: Path, path: str) -> None:
     result = runner.invoke(app, ["page", "list", "--json"])
     assert result.exit_code == 0, result.output
     listed = json.loads(result.output)["pages"]
+    # Only an entity page has names to state; this one has no label yet.
+    assert {item["entity_label"] for item in listed} == {None}
     assert {item["path"] for item in listed} == {
         "partners/overview",
         "partners/[partner]",

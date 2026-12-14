@@ -931,6 +931,13 @@ sections:
 
 A file named `[partner].yml` is an entity page whose parameter names one
 semantic dimension. `mb page list --json` lists the paths and parameters.
+List it in a `shell.yml` group like any page, its path quoted:
+`{page: "partners/[partner]", icon: handshake}`. The sidebar opens the partner
+the reader opened last, or a searchable list to choose from; a button beside
+the title switches partner and keeps the filters and the tab. Names come from
+the `label` of the page's `statement`, else of a table of partners on it, else
+of the table that links to it (`entity_label` in `mb page list --json`); without
+one the list shows keys, so give one of them a `label`.
 
 A page's sub pages are the files in the folder named after it, shown as tabs
 under its title. `pages/partners/overview.yml` lists them in tab order with
@@ -1025,7 +1032,9 @@ change in points; it adds to nothing and is never a total or the base. `{section
 top level opens a part with a bold heading (`section: ""` for a plain gap). Totals merge with
 the page's other numbers of their dataset; the columns are one query per dataset. `get_page` gives
 the statement as one table.
-The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
+The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view. A listed
+entity page carries `parameter`: query `dimension`, with `choices.label` for the
+names, on `choices.dataset`, then pass a key as `parameter`.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:
 `{page: partners/cost, icon: coins, badge: number_of_orders}`. The value is a

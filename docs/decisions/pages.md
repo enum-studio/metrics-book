@@ -486,6 +486,15 @@ falls back to that key, and multiple labels refuse the statement. Custom
 statement drawing uses the same data reader. Without a label the statement
 prints the key, so existing pages keep their meaning.
 
+The picker of an entity page names its entities from the same `label`: the
+statement's, else a table's (`entity_label` in
+`apps/cli/src/metrics_book/project/pages.py`). A page-level key would say it a
+second time and could disagree. The picker's query is the reader's own, and it
+runs when the list opens. The page itself keeps showing the key until this tab
+has read the name, so no page waits for one. The last entity is kept in the
+browser beside the shared filters, for the same person and forgotten with
+them, and is checked with one query before it opens.
+
 This stops being right when an entity's display name spans multiple fields;
 declare a semantic display dimension rather than concatenate client-side.
 

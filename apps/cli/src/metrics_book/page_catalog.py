@@ -18,7 +18,7 @@ from metrics_book.project.metric_values import (
     expected_range,
     read_metric_values,
 )
-from metrics_book.project.pages import Page, load_pages, load_shell
+from metrics_book.project.pages import Page, entity_label, load_pages, load_shell
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
@@ -219,7 +219,8 @@ def page_catalog_json(project_root: Path) -> str:
         if "dimension" in entry:
             entry["kind"] = "dimension"
     pages = []
-    for page in [*load_pages(project_root), *core_documents]:
+    project_pages = load_pages(project_root)
+    for page in [*project_pages, *core_documents]:
         document = page.document
         dimension = None
         if page.parameter:
@@ -288,6 +289,7 @@ def page_catalog_json(project_root: Path) -> str:
                             + ", ".join(sorted(candidates))
                         )
                     inputs["dataset"] = next(iter(candidates))
+        label = entity_label(page, project_pages)
         pages.append(
             {
                 "path": page.path,
@@ -314,6 +316,7 @@ def page_catalog_json(project_root: Path) -> str:
                     if dimension is not None
                     else {}
                 ),
+                **({"entity_label": label} if label is not None else {}),
                 "filters": document.get(
                     "filters", [f["name"] for f in shell["filters"]]
                 ),

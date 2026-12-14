@@ -807,7 +807,8 @@ file and grants no read or write operation.
   `/api/v1/me` and `/api/v1/shell` (`apps/web/index.html`) carry no
   `X-Opened-Here`, so those two answers always go uncompressed, the app's
   reuse of them included. What an unmarked document stores is
-  kept out of a marked one: its shared filters carry `opened_elsewhere`, which
+  kept out of a marked one: its shared filters, and the last entity it opened
+  on each entity page (`mb-last-entities`), carry `opened_elsewhere`, which
   a marked document does not read, and it records no early read
   (`apps/web/src/pages/shared-filters.ts`, `page-read.ts`). A residual risk
   remains: a person who reloads, signs in again or follows an in-app link

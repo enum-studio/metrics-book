@@ -361,6 +361,56 @@ def test_statement_preserves_explicit_dataset_for_shared_entity_model(
     assert statement["dataset"] == "other"
 
 
+def write_page(root: Path, name: str, *blocks: dict[str, Any], **keys: Any) -> None:
+    path = root / f"pages/{name}.yml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        yaml.safe_dump({"page": name, **keys, "sections": [{"blocks": list(blocks)}]})
+    )
+
+
+def entity_labels(root: Path) -> dict[str, Any]:
+    return {
+        page["path"]: page["entity_label"]
+        for page in json.loads(page_catalog_json(root))["pages"]
+        if "entity_label" in page
+    }
+
+
+def test_an_entity_page_takes_the_label_a_block_already_gives_its_entities(
+    catalog_project: Path,
+) -> None:
+    table = {"rows": "orders.order", "columns": ["country"]}
+    linked = {"table": {**table, "label": "orders.id", "link": "[order]"}}
+    named = {"table": {**table, "label": "orders.country", "dataset": "sales"}}
+    statement = {"statement": {"label": "orders.order", "dataset": "sales"}}
+
+    # Nothing names an order, so none is made up.
+    write_page(catalog_project, "overview", {"table": table})
+    write_page(catalog_project, "[order]", {"table": table})
+    assert entity_labels(catalog_project) == {}
+
+    # The table that links here names its rows; that is the order's name.
+    write_page(catalog_project, "overview", linked)
+    assert entity_labels(catalog_project) == {
+        "[order]": {"dimension": "orders.id", "dataset": None}
+    }
+
+    # A table of orders on the page itself goes before it, and a tab shares it.
+    write_page(catalog_project, "[order]", named, subpages=["items"])
+    write_page(catalog_project, "[order]/items", {"table": table})
+    country = {"dimension": "orders.country", "dataset": "sales"}
+    assert entity_labels(catalog_project) == {
+        "[order]": country,
+        "[order]/items": country,
+    }
+
+    # The statement, which prints the order's name, goes before every table.
+    write_page(catalog_project, "[order]/items", statement)
+    order = {"dimension": "orders.order", "dataset": "sales"}
+    assert entity_labels(catalog_project) == {"[order]": order, "[order]/items": order}
+
+
 def test_table_selects_its_metric_dataset_when_the_row_model_is_shared(
     catalog_project: Path,
 ) -> None:
