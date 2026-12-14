@@ -722,9 +722,15 @@ export function BudgetView({
   const isFuture = (period: Period) =>
     period.from > latestActual &&
     (loaded === undefined || daysFrom(period.to, loaded) <= SOURCE_LAG);
-  /** The load stopped inside a period that is over, so its actual is a part. */
+  /**
+   * The load stopped inside a period that is over, so its actual is a part.
+   * The date is the oldest input's: later rows show that the metric went on.
+   */
   const isCut = (period: Period) =>
-    loaded !== undefined && loaded <= period.to && period.to < today;
+    loaded !== undefined &&
+    period.from >= latestActual &&
+    loaded <= period.to &&
+    period.to < today;
   // Ahead of time there is nothing to compare with, so the targets stand alone.
   const begun = periods.some(
     (period) => period.from <= today || grid.data?.total.has(period.from),
@@ -800,7 +806,7 @@ export function BudgetView({
    */
   const isPartial = (period: Period, saved = false): boolean | undefined => {
     const { from } = period;
-    const parts = holding(period);
+    const parts = saved ? (held.get(from) ?? []) : holding(period);
     const [part] = parts;
     const level =
       part === undefined
@@ -813,7 +819,8 @@ export function BudgetView({
         : level === splitBy
           ? sold.data?.members
           : undefined;
-    if (members === undefined) return undefined;
+    if (members === undefined || (isFuture(period) && !known.data))
+      return undefined;
     const names = isFuture(period)
       ? [
           ...members.keys(),
@@ -828,7 +835,7 @@ export function BudgetView({
       .some(
         (name) =>
           !(parts.length > 0
-            ? heldFor(period, name)
+            ? heldFor(period, name, parts)
             : level === by && !saved
               ? targetShown(name, period) !== null
               : model.stored.has(keyOf(name, from))),
@@ -850,8 +857,7 @@ export function BudgetView({
       : {}),
   });
   /** Whether the targets at another grain leave no day of a period without one. */
-  const heldFor = (period: Period, value?: string) => {
-    const parts = holding(period);
+  const heldFor = (period: Period, value?: string, parts = holding(period)) => {
     return (
       parts.some(
         (part) =>
@@ -1602,6 +1608,12 @@ export function BudgetView({
           Targets set by {splitBy.replaceAll("_", " ")} show no variance here,
           because the actual values by {splitBy.replaceAll("_", " ")} could not
           be read.
+        </p>
+      )}
+      {splitBy !== null && open && known.isError && (
+        <p role="alert" className="text-worse">
+          Whether every {splitBy.replaceAll("_", " ")} has a target is not
+          known, because the list of them could not be read.
         </p>
       )}
       {by !== null && open && known.isError && (

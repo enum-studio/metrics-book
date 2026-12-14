@@ -885,6 +885,18 @@ describe("rows that fold", () => {
     const full = await open([...each("DK"), ...each("SE")]);
     expect(full).toContain("1,440");
     expect(full).not.toContain("partly");
+    // Without the list of values, the page says what it cannot tell.
+    vi.spyOn(api, "POST").mockRejectedValue(new Error("down"));
+    client.removeQueries({ queryKey: ["budget", "values"] });
+    await show({ year: 2026, by: "total" });
+    await show({ year: 2027, by: "total" });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(container.textContent).toContain(
+          "Whether every country has a target is not known",
+        );
+      });
+    });
   });
 
   it("draws no target line from half a split, and calls the year partly set", async () => {
@@ -1270,6 +1282,32 @@ describe("a column pasted down the year", () => {
       await show({ year: 2026 });
       expect(monthCell("Variance", 9)).toContain("100");
       expect(monthCell("Variance", 10)).toBe("Not yet");
+      // One input that seldom changes is old while the metric goes on.
+      const now = "2026-11-30T04:00:00Z";
+      const old = "2026-03-10T04:00:00Z";
+      Object.assign(metric, {
+        data_freshness: {
+          complete: true,
+          inputs: [
+            { loaded_at: now, source_updated_at: now },
+            { loaded_at: old, source_updated_at: old },
+          ],
+        },
+      });
+      const each = Array.from(
+        { length: 11 },
+        (_, at) => `2026-${String(at + 1).padStart(2, "0")}-01`,
+      );
+      const all = actuals(each.map((month) => [month, 1000]));
+      seed(
+        2026,
+        each.map((month) => record(month, "900")),
+        all,
+        { trend: all },
+      );
+      await show({ year: 2026 });
+      for (const month of [3, 6, 10])
+        expect(monthCell("Variance", month)).toContain("100");
     } finally {
       Reflect.deleteProperty(metric, "data_freshness");
     }
