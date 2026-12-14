@@ -128,6 +128,8 @@ const shell = z.strictObject({
     .strictObject({ fresh_seconds: z.number().int().min(0).max(3600) })
     .optional(),
 });
+/** What a tile unfolds into, resolved from metric_values.yml by mb build. */
+const breakdown = z.strictObject({ by: name, order: z.array(name) });
 const inputs = z
   .object({
     exports: exportsSchema.optional(),
@@ -139,7 +141,9 @@ const inputs = z
       .optional(),
     datasets: z.array(name).optional(),
     metric: metric.optional(),
-    metrics: z.array(metric).optional(),
+    metrics: z
+      .array(metric.extend({ breakdown: breakdown.optional() }))
+      .optional(),
     /** A table's columns, or a pivot's one column dimension. */
     columns: z
       .union([

@@ -40,6 +40,10 @@ import {
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
 import {
+  breakdownAql,
+  breakdownGroups,
+  breakdownLabel,
+  breakdownUnsplit,
   pivotAliases,
   pivotDataset,
   pivotHeading,
@@ -49,6 +53,7 @@ import {
   pivotOf,
   pivotQuery,
   pivotShown,
+  tilesBreakDown,
   type PivotPart,
 } from "@metrics-book/charts/page-queries";
 import type { CatalogBlock } from "../access/page-catalog.js";
@@ -1035,6 +1040,99 @@ export function createPageMarkdown(deps: Deps) {
       checkPending(table);
       return table;
     }
+    /**
+     * What each tile unfolds into on the screen: one table per query, a row
+     * per category and a column per tile, through the same query.
+     */
+    async function tileBreakdowns(
+      inputs: CatalogBlock[string],
+      named: ReturnType<typeof refs>,
+      checkPending: (part: string) => void,
+    ): Promise<string[]> {
+      if (!tilesBreakDown(inputs)) return [];
+      const details = new Map(
+        await mapReads(
+          named,
+          async (ref) =>
+            [`${ref.dataset}.${ref.metric}`, await metric(ref)] as const,
+        ),
+      );
+      const detailOf = (ref: { dataset: string; metric: string }) =>
+        details.get(`${ref.dataset}.${ref.metric}`);
+      const groups = breakdownGroups(
+        inputs,
+        (ref) => detailOf(ref)?.values?.date ?? null,
+      );
+      return mapReads(groups, async (group) => {
+        const heading = pivotHeading(group.by);
+        let answer;
+        try {
+          answer = await query({
+            dataset: group.dataset,
+            aql: breakdownAql(group, applied.range),
+            input,
+            limit: 1000,
+            page_size: 1000,
+          });
+        } catch (error) {
+          // A breakdown by a value masked for this reader is refused; the
+          // tiles' own numbers still stand, as on the screen.
+          if (!refusedBlock(error)) throw error;
+          const note = `The breakdown by ${heading.toLowerCase()} is not available to you.`;
+          checkPending(note);
+          return note;
+        }
+        const { fields, records } = answer.result;
+        // A count over entities no category holds answers a row of nothing.
+        const rows = records.filter((row) =>
+          row.some((value) => value !== null),
+        );
+        const at = (row: readonly unknown[], name: string) =>
+          row[fields.indexOf(name)];
+        if (answer.has_more) {
+          const note = `There are more than 1,000 values of ${heading.toLowerCase()}, so the breakdown by it is left out.`;
+          checkPending(note);
+          return note;
+        }
+        // A metric the dimension does not split would repeat its total on
+        // every row, so it is named under the table instead.
+        const unsplit = new Set(
+          group.tiles
+            .map((tile) => tile.metric)
+            .filter((name) => breakdownUnsplit(answer.warnings, name)),
+        );
+        const tiles = group.tiles.filter((tile) => !unsplit.has(tile.metric));
+        const table = [
+          `#### By ${heading.toLowerCase()}`,
+          ...(tiles.length === 0
+            ? []
+            : [
+                markdownTable(
+                  [heading, ...tiles.map((tile) => tile.metric)],
+                  rows.map((row) => [
+                    breakdownLabel(at(row, "category")),
+                    ...tiles.map(({ index, metric: name }) =>
+                      pivotText(
+                        at(row, `value_${String(index)}`),
+                        detailOf({ dataset: group.dataset, metric: name })
+                          ?.format ?? null,
+                        deps.brand,
+                      ),
+                    ),
+                  ]),
+                ),
+              ]),
+          ...group.tiles
+            .filter((tile) => unsplit.has(tile.metric))
+            .map(
+              (tile) =>
+                `${cell(tile.metric)} is not split by ${heading.toLowerCase()}.`,
+            ),
+        ].join("\n\n");
+        checkPending(table);
+        return table;
+      });
+    }
     async function renderBlock(
       kind: string,
       inputs: CatalogBlock[string],
@@ -1064,6 +1162,10 @@ export function createPageMarkdown(deps: Deps) {
           return row;
         });
         text = markdownTable(["Metric", "Value", "Change"], rows);
+        const parts = await tileBreakdowns(inputs, named, checkPending);
+        if (typeof inputs.title === "string")
+          text = `### ${cell(inputs.title)}\n\n${text}`;
+        text = [text, ...parts].join("\n\n");
       } else if (kind === "notice" && named[0]) {
         const current = await value(named[0], applied.range);
         if (current !== null && Number(current) !== 0)
