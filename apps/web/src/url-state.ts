@@ -270,7 +270,8 @@ export const datasetSearch = (
 
 /**
  * A page's filter bar: one key per filter of shell.yml, so any key stays. Each
- * holds text or a list of text; anything else in the address is dropped.
+ * holds text or a list of text; anything else in the address is dropped. An
+ * empty text stays: `country=` is a dimension whose default was cleared.
  */
 export const pagesSearch = (
   search: Record<string, unknown>,
@@ -283,6 +284,7 @@ export const pagesSearch = (
       : [];
     if (one !== undefined) kept[key] = one;
     else if (many.length > 0) kept[key] = many;
+    else if (value === "") kept[key] = "";
   }
   return kept;
 };

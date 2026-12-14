@@ -174,6 +174,8 @@ def test_pages_plan_asks_for_the_plan_and_runs_nothing(json_output: bool) -> Non
                 "country=DK",
                 "--filter",
                 "country=SE",
+                "--filter",
+                "channel=",
                 "--parameter",
                 "P-1",
                 "--url",
@@ -186,7 +188,11 @@ def test_pages_plan_asks_for_the_plan_and_runs_nothing(json_output: bool) -> Non
         (
             "/api/v1/pages/management/overview/read",
             {
-                "filters": {"period": "last_30_days", "country": ["DK", "SE"]},
+                "filters": {
+                    "period": "last_30_days",
+                    "country": ["DK", "SE"],
+                    "channel": "",
+                },
                 "parameter": "P-1",
                 "plan": True,
             },
@@ -297,7 +303,7 @@ def test_pages_plan_passes_the_apis_refusal_through() -> None:
     assert answer["suggestion"] == "Move these blocks to a sub page: 9.0."
 
 
-@pytest.mark.parametrize("value", ["period", "=DK", "country="])
+@pytest.mark.parametrize("value", ["period", "=DK"])
 def test_pages_plan_refuses_a_malformed_filter_before_auth(value: str) -> None:
     result = CliRunner().invoke(
         app, ["pages", "plan", "sales", "--filter", value, "--json"]

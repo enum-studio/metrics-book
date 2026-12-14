@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  entityPagePath,
   guideRanges,
   pageFilters,
+  segmentKey,
   trendComparisonName,
   trendRanges,
   type FilterSearch,
@@ -137,4 +139,68 @@ describe("a trend's ranges", () => {
     expect(trendComparisonName("day", "prior_year")).toBe("Last year");
     expect(trendComparisonName("week", "prior_period")).toBe("Previous period");
   });
+});
+
+describe("a dimension filter's default", () => {
+  const COUNTRY: ShellFilter = {
+    name: "country",
+    kind: "dimension",
+    dimension: "customers.country",
+    default: "DK",
+  };
+  const read = (
+    search: FilterSearch = {},
+    shown: string[] | undefined = ["country"],
+    filter = COUNTRY,
+  ) =>
+    pageFilters([filter], search, {
+      today: "2026-12-05",
+      weekStarts: "monday",
+      shown,
+    });
+
+  it("opens a page that lists the filter on it", () => {
+    expect(read().dimensions).toEqual({ country: ["DK"] });
+    expect(read().input.filters).toEqual([
+      { field: "customers.country", operator: "is", values: ["DK"] },
+    ]);
+    expect(read({ country: ["SE"] }).dimensions).toEqual({ country: ["SE"] });
+  });
+
+  it("is cleared by a filter named with no value", () => {
+    for (const country of ["", [], [""]]) {
+      expect(read({ country }).dimensions).toEqual({ country: [] });
+      expect(read({ country }).input.filters).toEqual([]);
+    }
+  });
+
+  it("narrows no page that leaves the filter out or has not said what it lists", () => {
+    expect(read({}, []).input.filters).toEqual([]);
+    expect(
+      pageFilters([COUNTRY], {}, { today: "2026-12-05", weekStarts: "monday" })
+        .input.filters,
+    ).toEqual([]);
+  });
+
+  it("reads a number or a truefalse default as the address would hold it, and null as none", () => {
+    const values = (value: unknown) =>
+      read({}, ["country"], { ...COUNTRY, default: value }).dimensions.country;
+    expect(values(7)).toEqual(["7"]);
+    expect(values(false)).toEqual(["false"]);
+    expect(values(null)).toEqual([]);
+    expect(values("")).toEqual([]);
+  });
+});
+
+it("writes an entity's key as one segment of its page's path and reads it back", () => {
+  const key = "AE:12/3 b$&";
+  expect(entityPagePath("stores/[store]/usage", key)).toBe(
+    "stores/AE:12%2F3 b$&/usage",
+  );
+  expect(segmentKey("AE:12%2F3 b$&")).toBe(key);
+  // A key that holds an escape's own text stays apart from the key it spells.
+  for (const each of ["A/B", "A%2FB", "A%252FB", "50%", "50%25"])
+    expect(segmentKey(entityPagePath("[store]", each))).toBe(each);
+  // An address written by hand may leave a lone percent sign as it is.
+  expect(segmentKey("50% off")).toBe("50% off");
 });
