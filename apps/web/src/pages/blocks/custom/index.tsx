@@ -23,6 +23,10 @@ export function blockDefinition(
   return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style>${frameHead(look)}</head><body><script>const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);</script></body></html>`;
 }
 
+/** The block's `height` input; a drawing without one keeps 320 px. */
+const frameHeight = (height: unknown) =>
+  typeof height === "number" ? height : 320;
+
 export function CustomFrame({
   script,
   data,
@@ -127,7 +131,8 @@ export function CustomFrame({
         src={framePath}
         data-custom-settled={error ? "failed" : "pending"}
         data-loading={error ? undefined : ""}
-        className="block h-80 w-full border-0"
+        className="block w-full border-0"
+        style={{ height: frameHeight(props.inputs.height) }}
         onLoad={() => {
           setLoaded(true);
         }}
