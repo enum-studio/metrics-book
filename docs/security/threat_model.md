@@ -4302,6 +4302,9 @@ compile instead of two.
   plans the rail's badges and every page's default read as a person's open
   page plans it and compiles each query it sends, planned and deferred
   (`compile-pages-ahead.ts`).
+  Last come the queries a reader sends on picking another metric of a trend,
+  from the same plan. The boot leaves them to a pass of their own, once the api
+  serves.
   Once in the 15 minutes before 00:00 UTC it plans them again as of the next
   day, whose periods end on that day, and compiles those queries the same way:
   SQL with fixed dates under its key without a day, and SQL keyed by its day
@@ -4333,9 +4336,10 @@ compile instead of two.
     row in the boot's probes, read-back or recompiles, and a page nobody
     reads leaves the table after a day.
   - *Behind readers.* It plans a page only while no reader's query waits for
-    anfra, and compiles under the same rule.
+    anfra, and compiles under the same rule. After boot it leaves one anfra
+    process free of its compiles where there is more than one.
   - *One audit row a pass.* `audit_event` gets one row a pass, action
-    `compile_ahead`, resource `compiled_sql` `pages:<boot|catalog|publish|midnight>`,
+    `compile_ahead`, resource `compiled_sql` `pages:<boot|closed_trends|catalog|publish|midnight>`,
     with the queries compiled in `rows`, written when the pass settles (the
     boot's may settle after the api serves). A pass that stops on an error
     writes `status` `error`. Usage counts `describe`, `query` and `view`

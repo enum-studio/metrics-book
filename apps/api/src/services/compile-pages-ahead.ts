@@ -116,11 +116,26 @@ export function planningAudit(): AuditLog {
 export type PlanningRead = Pick<ReturnType<typeof createPageRead>, "start">;
 
 /**
+ * Which queries to plan: what opening a page sends (`visit`), what picking
+ * another metric of a trend sends (`closed_trends`), or the first, then the
+ * second.
+ */
+export type Planned = "visit" | "closed_trends" | "all";
+
+/** Plans the queries as of now, or as of the given time. */
+export type PlanPages = (
+  at?: number,
+  which?: Planned,
+) => Promise<AheadRequest[]>;
+
+/**
  * Every query a visit with no filter set sends, as a person's browser sends
  * it (visit-queries.ts): the rail's badges, then each page's default read,
- * planned and deferred, in page order. A page planning refuses is left
- * to its first reader. Given a time, each page is planned as of it: a page's
- * periods end on its day, so the next day's reads are new queries.
+ * planned and deferred, in page order. Asked for, the series of every trend
+ * metric a page does not open on come last, behind every page's opening. A
+ * page planning refuses is left to its first reader. Given a time, each page
+ * is planned as of it: a page's periods end on its day, so the next day's
+ * reads are new queries.
  */
 export function plannedRequests(deps: {
   pageRead: PlanningRead;
@@ -132,8 +147,8 @@ export function plannedRequests(deps: {
   /** Waits while readers wait for anfra, before each page. */
   idle?: () => Promise<void>;
   logger: Logger;
-}): (at?: number) => Promise<AheadRequest[]> {
-  return async (at) => {
+}): PlanPages {
+  return async (at, which = "visit") => {
     let pageRead = deps.pageRead;
     if (at !== undefined) {
       if (deps.pageReadAt === undefined)
@@ -142,8 +157,9 @@ export function plannedRequests(deps: {
     }
     const principal = compileAheadPrincipal();
     const requests: AheadRequest[] = [];
+    const closed: AheadRequest[] = [];
     let refused = 0;
-    if (deps.railQueries !== undefined) {
+    if (deps.railQueries !== undefined && which !== "closed_trends") {
       await deps.idle?.();
       try {
         const badges = await deps.railQueries(principal, randomUUID(), at);
@@ -163,9 +179,13 @@ export function plannedRequests(deps: {
           path,
           { ...openPageBody(), plan: true },
           randomUUID(),
-          { interactive: true },
+          {
+            interactive: true,
+            ...(which !== "visit" && { closedTrends: true }),
+          },
         );
-        requests.push(...started.requests);
+        if (which !== "closed_trends") requests.push(...started.requests);
+        if (which !== "visit") closed.push(...started.closedTrends);
       } catch (error) {
         if (plannerRefused(error)) throw error;
         refused += 1;
@@ -173,7 +193,7 @@ export function plannedRequests(deps: {
     }
     if (refused > 0)
       deps.logger.info("pages not planned ahead", { pages: refused });
-    return requests;
+    return [...requests, ...closed];
   };
 }
 
@@ -222,7 +242,7 @@ export function createPagePlanner(deps: {
   limiter: RateLimiter;
   idle?: () => Promise<void>;
   logger: Logger;
-}): (at?: number) => Promise<AheadRequest[]> {
+}): PlanPages {
   const planning = { authorizer: planningAuthorizer(), audit: planningAudit() };
   const catalogService = deps.catalogFor(planning);
   const pageService = createPageService({
@@ -261,11 +281,15 @@ export function createPagePlanner(deps: {
   });
 }
 
+/** What started a pass; `closed_trends` is the one that follows the boot's. */
+export type PassTrigger =
+  "boot" | "closed_trends" | "catalog" | "publish" | "midnight";
+
 /** The pass's own audit row: one a pass, with what it compiled. */
 export async function recordPass(
   audit: AuditLog,
   pass: {
-    trigger: "boot" | "catalog" | "publish" | "midnight";
+    trigger: PassTrigger;
     planned: number;
     compiled: number;
     ms: number;
@@ -341,7 +365,9 @@ export async function passTrigger(
 export const COMPILE_PAGES_POLL_MS = 15_000;
 
 /**
- * After boot: compiles the pages' default reads again whenever the newest
+ * After boot: compiles what the boot's pass left, the trends' other metrics,
+ * once, since the api does not serve until that pass ends. Then compiles the
+ * pages' queries, those included, again whenever the newest
  * passed catalog sync or the runs in force change, and once before each
  * 00:00 UTC as the next day plans them, behind readers, and records each
  * pass. One pass at a time; a change during a pass is taken at the next
@@ -350,6 +376,8 @@ export const COMPILE_PAGES_POLL_MS = 15_000;
 export function createCompilePagesAhead(deps: {
   /** The pages' reads, as of now or of the given time. */
   planned: (at?: number) => Promise<readonly AheadRequest[]>;
+  /** The queries the boot's pass left out, compiled once at the start. */
+  closedTrends?: () => Promise<readonly AheadRequest[]>;
   compile: (requests: readonly AheadRequest[]) => Promise<AheadReport>;
   /** Compiles the next day's reads (compilePlannedTomorrow). */
   compileTomorrow?: (requests: readonly AheadRequest[]) => Promise<AheadReport>;
@@ -368,9 +396,7 @@ export function createCompilePagesAhead(deps: {
   // The UTC day whose reads the last midnight pass compiled.
   let tomorrowDone: string | undefined;
 
-  async function pass(
-    trigger: "catalog" | "publish" | "midnight",
-  ): Promise<void> {
+  async function pass(trigger: Exclude<PassTrigger, "boot">): Promise<void> {
     const started = now();
     let report: AheadReport | undefined;
     try {
@@ -384,7 +410,12 @@ export function createCompilePagesAhead(deps: {
         report = await compileTomorrow(
           await deps.planned(midnight + DAY_TURN_MS),
         );
-      } else report = await deps.compile(await deps.planned());
+      } else
+        report = await deps.compile(
+          await (trigger === "closed_trends" && deps.closedTrends !== undefined
+            ? deps.closedTrends()
+            : deps.planned()),
+        );
     } finally {
       // Recorded either way: a pass that stopped on an error says so.
       await recordPass(deps.audit, {
@@ -403,7 +434,9 @@ export function createCompilePagesAhead(deps: {
     if (found !== undefined) {
       const before = last;
       last = found;
-      if (before !== undefined) {
+      if (before === undefined) {
+        if (deps.closedTrends !== undefined) await pass("closed_trends");
+      } else {
         if (found.catalog !== before.catalog) {
           await pass("catalog");
           // The definitions changed: the next day's SQL is compiled again.

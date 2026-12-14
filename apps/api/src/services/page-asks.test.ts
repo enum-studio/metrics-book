@@ -474,7 +474,7 @@ describe("a page's blocks as asks", () => {
     };
     const recordTypes = [{ entity: "orders.id", key: "orders.order_ref" }];
     const keyed = await pageAsks(context([table], { recordTypes }), lookups);
-    expect(keyed).toEqual({ asks: [], refused: [] });
+    expect(keyed).toEqual({ asks: [], refused: [], closed: [] });
     // A visitor has no record key, and a key equal to the rows' own changes nothing.
     expect(
       (

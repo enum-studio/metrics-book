@@ -1146,7 +1146,11 @@ warm-up reads for reader shapes it knows, so neither covered such a page.
   read, planned as a person's open page plans it, planned and deferred
   queries both, then compiled only
   (`apps/api/src/services/compile-pages-ahead.ts`). No row is read and no
-  answer kept.
+  answer kept. Last, since 14 December, the series of every trend metric a page
+  does not open on, as the browser asks for it once a reader picks the metric:
+  two queries a metric where the page compares. They are compiled and never
+  warmed, because warming them costs two queries a metric for every reader
+  shape, and a compile serves every shape.
 - **As whom.** `compile_ahead`, a reserved service account with no roles and
   no attributes, through catalog and page services of its own that decide and
   audit for it alone (`docs/security/threat_model.md`, "Every page's default
@@ -1164,7 +1168,11 @@ warm-up reads for reader shapes it knows, so neither covered such a page.
   SQL keyed by its day is compiled from the next day's start, as the
   midnight compile of stored requests does. A deploy inside that window
   compiles the next day's again. It plans a page and starts a compile only
-  while no reader waits for anfra.
+  while no reader waits for anfra. The boot's pass leaves the trends' other
+  metrics out, since the api does not serve until it ends; a pass of their own
+  compiles them once the api serves. Every pass after boot leaves one anfra
+  process free where there is more than one, so a reader who comes while it
+  compiles is sent there.
 - **What it keeps.** Each page query's SQL, stored as if read six days ago:
   it never outranks what readers asked, and a page nobody reads leaves the
   store after a day unless a pass compiles it again.
@@ -1231,7 +1239,8 @@ default state ahead of time, once per reader shape, into the kept answers
   api fail when the warm-up or the compile ahead ask for anything else.
 - **What it leaves cold.** A KPI's prior period, one query for every KPI with
   a sparkline on every page, is compiled ahead and read on the first hover.
-  Other tabs of a trend, filter values, further table rows, a map or pivot on
+  So is each metric of a trend the page does not open on, read once picked.
+  Filter values, further table rows, a map or pivot on
   another metric and a person's own pins are read when asked for. A key
   number's second query is written from its first one's answer, so it can be
   warmed but not compiled ahead.

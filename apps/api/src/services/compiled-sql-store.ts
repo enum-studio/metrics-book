@@ -766,7 +766,7 @@ export function sharedCompiledSql(options: {
     aheadTimer.unref();
   };
   // The pages' planned reads: kept in this process and in the store, a day
-  // short of deletion, behind readers.
+  // short of deletion, behind readers, with an anfra process left to them.
   const plannedDeps = (stop: () => boolean = stopped) => ({
     engine,
     catalog,
@@ -776,6 +776,7 @@ export function sharedCompiledSql(options: {
       await store(key, sql, kept);
     },
     ...(options.admission && { admission: options.admission }),
+    spareProcess: true,
     now,
     stop,
   });

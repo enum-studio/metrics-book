@@ -1031,7 +1031,7 @@ await app.authenticate.ready.catch(refuseToStart);
 // The pass is recorded once it settles, even when that is after the api
 // serves.
 await ops.warmCompiledSql({
-  requests: plannedPages,
+  requests: () => plannedPages(),
   settled: (pass) => {
     recordPass(audit, { trigger: "boot", ...pass }).catch((error: unknown) => {
       logger.warn("compile ahead not audited", {
@@ -1040,9 +1040,11 @@ await ops.warmCompiledSql({
     });
   },
 });
-// Then again after each catalog sync or publish, behind readers.
+// Then the trends' other metrics, which the api does not wait for, and all of
+// it again after each catalog sync or publish, behind readers.
 const pagesAhead = createCompilePagesAhead({
-  planned: plannedPages,
+  planned: (at) => plannedPages(at, "all"),
+  closedTrends: () => plannedPages(undefined, "closed_trends"),
   compile: (requests) => ops.compilePlanned(requests),
   compileTomorrow: (requests) => ops.compilePlannedTomorrow(requests),
   trigger: () => passTrigger(limiterPool),
