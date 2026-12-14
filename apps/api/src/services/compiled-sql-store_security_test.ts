@@ -3,7 +3,10 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import { createLogger } from "../log.js";
-import type { QueryTransforms } from "../semantic/query-input.js";
+import {
+  queryTransforms,
+  type QueryTransforms,
+} from "../semantic/query-input.js";
 import { RunnableSql, type CompiledColumn } from "../semantic/runnable-sql.js";
 import {
   compiledHere,
@@ -46,13 +49,14 @@ const COLUMNS: CompiledColumn[] = [
     semantic_type: "number",
   },
 ];
-// Keys in an order jsonb does not keep.
-const INPUT: QueryTransforms = {
+// Parsed as every request is before it has a key. Its keys are in an order
+// jsonb does not keep.
+const INPUT: QueryTransforms = queryTransforms.parse({
   sorts: [],
   filters: [{ values: ["DK", "SE"], operator: "is", field: "orders.country" }],
   dateDrills: [],
   conditions: [],
-};
+});
 
 const request = (aql = "explore { measures { order_count } }") => ({
   dataset: "ecommerce_sales",
