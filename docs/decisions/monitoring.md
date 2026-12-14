@@ -438,6 +438,15 @@ precision Docker prints. A failed or incomplete collection clears the usage
 textfile and sets the existing inventory failure metric. It never invents a
 zero. The previous inventory timestamp remains stale on failure.
 
+A service can have several containers: `mb sizing` runs one anfra container per
+process on a larger host. Each container keeps its own
+metrics_book_container_info row. The other series stay one per service, combined
+the way the API already reads them: healthy only when every container is, the
+latest start time, and summed CPU and memory. So one unhealthy or restarted
+process shows, and the restart alert still fires once per service. A container
+that has stopped and is not restarting is not listed by Docker, so with several
+its absence shows only as one info row fewer.
+
 A sample a minute is sufficient for the one-hour usage chart step. The chart
 shows sampled utilization, not an hourly average or peak. CPU bursts and
 memory peaks between polls, and containers that start and exit between polls,
