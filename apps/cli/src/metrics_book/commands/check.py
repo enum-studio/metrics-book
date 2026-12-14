@@ -22,6 +22,7 @@ from metrics_book.checks.changes import (
 )
 from metrics_book.checks.container_cpu import progress_status
 from metrics_book.checks.durations import (
+    cpu_ledger_warnings,
     duration_warnings,
     load_cpu_ledger,
     load_duration_ledger,
@@ -76,6 +77,7 @@ from metrics_book.checks.runner import (
     default_budget,
     format_result,
     inherited_cpus,
+    machine_cpu_ms,
     subprocess_runner,
 )
 from metrics_book.checks.services import borrowed
@@ -363,6 +365,8 @@ def command(
     command refuses before planning with check.duration_ledger_invalid.
     --all warns above 1.5 times an entry, once per missing check name, and for
     entries absent from the full --all --e2e plan, including in dry runs.
+    It also warns, with check.cpu_ledger_low, when the machine used far more CPU
+    during the run than docs/build/check-cpu.json counts for its checks.
     Warnings never affect the exit status. --json includes duration_warnings
     with measured_seconds, expected_seconds and a suggestion.
     To update from a quiet Mac run, save mb check --all --json output to
@@ -1010,6 +1014,7 @@ def command(
         ) as services,
     ):
         finished: list[CheckResult] = []
+        used_before = machine_cpu_ms()
         try:
             results = run_planned(
                 planned,
@@ -1031,17 +1036,24 @@ def command(
             # repeat it; SIGTERM and SIGHUP arrive here as an interrupt.
             cache.finish(planned, finished, run_id, root)
             raise
+    used_after = machine_cpu_ms()
+    used_ms = (
+        None if used_before is None or used_after is None else used_after - used_before
+    )
     completed_names = {each.name for each in results}
     not_run = [each.name for each in planned if each.name not in completed_names]
     results = sorted(
         [*replayed, *cache.finish(planned, results, run_id, root)],
         key=lambda each: order.get(each.name, len(order)),
     )
+    duration_ms = round((time.perf_counter() - started) * 1000)
     warnings = (
         duration_warnings(results, expected_durations, full_plan_names)
         if expected_durations is not None
         else []
     )
+    if expected_cpus is not None:
+        warnings += cpu_ledger_warnings(results, expected_cpus, used_ms, duration_ms)
     if everything and loaded:
         review += unused_exceptions(loaded, evidence, results)
     if review:
@@ -1070,7 +1082,6 @@ def command(
             typer.echo(
                 f"warning: {warning['message']}; {warning['suggestion']}", err=True
             )
-    duration_ms = round((time.perf_counter() - started) * 1000)
     # The closing table goes where the run's log goes, stderr beside --json,
     # before the line naming what the light set left out, which stays last.
     with suppress(BrokenPipeError):
@@ -1134,6 +1145,17 @@ def command(
             "duration_ms": duration_ms,
             "load": load,
             "busy_cpus": busy_cpus,
+            # What the machine used, image builds included; a project's output
+            # keeps its keys (rule 16).
+            **(
+                {}
+                if project
+                else {
+                    "machine_busy_cpus": None
+                    if used_ms is None
+                    else round(used_ms / max(1, duration_ms), 2)
+                }
+            ),
             "services": services.services,
             # A project's output keeps its keys (rule 16).
             **(

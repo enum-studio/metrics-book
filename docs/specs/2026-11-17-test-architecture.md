@@ -307,6 +307,7 @@ The cost is the check's entry in `docs/build/check-cpu.json`: the CPU the whole 
 That counts the workers, the containers, the image builds and the Docker daemon.
 `mb check` records it as `machine_cpu_ms` on each result, read from the root of the cgroup it runs in, so it is measured on Linux only.
 The update command in `mb check --help` takes an entry only from a check that overlapped no other.
+A full run warns with `check.cpu_ledger_low` when the machine used far more than the ledger counts.
 Beside other checks, a check gets less CPU than it wants; recording what it got admits more checks the next time, and each overloaded run makes the next one worse.
 
 In a full run, a check without an entry costs its workers, or a quarter of its `container_cpus` when that is more.

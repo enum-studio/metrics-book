@@ -16,6 +16,7 @@ from cli_support import Repository
 from typer.testing import CliRunner
 
 from metrics_book.checks import report, runner
+from metrics_book.checks.durations import cpu_ledger_warnings
 from metrics_book.checks.registry import Check, Invocation, Outcome, register
 from metrics_book.checks.report import run_planned
 from metrics_book.cli import app
@@ -131,6 +132,42 @@ def test_run_cpu_details(
     assert details["budget_basis"]["cpu_source"] == "host"
     assert details["load"] == [4.5]
     assert details["busy_cpus"] == 1.62
+
+
+@pytest.mark.parametrize(
+    ("used_ms", "warned"),
+    [
+        # 2 suites of 8 workers the ledger counts at 4 CPUs each, over 100 s.
+        (800_000, False),
+        (950_000, False),
+        (1_400_000, True),
+        (None, False),
+    ],
+)
+def test_a_run_that_outgrew_the_cpu_ledger_warns(
+    used_ms: int | None, warned: bool
+) -> None:
+    results = [
+        runner.CheckResult(name, "test", True, 100_000, "", 0, workers=8)
+        for name in ("a", "b")
+    ]
+    replayed = runner.CheckResult(
+        "c", "test", True, 100_000, "", 0, workers=8, cache={"status": "hit"}
+    )
+    warnings = cpu_ledger_warnings(
+        [*results, replayed], {"a": 0.5, "b": 0.5, "c": 0.5}, used_ms, 100_000
+    )
+    assert [
+        (each["code"], each["used_cpus"], each["recorded_cpus"]) for each in warnings
+    ] == ([("check.cpu_ledger_low", 14.0, 8.0)] if warned else [])
+
+
+def test_a_check_without_an_entry_is_named_when_the_ledger_is_low() -> None:
+    result = runner.CheckResult("new suite", "test", True, 100_000, "", 0, workers=8)
+    [warning] = cpu_ledger_warnings([result], {}, 500_000, 100_000)
+    assert warning["missing"] == ["new suite"]
+    # A quiet check beside the machine's own background work says nothing.
+    assert cpu_ledger_warnings([result], {}, 90_000, 100_000) == []
 
 
 def test_load_samples_each_minute(monkeypatch: pytest.MonkeyPatch) -> None:

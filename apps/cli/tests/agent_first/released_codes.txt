@@ -155,6 +155,7 @@ check.cache_scanner
 check.cache_stage
 check.cache_unavailable
 check.cpu_ledger_invalid
+check.cpu_ledger_low
 check.deadline
 check.duration_exceeded
 check.duration_ledger_invalid

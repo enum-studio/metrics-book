@@ -214,7 +214,9 @@ ran, so measure one check at a time on a quiet Linux machine: `mb check --only N
 got less CPU than it wants. `mb check --help` has the update command, which skips
 such checks, failed ones and those without the figure. Measure `test_images` on a
 commit whose images are not built yet; with them built it does nothing.
-Core `--all` runs load both ledgers before planning and refuse invalid CPU entries
+A core `--all` run on Linux warns with `check.cpu_ledger_low` when the machine used
+a quarter and a whole CPU more than the ledger counts, so a ledger that fell behind
+shows in the next full run. Core `--all` runs load both ledgers before planning and refuse invalid CPU entries
 with `check.cpu_ledger_invalid`. A missing entry costs the suite's workers, or a
 quarter of its containers' limits. Measured costs round up and cap at the slots.
 They govern admission only; suite worker counts stay unchanged. Progress and JSON results record `cost_slots`.

@@ -2,10 +2,11 @@
 
 import json
 import math
+from collections.abc import Mapping
 from decimal import Decimal
 from pathlib import Path
 
-from metrics_book.checks.runner import CheckResult
+from metrics_book.checks.runner import CheckResult, is_replayed
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 
@@ -74,6 +75,47 @@ def _load_ledger(root: Path, path: Path) -> dict[str, float] | None:
             raise _invalid(value, path, f"{path}:{name}")
         expected[name] = value / workers
     return expected
+
+
+def cpu_ledger_warnings(
+    results: list[CheckResult],
+    expected: Mapping[str, float],
+    used_ms: int | None,
+    duration_ms: int,
+) -> list[dict[str, object]]:
+    """A warning when the run used far more CPU than the ledger says it would.
+
+    used_ms is what the machine used during the run, image builds included, so a
+    ledger that counts too little shows here whichever check it is wrong about.
+    The run must pass its recorded work by a quarter and by a whole CPU, which
+    leaves out a machine's own background work.
+    """
+    ran = [each for each in results if not is_replayed(each) and each.duration_ms]
+    recorded_ms = sum(
+        expected.get(each.name, 0) * each.workers * each.duration_ms for each in ran
+    )
+    if (
+        not ran
+        or used_ms is None
+        or used_ms <= 1.25 * recorded_ms
+        or used_ms - recorded_ms <= duration_ms
+    ):
+        return []
+    used, recorded = (round(each / duration_ms, 1) for each in (used_ms, recorded_ms))
+    missing = sorted(each.name for each in ran if each.name not in expected)
+    return [
+        {
+            "code": codes.CHECK_CPU_LEDGER_LOW,
+            "used_cpus": used,
+            "recorded_cpus": recorded,
+            "missing": missing,
+            "message": f"the machine used {used:g} CPUs during this run and "
+            f"{CPU_LEDGER} counts {recorded:g}"
+            + (f"; it has no entry for {', '.join(missing)}" if missing else ""),
+            "suggestion": "Run the heaviest checks alone and record what they used: "
+            "mb check --help has the command",
+        }
+    ]
 
 
 def hit_deadline(result: CheckResult) -> bool:
