@@ -1,3 +1,4 @@
+import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "./ui.js";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -173,13 +174,13 @@ function governed(refuseQuery?: string, masking: Masking = {}) {
       );
     },
   };
-  const engine: SemanticEngine = {
-    ...anfra.engine,
-    queryRows: (principal, input, onBatch) => {
+  const engine: SemanticEngine = eachRun(
+    anfra.engine,
+    (run, principal, input, onBatch) => {
       asked.push(input.aql);
-      return anfra.engine.queryRows(principal, input, onBatch);
+      return run(principal, input, onBatch);
     },
-  };
+  );
   const queries = createQueryService({
     ui: DEFAULT_UI,
     pool: api,

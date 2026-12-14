@@ -1,3 +1,4 @@
+import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "./ui.js";
 import { bakedProject, brandJson } from "../../test/brand.js";
 import { DEFAULT_BRAND, loadBrand, type Brand } from "../brand/load.js";
@@ -196,13 +197,13 @@ function governed({
           timeoutMs: 30000,
           weekStarts,
         });
-  const engine: SemanticEngine = {
-    ...source,
-    queryRows: (principal, input, onBatch) => {
+  const engine: SemanticEngine = eachRun(
+    source,
+    (run, principal, input, onBatch) => {
       asked.push(input.aql);
-      return source.queryRows(principal, input, onBatch);
+      return run(principal, input, onBatch);
     },
-  };
+  );
   const queries = createQueryService({
     ui: DEFAULT_UI,
     pool: api,

@@ -1,10 +1,42 @@
 import { createHash } from "node:crypto";
 import type { QueryTransforms } from "../semantic/query-input.js";
+import type { RunnableSql } from "../semantic/runnable-sql.js";
 
 // A governed query's compiled SQL, kept so anfra compiles a repeated query
 // once (docs/specs/2026-12-02-compile-each-query-once.md). It holds SQL and
-// nothing else: no decision, mask or row. Every request still proves the SQL
-// before anfra runs it, and requires the SQL anfra streams to equal it.
+// what its compile said of its columns: no decision, mask or row. Every
+// request still proves the SQL before anfra runs it, and requires the SQL
+// anfra streams to equal it.
+
+/**
+ * One key's compiled SQL. `origin` says where this process has it from: its
+ * own compile, or a stored row whose MAC checked. `run` is the same SQL as
+ * anfra may run it without compiling again (runnable-sql.ts); absent when
+ * anfra described no columns, and then it runs as AQL.
+ */
+export type KeptSql = {
+  sql: string;
+  origin: "compiled" | "stored";
+  /**
+   * performance.now() when this process had it: an anfra restart drops all
+   * from before it, a compile still on its way into memory too.
+   */
+  at: number;
+  run?: RunnableSql;
+};
+
+/** What engine.compile answered, as this process keeps it. */
+export const compiledHere = (answer: {
+  sql: string;
+  run?: RunnableSql;
+}): KeptSql => ({
+  sql: answer.sql,
+  origin: "compiled",
+  at: performance.now(),
+  // Only a run that holds this very SQL: never one beside another text.
+  ...(answer.run !== undefined &&
+    answer.run.sql === answer.sql && { run: answer.run }),
+});
 
 /** At most this many queries' SQL, the least recently used out first. */
 export const COMPILED_SQL_ENTRIES = 1000;
@@ -459,11 +491,47 @@ export interface CompiledSql {
   get(
     key: string,
     stored?: boolean,
-  ): string | undefined | Promise<string | undefined>;
+  ): KeptSql | undefined | Promise<KeptSql | undefined>;
   /** Keeps the SQL; with `shared`, also for the other processes. */
-  set(key: string, sql: string, shared?: SharedCompile): void;
-  delete(key: string): void;
+  set(key: string, sql: KeptSql, shared?: SharedCompile): void;
+  /** Drops a key; with `sql`, that SQL is refused from Postgres from now on. */
+  delete(key: string, sql?: string): void;
+  /**
+   * Compiles a key again after the answer, once per process, because the SQL
+   * ran without anfra compiling it for this request; SQL that differs is
+   * replaced. Absent where nothing can check: held SQL then runs as AQL.
+   */
+  recheck?(check: CompiledRecheck): void;
+  /**
+   * Whether SQL compiled here may be another compiler's by now: anfra has
+   * restarted since, or has compiled the key otherwise.
+   */
+  stale?(key: string, kept: KeptSql): boolean;
 }
+
+/** SQL that ran without a compile for its request, to compile again after it. */
+export type CompiledRecheck = {
+  key: string;
+  sql: string;
+  request: {
+    dataset: string;
+    aql: string;
+    input: QueryTransforms | undefined;
+  };
+  /** The UTC day its key holds, or none for SQL that no day changes. */
+  day?: string;
+  /** What its row is stored with; absent for a request a row rule shaped. */
+  shared?: SharedCompile;
+  /**
+   * Called once with whether anfra still compiles the SQL that ran, or false
+   * when that could not be checked: only then may this read's answer outlive
+   * the process, and without it the answer is dropped.
+   */
+  settled?: (same: boolean) => void;
+};
+
+/** What one kept column is counted as: its names, label and flags. */
+const COLUMN_BYTES = 512;
 
 export function compiledSqlCache(
   options: {
@@ -473,11 +541,13 @@ export function compiledSqlCache(
     now?: () => number;
   } = {},
 ) {
-  return boundedCache<string>({
+  return boundedCache<KeptSql>({
     entries: options.entries ?? COMPILED_SQL_ENTRIES,
     ttlMs: options.ttlMs ?? COMPILED_SQL_TTL_MS,
     bytes: options.bytes ?? COMPILED_SQL_BYTES,
-    charge: (sql) => sql.length * 2,
+    // Two bytes a character, and the few short strings of each column.
+    charge: ({ sql, run }) =>
+      sql.length * 2 + (run?.columns.length ?? 0) * COLUMN_BYTES,
     ...(options.now && { now: options.now }),
   });
 }
@@ -531,6 +601,11 @@ export function boundedCache<T>(options: {
       }
     },
     delete: drop,
+    /** Drops every entry. */
+    clear() {
+      entries.clear();
+      held = 0;
+    },
     get size() {
       return entries.size;
     },
