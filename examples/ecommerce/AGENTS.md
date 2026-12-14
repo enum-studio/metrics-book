@@ -117,15 +117,18 @@ current month (`records.period_closed`): a year or quarter budget changes in
 git once its first month closes. With `edit: owner` and `owners_from: [budget]`,
 the metric's tag `budget:<team>` names who writes it: a person holding the role
 `<team>_budget_owner`, assigned through People or `mb access` like
-`<domain>_viewer`, and admin. A service account never writes a budget. A new
-team is a tag in git and a role assignment, never a policy edit. Assign a role
+`<domain>_viewer`, and admin. A service account never writes a budget. With
+`owners: true` in `actions/set_budget.yml`, a new team is a tag in git and a
+role assignment, never a policy edit. Assign a role
 only when a person asks.
 `owners_from: [domain]` uses the metric's folder instead: `domain:sales.orders`
 is set by `sales_budget_owner` and `sales__orders_budget_owner`, a dot written
 as two underscores, so a role on a folder covers every folder below it. Write
 `owners: true` in `actions/set_budget.yml` so those roles may run it; an action
 without it runs only for its `roles` (`actions.owners_not_owned` refuses it on
-a type that is not `edit: owner`). It sets
+a type that is not `edit: owner`). `mb check` warns with
+`budgets.owner_cannot_run` when the file names neither an owner's role nor
+`owners`; `owners: false` keeps the action closed on purpose. A folder role sets
 targets and opens nothing to read. `mb check` refuses a folder part a role
 cannot name without doubt (`budgets.owner_tag_invalid`).
 `metrics: any` on an `edit: owner` type gives every shown metric a target and
