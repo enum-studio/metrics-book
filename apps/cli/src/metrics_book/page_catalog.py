@@ -14,6 +14,7 @@ from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import require_project_files
 from metrics_book.project.metric_values import expected_range, read_metric_values
+from metrics_book.project.owner_policies import owner_roles
 from metrics_book.project.pages import Page, load_pages, load_shell
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
@@ -362,6 +363,7 @@ def page_catalog_json(project_root: Path) -> str:
                 )
             compiled["expected"] = bounds
         catalog[keys[definition.folder]].append(compiled)
+    add_owner_roles(catalog["actions"], catalog["record_types"], blocks)
     if (semantic / "areas").is_dir():
         areas = []
         for path in sorted((semantic / "areas").rglob("*.yml")):
@@ -444,6 +446,40 @@ def target_metrics(blocks: Sequence[AmlBlock]) -> list[tuple[AmlBlock, AmlField]
         ),
         key=lambda each: (each[0].name, each[1].name),
     )
+
+
+def add_owner_roles(
+    actions: list[dict[str, Any]],
+    record_types: list[dict[str, Any]],
+    blocks: Sequence[AmlBlock],
+) -> None:
+    """Lets every owner of an owner-edited type run the actions that write it, so
+    a tag and a role assignment are all a new owner needs. Which metric each of
+    them may write stays the record's own decision."""
+    tags = {
+        (block.name, field.name): field.tags
+        for block in blocks
+        if block.kind == "dataset"
+        for field in block.fields
+    }
+    owners = {
+        each["name"]: {
+            role
+            for metric in each["attach"]["metrics"]
+            for tag in tags.get((metric["dataset"], metric["metric"]), [])
+            for key in each["owners_from"]
+            if tag.startswith(f"{key}:")
+            for role in owner_roles(tag.removeprefix(f"{key}:"))
+        }
+        for each in record_types
+        if each["edit"] == "owner"
+    }
+    for action in actions:
+        added = owners.get(action["target"].get("records"), set())
+        action["roles"] = [
+            *action["roles"],
+            *sorted(added.difference(action["roles"])),
+        ]
 
 
 def scope_pivots(

@@ -155,6 +155,11 @@ matches no role, so only admin writes it. One underscore stays a plain name:
 `mb check` asks for the current policies only when a tag is nested, since the
 older ones decide a flat team the same way.
 
+An action runs only for the roles its file names, and an owner's role is in no
+file. So the build adds the owner roles of the type's metrics to each action
+that writes it. A tag and a role assignment are then all a new owner needs.
+Running the action decides nothing about a metric: the record write does.
+
 Stops being right when reading follows folders too. Then one role on a folder
 should be able to name both.
 

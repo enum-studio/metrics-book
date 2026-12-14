@@ -575,3 +575,46 @@ def test_a_folders_roles_run_from_the_top_folder_to_its_own() -> None:
         "sales__orders__returns_budget_owner",
     ]
     assert owner_roles("sales_ops") == ["sales_ops_budget_owner"]
+
+
+def test_every_owner_role_may_run_the_action_that_sets_its_target(
+    declared: Path,
+) -> None:
+    # An owner holds a role no action file names; without the build adding it,
+    # the Targets tab would open cells whose write the action refuses.
+    def roles() -> list[str]:
+        catalog = json.loads(page_catalog_json(declared))
+        [action] = [a for a in catalog["actions"] if a["name"] == "set_budget"]
+        found: list[str] = action["roles"]
+        return found
+
+    listed = roles()
+    assert listed == ["admin", "finance_budget_owner", "marketing_budget_owner"]
+    by_folder(declared)
+    path = declared / SALES
+    text = path.read_text()
+    old = "  @tag('domain:sales.orders')"
+    assert old in text
+    path.write_text(text.replace(old, "  @tag('domain:sales.orders.returns')", 1))
+    added = roles()
+    assert added[: len(listed)] == listed
+    assert {
+        "sales_budget_owner",
+        "sales__orders_budget_owner",
+        "sales__orders__returns_budget_owner",
+    } <= set(added)
+    assert all(role.endswith("_budget_owner") for role in added[1:])
+    assert len(added) == len(set(added))
+
+
+def test_an_action_on_another_record_type_gains_no_owner_role(declared: Path) -> None:
+    before = {
+        action["name"]: action["roles"]
+        for action in json.loads(page_catalog_json(declared))["actions"]
+    }
+    by_folder(declared)
+    after = {
+        action["name"]: action["roles"]
+        for action in json.loads(page_catalog_json(declared))["actions"]
+    }
+    assert {name for name in before if before[name] != after[name]} == {"set_budget"}
