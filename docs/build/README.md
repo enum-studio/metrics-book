@@ -263,32 +263,35 @@ out by its Docker tests and test count, and the next quiet run replaces it.
 | `pytest stack/runner: catalog` | tests/catalog | 460 | estimated |
 | `pytest stack/runner: isolation` | lane, secret and uid boundary tests | 700 | estimated |
 | `pytest stack/runner: lanes` | the rest | 435 | estimated |
-| `stack_tests: images` | the API image's file cases and the Cerbos restart proof | 323 | split from the 730 s of one run by the 4 December release gate's per-file time (44%); that run took 1,833 s at its deadline |
-| `stack_tests: gateways` | the cloud images and the warehouse gateway and relay stacks | 298 | the same split (41%) |
-| `stack_tests: packages` | jobs_packages_security_test.py, the emulated foreign architecture included | 660 | measured alone on a 12-CPU test VM, 12 December 2026: its two-architecture case 499 s with a warm build cache, the file's other cases 163 s in a full run |
-| `stack_tests: other` | the rest of stack/tests | 109 | the same split (15%) |
+| `stack_tests: images` | the API image's file cases and the Cerbos restart proof | 447 | measured alone on a 16-CPU test VM, 14 December 2026 |
+| `stack_tests: gateways` | the cloud images and the warehouse gateway and relay stacks | 475 | the same |
+| `stack_tests: packages` | jobs_packages_security_test.py, the emulated foreign architecture included | 1,015 | the same |
+| `stack_tests: other` | the rest of stack/tests | 109 | split from the 730 s of one run by the 4 December release gate's per-file time (15%) |
 | `pytest_agent_evals: tasks` | test_tasks.py | 287 | the 513 s first split of test_tasks.py, shared with `wholesale` by test count (84 of 151 tests); the 5 December release gate stopped the whole file at its 1,800 s deadline |
 | `pytest_agent_evals: wholesale` | test_wholesale_task.py | 226 | the same split (67 of 151 tests) |
 | `pytest_agent_evals: sql` | captured_sql_security_test.py | 315 | the same split (28%) |
 | `pytest_agent_evals: other` | the rest of agent_evals | 281 | the same split (25%) |
 | `vitest apps/api: unit` | the unit project | 30 | estimated |
 | `vitest apps/api: serial` | the serial project | 400 | estimated |
-| `vitest apps/api: services` | src/services/ without the sweep | 520 | from a measured run: 78 files, 1,641 file-seconds at 4 workers |
+| `vitest apps/api: services` | src/services/ without the sweep | 271 | measured alone on a 16-CPU test VM, 14 December 2026 |
 | `vitest apps/api: warnings` | the two warning decision halves | 1000 | from a measured run: 951 s and 960 s, both passed |
 | `vitest apps/api: routes` | rest, mcp, http, spa, semantic | 600 | estimated from the services files' rate |
-| `vitest apps/api: access` | the rest | 600 | estimated from the services files' rate |
+| `vitest apps/api: access` | the rest | 729 | measured alone on a 16-CPU test VM, 14 December 2026 |
 | `vitest apps/web: unit` | the unit project | 120 | estimated |
 | `vitest apps/web: stack_admin` | admin, goals, home, search, settings | 540 | estimated |
 | `vitest apps/web: stack_catalog` | catalog, pages, reports | 540 | estimated |
 | `vitest apps/web: stack_shell` | the rest | 420 | estimated |
 
-Shard CPU figures in `check-cpu.json` (3 December 2026): every shard of
-`pytest apps/cli`, `pytest stack/runner` and the Vitest API's `access`,
-`routes`, `serial`, `services` and `warnings` and the web `stack_*` shards
-inherits the whole suite's figure, not a shard measurement. `vitest apps/api:
-unit` (8 workers) and `vitest apps/web: unit` (4 workers, 152 files, 1,683
-tests, no stack) are measured on a developer Mac as user plus system CPU over
-wall time. A run of one shard alone replaces its inherited figure.
+Shard CPU figures in `check-cpu.json` (14 December 2026), each from a run alone on a
+16-CPU test VM: `test_images` (built from nothing), `stack_tests: images` and
+`gateways`, and `pytest apps/cli: check` as `mb check` recorded them;
+`stack_tests: packages`, `pytest apps/cli: project`, `vitest apps/api: access` and
+`services`, and `e2e scale_1_postgres` from the same kernel counter read around the
+run, less its setup and image step. The other shards inherited their whole suite's
+figure, which was 1.8 to 13 times too low for the nine measured, and have no entry until a run measures them
+alone, so they cost their workers. `vitest apps/api: unit` (8 workers) and
+`vitest apps/web: unit` (4 workers, 152 files, 1,683 tests, no stack) are measured
+on a developer Mac as user plus system CPU over wall time.
 
 Predict the full run with `uv run python apps/cli/scripts/simulate_full_run.py
 --jobs 8` (add `--json` for one document). It obtains the full dry-run plan,
