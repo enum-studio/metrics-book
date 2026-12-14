@@ -66,8 +66,10 @@ it("counts nothing for a hover, and one visit for a hover then a click and for a
           group by 1 order by 1`,
         [[PAGE, OTHER]],
       );
+      // Only the browser's: the api warms answers as a service account of its
+      // own while this runs, and those reads count under the api door.
       const { rows: figures } = await db.query<{ reads: number }>(
-        "select coalesce(sum(reads), 0)::integer as reads from usage_day where resource_kind='metric'",
+        "select coalesce(sum(reads), 0)::integer as reads from usage_day where resource_kind='metric' and door='web'",
       );
       return { pages, figures: figures[0]?.reads ?? 0 };
     };

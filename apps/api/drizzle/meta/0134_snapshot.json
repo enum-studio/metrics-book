@@ -1403,28 +1403,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "audit_event_page_view_idx": {
-          "name": "audit_event_page_view_idx",
-          "columns": [
-            {
-              "expression": "principal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"audit_event\".\"action\" = 'view' and \"audit_event\".\"resource_kind\" = 'page' and \"audit_event\".\"decision\" = 'allow'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {

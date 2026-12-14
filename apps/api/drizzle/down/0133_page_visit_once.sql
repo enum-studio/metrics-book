@@ -155,4 +155,3 @@ end $$;
 update public.usage_read set reads=1 where reads=0;
 alter table public.usage_read drop constraint usage_read_reads_check;
 alter table public.usage_read add constraint usage_read_reads_check check (reads > 0);
-drop index public.audit_event_page_view_idx;

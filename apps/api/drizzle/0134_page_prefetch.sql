@@ -22,6 +22,10 @@ declare
   purged_read integer;
   purged_day integer;
   purged_miss integer;
+  since timestamptz;
+  visit_ids bigint[];
+  visit_pages text[];
+  nestloop text := pg_catalog.current_setting('enable_nestloop');
   today date := (pg_catalog.clock_timestamp() at time zone 'UTC')::date;
 begin
   if settle is null or settle < interval '0' or settle > interval '1 hour' then
@@ -59,46 +63,64 @@ begin
         and e.action<>'open_prefetch' and e.id<=upto
         and e.principal_kind=o.principal_kind and e.principal_id=o.principal_id
       where greatest(e.id, o.id)>watermark;
-    with visits as (
-      select e.id, e.at, e.principal_id, e.resource_id from public.audit_event e
+    -- The page each recorded visit opened: one its person was let into, at
+    -- the earliest a day before the batch's first visit and at the latest five
+    -- minutes after their own. That is the page of that very address, or the
+    -- entity page (customers/[id]) whose other segments are the same, as the
+    -- api picks it. A visit that finds none counts nothing. Paths are compared
+    -- by segment: none is ever read as a pattern.
+    -- Materialized, or the smallest time is looked for from the oldest row on.
+    with visits as materialized (
+      select e.at from public.audit_event e
       where e.id>watermark and e.id<=upto and e.action='record_visit'
-        and e.resource_kind='recent_visit' and e.decision='allow' and e.status='ok'
-        and e.principal_kind='person' and e.via in ('browser','web')
-        and e.impersonation_id is null and starts_with(e.resource_id, 'page:')
-    ),
-    -- The pages those people were let into, once each, however often they read.
-    viewed as materialized (
-      select v.principal_id, v.resource_id, max(v.at) as last_at
-      from public.audit_event v
-      where v.action='view' and v.resource_kind='page' and v.decision='allow'
-        and v.principal_id in (select n.principal_id from visits n)
-        and v.at>(select min(n.at) from visits n)-interval '1 day' and v.id<=upto
-        and v.principal_kind='person' and v.via in ('browser','web')
-        and v.impersonation_id is null
-      group by 1, 2
-    ),
-    -- The page a recorded visit opened: one its person was let into since a
-    -- day before it. That is the page of that very address, or the entity page
-    -- (customers/[id]) whose other segments are the same, as the api picks it.
-    -- A visit that finds none counts nothing. Paths are compared by segment:
-    -- none is ever read as a pattern.
-    visited as materialized (
-      select distinct on (n.id) n.id, v.resource_id
-      from visits n join viewed v on v.principal_id=n.principal_id
-        and v.last_at>n.at-interval '1 day'
-      where v.resource_id=n.resource_id
-        or (strpos(v.resource_id, '[')>0
-          and cardinality(string_to_array(v.resource_id, '/'))=cardinality(string_to_array(n.resource_id, '/'))
-          and not exists (
-            select from unnest(string_to_array(substr(v.resource_id, 6), '/'),
-                string_to_array(substr(n.resource_id, 6), '/')) as part(page, visit)
-              where part.page<>part.visit
-                and (part.visit='' or part.page !~ '^\[[^]]+\]$')))
-      order by n.id, (v.resource_id=n.resource_id) desc, v.last_at desc, v.resource_id
+    )
+    select min(n.at)-interval '1 day' into since from visits n;
+    if since is not null then
+      -- This runs before anything has analyzed the new rows. A nested loop
+      -- chosen on a low estimate would read a day of views for each visit.
+      perform pg_catalog.set_config('enable_nestloop', 'off', true);
+      with visits as (
+        select e.id, e.at, e.principal_id, e.resource_id from public.audit_event e
+        where e.id>watermark and e.id<=upto and e.action='record_visit'
+          and e.resource_kind='recent_visit' and e.decision='allow' and e.status='ok'
+          and e.principal_kind='person' and e.via in ('browser','web')
+          and e.impersonation_id is null and starts_with(e.resource_id, 'page:')
+      ),
+      -- Once each, however often they read.
+      viewed as materialized (
+        select v.principal_id, v.resource_id, min(v.at) as first_at, max(v.at) as last_at
+        from public.audit_event v
+        where v.action='view' and v.resource_kind='page' and v.decision='allow'
+          and v.principal_id in (select n.principal_id from visits n)
+          and v.at>since and v.id<=upto
+          and v.principal_kind='person' and v.via in ('browser','web')
+          and v.impersonation_id is null
+        group by 1, 2
+      ),
+      visited as (
+        select distinct on (n.id) n.id, v.resource_id
+        from visits n join viewed v on v.principal_id=n.principal_id
+          and v.last_at>n.at-interval '1 day' and v.first_at<=n.at+interval '5 minutes'
+        where v.resource_id=n.resource_id
+          or (strpos(v.resource_id, '[')>0
+            and cardinality(string_to_array(v.resource_id, '/'))=cardinality(string_to_array(n.resource_id, '/'))
+            and not exists (
+              select from unnest(string_to_array(substr(v.resource_id, 6), '/'),
+                  string_to_array(substr(n.resource_id, 6), '/')) as part(page, visit)
+                where part.page<>part.visit
+                  and (part.visit='' or part.page !~ '^\[[^]]+\]$')))
+        order by n.id, (v.resource_id=n.resource_id) desc, v.last_at desc, v.resource_id
+      )
+      select array_agg(f.id order by f.id), array_agg(f.resource_id order by f.id)
+        into visit_ids, visit_pages from visited f;
+      perform pg_catalog.set_config('enable_nestloop', nestloop, true);
+    end if;
+    with seen as materialized (
+      select * from unnest(visit_ids, visit_pages) as s(id, page)
     ),
     batch as (
       select e.id, (e.at at time zone 'UTC')::date as day, e.action, e.resource_kind,
-        coalesce(seen.resource_id, e.resource_id) as resource_id, e.metrics, e.sync_grant_id,
+        e.resource_id, e.metrics, e.sync_grant_id,
         -- A browser asks for a page's definition and its data, again on each
         -- filter change, and for neither while the tab still holds them. So
         -- those rows say who read the page that day, and the visit the app
@@ -117,7 +139,6 @@ begin
         (select min(r collate "C") from unnest(e.roles) r
           where exists (select from public.team_home h where h.role=r)) as team
       from public.audit_event e
-      left join visited seen on seen.id=e.id
       where ((e.id>watermark and e.id<=upto and e.prefetch_id is null) or e.id=any(opened))
         and e.decision='allow'
         and e.principal_kind in ('person','service_account')
@@ -127,10 +148,17 @@ begin
           (e.action in ('query','describe') and e.resource_kind='dataset' and e.status='ok')
           or (e.action='describe' and e.resource_kind='catalog' and e.status='ok')
           or (e.action='view' and e.resource_kind in ('page','report','model_sql','model_tests'))
-          or (e.action='record_visit' and seen.resource_id is not null)
           or (e.action='notification_delivery_query' and e.resource_kind in ('dataset','metric') and e.status='ok')
           or (e.action='sync_result' and e.status='ok')
         )
+      union all
+      select e.id, (e.at at time zone 'UTC')::date, e.action, e.resource_kind,
+        s.page, e.metrics, e.sync_grant_id, 1, 'web', e.principal_kind, e.principal_id,
+        (select min(r collate "C") from unnest(e.roles) r
+          where exists (select from public.team_home h where h.role=r))
+      from seen s join public.audit_event e on e.id=s.id
+      where e.preview_actor_id is null
+        and e.at>=(today-89)::timestamp at time zone 'UTC'
     ),
     mapped as (
       select b.id, b.day, b.door, b.principal_kind, b.principal_id, b.team, b.reads,

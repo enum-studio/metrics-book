@@ -728,8 +728,16 @@ it("counts one read for each visit a browser makes to a page, and every person w
   const midnight = "date_trunc('day', now(), 'UTC')";
   await write({ page: "late", when: `${midnight} - interval '1 minute'` });
   await visit("late", alice, midnight);
+  // Let in a little after the visit still counts; the next day's read does
+  // not make them a reader on the day of the visit.
+  await visit("soon", alice, `${midnight} - interval '4 minutes'`);
+  await visit("soon", alice, `${midnight} - interval '3 minutes'`);
+  await write({ page: "soon", when: `${midnight} - interval '1 minute'` });
+  await visit("after", alice, `${midnight} - interval '10 minutes'`);
+  await write({ page: "after", when: midnight });
   await rollup();
   const first = {
+    after: [1, 1],
     agent: [1, 0],
     api: [2, 1],
     back: [2, 1],
@@ -744,6 +752,7 @@ it("counts one read for each visit a browser makes to a page, and every person w
     late: [2, 2],
     left: [1, 1],
     old: [1, 1],
+    soon: [2, 1],
     theirs: [1, 1],
     two_people: [2, 2],
   };
@@ -891,6 +900,39 @@ it("counts what the browser read ahead of a click only once the person opened th
   expect(await refusal(write("late", "open_prefetch"))).toMatchObject({
     constraint: "audit_event_open_prefetch_check",
   });
+});
+
+it("matches the visits of many people before anything has analyzed their rows", async () => {
+  // 5,000 people, 20 pages and 4 visits each: pairing every visit with every
+  // page anyone read is 2 billion looks, and minutes past the limit below.
+  const who = `${alice}-crowd-`;
+  await migrator.query(
+    `insert into audit_event(principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status)
+      select 'person',$1||p,'browser',gen_random_uuid(),'view','page','page:crowd/'||n,'allow','ok'
+        from generate_series(1,5000) p, generate_series(1,20) n
+      union all
+      select 'person',$1||p,'browser',gen_random_uuid(),'record_visit','recent_visit','page:crowd/'||n,'allow','ok'
+        from generate_series(1,5000) p, generate_series(1,4) n`,
+    [who],
+  );
+  const client = await jobs.connect();
+  try {
+    await client.query("begin");
+    await client.query("set local statement_timeout = '60s'");
+    await client.query("set local enable_nestloop = on");
+    await client.query("select usage_rollup('0 seconds')");
+    // The setting it changes for one step is put back.
+    const { rows } = await client.query("show enable_nestloop");
+    expect(rows).toEqual([{ enable_nestloop: "on" }]);
+    await client.query("commit");
+  } finally {
+    client.release();
+  }
+  const { rows } = await migrator.query<{ keys: number; reads: number }>(
+    "select count(*)::integer as keys, sum(reads)::integer as reads from usage_read where starts_with(principal_id,$1)",
+    [who],
+  );
+  expect(rows).toEqual([{ keys: 100_000, reads: 20_000 }]);
 });
 
 it("refuses a search miss that is not normalized or is too long", async () => {
