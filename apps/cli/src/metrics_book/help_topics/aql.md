@@ -29,7 +29,8 @@ cuts a date to its month:
 explore { measures { total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }
 ```
 
-A breakdown. A dimension may carry an alias before its field, and `sorts`
+A breakdown is a dimension in the query, never a second metric: ask for the
+metric by the field. A dimension may carry an alias before its field, and `sorts`
 takes an alias or a measure with `asc` or `desc`:
 
 ```
