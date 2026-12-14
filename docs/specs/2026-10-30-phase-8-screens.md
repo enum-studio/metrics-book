@@ -74,6 +74,7 @@ doing. A company puts its own name, logo and colours on all of it with
 |---|---|
 | `/` | The person's home, the landing page (`docs/specs/2026-11-30-catalog-filters-and-home.md`, H1 to H4) |
 | `/catalog` | The catalog: areas and their metrics, then the reference lists |
+| `/catalog/metrics` | Every metric the person can read, by folder, with what it means and its tier |
 | `/catalog/metrics/{dataset}/{metric}` | A metric: About |
 | `/catalog/metrics/{dataset}/{metric}/values` | A metric: Values |
 | `/catalog/datasets/{name}` | A dataset's diagram (ERD) |
@@ -106,6 +107,16 @@ catalog is a catalog: how a metric is calculated is on the metric's own page.
 A metric's `domain:` tag nests with dots (`domain:sales.orders`), and the
 tree and this page show each part as a level. Terms and datasets are in the
 tree.
+
+### Metrics
+
+Under Resources, `/catalog/metrics` lists every metric by folder (the
+`domain:` tag's parts). Each folder is a box with its own title bar, under the
+heading of the group it is in, so two folders never read as one list. A row is
+the metric's name and its one-line definition, and marks a north star or a
+guardrail. A switch opens an area, a second one a folder in it, and a field
+narrows the rows by name, other name, definition or folder. The address holds
+all three (`area`, `q`).
 
 ### A metric: About
 
@@ -202,8 +213,9 @@ lineage lists the datasets whose diagram it is in.
 
 ### Terms
 
-- **The list**: every term field and term file, with its name, other names,
-  a one-line definition and where it is defined, and an A to Z jump.
+- **The list**: one box with a row for every term field and term file by name,
+  its one-line definition with its other names under it, and a field that
+  narrows it.
 - **A field term**: Definition, Values and Not the same as, from the field's
   description. The rail gives the field, type, model, the diagrams it is in
   and "Where it comes from". Below: the metrics whose AQL uses the field,

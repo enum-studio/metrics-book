@@ -82,7 +82,8 @@ SQL and row previews are separate opt-ins on a private deployment:
 |---|---|
 | Link to the SQL file on GitHub | Set `source_repository: owner/repository` in `stack.yml`. Push the commit before building. The signed-in reader needs describe access to every contributing dataset and GitHub access to the repository. |
 | Show SQL in the Catalog | Set `publish_model_sql: true` in `stack.yml`. For compiled SQL, also set `publish_compiled_model_sql: true` and `config.meta.publish_compiled_sql: true` in the dbt model. Both stack switches default to false. The catalog checks the source and declared dependencies before publishing. Row-scoped models are ineligible. |
-| Show a sample of rows | Add reviewed column names to `model_previews` in `stack.yml`, keyed by dbt model name. For raw tables use `raw_previews`, keyed by physical `schema.table` with columns documented in the dbt source. A fresh catalog capture contains up to 50 rows. The reader must be able to query the contributing datasets without row restrictions. |
+| Show a sample of rows of every dbt model | Set `publish_model_previews: true` in `stack.yml`. Each model shows the first 12 documented fields, masked by policy tag for each reader. Tag personal data first: an untagged field shows its real values. A model no dataset uses has no preview. |
+| Choose the sampled fields | Add reviewed column names to `model_previews` in `stack.yml`, keyed by dbt model name. For raw tables use `raw_previews`, keyed by physical `schema.table` with columns documented in the dbt source. A fresh catalog capture contains up to 50 rows. The reader must be able to query the contributing datasets without row restrictions. |
 
 For example, an ecommerce project can opt in to a model preview with these columns:
 

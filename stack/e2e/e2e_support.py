@@ -63,7 +63,7 @@ from metrics_book.init.compose import project_compose
 from metrics_book.perf.format import format_rules
 from metrics_book.project import load_project
 from metrics_book.remote.device import begin_login, poll_login
-from metrics_book.sizing import JOBS
+from metrics_book.sizing import ANFRA_PROCESSES_MAX, JOBS
 
 JOBS_MEMORY_PIN = JOBS.pin_memory
 
@@ -458,8 +458,15 @@ def record_stack_resources(root: Path) -> None:
     compose = yaml.safe_load((root / "compose.yml").read_text())
     overlay = yaml.safe_load((CORE_ROOT / "stack/dev/compose.dev.yml").read_text())
     project = derive_dev_identity(root).project_name
-    for service in compose["services"].values():
-        record_resource("container", service["container_name"])
+    for service, definition in compose["services"].items():
+        # Compose names the containers of a service that has no name of its own.
+        names = (
+            [definition["container_name"]]
+            if "container_name" in definition
+            else [f"{project}-{service}-{n + 1}" for n in range(ANFRA_PROCESSES_MAX)]
+        )
+        for name in names:
+            record_resource("container", name)
     for kind, key in (("network", "networks"), ("volume", "volumes")):
         definitions = {**compose[key], **overlay.get(key, {})}
         for name, definition in definitions.items():
@@ -750,7 +757,10 @@ def set_container_names(
             f"{manifest}:/project/transform/target/manifest.json:ro"
         )
     for name, service in compose["services"].items():
-        service["container_name"] = e2e_name(group, warehouse, name)
+        # mb sizing gives anfra several processes on a larger host, and compose
+        # refuses one name for several containers.
+        if "replicas" not in service.get("deploy", {}):
+            service["container_name"] = e2e_name(group, warehouse, name)
     compose_file.write_text(yaml.safe_dump(compose, sort_keys=False))
 
 
@@ -958,12 +968,17 @@ class E2eStack:
         for client in self._signed_in.values():
             client.close()
 
-    def services(self, *, timeout: float | None = None) -> dict[str, dict[str, Any]]:
-        """Each service's container as `docker compose ps --all` reports it."""
+    def containers(self, *, timeout: float | None = None) -> list[dict[str, Any]]:
+        """Every container as `docker compose ps --all` reports it: anfra has one
+        for each process mb sizing gave it."""
         lines = self.compose(
             "ps", "--all", "--no-trunc", "--format", "json", timeout=timeout
         ).splitlines()
-        return {entry["Service"]: entry for entry in map(json.loads, lines)}
+        return [json.loads(line) for line in lines]
+
+    def services(self, *, timeout: float | None = None) -> dict[str, dict[str, Any]]:
+        """One container of each service."""
+        return {entry["Service"]: entry for entry in self.containers(timeout=timeout)}
 
     def networks(self) -> dict[str, dict[str, Any]]:
         """The networks by their name in compose.yml, as docker inspects them."""

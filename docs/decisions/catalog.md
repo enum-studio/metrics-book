@@ -78,6 +78,16 @@ keeps the full compile. Corrupt current-run evidence remains a refusal;
 recompilation cannot conceal tampering. The warehouse module still supplies
 the served generation and metadata connection. No model is rebuilt.
 
+In a chain whose project declares policy tags, the `policy_tag_lineage` step
+has already had dbt describe this run's build. The worker keeps the two files
+it read then in its own memory, and the catalog job takes them instead of
+running dbt again, which saves a second start and parse of the whole project.
+It takes them once, and only when the served run is this run. Publishing moves
+what readers see and changes no column, which a test proves on `duckdb` and
+`postgres`. Nothing is written for a later step to read, so no later step can
+change what the catalog uses; the files are still that dbt step's own output.
+The chain then records one `dbt docs generate` step, before publish.
+
 Either way it leaves out `dbt_project_evaluator`, which `mb check` runs on its
 own. Compiling an evaluator rule queries the project's exceptions seed, and a
 generation built without that seed would stop the catalog.
@@ -622,6 +632,49 @@ the same approved role and physical type today. Identifier profiles display
 key multiplicity and excess rows. Text profiles show length and blanks.
 A recognized structured format adds aggregate match and mismatch counts.
 No identifiers or free-text examples appear in these profiles.
+
+### A preview is proved on the SQL that ran
+
+Decided 14 December 2026. A model's preview, and the profile bound to it, needs
+proof that its SQL reads only its declared dependencies. The proof used to
+compare the raw file with the compiled one, so any macro in a model or above it
+lost the preview: on a larger real project 3 of 282 models passed. It now reads
+the compiled SQL alone (`compiled_reads_declared`). Every relation must be one
+the model depends on. These refuse the model:
+
+- a table function other than `unnest`, `range` and `generate_series`;
+- a scalar function sqlglot has no type for, bar a short list;
+- a word in the SQL equal to the name of a function or macro defined in the
+  warehouse, since such a function may read a table. The word may be a column
+  or a text value, so this can refuse more than it needs to: on a Postgres
+  warehouse with pgvector, which defines its own `sum` and `avg`, most
+  aggregate models lose their preview. On DuckDB a macro that carries a
+  built-in's name refuses every model, because `like` or `[a, b]` can call it
+  without writing the name;
+- a `sql_header`, a hook of its own other than a grant or the shipped profiling
+  one, an on-run hook, and a package hook the core does not list.
+
+Published SQL keeps the old proof, because it shows the text a macro wrote.
+
+A seed counts as a raw table does: it carries the datasets of every model that
+reads it, hidden models included, so a reader needs all of them. A seed with a
+private flag or a writing hook refuses everything built on it. This applies
+wherever a model's dataset scope is read: previews, profiles, published SQL and
+test details.
+
+The proof covers the query, not everything that can put a row in the table.
+Three cases stay with the review of the project's own dbt code: a `run_query`
+or `statement` that writes or makes a temporary macro during the build, a hook
+on another project model that writes into this one, and an incremental model
+that holds rows from an earlier definition or from a first run whose SQL
+differed.
+
+`publish_model_previews` opts a project in to every model at once, because a
+list of reviewed fields stops at 128 models and goes stale with each new one.
+Policy tags are then the review. It is off by default.
+
+This stops being right when someone who does not review the project's dbt code
+can change it, or when those three cases need to be refused too.
 
 ### Policy tags decide preview, profile and test details per reader
 

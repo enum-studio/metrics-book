@@ -50,6 +50,155 @@ it("lists the datasets with their model and metric counts, each linking to its p
   );
 });
 
+const metric = (name: string, label: string, summary: string) => ({
+  dataset: "shop",
+  name,
+  label,
+  summary,
+  tier: "driver",
+});
+const FOLDERS = {
+  bridge: null,
+  domains: [
+    {
+      name: "partners.cost",
+      metrics: [metric("cost", "Partner cost", "What partners are paid.")],
+    },
+    {
+      name: "partners.usage.visits",
+      metrics: [metric("visits", "Visits", "Check-ins at a venue.")],
+    },
+    {
+      name: "sales",
+      metrics: [metric("orders", "Orders", "Orders placed.")],
+    },
+  ],
+  datasets: [],
+  terms: [
+    {
+      id: "term:churn",
+      name: "churn",
+      kind: "term" as const,
+      label: "Churn",
+      aliases: ["Attrition"],
+      type: null,
+      defined_in: null,
+      summary: "Leaving.",
+      model: null,
+      diagrams: [],
+    },
+    {
+      id: "term:lead",
+      name: "lead",
+      kind: "term" as const,
+      label: "Lead",
+      aliases: [],
+      type: null,
+      defined_in: null,
+      summary: "A possible member.",
+      model: null,
+      diagrams: [],
+    },
+  ],
+  truncated: false,
+  catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
+};
+const rowTitles = () =>
+  Array.from(
+    document.querySelectorAll("main li.link-card a"),
+    (link) => link.textContent,
+  );
+
+it.each([
+  ["", ["Partner cost", "Visits", "Orders"], "3 metrics in 3 folders"],
+  ["?area=partners", ["Partner cost", "Visits"], "2 of 3 metrics"],
+  ["?area=partners.usage", ["Visits"], "1 of 3 metrics"],
+  ["?q=usage%20check-ins", ["Visits"], "1 of 3 metrics"],
+  ["?area=partners&q=placed", [], "0 of 3 metrics"],
+])(
+  "lists metrics by folder, narrowed by the address %s",
+  async (query, titles, note) => {
+    await openAt(`/catalog/metrics${query}`, (client) => {
+      client.setQueryData(treeQuery.queryKey, FOLDERS);
+    });
+    expect(rowTitles()).toEqual(titles);
+    expect(document.querySelector("main .page-note")?.textContent).toBe(note);
+    expect(
+      document.querySelector('nav[aria-label="Main"] [aria-current="page"]')
+        ?.textContent,
+    ).toBe("Metrics");
+  },
+);
+
+it("boxes each folder's metrics under its own title, below its group's heading", async () => {
+  await openAt("/catalog/metrics", (client) => {
+    client.setQueryData(treeQuery.queryKey, FOLDERS);
+  });
+  expect(
+    Array.from(
+      document.querySelectorAll("main h2, main h3"),
+      (heading) => `${heading.tagName} ${heading.textContent}`,
+    ),
+  ).toEqual([
+    "H2 Partners1",
+    "H3 Cost1",
+    "H2 Partners / Usage1",
+    "H3 Visits1",
+    "H3 Sales1",
+  ]);
+});
+
+it("offers the areas, and the open area's folders with their counts", async () => {
+  await openAt("/catalog/metrics?area=partners.usage&q=visits", (client) => {
+    client.setQueryData(treeQuery.queryKey, FOLDERS);
+  });
+  const choices = (label: string) =>
+    Array.from(
+      document.querySelectorAll(`nav[aria-label="${label}"] a`),
+      (link) => [
+        link.textContent,
+        link.getAttribute("href"),
+        link.getAttribute("aria-current"),
+      ],
+    );
+  expect(choices("Area")).toEqual([
+    ["All", "/catalog/metrics?q=visits", null],
+    ["Partners2", "/catalog/metrics?area=partners&q=visits", "page"],
+    ["Sales1", "/catalog/metrics?area=sales&q=visits", null],
+  ]);
+  expect(choices("Folders in Partners")).toEqual([
+    ["All", "/catalog/metrics?area=partners&q=visits", null],
+    ["Cost1", "/catalog/metrics?area=partners.cost&q=visits", null],
+    ["Usage1", "/catalog/metrics?area=partners.usage&q=visits", "page"],
+  ]);
+});
+
+it("narrows terms by another name and keeps what was typed in the address", async () => {
+  const { router } = await openAt("/catalog/terms?q=attrition", (client) => {
+    client.setQueryData(treeQuery.queryKey, FOLDERS);
+  });
+  expect(rowTitles()).toEqual(["Churn"]);
+  const field = document.querySelector<HTMLInputElement>(
+    'main input[type="search"]',
+  );
+  expect(field?.value).toBe("attrition");
+  vi.useFakeTimers();
+  try {
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(field, "possible");
+      field?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(router.state.location.search).toEqual({ q: "possible" });
+  expect(rowTitles()).toEqual(["Lead"]);
+});
+
 it.each(["?tab=reads", "?tab=definition"])(
   "shows a report's file, metrics, open button and numbered source (%s)",
   async (tab) => {

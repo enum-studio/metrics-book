@@ -203,6 +203,19 @@ def database(stack: E2eStack, query: str) -> Any:
     )
 
 
+def sampled_containers(entries: list[dict[str, Any]]) -> dict[str, str]:
+    """Each container's id by its service, and by a number after the first where
+    a service has several, so every anfra process is sampled."""
+    containers: dict[str, str] = {}
+    seen = Counter[str]()
+    for entry in entries:
+        service = entry["Service"]
+        seen[service] += 1
+        name = service if seen[service] == 1 else f"{service}_{seen[service]}"
+        containers[name] = entry["ID"]
+    return containers
+
+
 def inspect(container: str) -> dict[str, Any]:
     return json.loads(
         run(
@@ -1589,7 +1602,7 @@ def flood(args: argparse.Namespace) -> None:
                     "proxy_memory_bytes": None,
                 }
             ]
-            containers = {name: entry["ID"] for name, entry in stack.services().items()}
+            containers = sampled_containers(stack.containers())
             containers["proxy_fixture"] = run(
                 ["docker", "inspect", "--format", "{{.Id}}", proxy_name]
             ).strip()

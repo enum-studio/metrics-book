@@ -19,12 +19,16 @@ from metrics_book_runner.catalog.dbt import (
     DbtTest,
     drop_unpublished_comments,
     generate_artifacts,
+    keep_artifacts,
+    read_artifacts,
     read_dbt,
+    take_artifacts,
 )
 from metrics_book_runner.catalog.graph import Edge, Graph, Node
 from metrics_book_runner.catalog.sources import read_sources
 from metrics_book_runner.catalog.store import replace_graph
 from metrics_book_runner.context import JobContext
+from metrics_book_runner.jobs import policy_tag_lineage, publish, transform
 from metrics_book_runner.jobs.catalog import hash_inputs
 from metrics_book_runner.warehouses import Warehouse
 
@@ -1379,3 +1383,63 @@ def test_docs_generate_leaves_out_the_evaluator_mb_check_runs(tmp_path: Path) ->
     [argv] = steps
     assert argv[1:3] == ["docs", "generate"]
     assert argv[argv.index("--exclude") + 1] == "package:dbt_project_evaluator"
+
+
+def test_what_the_lineage_step_read_is_what_dbt_reports_once_published(
+    runs: Runs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The catalog job takes the lineage step's answer instead of asking dbt
+    again, so publishing must change nothing in it, on either warehouse."""
+    monkeypatch.setattr(policy_tag_lineage, "declares_tags", lambda *_: True)
+    context = runs.start("chain")
+    transform.run(context)
+    policy_tag_lineage.run(context)
+    publish.run(context)
+    kept = take_artifacts(context)
+
+    generate_artifacts(context, tmp_path / "served")
+    manifest, catalog = read_artifacts(tmp_path / "served")
+
+    assert kept is not None
+    assert kept[0] == manifest
+    assert "model.runner_fixture.fct_orders" in catalog["nodes"]
+    for section in ("nodes", "sources", "errors"):
+        assert kept[1][section] == catalog[section]
+
+
+def written(out_dir: Path) -> Path:
+    (out_dir / "manifest.json").write_text('{"nodes": {"a": {}}}')
+    (out_dir / "catalog.json").write_text('{"nodes": {"b": {}}}')
+    return out_dir
+
+
+def holding(served: str | None) -> JobContext:
+    return cast(
+        JobContext,
+        SimpleNamespace(
+            run_id="this-run",
+            docs_artifacts=None,
+            warehouse=SimpleNamespace(current_run=lambda: served),
+        ),
+    )
+
+
+def test_kept_artifacts_are_taken_once_and_unchanged_by_their_first_reader(
+    tmp_path: Path,
+) -> None:
+    context = holding("this-run")
+    manifest, _ = keep_artifacts(context, written(tmp_path))
+    manifest["nodes"].clear()
+
+    assert take_artifacts(context) == ({"nodes": {"a": {}}}, {"nodes": {"b": {}}})
+    assert take_artifacts(context) is None
+
+
+@pytest.mark.parametrize("served", [None, "another-run"])
+def test_kept_artifacts_never_describe_another_runs_build(
+    tmp_path: Path, served: str | None
+) -> None:
+    context = holding(served)
+    keep_artifacts(context, written(tmp_path))
+
+    assert take_artifacts(context) is None

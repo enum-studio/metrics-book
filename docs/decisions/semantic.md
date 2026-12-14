@@ -1142,8 +1142,9 @@ was 26 compiles for 13 queries and 0.7 to 1.3 s of compile on a 2.3 to 2.9 s
 read. The boot recompile only replays stored requests, and the answer
 warm-up reads for reader shapes it knows, so neither covered such a page.
 
-- **What it compiles.** Every page's default read, planned as a person's open
-  page plans it, planned and deferred queries both, then compiled only
+- **What it compiles.** The badges of the rail, then every page's default
+  read, planned as a person's open page plans it, planned and deferred
+  queries both, then compiled only
   (`apps/api/src/services/compile-pages-ahead.ts`). No row is read and no
   answer kept.
 - **As whom.** `compile_ahead`, a reserved service account with no roles and
@@ -1186,10 +1187,27 @@ to wait on anfra for every query of the page. The api now reads every page's
 default state ahead of time, once per reader shape, into the kept answers
 (`apps/api/src/services/answer-warm-up.ts`).
 
-- **What it reads.** Every page in the catalog, the most viewed in the last 7
+- **What it reads.** What a visit with no filter set asks for. First the
+  rail's badges, which stand beside every page, and the home's key numbers,
+  each only where the web app serves the pages or the home.
+  Then every page in the catalog, the most viewed in the last 7
   days first (`recent_visit`), planned as a person's open page. Then each read
   that REST, MCP, the CLI or a report asked at least twice since start, the
   most repeated first. Pages are read whole, so their queries are not repeated one by one.
+- **One list with the browser.** An answer is found only under the exact text
+  the browser sends, so the page read's body, the badges' queries, the choice
+  of key numbers and how a tile reads them are built by the functions the web
+  app builds them with (`packages/charts/src/page-queries.ts`, read by
+  `apps/api/src/services/visit-queries.ts`). `visit-queries.test.tsx` in the
+  web app fails when opening a page or pointing at a KPI asks for anything
+  else, and `visit-queries.test.ts` and `compile-pages-ahead.test.ts` in the
+  api fail when the warm-up or the compile ahead ask for anything else.
+- **What it leaves cold.** A KPI's prior period, one query for every KPI with
+  a sparkline on every page, is compiled ahead and read on the first hover.
+  Other tabs of a trend, filter values, further table rows, a map or pivot on
+  another metric and a person's own pins are read when asked for. A key
+  number's second query is written from its first one's answer, so it can be
+  warmed but not compiled ahead.
 - **For whom.** One service account per reader shape, the roles and attributes
   that decide row rules and masking. Shapes come from readers seen since
   start, then from the people and service accounts who read data in the last 7

@@ -894,7 +894,8 @@ def worker(
                 from metrics_book_runner.jobs.model_profiles import enqueue_due
 
                 profile_enabled = (
-                    bool(project.stack.model_previews)
+                    project.stack.publish_model_previews
+                    or bool(project.stack.model_previews)
                     or (project.root / "access/anonymous.yml").is_file()
                 )
                 while True:
