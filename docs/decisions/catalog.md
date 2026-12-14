@@ -623,6 +623,31 @@ key multiplicity and excess rows. Text profiles show length and blanks.
 A recognized structured format adds aggregate match and mismatch counts.
 No identifiers or free-text examples appear in these profiles.
 
+### A preview is proved on the SQL that ran
+
+Decided 14 December 2026. A model's preview, and the profile bound to it, needs
+proof that its SQL reads only its declared dependencies. The proof used to
+compare the raw file with the compiled one, so any macro in a model or above it
+lost the preview: on a larger real project 3 of 282 models passed. It now reads
+the compiled SQL alone (`compiled_reads_declared`). Every relation must be one
+the model depends on. A table function other than `unnest`, `range` and
+`generate_series` refuses the model, and so do a function sqlglot does not know,
+bar a short list, and a hook other than a grant or the shipped profiling one.
+Published SQL keeps the old proof, because it shows the text a macro wrote.
+
+A seed counts as a raw table does: it carries the datasets of every model that
+reads it, so a reader needs all of them. A seed with a private flag refuses
+everything built on it. This applies wherever a model's dataset scope is read:
+previews, profiles, published SQL and test details.
+
+`publish_model_previews` opts a project in to every model at once, because a
+list of reviewed fields stops at 128 models and goes stale with each new one.
+Policy tags are then the review. It is off by default.
+
+This stops being right when dbt can build a model from SQL other than the
+compiled SQL in its manifest, or when a warehouse macro can shadow a built-in
+function without a reviewed change to the project.
+
 ### Policy tags decide preview, profile and test details per reader
 
 Decided 29 November 2026 (task 4A of the column policy tags spec, decision 5).

@@ -6275,7 +6275,13 @@ guard in Phase 7.
   contains only the approved fields and a capture timestamp. Anonymous
   previews require the existing
   synthetic sample build and runtime locks and the core's reviewed sample
-  field list. Normal projects must explicitly opt in each model and field.
+  field list. Normal projects opt in, either each model and field
+  (`model_previews`) or every model at once (`publish_model_previews`), where
+  the policy tags are the review: an untagged field shows its real values to a
+  reader of every dataset behind the model. Either way the compiled SQL of the
+  model and of every model above it must read only declared dependencies, with
+  no unknown function, table function or writing hook. A seed carries the
+  datasets of every model that reads it.
   The API records its decision in the audit log. Backups keep the schema only.
 
 - Two volumes cross B5. `jobs` and `serve_init` write `marts` and

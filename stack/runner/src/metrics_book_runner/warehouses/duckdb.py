@@ -180,6 +180,10 @@ MARKER_MODE = 0o644
 # Metadata refresh and the final commit share one transaction. Give large prunes
 # ten minutes while still bounding a native wait on step-written bytes.
 PRUNE_TIMEOUT_SECONDS = 600
+# Row previews one child session reads, and how many sessions may fail before
+# the rest are left out: at most two minutes of the build lock are lost.
+PREVIEW_BATCH = 32
+PREVIEW_REFUSALS = 4
 
 
 @dataclass
@@ -977,15 +981,26 @@ class DuckdbWarehouse(PruningWarehouse):
     def read_model_previews(
         self, relations: Mapping[str, ModelPreviewRelation]
     ) -> dict[str, PreviewRows]:
+        # One child session has one deadline, so a project that previews every
+        # model reads in batches, and a slow sample costs only its own batch.
         result: dict[str, PreviewRows] = {}
-        with native.session(self.native_configuration()) as child:
-            for model_id, relation in relations.items():
-                value = child.call(
-                    "model_preview", relation.descriptor, relation.publication_run
-                )
-                rows = preview_rows(value, len(relation.columns))
-                if rows is not None:
-                    result[model_id] = rows
+        pending = list(relations.items())
+        refused = 0
+        while pending and refused < PREVIEW_REFUSALS:
+            batch, pending = pending[:PREVIEW_BATCH], pending[PREVIEW_BATCH:]
+            try:
+                with native.session(self.native_configuration()) as child:
+                    for model_id, relation in batch:
+                        value = child.call(
+                            "model_preview",
+                            relation.descriptor,
+                            relation.publication_run,
+                        )
+                        rows = preview_rows(value, len(relation.columns))
+                        if rows is not None:
+                            result[model_id] = rows
+            except (native.WarehouseRefusalError, WarehouseError):
+                refused += 1
         return result
 
     def profile_model(self, relation: ModelPreviewRelation) -> ModelProfile | None:

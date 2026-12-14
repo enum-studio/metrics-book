@@ -1,11 +1,15 @@
 """Only reviewed fields on a current physical model can be sampled."""
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import duckdb
+import pytest
 
 from metrics_book_runner.catalog.graph import (
     Edge,
@@ -18,11 +22,14 @@ from metrics_book_runner.catalog.graph import (
 from metrics_book_runner.catalog.model_preview import (
     ModelPreview,
     demo_profile_relations,
+    every_model,
     model_preview_relations,
     raw_preview_relations,
     reviewed_preview_scope,
 )
 from metrics_book_runner.jobs.catalog import encoded_previews
+from metrics_book_runner.warehouses import duckdb as warehouse_module
+from metrics_book_runner.warehouses import native
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation
 
@@ -109,6 +116,203 @@ def test_unknown_input_denies_private_preview_and_downstream_models() -> None:
     }
     model["raw_code"] = model["compiled_code"] = 'select status from "private"."orders"'
     assert reviewed_preview_scope(manifest, graph, "postgres") == {}
+
+
+def seeded_project() -> tuple[dict[str, Any], Graph]:
+    """orders reads a source and a seed through a macro; rates reads the seed
+    alone and serves another dataset."""
+    raw_id, seed_id = "source.project.raw.orders", "seed.project.markets"
+    table = raw_table_id("raw", "orders")
+    graph = Graph(
+        [
+            Node(MODEL, "dbt_model", "staging", "orders", datasets=("sales",)),
+            Node("dbt_model:rates", "dbt_model", "mart", "rates", datasets=("fx",)),
+            Node(table, "raw_table", "raw", "orders", datasets=("sales",)),
+        ],
+        [Edge(MODEL, table, "table", "depends_on")],
+    )
+
+    def model(name: str, depends: list[str], compiled: str) -> dict[str, Any]:
+        return {
+            "name": name,
+            "resource_type": "model",
+            "package_name": "project",
+            "config": {"materialized": "table"},
+            "depends_on": {"nodes": depends},
+            "relation_name": f'"build"."staging"."{name}"',
+            "raw_code": "select {{ clean_status() }} from {{ ref('markets') }}",
+            "compiled_code": compiled,
+            "columns": {},
+        }
+
+    manifest: dict[str, Any] = {
+        "metadata": {"project_name": "project"},
+        "sources": {
+            raw_id: {
+                "source_name": "raw",
+                "name": "orders",
+                "schema": "raw",
+                "identifier": "orders",
+                "relation_name": '"build"."raw"."orders"',
+            }
+        },
+        "nodes": {
+            seed_id: {
+                "name": "markets",
+                "resource_type": "seed",
+                "package_name": "project",
+                "relation_name": '"build"."staging"."markets"',
+                "columns": {"code": {}},
+            },
+            "model.project.orders": model(
+                "orders",
+                [raw_id, seed_id],
+                "with found as (select * from build.raw.orders) "
+                "select if(status = 'x', null, md5(status)) as status "
+                "from found join build.staging.markets using (code)",
+            ),
+            "model.project.rates": model(
+                "rates", [seed_id], "select code from build.staging.markets"
+            ),
+        },
+    }
+    return manifest, graph
+
+
+def test_a_macro_and_a_seed_keep_the_preview_scope_of_every_reader() -> None:
+    manifest, graph = seeded_project()
+    # The seed carries the datasets of every model that reads it, as a raw table
+    # does, so a reader of either model needs both.
+    assert reviewed_preview_scope(manifest, graph, "duckdb") == {
+        MODEL: ("fx", "sales"),
+        "dbt_model:rates": ("fx", "sales"),
+    }
+
+
+@pytest.mark.parametrize(
+    "compiled",
+    [
+        "select status from build.raw.salaries",
+        "select status from build.raw.orders where id in (select id from hr.pay)",
+        "select peek(status) as status from build.raw.orders",
+        "select main.peek(status) as status from build.raw.orders",
+        "select * from query('select * from build.raw.salaries')",
+        "select * from read_csv('/data/salaries.csv')",
+        "select status from build.raw.orders; select 1",
+        "select status from",
+    ],
+)
+def test_a_macro_that_reads_anything_undeclared_loses_the_preview(
+    compiled: str,
+) -> None:
+    manifest, graph = seeded_project()
+    manifest["nodes"]["model.project.orders"]["compiled_code"] = compiled
+    assert MODEL not in reviewed_preview_scope(manifest, graph, "duckdb")
+
+
+def test_a_hook_or_a_private_seed_loses_the_preview() -> None:
+    manifest, graph = seeded_project()
+    orders = manifest["nodes"]["model.project.orders"]
+    orders["config"]["post-hook"] = [
+        {"sql": "insert into {{ this }} select * from build.raw.salaries"}
+    ]
+    assert MODEL not in reviewed_preview_scope(manifest, graph, "duckdb")
+    orders["config"]["post-hook"] = [{"sql": "grant select on {{ this }} to reader"}]
+    assert MODEL in reviewed_preview_scope(manifest, graph, "duckdb")
+    manifest["nodes"]["model.package.log"] = {
+        "name": "log",
+        "resource_type": "model",
+        "package_name": "package",
+        "config": {"post-hook": [{"sql": "insert into staging.orders select 1"}]},
+        "depends_on": {"nodes": []},
+    }
+    assert reviewed_preview_scope(manifest, graph, "duckdb") == {}
+    del manifest["nodes"]["model.package.log"]
+    seed = manifest["nodes"]["seed.project.markets"]
+    seed["columns"]["code"] = {"meta": {"pii": True}}
+    assert reviewed_preview_scope(manifest, graph, "duckdb") == {}
+
+
+def test_every_model_takes_the_first_twelve_fields_no_flag_keeps_out() -> None:
+    names = ["salary", "restricted", "absent", *(f"field_{n:02d}" for n in range(14))]
+    declared: dict[str, dict[str, Any]] = {name: {} for name in names}
+    declared["restricted"] = {"meta": {"sensitivity": "restricted"}}
+    item = {
+        "name": "orders",
+        "resource_type": "model",
+        "package_name": "project",
+        "columns": declared,
+    }
+    manifest: dict[str, Any] = {
+        "metadata": {"project_name": "project"},
+        "nodes": {"model.project.orders": item},
+    }
+    catalog = {
+        "nodes": {
+            "model.project.orders": {
+                "columns": {n: {"name": n} for n in (*names, "new") if n != "absent"}
+            }
+        }
+    }
+    graph = Graph(
+        [
+            Node(
+                "policy_tag:secret",
+                "policy_tag",
+                "semantic",
+                "secret",
+                attrs={"mask": "deny"},
+            ),
+            *(
+                Node(
+                    dbt_column_id("orders", name),
+                    "dbt_column",
+                    "staging",
+                    name,
+                    attrs={"policy_tags": ["secret"]} if name == "salary" else {},
+                )
+                for name in (*names, "new")
+            ),
+        ]
+    )
+    assert every_model(manifest, catalog, graph) == {
+        "orders": tuple(f"field_{n:02d}" for n in range(12))
+    }
+    item["config"] = {"meta": {"hidden": True}}
+    assert every_model(manifest, catalog, graph) == {}
+
+
+def test_a_failed_batch_keeps_the_previews_of_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[int] = []
+
+    class Child:
+        def call(self, _: str, descriptor: dict[str, Any], __: str) -> object:
+            if descriptor["alias"] == "orders_1":
+                raise native.WarehouseRefusalError("warehouse_child_timeout", 30_000)
+            return [["paid"]]
+
+    @contextmanager
+    def session(_: list[str]) -> Iterator[Child]:
+        opened.append(1)
+        yield Child()
+
+    monkeypatch.setattr(native, "session", session)
+    monkeypatch.setattr(warehouse_module, "PREVIEW_BATCH", 2)
+    warehouse = DuckdbWarehouse(
+        build_path=tmp_path / "build.duckdb", marts=tmp_path / "marts"
+    )
+    relations = {
+        f"orders_{n}": ModelPreviewRelation(
+            f"orders_{n}", "staging", f"orders_{n}", ("status",), RUN, False, False
+        )
+        for n in range(5)
+    }
+    assert warehouse.read_model_previews(relations) == {
+        f"orders_{n}": [["paid"]] for n in (0, 2, 3, 4)
+    }
+    assert len(opened) == 3
 
 
 def test_the_versions_of_one_model_get_no_preview_scope() -> None:
