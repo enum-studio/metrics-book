@@ -5,6 +5,7 @@ import {
   DAY_TURN_MS,
   compileDigest,
   compiledSqlCache,
+  compiledHere,
   compiledSqlHorizon,
   compiledSqlDay,
   compiledSqlKey,
@@ -384,12 +385,13 @@ it("never serves a key from 23:59 UTC at 00:00", () => {
 });
 
 describe("compiledSqlCache", () => {
+  const held = (sql: string) => compiledHere({ sql });
   it("keeps SQL until its TTL, then forgets it", () => {
     let now = 0;
     const cache = compiledSqlCache({ ttlMs: 1000, now: () => now });
-    cache.set("k", "select 1");
+    cache.set("k", held("select 1"));
     now = 999;
-    expect(cache.get("k")).toBe("select 1");
+    expect(cache.get("k")?.sql).toBe("select 1");
     now = 1000;
     expect(cache.get("k")).toBeUndefined();
     expect(cache.size).toBe(0);
@@ -398,32 +400,32 @@ describe("compiledSqlCache", () => {
 
   it("drops the least recently used entry past its count", () => {
     const cache = compiledSqlCache({ entries: 2 });
-    cache.set("a", "select a");
-    cache.set("b", "select b");
-    expect(cache.get("a")).toBe("select a");
-    cache.set("c", "select c");
+    cache.set("a", held("select a"));
+    cache.set("b", held("select b"));
+    expect(cache.get("a")?.sql).toBe("select a");
+    cache.set("c", held("select c"));
     expect(cache.get("b")).toBeUndefined();
-    expect(cache.get("a")).toBe("select a");
-    expect(cache.get("c")).toBe("select c");
+    expect(cache.get("a")?.sql).toBe("select a");
+    expect(cache.get("c")?.sql).toBe("select c");
     expect(cache.size).toBe(2);
   });
 
   it("keeps its SQL within its bytes, and never one SQL over an eighth of them", () => {
     const cache = compiledSqlCache({ bytes: 800 });
-    cache.set("big", "x".repeat(51));
+    cache.set("big", held("x".repeat(51)));
     expect(cache.get("big")).toBeUndefined();
     for (const name of ["a", "b", "c", "d", "e", "f", "g", "h", "i"])
-      cache.set(name, "x".repeat(50));
+      cache.set(name, held("x".repeat(50)));
     expect(cache.bytes).toBeLessThanOrEqual(800);
     expect(cache.size).toBe(8);
     expect(cache.get("a")).toBeUndefined();
-    expect(cache.get("i")).toBe("x".repeat(50));
+    expect(cache.get("i")?.sql).toBe("x".repeat(50));
   });
 
   it("forgets a deleted or replaced entry's bytes", () => {
     const cache = compiledSqlCache();
-    cache.set("k", "select 1");
-    cache.set("k", "select 22");
+    cache.set("k", held("select 1"));
+    cache.set("k", held("select 22"));
     expect(cache.bytes).toBe("select 22".length * 2);
     cache.delete("k");
     expect(cache.get("k")).toBeUndefined();

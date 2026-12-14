@@ -22,6 +22,7 @@ import { createOpsJobs } from "./ops-jobs.js";
 import { createOpsQueries } from "./ops-queries.js";
 import { createOpsWork } from "./ops-work.js";
 import { warmPlanParser } from "../semantic/plan-syntax.js";
+import { recordRecheck } from "./compile-pages-ahead.js";
 import { compiledSqlCache } from "./compiled-sql.js";
 import { sharedCompiledSql, type PlannedPages } from "./compiled-sql-store.js";
 import { keptAnswerStore } from "./kept-answer-store.js";
@@ -45,6 +46,8 @@ export function createOpsRuntime(deps: {
   limiter: RateLimiter;
   catalog: DatasetCatalog;
   admitWarehouseQuery?: () => Promise<void>;
+  /** Derived from AUTH_SECRET: without it no stored compiled SQL is read back. */
+  maskingKey?: Buffer | undefined;
   /** Readers' anfra admission, which compiles ahead wait behind. */
   admission?: AheadAdmission;
   healthIntervalMs?: number;
@@ -113,6 +116,8 @@ export function createOpsRuntime(deps: {
     ...(deps.admission && { admission: deps.admission }),
     catalog: deps.catalog,
     logger: deps.logger,
+    maskingKey: deps.maskingKey,
+    rechecked: (batch) => recordRecheck(deps.audit, batch),
   });
   let result: { databaseOk: boolean; at: number } | undefined;
   let lastHealthy: number | undefined;
@@ -156,7 +161,11 @@ export function createOpsRuntime(deps: {
           const seen = anfraInstances.get(each.address);
           const fresh =
             seen === undefined ? !first || downAtBoot : each.instance !== seen;
-          if (fresh) void compiledSql.reprobe(each.address || undefined);
+          if (fresh) {
+            // What memory holds may be another compiler's SQL.
+            if (!first) compiledSql.anfraRestarted();
+            void compiledSql.reprobe(each.address || undefined);
+          }
           anfraInstances.set(each.address, each.instance);
         }
       },

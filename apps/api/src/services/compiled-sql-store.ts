@@ -1,8 +1,15 @@
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
 import type { Logger } from "../log.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { passthroughOffList } from "../semantic/passthrough.js";
+import { parseCompiledColumns } from "../semantic/parse.js";
 import { queryTransforms } from "../semantic/query-input.js";
+import {
+  canonicalJson,
+  RunnableSql,
+  SERVED_DATA_SOURCE,
+} from "../semantic/runnable-sql.js";
 import { SOURCE_CHECK_PREFIX } from "./query-masking.js";
 import {
   AHEAD_PER_PROCESS,
@@ -10,6 +17,7 @@ import {
   aheadProcesses,
   aheadOfMidnightAt,
   compileAhead,
+  readersIdle,
   type AheadAdmission,
   type AheadReport,
   type AheadRequest,
@@ -18,22 +26,34 @@ import {
   DAY_TURN_MS,
   compileDigest,
   type CompileDigests,
+  compiledHere,
   compiledSqlDay,
   compiledSqlHorizon,
   compiledSqlKey,
+  hasCalendarBound,
+  hasIntradayBound,
   nextUtcDayOf,
   utcDayOf,
   type CompiledSql,
+  type CompiledRecheck,
   type CompiledSqlCache,
+  type KeptSql,
   type SharedCompile,
 } from "./compiled-sql.js";
 
 // Compiled SQL kept in Postgres, so every api process, and the next one after
 // a restart or a deploy, reads what one of them compiled instead of asking
 // anfra again (docs/specs/2026-12-02-compile-each-query-once.md, "Shared
-// across processes"). A row holds SQL and what it was compiled from; never a
-// decision, a mask or a row of data. Every request still proves the SQL
-// before anfra runs it, and requires the SQL anfra streams to equal it.
+// across processes"). A row holds SQL, its columns and what it was compiled
+// from; never a decision, a mask or a row of data. Every request still proves
+// the SQL before anfra runs it.
+//
+// anfra may run a row's SQL without compiling it again
+// (docs/specs/2026-12-13-run-compiled-sql.md), so a row counts only under a
+// MAC the api alone can make, over every field that decides what runs. It is
+// checked before a row enters memory, on every way in: a read on a miss, the
+// boot's preload and the compile ahead's look-up. Without a masking key no
+// row is read back.
 
 /** At most this many rows; the least recently used go first. */
 export const STORED_COMPILES = 5000;
@@ -88,7 +108,85 @@ const DROPPED_MS = 60_000;
 /** How often the compiler stamp is read again. */
 const COMPILER_READ_MS = 10 * 60_000;
 
-type Row = { sql: string; touch: boolean };
+/** A row's columns text at most, as its input's. */
+const STORED_COLUMNS_BYTES = 65_536;
+/** Keys this process has compiled again after running their held SQL. */
+const RECHECKED = 10_000;
+/** Compiles waiting to check held SQL; past this the next read asks again. */
+const RECHECKS_WAITING = 500;
+/**
+ * SQL this process saw anfra replace. Past this many, no stored row is read
+ * back at all: a refused row is never let in by forgetting it.
+ */
+const REFUSED_SQL = 10_000;
+
+/** What a row's MAC covers: every field but when it was last used. */
+type MacFields = {
+  key: string;
+  compiler: string;
+  dataset: string;
+  aql: string;
+  input: unknown;
+  semantic_source_digest: string;
+  utc_day: string;
+  data_source: string | null;
+  columns: string | null;
+  sql: string;
+};
+type StoredRow = MacFields & { mac: string | null };
+const ROW_FIELDS = `key, compiler, dataset, aql, input, semantic_source_digest,
+  utc_day::text as utc_day, data_source, columns, sql, mac`;
+
+/**
+ * The key a row's MAC is made under: expanded from the masking key by HKDF
+ * with its own info, never the masking key or an HMAC of it over a value,
+ * which a sha256 mask shows readers.
+ */
+const macKeyOf = (key: Buffer): Buffer =>
+  Buffer.from(
+    hkdfSync(
+      "sha256",
+      key,
+      Buffer.alloc(0),
+      "metrics-book compiled sql mac",
+      32,
+    ),
+  );
+
+/**
+ * The MAC's message holds `input` in one canonical form: Postgres rewrites
+ * jsonb, so the bytes written are not the bytes read.
+ */
+const macOf = (macKey: Buffer, row: MacFields): string =>
+  createHmac("sha256", macKey)
+    .update(
+      JSON.stringify([
+        "metrics-book compiled sql v1",
+        row.key,
+        row.compiler,
+        row.dataset,
+        row.aql,
+        canonicalJson(row.input ?? null),
+        row.semantic_source_digest,
+        row.utc_day,
+        row.data_source,
+        row.columns,
+        row.sql,
+      ]),
+    )
+    .digest("hex");
+
+function macHolds(macKey: Buffer, row: StoredRow): boolean {
+  if (row.mac === null) return false;
+  const expected = Buffer.from(macOf(macKey, row), "hex");
+  const given = Buffer.from(row.mac, "hex");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+const sqlHash = (sql: string) => createHash("sha256").update(sql).digest("hex");
+
+/** One batch of held SQL compiled again: counts only, never a request. */
+export type RecheckReport = { checked: number; changed: number; ms: number };
 
 /**
  * The compiler a row was compiled by: anfra's version and the week start the
@@ -131,7 +229,19 @@ export function sharedCompiledSql(options: {
   now?: () => number;
   /** How long boot waits for its compiles: BOOT_COMPILE_MS, shorter in tests. */
   bootMs?: number;
+  /** From AUTH_SECRET; without it no row is MACed or read back. */
+  maskingKey?: Buffer | undefined;
+  /** Writes one batch's audit row. */
+  rechecked?: (report: RecheckReport) => Promise<void>;
 }): CompiledSql & {
+  recheck(check: CompiledRecheck): void;
+  /**
+   * An anfra process restarted: what memory holds may be another compiler's,
+   * so it is dropped, and the compiler is read again.
+   */
+  anfraRestarted(): void;
+  /** Waits for the checks asked for so far. */
+  settled(): Promise<void>;
   /** The compiler stamp in use, or null while anfra cannot say. */
   compiler: () => Promise<string | null>;
   /**
@@ -175,7 +285,28 @@ export function sharedCompiledSql(options: {
 } {
   const { memory, pool, engine, catalog, logger } = options;
   const now = options.now ?? Date.now;
+  const macKey =
+    options.maskingKey === undefined ? undefined : macKeyOf(options.maskingKey);
   const dropped = new Map<string, number>();
+  // SQL anfra replaced in this process, by key and SQL: its row may be put
+  // back with the MAC it had, and is refused for the life of the process.
+  const refused = new Set<string>();
+  const refuse = (key: string, sql: string) => {
+    if (refused.size < REFUSED_SQL) refused.add(`${key}:${sqlHash(sql)}`);
+  };
+  // Keys whose held SQL was compiled again here, or is waiting to be.
+  const checked = new Set<string>();
+  // Nothing from before this moment is held or stored: another compiler, or
+  // an anfra that has since restarted, may have made it.
+  let forgotten = -1;
+  const forget = () => {
+    forgotten = performance.now();
+    memory.clear();
+    checked.clear();
+  };
+  const remember = (key: string, kept: KeptSql) => {
+    if (kept.at > forgotten) memory.set(key, kept);
+  };
   let stamp: Promise<string | null> | undefined;
   let stampAt = 0;
   let inserts = 0;
@@ -183,6 +314,7 @@ export function sharedCompiledSql(options: {
   // under a running api stops reading rows the old one compiled, and a
   // minute after a failed read.
   let stampOk = false;
+  let stampRead: string | undefined;
   const compiler = (): Promise<string | null> => {
     if (
       stamp === undefined ||
@@ -192,6 +324,10 @@ export function sharedCompiledSql(options: {
       stamp = compilerStamp(engine).then(
         (read) => {
           stampOk = true;
+          // Another compiler's SQL is never run: memory holds no stamp, so
+          // all of it goes.
+          if (stampRead !== undefined && stampRead !== read) forget();
+          stampRead = read;
           return read;
         },
         () => {
@@ -210,17 +346,103 @@ export function sharedCompiledSql(options: {
       code: sqlState(error),
     });
   };
-  const store = async (key: string, sql: string, shared: SharedCompile) => {
+  const deleteRow = (row: {
+    key: string;
+    compiler: string;
+    mac: string | null;
+  }) =>
+    pool.query(
+      "delete from compiled_sql where key = $1 and compiler = $2 and mac is not distinct from $3",
+      [row.key, row.compiler, row.mac],
+    );
+  /**
+   * A row as memory may hold it, or undefined: a wrong or missing MAC, SQL
+   * anfra replaced, or another data source. A row that fails its MAC is
+   * deleted and logged, never proved.
+   */
+  const refusedRow = (row: StoredRow) => {
+    logger.warn("compiled SQL row refused", {
+      reason: row.mac === null ? "mac_missing" : "mac_wrong",
+    });
+  };
+  const trusted = (
+    row: StoredRow,
+    /** performance.now() before the compiler its row is read by was known. */
+    at: number,
+    onRefused: (row: StoredRow) => void = refusedRow,
+  ): KeptSql | undefined => {
+    if (macKey === undefined || refused.size >= REFUSED_SQL) return undefined;
+    if (!macHolds(macKey, row)) {
+      onRefused(row);
+      void deleteRow(row).catch(failed("delete"));
+      return undefined;
+    }
+    if (
+      row.data_source !== SERVED_DATA_SOURCE ||
+      refused.has(`${row.key}:${sqlHash(row.sql)}`)
+    )
+      return undefined;
+    const kept: KeptSql = { sql: row.sql, origin: "stored", at };
+    if (row.columns === null) return kept;
+    const input =
+      row.input === null ? undefined : queryTransforms.safeParse(row.input);
+    if (input?.success === false) return kept;
+    try {
+      return {
+        ...kept,
+        run: RunnableSql.fromStore(
+          { dataset: row.dataset, aql: row.aql, input: input?.data },
+          row.sql,
+          parseCompiledColumns(JSON.parse(row.columns), "compiled_sql.columns"),
+        ),
+      };
+    } catch {
+      // Columns another version of the api wrote: the SQL runs as AQL.
+      return kept;
+    }
+  };
+  const store = async (key: string, kept: KeptSql, shared: SharedCompile) => {
     const stamp = await compiler();
-    if (stamp === null || Buffer.byteLength(sql) > STORED_SQL_BYTES) return;
+    // Only a compile this process made is written, so a MAC is only ever
+    // made over SQL anfra answered here.
+    if (
+      stamp === null ||
+      kept.origin !== "compiled" ||
+      kept.at <= forgotten ||
+      Buffer.byteLength(kept.sql) > STORED_SQL_BYTES
+    )
+      return;
+    const described = kept.run && canonicalJson(kept.run.columns);
+    const row: MacFields = {
+      key,
+      compiler: stamp,
+      dataset: shared.dataset,
+      aql: shared.aql,
+      input: shared.input ?? null,
+      semantic_source_digest: shared.semanticSourceDigest,
+      utc_day: shared.utcDay,
+      data_source: SERVED_DATA_SOURCE,
+      columns:
+        described !== undefined &&
+        Buffer.byteLength(described) <= STORED_COLUMNS_BYTES
+          ? described
+          : null,
+      sql: kept.sql,
+    };
     // A row compiled ahead keeps its read's age, never a later one.
     await pool.query(
       `insert into compiled_sql
-         (key, compiler, dataset, aql, input, semantic_source_digest, utc_day, sql, used_at)
+         (key, compiler, dataset, aql, input, semantic_source_digest, utc_day, sql, used_at,
+          data_source, columns, mac)
        values ($1, $2, $3, $4, $5, $6, $7, $8,
-               least(coalesce($9::timestamptz, clock_timestamp()), clock_timestamp()))
+               least(coalesce($9::timestamptz, clock_timestamp()), clock_timestamp()),
+               $10, $11, $12)
        on conflict (key, compiler) do update
          set sql = excluded.sql,
+             utc_day = excluded.utc_day,
+             data_source = excluded.data_source,
+             columns = excluded.columns,
+             mac = excluded.mac,
              used_at = greatest(compiled_sql.used_at, excluded.used_at)`,
       [
         key,
@@ -230,8 +452,11 @@ export function sharedCompiledSql(options: {
         shared.input === undefined ? null : JSON.stringify(shared.input),
         shared.semanticSourceDigest,
         shared.utcDay,
-        sql,
+        kept.sql,
         shared.usedAt ?? null,
+        row.data_source,
+        row.columns,
+        macKey === undefined ? null : macOf(macKey, row),
       ],
     );
     inserts += 1;
@@ -249,23 +474,27 @@ export function sharedCompiledSql(options: {
   const shared: CompiledSql = {
     async get(key, stored = true) {
       const kept = memory.get(key);
-      if (kept !== undefined || !stored) return kept;
+      if (kept !== undefined || !stored || macKey === undefined) return kept;
       const until = dropped.get(key);
       if (until !== undefined) {
         if (until > now()) return undefined;
         dropped.delete(key);
       }
+      const at = performance.now();
       const stamp = await compiler();
       if (stamp === null) return undefined;
       try {
-        const { rows } = await pool.query<Row>(
-          `select sql, used_at < clock_timestamp() - make_interval(secs => $3) as touch
+        const { rows } = await pool.query<StoredRow & { touch: boolean }>(
+          `select ${ROW_FIELDS},
+                  used_at < clock_timestamp() - make_interval(secs => $3) as touch
              from compiled_sql where key = $1 and compiler = $2`,
           [key, stamp, TOUCH_MS / 1000],
         );
         const row = rows[0];
-        if (row === undefined) return undefined;
-        memory.set(key, row.sql);
+        const held = row && trusted(row, at);
+        if (row === undefined || held === undefined || at <= forgotten)
+          return undefined;
+        remember(key, held);
         if (row.touch)
           void pool
             .query(
@@ -273,18 +502,19 @@ export function sharedCompiledSql(options: {
               [key, stamp],
             )
             .catch(failed("touch"));
-        return row.sql;
+        return held;
       } catch (error) {
         failed("read")(error);
         return undefined;
       }
     },
     set(key, sql, kept) {
-      memory.set(key, sql);
+      remember(key, sql);
       dropped.delete(key);
       if (kept !== undefined) void store(key, sql, kept).catch(failed("write"));
     },
-    delete(key) {
+    delete(key, sql) {
+      if (sql !== undefined) refuse(key, sql);
       memory.delete(key);
       dropped.set(key, now() + DROPPED_MS);
       void pool
@@ -331,19 +561,108 @@ export function sharedCompiledSql(options: {
     });
     return reprobing;
   };
+  // Held SQL that ran without a compile, compiled again behind readers, one
+  // at a time, and one audit row a batch.
+  const waiting: CompiledRecheck[] = [];
+  let checking: Promise<void> | undefined;
+  const keyNow = (check: CompiledRecheck) =>
+    compiledSqlKey(
+      {
+        ...check.request,
+        semanticSourceDigest:
+          compileDigest(catalog, check.request.dataset) ?? null,
+      },
+      check.day === undefined
+        ? undefined
+        : compiledSqlDay({ anyDay: false, oneDay: true }, now()),
+    );
+  /** Whether anfra's SQL for the key differs from the SQL that ran, or undefined unread. */
+  const recheckOne = async (
+    check: CompiledRecheck,
+  ): Promise<boolean | undefined> => {
+    // A key of another day or definition is no reader's now: anfra would
+    // compile something else for it, which says nothing of the SQL that ran.
+    if (keyNow(check) !== check.key) return undefined;
+    const fresh = compiledHere(await engine.compile(check.request));
+    if (keyNow(check) !== check.key) return undefined;
+    if (fresh.sql === check.sql) return false;
+    logger.warn(
+      "anfra compiled SQL other than the held SQL it ran; replacing it",
+      { dataset: check.request.dataset, reason: "compiled_plan_changed" },
+    );
+    // The old row goes before the fresh one is written, never after it.
+    refuse(check.key, check.sql);
+    memory.delete(check.key);
+    dropped.set(check.key, now() + DROPPED_MS);
+    await pool.query("delete from compiled_sql where key = $1", [check.key]);
+    check.changed?.();
+    const { anyDay } = compiledSqlHorizon(
+      catalog,
+      check.request.aql,
+      check.request.input,
+    );
+    if (
+      hasIntradayBound(fresh.sql) ||
+      (!anyDay && check.day === undefined && hasCalendarBound(fresh.sql))
+    )
+      return true;
+    remember(check.key, fresh);
+    if (check.shared !== undefined) {
+      await store(check.key, fresh, check.shared);
+      dropped.delete(check.key);
+    }
+    return true;
+  };
+  const recheckAll = async () => {
+    const started = now();
+    const report: RecheckReport = { checked: 0, changed: 0, ms: 0 };
+    for (;;) {
+      await readersIdle(options.admission, stopped);
+      const check = closed ? undefined : waiting.shift();
+      if (check === undefined) break;
+      const id = `${check.key}:${sqlHash(check.sql)}`;
+      try {
+        const changed = await recheckOne(check);
+        if (changed === undefined) checked.delete(id);
+        else report.checked += 1;
+        if (changed === true) report.changed += 1;
+      } catch (error) {
+        // Refused or failed: the next read of the held SQL asks again.
+        checked.delete(id);
+        logger.warn("held compiled SQL not checked", { code: sqlState(error) });
+      }
+    }
+    report.ms = now() - started;
+    if (report.checked > 0)
+      await options.rechecked?.(report).catch(failed("audit"));
+  };
+  const recheck = (check: CompiledRecheck) => {
+    const id = `${check.key}:${sqlHash(check.sql)}`;
+    if (closed || checked.has(id) || waiting.length >= RECHECKS_WAITING) return;
+    if (checked.size >= RECHECKED)
+      checked.delete(checked.values().next().value ?? "");
+    checked.add(id);
+    waiting.push(check);
+    // Once the batch before it has ended, so none is left waiting.
+    checking = (checking ?? Promise.resolve()).then(() =>
+      waiting.length > 0 ? recheckAll() : undefined,
+    );
+  };
   let preloaded: string[] = [];
   // Reads what is kept without marking it read: compiling ahead is not a
   // reader.
-  const keptUnread = async (key: string): Promise<string | undefined> => {
+  const keptUnread = async (key: string): Promise<KeptSql | undefined> => {
     const kept = memory.get(key);
-    if (kept !== undefined) return kept;
+    if (kept !== undefined || macKey === undefined) return kept;
+    const at = performance.now();
     const stamp = await compiler();
     if (stamp === null) return undefined;
-    const { rows } = await pool.query<{ sql: string }>(
-      "select sql from compiled_sql where key = $1 and compiler = $2",
+    const { rows } = await pool.query<StoredRow>(
+      `select ${ROW_FIELDS} from compiled_sql where key = $1 and compiler = $2`,
       [key, stamp],
     );
-    return rows[0]?.sql;
+    const held = rows[0] && trusted(rows[0], at);
+    return at <= forgotten ? undefined : held;
   };
   // One compile ahead of midnight at a time; it stops at the day's turn.
   let ahead: Promise<AheadReport | undefined> | undefined;
@@ -400,8 +719,8 @@ export function sharedCompiledSql(options: {
     engine,
     catalog,
     get: keptUnread,
-    keep: async (key: string, sql: string, kept: SharedCompile) => {
-      memory.set(key, sql);
+    keep: async (key: string, sql: KeptSql, kept: SharedCompile) => {
+      remember(key, sql);
       await store(key, sql, kept);
     },
     ...(options.admission && { admission: options.admission }),
@@ -415,6 +734,14 @@ export function sharedCompiledSql(options: {
     }));
   return {
     ...shared,
+    recheck,
+    settled: async () => {
+      await checking;
+    },
+    anfraRestarted: () => {
+      forget();
+      stamp = undefined;
+    },
     compiler,
     reprobe,
     aheadOfMidnight,
@@ -428,7 +755,7 @@ export function sharedCompiledSql(options: {
       closed = true;
       if (aheadTimer !== undefined) clearTimeout(aheadTimer);
       aheadTimer = undefined;
-      await Promise.all([reprobing, ahead]);
+      await Promise.all([reprobing, ahead, checking]);
     },
     recentDatasets: async (limit) =>
       (await probeOrder(pool, catalog)).slice(0, limit),
@@ -482,6 +809,8 @@ export function sharedCompiledSql(options: {
           compiler,
           store,
           prune,
+          trusted,
+          remember,
           keep: (sql) => {
             preloaded = sql;
           },
@@ -628,8 +957,16 @@ async function warmCompiledSql(
   },
   own: {
     compiler: () => Promise<string | null>;
-    store: (key: string, sql: string, shared: SharedCompile) => Promise<void>;
+    store: (key: string, sql: KeptSql, shared: SharedCompile) => Promise<void>;
     prune: () => Promise<unknown>;
+    /** Keeps SQL in memory, unless anfra restarted since it was had. */
+    remember: (key: string, kept: KeptSql) => void;
+    /** A row as memory may hold it, once its MAC checked. */
+    trusted: (
+      row: StoredRow,
+      at: number,
+      onRefused?: (row: StoredRow) => void,
+    ) => KeptSql | undefined;
     /** Gets the SQL read back, the most recently used first. */
     keep?: (sql: string[]) => void;
     /** Stops the compiles still running after it serves, at shutdown. */
@@ -650,6 +987,7 @@ async function warmCompiledSql(
     ms: 0,
   };
   const digest = catalog.semanticSourceDigest;
+  const at = performance.now();
   const stamp = await own.compiler();
   if (digest === undefined || stamp === null) return report;
   const utcDay = utcDayOf(now());
@@ -659,12 +997,14 @@ async function warmCompiledSql(
   try {
     await own.prune();
     // Bounded in bytes as well as rows: Postgres holds up to 256 KiB a row.
-    const kept = await pool.query<{ key: string; sql: string }>(
-      `select key, sql from (
-         select key, sql, used_at,
+    // A row without a MAC is left out here and compiled again below.
+    const kept = await pool.query<StoredRow>(
+      `select ${ROW_FIELDS} from (
+         select compiled_sql.*,
                 sum(octet_length(sql)) over (order by used_at desc, key) as bytes
            from compiled_sql
-          where compiler = $1 and semantic_source_digest = ${CURRENT_DIGEST}
+          where mac is not null
+            and compiler = $1 and semantic_source_digest = ${CURRENT_DIGEST}
             and octet_length(sql) <= $3 / 8
           order by used_at desc, key
           limit $4) kept
@@ -672,9 +1012,22 @@ async function warmCompiledSql(
         order by used_at desc, key`,
       [stamp, digest, PRELOADED_SQL_BYTES, PRELOADED_COMPILES, named, digests],
     );
-    for (const row of kept.rows.toReversed()) memory.set(row.key, row.sql);
-    report.preloaded = kept.rows.length;
-    own.keep?.(kept.rows.map((row) => row.sql));
+    // Counted, not logged one by one: a new AUTH_SECRET refuses every row.
+    let refused = 0;
+    const held = kept.rows.flatMap((row) => {
+      const checked = own.trusted(row, at, () => {
+        refused += 1;
+      });
+      return checked === undefined ? [] : [{ key: row.key, kept: checked }];
+    });
+    if (refused > 0)
+      logger.warn("compiled SQL rows refused", {
+        reason: "mac_wrong",
+        rows: refused,
+      });
+    for (const row of held.toReversed()) own.remember(row.key, row.kept);
+    report.preloaded = held.length;
+    own.keep?.(held.map((row) => row.kept.sql));
     const processes = await aheadProcesses(engine);
     const asked = await pool.query<{
       dataset: string;
@@ -685,11 +1038,11 @@ async function warmCompiledSql(
     }>(
       `select dataset, aql, input, changed, used_at from (
          select distinct on (dataset, aql, input) dataset, aql, input, used_at,
-                (compiler <> $1
+                (compiler <> $1 or mac is null
                  or semantic_source_digest <> ${CURRENT_DIGEST_AT_7}) as changed
            from compiled_sql
           where used_at > clock_timestamp() - make_interval(days => $4)
-            and (compiler <> $1
+            and (compiler <> $1 or mac is null
                  or semantic_source_digest <> ${CURRENT_DIGEST_AT_7}
                  or utc_day <> $5::date)
           order by dataset, aql, input, used_at desc) asked
@@ -756,8 +1109,8 @@ async function warmCompiledSql(
         engine,
         catalog,
         get: (key: string) => memory.get(key),
-        keep: async (key: string, sql: string, shared: SharedCompile) => {
-          memory.set(key, sql);
+        keep: async (key: string, sql: KeptSql, shared: SharedCompile) => {
+          own.remember(key, sql);
           await own.store(key, sql, shared);
         },
         ...(context.admission && { admission: context.admission }),
@@ -872,8 +1225,8 @@ async function compileNextDay(
   },
   own: {
     compiler: () => Promise<string | null>;
-    get: (key: string) => string | undefined | Promise<string | undefined>;
-    store: (key: string, sql: string, shared: SharedCompile) => Promise<void>;
+    get: (key: string) => KeptSql | undefined | Promise<KeptSql | undefined>;
+    store: (key: string, sql: KeptSql, shared: SharedCompile) => Promise<void>;
     stop: () => boolean;
   },
 ): Promise<AheadReport | undefined> {

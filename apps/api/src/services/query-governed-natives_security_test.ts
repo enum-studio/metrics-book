@@ -1,3 +1,4 @@
+import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "./ui.js";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
@@ -76,23 +77,18 @@ function service(options: { showFails?: boolean } = {}) {
     authorizer,
     audit: fixture.audit,
     engine: {
-      ...serving.engine,
+      ...eachRun(serving.engine, (run, principal, request, onBatch) => {
+        read.calls += 1;
+        return run(principal, request, async (rows, signal) => {
+          read.rows += rows.length;
+          await onBatch(rows, signal);
+        });
+      }),
       show: (request) => {
         read.shows += 1;
         return options.showFails
           ? Promise.reject(new Error("anfra did not answer"))
           : serving.engine.show(request);
-      },
-      queryRows: (principal, request, onBatch) => {
-        read.calls += 1;
-        return serving.engine.queryRows(
-          principal,
-          request,
-          async (rows, signal) => {
-            read.rows += rows.length;
-            await onBatch(rows, signal);
-          },
-        );
       },
     },
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),

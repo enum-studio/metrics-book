@@ -1,0 +1,343 @@
+import { setTimeout as delay } from "node:timers/promises";
+import pg from "pg";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { roleUrl } from "../../test/database.js";
+import { createLogger } from "../log.js";
+import type { QueryTransforms } from "../semantic/query-input.js";
+import { RunnableSql, type CompiledColumn } from "../semantic/runnable-sql.js";
+import {
+  compiledHere,
+  compiledSqlCache,
+  compiledSqlKey,
+  type KeptSql,
+  utcDayOf,
+} from "./compiled-sql.js";
+import { type RecheckReport, sharedCompiledSql } from "./compiled-sql-store.js";
+
+// A stored compile may run without anfra compiling it again (AGENTS.md rule
+// 4), so a row of compiled_sql counts only under a MAC the api alone can
+// make. Real Postgres; every "process" is a store with a memory of its own.
+// The attacker here writes any row of the table, as the migrator can.
+
+const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
+const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
+afterAll(async () => {
+  await pool.end();
+  await migrator.end();
+});
+beforeEach(async () => {
+  logs.length = 0;
+  await migrator.query("delete from compiled_sql");
+});
+
+const DIGEST = "a".repeat(64);
+const KEY = Buffer.alloc(32, 7);
+const logs: string[] = [];
+const logger = createLogger("debug", (line) => logs.push(line));
+const COLUMNS: CompiledColumn[] = [
+  {
+    name: "n",
+    fieldName: "order_count",
+    modelId: "orders",
+    label: "Orders",
+    adhoc: false,
+    isMeasure: true,
+    aggregation: "count",
+    semantic_type: "number",
+  },
+];
+// Keys in an order jsonb does not keep.
+const INPUT = {
+  filters: [{ values: ["DK", "SE"], operator: "is", field: "orders.country" }],
+} as unknown as QueryTransforms;
+
+const request = (aql = "explore { measures { order_count } }") => ({
+  dataset: "ecommerce_sales",
+  aql,
+  input: INPUT,
+  semanticSourceDigest: DIGEST,
+  utcDay: utcDayOf(Date.now()),
+});
+type Asked = ReturnType<typeof request>;
+const compiled = (asked: Asked, sql: string): KeptSql =>
+  compiledHere({ sql, run: RunnableSql.fromCompile(asked, sql, COLUMNS) });
+
+function apiProcess(
+  options: {
+    maskingKey?: Buffer | undefined;
+    version?: () => string;
+    sql?: () => string;
+  } = {},
+) {
+  const compiles: string[] = [];
+  const reports: RecheckReport[] = [];
+  const store = sharedCompiledSql({
+    memory: compiledSqlCache(),
+    pool,
+    engine: {
+      weekStarts: "monday",
+      status: () =>
+        Promise.resolve({ ok: true, version: options.version?.() ?? "0.25.1" }),
+      compile: ({ dataset, aql, input }) => {
+        compiles.push(aql);
+        const sql = options.sql?.() ?? "select count(*) as n from fresh";
+        return Promise.resolve({
+          sql,
+          sql_hash: "",
+          run: RunnableSql.fromCompile({ dataset, aql, input }, sql, COLUMNS),
+        });
+      },
+    },
+    catalog: { semanticSourceDigest: DIGEST, fixedCalendarSource: true },
+    logger,
+    maskingKey: "maskingKey" in options ? options.maskingKey : KEY,
+    rechecked: (report) => {
+      reports.push(report);
+      return Promise.resolve();
+    },
+  });
+  return { store, compiles, reports };
+}
+
+const SQL = "select count(*) as n from marts.orders";
+const count = async () =>
+  (
+    await migrator.query<{ n: number }>(
+      "select count(*)::int as n from compiled_sql",
+    )
+  ).rows[0]?.n;
+const settled = async (rows: number) => {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if ((await count()) === rows) return;
+    await delay(20);
+  }
+  throw new Error(`expected ${String(rows)} rows`);
+};
+async function storedRow(asked: Asked = request(), sql = SQL) {
+  const key = compiledSqlKey(asked);
+  apiProcess().store.set(key, compiled(asked, sql), asked);
+  await settled(1);
+  return key;
+}
+
+describe("a stored compile", () => {
+  it("is SQL another process may run, with its columns, for the request it was compiled for", async () => {
+    const asked = request();
+    const key = await storedRow(asked);
+    const held = await apiProcess().store.get(key);
+    expect(held).toMatchObject({ sql: SQL, origin: "stored" });
+    expect(RunnableSql.is(held?.run)).toBe(true);
+    expect(held?.run?.origin).toBe("stored");
+    expect(held?.run?.columns).toEqual(COLUMNS);
+    expect(held?.run?.compiledFor(asked)).toBe(true);
+    expect(held?.run?.compiledFor({ ...asked, dataset: "other" })).toBe(false);
+  });
+
+  it.each([
+    ["sql", "'select secret as n from marts.other'"],
+    ["sql", "sql || ' '"],
+    ["columns", `replace(columns, 'order_count', 'customer_id')`],
+    ["columns", "null"],
+    ["data_source", "'other'"],
+    ["data_source", "null"],
+    ["dataset", "'ecommerce_profit'"],
+    ["aql", "aql || ' '"],
+    ["input", "null"],
+    ["input", `'{"filters":[]}'::jsonb`],
+    ["semantic_source_digest", `repeat('b', 64)`],
+    ["utc_day", "utc_day + 1"],
+    ["mac", "null"],
+    ["mac", `repeat('0', 64)`],
+    ["mac", `translate(mac, '0123456789abcdef', '123456789abcdef0')`],
+  ])(
+    "with %s changed to %s is never held, is deleted and says why without its SQL",
+    async (column, value) => {
+      const key = await storedRow();
+      await migrator.query(`update compiled_sql set ${column} = ${value}`);
+      const reader = apiProcess();
+      expect(await reader.store.get(key)).toBeUndefined();
+      await settled(0);
+      // Nor does a second look find it in memory.
+      expect(await reader.store.get(key)).toBeUndefined();
+      const refusal = logs.filter((line) => line.includes("row refused"));
+      expect(refusal.length).toBeGreaterThan(0);
+      expect(logs.join("\n")).not.toContain("select");
+    },
+  );
+
+  it("moved to another key or another compiler is refused there", async () => {
+    const asked = request();
+    const key = await storedRow(asked);
+    const other = request("explore { measures { customer_count } }");
+    const target = compiledSqlKey(other);
+    await migrator.query("update compiled_sql set key = $1 where key = $2", [
+      target,
+      key,
+    ]);
+    expect(await apiProcess().store.get(target)).toBeUndefined();
+    await settled(0);
+    const again = await storedRow(asked);
+    await migrator.query(
+      "update compiled_sql set compiler = 'anfra 0.26.0; week monday'",
+    );
+    expect(
+      await apiProcess({ version: () => "0.26.0" }).store.get(again),
+    ).toBeUndefined();
+  });
+
+  it("made under another AUTH_SECRET, or read without one, is never held", async () => {
+    const key = await storedRow();
+    expect(
+      await apiProcess({ maskingKey: undefined }).store.get(key),
+    ).toBeUndefined();
+    expect(await count()).toBe(1);
+    expect(
+      await apiProcess({ maskingKey: Buffer.alloc(32, 8) }).store.get(key),
+    ).toBeUndefined();
+  });
+
+  it("without a MAC, as an older api wrote it, is compiled again at boot and never preloaded", async () => {
+    const key = await storedRow();
+    await migrator.query(
+      "update compiled_sql set mac = null, columns = null, data_source = null",
+    );
+    const booted = apiProcess();
+    expect(await booted.store.warm()).toMatchObject({
+      preloaded: 0,
+      recompiled: 1,
+    });
+    expect(booted.store.takePreloaded()).toEqual([]);
+    expect(await booted.store.get(key)).toMatchObject({
+      origin: "compiled",
+      sql: "select count(*) as n from fresh",
+    });
+  });
+
+  it("forged is not preloaded at boot either", async () => {
+    await storedRow();
+    await migrator.query("update compiled_sql set sql = 'select 1 as n'");
+    const booted = apiProcess();
+    expect(await booted.store.warm()).toMatchObject({ preloaded: 0 });
+    expect(booted.store.takePreloaded()).toEqual([]);
+  });
+
+  it("is not read for a row-scoped request, whose look-up stays in this process", async () => {
+    const key = await storedRow();
+    expect(await apiProcess().store.get(key, false)).toBeUndefined();
+    // Nor does a row-scoped compile reach the table.
+    const own = apiProcess();
+    const scoped = request("explore { measures { scoped } }");
+    own.store.set(compiledSqlKey(scoped), compiled(scoped, SQL));
+    await delay(100);
+    expect(await count()).toBe(1);
+  });
+
+  it("is never written again from a row: only a compile this process made gets a MAC", async () => {
+    const asked = request();
+    const key = await storedRow(asked);
+    const reader = apiProcess();
+    const held = await reader.store.get(key);
+    if (held === undefined) throw new Error("expected the row");
+    await migrator.query("delete from compiled_sql");
+    reader.store.set(key, held, asked);
+    await delay(100);
+    expect(await count()).toBe(0);
+  });
+});
+
+describe("held SQL that ran without a compile", () => {
+  const check = (asked: Asked, sql = SQL) => ({
+    key: compiledSqlKey(asked),
+    sql,
+    request: { dataset: asked.dataset, aql: asked.aql, input: asked.input },
+    shared: asked,
+  });
+
+  it("is compiled again once, after readers, and audited as one batch without a request", async () => {
+    const asked = request();
+    await storedRow(asked);
+    const reader = apiProcess({ sql: () => SQL });
+    reader.store.recheck(check(asked));
+    reader.store.recheck(check(asked));
+    await reader.store.settled();
+    reader.store.recheck(check(asked));
+    await reader.store.settled();
+    expect(reader.compiles).toEqual([asked.aql]);
+    expect(reader.reports).toMatchObject([{ checked: 1, changed: 0 }]);
+    expect(JSON.stringify(reader.reports)).not.toContain("explore");
+  });
+
+  it("that anfra compiles otherwise now is replaced, its answers dropped, and its old row refused when put back", async () => {
+    const asked = request();
+    const key = await storedRow(asked);
+    const old = (
+      await migrator.query<{ row: unknown }>(
+        "select to_jsonb(compiled_sql) as row from compiled_sql",
+      )
+    ).rows[0]?.row;
+    const reader = apiProcess();
+    expect((await reader.store.get(key))?.sql).toBe(SQL);
+    let dropped = 0;
+    reader.store.recheck({
+      ...check(asked),
+      changed: () => {
+        dropped += 1;
+      },
+    });
+    await reader.store.settled();
+    expect(dropped).toBe(1);
+    expect(reader.reports).toMatchObject([{ checked: 1, changed: 1 }]);
+    const fresh = "select count(*) as n from fresh";
+    expect(await reader.store.get(key)).toMatchObject({
+      sql: fresh,
+      origin: "compiled",
+    });
+    expect((await apiProcess().store.get(key))?.sql).toBe(fresh);
+    expect(logs.join("\n")).toContain("compiled_plan_changed");
+    expect(logs.join("\n")).not.toContain("marts.orders");
+    // The old row, with the MAC it had, put back over the fresh one.
+    reader.store.anfraRestarted();
+    await migrator.query("delete from compiled_sql");
+    await migrator.query(
+      "insert into compiled_sql select * from jsonb_populate_record(null::compiled_sql, $1::jsonb)",
+      [JSON.stringify(old)],
+    );
+    // The MAC holds, and this process still refuses the SQL anfra replaced.
+    expect((await apiProcess().store.get(key))?.sql).toBe(SQL);
+    expect(await reader.store.get(key)).toBeUndefined();
+  });
+
+  it("of a row-scoped request is never written to Postgres by the check", async () => {
+    const asked = request("explore { measures { scoped } }");
+    const reader = apiProcess();
+    const { key, sql, request: asRun } = check(asked);
+    reader.store.recheck({ key, sql, request: asRun });
+    await reader.store.settled();
+    expect(reader.reports).toMatchObject([{ checked: 1, changed: 1 }]);
+    expect(await count()).toBe(0);
+    expect((await reader.store.get(compiledSqlKey(asked)))?.origin).toBe(
+      "compiled",
+    );
+  });
+
+  it("is dropped when anfra restarts or its version changes, a compile on its way in too", async () => {
+    const asked = request();
+    const key = compiledSqlKey(asked);
+    let version = "0.25.1";
+    const own = apiProcess({ version: () => version });
+    const before = compiled(asked, SQL);
+    own.store.set(key, before);
+    expect(await own.store.get(key, false)).toBeDefined();
+    await delay(5);
+    version = "0.26.0";
+    own.store.anfraRestarted();
+    expect(await own.store.get(key, false)).toBeUndefined();
+    // Compiled before the restart, kept after it: neither held nor stored.
+    own.store.set(key, before, asked);
+    await delay(100);
+    expect(await own.store.get(key, false)).toBeUndefined();
+    expect(await count()).toBe(0);
+    own.store.set(key, compiled(asked, SQL), asked);
+    expect(await own.store.get(key, false)).toBeDefined();
+  });
+});

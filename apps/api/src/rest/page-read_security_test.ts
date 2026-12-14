@@ -1,3 +1,4 @@
+import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "../services/ui.js";
 import {
   type AuditEvent,
@@ -526,11 +527,9 @@ function services(
     catalog: datasets,
     authorizer,
     audit,
-    engine: watchedEngine(engineCalls, {
-      ...engine,
-      queryRows: async (
-        ...request: Parameters<SemanticEngine["queryRows"]>
-      ) => {
+    engine: watchedEngine(
+      engineCalls,
+      eachRun(engine, async (run, ...request) => {
         const held = before?.(calls++);
         if (held !== undefined) {
           const { signal } = request[1];
@@ -547,11 +546,11 @@ function services(
             }),
           ]);
         }
-        const answer = await engine.queryRows(...request);
+        const answer = await run(...request);
         sql.push(answer.sql);
         return answer;
-      },
-    }),
+      }),
+    ),
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     publicBaseUrl: new URL(BASE),
     maskingKey: maskingKey("4e".repeat(32)),

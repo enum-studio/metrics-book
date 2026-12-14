@@ -22,7 +22,8 @@ by anfra twice. On the public demo (warm), that is about
 ## What must hold
 
 - **Rule 4.** Raw SQL never reaches anfra, so the API cannot send the SQL it
-  proved back to be run.
+  proved back to be run. Since 14 December 2026 it can, when anfra compiled
+  that SQL for the same request: `docs/specs/2026-12-13-run-compiled-sql.md`.
 - **Rule 5, and the threat model's row policies line.** "The API verifies
   protected queries against the declared field and assigned values before
   execution" (`docs/security/threat_model.md`, row policies).

@@ -2797,6 +2797,32 @@ it.each(["kept_answer", "compiled_sql"])(
   },
 );
 
+it("pins the columns the api may change of a stored compile: its SQL with all its MAC is made over but the key, and its age", async () => {
+  await asRole("migrator", async (session) => {
+    const { rows } = await session.query<{ name: string }>(
+      `select attname as name from pg_attribute
+        where attrelid = 'public.compiled_sql'::regclass
+          and attnum > 0 and not attisdropped
+          and has_column_privilege('api_rw', attrelid, attnum, 'update')
+        order by attname`,
+    );
+    expect(rows.map((row) => row.name)).toEqual([
+      "columns",
+      "data_source",
+      "mac",
+      "sql",
+      "used_at",
+      "utc_day",
+    ]);
+    const others = await session.query<{ role: string }>(
+      `select rolname as role from pg_roles
+        where rolname in ('audit_writer', 'backup_reader', 'jobs_rw', 'access_owner')
+          and has_any_column_privilege(rolname, 'public.compiled_sql', 'select, insert, update')`,
+    );
+    expect(others.rows).toEqual([]);
+  });
+});
+
 it("gives access_owner nothing on rate_limit: password counts are keyed under the api's secret, which the database never holds", async () => {
   await asRole("migrator", async (session) => {
     const { rows } = await session.query<{

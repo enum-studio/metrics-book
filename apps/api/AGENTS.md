@@ -50,7 +50,8 @@ Standards: `docs/standards/typescript.md`. Boundaries B1 to B3 and B6 of
   test: allowed and refused, for every role.
 - Every data request asks Cerbos first and writes `audit_event`. A dataset
   the principal may not describe answers exactly like a missing one.
-- anfra gets only the allowlisted ops, AQL only, with the caller's cookies,
+- anfra gets only the allowlisted ops and AQL, or through `runCompiled` the
+  SQL it compiled itself for the same request, with the caller's cookies,
   `Origin` and token stripped, a timeout and a row cap.
 - No route writes or deletes a definition (metric, term, report, policy,
   pipeline). They change in git.

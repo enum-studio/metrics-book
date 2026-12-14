@@ -1,3 +1,4 @@
+import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "./ui.js";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -208,16 +209,13 @@ it("refuses a compiled plan off the allowlist before any row is read, with no ru
     "select query_to_xml('select s from marts.zz_other_dataset_secret', false, true, '') as x";
   let rowsRead = 0;
   const queries = await service([], {
-    engine: {
-      ...engine,
-      queryRows: async (principal, request, onBatch) => {
-        await request.verifyPlan?.(xmlPlan);
-        return engine.queryRows(principal, request, async (rows, signal) => {
-          rowsRead += rows.length;
-          await onBatch(rows, signal);
-        });
-      },
-    },
+    engine: eachRun(engine, async (run, principal, request, onBatch) => {
+      await request.verifyPlan?.(xmlPlan);
+      return run(principal, request, async (rows, signal) => {
+        rowsRead += rows.length;
+        await onBatch(rows, signal);
+      });
+    }),
   } as AnfraFixture);
   expect(
     await ask(queries, `explore { measures { n: count(${order}.order_id) } }`),

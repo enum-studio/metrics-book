@@ -1,10 +1,9 @@
 # Run the SQL anfra compiled, without compiling it again
 
-Status: proposed, 13 December 2026. Design only: nothing is built. It
-changes load-bearing rule 4, so it waits for Martin's go-ahead before any
-code. A security review of the design (Opus, 13 December) approved it
-after its findings were folded in below. The built code gets its own
-security review, against the tests listed at the end.
+Status: built, 14 December 2026. It changes load-bearing rule 4; Martin gave
+the go-ahead on 14 December. A security review of the design (Opus, 13
+December) approved it after its findings were folded in below, and the code
+had its own. What was built narrower than written here is under "As built".
 
 ## The point
 
@@ -403,6 +402,19 @@ Each in a `*_security_test.ts` beside the code:
 - AQL with a `limit:` directive returns the same rows either way.
 - A SQL run's error never echoes the SQL.
 - `grants_security_test.ts` pins the new columns' grants.
+
+## As built
+
+- SQL whose window moves with the clock (a timestamp literal, as "last 2
+  minutes" gives) stays AQL: it would move while the query waits its turn.
+- SQL with dates that no horizon reads is sent only by the request that
+  compiled it, on the UTC day it compiled it.
+- A `RunnableSql` carries a digest of its dataset, AQL and input, which the
+  engine compares with the request. The compile digest and the day are in the
+  key it is looked up by, and an entry's age, not a stamp of its own, tells
+  whether anfra restarted since.
+- A dataset with nothing to prove runs SQL only when it is already held. A
+  fresh compile for it would be a compile more, not less.
 
 ## Not in scope
 

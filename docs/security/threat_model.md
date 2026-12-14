@@ -1905,17 +1905,17 @@ Ops/read plus current dataset query permission allows another person's compiled
 SQL and plan, literals included, on every inspection.
 
 Compiled SQL in compiled_sql is shared by every api process. api_rw reads,
-inserts and deletes rows and updates only sql and used_at; backup_reader holds
+inserts and deletes rows and updates only sql, columns, data_source, utc_day,
+mac and used_at; backup_reader holds
 MAINTAIN only, to lock it for a dump (until migration 0130 it also kept the
 SELECT it inherits on every table), and backups leave its rows out. A row holds SQL, AQL and
 input for a request no row rule shaped, so it names no principal and no rule
-value, but it can hold a caller's filter literals, like query_execution. Rows
-are never trusted with what runs: each request proves the stored SQL, and when
-anfra streams other SQL the row is deleted and the streamed SQL is proved
-before a row is read. A writer of the table can therefore refuse queries whose
-planted SQL fails the proof, and make the warehouse run a request's real
-compile once per planted row, but never change what a query reads ("Compile
-each governed query once", below).
+value, but it can hold a caller's filter literals, like query_execution. Since
+14 December 2026 anfra may run a row's SQL without compiling it again, so a row
+counts only under a MAC derived from `AUTH_SECRET` over every field but its age,
+checked before it enters memory. A writer of the table can make the api compile
+a request again, by changing or deleting its row, but never change what a query
+reads or make it refuse ("Run the SQL anfra compiled", below).
 
 Kept answers in kept_answer are shared by every api process too, under the
 same grants as compiled_sql. A row holds an answer's header, or its rows
@@ -3195,8 +3195,10 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   It passes `show`, `query` (AQL only),
   `query.compile`, `lineage`, `search`, `validate`, `status` and `version`,
   each with a closed list of body keys (no `page`), and nothing else.
-  `ingest`, `query.export` (no row cap, and an unauthenticated download
-  link) and raw SQL never reach anfra. semgrep refuses an import of
+  `ingest` and `query.export` (no row cap, and an unauthenticated download
+  link) never reach anfra, and no SQL does but anfra's own compile of the
+  same request, through `runCompiled` ("Run the SQL anfra compiled", below).
+  semgrep refuses an import of
   `@holistics/anfra-sdk` or `openapi-fetch` anywhere else under `apps/`.
 - It rebuilds every request from the operation and body, so no caller
   cookie, `Origin` or token reaches anfra; it follows no redirect, sets a
@@ -3406,6 +3408,71 @@ protocol completion and one deadline).
 NDJSON before a CSV sink receives them. Named-column and exact-width checks
 ensure every date cell is validated. Stored pages reuse the same row validator;
 `rest/query-results_security_test.ts` covers a malformed stored date.
+
+#### Run the SQL anfra compiled, 14 December 2026
+
+Martin approved this change to rule 4 on 14 December 2026. The design and its
+review: `docs/specs/2026-12-13-run-compiled-sql.md`. The boundary moves: until
+now anfra compiled every run itself, so SQL the api held never ran. Now the
+streamed governed read may send SQL as `lang: "sql"`, when anfra compiled that
+SQL for the same request. What replaces anfra's second compile as the control:
+
+- **No caller's text becomes SQL.** `runCompiled` is the one sender of
+  `lang: "sql"` and `data_source`. It takes a `RunnableSql`
+  (`semantic/runnable-sql.ts`), never a string: a class whose instances are
+  registered when they are made, in two places only, where `engine.ts` parses
+  anfra's compile answer and where `compiled-sql-store.ts` has checked a row's
+  MAC. Its body is the SQL, `lang` and the one served data source, `serve`.
+  `createAnfraSender` and `createAnfraStreamSender` refuse SQL and a data
+  source as before.
+- **Only for its own request.** The engine refuses it unless it was compiled
+  for exactly this dataset, AQL and input, and the request passes every check
+  its AQL run would, the scan for wide constants included. `query.ts` takes it
+  only under the request's compile key.
+- **The same decision, proofs and audit, on that SQL, before it leaves.**
+  Cerbos decides, the decision row is written, and the row plan, the masking
+  and the function wall pass on the SQL held. A dataset that needs none of
+  them proves the function wall before the run. anfra must then announce
+  exactly the SQL sent, and the proof runs on that too, before a row is kept.
+- **Row rules.** A reader with row rules runs as SQL only what this process
+  compiled, with the reader's own values in it. The engine and `query.ts` each
+  refuse a stored one, so no row of `compiled_sql` runs for such a reader.
+- **Stored rows.** HMAC-SHA256 under a key HKDF derives from the masking key
+  with its own info string, over the key, compiler, dataset, AQL, input,
+  compile digest, UTC day, data source, columns and SQL. It is checked in
+  constant time before any row enters memory: the boot's read-back, a read on a
+  miss and the compile ahead's look-up. A wrong or missing MAC is a miss: the
+  row is deleted and logged without its SQL. Only a compile this process made
+  is ever given one. Without a masking key no row is read back.
+- **Masking needs the compile's columns.** A SQL run's header names columns
+  and types only, so the compile's own columns travel with the SQL, under the
+  MAC. Their names must equal the plan's outputs before it is sent, and the
+  header's before any row is read, in order and byte for byte; otherwise the
+  AQL runs, for that key from then on.
+- **Held SQL is compiled again after it runs**, once per key and process,
+  behind readers: SQL that differs is replaced, its kept answers are dropped,
+  and it is refused from Postgres for the life of the process, with its valid
+  MAC too. One `audit_event` row a batch, action `compile_ahead`, resource
+  `compiled_sql` `recheck`, with counts only.
+- **anfra restarting or changing version** drops everything held, a compile
+  still on its way into memory too.
+- **It stays AQL** for a `limit:` directive, which anfra applies outside the
+  SQL; a window that moves with the clock; SQL of a UTC day within 30 seconds
+  of its end; `page_size` reads of the engine, exports and syncs.
+
+Accepted: a compile key that missed an input can serve one run per key and
+process of the older SQL before the second compile replaces it. That is a wrong
+number, not a wrong reader: the proofs run on the SQL that ran. A row the api
+deleted for that reason, put back by a writer of the table, can do so once more
+in each new process. Whoever holds `AUTH_SECRET` can forge a row, as they can a
+session.
+
+Tests: `semantic/run-compiled_security_test.ts` (copies, other requests, the
+body, stored SQL under row rules, changed columns, errors, where each is
+called), `services/compiled-sql-store_security_test.ts` (each field changed,
+moved, replayed, another secret, none), `services/query-masking_security_test.ts`
+("SQL anfra compiled, run without compiling it again": the same rows, masks and
+audit as AQL) and `db/grants_security_test.ts`.
 
 #### Explicit column policy tags, 29 November 2026
 
@@ -4173,11 +4240,10 @@ compile instead of two.
 - **Shared across processes.** A compile no row rule shaped is also kept in
   Postgres (`compiled_sql`, `compiled-sql-store.ts`), by key and anfra
   version: 5,000 rows, 256 KiB of SQL each, deleted after 7 days unread. A
-  row-scoped request neither writes nor reads it. A stored row is proved and
-  compared like a kept one, so a writer of the table can refuse queries whose
-  planted SQL fails the proof and, once per planted row, make the warehouse
-  run the request's real compile, which the stream proof then proves; it can
-  never change what a query reads.
+  row-scoped request neither writes nor reads it. A stored row is read back
+  only under its MAC, then proved like a kept one; a row that fails it is
+  deleted and never proved, so a writer of the table can cost a compile and
+  nothing else.
 - **At boot.** Before it serves, the api reads its rows back into memory,
   at most 1,000 and 8 MiB of SQL. Then, without a principal and one at a
   time, it compiles one fixed probe per served dataset
