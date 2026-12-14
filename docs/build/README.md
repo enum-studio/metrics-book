@@ -95,7 +95,7 @@ or another run owns it. It collects fixture dependencies, applies pytest's
 `-m "not docker"` and lists excluded files in `area_tests_not_run`.
 A mixed file can appear in both the selected tests and the excluded files.
 The flag keeps the API unit project and leaves out Docker-backed integration
-projects and definition checks.
+projects, the web's `*.stack.test.ts` files and definition checks.
 It is only available for the core light set.
 
 For direct pytest runs, use `uv run pytest <paths> -m "not docker"`.
