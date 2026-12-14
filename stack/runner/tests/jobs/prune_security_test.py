@@ -581,8 +581,12 @@ def test_real_template_removal_matches_manifest_and_drops_only_listed_objects(
         record = json.loads(marker.read_text())
         assert record == {
             **publication(build_run(context), manifest),
-            **{key: record[key] for key in ("snapshot", "exports", "files", "schema")},
+            **{
+                key: record[key]
+                for key in ("snapshot", "exports", "files", "schema", "served_tables")
+            },
         }
+        assert set(record["served_tables"]) == {"size", "sha256"}
         assert record["exports"] == []
         # No sync reads a mart here, so no file was captured for export: every
         # served file carries an empty digest, and the record names a snapshot.

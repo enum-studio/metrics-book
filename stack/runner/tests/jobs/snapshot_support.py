@@ -372,6 +372,8 @@ def copy_snapshot(
                         "schema",
                         "served_tables",
                     )
+                    # A run published without marts has no tables.
+                    if key != "served_tables" or saved["files"]
                 },
             }
             manifest = json.loads(bundle.read_text())["manifest"]

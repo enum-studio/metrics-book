@@ -3025,9 +3025,14 @@ def test_publish_rechecks_folder_and_receipt_after_the_copy(
     assert isinstance(warehouse, DuckdbWarehouse)
     run, path, manifest = fresh_publish_inputs(warehouse, source)
     copy = duckdb_module.run_publish_copy
+    copies: list[object] = []
 
     def interfere(*args: Any, **kwargs: Any) -> Any:
         result = copy(*args, **kwargs)
+        # The first copy takes the Parquet, the second the tables made from it.
+        copies.append(result)
+        if len(copies) > 1:
+            return result
         if change == "folder":
             (path / "fct_orders").mkdir(parents=True)
             (path / "fct_orders" / "0.parquet").write_bytes(b"replaced")
@@ -3038,6 +3043,7 @@ def test_publish_rechecks_folder_and_receipt_after_the_copy(
     monkeypatch.setattr(duckdb_module, "run_publish_copy", interfere)
     with pytest.raises(WarehouseError, match="export_changed"):
         warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
+    assert len(copies) == 2
     assert warehouse.current_run() != run
     assert not (path / ".publication.json").exists()
 

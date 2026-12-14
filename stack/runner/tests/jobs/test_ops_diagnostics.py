@@ -651,8 +651,10 @@ def observe_switches(
     if isinstance(warehouse, DuckdbWarehouse):
         original_activate = DuckdbWarehouse._activate
 
-        def activate(self: DuckdbWarehouse, run_id: str) -> None:
-            original_activate(self, run_id)
+        def activate(
+            self: DuckdbWarehouse, run_id: str, path: Path | None = None
+        ) -> None:
+            original_activate(self, run_id, path=path)
             switches.append(run_id)
 
         monkeypatch.setattr(DuckdbWarehouse, "_activate", activate)

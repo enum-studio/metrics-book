@@ -719,10 +719,11 @@ def test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers(
                         held_output, held_error = held.communicate(timeout=30)
                     assert held.returncode == 0, held_output + held_error
                     measured = json.loads(held_output.splitlines()[-1])
-                    # The stated limit: past the grace period a held reader gets an
-                    # error, never a number from another run.
+                    # The stated limit: past the grace period a held reader keeps its
+                    # own run's numbers, since it holds the one file they are in, and
+                    # never gets a number from another run (hold checks each answer).
                     assert measured["queries"] > 0
-                    assert measured["error"] == "IOException"
+                    assert measured["error"] is None
                     removed = operation("run_files", *fresh_runs[:-1]).splitlines()
                     assert removed == ["0 0"] * len(fresh_runs[:-1])
                     assert operation("run_files", runs[0]) == "1 1"

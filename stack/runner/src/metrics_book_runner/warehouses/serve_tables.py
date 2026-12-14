@@ -308,17 +308,19 @@ def clear_leftovers(folder: Path) -> None:
     lake's folder. It runs before any check of the build floor: such a folder can
     hold every mart, and one that keeps the disk under the floor would refuse every
     build before a step could clear it. The caller holds the build lock."""
-    try:
-        if not any(
-            name.startswith(serve_tables_child.LEFTOVERS) for name in os.listdir(folder)
-        ):
+    # A folder the worker cannot list is the child's to try.
+    with suppress(PermissionError):
+        try:
+            names = os.listdir(folder)
+        except FileNotFoundError:
             return
+        if not any(name.startswith(serve_tables_child.LEFTOVERS) for name in names):
+            return
+    try:
         answer = converse(
             {"operation": "clean", "folder": str(folder)}, lambda: None, WORK_SECONDS
         )
         kept = None if answer.get("cleaned") is True else "some remain"
-    except FileNotFoundError:
-        return
     except WarehouseRefusal as error:
         kept = str(error.value)
     except OSError as error:
@@ -379,8 +381,7 @@ def built(
         yield work, size
     finally:
         # A failed publish keeps no second copy of the marts on the build disk.
-        with suppress(WarehouseRefusal):
-            converse({**request, "operation": "clean"}, lambda: None, WORK_SECONDS)
+        clear_leftovers(scratch)
 
 
 def refuse_other_contents(
