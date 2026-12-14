@@ -198,4 +198,9 @@ it("writes an entity's key as one segment of its page's path and reads it back",
     "stores/AE:12%2F3 b$&/usage",
   );
   expect(segmentKey("AE:12%2F3 b$&")).toBe(key);
+  // A key that holds an escape's own text stays apart from the key it spells.
+  for (const each of ["A/B", "A%2FB", "A%252FB", "50%", "50%25"])
+    expect(segmentKey(entityPagePath("[store]", each))).toBe(each);
+  // An address written by hand may leave a lone percent sign as it is.
+  expect(segmentKey("50% off")).toBe("50% off");
 });

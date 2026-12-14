@@ -26,6 +26,20 @@ import {
 export const NO_FILTERS: readonly string[] = [];
 
 /**
+ * The open page's path as its route reads it and its answer is kept under.
+ * The router's location keeps an entity key's colon, slash and percent sign
+ * encoded, so the page would not be found by it.
+ */
+function pagePath(pathname: string): string {
+  const path = pathname.replace(/^\/pages\//, "");
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
  * The filter bar's values for the address the reader is at, once the shell and
  * the brand have arrived. A filter the open page's own list leaves out is not
  * read from the URL. The open page passes the search it applies, which on
@@ -38,7 +52,7 @@ export function usePageFilters(
   const shell = useQuery(shellQuery);
   const brand = useQuery(brandQuery);
   const path = useLocation({
-    select: (location) => location.pathname.replace(/^\/pages\//, ""),
+    select: (location) => pagePath(location.pathname),
   });
   const page = useQuery({ ...pageQuery(path), enabled: false });
   const search = useLocation({ select: (location) => location.search });

@@ -250,11 +250,12 @@ Revisit when a page needs a default of its own, or several values.
 ## An entity's key is one segment of its page's path
 
 A path is split on slashes, so a slash in a key is written `%2F` in the path
-(`keySegment`) and read back where the page is resolved (`segmentKey`). Whoever
+(`keySegment`) and read back where the page is resolved (`segmentKey`). A
+percent sign is written `%25`, so a key that holds the text `%2F` is not read
+as a slash. Whoever
 builds a URL encodes the whole path once more, as any path. Letting the
 parameter span segments instead was rejected: a mistyped address under an
-entity page would open an empty entity instead of answering not found. A key
-that itself holds the text `%2F` is read as a slash.
+entity page would open an empty entity instead of answering not found.
 
 ## Keep named owners and titles with people
 

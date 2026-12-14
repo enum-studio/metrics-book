@@ -1,6 +1,7 @@
 import { act } from "react";
 import { afterEach, expect, it } from "vitest";
 import { optionsQuery, pageQuery, shellQuery } from "./data";
+import { entityPagePath } from "./filters";
 import { FILTER_COMMAND, type FilterCommand } from "./filter-bar";
 import { close, openAt, PAGE, SHELL } from "./test-open";
 
@@ -359,3 +360,24 @@ it("does nothing on a command for a filter the page lacks", async () => {
   expect(chip("period").getAttribute("aria-expanded")).toBe("true");
   expect(document.querySelectorAll(".pop")).toHaveLength(1);
 });
+
+it.each(["AE:12", "AE:12/3 b", "50%", "A%2FB"])(
+  "shows the default an entity page opens on when its key is %s",
+  async (key) => {
+    const path = entityPagePath("sales/[partner]", key);
+    const { router } = await openAt(
+      `/pages/${path.split("/").map(encodeURIComponent).join("/")}`,
+      (client) => {
+        client.setQueryData(shellQuery.queryKey, {
+          ...SHELL,
+          filters: SHELL.filters.map((filter) =>
+            filter.name === "country" ? { ...filter, default: "DK" } : filter,
+          ),
+        });
+        client.setQueryData(pageQuery(path).queryKey, { ...PAGE, path });
+      },
+    );
+    expect(router.state.matches.at(-1)?.params).toMatchObject({ _splat: path });
+    expect(chip("country").querySelector(".chip-v")?.textContent).toBe("DK");
+  },
+);

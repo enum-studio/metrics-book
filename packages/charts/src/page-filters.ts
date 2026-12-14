@@ -416,13 +416,16 @@ export const trendComparisonName = (grain: TrendGrain, compare: Compare) =>
 
 /**
  * An entity's key as one segment of its page's path: a slash is written
- * `%2F`, since the path is split on slashes. The path is not a URL yet:
- * whoever builds one encodes it once, as the router does.
+ * `%2F`, since the path is split on slashes, and a percent sign `%25`, so a
+ * key that holds the text `%2F` keeps it. The path is not a URL yet: whoever
+ * builds one encodes it once, as the router does.
  */
-export const keySegment = (key: string) => key.replaceAll("/", "%2F");
+export const keySegment = (key: string) =>
+  key.replaceAll("%", "%25").replaceAll("/", "%2F");
 
 /** The key a path segment names, as `keySegment` wrote it. */
-export const segmentKey = (segment: string) => segment.replace(/%2F/giu, "/");
+export const segmentKey = (segment: string) =>
+  segment.replace(/%2F|%25/giu, (escape) => (escape === "%25" ? "%" : "/"));
 
 /** The path a `link` opens for one row: `stores/[store]` and `AE:12` give `stores/AE:12`. */
 export const entityPagePath = (link: string, key: string) =>
