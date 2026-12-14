@@ -177,6 +177,8 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableSortKey"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotal"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotalQuery"],
+    // Compares an entity page's value with its own placeholder.
+    ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "noEntity"],
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "pageReadRequest"],
     // The warm-up keys each page by the same request text a reader's page
     // read sends; pageReadRequest only builds that string.

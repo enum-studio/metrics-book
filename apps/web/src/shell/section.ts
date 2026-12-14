@@ -7,6 +7,7 @@ import { nodeId } from "../catalog/lineage/node-id";
 export const RESOURCE_SECTIONS = [
   { to: "/catalog", label: "Catalog" },
   { to: "/catalog/pages", label: "Pages" },
+  { to: "/catalog/metrics", label: "Metrics" },
   { to: "/catalog/datasets", label: "Datasets" },
   { to: "/catalog/models", label: "dbt models" },
   { to: "/catalog/data-sources", label: "Data sources" },

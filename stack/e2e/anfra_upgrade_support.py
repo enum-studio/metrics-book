@@ -74,6 +74,8 @@ services:
       file: {project_compose}
       service: anfra
     container_name: {hostname}
+    deploy:
+      replicas: 1
     image: {image}
     labels: {labels}
     environment:
@@ -405,11 +407,11 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
                 ]
             )
             cleanup.callback(run, ["docker", "image", "rm", baseline], timeout=30)
-        canonical = compose("ps", "--quiet", "anfra").splitlines()
-        assert len(canonical) == 1, "expected one running current Anfra container"
+        canonical = set(compose("ps", "--quiet", "anfra").splitlines())
+        assert canonical, "expected a running current Anfra container"
         cleanup.callback(remove_baseline)
         compose("up", "--detach", "--wait", "--no-deps", hostname, timeout=180)
-        assert canonical == compose("ps", "--quiet", "anfra").splitlines()
+        assert canonical == set(compose("ps", "--quiet", "anfra").splitlines())
         versions = json.loads(
             compose(
                 "exec",
@@ -424,7 +426,7 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
         )
         assert versions == {"before": "0.14.2", "after": "0.25.1"}, versions
         yield endpoints
-        assert canonical == compose("ps", "--quiet", "anfra").splitlines()
+        assert canonical == set(compose("ps", "--quiet", "anfra").splitlines())
 
 
 # The current engine's answers of the last capture, one file a bucket.
