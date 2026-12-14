@@ -174,12 +174,13 @@ How publish makes them:
    marts.<name> as <the view's SQL>`. `lake.view_sql` stays the one reader of
    the files, so a renamed, widened or added column reads as it always did, and
    rows keep the files' order.
-4. The worker copies the file into the generation as
-   `.serve/serve.duckdb`, 0640, hashing the bytes it writes.
+4. The worker checks the marts' disk again for the size the file came to, then
+   copies it into the generation as `.serve/serve.duckdb`, 0640, hashing the
+   bytes it writes.
 5. A second uid 1000 child opens the copy read-only and lists what it holds.
    The worker refuses with `publish.served_tables` unless that is exactly the
-   recorded marts: the same tables, columns, types and row counts, and no view,
-   macro, default, index, sequence, type, constraint or other schema.
+   recorded marts: the same `create table` statements and row counts, and no
+   view, macro, index, sequence, type, constraint, comment or other schema.
 6. The size and SHA-256 go in `.publication.json`, and the generation installs
    by one rename. The manifest then names the new file.
 
@@ -189,7 +190,8 @@ the publish and leaves the old run served.
 
 When a kept run is served again, by a rollback, a restore or a start, the worker
 hashes the whole file against the record first. A file that is missing, changed,
-linked or writable by others is never named in the manifest. The run's views
+linked, writable by others or not alone in its folder is never named in the
+manifest: DuckDB replays a `.wal` beside a file it opens. The run's views
 answer instead, from the sealed Parquet: the right numbers, slower. The worker
 logs `served_tables_refused`, and the next publish serves tables again. A run
 published before this change has no tables and is served from its views.

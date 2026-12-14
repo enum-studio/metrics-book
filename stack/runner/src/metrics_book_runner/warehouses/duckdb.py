@@ -1474,6 +1474,7 @@ class DuckdbWarehouse(PruningWarehouse):
                         mode=SERVING_FILE_MODE,
                     )
             if selected is not None and (served := self._still(tables, current)):
+                self._keep_views(current)
                 if source != self.anfra_config or selected[1] != served:
                     self._activate(current, path=served)
                 return
@@ -1512,6 +1513,21 @@ class DuckdbWarehouse(PruningWarehouse):
                     "and history retained",
                     current,
                 )
+
+    def _keep_views(self, run: str) -> None:
+        """Writes the run's views again when they are gone, so they are there to
+        answer if its tables later fail their check."""
+        if os.path.lexists(self._serve_path(run)):
+            return
+        try:
+            self._replace_serving(run, self._published_marts(run))
+        except (OSError, WarehouseError, duckdb.Error) as error:
+            logging.getLogger(__name__).warning(
+                "serving_views_unavailable: run %s's views could not be written "
+                "again (%s); its tables are served",
+                run,
+                type(error).__name__,
+            )
 
     def serving_catalog_missing(self) -> bool:
         selected = self._manifest_selection()
@@ -1683,8 +1699,9 @@ class DuckdbWarehouse(PruningWarehouse):
         if run == UNPUBLISHED:
             return None
         root = self.marts.resolve()
-        path = self._tables_path(run)
         try:
+            refuse_unless_run_id(run)
+            path = self._tables_path(run)
             with directory((root / run).absolute()) as parent:
                 known = serve_tables.recorded(read_publication(parent))
             if known is None:
@@ -1709,9 +1726,12 @@ class DuckdbWarehouse(PruningWarehouse):
                 )
             checked = serve_tables.ServedTables(run, path, before)
             (measured,) = found.values()
-            if measured["sha256"] == digest and checked.unchanged():
+            if measured["sha256"] != digest:
+                reason = "digest"
+            elif checked.unchanged():
                 return checked
-            reason = "digest"
+            else:
+                reason = "folder"
         except (
             OSError,
             ArtifactError,
@@ -2274,6 +2294,7 @@ class DuckdbWarehouse(PruningWarehouse):
             size,
         ):
             refuse_live_builders()
+            serve_tables.refuse_without_room_for_copy(size, generation)
             folders |= lake_generation.seal_mart_folders(staged, [serve_tables.FOLDER])
             with lake_catalog.open_folder(self.lake) as scratch:
                 copied = self._copy(
@@ -2362,6 +2383,9 @@ class DuckdbWarehouse(PruningWarehouse):
                                 "sha256"
                             ]
                             != tables[1]
+                            or not serve_tables.alone(
+                                run_directory / serve_tables.FOLDER / serve_tables.FILE
+                            )
                         ):
                             raise publication_changed(run_directory)
                         if any(

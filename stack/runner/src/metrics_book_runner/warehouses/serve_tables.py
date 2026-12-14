@@ -18,6 +18,7 @@ the marts, their columns, types and row counts, and nothing else.
 import json
 import os
 import selectors
+import stat
 import sys
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -44,6 +45,7 @@ from metrics_book_runner.identity import (
     DEVNULL,
     PIPE,
     ChildTimeout,
+    current_uid,
     launch_child,
 )
 from metrics_book_runner.warehouses import (
@@ -64,6 +66,10 @@ ROOM_PER_PARQUET_BYTE = 2
 # The least a file takes whatever its marts hold: DuckDB's headers and its blocks.
 ROOM_MINIMUM_BYTES = 16 * 1024 * 1024
 STALL_SECONDS = 300
+# A child that keeps moving still ends: this long, and a second for each megabyte
+# of Parquet. Writing tables measured over 50 times as fast.
+WORK_SECONDS = 600
+PARQUET_BYTES_PER_SECOND = 1024 * 1024
 EXIT_SECONDS = 30
 REPLY_MAX_BYTES = 16 * 1024 * 1024
 
@@ -93,7 +99,8 @@ class Resources:
 
 @dataclass(frozen=True)
 class ServedTables:
-    """A generation's table file that matched its record, and the inode that did."""
+    """A generation's table file that matched its record, alone in its folder, and
+    the inode that did."""
 
     run: str
     path: Path
@@ -101,7 +108,7 @@ class ServedTables:
 
     def unchanged(self) -> bool:
         with suppress(OSError):
-            return inode_state(self.path) == self.inode
+            return alone(self.path) and inode_state(self.path) == self.inode
         return False
 
 
@@ -113,6 +120,19 @@ def inode_state(path: Path) -> tuple[int, int, int, int, int]:
         info.st_size,
         info.st_mtime_ns,
         info.st_ctime_ns,
+    )
+
+
+def alone(path: Path) -> bool:
+    """Whether the worker's own folder holds this file and nothing else. DuckDB
+    replays `<file>.wal` when it opens a file, read-only too, and the digest covers
+    the file alone: a log beside it would run as SQL in anfra."""
+    folder = path.parent.lstat()
+    return (
+        stat.S_ISDIR(folder.st_mode)
+        and folder.st_uid == current_uid()
+        and not folder.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        and os.listdir(path.parent) == [path.name]
     )
 
 
@@ -157,25 +177,54 @@ def refuse_without_room(
             )
 
 
-def column_types(mart: lake.LakeMart) -> list[list[str]]:
-    """The mart's columns with the names DuckDB gives their types."""
-    selected = ", ".join(
-        f'cast(null as {column.type}) as "{ddl.identifier(column.name)}"'
-        for column in mart.columns
-    )
+def refuse_without_room_for_copy(size: int, store: Path) -> None:
+    """The estimate above is for a usual file. The step chose what its Parquet
+    unpacks to, so the copy is checked again against the size it came to."""
+    floor, free = build_floor_bytes(), free_bytes(store)
+    if free < floor + size:
+        raise WarehouseRefusal(
+            BUILD_DISK_FLOOR,
+            field=FLOOR_SETTING,
+            value=free,
+            rule=f"The marts came to {size} bytes of DuckDB tables: their disk needs "
+            f"{floor + size} bytes free, {floor} of them the floor that stays free.",
+            suggestion="Free disk on the host or give the volume more, then "
+            "publish again. The last published run is still served.",
+        )
+
+
+def table_statements(marts: Mapping[str, lake.LakeMart]) -> dict[str, str]:
+    """The statement DuckDB gives each table the record describes."""
     with duckdb.connect() as connection:
-        rows = connection.execute(f"describe select {selected}").fetchall()
-    return [[row[0], row[1]] for row in rows]
+        connection.execute(f'create schema "{ddl.identifier(SERVED_SCHEMA)}"')
+        for name, mart in marts.items():
+            selected = ", ".join(
+                f'cast(null as {column.type}) as "{ddl.identifier(column.name)}"'
+                for column in mart.columns
+            )
+            connection.execute(f"create table {relation(name)} as select {selected}")
+        return dict(
+            connection.execute(
+                "select schema_name || '.' || table_name, sql from duckdb_tables()"
+            ).fetchall()
+        )
 
 
 def relation(name: str) -> str:
     return f'"{ddl.identifier(SERVED_SCHEMA)}"."{ddl.identifier(name)}"'
 
 
-def converse(request: Mapping[str, Any], watch: Callable[[], None]) -> dict[str, Any]:
+def work_seconds(marts: Mapping[str, lake.LakeMart]) -> float:
+    parquet = sum(item.size for mart in marts.values() for item in mart.files)
+    return WORK_SECONDS + parquet / PARQUET_BYTES_PER_SECOND
+
+
+def converse(
+    request: Mapping[str, Any], watch: Callable[[], None], seconds: float
+) -> dict[str, Any]:
     """Runs one child at the step's identity and returns its last message. It stops
-    a child that moves nothing for STALL_SECONDS, and one that takes a disk below
-    the floor."""
+    a child that moves nothing for STALL_SECONDS, one still working after `seconds`,
+    and one that takes a disk below the floor."""
     with CHILD_LOCK:
         process, existing = launch_child(
             [sys.executable, "-I", str(CHILD_SCRIPT)],
@@ -188,7 +237,7 @@ def converse(request: Mapping[str, Any], watch: Callable[[], None]) -> dict[str,
             # The child reads the whole request before it writes a byte.
             with suppress(BrokenPipeError), process.stdin:
                 process.stdin.write(json.dumps(request, allow_nan=False).encode())
-            answer = last_line(process.stdout.fileno(), watch)
+            answer = last_line(process.stdout.fileno(), watch, seconds)
             try:
                 process.wait(timeout=EXIT_SECONDS)
             except ChildTimeout:
@@ -217,15 +266,21 @@ def converse(request: Mapping[str, Any], watch: Callable[[], None]) -> dict[str,
     return message
 
 
-def last_line(descriptor: int, watch: Callable[[], None]) -> bytes:
+def last_line(descriptor: int, watch: Callable[[], None], seconds: float) -> bytes:
     pending, answer, received = bytearray(), b"", 0
-    moved = time.monotonic()
+    started = moved = time.monotonic()
     with selectors.DefaultSelector() as selector:
         selector.register(descriptor, selectors.EVENT_READ)
         while True:
             watch()
             if time.monotonic() - moved > STALL_SECONDS:
                 raise refused("stalled", "The table writer keeps moving bytes.")
+            if time.monotonic() - started > seconds:
+                raise refused(
+                    "deadline",
+                    f"The table writer ends within {round(seconds)} seconds, set by "
+                    "the size of the marts' Parquet.",
+                )
             if not selector.select(1):
                 continue
             data = os.read(descriptor, 65536)
@@ -281,6 +336,7 @@ def built(
                 "statements": statements,
             },
             watch,
+            work_seconds(marts),
         )
         size = message.get("built")
         if type(size) is not int or size <= 0:
@@ -289,7 +345,7 @@ def built(
     finally:
         # A failed publish keeps no second copy of the marts on the build disk.
         with suppress(WarehouseRefusal):
-            converse({**request, "operation": "clean"}, lambda: None)
+            converse({**request, "operation": "clean"}, lambda: None, WORK_SECONDS)
 
 
 def refuse_other_contents(
@@ -309,6 +365,7 @@ def refuse_other_contents(
             },
         },
         lambda: None,
+        work_seconds(marts),
     )
     if set(message) != {"others", "tables", "rows"}:
         raise refused("malformed", "The reader names what the file holds.")
@@ -316,10 +373,7 @@ def refuse_other_contents(
         raise refused(
             message["others"], f"The file has tables of {SERVED_SCHEMA} and no more."
         )
-    tables = {
-        f"{SERVED_SCHEMA}.{name}": [[*pair, None] for pair in column_types(mart)]
-        for name, mart in marts.items()
-    }
+    tables = table_statements(marts)
     if message["tables"] != tables:
         found = message["tables"] if isinstance(message["tables"], dict) else {}
         changed = [

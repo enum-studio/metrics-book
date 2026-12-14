@@ -24,6 +24,7 @@ from metrics_book_runner.artifacts import (
 from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.lock import holds_run_locks
+from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
     WarehouseError,
     WarehouseRefusal,
@@ -133,7 +134,8 @@ def publish_built(
             manifest=manifest,
             export_models=frozenset(sync.model for sync in context.project.syncs),
         )
-    except WarehouseRefusal:
+    except (WarehouseRefusal, StepRefusal):
+        # A disk under the build floor refuses as a step does, before any switch.
         abandon_unless_switched(context, run_id, started_at, served_before)
         raise
     try:

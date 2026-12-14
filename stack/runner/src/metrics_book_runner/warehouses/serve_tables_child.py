@@ -43,6 +43,12 @@ OTHERS = {
     "type": "select type_name from duckdb_types() where not internal",
     "constraint": "select constraint_type from duckdb_constraints()",
     "schema": "select schema_name from duckdb_schemas() where not internal",
+    "comment": "select table_name from duckdb_tables() "
+    "where comment is not null or cardinality(tags) > 0 "
+    "union all select table_name || '.' || column_name from duckdb_columns() "
+    "where not internal and comment is not null "
+    "union all select schema_name from duckdb_schemas() "
+    "where not internal and (comment is not null or cardinality(tags) > 0)",
 }
 
 
@@ -120,17 +126,13 @@ def contents(request: dict[str, Any]) -> None:
             for kind, query in OTHERS.items()
             for (name,) in connection.execute(query).fetchall()
         ]
-        tables: dict[str, list[list[Any]]] = {}
-        for schema, table in connection.execute(
-            "select schema_name, table_name from duckdb_tables()"
-        ).fetchall():
-            tables[f"{schema}.{table}"] = []
-        for schema, table, column, kind, default in connection.execute(
-            "select schema_name, table_name, column_name, data_type, column_default "
-            "from duckdb_columns() where not internal "
-            "order by schema_name, table_name, column_index"
-        ).fetchall():
-            tables.setdefault(f"{schema}.{table}", []).append([column, kind, default])
+        # The whole statement of each table: its columns, types, collations,
+        # defaults, generated columns and constraints, whatever DuckDB adds next.
+        tables = dict(
+            connection.execute(
+                "select schema_name || '.' || table_name, sql from duckdb_tables()"
+            ).fetchall()
+        )
         rows = {
             name: connection.execute(query).fetchall()[0][0]
             for name, query in request["counts"].items()

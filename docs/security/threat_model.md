@@ -6340,36 +6340,54 @@ guard in Phase 7.
     launches it by path under `python -I`, after the step's processes are gone
     (`refuse_live_builders`), from sealed Parquet it can read and not write. Its
     connection may open only the generation's staging folder and its own work
-    folder, has external access and extension loading off, and its
-    configuration locked, before any statement reads a file.
+    folder, has external access and extension loading off, and its configuration
+    locked, before any statement reads a file.
   - Its output is untrusted. The worker opens it without following links,
     requires a regular file with one link, uid 1000's, of the size it reported,
-    and copies it into the sealed staging folder through the same
-    bounded, disk-floor-watched copy child as Parquet. No uid 1001 process opens the file
-    with DuckDB, at publish or later; `explain` opens it in a uid 1000 child.
+    and copies it into the sealed staging folder through the same bounded copy
+    child as Parquet. The step chose what its Parquet unpacks to, so the marts'
+    disk is checked twice: for an estimate before the writer starts, and for the
+    size it came to before the copy. The writer ends after a stall, or a
+    deadline set by the size of the Parquet. A folder a killed writer left is
+    cleared by the next `lake_prepare` and the next publish. No uid 1001 process
+    opens the file with DuckDB, at publish or later; `explain` opens it in a uid
+    1000 child.
   - A second uid 1000 child lists the worker's sealed copy, with external access
     off. Publish refuses (`publish.served_tables`) a view, macro, sequence,
-    index, type, constraint, extra schema, extra or missing table, column, type
-    or column default, or another row count than the record. A file of plain
-    tables gives anfra no SQL to run. A reused child identity is not a fresh
-    trust boundary: code already running as uid 1000 at publish could write a
-    file that DuckDB misparses, for the writer and the lister alike. That is the
-    same power a step has over the Parquet anfra parsed before, against the same
-    library in the same read-only container.
+    index, type, constraint, extra schema, extra or missing table, comment or
+    tag, a table whose whole `create table` statement is not the recorded
+    columns' (so a collation, default or generated column refuses too), or
+    another row count than the record. DuckLake can leave a file's row count
+    out; that mart's rows are then not compared. A file of plain tables gives
+    anfra no SQL to run. A reused child identity is not a fresh trust boundary:
+    code already running as uid 1000 at publish could write a file that DuckDB
+    misparses, for the writer and the lister alike. A step already had anfra's
+    DuckDB parse its Parquet, in the same read-only container; the native file
+    reader is other code in the same library. The worker's checks run on the
+    pinned DuckDB 1.5.6, and anfra opens the file with its own 1.4.2, so a file
+    only the older one misreads passes them.
   - The record holds the copy's size and SHA-256, worked out over the bytes the
-    worker wrote. Start and rollback hash the whole file against it before the manifest
-    names it, outside the serving lock, then check under the lock that the path still is
-    the inode that was hashed, unchanged, 0640, worker-owned with one link. A
-    mismatch is never served: the run's views over its sealed Parquet answer
-    and the worker logs `served_tables_refused`. A publish retried on an
-    installed run refuses with `export_changed` instead.
+    worker wrote. Start and rollback hash the whole file against it before the
+    manifest names it, outside the serving lock, then check under the lock that
+    the path still is the inode that was hashed, unchanged, worker-owned with
+    one link and closed to writes, and the only entry of a real folder that is
+    too. DuckDB replays a `serve.duckdb.wal` beside the file even when it opens
+    it read-only, so a log there would run as SQL without changing the digest. A
+    mismatch is never served: the run's views over its sealed Parquet answer and
+    the worker logs `served_tables_refused`. A start writes those views again
+    when they are missing. A publish retried on an installed run refuses with
+    `export_changed` instead.
+  - The digest catches damage and a restore that mixed two volumes. It is no
+    signature: the record is on the same volume, and whoever can rewrite both,
+    uid 1001 or root, can serve other tables.
   - Between two checks, nothing but uid 1001 and root can change the file, as
     with the Parquet. A disk that corrupts served bytes in place is not noticed
     until the next start, rollback or publish. The serving observer checks only
     that the file is there and not empty.
   - It holds every mart, so the sync uid 1003 has no entry on it or its folder.
-    Tests: `served_tables_security_test.py`, `served_generation_security_test.py`
-    and `published_export_security_test.py`.
+    Tests: `served_tables_security_test.py`,
+    `served_generation_security_test.py` and
+    `published_export_security_test.py`.
 - A compromised worker can now replace anfra's data-source manifest, redirect
   queries to another readable file or internal database, or stop serving.
   It can also replace SQL catalogs with views that use DuckDB external access

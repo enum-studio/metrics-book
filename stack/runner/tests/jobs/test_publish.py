@@ -22,8 +22,10 @@ from metrics_book.project import Project
 from metrics_book_runner.artifacts import ArtifactError
 from metrics_book_runner.cli import execute
 from metrics_book_runner.context import LockLost, StepFailed
+from metrics_book_runner.disk_floor import floor_refusal
 from metrics_book_runner.jobs import publish, rollback, transform
 from metrics_book_runner.lock import take_build_lock
+from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
@@ -585,8 +587,25 @@ def test_publish_survives_an_enqueue_refusal(runs: Runs, database: "Database") -
     ] == ["failed"]
 
 
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        WarehouseRefusal(
+            "publish_manifest_invalid",
+            field="manifest.nodes.alias",
+            value=None,
+            rule="The manifest must identify valid mart aliases.",
+            suggestion="Use distinct lower snake case aliases in the dbt manifest.",
+        ),
+        floor_refusal(1, 2),
+    ],
+    ids=["warehouse", "disk_floor"],
+)
 def test_a_publish_the_warehouse_refuses_without_switching_clears_its_intent(
-    runs: Runs, monkeypatch: pytest.MonkeyPatch, database: "Database"
+    runs: Runs,
+    monkeypatch: pytest.MonkeyPatch,
+    database: "Database",
+    refusal: WarehouseRefusal | StepRefusal,
 ) -> None:
     """Round 6 general L2: a refused publish that never switched leaves no
     pending intent, so data exits are not over-masked or refused until the
@@ -600,16 +619,10 @@ def test_a_publish_the_warehouse_refuses_without_switching_clears_its_intent(
 
     def refuse(self: Warehouse, *positional: object, **named: object) -> None:
         seen.append(pending_intents(database))
-        raise WarehouseRefusal(
-            "publish_manifest_invalid",
-            field="manifest.nodes.alias",
-            value=None,
-            rule="The manifest must identify valid mart aliases.",
-            suggestion="Use distinct lower snake case aliases in the dbt manifest.",
-        )
+        raise refusal
 
     monkeypatch.setattr(type(context.warehouse), "publish", refuse)
-    with pytest.raises(WarehouseRefusal):
+    with pytest.raises(type(refusal)):
         publish.run(context)
     assert seen == [[context.run_id]]
     assert served_run(runs.warehouse) == previous
