@@ -93,6 +93,48 @@ To add one:
 
 The gallery is the work of anfra by Holistics. This topic links to it and
 describes it in our own words; it copies none of its text or prompts.
+When the gallery does not load, https://anfra.ai/llms.txt lists anfra's other
+pages, and the `build-data-app` skill documents the calls named below.
+
+### Pick the interaction from what the reader wants next
+
+| The reader wants to | Pattern | How to build it here |
+|---|---|---|
+| see the parts of a number | drill down | a second query by the next field, with a path back up |
+| split a number another way | break down | a control that swaps the query's dimension |
+| change a trend from months to days | date drill | `app.createDateDrill`, mapped to the field itself |
+| see the rows behind a number | underlying data | your own second query, see below |
+| narrow the rest of the report | cross-filter | `app.mapCrossFilter`, with the selection shown and removable |
+| compare a group with everyone else | selection cohort | one query for the group, one for all, side by side |
+| study one customer, product or place | drill-through | an entity page, linked from a `table` or `map` block |
+
+- Keep the reader where they are. Open details beside or over the report, and
+  let Escape and a close button bring the report back unchanged.
+- Show what is selected and how to clear it. A filter the reader cannot see
+  makes a correct number look wrong.
+- A list opened from a number says how many rows it stands for. Its rows add
+  up to that number, or it says how many of them it shows.
+
+### Rows behind a number
+
+anfra's `query.menu()` can offer "View underlying data". That item comes from
+the SDK's `view-underlying-data` plugin, which Metrics Book does not load, so
+do not rely on it. Write a second query instead: the same metric and filters
+as the number, by the key and fields of the rows, with a page size. It runs as
+the reader, so row rules and masks apply. Where the key is masked for them,
+the rows come back hidden or the query is refused: show the group's count and
+say that the rows need another role.
+
+### What a report or custom block cannot do
+
+Both run in a sandboxed frame:
+
+- Images load only from `data:` and `blob:` addresses. An image from another
+  site, or from the app itself, stays blank.
+- A link cannot open another page of the app, and no call does it either. Use
+  a `table` or `map` block with `link` for that.
+- An overlay stays inside the frame. Give the block the height it needs.
+- A custom block queries only the datasets its `custom:` entry lists.
 
 ## Patterns exercised by the report fixtures
 

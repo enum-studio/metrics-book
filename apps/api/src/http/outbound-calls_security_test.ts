@@ -90,6 +90,8 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-asks.ts", "trendRanges"],
     ["@metrics-book/charts/page-filters", "services/page-plan.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/page-read.ts", "pageFilters"],
+    ["@metrics-book/charts/page-filters", "services/page-export-scope.ts", "keySegment"],
+    ["@metrics-book/charts/page-filters", "services/pages.ts", "segmentKey"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "guideRanges"],
     // The rail's badges take their default range from it: date text, no transport.
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "pageFilters"],

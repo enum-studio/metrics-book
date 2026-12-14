@@ -67,6 +67,27 @@ describe("sharedValue", () => {
   });
 });
 
+describe("a dimension with a default", () => {
+  const OPENS: ShellFilter = { ...COUNTRY, default: "DK" };
+
+  it("keeps a cleared default as an empty text, and drops the default itself", () => {
+    expect(sharedValue(OPENS, "")).toBe("");
+    expect(sharedValue(OPENS, [])).toBe("");
+    expect(sharedValue(OPENS, ["DK"])).toBeUndefined();
+    expect(sharedValue(OPENS, ["SE"])).toEqual(["SE"]);
+    expect(filtersSet({}, [OPENS])).toBe(false);
+    expect(filtersSet({ country: "" }, [OPENS])).toBe(true);
+  });
+
+  it("carries the cleared default to the next page through storage", () => {
+    const storage = memory();
+    writeShared(withAddress({}, [OPENS], { country: "" }), "ada", storage);
+    expect(arrivalSearch({}, [OPENS], readShared("ada", storage))).toEqual({
+      country: "",
+    });
+  });
+});
+
 describe("arrivalSearch", () => {
   const declared = [PERIOD, COUNTRY];
 
@@ -212,7 +233,9 @@ describe("the browser's copy", () => {
           }),
         }),
       ),
-    ).toEqual({ compare: "prior_year" });
+    ).toEqual({ period: "", compare: "prior_year" });
+    // An empty text is a cleared dimension; it sets nothing on a period.
+    expect(arrivalSearch({}, [PERIOD], { period: "" })).toBeUndefined();
   });
 
   it("never lets a stored key reach an object's prototype", () => {

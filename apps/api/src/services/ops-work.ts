@@ -141,6 +141,9 @@ cross join lateral (
 ) baseline
 where run.id=$1 and run_step.kind in ('dlt_resource','dbt_model') and run_step.name not like 'source_proof:%'
 order by run_step.wall_ms desc,run_step.kind,run_step.name,run_step.id limit 30`;
+// A chain asked to load no source records the load as a skipped step.
+const SKIPPED_LOAD = `select 'load' as kind,name,jsonb_build_object('status',status) as values
+from run_step where run_id=$1 and kind='ops' and name='load' and status='skipped' limit 1`;
 const DEPLOYS = `with deployments as (
   select run.id,run.git_sha,coalesce(catalog_sync.finished_at,run.finished_at) as deployed_at
   from run left join catalog_sync on catalog_sync.run_id=run.id and catalog_sync.status='passed'
@@ -441,7 +444,11 @@ export function createOpsWork({
           }
           return {
             ...report(
-              [...(await db.query<Row>(RUN, [selected.id])).rows, ...orphans],
+              [
+                ...(await db.query<Row>(SKIPPED_LOAD, [selected.id])).rows,
+                ...(await db.query<Row>(RUN, [selected.id])).rows,
+                ...orphans,
+              ],
               selected.git_sha,
             ),
             started_at: selected.started_at.toISOString(),

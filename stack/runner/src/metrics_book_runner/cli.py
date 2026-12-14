@@ -54,7 +54,7 @@ from metrics_book_runner.jobs import Job, JobError, find_job, locate_job
 from metrics_book_runner.lane_environment import enter_lane, lane_environment, lane_of
 from metrics_book_runner.lock import take_build_lock, take_model_profile_lock
 from metrics_book_runner.protection import protect_process, protection_failure_message
-from metrics_book_runner.report import Outcome, measured_steps, report
+from metrics_book_runner.report import LOAD_STEP, Outcome, measured_steps, report
 from metrics_book_runner.schedule import (
     HOURLY_JOBS,
     effective_schedules,
@@ -202,8 +202,11 @@ class Run:
             row = self.connection.execute(
                 "select run.started_at, run.finished_at, "
                 "(select requested_at from job_request where run_id = run.id "
-                "and trigger = 'schedule' limit 1) from run where id = %s",
-                (self.id,),
+                "and trigger = 'schedule' limit 1), "
+                "exists(select 1 from run_step where run_id = run.id "
+                "and name = %s and kind = 'ops' and status = 'skipped') "
+                "from run where id = %s",
+                (LOAD_STEP, self.id),
             ).fetchone()
             assert row is not None
             outcome = replace(
@@ -212,6 +215,7 @@ class Run:
                 finished_at=row[1],
                 steps=measured_steps(self.connection, self.id),
                 scheduled_at=row[2],
+                skipped_load=row[3],
             )
         report(outcome, os.environ)
         return outcome
@@ -413,7 +417,8 @@ def run_command(
             help="The job's arguments, one JSON object. chain and transform take "
             'dbt selectors, \'{"select": "state:modified+", "exclude": "fct_x"}\', '
             "and '{\"full_refresh\": true}', which builds incremental models "
-            "from nothing.",
+            "from nothing. chain also takes '{\"skip_load\": true}', which loads "
+            "no source and builds from the rows already loaded.",
         ),
     ] = "{}",
     max_wait_seconds: Annotated[
