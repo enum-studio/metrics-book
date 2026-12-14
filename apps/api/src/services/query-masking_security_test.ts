@@ -1,6 +1,7 @@
 import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
+import { HOME_TILE_VIEW } from "@metrics-book/charts/page-queries";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
@@ -47,6 +48,11 @@ import {
   observing,
   warmPrincipal,
 } from "./answer-warm-up.js";
+import {
+  createMetricValuesService,
+  type ValuesQueries,
+} from "./metric-values.js";
+import { createHomeReads } from "./visit-queries.js";
 
 // Spec decisions 3, 4 and 6 on real Postgres, Cerbos and anfra: the caller
 // who may not unmask `pii` gets keyed hashes in every batch, page and CSV,
@@ -3991,6 +3997,155 @@ describe("a query answer kept in memory", () => {
       );
       await second?.drop();
       await first.drop();
+    }
+  });
+
+  it("warms a home tile under a row rule one query at a time, found by its reader's shape alone", async () => {
+    const began = (
+      await pool.query<{ id: string }>(
+        "select coalesce(max(id), 0)::text as id from audit_event",
+      )
+    ).rows[0]?.id;
+    const run = await serveFlaggedRun(migrator);
+    const every = await services().queries.queryDataset(reader(), {
+      dataset,
+      aql: `explore { dimensions { s: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`,
+      limit: 100,
+    });
+    const [one, two] = every.result.records
+      .map(([country]) => country)
+      .filter((country): country is string => typeof country === "string");
+    if (one === undefined || two === undefined)
+      throw new Error("Expected two countries");
+    await migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', true, 'semantic_source_digest', $2::text) where id = $1",
+      [`dataset:${dataset}`, fixtureSemanticDigest()],
+    );
+    try {
+      const rule: RowRule = {
+        field: `${orders}.shipping_country_code`,
+        attribute: "countries",
+        table: `marts.${orders}`,
+        column: "shipping_country_code",
+      };
+      const cache = queryAnswerCache();
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        cache,
+        (name) => (name === dataset ? [rule] : []),
+      );
+      let running = 0;
+      let most = 0;
+      const counted: typeof queries = {
+        ...queries,
+        queryPageDataset: async (...args) => {
+          most = Math.max(most, ++running);
+          try {
+            if (queries.queryPageDataset === undefined)
+              throw new Error("no page queries");
+            return await queries.queryPageDataset(...args);
+          } finally {
+            running--;
+          }
+        },
+      };
+      const metric = {
+        name: "number_of_orders",
+        dataset,
+        tags: [],
+        format: null,
+        values: {
+          matures_after_days: 0,
+          date: `${orders}.order_created_date`,
+          periods: ["12m"],
+          period: "12m",
+          grain: "month",
+          compare: "last_year",
+          breakdowns: {},
+          breakdown: "none",
+        },
+      };
+      const values = (over: ValuesQueries) =>
+        createMetricValuesService({
+          catalog: { getMetric: () => Promise.resolve(metric as never) },
+          queries: over,
+          publicBaseUrl: new URL("https://metrics.example.com"),
+        });
+      const homeReads = createHomeReads({
+        shell: {},
+        pages: {
+          getShell: () =>
+            Promise.resolve({
+              home: { metrics: [{ dataset, metric: metric.name }] },
+            } as never),
+        },
+        catalog: {
+          catalogTree: () =>
+            Promise.resolve({
+              domains: [{ metrics: [{ ...metric, tier: null }] }],
+            }),
+        },
+        queries: counted,
+        values,
+      });
+      if (homeReads === undefined) throw new Error("no home reads");
+      const scoped = (country: string) => ({
+        roles: viewer().roles,
+        attributes: { countries: [country] },
+      });
+      const warm = createAnswerWarmUp({
+        pool,
+        pageRead: { start: () => Promise.reject(new Error("no pages")) },
+        queries,
+        homeReads,
+        queryAnswers: cache,
+        pagePaths: [],
+        readerShapes: () => Promise.resolve([scoped(one)]),
+        logger: createLogger("error"),
+        pauseMs: 0,
+      });
+      expect(await warm.pass()).toMatchObject({
+        key_numbers: 1,
+        refused: 0,
+        failed: 0,
+      });
+      expect(most).toBe(1);
+      const ran = asked.rows;
+      expect(ran).toBeGreaterThan(1);
+      const tile = (country: string) =>
+        values(queries).read(
+          { ...viewer(), ...scoped(country) },
+          `${dataset}.${metric.name}`,
+          HOME_TILE_VIEW,
+        );
+      // A person of that shape opens the home without one run at anfra.
+      await tile(one);
+      expect(asked.rows).toBe(ran);
+      // A person of another shape finds nothing of it: every query is their own run.
+      await tile(two);
+      expect(asked.rows).toBe(2 * ran);
+      // Each warm query was decided and audited as the warm-up's own account.
+      const { rows } = await pool.query<{ kind: string; status: string }>(
+        "select principal_kind as kind, status from audit_event where principal_id like 'answer_warm_up_%' and action = 'query' and dataset = $1 and id > $2",
+        [dataset, began],
+      );
+      expect(rows.filter(({ status }) => status === "decided")).toHaveLength(
+        ran,
+      );
+      expect(rows.filter(({ status }) => status === "ok")).toHaveLength(ran);
+      expect(new Set(rows.map(({ kind }) => kind))).toEqual(
+        new Set(["service_account"]),
+      );
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",
+        [`dataset:${dataset}`],
+      );
+      await run.drop();
     }
   });
 

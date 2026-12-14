@@ -4,8 +4,10 @@ import type { operations } from "../api/schema";
 import { metricQuery, readMetric } from "../catalog/values/queries";
 import { accountQueryReference } from "../api/account-reference";
 import {
+  badgeRequest,
   scalarAql,
   scalarsAql,
+  screenQuery,
   seriesAql,
 } from "@metrics-book/charts/page-queries";
 import type { PageFilters, Range } from "./filters";
@@ -142,21 +144,22 @@ export async function pageRead<T>(
   }
 }
 
+const postQuery = (
+  client: QueryClient,
+  signal: AbortSignal,
+  body: ReturnType<typeof screenQuery>,
+) =>
+  pageRead(client, signal, () =>
+    read(api.POST("/api/v1/query", { body, signal })),
+  );
+
 const runQuery = (
   client: QueryClient,
   signal: AbortSignal,
   dataset: string,
   aql: string,
   input?: PageFilters["input"],
-) =>
-  pageRead(client, signal, () =>
-    read(
-      api.POST("/api/v1/query", {
-        body: { dataset, aql, limit: 1000, page_size: 1000, input },
-        signal,
-      }),
-    ),
-  );
+) => postQuery(client, signal, screenQuery(dataset, aql, input));
 
 export const numberCell = (cell: unknown) =>
   typeof cell === "string" || typeof cell === "number" ? Number(cell) : null;
@@ -288,8 +291,14 @@ export const badgeQuery = (badge: Badge, filters: PageFilters) =>
   queryOptions({
     queryKey: ["pages", "badge", badge, filters.range, filters.input],
     retry: false,
-    queryFn: ({ client, signal }) =>
-      metricValue(client, signal, badge, filters.range, filters.input),
+    queryFn: async ({ client, signal }) => {
+      const date = await metricDate(client, badge);
+      return date === null
+        ? null
+        : valueData(
+            await postQuery(client, signal, badgeRequest(badge, date, filters)),
+          ).value;
+    },
   });
 
 /** What a dimension filter offers: its distinct values, read from the first dataset that has the dimension. */

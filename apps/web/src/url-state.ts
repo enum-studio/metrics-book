@@ -206,6 +206,17 @@ export const catalogSearch = (search: Input<CatalogState>): CatalogState => ({
     ? { area: search.area }
     : {}),
 });
+/** The metrics and terms lists: the words typed, and for metrics the open folder. */
+export type TermsState = { q?: string };
+export const termsSearch = (search: Input<TermsState>): TermsState => {
+  const q = text(search.q)?.trim();
+  return q && q.length <= 200 ? { q } : {};
+};
+export type MetricsState = CatalogState & TermsState;
+export const metricsSearch = (search: Input<MetricsState>): MetricsState => ({
+  ...catalogSearch(search),
+  ...termsSearch(search),
+});
 export const homeSearch = (search: Input<HomeState>): HomeState =>
   text(search.team) === undefined ? {} : { team: text(search.team) };
 export const reportSearch = (search: Input<ReportState>): ReportState =>

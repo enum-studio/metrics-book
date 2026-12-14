@@ -212,10 +212,10 @@ Prometheus `increase()` handles resets.
 | `metrics_book_image_size_bytes` | bytes | Read-only host timer | image_id |
 | `metrics_book_images_logical_bytes` | bytes | Read-only host timer | None |
 | `metrics_book_host_inventory_timestamp_seconds` | Unix seconds | Read-only host timer | None |
-| `metrics_book_container_healthy` | 0/1 | Read-only host timer | service |
+| `metrics_book_container_healthy` | 0/1, the lowest of the service's containers | Read-only host timer | service |
 | `metrics_book_container_health_observed_timestamp_seconds` | Unix seconds | API query projection | instance,service,observation |
 | `metrics_book_container_info` | 1 | Read-only host timer | container_id,service |
-| `metrics_book_container_start_time_seconds` | Unix seconds | Read-only host timer | service |
+| `metrics_book_container_start_time_seconds` | Unix seconds, the latest of the service's containers | Read-only host timer | service |
 
 Budget units are `ms`, `bytes` or `micro_usd`, from declarations.
 `name` comes from declared budgets plus the fixed `transform_freshness` check.

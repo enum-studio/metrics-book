@@ -471,7 +471,7 @@ async function shoot(
     if (route === "/catalog/terms" && viewport.width === 375) {
       const stacked = await page.evaluate(() => {
         const cells = [
-          ...document.querySelectorAll("main dl > div:first-child > *"),
+          ...document.querySelectorAll("main li.link-card:first-child > *"),
         ]
           .map((cell) => cell.getBoundingClientRect())
           .filter((box) => box.height > 0);

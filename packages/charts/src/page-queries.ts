@@ -6,8 +6,11 @@ import {
 } from "@metrics-book/charts";
 import {
   guideRanges,
+  pageFilters,
   rangeFilter,
+  type PageFilters,
   type Range,
+  type ShellFilter,
 } from "@metrics-book/charts/page-filters";
 
 // The AQL each page block sends for its data, shared by the browser, which
@@ -47,6 +50,98 @@ export function pageReadRequest({
     ...(blocks !== undefined && { blocks: [...blocks] }),
   });
 }
+
+/**
+ * The body of a query a screen sends on its own, beside a page's read. The
+ * api keeps an answer by its dataset, text, limit and input, so whoever asks
+ * ahead of a reader builds it here too.
+ */
+export const screenQuery = (
+  dataset: string,
+  aql: string,
+  input?: PageFilters["input"],
+) => ({ dataset, aql, limit: 1000, page_size: 1000, input });
+
+/** The metric a page shows beside its name in the rail. */
+export type RailBadge = { metric: string; dataset: string };
+
+/** The badges a reader's rail draws, each once, top first. */
+export function railBadges(shell: {
+  groups: readonly {
+    pages: readonly { badge: RailBadge | null }[];
+  }[];
+}): RailBadge[] {
+  const badges = new Map<string, RailBadge>();
+  for (const { pages } of shell.groups)
+    for (const { badge } of pages)
+      if (badge !== null)
+        badges.set(JSON.stringify([badge.dataset, badge.metric]), badge);
+  return [...badges.values()];
+}
+
+/** A badge's query: its metric over the filters' range, on its date field. */
+export const badgeRequest = (
+  badge: RailBadge,
+  date: string,
+  filters: Pick<PageFilters, "range" | "input">,
+) =>
+  screenQuery(
+    badge.dataset,
+    scalarAql(badge.metric, date, filters.range),
+    filters.input,
+  );
+
+/**
+ * Every query the rail sends beside a page opened with no filter set: each
+ * badge over the project's default filters, which are the same on any page. A
+ * badge whose metric has no date field asks nothing.
+ */
+export function railRequests(
+  shell: Parameters<typeof railBadges>[0] & {
+    filters: readonly ShellFilter[];
+  },
+  dateOf: (badge: RailBadge) => string | null,
+  context: { today: string; weekStarts: string },
+) {
+  const filters = pageFilters(shell.filters, {}, context);
+  return railBadges(shell).flatMap((badge) => {
+    const date = dateOf(badge);
+    return date === null ? [] : [badgeRequest(badge, date, filters)];
+  });
+}
+
+/** The home draws a value on at most this many key numbers. */
+export const KEY_NUMBERS_MAX = 8;
+
+/**
+ * The home's key numbers: the metrics the project names for it, in its order,
+ * else its north stars in catalog order, and only metrics the reader's
+ * catalog lists. A named metric it does not list is skipped.
+ */
+export function keyNumbers<
+  T extends { dataset: string; name: string; tier: string | null },
+>(
+  visible: readonly T[],
+  named: readonly { dataset: string; metric: string }[] | undefined,
+): T[] {
+  const listed = new Map(
+    visible.map((metric) => [`${metric.dataset}.${metric.name}`, metric]),
+  );
+  const leads =
+    named === undefined
+      ? [...listed.values()].filter((metric) => metric.tier === "north_star")
+      : named.flatMap((each) => {
+          const metric = listed.get(`${each.dataset}.${each.metric}`);
+          return metric === undefined ? [] : [metric];
+        });
+  return leads.slice(0, KEY_NUMBERS_MAX);
+}
+
+/**
+ * How a home tile reads its metric's values: the metric's own period, grain
+ * and breakdown, which the api fills in, against last year.
+ */
+export const HOME_TILE_VIEW = { compare: "last_year" } as const;
 
 export type Grain = "day" | "week" | "month";
 

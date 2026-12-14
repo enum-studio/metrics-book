@@ -5,6 +5,10 @@ from collections import defaultdict
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
+from metrics_book.project.package_hooks import (
+    locked_revisions,
+    unlisted_package_hooks,
+)
 from metrics_book.templates.library import library_root
 from metrics_book_runner.catalog.dbt import Artifact, private_metadata
 from metrics_book_runner.catalog.graph import (
@@ -17,7 +21,8 @@ from metrics_book_runner.catalog.graph import (
     raw_table_id,
 )
 from metrics_book_runner.catalog.model_authority import (
-    physical_model_dataset_scope,
+    compiled_reads_declared,
+    model_dataset_scope,
     scope_fits_column,
 )
 from metrics_book_runner.catalog.policy_tags import (
@@ -27,8 +32,9 @@ from metrics_book_runner.catalog.policy_tags import (
 )
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.records import Connection
-from metrics_book_runner.warehouses import WarehouseError, diagnostics
+from metrics_book_runner.warehouses import WarehouseError
 from metrics_book_runner.warehouses.model_preview import (
+    COLUMNS,
     NAME,
     ModelPreviewRelation,
     PreviewRows,
@@ -54,25 +60,63 @@ class DemoProfileBinding:
 
 
 def reviewed_preview_scope(
-    manifest: Artifact, graph: Graph, dialect: str
+    manifest: Artifact,
+    graph: Graph,
+    dialect: str,
+    packages: Mapping[str, str] | None = None,
+    *,
+    functions: Collection[str],
 ) -> dict[str, tuple[str, ...]]:
-    """A declared dependency is not proof the SQL read only those relations."""
-    unproved: set[str] = set()
-    for key, node in manifest["nodes"].items():
-        compiled = node.get("compiled_code")
-        if node["resource_type"] != "model":
-            continue
-        if not isinstance(compiled, str):
-            unproved.add(key)
-            continue
-        try:
-            diagnostics.validate_sql(compiled, dialect)
-        except WarehouseError:
-            unproved.add(key)
+    """A declared dependency is not proof the SQL read only those relations, so
+    each model's compiled SQL is. `packages` names each dbt package's locked
+    revision, which decides whether its hooks are known ones. `functions` are
+    the warehouse's own, which no proved model may name."""
+    hooks = unlisted_package_hooks(manifest, packages or {})
+    package_hook = hooks[0].reason() if hooks else ""
+    unproved = {
+        key
+        for key, node in manifest["nodes"].items()
+        if node["resource_type"] == "model"
+        and not compiled_reads_declared(
+            manifest, node, dialect, functions=functions, package_hook=package_hook
+        )
+    }
     # An unproved node also leaves out every preview that depends on it. The
     # whole manifest stays, so a version left unproved still counts as one of
     # the nodes that share its model's id (shared_model_ids).
-    return physical_model_dataset_scope(manifest, graph, dialect, unproved=unproved)
+    return model_dataset_scope(manifest, graph, unproved=unproved)
+
+
+def every_model(
+    manifest: Artifact, catalog: Artifact, graph: Graph
+) -> dict[str, tuple[str, ...]]:
+    """The fields a preview shows of each model when the project publishes them
+    all: the first COLUMNS its YAML declares that the relation has and that no
+    policy tag or private flag keeps out."""
+    result: dict[str, tuple[str, ...]] = {}
+    package = manifest["metadata"]["project_name"]
+    for key, item in manifest["nodes"].items():
+        if (
+            item["resource_type"] != "model"
+            or item["package_name"] != package
+            or private_metadata(item)
+        ):
+            continue
+        name = item["name"]
+        physical = catalog["nodes"].get(key, {}).get("columns", {}).values()
+        available = {column["name"] for column in physical}
+        fields = [
+            column
+            for column, declared in item["columns"].items()
+            if column in available
+            and _public_field(
+                graph, field := graph.nodes.get(dbt_column_id(name, column))
+            )
+            and not _private_untagged(declared, field)
+        ]
+        if fields:
+            result[name] = tuple(fields[:COLUMNS])
+    return result
 
 
 def configured_models(
@@ -500,16 +544,28 @@ def collect_model_previews(
     configured = configured_models(
         context.project.stack.model_previews, synthetic=synthetic
     )
+    if context.project.stack.publish_model_previews and not synthetic:
+        # A model the project lists keeps the fields it lists.
+        configured = {**every_model(manifest, catalog, graph), **configured}
     configured_raw = configured_models(
         context.project.stack.raw_previews, synthetic=synthetic, raw=True
     )
     if not configured and not configured_raw:
         return {}
-    if configured and not synthetic:
-        model_scopes = reviewed_preview_scope(
-            manifest, graph, context.warehouse.sql_dialect
-        )
     try:
+        if configured and not synthetic:
+            functions = context.warehouse.defined_functions()
+            model_scopes = (
+                {}
+                if functions is None
+                else reviewed_preview_scope(
+                    manifest,
+                    graph,
+                    context.warehouse.sql_dialect,
+                    locked_revisions(context.project.root),
+                    functions=functions,
+                )
+            )
         history = replay_publications(context.connection)
         current = context.warehouse.current_run()
         if not current or not history or history[0].run_id != current:

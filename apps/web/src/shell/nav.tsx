@@ -23,6 +23,7 @@ import {
   ChevronsRight,
   Search,
   Settings,
+  Sigma,
   Database,
   Send,
   UserRound,
@@ -323,6 +324,7 @@ function NavItem({
 const SECTION_ICONS = {
   "/catalog": BookOpen,
   "/catalog/pages": PanelsTopLeft,
+  "/catalog/metrics": Sigma,
   "/catalog/datasets": Layers,
   "/catalog/models": FileCode2,
   "/catalog/data-sources": Database,
@@ -452,6 +454,7 @@ function SectionNav() {
   if (!pathOn(ui, path)) return null;
   switch (resourceSection(path, node)?.to) {
     case "/catalog":
+    case "/catalog/metrics":
     case "/catalog/datasets":
     case "/catalog/terms":
       return <CatalogTree />;
