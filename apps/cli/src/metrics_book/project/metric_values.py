@@ -71,6 +71,18 @@ class Resolution:
     freshness_field: tuple[str, str] | None = None
 
 
+def breakdown_field(
+    document: dict[str, Any], dataset: str, metric: str, name: str
+) -> str | None:
+    """The `model.field` a metric's offered breakdown splits by; None when the
+    metric does not offer it."""
+    offered: Any = resolve(document, dataset, f"{dataset}.{metric}").values
+    field = offered["breakdowns"].get(name)
+    if field is None:
+        return None
+    return field if "." in field else f"{dataset}.{field}"
+
+
 def resolve(document: dict[str, Any], dataset: str, key: str) -> Resolution:
     """Resolve schema-checked entries, retaining provenance for check findings."""
     settings = document.get("datasets", {}).get(dataset, {})

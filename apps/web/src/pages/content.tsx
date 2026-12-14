@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown } from "lucide-react";
+import { tilesBreakDown } from "@metrics-book/charts/page-queries";
 import {
   exportSections,
   placedSections,
@@ -25,6 +26,7 @@ import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
 import { ReportRenderer } from "./blocks/deferred";
+import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardTiles } from "./blocks/kpi-tiles";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
@@ -130,7 +132,13 @@ function sectionRows(section: PlacedSection, dashboard: boolean) {
           : 0;
       const entry = { name, inputs, index };
       const previous = rows.at(-1);
-      if (metrics > 0 && previous !== undefined && previous.metrics > 0) {
+      // A block with a heading of its own starts a row under it.
+      if (
+        metrics > 0 &&
+        definition.title === undefined &&
+        previous !== undefined &&
+        previous.metrics > 0
+      ) {
         previous.metrics += metrics;
         previous.blocks.push(entry);
       } else {
@@ -205,7 +213,12 @@ function PageBlock({
   );
 }
 
+/** The sections whose breakdowns the reader unfolded, so they stay so until the app is reloaded. */
+const unfolded = new Set<string>();
+
 function ReportSection({
+  id,
+  breakdowns,
   title,
   anchor,
   dashboard,
@@ -214,6 +227,10 @@ function ReportSection({
   left,
   children,
 }: {
+  /** The section among every page's, to keep what the reader unfolded. */
+  id: string;
+  /** Some of the section's tiles unfold, so it draws the one toggle for them. */
+  breakdowns: boolean;
   title?: string;
   /** The id a guide's "On this page" links to. */
   anchor?: string;
@@ -226,6 +243,7 @@ function ReportSection({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(true);
+  const [shown, setShown] = useState(() => unfolded.has(id));
   const panel = useId();
   // Read, not only cached, as KpiTiles reads it: a titled section numbers
   // itself wherever it draws. An untitled one asks for nothing.
@@ -245,45 +263,65 @@ function ReportSection({
         </div>
       </section>
     );
+  const heading = title && (
+    <h2
+      className={
+        dashboard
+          ? "mb-section-title dashboard-section-title"
+          : "mb-section-title"
+      }
+      data-numbered={String(numbered)}
+    >
+      {collapsible ? (
+        <button
+          type="button"
+          className="report-section-toggle"
+          aria-expanded={open}
+          aria-controls={panel}
+          onClick={() => {
+            setOpen(!open);
+          }}
+        >
+          <ChevronDown size={15} aria-hidden="true" />
+          {title}
+        </button>
+      ) : (
+        title
+      )}
+    </h2>
+  );
   return (
     <section
       className={dashboard ? "dashboard-section" : undefined}
       hidden={left}
       data-print-empty={left ? "" : undefined}
     >
-      {title && (
-        <h2
-          className={
-            dashboard
-              ? "mb-section-title dashboard-section-title"
-              : "mb-section-title"
-          }
-          data-numbered={String(numbered)}
-        >
-          {collapsible ? (
-            <button
-              type="button"
-              className="report-section-toggle"
-              aria-expanded={open}
-              aria-controls={panel}
-              onClick={() => {
-                setOpen(!open);
+      {breakdowns && interactive ? (
+        <div className="report-section-head">
+          {heading}
+          {(open || !collapsible) && (
+            <BreakdownToggle
+              shown={shown}
+              toggle={() => {
+                if (shown) unfolded.delete(id);
+                else unfolded.add(id);
+                setShown(!shown);
               }}
-            >
-              <ChevronDown size={15} aria-hidden="true" />
-              {title}
-            </button>
-          ) : (
-            title
+            />
           )}
-        </h2>
+        </div>
+      ) : (
+        heading
       )}
       <div
         id={panel}
         className="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6"
         hidden={collapsible && !open}
       >
-        {children}
+        {/* An export or a picture of the page draws every tile folded. */}
+        <SectionBreakdowns value={interactive && shown}>
+          {children}
+        </SectionBreakdowns>
       </div>
     </section>
   );
@@ -551,6 +589,10 @@ function PageBody({
                       section.title,
                       section.index,
                     ])}
+                    id={`${page.path} ${String(section.index)}`}
+                    breakdowns={section.blocks.some(({ block }) =>
+                      tilesBreakDown(inputsOf(block.kpi_tiles)),
+                    )}
                     title={section.title}
                     anchor={anchors.get(section.index)}
                     left={

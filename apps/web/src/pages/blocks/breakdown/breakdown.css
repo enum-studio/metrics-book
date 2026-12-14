@@ -1,0 +1,184 @@
+/* A tile's breakdown: what the tile unfolds into (K-tile's own value stays
+   the headline). Colours are the palette's categorical list, by place. */
+
+[data-kpi-breakdown] {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--mb-duration-short),
+    visibility var(--mb-duration-short);
+}
+
+[data-kpi-breakdown][data-open] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-kpi-breakdown] {
+    transition: none;
+  }
+}
+
+/* A list reads by scanning from name to value, so it keeps to the left of a
+   wide tile instead of stretching the two apart. */
+.kpi-breakdown {
+  min-height: 0;
+  max-inline-size: 26rem;
+  overflow: hidden;
+}
+
+/* The parts of one whole, end to end. */
+.kpi-parts-bar {
+  display: flex;
+  overflow: hidden;
+  gap: 1px;
+  block-size: var(--space-2);
+  margin-block: var(--space-3) var(--space-2);
+  border-radius: var(--radius-pill, 999px);
+}
+
+.kpi-parts-bar > span {
+  flex: 0 1 0;
+  min-inline-size: 0;
+}
+
+.kpi-parts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--type-meta);
+  line-height: 1.45;
+}
+
+.kpi-parts:first-child {
+  margin-block-start: var(--space-3);
+}
+
+/* With a rail between them, the name takes its own width and the rail the
+   rest. Every row shares the columns, so the marks compare from row to row. */
+.kpi-parts:not([data-form="stack"]) {
+  grid-template-columns: auto fit-content(50%) minmax(var(--space-8), 1fr) auto;
+}
+
+.kpi-parts > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.kpi-part-swatch {
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: 2px;
+}
+
+.kpi-part-name {
+  overflow: hidden;
+  min-inline-size: 0;
+  color: var(--mb-ink-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kpi-part-value {
+  color: var(--mb-ink);
+  font-weight: 600;
+  font-feature-settings: "tnum", "ss01";
+  text-align: end;
+  white-space: nowrap;
+}
+
+.kpi-part-share {
+  color: var(--mb-ink-muted);
+  font-weight: 400;
+}
+
+.kpi-part-rail {
+  position: relative;
+  block-size: var(--space-2);
+}
+
+/* A meter: the part filled to its value, and a mark at 100%. */
+[data-form="meter"] .kpi-part-rail::before {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-start: 0;
+  inline-size: calc(var(--part-at, 0) * 100%);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--part-colour);
+  content: "";
+}
+
+[data-form="meter"] .kpi-part-rail::after {
+  position: absolute;
+  inset-block: -1px;
+  inset-inline-start: calc(var(--part-full) * 100%);
+  inline-size: 1px;
+  background: var(--mb-ink-muted);
+  content: "";
+}
+
+/* A dot on a line: amounts that add to nothing compare by place. */
+[data-form="dot"] .kpi-part-rail::before {
+  position: absolute;
+  inset-block-start: calc(50% - 0.5px);
+  inset-inline: 0;
+  block-size: 1px;
+  background: var(--mb-border);
+  content: "";
+}
+
+[data-form="dot"] .kpi-part-rail:not([data-empty])::after {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: calc(var(--part-at, 0) * (100% - var(--space-2)));
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: 50%;
+  background: var(--part-colour);
+  translate: 0 -50%;
+  content: "";
+}
+
+/* The section's toggle, at the end of its title line. */
+.report-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-3);
+  margin-block-end: var(--space-3);
+}
+
+.report-section-head > .mb-section-title {
+  flex: 1 1 12rem;
+  margin-block-end: 0;
+}
+
+/* A row of tiles' own small heading, across the row. */
+[data-kpi-title] {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--mb-ink-muted);
+  font: 400 var(--type-meta) / 1.45 var(--mb-font-labels);
+  letter-spacing: var(--mb-label-tracking);
+  text-transform: var(--mb-label-case);
+}
+
+@media print {
+  [data-breakdown-toggle] {
+    display: none;
+  }
+}
+
+[data-own-toggle] {
+  display: flex;
+  flex: 1 1 100%;
+  justify-content: flex-end;
+}

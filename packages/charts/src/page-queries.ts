@@ -157,6 +157,160 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const inputsOf = (value: unknown): Record<string, unknown> =>
   isRecord(value) ? value : {};
 
+/** The categories a tile's breakdown draws, each in a colour of its own; the rest are one line. */
+export const BREAKDOWN_SHOWN = 8;
+
+/** What a tile unfolds into: a `model.field` dimension, and the order its categories keep. */
+export type Breakdown = { by: string; order: string[] };
+
+/**
+ * What the tile at `index` unfolds into, as mb build resolved it from the
+ * breakdowns metric_values.yml gives its metric. Null when the page asks for
+ * none, or a script draws the block.
+ */
+export function tileBreakdown(
+  inputs: Readonly<Record<string, unknown>>,
+  index: number,
+): Breakdown | null {
+  if (drawnByScript(inputs)) return null;
+  const metrics: unknown[] = Array.isArray(inputs.metrics)
+    ? inputs.metrics
+    : [];
+  const { by, order } = inputsOf(inputsOf(metrics[index]).breakdown);
+  if (typeof by !== "string" || !/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(by))
+    return null;
+  const values: unknown[] = Array.isArray(order) ? order : [];
+  return {
+    by,
+    order: values.filter((each): each is string => typeof each === "string"),
+  };
+}
+
+/** Whether a block's tiles unfold: a kpi_tiles block with a breakdown on any of its metrics. */
+export const tilesBreakDown = (inputs: Readonly<Record<string, unknown>>) =>
+  Array.isArray(inputs.metrics) &&
+  inputs.metrics.some((_, index) => tileBreakdown(inputs, index) !== null);
+
+/** Tiles one query breaks down: the same dataset, date field and dimension. */
+export type BreakdownGroup = {
+  dataset: string;
+  date: string;
+  by: string;
+  tiles: { index: number; metric: string }[];
+};
+
+/**
+ * A block's tiles as the queries their breakdowns take, in tile order. The
+ * page read plans none of them: a breakdown opens closed, and reads only once
+ * the reader unfolds it, as a trend's other tabs do. A metric without a values
+ * date has no value to break down.
+ */
+export function breakdownGroups(
+  inputs: Readonly<Record<string, unknown>>,
+  dateOf: (ref: { dataset: string; metric: string }) => string | null,
+): BreakdownGroup[] {
+  const metrics: unknown[] = Array.isArray(inputs.metrics)
+    ? inputs.metrics
+    : [];
+  const groups = new Map<string, BreakdownGroup>();
+  for (const [index, value] of metrics.entries()) {
+    const { dataset, metric } = inputsOf(value);
+    const breakdown = tileBreakdown(inputs, index);
+    if (
+      breakdown === null ||
+      typeof dataset !== "string" ||
+      typeof metric !== "string"
+    )
+      continue;
+    const date = dateOf({ dataset, metric });
+    if (date === null) continue;
+    const key = JSON.stringify([dataset, date, breakdown.by]);
+    const group = groups.get(key) ?? {
+      dataset,
+      date,
+      by: breakdown.by,
+      tiles: [],
+    };
+    group.tiles.push({ index, metric });
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** One group's query: a row per category (`category`), and each tile's metric as `value_<tile index>`. */
+export const breakdownAql = (group: BreakdownGroup, range: Range) =>
+  `explore { dimensions { category: ${group.by} } measures { ${group.tiles
+    .map(({ index, metric }) => `value_${String(index)}: ${metric}`)
+    .join(
+      ", ",
+    )} } filters { ${rangeFilter(group.date, range)} } sorts { category asc } }`;
+
+/**
+ * A breakdown's categories in the one order every tile of a block keeps, so a
+ * category has one place and one colour: the declared ones first, then the
+ * rest A to Z, and a missing value last. Past `BREAKDOWN_SHOWN` the rest go
+ * by `size`, largest first, so what is left out is the smallest.
+ */
+export function breakdownCategories(
+  found: readonly string[],
+  order: readonly string[],
+  size: (category: string) => number,
+): string[] {
+  const declared = order.filter((each) => found.includes(each));
+  const rest = found.filter(
+    (each) => !declared.includes(each) && each !== pivotLabel(null),
+  );
+  return [
+    ...declared,
+    ...rest.sort((a, b) =>
+      found.length > BREAKDOWN_SHOWN
+        ? size(b) - size(a) || a.localeCompare(b)
+        : a.localeCompare(b),
+    ),
+    ...(found.includes(pivotLabel(null)) ? [pivotLabel(null)] : []),
+  ];
+}
+
+/**
+ * How a metric's parts are drawn. `stack`: parts of one whole, when the metric
+ * adds up over categories. `meter`: a share or a rate on a scale to 100%.
+ * `dot`: an amount per something, a ratio, an average, which adds to nothing.
+ */
+export type BreakdownForm = "stack" | "meter" | "dot";
+
+/**
+ * The form a metric's tags ask for (docs/standards/naming.md, `unit:` and
+ * `rollup:`): a rate is a meter, unless no part reaches 20%, where the bars
+ * would all read as empty, and a count, quantity or amount that rolls up
+ * as a sum or a snapshot is a stack, as long as no part is below zero and the
+ * parts make up the tile's own value. A distinct count's parts overlap, so
+ * they do not, and neither does a filtered category.
+ */
+export function breakdownForm(
+  tags: readonly string[],
+  parts: readonly (number | null)[],
+  total: number | null,
+): BreakdownForm {
+  const tag = (family: string) =>
+    tags
+      .find((each) => each.startsWith(`${family}:`))
+      ?.slice(family.length + 1) ?? "";
+  const values = parts.filter((part): part is number => part !== null);
+  if (tag("unit") === "rate")
+    return values.every((part) => part >= 0) && Math.max(...values) >= 0.2
+      ? "meter"
+      : "dot";
+  const sum = values.reduce((all, part) => all + part, 0);
+  return ["count", "quantity", "money"].includes(tag("unit")) &&
+    ["sum", "last", "first", "distinct"].includes(tag("rollup")) &&
+    values.every((part) => part >= 0) &&
+    sum > 0 &&
+    total !== null &&
+    Math.abs(sum - total) <= Math.abs(total) * 0.0005
+    ? "stack"
+    : "dot";
+}
+
 export type TableColumn = {
   name: string;
   kind: "dimension" | "metric" | "record";

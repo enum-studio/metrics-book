@@ -474,6 +474,18 @@ export const relativeChange = (value: number | null, base: number | null) =>
 export const changeText = (change: number, brand: NumberBrand) =>
   formatValue(change, "0.0%", { ...brand, signDisplay: "exceptZero" });
 
+/** Whether a format writes a share of one, such as `0.0%`. */
+export const percentFormat = (format: string | null) =>
+  /%/u.test((format ?? "").replace(/"[^"]*"|\[[^\]]*\]/gu, ""));
+
+/** A rate's change in points of the rate, signed, one decimal: 0.031 is "+3.1 pp". */
+export const pointsText = (change: number, options: FormatOptions) =>
+  `${formatValue(change * 100, "0.0", { signDisplay: "exceptZero", ...options })} pp`;
+
+/** Whether a change in points shows as zero at the one decimal `pointsText` writes. */
+export const pointsRoundToZero = (change: number) =>
+  Math.abs(change) * 100 < 0.05;
+
 /**
  * Whether a relative change shows as zero at the one decimal `changeText`
  * writes: 0.049% is "0.0%". Such a change is neutral:

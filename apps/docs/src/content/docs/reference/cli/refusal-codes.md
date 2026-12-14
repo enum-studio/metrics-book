@@ -435,6 +435,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.area_too_long` | current |
 | `pages.book_group_repeated` | current |
 | `pages.book_too_long` | current |
+| `pages.breakdown_not_offered` | current |
 | `pages.bridge_needs_sum` | current |
 | `pages.drivers_needs_product` | current |
 | `pages.exists` | current |
@@ -987,6 +988,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-14: `pages.breakdown_not_offered` added. `mb check` refuses a tile
+  whose `breakdown` its metric does not offer in `semantic/metric_values.yml`,
+  and names the ones it does.
 - 2026-12-09: `publish.lake_refused`, `lake.setting_out_of_range`,
   `lake.location_refused`, `lake.option_refused` and `rollback_before_upgrade`
   added for marts in a DuckLake on the duckdb warehouse.

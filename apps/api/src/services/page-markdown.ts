@@ -40,6 +40,8 @@ import {
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
 import {
+  breakdownAql,
+  breakdownGroups,
   pivotAliases,
   pivotDataset,
   pivotHeading,
@@ -49,6 +51,7 @@ import {
   pivotOf,
   pivotQuery,
   pivotShown,
+  tilesBreakDown,
   type PivotPart,
 } from "@metrics-book/charts/page-queries";
 import type { CatalogBlock } from "../access/page-catalog.js";
@@ -1035,6 +1038,82 @@ export function createPageMarkdown(deps: Deps) {
       checkPending(table);
       return table;
     }
+    /**
+     * What each tile unfolds into on the screen: one table per query, a row
+     * per category and a column per tile, through the same query.
+     */
+    async function tileBreakdowns(
+      inputs: CatalogBlock[string],
+      named: ReturnType<typeof refs>,
+      checkPending: (part: string) => void,
+    ): Promise<string[]> {
+      if (!tilesBreakDown(inputs)) return [];
+      const details = new Map(
+        await mapReads(
+          named,
+          async (ref) =>
+            [`${ref.dataset}.${ref.metric}`, await metric(ref)] as const,
+        ),
+      );
+      const detailOf = (ref: { dataset: string; metric: string }) =>
+        details.get(`${ref.dataset}.${ref.metric}`);
+      const groups = breakdownGroups(
+        inputs,
+        (ref) => detailOf(ref)?.values?.date ?? null,
+      );
+      return mapReads(groups, async (group) => {
+        const answer = await query({
+          dataset: group.dataset,
+          aql: breakdownAql(group, applied.range),
+          input,
+          limit: 1000,
+          page_size: 1000,
+        });
+        const { fields, records } = answer.result;
+        const at = (row: readonly unknown[], name: string) =>
+          row[fields.indexOf(name)];
+        // A metric the dimension does not split would repeat its total on
+        // every row, so it is named under the table instead.
+        const unsplit = new Set(
+          answer.warnings.flatMap((warning) =>
+            warning.code === "breakdown_not_applied"
+              ? [warning.metric.split(".").at(-1)]
+              : [],
+          ),
+        );
+        const tiles = group.tiles.filter((tile) => !unsplit.has(tile.metric));
+        const heading = pivotHeading(group.by);
+        const table = [
+          `#### By ${heading.toLowerCase()}`,
+          ...(tiles.length === 0
+            ? []
+            : [
+                markdownTable(
+                  [heading, ...tiles.map((tile) => tile.metric)],
+                  records.map((row) => [
+                    pivotLabel(at(row, "category")),
+                    ...tiles.map(({ index, metric: name }) =>
+                      pivotText(
+                        at(row, `value_${String(index)}`),
+                        detailOf({ dataset: group.dataset, metric: name })
+                          ?.format ?? null,
+                        deps.brand,
+                      ),
+                    ),
+                  ]),
+                ),
+              ]),
+          ...group.tiles
+            .filter((tile) => unsplit.has(tile.metric))
+            .map(
+              (tile) =>
+                `${cell(tile.metric)} is not split by ${heading.toLowerCase()}.`,
+            ),
+        ].join("\n\n");
+        checkPending(table);
+        return table;
+      });
+    }
     async function renderBlock(
       kind: string,
       inputs: CatalogBlock[string],
@@ -1064,6 +1143,10 @@ export function createPageMarkdown(deps: Deps) {
           return row;
         });
         text = markdownTable(["Metric", "Value", "Change"], rows);
+        const parts = await tileBreakdowns(inputs, named, checkPending);
+        if (typeof inputs.title === "string")
+          text = `### ${cell(inputs.title)}\n\n${text}`;
+        text = [text, ...parts].join("\n\n");
       } else if (kind === "notice" && named[0]) {
         const current = await value(named[0], applied.range);
         if (current !== null && Number(current) !== 0)

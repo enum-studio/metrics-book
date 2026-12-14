@@ -347,6 +347,7 @@ pages.area_too_long
 pages.block_export_off
 pages.book_group_repeated
 pages.book_too_long
+pages.breakdown_not_offered
 pages.bridge_needs_sum
 pages.column_label_empty
 pages.column_label_long

@@ -1139,6 +1139,9 @@ it.each(
               tags: [
                 "direction:higher_is_better",
                 "tier:north_star",
+                "unit:money",
+                "rollup:sum",
+                "owner:finance",
                 "classification:test",
               ],
               values,
@@ -1216,7 +1219,12 @@ it.each(
       expect(descriptor).toEqual({
         label: read.label,
         format: read.format,
-        tags: ["direction:higher_is_better", "tier:north_star"],
+        tags: [
+          "direction:higher_is_better",
+          "tier:north_star",
+          "unit:money",
+          "rollup:sum",
+        ],
         values: { date: read.values?.date },
       });
       for (const tag of descriptor?.tags ?? [])

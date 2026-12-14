@@ -2441,3 +2441,72 @@ it("takes an alerts block's rules from the read, and evaluates them itself when 
     ["0.0", "0.3"].map((block) => shared.calls.options?.alerts?.(block)),
   ).toEqual([true, false]);
 });
+
+it("writes what a tile unfolds into as a table per dimension, and names a metric it does not split", async () => {
+  const { markdown, reads, dependencies } = reader();
+  const answered = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (as, query) => {
+    if (!query.aql.includes("category:")) return answered(as, query);
+    reads.push({ principal: as, input: query });
+    return {
+      result_id: "result",
+      request_id: "request",
+      total_rows: 2,
+      next_cursor: null,
+      columns: [],
+      result: {
+        fields: ["category", "value_0", "value_1"],
+        records: [
+          ["Denmark", "2.5", "9"],
+          [null, "1", "9"],
+        ],
+      },
+      has_more: false,
+      timings: { steps: [], end_ms: 0 },
+      sql_hash: "hash",
+      link: null,
+      link_target: { kind: "dataset", key: { name: "sales" } },
+      warnings: [
+        {
+          code: "breakdown_not_applied",
+          field: "countries.country",
+          metric: "sales.orders",
+          suggestion: "",
+        },
+      ],
+    };
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            kpi_tiles: {
+              title: "Scale",
+              metrics: ["net_sales", "orders"].map((metric) => ({
+                ...ref,
+                metric,
+                breakdown: { by: "countries.country", order: [] },
+              })),
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(
+    reads.filter((read) => read.input.aql.includes("category:")),
+  ).toHaveLength(1);
+  expect(text).toContain("### Scale\n\n| Metric | Value | Change |");
+  expect(text).toContain(
+    [
+      "#### By country",
+      "",
+      "| Country | net_sales |",
+      "| --- | --- |",
+      "| Denmark | 2.50 |",
+    ].join("\n"),
+  );
+  expect(text).toContain("orders is not split by country.");
+});

@@ -133,7 +133,8 @@ export async function pageRead<T>(
   }
 }
 
-const runQuery = (
+/** One query of a block's own, inside the page's read allowance. */
+export const runQuery = (
   client: QueryClient,
   signal: AbortSignal,
   dataset: string,

@@ -16,6 +16,7 @@ import {
   trendQuery,
   type Annotation,
 } from "./data";
+import { breakdownRead } from "./breakdown/data";
 import { publishHover } from "../../charts/hover-sync";
 import { markersOn, trendNotesQuery } from "./trend";
 import { verdict } from "../../charts/change";
@@ -520,7 +521,7 @@ it.each([
     1,
     "↓ 20.0% (20.0%) worse",
     -0.05,
-    "↓ -5.0% vs prior period worse",
+    "↓ -5.0 pp vs prior period worse",
   ],
 ])(
   "writes a tile's change with one sign when its format %s writes its own",
@@ -1521,4 +1522,122 @@ it("opens the trend as a table from the link, and leaves the chart out of the UR
   });
   expect(router.state.location.search).toEqual({});
   expect(block("trend").querySelector("[data-line]")).not.toBeNull();
+});
+
+const BY_KIND = { by: "places.kind", order: ["hotel", "gym"] };
+const BREAKDOWN = {
+  metrics: [
+    { ...SALES, breakdown: BY_KIND },
+    { ...ORDERS, breakdown: BY_KIND },
+  ],
+};
+
+const seedBreakdown = (client: QueryClient, unsplit = false) => {
+  client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+    ...TILE,
+    tags: ["unit:count", "rollup:sum"],
+  });
+  client.setQueryData(tileQuery(ORDERS, FILTERS, null, false).queryKey, {
+    ...TILE,
+    label: "Fill rate",
+    format: "0%",
+    value: 0.42,
+    comparison: 0.45,
+    tags: ["unit:rate", "rollup:ratio"],
+  });
+  client.setQueryData(
+    breakdownRead(
+      BREAKDOWN,
+      { dataset: "shop", by: "places.kind" },
+      FILTERS,
+      null,
+      "person:viewer",
+    ).queryKey,
+    new Map([
+      [
+        0,
+        {
+          values: new Map([
+            ["beach_club", 200],
+            ["gym", 400],
+            ["hotel", 600],
+          ]),
+          splits: !unsplit,
+        },
+      ],
+      [1, { values: new Map([["gym", 0.5]]), splits: true }],
+    ]),
+  );
+};
+
+const toggleOf = () => {
+  const [toggle, ...more] = document.querySelectorAll<HTMLButtonElement>(
+    "[data-breakdown-toggle]",
+  );
+  if (toggle === undefined || more.length > 0)
+    throw new Error("a section draws one toggle");
+  return toggle;
+};
+
+it("unfolds every tile of a section from one toggle, in one order and the form each metric asks for", async () => {
+  await show([{ kpi_tiles: BREAKDOWN }], (client) => {
+    seedBreakdown(client);
+  });
+  const toggle = toggleOf();
+  expect(toggle.textContent).toBe("Show breakdowns");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(document.querySelectorAll("[data-kpi-breakdown][inert]").length).toBe(
+    2,
+  );
+  act(() => {
+    toggle.click();
+  });
+  expect(toggle.textContent).toBe("Hide breakdowns");
+  expect(document.querySelectorAll("[data-kpi-breakdown][inert]").length).toBe(
+    0,
+  );
+  const [sales, rate] = document.querySelectorAll(".kpi-parts");
+  expect(sales?.getAttribute("aria-label")).toBe("Net sales by kind");
+  expect(sales?.getAttribute("data-form")).toBe("stack");
+  const rows = (list: Element | undefined) =>
+    [...(list?.querySelectorAll("li") ?? [])].map((row) => row.textContent);
+  expect(rows(sales)).toEqual([
+    "Hotel600 · 50%",
+    "Gym400 · 33%",
+    "Beach club200 · 17%",
+  ]);
+  // The rate has gyms only; the other rows stay, so the tiles line up.
+  expect(rate?.getAttribute("data-form")).toBe("meter");
+  expect(rows(rate)).toEqual([
+    "Hotel-No value",
+    "Gym50%",
+    "Beach club-No value",
+  ]);
+  act(() => {
+    toggle.click();
+  });
+  expect(toggle.textContent).toBe("Show breakdowns");
+});
+
+it("says a number is not split by the dimension instead of repeating its total", async () => {
+  await show([{ kpi_tiles: BREAKDOWN }], (client) => {
+    seedBreakdown(client, true);
+  });
+  if (toggleOf().getAttribute("aria-expanded") === "false")
+    act(() => {
+      toggleOf().click();
+    });
+  expect(document.querySelector("[data-kpi-breakdown]")?.textContent).toBe(
+    "This number is not split by kind.",
+  );
+  act(() => {
+    toggleOf().click();
+  });
+});
+
+it("draws no toggle for tiles without a breakdown", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, TILE);
+  });
+  expect(document.querySelector("[data-breakdown-toggle]")).toBeNull();
 });
