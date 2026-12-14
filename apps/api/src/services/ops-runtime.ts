@@ -297,10 +297,12 @@ export function createOpsRuntime(deps: {
       return report;
     },
     /** Compiles each request not kept yet, behind readers (compile-pages-ahead.ts). */
-    compilePlanned: (requests: readonly AheadRequest[]) =>
-      compiledSql.compilePlanned(requests),
-    compilePlannedTomorrow: (requests: readonly AheadRequest[]) =>
-      compiledSql.compilePlannedTomorrow(requests),
+    compilePlanned: (requests: readonly AheadRequest[], stop?: () => boolean) =>
+      compiledSql.compilePlanned(requests, stop),
+    compilePlannedTomorrow: (
+      requests: readonly AheadRequest[],
+      stop?: () => boolean,
+    ) => compiledSql.compilePlannedTomorrow(requests, stop),
     /** Up to `limit` served datasets, those readers used most recently first. */
     recentDatasets: (limit: number) =>
       compiledSql.recentDatasets(limit).catch(() => []),
