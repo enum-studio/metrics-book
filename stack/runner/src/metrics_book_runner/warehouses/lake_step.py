@@ -79,9 +79,6 @@ SMALL_FILE_BYTES = 128 * 1024**2
 # A rewrite holds the old and the new file until the next prepare cleans up.
 OPTION_REFUSED = "lake.option_refused"
 PARSE_PREFIX = ".parse-"
-# Publish's table writer works under the lake's folder too
-# (serve_tables_child.PREFIX; this file imports nothing of the project).
-SERVE_PREFIX = ".serve-"
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*", re.ASCII)
 
 
@@ -265,18 +262,6 @@ def restore_file(
                 os.close(descriptor)
 
 
-def clear_leftovers(folder: Path) -> None:
-    """A parser or table writer that was killed leaves its working folder, which can
-    hold a whole catalog or every mart: only this step, before anything opens the
-    lake, can clear it. Left there, it can hold the disk under the build floor."""
-    for prefix in (PARSE_PREFIX, SERVE_PREFIX):
-        for entry in folder.glob(prefix + "*"):
-            if entry.is_dir() and not entry.is_symlink():
-                shutil.rmtree(entry, ignore_errors=True)
-            else:
-                entry.unlink(missing_ok=True)
-
-
 def prepare(arguments: list[str]) -> None:
     folder, descriptor, extension, memory, threads, kept_text = arguments
     folder_path = Path(folder)
@@ -289,7 +274,13 @@ def prepare(arguments: list[str]) -> None:
     for name in (WAL, RESTORE):
         if plain_file(folder_path / name):
             os.unlink(folder_path / name)
-    clear_leftovers(folder_path)
+    # A parser that was killed leaves its working folder, which can hold a whole
+    # catalog: only this step, before anything opens the lake, can clear it.
+    for entry in folder_path.glob(PARSE_PREFIX + "*"):
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            entry.unlink(missing_ok=True)
     plain_file(folder_path / CATALOG)
     channel.send({"op": "catalog"})
     size = channel.length()

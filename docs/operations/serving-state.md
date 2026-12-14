@@ -32,8 +32,9 @@ empty typed views at that same protected path. Other open failures, including
 mode 000, log `serving_catalog_unavailable` and preserve the original file.
 Startup serves a separate protected empty catalog, named
 `serve-empty-<run>.<nonce>.duckdb`, retaining the published identity and history.
-Startup reads the dbt contracts, never the
-run's `.marts.json` or Parquet. For a lost or invalid catalog, the protected manifest and history stay byte for
+For these empty views startup reads the dbt contracts, never the run's `.marts.json`
+or Parquet. It reads `.marts.json` only for a run whose tables match their record and
+whose views are gone, and writes those views again. For a lost or invalid catalog, the protected manifest and history stay byte for
 byte unchanged. For other open failures, only the manifest path changes.
 The published identity and rollback targets remain true.
 `mb verify`, implemented on the later `build/phase-10` branch, uses the last
@@ -118,7 +119,8 @@ volumes' Mountpoints, identified by this project's Docker volume labels.
 
 **`served_tables_refused` in the worker's log.** The run's tables are missing or
 are not the ones its record names, which a restore or a damaged disk can cause.
-Nothing wrong is served: the run answers from its sealed Parquet, slower. Run
+Nothing wrong is served: the run answers from its sealed Parquet, slower. If its
+views are missing too, it serves empty marts and `serving_catalog_missing` is logged. Run
 the chain to publish a new run, which writes its tables again.
 
 **`publish.served_tables`.** Publish could not write the marts as tables, or the

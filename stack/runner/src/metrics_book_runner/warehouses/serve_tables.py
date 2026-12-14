@@ -16,10 +16,12 @@ the marts, their columns, types and row counts, and nothing else.
 """
 
 import json
+import logging
 import os
 import selectors
 import stat
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
@@ -234,9 +236,14 @@ def converse(
         )
         assert process.stdin is not None and process.stdout is not None
         try:
-            # The child reads the whole request before it writes a byte.
-            with suppress(BrokenPipeError), process.stdin:
-                process.stdin.write(json.dumps(request, allow_nan=False).encode())
+            stdin, payload = process.stdin, json.dumps(request, allow_nan=False)
+
+            def send() -> None:
+                with suppress(OSError), stdin:
+                    stdin.write(payload.encode())
+
+            # From a thread, so a child that never reads is stopped on time too.
+            threading.Thread(target=send, daemon=True).start()
             answer = last_line(process.stdout.fileno(), watch, seconds)
             try:
                 process.wait(timeout=EXIT_SECONDS)
@@ -294,6 +301,30 @@ def last_line(descriptor: int, watch: Callable[[], None], seconds: float) -> byt
             *lines, rest = bytes(pending).split(b"\n")
             pending = bytearray(rest)
             answer = lines[-1] if lines else answer
+
+
+def clear_leftovers(folder: Path) -> None:
+    """Removes the working folders a killed writer or catalog parser left under the
+    lake's folder. It runs before any check of the build floor: such a folder can
+    hold every mart, and one that keeps the disk under the floor would refuse every
+    build before a step could clear it. The caller holds the build lock."""
+    with suppress(FileNotFoundError):
+        if not any(
+            name.startswith(serve_tables_child.LEFTOVERS) for name in os.listdir(folder)
+        ):
+            return
+        try:
+            converse(
+                {"operation": "clean", "folder": str(folder)},
+                lambda: None,
+                WORK_SECONDS,
+            )
+        except WarehouseRefusal as error:
+            logging.getLogger(__name__).warning(
+                "lake_leftovers_kept: a killed step's folders are still under the "
+                "lake's folder (%s)",
+                error.value,
+            )
 
 
 @contextmanager

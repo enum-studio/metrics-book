@@ -7,7 +7,7 @@ B5). It takes one JSON request on stdin and answers in JSON lines:
 - `build` makes a private folder under the lake's folder, runs the statements the
   supervisor wrote against a new DuckDB file there, and reports the file's size;
 - `list` names everything the sealed copy holds;
-- `clean` removes that folder.
+- `clean` removes that folder, and any a killed writer or catalog parser left.
 
 The connection reads the sealed Parquet and its own folder and nothing else. The
 supervisor copies the file, hashes it and compares the list with the record
@@ -25,6 +25,9 @@ from typing import Any
 import duckdb
 
 PREFIX = ".serve-"
+# A killed catalog parser's folder (lake_step.PARSE_PREFIX; this file imports
+# nothing of the project).
+LEFTOVERS = (PREFIX, ".parse-")
 FILE = "serve.duckdb"
 WORK_MODE = 0o750
 FILE_MODE = 0o640
@@ -57,10 +60,12 @@ def emit(message: dict[str, Any]) -> None:
 
 
 def remove(folder: Path) -> None:
-    """Every folder of this kind: publish holds the build lock, so none is live."""
-    for path in folder.glob(f"{PREFIX}*"):
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path, ignore_errors=True)
+    """Every folder of these kinds: the caller holds the build lock, so none is
+    live."""
+    for prefix in LEFTOVERS:
+        for path in folder.glob(f"{prefix}*"):
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path, ignore_errors=True)
 
 
 def build(request: dict[str, Any]) -> None:

@@ -51,7 +51,9 @@ def test_a_moved_scratch_root_stops_the_load_and_deletes_nothing_outside_it(
 
     job = SimpleNamespace(
         project=load_project(project),
-        warehouse=SimpleNamespace(refuse_unsafe_build_file=lambda: None),
+        warehouse=SimpleNamespace(
+            clear_stale_build=lambda: None, refuse_unsafe_build_file=lambda: None
+        ),
         run_watched_step=run_watched_step,
     )
 

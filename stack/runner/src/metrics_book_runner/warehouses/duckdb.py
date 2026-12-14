@@ -1516,9 +1516,8 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def _keep_views(self, run: str) -> None:
         """Writes the run's views again when they are gone, so they are there to
-        answer if its tables later fail their check."""
-        if os.path.lexists(self._serve_path(run)):
-            return
+        answer if its tables later fail their check. A start that found neither left
+        an empty catalog there, which is replaced too."""
         try:
             self._replace_serving(run, self._published_marts(run))
         except (OSError, WarehouseError, duckdb.Error) as error:
@@ -1619,7 +1618,12 @@ class DuckdbWarehouse(PruningWarehouse):
             lake_steps.existing(self.lake.folder),
         )
 
+    def clear_stale_build(self) -> None:
+        serve_tables.clear_leftovers(self.lake.folder)
+
     def prepare_lake(self, context: "JobContext") -> None:
+        # The step's floor watch can stop it before its first line.
+        self.clear_stale_build()
         self._lake_step("prepare", context)
 
     def maintain_lake(self, context: "JobContext") -> None:

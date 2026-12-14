@@ -155,6 +155,7 @@ def run(context: JobContext) -> None:
     if scratch is not None:
         # The load holds the build lock, so no other load is using these.
         remove_stale_scratch(scratch)
+    context.warehouse.clear_stale_build()
     with load_folder(scratch) as (work, work_fd):
         packages = find_packages(root / PIPELINES_FOLDER)
         validate_pipeline_packages(packages)

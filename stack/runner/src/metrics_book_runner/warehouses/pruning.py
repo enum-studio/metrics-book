@@ -193,6 +193,11 @@ class PruningWarehouse(ABC):
         (docs/specs/2026-12-09-ducklake-marts.md, D14); a database has none."""
         return ()
 
+    def clear_stale_build(self) -> None:
+        """Before the load's and the build's floor checks: a warehouse whose steps
+        work beside its lake removes what a killed one left there."""
+        return None
+
     def prepare_lake(self, context: "JobContext") -> None:
         """Before the build: a warehouse that builds in a lake restores it."""
         return None

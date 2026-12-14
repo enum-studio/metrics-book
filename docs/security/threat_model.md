@@ -6349,9 +6349,9 @@ guard in Phase 7.
     disk is checked twice: for an estimate before the writer starts, and for the
     size it came to before the copy. The writer ends after a stall, or a
     deadline set by the size of the Parquet. A folder a killed writer left is
-    cleared by the next `lake_prepare` and the next publish. No uid 1001 process
-    opens the file with DuckDB, at publish or later; `explain` opens it in a uid
-    1000 child.
+    cleared by the next load, `lake_prepare` and publish, before any of them
+    checks the disk floor. No uid 1001 process opens the file with DuckDB, at
+    publish or later; `explain` opens it in a uid 1000 child.
   - A second uid 1000 child lists the worker's sealed copy, with external access
     off. Publish refuses (`publish.served_tables`) a view, macro, sequence,
     index, type, constraint, extra schema, extra or missing table, comment or
@@ -6374,9 +6374,11 @@ guard in Phase 7.
     too. DuckDB replays a `serve.duckdb.wal` beside the file even when it opens
     it read-only, so a log there would run as SQL without changing the digest. A
     mismatch is never served: the run's views over its sealed Parquet answer and
-    the worker logs `served_tables_refused`. A start writes those views again
-    when they are missing. A publish retried on an installed run refuses with
-    `export_changed` instead.
+    the worker logs `served_tables_refused`. A start whose tables match writes
+    those views again when they are missing. A run that lost both serves typed
+    empty marts, as any lost catalog does, and raises the
+    `serving_catalog_missing` alert. A publish retried on an installed run
+    refuses with `export_changed` instead.
   - The digest catches damage and a restore that mixed two volumes. It is no
     signature: the record is on the same volume, and whoever can rewrite both,
     uid 1001 or root, can serve other tables.

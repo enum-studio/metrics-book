@@ -10,6 +10,7 @@ import shutil
 import stat
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -547,19 +548,39 @@ def test_a_disk_that_fills_while_tables_are_written_keeps_the_old_run(
     assert leftovers(warehouse) == []
 
 
-def test_the_next_build_clears_what_a_killed_writer_left(tmp_path: Path) -> None:
-    """A publish clears it too, but a disk it holds under the build floor refuses
-    every build before a publish is reached."""
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    lake = tmp_path / "lake"
-    left = lake / f"{serve_tables_child.PREFIX}{uuid4()}"
-    left.mkdir(parents=True)
-    (left / serve_tables_child.FILE).write_bytes(b"x")
-    (lake / f"{serve_tables_child.PREFIX}link").symlink_to(outside)
-    (lake / "data").mkdir()
-    lake_step.clear_leftovers(lake)
-    assert [item.name for item in lake.iterdir()] == ["data"] and outside.is_dir()
+def test_the_next_build_clears_what_a_killed_writer_left_under_the_floor(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder that holds the disk under the build floor stops every step before it
+    starts, so it is cleared before one does."""
+    warehouse = duckdb_warehouse
+    publish(warehouse, 7)
+    folder = warehouse.lake.folder
+    left = [folder / f"{prefix}{uuid4()}" for prefix in serve_tables_child.LEFTOVERS]
+    assert serve_tables_child.LEFTOVERS == (".serve-", lake_step.PARSE_PREFIX)
+    outside = warehouse.marts / warehouse.current_run()
+    link = folder / f"{serve_tables_child.PREFIX}link"
+    link.symlink_to(outside)
+    for path in left:
+        path.mkdir()
+        (path / serve_tables_child.FILE).write_bytes(b"x")
+
+    def free_bytes(_: object) -> int:
+        return 1 if any(path.exists() for path in left) else 2**50
+
+    monkeypatch.setattr(disk_floor, "free_bytes", free_bytes)
+    seen: list[str] = []
+
+    def watched(name: str, *_: object, watch: Callable[[], None], **__: object) -> None:
+        # As run_watched_step does, before the child has run a line.
+        watch()
+        seen.append(name)
+
+    warehouse.prepare_lake(SimpleNamespace(run_watched_step=watched))  # type: ignore[arg-type]
+    assert seen == ["lake_prepare"]
+    assert not any(path.exists() for path in left) and outside.is_dir()
+    link.unlink()
+    publish(warehouse, 11)
 
 
 def test_a_start_writes_missing_views_again_beside_matching_tables(
@@ -570,10 +591,36 @@ def test_a_start_writes_missing_views_again_beside_matching_tables(
     views_path(warehouse, run).unlink()
     start(warehouse, tmp_path)
     assert served_path(warehouse) == tables_path(warehouse, run)
-    flip(tables_path(warehouse, run))
+    tables = tables_path(warehouse, run)
+    kept = tables.read_bytes()
+    flip(tables)
     start(warehouse, tmp_path)
     assert served_path(warehouse) == views_path(warehouse, run)
     assert served_rows(warehouse, QUERY) == [(7,)]
+    # With neither, a start serves typed empty marts and says so. Once the tables
+    # match again, so do the views.
+    views_path(warehouse, run).unlink()
+    start(warehouse, tmp_path)
+    assert served_rows(warehouse, QUERY) == [] and warehouse.serving_catalog_missing()
+    tables.write_bytes(kept)
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == tables_path(warehouse, run)
+    flip(tables)
+    start(warehouse, tmp_path)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+
+
+def test_a_child_that_never_reads_its_request_is_stopped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    frozen = tmp_path / "frozen.py"
+    frozen.write_text("import time; time.sleep(60)")
+    monkeypatch.setattr(serve_tables, "CHILD_SCRIPT", frozen)
+    monkeypatch.setattr(serve_tables, "STALL_SECONDS", 1)
+    with pytest.raises(WarehouseRefusal) as refused:
+        # More than a pipe holds.
+        serve_tables.converse({"statements": ["x" * 2**20]}, lambda: None, 60)
+    assert refused.value.value == "stalled"
 
 
 def test_a_writer_that_stops_or_dies_is_stopped_and_refused(
