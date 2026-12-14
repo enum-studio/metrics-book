@@ -639,7 +639,7 @@ export function createPageRead(deps: Deps) {
         Buffer.byteLength(JSON.stringify(stopLine(Number.MAX_SAFE_INTEGER))),
         Buffer.byteLength(JSON.stringify(deadlineLine(deadlineMs))),
       ) + 1;
-    const sent = { bytes: 0, overflow: false, late: false };
+    const sent = { bytes: 0, overflow: false, late: false, past: 0 };
     // Stops the queries still running once the read stops.
     const stopped = new AbortController();
     const signal = responseSignal
@@ -660,9 +660,12 @@ export function createPageRead(deps: Deps) {
       if (anonymous) {
         const bytes = Buffer.byteLength(JSON.stringify(line)) + 1;
         if (sent.bytes + bytes + stopBytes > cap) {
+          // Its line goes once the queries settle, on its own: carried with
+          // the lines before it, it would not wait for the client to take
+          // them, and the visitor's slot would come back with them unsent.
           sent.overflow = true;
+          sent.past = sent.bytes + bytes;
           stopped.abort();
-          await emit(stopLine(sent.bytes + bytes));
           return;
         }
         sent.bytes += bytes;
@@ -759,16 +762,20 @@ export function createPageRead(deps: Deps) {
             if (written !== undefined) await written;
             throw error;
           }
+          // A query's parts are handed over together, in order, so the
+          // stream can carry them as one chunk.
           const sendParts = async () => {
-            for (const [part, own] of owns) {
-              await send({
-                block: part.block,
-                part: part.part,
-                answer: part.tableLayout
-                  ? { ...own, table_layout: part.tableLayout }
-                  : own,
-              });
-            }
+            await Promise.all(
+              owns.map(([part, own]) =>
+                send({
+                  block: part.block,
+                  part: part.part,
+                  answer: part.tableLayout
+                    ? { ...own, table_layout: part.tableLayout }
+                    : own,
+                }),
+              ),
+            );
           };
           if (written === undefined) await sendParts();
           else {
@@ -921,10 +928,16 @@ export function createPageRead(deps: Deps) {
     }
     if (failed !== undefined) throw failed.error;
     if (thrown !== undefined) throw thrown.error;
-    if (sent.late) await emit(deadlineLine(deadlineMs));
-    if (sent.overflow) return;
-    timings.sort((left, right) => left.query - right.query);
-    await send({ done: true, queries: planned.length, timings });
+    if (sent.late) {
+      await emit(deadlineLine(deadlineMs));
+      return;
+    }
+    if (!sent.overflow) {
+      timings.sort((left, right) => left.query - right.query);
+      await send({ done: true, queries: planned.length, timings });
+    }
+    // A part passed the cap, or the done line itself would have.
+    if (sent.overflow) await emit(stopLine(sent.past));
   }
 }
 export type PageRead = ReturnType<typeof createPageRead>;
