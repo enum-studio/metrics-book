@@ -204,7 +204,7 @@ export function createAuditRead(deps: {
                principal_kind, principal_id, case when reason='unverified_principal' then 'Unverified claim'
                  else coalesce(u.email, principal_id) end as principal_label, via, client_id, session_id, request_id,
                action, resource_kind, resource_id, decision, reason, dataset, metrics,
-               actor_person_id, actor_session_id, impersonation_id, preview_actor_id, "before", "after",
+               actor_person_id, actor_session_id, impersonation_id, preview_actor_id, prefetch_id, "before", "after",
                rows, bytes, duration_ms, status, error
              from audit_event left join "user" u on principal_kind = 'person' and u.id = principal_id
              where ($1::text is null or principal_id = $1)

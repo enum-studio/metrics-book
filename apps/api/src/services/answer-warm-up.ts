@@ -198,6 +198,7 @@ export async function warmPageOrder(
             and resource_kind = 'page' and action = 'view'
             and decision = 'allow' and resource_id like 'page:%'
             and principal_id not like $1
+            and prefetch_id is null
        ), costs as (
          select reads.target, reads.request_id, sum(query.duration_ms) as ms
            from reads

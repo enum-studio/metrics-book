@@ -4477,6 +4477,30 @@ describe("a query answer kept in memory", () => {
       }
     });
 
+    it("never waits for a read another person's browser made ahead of a click", async () => {
+      const served = await serveFlaggedRun(migrator);
+      try {
+        const { inner, entered, release } = held();
+        const { flights } = watched();
+        const { queries, asked } = answeringWith(inner, flights);
+        const ahead = ask(queries, {
+          ...viewer(),
+          prefetch: { id: randomUUID() },
+        });
+        await entered.promise;
+        // It stops when that person's pointer leaves, so nobody depends on it.
+        expect(flights.size).toBe(0);
+        const own = ask(queries, viewer());
+        release.resolve(undefined);
+        const [a, b] = await Promise.all([ahead, own]);
+        expect(asked.rows).toBe(2);
+        expect(hashed(a.result.records)).toBe(true);
+        expect(hashed(b.result.records)).toBe(true);
+      } finally {
+        await served.drop();
+      }
+    });
+
     it("joins the warm-up's read for its shape, and is served under its own decision and masking", async () => {
       const served = await serveFlaggedRun(migrator);
       try {

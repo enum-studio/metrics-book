@@ -546,6 +546,8 @@ export function createPageRead(deps: Deps) {
           : undefined;
       // Planning's own refusal answers first; this one is then not needed.
       opening?.catch(() => undefined);
+      // A read ahead of a click plans nothing it may not run.
+      if (principal.prefetch !== undefined) await opening;
       const { input, asks, planned, refused, deferred, alerts } = await prepare(
         principal,
         path,

@@ -146,7 +146,8 @@ def command(
     about twice, and the server's own warm-up reads counted as an agent's. Those
     counts are kept, so page reads in the app fall by about half from the
     upgrade, and metric, dataset and agent counts fall too, while the number of
-    people stays the same.
+    people stays the same. What the browser reads ahead on hover counts only
+    once the person opens the page.
 
     Example: mb usage metric sales.net_sales --json
     """

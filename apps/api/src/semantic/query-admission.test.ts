@@ -175,3 +175,75 @@ it("frees a unit once, however often its release is called", async () => {
     freeHeap: 100 * MIB,
   });
 });
+
+it("holds a read ahead of a click until nobody else waits, however long it has waited", async () => {
+  let clock = 0;
+  const admission = createQueryAdmission(
+    { units: 2, heapBytes: 100 * MIB },
+    () => clock,
+  );
+  const { granted, send, release } = recorder(admission);
+  void send("one", ask("person:a", { lane: "interactive" }));
+  void send("two", ask("person:b", { lane: "interactive" }));
+  await settle();
+  void send("ahead", ask("person:c", { lane: "interactive", prefetch: "p1" }));
+  clock += 100 * LANE_AGE_MS;
+  void send("export", ask("service_account:e", { lane: "background" }));
+  await release("one");
+  expect(granted).toEqual(["one", "two", "export"]);
+  // Nobody waits now, but a unit must stay free for the next reader.
+  await release("two");
+  expect(granted).toEqual(["one", "two", "export"]);
+  await release("export");
+  expect(granted).toEqual(["one", "two", "export", "ahead"]);
+});
+
+it("leaves half the units and heap free beside reads ahead of a click", async () => {
+  const admission = createQueryAdmission({ units: 4, heapBytes: 100 * MIB });
+  const { granted, send, release } = recorder(admission);
+  for (const name of ["a1", "a2", "a3"])
+    void send(name, ask("person:a", { prefetch: "p1" }));
+  await settle();
+  expect(granted).toEqual(["a1", "a2"]);
+  void send("page", ask("person:b", { lane: "interactive" }));
+  await settle();
+  expect(granted).toEqual(["a1", "a2", "page"]);
+  for (const name of ["a1", "a2", "page"]) await release(name);
+  expect(granted).toEqual(["a1", "a2", "page", "a3"]);
+
+  const small = createQueryAdmission({ units: 4, heapBytes: 4 * MIB });
+  const large = recorder(small);
+  void large.send(
+    "large",
+    ask("person:a", { prefetch: "p2", heapBytes: 3 * MIB }),
+  );
+  await settle();
+  expect(large.granted).toEqual([]);
+});
+
+it("runs a read ahead as the person's own once they click", async () => {
+  const admission = createQueryAdmission({ units: 1, heapBytes: 100 * MIB });
+  const { granted, send, release } = recorder(admission);
+  // One unit can never stay half free, so nothing runs ahead of a click.
+  void send(
+    "clicked",
+    ask("person:a", { lane: "interactive", prefetch: "p1" }),
+  );
+  void send(
+    "hovered",
+    ask("person:b", { lane: "interactive", prefetch: "p2" }),
+  );
+  await settle();
+  expect(granted).toEqual([]);
+  // Nobody waits for either yet, so neither holds back background work.
+  expect(admission.state()).toMatchObject({ freeUnits: 1, waiting: 0 });
+  admission.hurry("p1");
+  await settle();
+  expect(granted).toEqual(["clicked"]);
+  void send("agent", ask("person:c"));
+  void send("rest", ask("person:a", { lane: "interactive", prefetch: "p1" }));
+  await settle();
+  expect(admission.state()).toMatchObject({ freeUnits: 0, waiting: 2 });
+  await release("clicked");
+  expect(granted).toEqual(["clicked", "rest"]);
+});

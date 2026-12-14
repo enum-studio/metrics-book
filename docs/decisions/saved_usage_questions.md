@@ -125,6 +125,9 @@ all. Counting only the definition would have kept that second fault.
   holds no read, so the chip reads "Not read since <history_since>", and the
   report's `not_read_90d.since` is 90 days back or `history_since`, whichever
   is later, with nothing listed before the first rollup.
+- A page the browser read ahead on hover adds no page view, and the metrics
+  and datasets it read count only once the person opens it
+  (`docs/decisions/page_prefetch.md`).
 - Teams fold into "Other" under three readers. Accepted (L1): `people_30d`
   minus the listed teams can show that a folded group holds one or two
   people. It is a count, never a name, so no reader is identified.
