@@ -10,7 +10,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../../../api/client";
 import { treeQuery } from "../../../api/catalog";
 import { LineView, type Line } from "../../../charts/line";
@@ -24,7 +24,13 @@ import { qualifiedMetricName } from "../identity";
 import { ownersQuery, type Owners } from "../ownership";
 import { metricQuery, type Metric } from "../queries";
 import { FillDays } from "./fill";
-import { BudgetGrid, type Cell, type TargetLine } from "./grid";
+import {
+  BudgetGrid,
+  type Cell,
+  type Figures,
+  type TargetGroup,
+  type TargetRow,
+} from "./grid";
 import { Hint } from "./hint";
 import {
   buildModel,
@@ -46,6 +52,7 @@ import {
 import {
   daysOf,
   entryOf,
+  foldsOf,
   GRAINS,
   isClosed,
   labelOf,
@@ -61,6 +68,7 @@ import {
   type Period,
   type RecordGrain,
 } from "./periods";
+import { PasteSheet, type Pasted } from "./paste";
 import {
   actualsQuery,
   budgetRecordsQuery,
@@ -70,19 +78,6 @@ import {
   type WriteAnswer,
 } from "./queries";
 import type { BudgetState } from "./search";
-
-/**
- * A block from a spreadsheet, with what stood from the pasted field on: values
- * that load later never move a number to another line.
- */
-type Pasted = {
-  block: string[][];
-  values: readonly string[];
-  periods: readonly Period[];
-  readings: readonly PastedRows[];
-  /** Where the person was, to go back to once they have answered. */
-  field: Element | null;
-};
 
 const route = getRouteApi(
   "/shell/tree/catalog/metrics/$dataset/$metric/budget",
@@ -380,12 +375,8 @@ export function BudgetView({
   const [notice, setNotice] = useState<string | null>(null);
   // A pasted block that fits both ways round waits for the person to say which.
   const [asking, setAsking] = useState<Pasted | null>(null);
-  const question = useRef<HTMLDivElement>(null);
-  const questionId = useId();
-  useEffect(() => {
-    // The bar is in view already, so the page stays where it is.
-    if (asking !== null) question.current?.focus({ preventScroll: true });
-  }, [asking]);
+  // Groups a person has folded or unfolded; the rest stand as they begin.
+  const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [answered, setAnswered] = useState(view);
@@ -623,6 +614,7 @@ export function BudgetView({
       kind: "input",
       key,
       text,
+      changed: drafts.has(key),
       ...(hasPlan && model.stored.has(key) && !drafts.has(key)
         ? { hint: "In the plan after the next run" }
         : {}),
@@ -742,57 +734,130 @@ export function BudgetView({
       ...(text === null ? { tone: "muted" as const } : {}),
     };
   };
-  /** A line of targets beside what came of them, once a period has begun. */
-  const lineOf = (
-    label: string,
-    target: (period: Period) => Cell,
-    series: ReadonlyMap<string, number> | undefined,
-    against: (period: Period) => string | null,
-  ): TargetLine => ({
-    label,
-    targets: periods.map(target),
+  /** A target beside what came of it, once a period has begun. */
+  const figuresOf = (
+    period: Period,
+    target: Cell,
+    actual: number | undefined,
+    against: string | null,
+  ): Figures => ({
+    target,
     ...(begun
       ? {
-          actuals: periods.map((period) =>
-            actualCell(series?.get(period.from), period),
-          ),
-          variances: periods.map((period) =>
-            varianceCell(series?.get(period.from), against(period), period),
-          ),
+          actual: actualCell(actual, period),
+          variance: varianceCell(actual, against, period),
         }
       : {}),
   });
-  const lines: TargetLine[] =
-    by === null
-      ? [
-          lineOf(
-            "Target",
-            (period) => inputCell("", period),
-            grid.data?.total,
-            (period) => totalOf(period).text,
-          ),
-        ]
-      : [
-          ...model.values.map((value) =>
-            lineOf(
-              value,
-              (period) => inputCell(value, period),
-              grid.data?.members.get(value),
-              (period) => targetShown(value, period),
-            ),
-          ),
+  const rowOf = (value: string, line: number, column: number): TargetRow[] => {
+    const period = periods[column];
+    if (period === undefined) return [];
+    const { from, label } = period;
+    const cell = inputCell(value, period);
+    return [
+      {
+        label: by === null ? label : value,
+        name: `${by === null ? "Target" : value} ${label}`,
+        onPaste: (block) => {
+          paste(block, line, column);
+        },
+        ...(by === null
+          ? figuresOf(
+              period,
+              cell,
+              grid.data?.total.get(from),
+              totalOf(period).text,
+            )
+          : figuresOf(
+              period,
+              cell,
+              grid.data?.members.get(value)?.get(from),
+              targetShown(value, period),
+            )),
+      },
+    ];
+  };
+  /** What a run of periods adds up to. A gap counts only what both sides have. */
+  const sumOfPeriods = (some: readonly Period[], last: Period): Figures => {
+    const targets = some.flatMap((period) => totalOf(period).text ?? []);
+    const actuals = some.flatMap(
+      (period) => grid.data?.total.get(period.from) ?? [],
+    );
+    const target = sumOf(targets);
+    const actual =
+      actuals.length === 0
+        ? undefined
+        : actuals.reduce((sum, value) => sum + value, 0);
+    return figuresOf(
+      last,
+      target === null
+        ? { kind: "text", text: "No target", tone: "muted" }
+        : { kind: "text", text: format(target) },
+      actual,
+      targets.length === some.length && actuals.length === some.length
+        ? target
+        : null,
+    );
+  };
+  const at = periods.map((period, column) => ({ period, column }));
+  const isOpen = ({ period }: { period: Period }) => !isClosed(period, now);
+  const folded: (Omit<TargetGroup, "open"> & { begins: boolean })[] =
+    by !== null
+      ? at.map(({ period, column }) => ({
+          key: `${grain}|${period.from}`,
+          label: period.label,
+          // One period at a time: the first a person can still set.
+          begins: at.find(isOpen)?.column === column,
           // Levels do not add up, so a level's split has no total.
           ...(amount
-            ? [
-                lineOf(
-                  "Total",
-                  totalCell,
-                  grid.data?.total,
-                  (period) => totalOf(period).text,
+            ? {
+                figures: figuresOf(
+                  period,
+                  totalCell(period),
+                  grid.data?.total.get(period.from),
+                  totalOf(period).text,
                 ),
-              ]
-            : []),
-        ];
+              }
+            : {}),
+          rows: model.values.flatMap((value, line) =>
+            rowOf(value, line, column),
+          ),
+        }))
+      : amount && (byDay || grain === "month")
+        ? foldsOf(periods).flatMap(({ key, label, columns }) => {
+            const some = at.filter(({ column }) => columns.includes(column));
+            const last = some.at(-1);
+            return last === undefined
+              ? []
+              : [
+                  {
+                    key,
+                    label,
+                    // What is closed is read as its sum, unless all of it is.
+                    begins: some.some(isOpen) || !at.some(isOpen),
+                    figures: sumOfPeriods(
+                      some.map(({ period }) => period),
+                      last.period,
+                    ),
+                    rows: columns.flatMap((column) => rowOf("", 0, column)),
+                  },
+                ];
+          })
+        : [];
+  const groups: TargetGroup[] = folded.map(({ begins, ...group }) => ({
+    ...group,
+    open:
+      (folds.get(group.key) ?? begins) ||
+      // A refused number is never folded away.
+      group.rows.some(
+        ({ target }) => target.kind === "input" && target.problem !== undefined,
+      ),
+  }));
+  const unfolded = groups.every((group) => group.open);
+  const yearTotal =
+    amount && !byDay
+      ? sumOf(periods.flatMap((period) => totalOf(period).text ?? []))
+      : null;
 
   const place = (pasted: Pasted, rows: PastedRows) => {
     const block = rows === "line" ? pasted.block : turned(pasted.block);
@@ -835,7 +900,8 @@ export function BudgetView({
     }
     const columns = begun ? 3 : 1;
     const readings = readingsOf(block, {
-      lines: lines.length - line,
+      // The Total on a split's period is one more row in a spreadsheet.
+      lines: by === null ? 1 : model.values.length - line + (amount ? 1 : 0),
       periods: periods.length - column,
       split: by !== null,
       columns,
@@ -845,7 +911,10 @@ export function BudgetView({
       values: (by === null ? [""] : model.values).slice(line),
       periods: periods.slice(column),
       readings,
-      field: document.activeElement,
+      field:
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null,
     };
     const [only] = readings;
     if (only === undefined)
@@ -862,14 +931,6 @@ export function BudgetView({
       place(pasted, only);
     else setAsking(pasted);
   };
-  /** Closes the question, and puts the person back in the field they were in. */
-  const answer = (rows: PastedRows | null) => {
-    if (asking === null) return;
-    if (rows === null) reset();
-    else place(asking, rows);
-    if (asking.field instanceof HTMLElement) asking.field.focus();
-  };
-
   const fill = (
     from: string,
     to: string,
@@ -1034,7 +1095,6 @@ export function BudgetView({
         ?.focus();
   }, [problems]);
 
-  const labels = periods.map((period) => period.label);
   const drawnPeriods = useMemo(
     () => (byDay ? periods : periodsOf(year, "month")),
     [byDay, periods, year],
@@ -1213,7 +1273,7 @@ export function BudgetView({
           {ownerReason}
         </p>
       )}
-      {budget.can_set && records.data.length === 0 && (
+      {budget.can_set && !editing && records.data.length === 0 && (
         <p className="text-ink-secondary">
           {drawnPeriods.some(
             (period) => (trend.data?.plan.get(period.from) ?? null) !== null,
@@ -1263,15 +1323,81 @@ export function BudgetView({
             onFill={fill}
           />
         )}
-        <BudgetGrid
-          corner={sentence(by ?? grain)}
-          periods={labels}
-          lines={lines}
-          split={by !== null}
-          onEdit={edit}
-          onPaste={paste}
-        />
+        <div className="space-y-2">
+          {groups.length > 0 && (
+            <div
+              className={`flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 ${begun ? "" : "max-w-xl"}`}
+            >
+              {/* A month by day says its sum in the bar, beside what it was. */}
+              <p data-year-total className="text-ink-secondary">
+                {yearTotal !== null && (
+                  <>
+                    {year} target{" "}
+                    <span className="font-medium text-ink tabular-nums">
+                      {format(yearTotal)}
+                    </span>
+                  </>
+                )}
+              </p>
+              <button
+                type="button"
+                className="link text-ui"
+                onClick={() => {
+                  setFolds(
+                    new Map([
+                      ...folds,
+                      ...groups.map(({ key }) => [key, !unfolded] as const),
+                    ]),
+                  );
+                }}
+              >
+                {unfolded ? "Collapse all" : "Expand all"}
+              </button>
+            </div>
+          )}
+          <BudgetGrid
+            corner={
+              by === null
+                ? sentence(grain)
+                : `${sentence(grain)} and ${by.replaceAll("_", " ")}`
+            }
+            compared={begun}
+            groups={groups}
+            rows={
+              groups.length > 0
+                ? []
+                : at.flatMap(({ column }) => rowOf("", 0, column))
+            }
+            onToggle={(key) => {
+              const open = groups.find((group) => group.key === key)?.open;
+              setFolds(new Map(folds).set(key, open !== true));
+            }}
+            onEdit={(key, text) => {
+              edit(key, text);
+              // A group open only for its wrong number stays open once that
+              // number is put right, with the person still in the field.
+              const group = groups.find(({ rows }) =>
+                rows.some(
+                  ({ target }) => target.kind === "input" && target.key === key,
+                ),
+              );
+              if (group !== undefined)
+                setFolds(new Map(folds).set(group.key, true));
+            }}
+          />
+        </div>
       </div>
+      {asking !== null && by !== null && (
+        <PasteSheet
+          pasted={asking}
+          by={by.replaceAll("_", " ")}
+          grain={grain}
+          onPlace={(rows) => {
+            place(asking, rows);
+          }}
+          onClose={reset}
+        />
+      )}
       {(grid.isError || trend.isError) && (
         <p role="alert" className="text-worse">
           The actual values could not be read.
@@ -1292,7 +1418,7 @@ export function BudgetView({
           data-save-bar
           // While there are changes the bar stays in view: the days run past
           // the screen, and what they add up to is what is being decided.
-          className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${begun ? "" : "max-w-xl"} ${editing || notice !== null || asking !== null ? "sticky bottom-0 z-10 border-t border-border bg-surface pt-3 pb-[calc(var(--space-3)+var(--safe-bottom,0px))]" : ""}`}
+          className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${begun ? "" : "max-w-xl"} ${editing || notice !== null ? "sticky bottom-0 z-10 border-t border-border bg-surface pt-3 pb-[calc(var(--space-3)+var(--safe-bottom,0px))]" : ""}`}
         >
           <div className="min-w-0 flex-1 basis-64 space-y-1">
             {total}
@@ -1312,49 +1438,6 @@ export function BudgetView({
               </p>
             )}
             {notice !== null && <p role="status">{notice}</p>}
-            {asking !== null && by !== null && (
-              <div
-                ref={question}
-                role="group"
-                tabIndex={-1}
-                aria-labelledby={questionId}
-                data-asking
-                className="space-y-2"
-              >
-                <p id={questionId}>
-                  How are the numbers you copied laid out? Nothing is filled in
-                  yet.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {asking.readings.map((rows) => {
-                    const line = by.replaceAll("_", " ");
-                    return (
-                      <button
-                        key={rows}
-                        type="button"
-                        className="mb-button"
-                        onClick={() => {
-                          answer(rows);
-                        }}
-                      >
-                        {rows === "line"
-                          ? `${sentence(line)} down, ${grain} across`
-                          : `${sentence(grain)} down, ${line} across`}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    className="mb-button"
-                    onClick={() => {
-                      answer(null);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
             {saved && (
               <p role="status">
                 Saved.{hasPlan && " The plan updates after the next run."}

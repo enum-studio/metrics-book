@@ -237,3 +237,33 @@ export function readingsOf(
       : []),
   ];
 }
+
+/**
+ * How periods fold: a month's days by week, from Monday, and a year's months
+ * by quarter. Each names the places of its periods in the list.
+ */
+export function foldsOf(
+  periods: readonly Period[],
+): { key: string; label: string; columns: number[] }[] {
+  const folds: Period[][] = [];
+  periods.forEach((period, at) => {
+    const starts =
+      period.grain === "day"
+        ? new Date(`${period.from}T00:00:00Z`).getUTCDay() === 1
+        : at % 3 === 0;
+    const open = folds.at(-1);
+    if (open === undefined || starts) folds.push([period]);
+    else open.push(period);
+  });
+  return folds.map((fold) => {
+    const from = fold[0]?.from ?? "";
+    const day = fold[0]?.grain === "day";
+    return {
+      key: `${day ? "week" : "quarter"}|${from}`,
+      label: day
+        ? runsOf(fold, new Set(fold.map((period) => period.from)))
+        : labelOf("quarter", from),
+      columns: fold.map((period) => periods.indexOf(period)),
+    };
+  });
+}

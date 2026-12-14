@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../api/client";
 import { brandQuery, parseBrand } from "../../../shell/brand";
 import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
+import { useDialogs } from "../../../shell/dialog-test";
 import type { Metric } from "../queries";
 import { BudgetView, type BudgetBlock } from "./page";
 import {
@@ -25,6 +26,7 @@ vi.mock("../../../charts/line", () => ({
     <div data-plan-chart data-lines={JSON.stringify(lines)} />
   ),
 }));
+useDialogs();
 const NOW = new Date("2026-11-30T12:00:00Z");
 const metric = {
   name: "net_sales",
@@ -223,6 +225,15 @@ async function show(
   } = {},
   onSearch: (patch: BudgetState) => void = () => undefined,
 ) {
+  await showFolded(search, props, onSearch);
+  // Most tests are about the rows, so they read the table unfolded.
+  await click("Expand all");
+}
+async function showFolded(
+  search: BudgetState = {},
+  props: Parameters<typeof show>[1] = {},
+  onSearch: (patch: BudgetState) => void = () => undefined,
+) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
@@ -284,14 +295,28 @@ const chart = () =>
   ) as Drawn[];
 const heads = () =>
   [...container.querySelectorAll("th[scope=col]")].map((th) => th.textContent);
+/** The groups' own rows: what folds, with its sums. */
+const groupRows = () => [
+  ...container.querySelectorAll<HTMLElement>(
+    "tbody[data-group] > tr:first-child",
+  ),
+];
 const groupLabels = () =>
-  [...container.querySelectorAll("th[scope=rowgroup]")].map(
-    (th) => th.textContent,
-  );
+  groupRows().map((row) => row.parentElement?.dataset["group"]);
+/** The rows a target belongs to, without the groups' own. */
+const rowsShown = () =>
+  [
+    ...container.querySelectorAll<HTMLElement>("tr:has(> th[scope=row])"),
+  ].filter((row) => !groupRows().includes(row));
 const rowLabels = () =>
-  [...container.querySelectorAll("tr th[scope=row]")].map(
-    (th) => th.textContent,
-  );
+  rowsShown().map((row) => row.querySelector("th")?.textContent);
+const fold = (label: string) =>
+  act(async () => {
+    groupRows()[groupLabels().indexOf(label)]?.querySelector("button")?.click();
+    await Promise.resolve();
+  });
+/** The panel that asks how a pasted block is laid out. */
+const sheet = () => container.querySelector("dialog");
 const pasteInto = (label: string, text: string) =>
   act(async () => {
     const event = new Event("paste", { bubbles: true, cancelable: true });
@@ -393,15 +418,15 @@ it("shows a closed period read only with a lock and its reason", async () => {
  * or the target of the value a split names.
  */
 const cellAt = (label: string, month: number) => {
-  const split = groupLabels().length > 0;
   const column = heads().indexOf(label);
-  const value = split ? (column === -1 ? label : "Total") : undefined;
-  const rows = [
-    ...container.querySelectorAll("tr:has(> th[scope=row])"),
-  ].filter(
-    (row) =>
-      value === undefined || row.querySelector("th")?.textContent === value,
-  );
+  const split = heads()[0]?.includes(" and ") === true;
+  // In a split a column's name means the month's own row, and so does Total.
+  const rows =
+    split && (column !== -1 || label === "Total")
+      ? groupRows()
+      : rowsShown().filter(
+          (row) => !split || row.querySelector("th")?.textContent === label,
+        );
   return rows[month - 1]?.querySelectorAll("td")[Math.max(column, 1) - 1];
 };
 const monthCell = (label: string, month: number) =>
@@ -530,15 +555,18 @@ it("opens on the level the records use, with each value's actual and a read only
   expect(
     container.querySelector('button[aria-pressed="true"]')?.textContent,
   ).toBe("Country");
-  // Each month is a heading, and its values and their total are under it.
-  expect(heads()).toEqual(["Country", "Target", "Actual", "Variance"]);
+  // Each month is a row with the sum, and its values fold under it.
+  expect(heads()).toEqual([
+    "Month and country",
+    "Target",
+    "Actual",
+    "Variance",
+  ]);
   expect(groupLabels()).toHaveLength(12);
-  expect(rowLabels().slice(0, 4)).toEqual(["DK", "NO", "SE", "Total"]);
+  expect(rowLabels().slice(0, 4)).toEqual(["DK", "NO", "SE", "DK"]);
   expect(input("Total Jan 2027")).toBeNull();
   expect(monthCell("Total", 1)).toContain("151");
-  const denmark = [
-    ...container.querySelectorAll("tr:has(> th[scope=row])"),
-  ][0]?.querySelectorAll("td");
+  const denmark = rowsShown()[0]?.querySelectorAll("td");
   expect(denmark?.[1]?.textContent).toContain("90");
   // A value with no budget is an empty entry, not zero.
   expect(input("NO Jan 2027")?.value).toBe("");
@@ -565,9 +593,7 @@ it("shows a stored total locked when the year is viewed by values", async () => 
   expect(container.querySelector("[data-entered]")?.textContent).toContain(
     "Entered as a total",
   );
-  const total = [...container.querySelectorAll("tr")].find(
-    (row) => row.querySelector("th")?.textContent === "Total",
-  );
+  const total = groupRows()[0];
   expect(total?.textContent).toContain("400");
   expect(total?.textContent).toContain("Entered as a total");
   expect(total?.querySelector("input")).toBeNull();
@@ -605,6 +631,109 @@ const filled = () =>
     ),
   );
 
+describe("rows that fold", () => {
+  const opened = () =>
+    groupRows()
+      .filter(
+        (row) =>
+          row.querySelector("button")?.getAttribute("aria-expanded") === "true",
+      )
+      .map((row) => row.parentElement?.dataset["group"]);
+
+  it("opens a split on its first open month, with the rest as sums", async () => {
+    seed(
+      2026,
+      [
+        record("2026-12-01", "100", { country: "DK" }),
+        record("2026-12-01", "50", { country: "SE" }),
+      ],
+      actuals([["2026-10-01", 1000]], [], { DK: [], SE: [] }),
+      { member: "shop.country" },
+    );
+    await showFolded({ year: 2026, by: "country" });
+    expect(opened()).toEqual(["Nov 2026"]);
+    expect(rowLabels()).toEqual(["DK", "SE"]);
+    const december = groupRows()[11];
+    expect(december?.textContent).toContain("2 of 2 set");
+    expect(monthCell("Target", 12)).toContain("150");
+    // A closed month has nothing to fill in.
+    expect(groupRows()[0]?.textContent).not.toContain("set");
+  });
+
+  it("keeps what was typed while its month is folded, and says so", async () => {
+    await splitOver(["DK", "SE"]);
+    await click("Collapse all");
+    expect(opened()).toEqual([]);
+    await fold("Feb 2027");
+    expect(opened()).toEqual(["Feb 2027"]);
+    await type("DK Feb 2027", "10");
+    expect(container.querySelector("[data-year-total]")?.textContent).toMatch(
+      /^2027 target .*10/u,
+    );
+    await fold("Feb 2027");
+    expect(input("DK Feb 2027")).toBeNull();
+    expect(groupRows()[1]?.textContent).toContain("1 of 2 set, 1 changed");
+    await fold("Feb 2027");
+    expect(input("DK Feb 2027")?.value).toBe("10");
+  });
+
+  it("opens for a wrong number, and stays open once it is right", async () => {
+    await splitOver(["DK", "SE"]);
+    await click("Collapse all");
+    await fold("Jan 2027");
+    await pasteInto("DK Jan 2027", "1\t2\tx\t7\n3\t4\t5\t8\n");
+    expect(opened()).toEqual(["Jan 2027", "Mar 2027"]);
+    expect(container.textContent).toContain("Use digits and a point");
+    await type("DK Mar 2027", "6");
+    expect(opened()).toEqual(["Jan 2027", "Mar 2027"]);
+    expect(input("DK Mar 2027")?.value).toBe("6");
+  });
+
+  it("folds a year's months by quarter, closed quarters first", async () => {
+    seed(
+      2026,
+      [
+        record("2026-07-01", "10"),
+        record("2026-08-01", "20"),
+        record("2026-09-01", "30"),
+        record("2026-10-01", "40"),
+      ],
+      actuals([
+        ["2026-07-01", 12],
+        ["2026-08-01", 22],
+        ["2026-09-01", 32],
+        ["2026-10-01", 42],
+      ]),
+    );
+    await showFolded({ year: 2026 });
+    expect(groupLabels()).toHaveLength(4);
+    expect(opened()).toEqual([groupLabels()[3]]);
+    const [target, actual, difference] = [
+      ...(groupRows()[2]?.querySelectorAll("td") ?? []),
+    ].map((cell) => cell.textContent);
+    expect(target).toContain("60");
+    expect(actual).toContain("66");
+    expect(difference).toContain("6");
+    // November has no target and no actual, so the quarter has no variance.
+    expect(groupRows()[3]?.querySelectorAll("td")[2]?.textContent).not.toMatch(
+      /\d/u,
+    );
+  });
+
+  it("gives a level no sum: months stay flat, and a split's months are bare", async () => {
+    const budget: BudgetBlock = { ...BUDGET, kind: "level" };
+    seed(2027, [], actuals([], [], { DK: [], SE: [] }), {
+      member: "shop.country",
+    });
+    await showFolded({ year: 2027, by: "total" }, { budget });
+    expect(groupRows()).toEqual([]);
+    expect(rowLabels()).toHaveLength(12);
+    await showFolded({ year: 2027, by: "country" }, { budget });
+    expect(groupRows()).toHaveLength(12);
+    expect(monthCell("Target", 1)).toBe("");
+  });
+});
+
 describe("a block pasted into a split", () => {
   it("places values by months when it fits no other way", async () => {
     await splitOver(["DK", "SE"]);
@@ -641,15 +770,15 @@ describe("a block pasted into a split", () => {
   });
 
   it.each([
-    ["Country down, month across", { "DK Feb 2027": "3", "SE Jan 2027": "2" }],
-    ["Month down, country across", { "DK Feb 2027": "2", "SE Jan 2027": "3" }],
+    ["Fill in by country", { "DK Feb 2027": "3", "SE Jan 2027": "2" }],
+    ["Fill in by month", { "DK Feb 2027": "2", "SE Jan 2027": "3" }],
   ])("asks when it fits both ways round: %s", async (answer, rest) => {
     await splitOver(["DK", "SE"]);
     await pasteInto("DK Jan 2027", "1\t3\n2\t4\n");
     expect(filled()).toEqual({});
     // Nothing unread can be reviewed or saved while the question is open.
-    const group = container.querySelector("[data-asking]");
-    expect(document.activeElement).toBe(group);
+    expect(sheet()).not.toBeNull();
+    expect(sheet()?.contains(document.activeElement)).toBe(true);
     expect(button("Review changes")?.disabled).toBe(true);
     await click(answer);
     expect(filled()).toEqual({
@@ -657,7 +786,7 @@ describe("a block pasted into a split", () => {
       "SE Feb 2027": "4",
       ...rest,
     });
-    expect(container.querySelector("[data-asking]")).toBeNull();
+    expect(sheet()).toBeNull();
     expect(document.activeElement).toBe(input("DK Jan 2027"));
     expect(button("Review changes")?.disabled).toBe(false);
   });
@@ -669,7 +798,7 @@ describe("a block pasted into a split", () => {
     expect(button("Review changes")?.disabled).toBe(true);
     await click("Cancel");
     expect(filled()).toEqual({ "SE Dec 2027": "9" });
-    expect(container.querySelector("[data-asking]")).toBeNull();
+    expect(sheet()).toBeNull();
     expect(document.activeElement).toBe(input("DK Jan 2027"));
     expect(button("Review changes")?.disabled).toBe(false);
   });
@@ -682,7 +811,7 @@ describe("a block pasted into a split", () => {
     await pasteInto("DK Nov 2026", "100\t90\n200\t190\n300\t290\n");
     expect(filled()).toEqual({});
     // Three rows are DK, SE and their total: two months cannot be three.
-    expect(button("Month down, country across")).toBeUndefined();
+    expect(button("Fill in by month")).toBeUndefined();
     await click("Cancel");
     expect(filled()).toEqual({});
   });
@@ -710,7 +839,7 @@ describe("a block pasted into a split", () => {
     });
     await pasteInto("DK Jan 2027", "1\t10\n2\t20\n3\t30\n");
     expect(filled()).toEqual({});
-    expect(container.querySelector("[data-asking]")).not.toBeNull();
+    expect(sheet()).not.toBeNull();
   });
 
   it("places by the lines that stood when it was pasted", async () => {
@@ -727,7 +856,7 @@ describe("a block pasted into a split", () => {
     await vi.waitFor(() => {
       expect(input("FI Jan 2027")).not.toBeNull();
     });
-    await click("Country down, month across");
+    await click("Fill in by country");
     expect(filled()).toEqual({
       "DK Jan 2027": "1",
       "DK Feb 2027": "3",
@@ -741,7 +870,7 @@ describe("a block pasted into a split", () => {
     // DK, SE and Total for January and February.
     await pasteInto("DK Jan 2027", "1\t10\n2\t20\n3\t30\n");
     expect(filled()).toEqual({});
-    await click("Country down, month across");
+    await click("Fill in by country");
     expect(filled()).toEqual({
       "DK Jan 2027": "1",
       "DK Feb 2027": "10",
@@ -1131,12 +1260,12 @@ it("offers the values of the last years where a year has none of its own", async
   const split = { member: "shop.country", known };
   seed(2027, [], actuals(), split);
   await show({ year: 2027, by: "country" });
-  expect(rowLabels().slice(0, 3)).toEqual(["DK", "SE", "Total"]);
+  expect(rowLabels().slice(0, 3)).toEqual(["DK", "SE", "DK"]);
   expect(input("SE Jan 2027")).not.toBeNull();
   // A closed year keeps to the values it had.
   seed(2025, [], actuals([], [], { NO: [["2025-01-01", 1]] }), split);
   await show({ year: 2025, by: "country" });
-  expect(rowLabels().slice(0, 2)).toEqual(["NO", "Total"]);
+  expect(rowLabels().slice(0, 2)).toEqual(["NO", "NO"]);
 });
 
 it("pastes a row of months down the year", async () => {
@@ -1382,8 +1511,15 @@ describe("a month's days", () => {
     seedJune([]);
     await show(JUNE, { budget: DAILY }, search);
     expect(select("Month")?.value).toBe("6");
-    // The days run down, one row each.
-    expect(container.querySelectorAll("tr th[scope=row]")).toHaveLength(30);
+    // The days run down, one row each, under their weeks.
+    expect(rowsShown()).toHaveLength(30);
+    expect(groupLabels()).toEqual([
+      "1 Jun to 6 Jun",
+      "7 Jun to 13 Jun",
+      "14 Jun to 20 Jun",
+      "21 Jun to 27 Jun",
+      "28 Jun to 30 Jun",
+    ]);
     expect(input("Target Tue 1 Jun")).not.toBeNull();
     expect(select("Fill from")).not.toBeNull();
   });

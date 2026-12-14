@@ -1,6 +1,6 @@
 import { useState, type ComponentProps } from "react";
-import { Lock } from "lucide-react";
-import { DataGroup, DataRow, DataTable } from "../../../shell/data-table";
+import { ChevronRight, Lock } from "lucide-react";
+import { DataRow, DataTable } from "../../../shell/data-table";
 import { parsePaste } from "./periods";
 import { useReveal } from "./reveal";
 
@@ -10,6 +10,8 @@ export type Cell =
       kind: "input";
       key: string;
       text: string;
+      /** Typed or pasted, and not saved yet. */
+      changed?: boolean;
       /** What the number is counted in, drawn in the field: "%". */
       unit?: string;
       /** Why a stored target is not in the plan yet, on hover. */
@@ -33,13 +35,29 @@ export type Cell =
     }
   | { kind: "text"; text: string; tone?: "better" | "worse" | "muted" };
 
-/** What is set together, such as a country: one cell for each period. */
-export type TargetLine = {
-  label: string;
-  targets: readonly Cell[];
+/** A target beside what came of it, once a period has begun. */
+export type Figures = {
+  target: Cell;
   /** Left out while no period has begun: there is nothing to compare with. */
-  actuals?: readonly Cell[];
-  variances?: readonly Cell[];
+  actual?: Cell;
+  variance?: Cell;
+};
+
+export type TargetRow = Figures & {
+  label: string;
+  /** What the field is called on its own: "DK Jan 2027". */
+  name: string;
+  onPaste: (block: string[][]) => void;
+};
+
+/** Rows that fold under what they add up to: a quarter's months, a month's countries. */
+export type TargetGroup = {
+  key: string;
+  label: string;
+  open: boolean;
+  /** Left out for a level, which does not add up. */
+  figures?: Figures;
+  rows: readonly TargetRow[];
 };
 
 const TONE = {
@@ -203,55 +221,101 @@ function CellView({
   );
 }
 
+const isInput = (cell: Cell): cell is Extract<Cell, { kind: "input" }> =>
+  cell.kind === "input";
+
+/** What a folded group would hide: how far it is filled in, and what is unsaved. */
+function progressOf(rows: readonly TargetRow[]): string | null {
+  const fields = rows.map((row) => row.target).filter(isInput);
+  if (fields.length === 0) return null;
+  const set = fields.filter((field) => field.text !== "").length;
+  const changed = fields.filter((field) => field.changed === true).length;
+  return `${String(set)} of ${String(fields.length)} set${changed === 0 ? "" : `, ${String(changed)} changed`}`;
+}
+
+/** A group's name, which folds and unfolds the rows under it. */
+function GroupTitle({
+  group,
+  onToggle,
+}: {
+  group: TargetGroup;
+  onToggle: () => void;
+}) {
+  const progress = progressOf(group.rows);
+  return (
+    <button
+      type="button"
+      aria-expanded={group.open}
+      className="flex w-full items-center gap-2 text-start max-lg:min-h-11 cards:-my-2.5"
+      onClick={onToggle}
+    >
+      <ChevronRight
+        size={14}
+        aria-hidden="true"
+        className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${group.open ? "rotate-90" : ""}`}
+      />
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <span className="font-semibold text-ink">{group.label}</span>
+        {progress !== null && (
+          <span className="text-meta font-normal text-ink-muted">
+            {progress}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
+
 /**
  * The periods run down the page and the columns are always the same four, so
- * no year, grain or split makes the table wider than the page. In a split each
- * period is a heading with its values under it. Where there is no room for
- * four columns each row is a card.
+ * no year, grain or split makes the table wider than the page. Rows that add
+ * up fold under their sum, so a year by country reads as its months first.
+ * Where there is no room for four columns each row is a card.
  */
 export function BudgetGrid({
   corner,
-  periods,
-  lines,
-  split,
+  compared,
+  groups,
+  rows = [],
+  onToggle,
   onEdit,
-  onPaste,
 }: {
   corner: string;
-  periods: readonly string[];
-  lines: readonly TargetLine[];
-  split: boolean;
+  /** Whether a shown period has begun, so there are actuals beside the targets. */
+  compared: boolean;
+  groups: readonly TargetGroup[];
+  /** The rows of a table that has no groups. */
+  rows?: readonly TargetRow[];
+  onToggle: (key: string) => void;
   onEdit: (key: string, text: string) => void;
-  /** The block as it was copied, and the line and period it was pasted into. */
-  onPaste: (block: string[][], line: number, period: number) => void;
 }) {
-  const compared = lines.some((line) => line.actuals !== undefined);
-  const row = (line: TargetLine, index: number, column: number) => {
-    const period = periods[column] ?? "";
-    const view = (cell: Cell | undefined) =>
+  const figures = (
+    { target, actual, variance }: Partial<Figures>,
+    name: string,
+    onPaste: (block: string[][]) => void = () => undefined,
+  ) =>
+    [target, ...(compared ? [actual, variance] : [])].map((cell) =>
       cell === undefined ? null : (
-        <CellView
-          cell={cell}
-          label={`${line.label} ${period}`}
-          onEdit={onEdit}
-          onPaste={(block) => {
-            onPaste(block, index, column);
-          }}
-        />
-      );
-    return (
-      <DataRow
-        key={split ? line.label : period}
-        cells={[
-          split ? line.label : period,
-          view(line.targets[column]),
-          ...(compared
-            ? [view(line.actuals?.[column]), view(line.variances?.[column])]
-            : []),
-        ]}
-      />
+        <CellView cell={cell} label={name} onEdit={onEdit} onPaste={onPaste} />
+      ),
     );
-  };
+  const rowOf = (row: TargetRow, nested: boolean) => (
+    <DataRow
+      key={row.name}
+      className={nested ? "cards:ms-4" : ""}
+      cells={[
+        nested ? (
+          // As a card the row itself is set in, so its name is not.
+          <span className={`block ps-6 ${compared ? "cards:ps-0" : ""}`}>
+            {row.label}
+          </span>
+        ) : (
+          row.label
+        ),
+        ...figures(row, row.name, row.onPaste),
+      ]}
+    />
+  );
   const table = (
     <DataTable
       label="Targets by period"
@@ -262,17 +326,29 @@ export function BudgetGrid({
         numbers("Target"),
         ...(compared ? [numbers("Actual"), numbers("Variance")] : []),
       ]}
-      grouped={split}
+      grouped={groups.length > 0}
     >
-      {periods.map((period, column) =>
-        split ? (
-          <DataGroup key={period} label={period}>
-            {lines.map((line, index) => row(line, index, column))}
-          </DataGroup>
-        ) : (
-          lines.map((line, index) => row(line, index, column))
-        ),
-      )}
+      {groups.length === 0
+        ? rows.map((row) => rowOf(row, false))
+        : groups.map((group) => (
+            <tbody key={group.key} role="rowgroup" data-group={group.label}>
+              <DataRow
+                // Only an open group is tinted, so it stands out from the folded.
+                className={`sm:[&_.data-title-text]:max-w-none ${group.open ? "bg-sunken" : ""}`}
+                cells={[
+                  <GroupTitle
+                    key="title"
+                    group={group}
+                    onToggle={() => {
+                      onToggle(group.key);
+                    }}
+                  />,
+                  ...figures(group.figures ?? {}, group.label),
+                ]}
+              />
+              {group.open && group.rows.map((row) => rowOf(row, true))}
+            </tbody>
+          ))}
     </DataTable>
   );
   // A field stays near the period it is for.

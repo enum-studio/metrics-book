@@ -79,7 +79,7 @@
     font-weight: 400;
   }
 
-  .data-matrix tbody tr:last-child > :is(th, td) {
+  .data-matrix tbody:last-child tr:last-child > :is(th, td) {
     border-bottom: 0;
   }
 
@@ -121,11 +121,6 @@
 
   .data-matrix thead tr > :first-child {
     z-index: 3;
-  }
-
-  /* A group's heading is as wide as the table, so it divides nothing. */
-  .data-matrix tr > .table-group {
-    border-inline-end: 0;
   }
 
   .data-matrix tbody tr > :first-child {

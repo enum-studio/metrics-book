@@ -4,6 +4,7 @@ import {
   daysOf,
   decimal,
   entryOf,
+  foldsOf,
   isClosed,
   parsePaste,
   periodsOf,
@@ -130,4 +131,25 @@ it("turns a percentage between what is typed and what is stored, exactly", () =>
   expect(typedValue("", true)).toBeNull();
   expect(typedValue("62%", false)).toBeNull();
   expect(entryOf("1000.50", false)).toBe("1000.50");
+});
+
+it("folds a year's months by quarter and a month's days by week", () => {
+  expect(
+    foldsOf(periodsOf(2027, "month")).map(({ columns }) => columns),
+  ).toEqual([
+    [0, 1, 2],
+    [3, 4, 5],
+    [6, 7, 8],
+    [9, 10, 11],
+  ]);
+  // June 2027 begins on a Tuesday.
+  const weeks = foldsOf(daysOf(2027, 6));
+  expect(weeks.map(({ label }) => label)).toEqual([
+    "1 Jun to 6 Jun",
+    "7 Jun to 13 Jun",
+    "14 Jun to 20 Jun",
+    "21 Jun to 27 Jun",
+    "28 Jun to 30 Jun",
+  ]);
+  expect(weeks.flatMap(({ columns }) => columns)).toHaveLength(30);
 });

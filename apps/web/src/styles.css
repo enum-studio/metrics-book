@@ -584,6 +584,15 @@
     background: none;
   }
 
+  /* Groups that fold are rows of one list, so the last row of one is divided
+     from the next. The low weight leaves a card's own border to the cards. */
+  .table
+    > tbody:where([data-group]:not(:last-child))
+    > :where(tr:last-child)
+    > * {
+    border-bottom: 1px solid var(--mb-border);
+  }
+
   /*
    * A list of records: a table where the list has room, and a card per row
    * where it has not. The width is the list's own, so a collapsed sidebar
