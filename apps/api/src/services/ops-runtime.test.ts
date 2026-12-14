@@ -468,9 +468,22 @@ it("counts the anfra processes that should run and do not answer, one Docker no 
     answer = () => Promise.resolve({ ok: true, instance: "a" });
     await runtime.refreshHealth();
     expect(runtime.anfraDown()).toBe(2);
-    answer = () => Promise.reject(new TypeError("fetch failed"));
-    await runtime.refreshHealth();
-    expect(runtime.anfraDown()).toBe(3);
+    // None answers, each way that happens, straight from all up: the last
+    // count must not stand as a healthy zero.
+    for (const failure of [
+      new TypeError("fetch failed"),
+      new DOMException("timed out", "TimeoutError"),
+      new Error("anfra", { cause: new DOMException("", "TimeoutError") }),
+      new Error("Invalid status answer"),
+    ]) {
+      answer = () =>
+        Promise.resolve({ ok: true, processes: [up("a"), up("b"), up("c")] });
+      await runtime.refreshHealth();
+      expect(runtime.anfraDown()).toBe(0);
+      answer = () => Promise.reject(failure);
+      await runtime.refreshHealth();
+      expect(runtime.anfraDown(), failure.message).toBe(3);
+    }
     // More may answer than should run while a deploy replaces them.
     answer = () =>
       Promise.resolve({

@@ -70,7 +70,7 @@ It catches apport restoring a pipe core_pattern at reboot after a safe
 the host, as the doctor's `crash_dumps` suggestion describes.
 
 `metrics_book_anfra_process_down` fires when fewer anfra processes answer than
-`MB_ANFRA_PROCESSES` sets, for two minutes. `/health` stays up while one of
+`MB_HOST_ANFRA_PROCESSES` sets, for two minutes. `/health` stays up while one of
 them answers, so pages only get slower and the health alert stays quiet. The api
 counts from how many should run, because Docker's DNS drops a stopped
 container. With one process, both alerts fire when it is down.

@@ -196,8 +196,10 @@ export function createOpsRuntime(deps: {
             return checkEngine(false);
           }
           engineUnhealthy = true;
-          countAnswered(0);
         }
+        // Refused and timed out too, the ways a stopped anfra fails: /health
+        // waits out a moment of either, and the alert's two minutes do here.
+        countAnswered(0);
       },
     );
   const refreshHealth = (): Promise<void> => {
