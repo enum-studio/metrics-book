@@ -361,6 +361,8 @@ export interface QueryService {
   warmDefinitions?(datasets?: readonly string[]): Promise<number>;
   /** Drops every kept definition: anfra restarted, and may serve others. */
   forgetDefinitions?(): void;
+  /** Ends every read of definitions ahead, the one in flight too, for good. */
+  stopWarmingDefinitions?(): void;
   readQueryPage(
     principal: Principal,
     id: string,
@@ -1464,6 +1466,12 @@ export function filterReaches(
   );
 }
 
+/**
+ * How long a query waits for another's read of the definitions before it
+ * asks anfra itself, which another process may answer.
+ */
+const SHARED_DEFINITIONS_WAIT_MS = 2_000;
+
 /** What `work` gives, or nothing once `signal` aborts; `work` goes on. */
 async function untilAborted<T>(
   work: Promise<T>,
@@ -1598,6 +1606,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     { sync: string | null; done: Promise<Governed> }
   >();
   let definitionsWarmed: readonly string[] = [];
+  const definitionsStopped = new AbortController();
   // The catalog job writes these after each publish. An api that starts first
   // sees none, and a catalog an older runner wrote names no uncatalogued joins,
   // so such a read stays out of the cache and the next query retries. A cached
@@ -1750,7 +1759,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
     const running = governedReads.get(dataset);
     if (running !== undefined && running.sync === sync) return running.done;
     // On no caller's signal: the one who leaves must not end it for the rest.
-    const mine = { sync, done: showDefinitions(dataset) };
+    const mine = {
+      sync,
+      done: showDefinitions(dataset, definitionsStopped.signal),
+    };
     governedReads.set(dataset, mine);
     void mine.done.then((read) => {
       if (governedReads.get(dataset) !== mine) return;
@@ -1765,13 +1777,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
   /** Never throws: what cannot be read allows nothing. */
   async function showDefinitions(
     dataset: string,
-    signal?: AbortSignal,
+    signal: AbortSignal,
   ): Promise<Governed> {
     try {
-      const { object } = await engine.show({
-        dataset,
-        ...(signal && { signal }),
-      });
+      const { object } = await engine.show({ dataset, signal });
       if (object.kind !== "dataset")
         throw new Error("anfra did not return dataset definitions");
       return {
@@ -1807,17 +1816,25 @@ export function createQueryService(deps: QueryDeps): QueryService {
     }
     const kept = governedKept.get(dataset);
     if (kept !== undefined && kept.sync === sync) return kept;
-    // Someone else's read may have failed for a reason of its own moment, so
-    // this query asks once itself before it goes without.
+    const none: Governed = { names: new Set<string>() };
     const shared = governedReads.get(dataset)?.sync === sync;
-    const read = await untilAborted(readDefinitions(dataset, sync), signal);
-    if (read?.definition === undefined && shared && !signal.aborted)
+    if (!shared)
       return (
-        (await untilAborted(readDefinitions(dataset, sync), signal)) ?? {
-          names: new Set<string>(),
-        }
+        (await untilAborted(readDefinitions(dataset, sync), signal)) ?? none
       );
-    return read ?? { names: new Set<string>() };
+    const read = await untilAborted(
+      readDefinitions(dataset, sync),
+      AbortSignal.any([
+        signal,
+        AbortSignal.timeout(SHARED_DEFINITIONS_WAIT_MS),
+      ]),
+    );
+    if (read?.definition !== undefined) return read;
+    if (signal.aborted) return none;
+    // The other's read hangs, so this query asks on its own.
+    if (read === undefined) return showDefinitions(dataset, signal);
+    // It failed, maybe for a reason of its moment: this query asks once more.
+    return (await untilAborted(readDefinitions(dataset, sync), signal)) ?? none;
   }
 
   async function unappliedFields(
@@ -2448,7 +2465,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     rowRuled: (dataset) => (catalog.rowRules?.(dataset) ?? []).length > 0,
     async warmDefinitions(datasets = definitionsWarmed) {
       definitionsWarmed = datasets;
-      if (datasets.length === 0) return 0;
+      if (datasets.length === 0 || definitionsStopped.signal.aborted) return 0;
       const sync = await latestSync();
       let kept = 0;
       for (const dataset of datasets) {
@@ -2467,6 +2484,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
         kept += 1;
       }
       return kept;
+    },
+    stopWarmingDefinitions() {
+      definitionsStopped.abort();
     },
     forgetDefinitions() {
       governedKept.clear();

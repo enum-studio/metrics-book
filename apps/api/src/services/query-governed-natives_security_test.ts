@@ -1,6 +1,6 @@
 import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "./ui.js";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
   type AnfraFixture,
@@ -259,6 +259,27 @@ function gate() {
   return { opened, open };
 }
 
+/**
+ * Starts `work`, a query whose dataset's definitions are being read, and ends
+ * once it waits on that read: right after it has read the latest passed sync.
+ */
+async function joined<T>(work: () => Promise<T>): Promise<() => Promise<T>> {
+  const spy = vi.spyOn(pool, "query");
+  try {
+    const done = work();
+    const syncRead = () =>
+      spy.mock.calls.findIndex(([sql]) =>
+        JSON.stringify(sql).includes("catalog_sync"),
+      );
+    await expect.poll(syncRead).toBeGreaterThanOrEqual(0);
+    await (spy.mock.results[syncRead()]?.value as unknown as Promise<unknown>);
+    await new Promise((resolve) => setImmediate(resolve));
+    return () => done;
+  } finally {
+    spy.mockRestore();
+  }
+}
+
 /** Records a passed catalog sync, later than any other, until `work` ends. */
 async function underNewSync(work: () => Promise<void>) {
   const sync = randomUUID();
@@ -309,12 +330,11 @@ it("asks anfra itself when the read it shared failed, and allows nothing when th
     },
   });
   const warming = queries.warmDefinitions?.([dataset]);
-  const asked = ask(queries, GOVERNED);
-  // The query waits on the read ahead; give it the time to reach it.
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  await expect.poll(() => read.shows).toBe(1);
+  const asked = await joined(() => ask(queries, GOVERNED));
   first.open();
   expect(await warming).toBe(0);
-  expect(await asked).toHaveProperty("answer");
+  expect(await asked()).toHaveProperty("answer");
   expect(read.shows).toBe(2);
 
   const down = service({ showFails: true });
@@ -362,4 +382,47 @@ it("keeps no definitions read before anfra restarted or a newer sync passed, how
     expect(await synced.queries.warmDefinitions?.([dataset])).toBe(1);
     expect(synced.read.shows).toBe(2);
   });
+}, 120_000);
+
+it("gives a reader who waits on another's read its answer when the other leaves, and asks itself when that read hangs", async () => {
+  const held = gate();
+  const left = service({ beforeShow: () => held.opened });
+  const leaving = new AbortController();
+  const gone = left.queries
+    .queryDataset(
+      reader,
+      { dataset, aql: GOVERNED },
+      {
+        responseSignal: leaving.signal,
+      },
+    )
+    .then(
+      () => "answered",
+      () => "left",
+    );
+  await expect.poll(() => left.read.shows).toBe(1);
+  const stays = await joined(() => ask(left.queries, GOVERNED));
+  leaving.abort(new Error("the reader left"));
+  expect(await gone).toBe("left");
+  held.open();
+  expect(await stays()).toHaveProperty("answer");
+  expect(left.read.shows).toBe(1);
+
+  const hangs = gate();
+  const stalled = service({
+    beforeShow: (call) => (call === 1 ? hangs.opened : undefined),
+  });
+  const warming = stalled.queries.warmDefinitions?.([dataset]);
+  await expect.poll(() => stalled.read.shows).toBe(1);
+  expect(await ask(stalled.queries, GOVERNED)).toHaveProperty("answer");
+  expect(stalled.read.shows).toBe(2);
+  hangs.open();
+  expect(await warming).toBe(1);
+}, 120_000);
+
+it("reads no definitions ahead once the api closes", async () => {
+  const { queries, read } = service();
+  queries.stopWarmingDefinitions?.();
+  expect(await queries.warmDefinitions?.([dataset])).toBe(0);
+  expect(read.shows).toBe(0);
 }, 120_000);

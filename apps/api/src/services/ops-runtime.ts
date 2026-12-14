@@ -141,6 +141,7 @@ export function createOpsRuntime(deps: {
   // What the query services keep of what anfra showed, read again whenever a
   // process is new: a deploy may have given it other definitions.
   const anfraReplaced: (() => void)[] = [];
+  const definitionReads: (() => void)[] = [];
   const answerStores: KeptAnswerStore[] = [];
   const checkEngine = (retry = true): Promise<void> =>
     probe().then(
@@ -293,6 +294,7 @@ export function createOpsRuntime(deps: {
         // A read that fails leaves it to the next query, or the next notice.
         queries.warmDefinitions?.().catch(() => undefined);
       });
+      definitionReads.push(() => queries.stopWarmingDefinitions?.());
       return queries;
     },
     /**
@@ -320,6 +322,7 @@ export function createOpsRuntime(deps: {
       if (closed) return;
       closed = true;
       clearInterval(interval);
+      for (const stop of definitionReads) stop();
       await running;
       await compiledSql.close();
       // What closing it dropped is still queued on the same pool.
