@@ -102,6 +102,21 @@ describe("the kept answer store", () => {
     );
   });
 
+  it("waits for a stalled Postgres no longer than it is told to", async () => {
+    const stalled = keptAnswerStore({
+      pool: { query: () => new Promise(() => undefined) } as unknown as pg.Pool,
+      compiler: () => Promise.resolve("anfra 0.25; week 1"),
+      maskingKey: Buffer.from("0f".repeat(32), "hex"),
+      logger,
+    });
+    stalled.delete(KEY);
+    const ended = await Promise.race([
+      stalled.flush(20).then(() => "flushed"),
+      new Promise((resolve) => setTimeout(resolve, 5_000, "held")),
+    ]);
+    expect(ended).toBe("flushed");
+  });
+
   it("keeps no answer larger than its bound", async () => {
     const first = apiProcess();
     const big = [[["x".repeat(STORED_ANSWER_BYTES)]]];

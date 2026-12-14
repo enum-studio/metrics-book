@@ -32,6 +32,9 @@ import type { QueryResultStore } from "./query-results-store.js";
 import type { RateLimiter } from "./rate-limit.js";
 import type { AheadRequest } from "./compile-ahead.js";
 
+/** How long closing waits for kept answers still being written or dropped. */
+const CLOSE_FLUSH_MS = 3_000;
+
 export function createOpsRuntime(deps: {
   databaseUrl: string;
   anfraUrl: URL;
@@ -310,7 +313,9 @@ export function createOpsRuntime(deps: {
       await running;
       await compiledSql.close();
       // What closing it dropped is still queued on the same pool.
-      await Promise.all(answerStores.map((store) => store.flush()));
+      await Promise.all(
+        answerStores.map((store) => store.flush(CLOSE_FLUSH_MS)),
+      );
       await Promise.all(pools.map((pool) => pool.end()));
     },
   };

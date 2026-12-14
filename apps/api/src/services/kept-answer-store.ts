@@ -327,7 +327,18 @@ export function keptAnswerStore(options: {
         })
         .catch(failed("delete"));
     },
-    /** Waits for the writes started so far. */
-    flush: () => queue,
+    /**
+     * Waits for the writes started so far, or for `atMostMs` when given: a
+     * stalled Postgres never holds a shutdown.
+     */
+    async flush(atMostMs?: number): Promise<void> {
+      if (atMostMs === undefined) return queue;
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, atMostMs);
+      });
+      await Promise.race([queue, late]);
+      clearTimeout(timer);
+    },
   };
 }
