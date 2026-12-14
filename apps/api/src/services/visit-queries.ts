@@ -137,10 +137,14 @@ export function createHomeReads(deps: {
       }[];
     }>;
   };
-  /** Over a query service that runs one query at a time (oneAtATime). */
-  values: Pick<ReturnType<typeof createMetricValuesService>, "read">;
+  queries: ValuesQueries;
+  /** The metric values service over the queries it is given: one at a time. */
+  values(
+    queries: ValuesQueries,
+  ): Pick<ReturnType<typeof createMetricValuesService>, "read">;
 }): HomeReads | undefined {
   if (!served(deps.shell.ui ?? DEFAULT_UI, "home")) return undefined;
+  const values = deps.values(oneAtATime(deps.queries));
   return async (principal, requestId) => {
     const [shell, tree] = await Promise.all([
       deps.pages.getShell(principal, requestId),
@@ -152,7 +156,7 @@ export function createHomeReads(deps: {
     ).map(
       ({ dataset, name }) =>
         () =>
-          deps.values.read(
+          values.read(
             principal,
             `${dataset}.${name}`,
             HOME_TILE_VIEW,

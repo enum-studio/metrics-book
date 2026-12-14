@@ -52,7 +52,7 @@ import {
   createMetricValuesService,
   type ValuesQueries,
 } from "./metric-values.js";
-import { createHomeReads, oneAtATime } from "./visit-queries.js";
+import { createHomeReads } from "./visit-queries.js";
 
 // Spec decisions 3, 4 and 6 on real Postgres, Cerbos and anfra: the caller
 // who may not unmask `pii` gets keyed hashes in every batch, page and CSV,
@@ -4065,7 +4065,8 @@ describe("a query answer kept in memory", () => {
               domains: [{ metrics: [{ ...metric, tier: null }] }],
             }),
         },
-        values: values(oneAtATime(counted)),
+        queries: counted,
+        values,
       });
       if (homeReads === undefined) throw new Error("no home reads");
       const scoped = (country: string) => ({

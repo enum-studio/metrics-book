@@ -120,7 +120,6 @@ import { createUsageReport } from "./services/usage-report.js";
 import {
   createHomeReads,
   createRailQueries,
-  oneAtATime,
 } from "./services/visit-queries.js";
 import { databaseRateLimitStorage } from "./http/rate-limit-storage.js";
 import { createAlertService } from "./services/alerts.js";
@@ -750,11 +749,13 @@ const homeReads = createHomeReads({
   shell: pages.shell,
   pages: pageService,
   catalog: catalogService,
-  values: createMetricValuesService({
-    catalog: catalogService,
-    queries: oneAtATime(queries),
-    publicBaseUrl: config.publicBaseUrl,
-  }),
+  queries,
+  values: (queries) =>
+    createMetricValuesService({
+      catalog: catalogService,
+      queries,
+      publicBaseUrl: config.publicBaseUrl,
+    }),
 });
 const answerWarmUp = createAnswerWarmUp({
   pool: limiterPool,

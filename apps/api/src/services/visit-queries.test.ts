@@ -14,6 +14,7 @@ import {
 } from "./answer-warm-up.js";
 import type { QueryAnswer, QueryInput } from "./query.js";
 import { queryAnswerCache } from "./query-answers.js";
+import type { ValuesQueries } from "./metric-values.js";
 import { ServiceError } from "./service-error.js";
 import type { Ui } from "./ui-core.js";
 import {
@@ -29,6 +30,10 @@ import {
 // apps/web/src/pages/visit-queries.test.tsx.
 
 const AT = Date.parse("2026-11-24T12:00:00Z");
+const NO_QUERIES: ValuesQueries = {
+  weekStarts: "monday",
+  queryDataset: () => Promise.reject(new Error("no query is run")),
+};
 const DAY = { today: "2026-11-24", weekStarts: "monday" };
 const ORDERS = { metric: "orders", dataset: "shop" };
 const MARGIN = { metric: "margin", dataset: "finance" };
@@ -172,12 +177,13 @@ describe("the home's reads", () => {
           }),
       } as unknown as Parameters<typeof createHomeReads>[0]["pages"],
       catalog: { catalogTree: () => Promise.resolve(TREE) },
-      values: {
+      queries: NO_QUERIES,
+      values: () => ({
         read: (_who, name, view) => {
           read.push([name, view]);
           return Promise.resolve({} as never);
         },
-      },
+      }),
     });
     if (reads === undefined) throw new Error("no home reads");
     for (const each of await reads(reader, "request-1")) await each();
@@ -250,7 +256,8 @@ describe("the home's reads", () => {
           shell,
           pages: { getShell: never },
           catalog: { catalogTree: never },
-          values: { read: never },
+          queries: NO_QUERIES,
+          values: () => ({ read: never }),
         }),
       ).toBeUndefined();
       expect(

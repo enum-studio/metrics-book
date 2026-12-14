@@ -4053,13 +4053,13 @@ nothing until someone reads.
   50 shapes, the most recently seen first. Before 12 December the assigned
   shapes sat behind a setting nothing set, so a start warmed no shape.
 - **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
-  read's rows in `audit_event`: about pages times shapes times one plus two
-  per query each pass, and for each shape two per badge and two per query of
-  each of at most 8 key numbers, two queries each or at most 9 under row
-  rules; a pass after each publish, catalog sync and UTC day. A
-  page read the engine failed (5xx) or that something else shed with a 429 is
-  read again, at most 6 times per shape and page in one
-  generation, the wait doubling from 15 s to 10 minutes, and nothing is read
+  read's rows in `audit_event`: about pages times shapes times one plus three
+  per query each pass. For each shape add three for the rail and the home,
+  four per badge, and for each of at most 8 key numbers one plus three per
+  query, two queries each or at most 9 under row rules. A pass follows each
+  publish, catalog sync and UTC day. A page read the engine failed (5xx) or
+  that something else shed with a 429 is read again, at most 6 times per shape
+  and page in one generation, the wait doubling from 15 s to 10 minutes, and nothing is read
   while anfra fails its health check. The ops query latency budget leaves the
   warm-up's account out; the usage rollup still counts it as an agent until
   its own change.
