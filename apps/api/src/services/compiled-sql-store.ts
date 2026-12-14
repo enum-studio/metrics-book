@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
 import type { Logger } from "../log.js";
@@ -586,6 +587,9 @@ export function sharedCompiledSql(options: {
     for (const settled of answers) settled(same);
   };
   let checking: Promise<void> | undefined;
+  // A check runs as the store's own work, never as part of the request that
+  // asked for it: its compile is no part of that request's timing.
+  const outsideRequests = AsyncLocalStorage.snapshot();
   const keyNow = (check: CompiledRecheck) =>
     compiledSqlKey(
       {
@@ -690,8 +694,10 @@ export function sharedCompiledSql(options: {
     unsettled.set(id, [settled]);
     waiting.push(check);
     // Once the batch before it has ended, so none is left waiting.
-    checking = (checking ?? Promise.resolve()).then(() =>
-      waiting.length > 0 ? recheckAll() : undefined,
+    checking = outsideRequests(() =>
+      (checking ?? Promise.resolve()).then(() =>
+        waiting.length > 0 ? recheckAll() : undefined,
+      ),
     );
   };
   let preloaded: string[] = [];

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -448,6 +449,27 @@ describe("compiled SQL shared across api processes", () => {
     apiProcess().store.set(sales.key, held("select 1"), sales);
     await stored(1);
     expect(await apiProcess().sql(sales.key, false)).toBeUndefined();
+  });
+
+  it("checks held SQL outside the request that ran it", async () => {
+    const request = new AsyncLocalStorage<string>();
+    const seen: (string | undefined)[] = [];
+    const own = apiProcess({
+      compiled: () => {
+        seen.push(request.getStore());
+        return "select 1";
+      },
+    });
+    const { key, ...asked } = compile(SALES);
+    request.run("a reader's", () => {
+      own.store.recheck({
+        key,
+        sql: "select 1",
+        request: { dataset: asked.dataset, aql: asked.aql, input: undefined },
+      });
+    });
+    await own.store.settled();
+    expect(seen).toEqual([undefined]);
   });
 
   it("reads back at most its byte budget at boot", async () => {
