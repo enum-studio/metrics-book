@@ -1722,19 +1722,19 @@ class DuckdbWarehouse(PruningWarehouse):
                     assert marts is not None
                     mart = marts[name]
                     # One file each, named by its place in the mart's sorted lake
-                    # paths, so the view names no lake path (spec D5).
+                    # paths, so the view names no lake path (spec D5). The body
+                    # is SQL, so no part of it is built by string formatting.
                     body = lake.view_sql(
                         connection,
                         mart,
                         [
-                            self.marts / run / name / f"{index}.parquet"
+                            (self.marts / run / name / str(index)).with_suffix(
+                                ".parquet"
+                            )
                             for index in range(len(mart.files))
                         ],
                     )
-                    connection.execute(
-                        f"create view {ddl.identifier(SERVED_SCHEMA)}."
-                        f"{ddl.identifier(name)} as {body}"
-                    )
+                    ddl.create_view_as(connection, SERVED_SCHEMA, name, body)
             descriptor = os.open(
                 staged,
                 os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,

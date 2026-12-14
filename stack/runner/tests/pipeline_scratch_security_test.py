@@ -14,6 +14,7 @@ from metrics_book.project import load_project
 from metrics_book_runner import disk_floor
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs import load
+from metrics_book_runner.warehouses import lake_generation
 
 
 def swap_scratch(root: Path, outside: Path) -> None:
@@ -106,3 +107,12 @@ def test_a_scratch_root_the_runner_does_not_own_is_refused(
 
     with pytest.raises(load.PipelineError, match="does not own"):
         load.scratch_root()
+
+
+def test_the_folder_mode_constants_keep_their_reviewed_values() -> None:
+    # .semgrep-exceptions.yml matches the lines that name these constants, so
+    # a widened constant would pass the scan; this pins what was reviewed.
+    assert load.SCRATCH_ROOT_MODE == 0o2750
+    assert load.PACKAGE_FOLDER_MODE == 0o2770
+    assert load.LOAD_FOLDER_MODE == 0o3770
+    assert lake_generation.FOLDER_MODE == 0o2750
