@@ -8,6 +8,7 @@ import {
   CATALOG_CHANGE_CHANNEL,
   keepTagCatalogsWarm,
   type TagKeeperListener,
+  aheadOfListening,
   warmPlanProofs,
 } from "./masking-warm.js";
 
@@ -95,6 +96,51 @@ describe("the tag catalog keeper", () => {
     listener.emitter.emit("notification");
     await tick(30);
     expect(calls).toHaveLength(3);
+  });
+
+  it("reads the definitions again after each change, and waits for none of them", async () => {
+    const listener = fakeListener();
+    const { service, calls } = recordingService();
+    const reports: unknown[] = [];
+    let defined = 0;
+    let finish = (): void => undefined;
+    const keeper = keepTagCatalogsWarm(
+      {
+        ...service,
+        warmDefinitions: () => {
+          defined += 1;
+          return new Promise((resolve) => {
+            finish = () => {
+              resolve(1);
+            };
+          });
+        },
+      },
+      ["orders"],
+      {
+        listener: () => Promise.resolve(listener.client),
+        failed: (error) => reports.push(error),
+      },
+    );
+    await keeper.ready;
+    // The start reads them itself, before the api listens.
+    expect(defined).toBe(0);
+    // anfra hangs on the first read: the tag catalogs are still read.
+    for (const times of [2, 3, 4]) {
+      listener.emitter.emit("notification");
+      await tick(10);
+      expect(calls).toHaveLength(times);
+    }
+    expect(defined).toBe(1);
+    // The changes that came meanwhile make one more read.
+    finish();
+    await tick(10);
+    expect(defined).toBe(2);
+    await keeper.stop();
+    finish();
+    await tick(10);
+    expect(defined).toBe(2);
+    expect(reports).toEqual([]);
   });
 
   it("reports a failed read and keeps reading on the next notice", async () => {
@@ -218,6 +264,17 @@ describe("the plan proof warm-up", () => {
     expect(await warmPlanProofs(["select 1; select 2", "not sql"]).done).toBe(
       2,
     );
+  });
+});
+
+describe("what the api reads before it listens", () => {
+  it("waits for all of it, a failure too, and never longer than its limit", async () => {
+    const failed = Promise.reject(new Error("anfra did not answer"));
+    expect(await aheadOfListening([tick(5), failed], 1_000)).toBe(true);
+    const never = new Promise(() => undefined);
+    const started = performance.now();
+    expect(await aheadOfListening([never, tick(1)], 30)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });
 

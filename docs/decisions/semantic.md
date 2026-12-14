@@ -1216,6 +1216,26 @@ When this stops being right:
   for an ungoverned caller.
 - A project may name a data source other than `serve`.
 
+## Plans and definitions read before the api listens, 14 December 2026
+
+The first page read after a restart of the api was slow with every answer kept.
+Profit took 994 ms on the example project, against 336 ms once all was warm. No
+time went to anfra or the warehouse. The api parsed today's kept plans beside
+that first read, which held up its sign-in, rate limit and Postgres calls.
+
+The api now parses those plans before it listens, and reads each served
+dataset's definitions from anfra then too. Every query waits for its dataset's
+definitions before it runs. They are read again, in the background, after a
+catalog sync and after an anfra process restarts. The api waits for both at
+most 2 seconds, so a slow or stopped anfra never keeps it from starting.
+
+Parsing first, tried alone, took that read to 433 ms and the start from 9.5 to
+9.9 seconds.
+
+When this stops being right: a project's kept plans take longer than the 2
+seconds to parse. The rest is then parsed beside the first readers again, so
+parse in a worker thread instead.
+
 ## Answers warmed before readers ask, 11 December 2026
 
 The first read after a publish, a catalog sync, a new UTC day or a restart used

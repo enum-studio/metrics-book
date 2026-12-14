@@ -3725,6 +3725,20 @@ from runtime resolution to the merge.
   reaches the read's later queries only at the next read: until then they
   check against the definitions of the sync the read began under, as the
   api did for every query between a redeploy and its catalog sync before.
+  The api also reads the definitions ahead: before it listens, after each
+  catalog sync, and after an anfra process restarts. Queries under one sync
+  share one call in flight. Reading ahead allows nothing more: an answer is
+  kept only for the sync it was read under, one that lands after a newer read
+  or an anfra restart is dropped, and a read that failed allows nothing. The
+  restart matters because a deploy replaces anfra before its catalog sync
+  passes. Residual: until the api notices the new anfra, a query can check
+  against the old one's definitions, as its compiled SQL can be the old one's.
+  It checks every 5 seconds, and waits on a process that does not answer, so
+  that takes up to about 20 seconds. When processes are removed and none is
+  new, nothing is noticed until the next passed catalog sync. A caller's own
+  passthrough never uses these definitions. A new definition's native that
+  reads beyond its arguments can then run in anfra before the plan wall refuses
+  its answer, instead of being refused first.
   Caller passthroughs are checked against `BOUND_PLAN_FUNCTIONS` alone, so a
   native a new definition adds is not reachable by a caller in that window.
   Each dataset's published row policy check (`publishedRowPolicies`) is
