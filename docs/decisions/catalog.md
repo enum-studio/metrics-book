@@ -84,9 +84,9 @@ it read then in its own memory, and the catalog job takes them instead of
 running dbt again, which saves a second start and parse of the whole project.
 It takes them once, and only when the served run is this run. Publishing moves
 what readers see and changes no column, which a test proves on `duckdb` and
-`postgres`. Nothing is written for a later step to read, so no step can plant
-what the catalog uses. The chain then records one `dbt docs generate` step,
-before publish.
+`postgres`. Nothing is written for a later step to read, so no later step can
+change what the catalog uses; the files are still that dbt step's own output.
+The chain then records one `dbt docs generate` step, before publish.
 
 Either way it leaves out `dbt_project_evaluator`, which `mb check` runs on its
 own. Compiling an evaluator rule queries the project's exceptions seed, and a
