@@ -3655,6 +3655,61 @@ from runtime resolution to the merge.
   digest, so no stored answer is kept under a policy apart from its digest;
   at worst one export's note masks under a newer policy than its query
   blocks. Reading those policies in the narrow's snapshot closes it.
+- **A masked plan's proof is kept with its tag catalog, 14 December 2026.**
+  A warm read proved the same compiled plans against the same tags on every
+  read. `services/plan-proofs.ts` keeps a proof that passed and serves it
+  again only for exactly the inputs it was proved on:
+  - **The tag catalog object.** A kept catalog is the same object only while
+    its change mark holds. Any committed catalog or policy write makes the
+    next read a new object, so no read reaches the old object's proofs
+    again; they stay counted against the budget until it drops them.
+  - **A sha256 of the rest.** The plan's text, each masked tag with its whole
+    policy, the unmasked tags, the unattributed semantic tags and the header's
+    extra placements.
+
+  `verifyMaskedPlan` reads nothing else, so a kept proof is the answer it
+  would give again. Two readers with the same decisions on the same catalog
+  share a proof; a reader whose decisions differ in any tag proves afresh.
+  The cache follows these further rules:
+  - A refusal is never kept, and a kept proof is frozen.
+  - The decisions are copied into the proof's tags before the key is taken,
+    so a decision made while a proof runs reaches neither.
+  - Kept in memory only, within limits: at most 1,024 proofs per catalog,
+    none counted above 256 KiB, and 16 MiB across every catalog. Each
+    limit drops the proof used longest ago first. An ad hoc plan with many
+    outputs can still be proved, but it is not kept.
+  - The row-plan proof, the function wall and every Cerbos decision run on
+    every query as before.
+
+  `plan-proofs_security_test.ts` proves that another policy, decision,
+  catalog, unattributed tag, placement or plan never reuses a proof, and
+  that each limit holds. The snapshot test proves on Postgres that a
+  committed catalog write makes a new catalog with no proofs, even when
+  the policy is unchanged.
+- **A plan's binding to the recorded columns is kept with its tag catalog,
+  14 December 2026.** Every query also bound each column reference of its
+  plan to the columns the served run's lineage step recorded
+  (`refuseUnrecorded`, `bindPlan`), and a warm read spent 7 to 29 ms of CPU
+  on the same bindings every time. `boundPlan` in `services/query-masking.ts`
+  keeps a binding that succeeded and serves it again only for exactly its
+  inputs:
+  - **The tag catalog object.** The binding reads the catalog's record,
+    served marts and models and nothing else of it. The kept catalog is per
+    dataset and set of runs in force, so a publish or a rollback reads
+    another catalog, and any committed catalog write makes a new one.
+  - **A sha256 of the plan's text.** The binding reads the plan's names,
+    which its text decides. `boundPlan` reads them from that text itself, so
+    no caller can keep one plan's binding under another's text.
+
+  A refusal is never kept, and a kept binding is frozen. Both caches share
+  one store (`services/catalog-kept.ts`) with the same rules: at most 1,024
+  per catalog, none above a size limit (64 KiB for a binding), a budget
+  across every catalog (4 MiB for bindings), and the one used longest ago
+  goes first. `plan-binds_security_test.ts` proves that another plan or
+  catalog never reuses a binding, that a refusal is not kept, that a kept
+  binding cannot be changed, and on Postgres that a publish refuses a plan
+  the last generation bound, and that a recorded rollback step is a new
+  catalog that binds by the record of the run it went back to.
 - **Residuals, 29 November 2026.** Three gaps stay open by decision. First, the
   check for Jinja that branches on production state is a heuristic: it strips
   `config()` blocks, reads project macros only, and does not see what

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { type DecisionMemo, decisionMemo } from "../access/decision-scope.js";
 import type { Principal } from "../access/principal.js";
 import { createLogger } from "../log.js";
 import { laneOf } from "../semantic/query-admission.js";
@@ -618,12 +619,14 @@ describe("a warm-up pass", () => {
   it("reads again only what was asked twice, and keeps no large input", async () => {
     const state = { stamp: "served:run_1@t1", viewed: [] };
     const asked: string[] = [];
+    const memos: (DecisionMemo | undefined)[] = [];
     const warm = createAnswerWarmUp({
       pool: fakePool(state),
       pageRead: { start: () => Promise.reject(new Error("no pages")) },
       queries: {
         queryPageDataset: (_principal, input) => {
           asked.push(input.aql);
+          memos.push(decisionMemo());
           return Promise.resolve({} as never);
         },
       },
@@ -644,6 +647,10 @@ describe("a warm-up pass", () => {
     warm.repeat(reader, read(large));
     expect(await warm.pass()).toMatchObject({ repeats: 1, reads: 1 });
     expect(asked).toEqual(["twice"]);
+    // Each repeated read asks its questions in a decision scope, as the
+    // request it repeats did.
+    expect(memos).toHaveLength(1);
+    expect(memos[0]).toBeInstanceOf(Map);
   });
 
   it("reads the repeated reads an anfra outage kept a pass from at the next look", async () => {
@@ -676,5 +683,42 @@ describe("a warm-up pass", () => {
     expect(await warm.pass()).toMatchObject({ repeats: 1, reads: 1 });
     expect(asked).toEqual(["twice"]);
     expect(await warm.pass()).toBeUndefined();
+  });
+});
+
+describe("a warm-up pass's decisions", () => {
+  it("are asked in one decision scope per set of reads run side by side", async () => {
+    const memos: { path: string; memo: DecisionMemo | undefined }[] = [];
+    const warm = createAnswerWarmUp({
+      pool: fakePool({ stamp: "served:run_1@t1", viewed: [] }),
+      pageRead: {
+        start: (_principal, path) => {
+          memos.push({ path, memo: decisionMemo() });
+          return Promise.resolve({
+            plan: { queries: [], refused: [], dated_sql: { kept: true } },
+            requests: [],
+            run: () => Promise.resolve(),
+          } as never);
+        },
+      },
+      queries: {},
+      queryAnswers: queryAnswerCache(),
+      pagePaths: ["a", "b", "c"],
+      readerShapes: () =>
+        Promise.resolve([{ roles: ["viewer"], attributes: {} }]),
+      logger: createLogger("error"),
+      pauseMs: 0,
+      parallel: 2,
+    });
+    await warm.pass();
+    // Each read has a scope, so its questions are batched and asked once
+    // rather than one check each; the two read together share theirs.
+    expect(memos).toHaveLength(3);
+    for (const { memo } of memos) expect(memo).toBeInstanceOf(Map);
+    const [first, second, third] = memos.map(({ memo }) => memo);
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+    // No scope outlives the pass.
+    expect(decisionMemo()).toBeUndefined();
   });
 });

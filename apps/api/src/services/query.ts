@@ -998,6 +998,58 @@ export function metricSources(
   metric: string,
   dimensions?: Map<string, boolean | null>,
 ) {
+  const { fields, models, texts } = definitionSources(definition);
+  // A dimension of the relationships is a field, never a definition to follow.
+  const has = (name: string) =>
+    fields.has(name) || dimensions?.has(name) === true;
+  const read = new Set<string>();
+  const named = new Set([metric]);
+  let regrouped = false,
+    overrides = false;
+  for (const name of named) {
+    const text = dimensions?.has(name) ? NO_DEFINITION : texts(name);
+    regrouped ||= text.regroups;
+    overrides ||= text.overrides;
+    for (const word of text.words) {
+      const model = word.split(".")[0] ?? "";
+      if (models.has(model)) read.add(model);
+      regrouped ||=
+        (models.has(model) && word.includes(".") && !has(word)) ||
+        (dimensions?.has(word) === true && dimensions.get(word) !== false);
+      if (has(word)) named.add(word);
+    }
+  }
+  return { models: read, regrouped: regrouped || overrides, overrides };
+}
+
+/** What a definition's text says for metricSources: the words it names, and whether it regroups. */
+type DefinitionText = {
+  words: readonly string[];
+  regroups: boolean;
+  overrides: boolean;
+};
+const NO_DEFINITION: DefinitionText = {
+  words: [],
+  regroups: false,
+  overrides: false,
+};
+
+/**
+ * A dataset's definitions are replaced, never changed, when anfra shows them
+ * again, so the fields they define and each definition's words are read once
+ * per definition object, not on every query.
+ */
+const sourcesOf = new WeakMap<
+  ShowDataset,
+  {
+    fields: Map<string, string | undefined>;
+    models: Set<string>;
+    texts: (name: string) => DefinitionText;
+  }
+>();
+function definitionSources(definition: ShowDataset) {
+  const kept = sourcesOf.get(definition);
+  if (kept) return kept;
   const fields = new Map([
     ...(definition.metrics ?? []).map(
       (field) => [field.name, field.definition] as const,
@@ -1012,32 +1064,33 @@ export function metricSources(
       ),
     ),
   ]);
-  for (const name of dimensions?.keys() ?? []) fields.set(name, undefined);
-  const models = new Set(definition.models?.map((model) => model.name));
-  const read = new Set<string>();
-  const named = new Set([metric]);
-  let regrouped = false,
-    overrides = false;
-  for (const name of named) {
+  const read = new Map<string, DefinitionText>();
+  const texts = (name: string) => {
+    const known = read.get(name);
+    if (known) return known;
     // Filter exclusions do not supply the metric's rows or regroup them.
     const text = scanWarningText(fields.get(name) ?? "").source.replace(
       /\bof_all(?:_except)?\s*\([^()]*\)/g,
       "",
     );
-    regrouped ||= /\bdimensionalize\s*\(/.test(text);
-    overrides ||= /\bwith_relationships\s*\(/.test(text);
-    for (const [word] of text.matchAll(
-      /\b[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?\b/g,
-    )) {
-      const model = word.split(".")[0] ?? "";
-      if (models.has(model)) read.add(model);
-      regrouped ||=
-        (models.has(model) && word.includes(".") && !fields.has(word)) ||
-        (dimensions?.has(word) === true && dimensions.get(word) !== false);
-      if (fields.has(word)) named.add(word);
-    }
-  }
-  return { models: read, regrouped: regrouped || overrides, overrides };
+    const found: DefinitionText = {
+      words: [...text.matchAll(/\b[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?\b/g)].map(
+        ([word]) => word,
+      ),
+      regroups: /\bdimensionalize\s*\(/.test(text),
+      overrides: /\bwith_relationships\s*\(/.test(text),
+    };
+    // Only a field the definition holds is kept: the names are its own.
+    if (fields.has(name)) read.set(name, found);
+    return found;
+  };
+  const sources = {
+    fields,
+    models: new Set(definition.models?.map((model) => model.name)),
+    texts,
+  };
+  sourcesOf.set(definition, sources);
+  return sources;
 }
 
 /**
