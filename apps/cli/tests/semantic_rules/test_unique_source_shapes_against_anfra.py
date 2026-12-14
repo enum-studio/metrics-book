@@ -22,16 +22,13 @@ import os
 import re
 import time
 from pathlib import Path
-from uuid import uuid4
 
 import httpx
-from cli_support import resource_prefix
-from testkit import anfra
 
-from metrics_book.dev.images import base_images
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.unique_source import unique_source_warnings
 
+from .semantic_rules_support import anfra_client, compile_answer
 from .test_unique_source_against_anfra import repository
 from .unique_source_shapes import (
     CHANNELS,
@@ -61,10 +58,7 @@ def channel_cte(client: httpx.Client, dataset: str, metric: str) -> object:
     failures: list[str] = []
     for _ in range(ATTEMPTS):
         try:
-            answer = client.post(
-                "/api/core.query.compile",
-                json={"dataset": dataset, "query": query, "lang": "aql"},
-            )
+            answer = compile_answer(client, dataset, query)
         except httpx.TransportError as error:
             failures.append(f"{type(error).__name__}: {error}")
         else:
@@ -94,7 +88,7 @@ def channel_cte(client: httpx.Client, dataset: str, metric: str) -> object:
 
 
 def test_every_recorded_shape_still_reads_as_recorded(
-    tmp_path: Path, docker_engine: None, repo_root: Path
+    tmp_path: Path, docker_engine: None
 ) -> None:
     cases = recorded_cases()
     repo = repository(tmp_path / "repo", cases)
@@ -112,16 +106,9 @@ def test_every_recorded_shape_still_reads_as_recorded(
         ),
         "pins": (pinned_repo, pins),
     }
-    image = base_images(repo_root / "stack/compose.yml")["anfra"]
     now: dict[str, dict[str, object]] = {}
-    # One server per project: `anfra query compile` starts anfra for each shape,
-    # which took this test past half an hour on a Linux host.
     for section, (root, jobs) in sections.items():
-        name = f"{resource_prefix()}-shapes-{section}-{uuid4().hex[:8]}"
-        with (
-            anfra.server(image, root, [], name) as url,
-            httpx.Client(base_url=url, timeout=120, trust_env=False) as client,
-        ):
+        with anfra_client(root) as client:
             now[section] = {
                 key: channel_cte(client, dataset, metric)
                 for key, (dataset, metric) in jobs.items()
