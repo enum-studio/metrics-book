@@ -375,7 +375,6 @@ const fixedValue = (value: string | boolean, horizon: DateHorizon) =>
 // A limited figure's measure, `name: metric | where(...)`, as figureAql writes
 // it: text in single quotes with its escapes, a plain number, true or false.
 // No control character: aqlLiteral writes none, and figureAql throws on one.
-// A number names no time: anfra refuses one beside a date field.
 const LITERAL = String.raw`(?:'(?:[^'\\\p{Cc}]|\\\P{Cc})*'|-?\d+(?:\.\d+)?|true|false)`;
 const LIMIT = String.raw`[a-z][a-z0-9_]*\.[a-z][a-z0-9_]* (?:== ${LITERAL}|in \[${LITERAL}(?:, ${LITERAL})+\])`;
 const LIMITED = new RegExp(
@@ -399,8 +398,9 @@ const literalValue = (text: string): string | number | boolean =>
 /**
  * Measures with each limited figure the horizon holds as its whole metric, so
  * the rest is read as any page's. A figure counts only when figureAql writes
- * exactly its text, its fields are plain and its text values pass the rules of
- * a page filter's (`fixedValue`): on a date field 'today' moves. Any other
+ * exactly its text, its fields are plain and its values pass the rules of a
+ * page filter's (`fixedValue`): on a date field 'today' moves, and what a
+ * number means there is anfra's to say, so one never counts. Any other
  * keeps its `where`, and its quote or its bound is then refused.
  */
 function wholeMeasures(text: string, horizon: DateHorizon): string {
@@ -414,7 +414,7 @@ function wholeMeasures(text: string, horizon: DateHorizon): string {
       ({ field, values }) =>
         plainField(field) &&
         values.every(
-          (value) => typeof value === "number" || fixedValue(value, horizon),
+          (value) => typeof value !== "number" && fixedValue(value, horizon),
         ),
     ) && figureAql({ metric, where }) === figure
       ? metric

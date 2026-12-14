@@ -265,8 +265,6 @@ describe("a figure limited by where", () => {
       ["web", "app", "store"],
       [true],
       [false, true],
-      [5],
-      [-1.5, 20],
       ["O'Brien & Sons, (Ltd) \\ | where(x == y)"],
       ["a $b", "two\nlines"],
       ["2026-01-15"],
@@ -304,6 +302,16 @@ describe("a figure limited by where", () => {
       expect(fixedPageDates(aql, undefined)).toBe(false);
       expect(fixedPageDates(aql, undefined, "one_day")).toBe(true);
     }
+    // What a number means on a date field is anfra's to say.
+    for (const values of [[5], [-1.5, 20], ["web", 5]])
+      for (const horizon of ["any_day", "one_day"] as const)
+        expect(
+          fixedPageDates(
+            scalarAql(figure(values), day, range),
+            undefined,
+            horizon,
+          ),
+        ).toBe(false);
     // One moving figure is enough to refuse a merged query.
     const merged = `explore { measures { m0: ${web} | where(${dates}), m1: ${figure(["today"], day)} | where(${dates}) } filters { ${dates} } }`;
     expect(fixedPageDates(merged, undefined)).toBe(false);

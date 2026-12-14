@@ -22,7 +22,8 @@ import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { inOrder } from "./priority-gate.js";
 import { recordDatasets } from "./records.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
-import { readableFigures } from "./page-figures.js";
+import { readableFigures, wholeFigures } from "./page-figures.js";
+import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
 import {
   authorizeEach,
@@ -206,6 +207,8 @@ export function createPageService({
       if (!groupOf.has(path)) groupOf.set(path, group.name);
     }
   const resourcesOf = pageResourcesOf(pages);
+  // Tags are read across datasets here, so one kept catalog is enough.
+  const placements = createPlacementReader(pool, 1);
 
   /**
    * One decision per group, in batches of CHUNK; Cerbos failing answers 503.
@@ -461,13 +464,18 @@ export function createPageService({
           const allowed = new Set(datasets);
           const visible = listed.filter((_, index) => decisions[index]);
           // The same blocks at the same places as getPage answers.
-          const { pages: shown, masking } = await readableFigures(
-            { pool, authorizer, catalog },
-            principal,
-            visible.map((page) =>
-              visibleSections(page.sections, allowed, new Set(queryable)),
-            ),
+          const readable = visible.map((page) =>
+            visibleSections(page.sections, allowed, new Set(queryable)),
           );
+          // One limited figure never takes the links of every page with it.
+          const { pages: shown, masking } = await readableFigures(
+            { pool, authorizer, catalog, placements },
+            principal,
+            readable,
+          ).catch(() => ({
+            pages: wholeFigures(readable),
+            masking: undefined,
+          }));
           return {
             answer: visible.map(({ path, title }, index) => ({
               path,
@@ -739,9 +747,11 @@ export function createPageService({
           const {
             pages: [sections = []],
             masking,
-          } = await readableFigures({ pool, authorizer, catalog }, principal, [
-            visibleSections(page.sections, datasets, queryable),
-          ]);
+          } = await readableFigures(
+            { pool, authorizer, catalog, placements },
+            principal,
+            [visibleSections(page.sections, datasets, queryable)],
+          );
           const needsAreas = sections.some((section) =>
             section.blocks.some((block) =>
               ["areas", "metrics", "metric_list"].some((name) => name in block),

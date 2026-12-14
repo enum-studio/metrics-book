@@ -10,8 +10,13 @@ import {
 import type { Principal } from "../access/principal.js";
 import type { ReadPool } from "./catalog.js";
 import type { Queryable } from "./freshness.js";
+import { readRunsInForce } from "./lineage-flags.js";
 import type { DatasetCatalog } from "./query.js";
-import { dimensionTags, invalidPolicyTagRefusal } from "./query-masking.js";
+import {
+  type createPlacementReader,
+  dimensionTags,
+  invalidPolicyTagRefusal,
+} from "./query-masking.js";
 import { readSnapshot } from "./read-snapshot.js";
 import { publishedRowPolicies } from "./row-scope.js";
 import { unavailable } from "./service-error.js";
@@ -28,9 +33,11 @@ const fieldsOf = (entry: unknown): string[] =>
     ? entry.where.map((each: { field: string }) => each.field)
     : [];
 
+type Metric = { dataset: string; metric: string };
+
 /** The metric an entry names, `dataset.metric`. */
 const metricOf = (entry: unknown): string => {
-  const { dataset, metric } = entry as { dataset: string; metric: string };
+  const { dataset, metric } = entry as Metric;
   return `${dataset}.${metric}`;
 };
 
@@ -78,17 +85,17 @@ type Evidence = {
 async function ruledMetrics(
   db: Queryable,
   catalog: DatasetCatalog,
-  metrics: readonly string[],
+  metrics: ReadonlyMap<string, string>,
 ): Promise<Set<string>> {
   const { rows } = await db.query<{ id: string; datasets: string[] }>(
     "select id, datasets from catalog_node where kind = 'metric' and id = any($1::text[])",
-    [metrics.map((metric) => `metric:${metric}`)],
+    [[...metrics.keys()].map((metric) => `metric:${metric}`)],
   );
   const reads = new Map(
-    metrics.map((metric) => [
+    [...metrics].map(([metric, dataset]) => [
       metric,
       [
-        metric.slice(0, metric.lastIndexOf(".")),
+        dataset,
         ...(rows.find(({ id }) => id === `metric:${metric}`)?.datasets ?? []),
       ],
     ]),
@@ -97,7 +104,7 @@ async function ruledMetrics(
     ...new Set([...reads.values()].flat()),
   ]);
   return new Set(
-    metrics.filter((metric) =>
+    [...metrics.keys()].filter((metric) =>
       reads.get(metric)?.some((name) => policies.get(name)?.protected),
     ),
   );
@@ -116,17 +123,27 @@ async function ruledMetrics(
  * figure that is left (query-masking.ts).
  */
 export async function readableFigures(
-  deps: { pool: ReadPool; authorizer: Authorizer; catalog: DatasetCatalog },
+  deps: {
+    pool: ReadPool & Queryable;
+    authorizer: Authorizer;
+    catalog: DatasetCatalog;
+    /** The service's kept tag catalog; absent, each read reads its own. */
+    placements?: ReturnType<typeof createPlacementReader>;
+  },
   principal: Principal,
   pages: readonly Sections[],
   read: (
     fields: readonly string[],
-    metrics: readonly string[],
-  ) => Promise<Evidence> = (fields, metrics) =>
-    readSnapshot(deps.pool, async (db) => ({
-      tags: await dimensionTags(db, fields),
+    metrics: ReadonlyMap<string, string>,
+  ) => Promise<Evidence> = async (fields, metrics) => {
+    const kept =
+      deps.placements &&
+      (await deps.placements("", await readRunsInForce(deps.pool)));
+    return readSnapshot(deps.pool, async (db) => ({
+      tags: await dimensionTags(db, fields, kept),
       ruled: await ruledMetrics(db, deps.catalog, metrics),
-    })),
+    }));
+  },
 ): Promise<{ pages: readonly Sections[]; masking?: MaskingAudit }> {
   const limited = pages.flatMap((sections) =>
     sections.flatMap(({ blocks }) =>
@@ -139,9 +156,12 @@ export async function readableFigures(
   );
   if (limited.length === 0) return { pages };
   const fields = [...new Set(limited.flatMap(fieldsOf))];
-  const { tags, ruled } = await read(fields, [
-    ...new Set(limited.map(metricOf)),
-  ]);
+  const { tags, ruled } = await read(
+    fields,
+    new Map(
+      limited.map((entry) => [metricOf(entry), (entry as Metric).dataset]),
+    ),
+  );
   // No tags at all: no field is masked.
   const found =
     tags === null
@@ -185,6 +205,15 @@ export async function readableFigures(
     pages: pages.map((sections) => readableSections(sections, shown)),
   };
 }
+
+/**
+ * The pages with no limited figure at all: for an answer that only names pages,
+ * when what this reader may have of them cannot be read.
+ */
+export const wholeFigures = (pages: readonly Sections[]) =>
+  pages.map((sections) =>
+    readableSections(sections, (entry) => fieldsOf(entry).length === 0),
+  );
 
 const readableSections = (
   sections: Sections,

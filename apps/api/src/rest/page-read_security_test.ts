@@ -2758,9 +2758,8 @@ describe("a pivot's parts", () => {
       ]);
       for (const hidden of [CUSTOMER, "c_1", LIMITED.label])
         expect(JSON.stringify(answer)).not.toContain(hidden);
-      // Without a comparison the whole metric is read by its own name; a
-      // comparison's merged measure is ad hoc, and takes every tag of a mart
-      // this fixture's catalog does not list.
+      // Read without a comparison: this is about the figures left out, not
+      // about how a comparison's merged measures are masked.
       const seen = await readLines(
         viewer,
         LIMITED_PAGE.path,

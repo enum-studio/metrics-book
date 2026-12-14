@@ -3,7 +3,7 @@ import type { Authorizer } from "../access/authorize.js";
 import type { CatalogPage } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { DimensionTags } from "./query-masking.js";
-import { readableFigures } from "./page-figures.js";
+import { readableFigures, wholeFigures } from "./page-figures.js";
 
 // The tags each dimension carries, as the catalog tables would answer. The
 // same decision on real Postgres, Cerbos and anfra: page-read_security_test.ts.
@@ -65,7 +65,8 @@ const decide = (allowed: boolean) => {
   );
   return { authorize } as unknown as Authorizer;
 };
-const pool = { connect: () => Promise.reject(new Error("not read")) };
+const unread = () => Promise.reject(new Error("not read"));
+const pool = { connect: unread, query: unread };
 const catalog = {
   names: () => [],
   attributes: () => Promise.resolve(null),
@@ -167,7 +168,7 @@ it("reads the tags of many pages at once and asks for them in one decision", asy
   );
   expect(read).toHaveBeenCalledExactlyOnceWith(
     ["orders.channel", "customers.email"],
-    ["shop.sales"],
+    new Map([["shop.sales", "shop"]]),
   );
   // eslint-disable-next-line @typescript-eslint/unbound-method -- a mock, only counted
   expect(authorizer.authorize).toHaveBeenCalledTimes(1);
@@ -187,4 +188,17 @@ it("refuses the page when the decision cannot be made", async () => {
   await expect(
     readableFigures({ pool, authorizer, catalog }, viewer, [sections], read),
   ).rejects.toMatchObject({ status: 503 });
+});
+
+it("keeps only the whole metrics of a page whose limited figures cannot be decided", () => {
+  expect(wholeFigures([sections])).toEqual([
+    [
+      {
+        blocks: [
+          { kpi_tiles: { metrics: [whole] } },
+          { table: { rows: "orders.channel", columns: [whole] } },
+        ],
+      },
+    ],
+  ]);
 });
