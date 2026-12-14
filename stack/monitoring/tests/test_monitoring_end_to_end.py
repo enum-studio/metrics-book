@@ -211,9 +211,13 @@ print(json.dumps(codes))
         service="phase_7_probe",
     ) == [200, 401, *([403] * len(paths))]
 
-    target = stack.networks()["query"]["Containers"][services["anfra"]["ID"]][
-        "IPv4Address"
-    ].split("/")[0]
+    reachable = stack.networks()["query"]["Containers"]
+    targets = [
+        reachable[container["ID"]]["IPv4Address"].split("/")[0]
+        for container in stack.containers()
+        if container["Service"] == "anfra"
+    ]
+    assert targets
     probe = """
 import json, socket, sys
 try:
@@ -224,11 +228,10 @@ else:
     connection.close()
     print(json.dumps(True))
 """
-    for service, connects in (("api", True), ("gatus", False), ("api", True)):
-        assert (
-            stack.probe(probe, target, network="container:" + services[service]["ID"])
-            is connects
-        )
+    for target in targets:
+        for service, connects in (("api", True), ("gatus", False), ("api", True)):
+            network = "container:" + services[service]["ID"]
+            assert stack.probe(probe, target, network=network) is connects
 
 
 def test_native_missing_scrape_deadline_and_restart_alerts(phase_7: Any) -> None:

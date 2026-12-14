@@ -410,7 +410,11 @@ def volumes_of(stack: E2eStack, service: str) -> set[str]:
 
 def test_every_service_is_up_and_serve_init_completed(stack: E2eStack) -> None:
     states: dict[str, set[tuple[str, str, int]]] = {}
-    for container in stack.containers():
+    containers = stack.containers()
+    # The api sends queries to as many anfra processes as mb sizing gave the host.
+    processes = stack.compose("exec", "-T", "api", "printenv", "ANFRA_PROCESSES")
+    assert [c["Service"] for c in containers].count("anfra") == int(processes)
+    for container in containers:
         states.setdefault(container["Service"], set()).add(
             (container["State"], container["Health"], container["ExitCode"])
         )
