@@ -889,11 +889,12 @@ def _slots_free_at(
     return None
 
 
-CONTAINER_LIMIT_SHARE = 0.25
-"""How much of its containers' CPU limits a check without a measured cost counts.
+CONTAINER_LIMIT_SHARE = 0.2
+"""How much of its containers' CPU limits an unmeasured one-worker check counts.
 
 Limits cap a burst: alone on a 16-CPU VM on 14 December 2026, e2e main_duckdb used
-1.9 CPUs, image builds included, under limits of 9.5.
+1.9 CPUs, image builds included, under limits of 9.5, and e2e scale_1_duckdb and
+sample_postgres together 3.4 under 17.
 """
 
 
@@ -903,21 +904,18 @@ def check_cost(
     """The CPUs a check occupies: one budget for all it starts (architecture D13).
 
     A measured check costs what the machine used while it ran alone: its
-    workers, its containers and its image builds. One without a measurement
-    costs its workers, or a share of its containers' limits when that is more:
-    a worker mostly waits for its own containers.
-
-    Without any measurements, as in a light run or a project, a check costs its
-    workers: those runs start no stack from one worker.
+    workers, its containers and its image builds. Without a measurement, as in
+    every run but --all, a check with several workers costs those: a worker
+    mostly waits for its own containers. One with a single worker, such as an
+    e2e group, costs a share of its containers' limits.
     """
-    if expected_cpus is None:
-        return min(invocation.weight, jobs)
-    expected = expected_cpus.get(invocation.name)
-    cpus = (
-        max(invocation.weight, CONTAINER_LIMIT_SHARE * invocation.container_cpus)
-        if expected is None
-        else expected * invocation.weight
-    )
+    expected = (expected_cpus or {}).get(invocation.name)
+    if expected is not None:
+        cpus = expected * invocation.weight
+    elif invocation.weight > 1:
+        cpus = invocation.weight
+    else:
+        cpus = CONTAINER_LIMIT_SHARE * invocation.container_cpus
     return min(max(1, math.ceil(cpus)), jobs)
 
 

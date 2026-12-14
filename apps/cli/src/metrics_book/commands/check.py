@@ -351,11 +351,10 @@ def command(
     container_cpus: the CPU limits of the services its compose files keep up,
     plus worker_container_cpus for each worker when each worker starts its own.
     One budget covers workers, containers and image builds: the costs of the
-    running checks stay within the slots. A check with an entry in
-    docs/build/check-cpu.json costs its busy CPUs; one without costs its
-    workers, or a quarter of its container_cpus when that is more. Outside
-    --all, and in a project, a check costs its workers. --json reports
-    cost_slots.
+    running checks stay within the slots. With --all, a check with an entry in
+    docs/build/check-cpu.json costs its busy CPUs. Otherwise a check costs its
+    workers, and one with a single worker, such as an e2e group, a fifth of
+    its container_cpus. --json reports cost_slots.
     Failed checks retain findings in full, including Semgrep file, line, rule
     and what (message), and test_failed entries naming tests even at a deadline.
 
@@ -366,9 +365,12 @@ def command(
     --all warns above 1.5 times an entry, once per missing check name, and for
     entries absent from the full --all --e2e plan, including in dry runs.
     It also warns, with check.cpu_ledger_low, when the machine used far more CPU
-    during the run than docs/build/check-cpu.json counts for its checks.
+    during the run than docs/build/check-cpu.json counts for its checks, or its
+    average load passed 1.5 times its CPUs. Other work on the machine counts too.
     Warnings never affect the exit status. --json includes duration_warnings
-    with measured_seconds, expected_seconds and a suggestion.
+    with measured_seconds, expected_seconds and a suggestion; a
+    check.cpu_ledger_low entry has used_cpus, recorded_cpus, average_load and
+    missing (checks without an entry) instead of seconds.
     To update from a quiet Mac run, save mb check --all --json output to
     .metrics_book/state/check-result.json. Map checks[].name to duration_ms / 1000:
 
@@ -1053,7 +1055,14 @@ def command(
         else []
     )
     if expected_cpus is not None:
-        warnings += cpu_ledger_warnings(results, expected_cpus, used_ms, duration_ms)
+        warnings += cpu_ledger_warnings(
+            results,
+            expected_cpus,
+            used_ms,
+            duration_ms,
+            load=load,
+            cpus=os.cpu_count() or 1,
+        )
     if everything and loaded:
         review += unused_exceptions(loaded, evidence, results)
     if review:

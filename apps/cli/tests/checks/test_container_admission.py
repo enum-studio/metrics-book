@@ -185,10 +185,9 @@ def _check(name: str, limits: float = 0.0, workers: int = 1) -> Invocation:
         (1, 9.5, 4.2, 5),
         (8, 29.75, 2.6 / 8, 3),
         (1, 0.0, 0.2, 1),
-        # Not measured: the workers, or a quarter of the limits when that is more.
-        (1, 9.5, None, 3),
-        (6, 8.75, None, 6),
-        (6, 29.75, None, 8),
+        # Not measured: several workers, or a fifth of one worker's limits.
+        (1, 9.5, None, 2),
+        (6, 29.75, None, 6),
         (1, 0.0, None, 1),
         # Never more than the machine, so the check still runs, alone.
         (1, 60.0, None, 12),
@@ -201,8 +200,15 @@ def test_one_cost_covers_workers_containers_and_builds(
     check = _check("check", limits, workers)
     cpus = {} if measured is None else {"check": measured}
     assert check_cost(check, 12, cpus) == cost
-    # A light run has no measurements and starts a suite by its workers.
-    assert check_cost(check, 12, None) == workers
+    # Only --all reads measurements; every other run counts as if it had none.
+    assert check_cost(check, 12, None) == check_cost(check, 12, {})
+
+
+def test_e2e_groups_without_all_do_not_start_a_stack_per_slot(tmp_path: Path) -> None:
+    """`mb check --e2e` reads no measurements and starts only stacks."""
+    plan = [_check(f"e2e {number}", 9.5) for number in range(8)]
+    recorder = _run(tmp_path, plan, None)
+    assert max(len(running) for running in recorder.together) <= 6
 
 
 def test_a_light_run_starts_two_suites_beside_each_other(tmp_path: Path) -> None:

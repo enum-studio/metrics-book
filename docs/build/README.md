@@ -55,10 +55,10 @@ gets `MB_CHECK_CPUS` equal to cost divided by workers, rounded down to at least 
 preserving a lower inherited value. The e2e prebuild pool uses one thread per four
 usable CPUs, with at least one, whatever `MB_CHECK_CPUS` says.
 
-In a full run, a check without a ledger entry costs its workers, or a quarter of its
-`container_cpus` when that is more: the CPU limits of the compose stacks it keeps
-up. A light run and a project read no ledger, and a check costs its workers. The e2e groups name
-theirs in `GROUP_STACKS`; the test suites in `TEST_STACKS` in `checks/builtin.py`
+A check without a ledger entry costs its workers. One with a single worker, such as
+an e2e group, costs a fifth of its `container_cpus`: the CPU limits of the compose
+stacks it keeps up. Only `--all` reads the ledger. The e2e groups name theirs in
+`GROUP_STACKS`; the test suites in `TEST_STACKS` in `checks/builtin.py`
 and in `stacks` on `stack_tests` and `monitoring_tests`. `--dry-run --json` lists
 them.
 
@@ -214,12 +214,20 @@ ran, so measure one check at a time on a quiet Linux machine: `mb check --only N
 got less CPU than it wants. `mb check --help` has the update command, which skips
 such checks, failed ones and those without the figure. Measure `test_images` on a
 commit whose images are not built yet; with them built it does nothing.
+On a test VM, measure with `test-vm.sh proof --exclusive`: the figure counts every
+run in the test container.
+
 A core `--all` run on Linux warns with `check.cpu_ledger_low` when the machine used
-a quarter and a whole CPU more than the ledger counts, so a ledger that fell behind
-shows in the next full run. Core `--all` runs load both ledgers before planning and refuse invalid CPU entries
-with `check.cpu_ledger_invalid`. A missing entry costs the suite's workers, or a
-quarter of its containers' limits. Measured costs round up and cap at the slots.
-They govern admission only; suite worker counts stay unchanged. Progress and JSON results record `cost_slots`.
+a quarter and a whole CPU more than the ledger counts, or its average load passed
+1.5 times its CPUs. The entry has `used_cpus`, `recorded_cpus`, `average_load` and
+`missing`, the checks without an entry. Other runs on the machine count too, so it
+is only about the ledger when the run was alone. `machine_busy_cpus` in the JSON is
+the average CPUs the machine used during the run, null off Linux.
+
+Core `--all` runs load both ledgers before planning and refuse invalid CPU entries
+with `check.cpu_ledger_invalid`. Measured costs round up and cap at the slots.
+They govern admission only; suite worker counts stay unchanged. Progress and JSON
+results record `cost_slots`.
 
 `check-durations.json` records expected seconds per check name, exactly as
 `mb check --json` reports it, measured on a quiet developer machine. The four
@@ -316,9 +324,9 @@ positive finite numbers. An invalid ledger refuses with
 Entries absent from the release `--all --e2e` plan warn as stale, including
 in dry runs. The plan includes image preparation.
 Warnings never change a check's result or the command's exit status.
-With `--json`, `duration_warnings` carries `code`, `name`, `message`,
-`measured_seconds`, `expected_seconds` and a `suggestion` naming the entry
-to update. Expected seconds are null for missing entries; measured seconds
+With `--json`, each duration entry in `duration_warnings` carries `code`, `name`,
+`message`, `measured_seconds`, `expected_seconds` and a `suggestion` naming the
+entry to update. Expected seconds are null for missing entries; measured seconds
 are null for stale entries.
 Plain output prints each warning on stderr. Other modes do not compare
 durations. Dry runs report only stale entries. Image preparation is included

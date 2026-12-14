@@ -213,7 +213,7 @@ GROUP_SECONDS = {
 
 # The compose file of the stack each group keeps up, one at a time, and the
 # profiles it turns on; None starts no stack. mb check admits a group without an
-# entry in docs/build/check-cpu.json at a quarter of that file's CPU limits
+# entry in docs/build/check-cpu.json at a fifth of that file's CPU limits
 # (architecture D13). Stacks are copies of examples/ecommerce; railway runs the
 # same services with docker run.
 PROJECT_COMPOSE = "examples/ecommerce/compose.yml"

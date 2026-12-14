@@ -307,18 +307,18 @@ The cost is the check's entry in `docs/build/check-cpu.json`: the CPU the whole 
 That counts the workers, the containers, the image builds and the Docker daemon.
 `mb check` records it as `machine_cpu_ms` on each result, read from the root of the cgroup it runs in, so it is measured on Linux only.
 The update command in `mb check --help` takes an entry only from a check that overlapped no other.
-A full run warns with `check.cpu_ledger_low` when the machine used far more than the ledger counts.
+A full run warns with `check.cpu_ledger_low` when the machine used far more than the ledger counts, or its average load passed 1.5 times its CPUs.
 Beside other checks, a check gets less CPU than it wants; recording what it got admits more checks the next time, and each overloaded run makes the next one worse.
 
-In a full run, a check without an entry costs its workers, or a quarter of its `container_cpus` when that is more.
-A light run and a project read no measurements, and a check there costs its workers.
+A check without an entry costs its workers, and one with a single worker, such as an e2e group, a fifth of its `container_cpus`.
+Only `--all` reads the measurements; every other run and every project uses this rule for all its checks.
 `container_cpus` is the CPU limits of the containers the check keeps up at once, read from the compose files it starts (`checks/containers.py`).
 A service counts when no profile hides it, one-shot services that others wait for with `service_completed_successfully` do not, and replicas multiply.
 Every e2e group names its compose file and profiles in `GROUP_STACKS` beside `GROUP_SECONDS` in `stack/e2e/e2e_selection.py`, and `test_e2e_selection.py` checks them against each group's monitoring.
 The project stack holds 7.5 CPUs of limits, and 9.5 with the monitoring profile.
 The suites name the compose stacks their tests keep up in `TEST_STACKS` in `checks/builtin.py`, and `stack_tests` and `monitoring_tests` in `stacks`.
 A suite whose workers each start containers of their own names those in `TEST_WORKER_CONTAINERS` and counts them once per worker.
-A quarter, because limits only cap a burst: alone on a 16-CPU VM on 14 December 2026, `e2e main_duckdb` used 1.9 CPUs, image builds included, under limits of 9.5.
+A fifth, because limits only cap a burst: alone on a 16-CPU VM on 14 December 2026, `e2e main_duckdb` used 1.9 CPUs, image builds included, under limits of 9.5, and two other groups together 3.4 under 17.
 
 Reason: until 14 December there were two budgets, one slot per CPU for workers and twice the CPUs for containers, and nothing counted image builds.
 An e2e group held one slot for its controller while it ran a stack, nested `mb check` runs and image builds.

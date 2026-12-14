@@ -2,9 +2,10 @@
 
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from pathlib import Path
+from statistics import fmean
 
 from metrics_book.checks.runner import CheckResult, is_replayed
 from metrics_book.output import codes
@@ -82,24 +83,28 @@ def cpu_ledger_warnings(
     expected: Mapping[str, float],
     used_ms: int | None,
     duration_ms: int,
+    *,
+    load: Sequence[float] = (),
+    cpus: int = 1,
 ) -> list[dict[str, object]]:
-    """A warning when the run used far more CPU than the ledger says it would.
+    """A warning when the run needed far more CPU than the ledger says it would.
 
-    used_ms is what the machine used during the run, image builds included, so a
-    ledger that counts too little shows here whichever check it is wrong about.
-    The run must pass its recorded work by a quarter and by a whole CPU, which
-    leaves out a machine's own background work.
+    used_ms is what the machine used during the run, image builds included. It
+    must pass the recorded work by a quarter and by a whole CPU, which leaves out
+    a machine's own background work. A machine with every CPU busy can use no
+    more, however much waits, so an average load above 1.5 times its CPUs warns
+    too. load is sampled each minute; its first sample is from before the run.
     """
     ran = [each for each in results if not is_replayed(each) and each.duration_ms]
     recorded_ms = sum(
         expected.get(each.name, 0) * each.workers * each.duration_ms for each in ran
     )
-    if (
-        not ran
-        or used_ms is None
-        or used_ms <= 1.25 * recorded_ms
-        or used_ms - recorded_ms <= duration_ms
-    ):
+    if not ran or used_ms is None:
+        return []
+    average_load = round(fmean(load[1:]), 1) if load[1:] else None
+    overloaded = average_load is not None and average_load > 1.5 * cpus
+    low = used_ms > 1.25 * recorded_ms and used_ms - recorded_ms > duration_ms
+    if not overloaded and not low:
         return []
     used, recorded = (round(each / duration_ms, 1) for each in (used_ms, recorded_ms))
     missing = sorted(each.name for each in ran if each.name not in expected)
@@ -108,12 +113,14 @@ def cpu_ledger_warnings(
             "code": codes.CHECK_CPU_LEDGER_LOW,
             "used_cpus": used,
             "recorded_cpus": recorded,
+            "average_load": average_load,
             "missing": missing,
-            "message": f"the machine used {used:g} CPUs during this run and "
-            f"{CPU_LEDGER} counts {recorded:g}"
+            "message": f"the machine used {used:g} CPUs during this run"
+            + (f" at an average load of {average_load:g}" if overloaded else "")
+            + f" and {CPU_LEDGER} counts {recorded:g}"
             + (f"; it has no entry for {', '.join(missing)}" if missing else ""),
-            "suggestion": "Run the heaviest checks alone and record what they used: "
-            "mb check --help has the command",
+            "suggestion": "If nothing else ran on the machine, run the heaviest "
+            "checks alone and record what they used: mb check --help has the command",
         }
     ]
 

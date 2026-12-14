@@ -89,8 +89,8 @@ def test_lower_budget_serializes_suites(tmp_path: Path) -> None:
 
 def test_stacks_over_the_budget_wait_while_light_checks_run(tmp_path: Path) -> None:
     plan = [
-        Invocation("stack_a", "stack", ("stack_a",), container_cpus=20),
-        Invocation("stack_b", "stack", ("stack_b",), container_cpus=20),
+        Invocation("stack_a", "stack", ("stack_a",), container_cpus=25),
+        Invocation("stack_b", "stack", ("stack_b",), container_cpus=25),
         Invocation("light", "cli", ("light",)),
     ]
     seconds = {"stack_a": 300, "stack_b": 200, "light": 100}

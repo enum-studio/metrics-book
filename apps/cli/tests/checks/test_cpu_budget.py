@@ -162,6 +162,20 @@ def test_a_run_that_outgrew_the_cpu_ledger_warns(
     ] == ([("check.cpu_ledger_low", 14.0, 8.0)] if warned else [])
 
 
+@pytest.mark.parametrize(
+    ("load", "warned"), [([90, 14, 20], False), ([3, 40, 50], True), ([90], False)]
+)
+def test_an_overloaded_machine_warns_though_it_can_use_no_more(
+    load: list[float], warned: bool
+) -> None:
+    """A starved check runs longer, which hides its cost from the CPU used."""
+    result = runner.CheckResult("a", "test", True, 100_000, "", 0, workers=8)
+    warnings = cpu_ledger_warnings(
+        [result], {"a": 13 / 8}, 1_600_000, 100_000, load=load, cpus=16
+    )
+    assert [each["average_load"] for each in warnings] == ([45.0] if warned else [])
+
+
 def test_a_check_without_an_entry_is_named_when_the_ledger_is_low() -> None:
     result = runner.CheckResult("new suite", "test", True, 100_000, "", 0, workers=8)
     [warning] = cpu_ledger_warnings([result], {}, 500_000, 100_000)

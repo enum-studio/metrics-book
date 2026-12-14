@@ -1,7 +1,7 @@
 """What a check's containers can draw, read from the compose files it starts.
 
-The scheduler counts a quarter of these limits for a check whose busy CPUs nobody
-has measured yet (architecture D13).
+The scheduler counts a fifth of these limits for a one-worker check whose busy
+CPUs nobody has measured yet (architecture D13).
 """
 
 import ast
