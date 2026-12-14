@@ -232,7 +232,9 @@ default-src 'none'; script-src https://cdnjs.cloudflare.com https://cdn.jsdelivr
 ```
 
 `<origin>` is `PUBLIC_BASE_URL`'s origin, put in by `reportFramePolicy`. It lets
-the frame load the project's own fonts and nothing else of the api's.
+the frame load the project's own fonts and nothing else of the api's. The SDK's
+own policy inside the frame does not name it, so the app writes those fonts into
+the document as `data:` instead (`docs/design/kit.md`, Two decisions in step 2).
 
 **That policy closes most ways a report can send rows out, not all.** Listing no
 origins protects the api, not the rows: a merged report or a compromised library
@@ -248,13 +250,14 @@ holds them. From a report's own code, against a local listener behind an
 | `<script src>` to a CDN | reaches | reaches | reaches |
 | WebRTC STUN to any address | reaches | reaches | reaches |
 | Image to the api itself, no cookie | reaches | blocked | blocked |
-| `font-src <origin>/brand/fonts/`: a cookie-less GET of a font the api serves | reaches | reaches | reaches |
+| `font-src <origin>/brand/fonts/`: a cookie-less GET of a font the api serves | blocked | blocked | blocked |
 
-The last row is the one way out the route's policy leaves for the api itself: a
-report's code can send a cookie-less GET to a font path. The api's request log
-records the route pattern (`request-log.ts`), not the path, so the request does
-not reach the api's logs; only a reverse proxy access log keeps the path. It
-carries no rows beyond what fits in the name it asks for.
+The last row is what the route's policy alone would leave open towards the api:
+a cookie-less GET of a font path. The policy SDK 0.25.1 writes inside the frame
+does not name that folder, so the request is never sent
+(`apps/web/src/reports/fonts_security_test.ts`). Should an SDK version name it,
+the request carries no rows beyond what fits in the name it asks for, and the
+api's request log keeps the route pattern (`request-log.ts`), not the path.
 
 `img-src` alone is not enough: `frame-src 'none'` stops the navigation and
 `connect-src` the CDN `fetch`. Chromium 156 does not recognize `webrtc 'block'`,

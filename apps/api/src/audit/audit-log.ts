@@ -103,7 +103,7 @@ export function withLeading(
   };
 }
 
-/** Rows in one batched insert at most: 23 parameters each, under Postgres's 65,535. */
+/** Rows in one batched insert at most: 24 parameters each, under Postgres's 65,535. */
 export const BATCHED_AUDIT_ROWS = 1000;
 
 /**
@@ -186,10 +186,10 @@ export function batchedAuditLog(audit: AuditLog): AuditLog & {
 // back the row it wrote.
 const COLUMNS = `insert into audit_event (principal_kind, principal_id, via, client_id,
   session_id, request_id, action, resource_kind, resource_id, decision, reason,
-  dataset, metrics, aql_hash, sql_hash, rows, bytes, duration_ms, status, error, roles, preview_actor_id, after)
+  dataset, metrics, aql_hash, sql_hash, rows, bytes, duration_ms, status, error, roles, preview_actor_id, after, prefetch_id)
   values `;
-const WIDTH = 23;
-/** One insert of `count` rows, each row's 23 values in column order. */
+const WIDTH = 24;
+/** One insert of `count` rows, each row's 24 values in column order. */
 const insertOf = (count: number) =>
   COLUMNS +
   Array.from(
@@ -287,7 +287,7 @@ function valuesOf(event: AuditEvent): unknown[] {
     event.resource.kind,
     event.resource.id,
     event.decision,
-    event.reason ?? null,
+    event.reason ?? (principal.prefetch ? "prefetch" : null),
     event.dataset ?? null,
     event.metrics ?? null,
     event.aqlHash ?? null,
@@ -305,5 +305,6 @@ function valuesOf(event: AuditEvent): unknown[] {
           masked: event.masking.masked,
         })
       : null,
+    principal.prefetch?.id ?? null,
   ].map(auditValue);
 }

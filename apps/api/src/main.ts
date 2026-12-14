@@ -19,6 +19,7 @@ import { createNotificationDelivery } from "./services/notification-delivery.js"
 import { createDeliveryReconciliation } from "./services/delivery-reconciliation.js";
 import { createMyMetrics } from "./services/my-metrics.js";
 import { createGoalsService } from "./services/goals.js";
+import { createOpenedPages } from "./services/page-prefetch.js";
 import { createPageRead } from "./services/page-read.js";
 import {
   createCompilePagesAhead,
@@ -107,6 +108,7 @@ import { guardedFetch } from "./http/guarded-fetch.js";
 import { createCatalogService } from "./services/catalog.js";
 import { keepCatalogGraphWarm } from "./services/catalog-graph.js";
 import {
+  aheadOfListening,
   keepTagCatalogsWarm,
   warmPlanProofs,
 } from "./services/masking-warm.js";
@@ -729,6 +731,12 @@ const pageRead = createPageRead({
   alerts: alertService,
   limiter,
 });
+const openedPages = createOpenedPages({
+  pool: limiterPool,
+  audit,
+  limiter,
+  hurry: anfraAdmission.hurry,
+});
 // The pages' planner (compile-pages-ahead.ts): catalog and page services of
 // its own, which decide for it alone and keep no audit row, and a page read
 // that plans and runs nothing. It plans a page only while no reader waits,
@@ -780,6 +788,7 @@ const answerWarmUp = createAnswerWarmUp({
 warmUpRef.current = answerWarmUp;
 const app = createApp({
   pageRead,
+  openedPages,
   goals: createGoalsService({
     pages,
     catalog: catalogService,
@@ -1036,7 +1045,7 @@ await app.authenticate.ready.catch(refuseToStart);
 // The pass is recorded once it settles, even when that is after the api
 // serves.
 await ops.warmCompiledSql({
-  requests: plannedPages,
+  requests: () => plannedPages(),
   settled: (pass) => {
     recordPass(audit, { trigger: "boot", ...pass }).catch((error: unknown) => {
       logger.warn("compile ahead not audited", {
@@ -1045,11 +1054,14 @@ await ops.warmCompiledSql({
     });
   },
 });
-// Then again after each catalog sync or publish, behind readers.
+// Then the trends' other metrics, which the api does not wait for, and all of
+// it again after each catalog sync or publish, behind readers.
 const pagesAhead = createCompilePagesAhead({
-  planned: plannedPages,
-  compile: (requests) => ops.compilePlanned(requests),
-  compileTomorrow: (requests) => ops.compilePlannedTomorrow(requests),
+  planned: (at) => plannedPages(at, "all"),
+  closedTrends: () => plannedPages(undefined, "closed_trends"),
+  compile: (requests, stop) => ops.compilePlanned(requests, stop),
+  compileTomorrow: (requests, stop) =>
+    ops.compilePlannedTomorrow(requests, stop),
   trigger: () => passTrigger(limiterPool),
   audit,
   logger,
@@ -1088,22 +1100,30 @@ tagListenerPool.on("error", (error) => {
     error: String(error),
   });
 });
-const tagKeeper = keepTagCatalogsWarm(
-  queries,
-  await ops.recentDatasets(placementCacheCatalogs(catalog.names().length)),
-  {
-    listener: () => tagListenerPool.connect(),
-    failed: (error) => {
-      if (Date.now() - tagFailureLogged < 60_000) return;
-      tagFailureLogged = Date.now();
-      logger.warn(
-        "the tag catalogs could not be read ahead; readers read them",
-        { error: String(error) },
-      );
-    },
-  },
+const servedDatasets = await ops.recentDatasets(
+  placementCacheCatalogs(catalog.names().length),
 );
+// Every query waits for its dataset's definitions, which anfra shows. The
+// keeper reads them again after a catalog sync, and the ops runtime after
+// anfra restarts; a failure leaves them to the dataset's first query.
+const definitionsWarm = queries.warmDefinitions?.(servedDatasets);
+definitionsWarm?.catch(() => undefined);
+const tagKeeper = keepTagCatalogsWarm(queries, servedDatasets, {
+  listener: () => tagListenerPool.connect(),
+  failed: (error) => {
+    if (Date.now() - tagFailureLogged < 60_000) return;
+    tagFailureLogged = Date.now();
+    logger.warn("the tag catalogs could not be read ahead; readers read them", {
+      error: String(error),
+    });
+  },
+});
 await tagKeeper.ready;
+// Today's kept plans are parsed and proved, and the definitions read, before
+// the first reader comes: beside one, the parsing holds up that reader's
+// sign-in and Postgres calls. It costs about 0.4 s of start, 2 s at most.
+const proofWarm = warmPlanProofs(ops.takePreloadedSql());
+await aheadOfListening([proofWarm.done, Promise.resolve(definitionsWarm)]);
 const server = serve(
   {
     fetch: app.fetch,
@@ -1119,10 +1139,6 @@ const server = serve(
 // a catalog sync or a new UTC day changes what the kept answers hold.
 answerWarmUp.start();
 pagesAhead.start();
-
-// Today's kept plans are parsed and proved once more after the api listens,
-// so its first readers find them parsed. It yields between plans.
-const proofWarm = warmPlanProofs(ops.takePreloadedSql());
 
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });

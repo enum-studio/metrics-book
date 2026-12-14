@@ -20,7 +20,11 @@ import pytest
 from testkit.cache import CHECKOUT
 
 from metrics_book.assets import ASSETS
-from metrics_book.checks.domains import check_root, dbt_manifest
+from metrics_book.checks.domains import (
+    ManifestUnavailableError,
+    check_root,
+    dbt_manifest,
+)
 from metrics_book.model_domains_catalog import (
     MANIFEST,
     ExposedError,
@@ -473,6 +477,27 @@ LEAKS = {
         "select * from {% if execute %}{{ source('hr', 'salaries') }}"
         "{% else %}{{ source('shop', 'orders') }}{% endif %}\n"
     ),
+    # Read on a later run alone: the first build's SQL never names it.
+    "incremental_leak": (
+        "{{ config(materialized='incremental') }}\n"
+        "select * from {{ source('shop', 'orders') }}\n"
+        "{% if is_incremental() %}\n"
+        "union all select * from {{ pay_relation() }}\n"
+        "{% endif %}\n"
+    ),
+    # A project's own `should_full_refresh` can still run this branch.
+    "incremental_full_refresh_leak": (
+        "{{ config(materialized='incremental', full_refresh=true) }}\n"
+        "select * from {{ source('shop', 'orders') }}\n"
+        "{% if is_incremental() %}\n"
+        "union all select * from {{ pay_relation() }}\n"
+        "{% endif %}\n"
+    ),
+    "incremental_macro_leak": (
+        "{{ config(materialized='incremental') }}\n"
+        "select * from {{ source('shop', 'orders') }}\n"
+        "{{ later_pay() }}\n"
+    ),
 }
 
 
@@ -482,6 +507,8 @@ def _leaky(root: Path) -> Path:
     (root / "transform/macros").mkdir()
     (root / "transform/macros/pay_relation.sql").write_text(
         "{% macro pay_relation() %}hr.salaries{% endmacro %}\n"
+        "{% macro later_pay() %}{% if is_incremental() %}"
+        "union all select * from {{ pay_relation() }}{% endif %}{% endmacro %}\n"
     )
     return root
 
@@ -516,6 +543,36 @@ def test_a_sales_dataset_exposing_a_jinja_read_is_refused(
     # The suggestion: move the dataset into people. Then it passes.
     path.write_text(path.read_text().replace("domain:sales", "domain:people"))
     assert check_root(root, leaky[1]) == []
+
+
+# Each hides a restricted read behind a lookup `is_incremental()` does not make.
+LOOKUPS = {
+    "table_lookup": (
+        "select * from {{ source('shop', 'orders') }}\n"
+        "{% if load_relation(ref('fct_orders')) is not none %}\n"
+        "union all select * from {{ 'hr' ~ '.salaries' }}\n"
+        "{% endif %}\n"
+    ),
+    "incremental_lookup": (
+        "{{ config(materialized='incremental') }}\n"
+        "select * from {{ source('shop', 'orders') }}\n"
+        "{% if is_incremental() %}"
+        "{% if adapter.get_relation(this.database, 'none', 'none') is none %}\n"
+        "union all select * from {{ 'hr' ~ '.salaries' }}\n"
+        "{% endif %}{% endif %}\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("model", sorted(LOOKUPS))
+def test_a_model_with_another_relation_lookup_is_still_refused(
+    tmp_path: Path, model: str
+) -> None:
+    root = _copy(tmp_path / "project")
+    (root / f"transform/models/sales/{model}.sql").write_text(LOOKUPS[model])
+
+    with pytest.raises(ManifestUnavailableError, match="connection never acquired"):
+        dbt_manifest(root / "transform")
 
 
 def test_a_model_reading_a_restricted_table_by_name_is_refused_by_check_and_build(
