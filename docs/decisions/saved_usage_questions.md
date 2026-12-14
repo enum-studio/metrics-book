@@ -86,10 +86,11 @@ all. Counting only the definition would have kept that second fault.
   page has drawn, `usage_read.reads` is 0 and `usage_day` counts one read. A
   return to a page after midnight UTC, drawn from the tab's own answers, now
   adds that person to the new day.
-- **The page they were let into.** A visit counts under the page of that
-  person's latest allowed `view` at that address within a day: an entity
-  page under its pattern, `customers/[id]`. Without such a view it counts
-  nothing, so a made-up visit cannot add a page or a reader.
+- **The page they were let into.** A visit counts only for a page its person
+  has an allowed `view` of, no older than a day before the visit: the page at
+  that very address, else the entity page it belongs to, under its own path,
+  `customers/[id]`. Without one it counts nothing, so a made-up visit cannot
+  add a page or a reader.
 - **Other doors.** The API, the CLI and MCP record no visits, and each of
   their page reads counts as before.
 - **The past.** Migration `0133_page_visit_once` changes no count already

@@ -42,7 +42,44 @@ begin
     days := '{}';
     upserted := 0;
   else
-    with batch as (
+    with visits as (
+      select e.id, e.at, e.principal_id, e.resource_id from public.audit_event e
+      where e.id>watermark and e.id<=upto and e.action='record_visit'
+        and e.resource_kind='recent_visit' and e.decision='allow' and e.status='ok'
+        and e.principal_kind='person' and e.via in ('browser','web')
+        and e.impersonation_id is null and starts_with(e.resource_id, 'page:')
+    ),
+    -- The pages those people were let into, once each, however often they read.
+    viewed as materialized (
+      select v.principal_id, v.resource_id, max(v.at) as last_at
+      from public.audit_event v
+      where v.action='view' and v.resource_kind='page' and v.decision='allow'
+        and v.principal_id in (select n.principal_id from visits n)
+        and v.at>(select min(n.at) from visits n)-interval '1 day' and v.id<=upto
+        and v.principal_kind='person' and v.via in ('browser','web')
+        and v.impersonation_id is null
+      group by 1, 2
+    ),
+    -- The page a recorded visit opened: one its person was let into since a
+    -- day before it. That is the page of that very address, or the entity page
+    -- (customers/[id]) whose other segments are the same, as the api picks it.
+    -- A visit that finds none counts nothing. Paths are compared by segment:
+    -- none is ever read as a pattern.
+    visited as materialized (
+      select distinct on (n.id) n.id, v.resource_id
+      from visits n join viewed v on v.principal_id=n.principal_id
+        and v.last_at>n.at-interval '1 day'
+      where v.resource_id=n.resource_id
+        or (strpos(v.resource_id, '[')>0
+          and cardinality(string_to_array(v.resource_id, '/'))=cardinality(string_to_array(n.resource_id, '/'))
+          and not exists (
+            select from unnest(string_to_array(substr(v.resource_id, 6), '/'),
+                string_to_array(substr(n.resource_id, 6), '/')) as part(page, visit)
+              where part.page<>part.visit
+                and (part.visit='' or part.page !~ '^\[[^]]+\]$')))
+      order by n.id, (v.resource_id=n.resource_id) desc, v.last_at desc, v.resource_id
+    ),
+    batch as (
       select e.id, (e.at at time zone 'UTC')::date as day, e.action, e.resource_kind,
         coalesce(seen.resource_id, e.resource_id) as resource_id, e.metrics, e.sync_grant_id,
         -- A browser asks for a page's definition and its data, again on each
@@ -63,23 +100,7 @@ begin
         (select min(r collate "C") from unnest(e.roles) r
           where exists (select from public.team_home h where h.role=r)) as team
       from public.audit_event e
-      -- The page a recorded visit opened: the person's own latest view, within
-      -- the day, of the page at that address. An entity page is viewed under its
-      -- pattern (customers/[id]) and visited under its value. A visit to a page
-      -- nobody let them into finds no view and counts nothing.
-      left join lateral (
-        select v.resource_id from public.audit_event v
-        where e.action='record_visit' and e.resource_kind='recent_visit'
-          and e.principal_kind='person' and e.via in ('browser','web')
-          and starts_with(e.resource_id, 'page:')
-          and v.action='view' and v.resource_kind='page' and v.decision='allow'
-          and v.principal_kind='person' and v.principal_id=e.principal_id
-          and v.via in ('browser','web') and v.impersonation_id is null
-          and v.at>e.at-interval '1 day' and v.id<e.id
-          and (v.resource_id=e.resource_id or (strpos(v.resource_id, '[')>0
-            and e.resource_id ~ ('^'||regexp_replace(v.resource_id, '\[[^]/]+\]', '[^/]+', 'g')||'$')))
-        order by v.at desc limit 1
-      ) seen on true
+      left join visited seen on seen.id=e.id
       where e.id>watermark and e.id<=upto
         and e.decision='allow'
         and e.principal_kind in ('person','service_account')
@@ -89,7 +110,7 @@ begin
           (e.action in ('query','describe') and e.resource_kind='dataset' and e.status='ok')
           or (e.action='describe' and e.resource_kind='catalog' and e.status='ok')
           or (e.action='view' and e.resource_kind in ('page','report','model_sql','model_tests'))
-          or (e.action='record_visit' and e.status='ok' and seen.resource_id is not null)
+          or (e.action='record_visit' and seen.resource_id is not null)
           or (e.action='notification_delivery_query' and e.resource_kind in ('dataset','metric') and e.status='ok')
           or (e.action='sync_result' and e.status='ok')
         )
