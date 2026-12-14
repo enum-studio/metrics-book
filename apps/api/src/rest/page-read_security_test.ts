@@ -246,6 +246,33 @@ const GROSS_LIMITED: PageCatalog["pages"][number] = {
     },
   ],
 };
+// Gross sales of one channel first on each block, the whole metric beside it
+// in the tiles and the table, and the table's Total row.
+const DIRECT_GROSS = {
+  ...GROSS,
+  label: "Direct gross sales",
+  where: [{ field: `${ORDERS}.channel`, label: "Channel", values: ["direct"] }],
+};
+const DIRECT_PAGE: PageCatalog["pages"][number] = {
+  ...page("sales/direct", "everyone", []),
+  filters: ["period", "compare", "country"],
+  exports: ["pdf"],
+  sections: [
+    {
+      blocks: [
+        { kpi_tiles: { metrics: [DIRECT_GROSS, GROSS] } },
+        { trend: { metrics: [DIRECT_GROSS] } },
+        {
+          table: {
+            rows: COUNTRY_FIELD,
+            columns: [GROSS, DIRECT_GROSS],
+            totals: true,
+          },
+        },
+      ],
+    },
+  ],
+};
 // An entity page for one market, finance's, with a tab open to everyone:
 // the tab is read for the same market and decided with its parent.
 const MARKET = "markets/[market]";
@@ -275,6 +302,7 @@ const pages: PageCatalog = {
           "sales/limited",
           "sales/limited-first",
           "sales/gross-limited",
+          "sales/direct",
           "sales/alerts",
         ],
       },
@@ -382,6 +410,7 @@ const pages: PageCatalog = {
     LIMITED_PAGE,
     LIMITED_FIRST,
     GROSS_LIMITED,
+    DIRECT_PAGE,
     {
       ...page(MARKET, ["finance_viewer"], [SALES]),
       ...BY_MARKET,
@@ -2542,6 +2571,8 @@ describe("a comparison beside a masked key column", () => {
     `dbt_column:${CUSTOMER}`,
     `dimension:${DATE}`,
     `dimension:${COUNTRY_FIELD}`,
+    `dimension:${ORDERS}.channel`,
+    `dbt_column:${ORDERS}.channel`,
   ];
   const pii = tagPolicy("pii", "Identifies a single person.", {
     mask: "sha256",
@@ -2553,8 +2584,15 @@ describe("a comparison beside a masked key column", () => {
       `insert into catalog_node (id, kind, layer, name, attrs, datasets)
        values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array['ecommerce_sales']),
               ($2, 'dimension', 'semantic', 'order_created_date', '{}'::jsonb, array['ecommerce_sales']),
-              ($3, 'dimension', 'semantic', 'shipping_country_code', '{}'::jsonb, array['ecommerce_sales'])`,
+              ($3, 'dimension', 'semantic', 'fct_orders_base__orders.shipping_country_code', '{}'::jsonb, array['ecommerce_sales']),
+              ($4, 'dimension', 'semantic', 'channel', '{}'::jsonb, array['ecommerce_sales']),
+              ($5, 'dbt_column', 'mart', 'channel', '{}'::jsonb, array['ecommerce_sales'])`,
       NODES,
+    );
+    // A page offers a limited figure only where it can place the field's tags.
+    await migrator.query(
+      "insert into catalog_edge (child_id, parent_id, level, edge_type) values ($1, $2, 'column', 'reads')",
+      NODES.slice(3),
     );
   });
   afterEach(async () => {
@@ -2625,6 +2663,52 @@ describe("a comparison beside a masked key column", () => {
       for (const ask of asks) expect(ask.input?.filters).toEqual(filters);
     },
   );
+
+  /** A page's parts for a masked reader, each exactly what an unmasked one gets. */
+  const asUnmasked = async (
+    reader: Principal,
+    body: Parameters<typeof readLines>[4] = {},
+  ) => {
+    const read = async (roles: string[]) =>
+      (
+        await readLines(
+          { ...reader, roles },
+          DIRECT_PAGE.path,
+          undefined,
+          undefined,
+          body,
+        )
+      ).lines;
+    const masked = parts(await read(["viewer"]));
+    const open = parts(await read(["viewer", "pii_reader"]));
+    expect(masked.map((line) => line.part).sort()).toEqual([
+      "table",
+      `table_total:${GROSS.dataset}`,
+      "tile:0:comparison",
+      "tile:0:current",
+      "tile:1:comparison",
+      "tile:1:current",
+      "trend:0:comparison",
+      "trend:0:current",
+    ]);
+    for (const line of masked) {
+      const other = open.find((each) => each.part === line.part);
+      if (!("answer" in line) || other === undefined || !("answer" in other))
+        throw new Error(`${line.part} was refused: ${JSON.stringify(line)}`);
+      const { result, masked_fields } = line.answer;
+      expect(result.fields).toEqual(other.answer.result.fields);
+      const rows = (records: readonly unknown[][]) =>
+        records.map((row) => JSON.stringify(row)).sort();
+      expect(rows(result.records)).toEqual(rows(other.answer.result.records));
+      expect(result.records.some((row) => Number(row.at(-1)) > 0)).toBe(true);
+      expect(masked_fields).toBeUndefined();
+    }
+  };
+
+  it("answers a masked reader every figure limited by another field, with its comparison, its table and its total", async () => {
+    await asUnmasked(person([]));
+    await asUnmasked(person([]), denmark);
+  });
 
   it("answers a masked reader's export, filtered and with its periods pinned", async () => {
     const reader = person(["viewer"]);

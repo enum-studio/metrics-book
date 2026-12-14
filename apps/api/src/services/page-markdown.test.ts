@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mapQuery } from "@metrics-book/charts/page-queries";
+import { filteredMetrics } from "./filtered-metrics.js";
 import {
   changeText,
   markdownTable,
@@ -2766,7 +2767,16 @@ describe("a figure limited by where", () => {
       parameter: null,
       sections: [{ blocks: [block] }],
     });
-    return { text, asked: reads.map(({ input }) => input.aql) };
+    const asked = reads.map(({ input }) => input.aql);
+    // Masking knows each text as the metric under that filter.
+    for (const { input } of reads)
+      expect(
+        [...filteredMetrics(input.aql, input.input).values()].map(
+          ({ metric }) => metric,
+        ),
+        input.aql,
+      ).toEqual(input.aql.includes(measure) ? ["net_sales"] : []);
+    return { text, asked };
   };
 
   it("reads a tile's own filter and names it beside the whole metric", async () => {

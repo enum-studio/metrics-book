@@ -4811,11 +4811,16 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   catalog does not list, such as a measure its model's map leaves out, takes
   every tag of the models it reads, or of the whole catalog for a model whose
   mart the catalog cannot name. One ad hoc measure does not: a listed metric
-  limited to dates, `m0: metric | where(f >= @a, f <= @b)`, is the number the
+  limited to dates, `m0: metric | where(f >= @a, f <= @b)`, to values of a
+  field, `value: metric | where(g == 'x')`, or to both, is the number the
   metric answers under those filters, so it takes the metric's tags and those
-  of each field in the `where`. The api reads that only from the exact text
-  the page planner and goals write (`filtered-metrics.ts`). Beside it the
-  query's structured input may hold only what a page and its export write:
+  of each field in a `where` and in the query's own date filter. The api reads
+  that only from the exact text pages and goals write (`filtered-metrics.ts`):
+  a tile, a trend, a breakdown, a table and its Total row, alone or merged,
+  beside whole metrics, which keep their own tags. A value counts only as the
+  literal a page writes, so an interpolation, an expression, `is`, `and` or
+  `or` keeps the wider rule, as does any other measure in the query. Beside it
+  the query's structured input may hold only what a page and its export write:
   `is` filters on a plain `model.field`, with a value and no modifier or
   aggregation, and an export's pinned periods of one date field as a
   condition. Each of their fields adds its tags as a field of the `where`
