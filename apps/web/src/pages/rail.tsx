@@ -23,6 +23,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { formatValue } from "@metrics-book/charts";
+import { noEntity } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ownHomeQuery } from "../api/curation";
@@ -36,11 +37,13 @@ import { NAV_HEADING, NAV_ROW } from "../shell/tree";
 import { BlockFailure } from "./blocks/state";
 import {
   badgeQuery,
+  pageQuery,
   shellQuery,
   type Badge,
   type Shell,
   type ShellPage,
 } from "./data";
+import { withEntity } from "./entity";
 import type { PageFilters } from "./filters";
 import { shellIcons } from "./shell-icons";
 import { usePageFilters } from "./use-filters";
@@ -151,6 +154,17 @@ export function useRailPreference(preference: string) {
 
 type ShellGroup = Shell["groups"][number];
 
+/**
+ * The definition of the page the address opens, once the page has read it: it
+ * names the entity page, such as products/[product], an entity's address opens.
+ */
+function useOpenPage() {
+  const path = useLocation({
+    select: (location) => location.pathname.replace(/^\/pages\//, ""),
+  });
+  return useQuery({ ...pageQuery(path), enabled: false }).data;
+}
+
 function PageGroup({
   group,
   compact,
@@ -165,6 +179,7 @@ function PageGroup({
   viewer: string;
 }) {
   const path = useLocation({ select: (location) => location.pathname });
+  const open = useOpenPage();
   const lists = useId();
   const [collapsed, setCollapsed] = useRailPreference(
     `group:${viewer}:${group.name}`,
@@ -231,6 +246,18 @@ function PageGroup({
                 </li>
               );
             const Icon = pageIcon(page);
+            // An entity page's tabs are read for the open entity, so they
+            // show while one is open.
+            const entity = page.path.includes("[");
+            const key = entity ? open?.parameter : null;
+            const tabs = !entity
+              ? page.subpages
+              : key != null && !noEntity(key)
+                ? page.subpages.map((tab) => ({
+                    ...tab,
+                    path: withEntity(tab.path, key.name, key.value),
+                  }))
+                : [];
             const link = (count: ReactNode) => (
               <Link
                 to="/pages/$"
@@ -238,9 +265,9 @@ function PageGroup({
                 title={compact ? page.title : undefined}
                 className={`${NAV_ROW} flex-1 aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "justify-center aria-[current=true]:bg-sunken" : "nav-item"}`}
                 aria-current={
-                  path === pageAddress(page.path)
+                  path === pageAddress(page.path) || open?.path === page.path
                     ? "page"
-                    : subPageOpen(page.subpages, path)
+                    : subPageOpen(tabs, path)
                       ? "true"
                       : undefined
                 }
@@ -270,7 +297,7 @@ function PageGroup({
                 ) : (
                   link(null)
                 )}
-                <SubPages subpages={page.subpages} compact={compact} />
+                <SubPages subpages={tabs} compact={compact} />
               </li>
             );
           })}
@@ -297,15 +324,12 @@ export function useTeamChoice() {
   });
   const viewer = me?.kind === "person" ? `person:${me.id}` : "anonymous";
   const [saved, saveTeam] = useRailPreference(`team:${viewer}`);
-  // Entity pages are reached from their table rows.
   const ui = uiOf(shell.data);
   const groups = (shell.data?.groups ?? [])
     .map((group) => ({
       ...group,
       pages: group.pages.filter(
-        (page) =>
-          !page.path.includes("[") &&
-          (group.book === true || entryOn(ui, page)),
+        (page) => group.book === true || entryOn(ui, page),
       ),
     }))
     .filter((group) => group.pages.length > 0);

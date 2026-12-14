@@ -39411,6 +39411,19 @@
                         {
                           "additionalProperties": false,
                           "properties": {
+                            "choices": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "dataset": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": ["string", "null"]
+                                }
+                              },
+                              "required": ["dataset", "label"],
+                              "type": "object"
+                            },
                             "dimension": {
                               "type": "string"
                             },

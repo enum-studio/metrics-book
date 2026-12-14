@@ -19,6 +19,7 @@ groups:
       - operations/orders
       - operations/performance
       - products/overview
+      - { page: "products/[product]", icon: package }
       - products/inventory
       - products/merchandising
   - name: Metrics Book

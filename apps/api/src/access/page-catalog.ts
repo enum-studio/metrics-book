@@ -210,6 +210,13 @@ const page = z
     parameter: name.nullable(),
     dimension: name.nullable(),
     entity_datasets: z.array(name).optional(),
+    /**
+     * What names an entity page's entities, read by mb build from the block that
+     * already labels them, and that block's dataset. Left out when none does.
+     */
+    entity_label: z
+      .strictObject({ dimension: name, dataset: name.nullable() })
+      .optional(),
     filters: z.array(name),
     exports: exportsSchema,
     csv: z.boolean(),

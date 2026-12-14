@@ -27,6 +27,16 @@ row: each metric over every row by its own query, so rates and distinct counts
 are right. Both are in the CSV, Markdown, `get_page`, PDF and PowerPoint. A
 table one dataset answers runs the same query as before.
 
+An entity page can sit in the sidebar. List it in a `shell.yml` group as
+`{page: "products/[product]", icon: package}`. It opens on a searchable list of
+its entities, or directly on the one the reader opened last in this browser.
+A button beside an entity page's title switches entity and keeps the filters
+and the open tab. The names come from the `label` a statement or table already
+has. `get_page` without a path says which dataset and dimensions hold each
+entity page's keys, and `mb page list --json` gives `entity_label`. An entity
+page that `shell.yml` already lists was left out of the sidebar until now and
+shows after the upgrade.
+
 ## 0.5.11 (2026-12-14)
 
 A warm page read spends less CPU on checks. A masked query's plan proof is

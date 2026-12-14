@@ -25,6 +25,20 @@ const ROWS = "button.opt-row, a.opt-row, .opt-row input";
 const FOCUSABLE =
   "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])";
 
+/** Arrow keys move between the `.opt-row`s of a list, from a field above it too. */
+export function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(ROWS)];
+  if (rows.length === 0) return;
+  event.preventDefault();
+  const index = rows.findIndex((row) => row === document.activeElement);
+  const next =
+    event.key === "ArrowDown"
+      ? (index + 1) % rows.length
+      : (index - 1 + rows.length) % rows.length;
+  rows[next]?.focus();
+}
+
 /**
  * A choice list or small panel opened from a control. At 640px and wider it is
  * a panel anchored under `anchor`; below that it is a modal bottom sheet with
@@ -132,16 +146,7 @@ export function Popover({
       leave(event);
       return;
     }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(ROWS)];
-    if (rows.length === 0) return;
-    event.preventDefault();
-    const index = rows.findIndex((row) => row === document.activeElement);
-    const next =
-      event.key === "ArrowDown"
-        ? (index + 1) % rows.length
-        : (index - 1 + rows.length) % rows.length;
-    rows[next]?.focus();
+    moveBetweenRows(event);
   };
 
   // The anchored panel renders under body, so Tab from its last row would

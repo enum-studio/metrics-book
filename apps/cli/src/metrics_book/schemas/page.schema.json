@@ -341,7 +341,7 @@
         "label": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-          "description": "Display-name dimension of the rows' model, shown in the first column instead of the row key; the key still links and scopes the row.",
+          "description": "Display-name dimension of the rows' model, shown in the first column instead of the row key; the key still links and scopes the row. The picker of the entity page these rows are, or link to, uses the same names.",
           "examples": ["orders.order_number"]
         },
         "dataset": {
@@ -911,7 +911,7 @@
         "label": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-          "description": "Display-name dimension in the entity model; the stable entity key still scopes the query.",
+          "description": "Display-name dimension in the entity model; the stable entity key still scopes the query. The page's picker uses the same names.",
           "examples": ["partners.name"]
         },
         "dataset": {

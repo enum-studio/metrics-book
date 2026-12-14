@@ -15,6 +15,7 @@ import { RefusalState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
 import { treeQuery } from "../api/catalog";
 import { optionsQuery, type Page } from "./data";
+import { useEntityName } from "./entity";
 import {
   COMPARES,
   PERIODS,
@@ -440,7 +441,8 @@ function ClearFiltersButton({ clear }: { clear: () => void }) {
 
 /**
  * The shell's filters in order, each with its default. The page's `filters`
- * list hides the rest, and an entity page's parameter is a chip no control changes.
+ * list hides the rest, and an entity page's parameter is a chip no control
+ * changes; under the title's switcher it shows only once the bar sticks.
  * Period and comparison are chips that open their choices; a declared dimension
  * shows as a chip once set, and "+ Filter" offers the ones that are not.
  * `clear` adds Clear filters after them while a filter is set, and `trailing`
@@ -464,6 +466,8 @@ export function FilterBar({
   trailing?: ReactNode;
 }) {
   const set = useSetFilter();
+  const entity = useEntityName(page.parameter);
+  const switched = compact && page.parameter?.choices !== undefined;
   const [menu, setMenu] = useState<Menu>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLFieldSetElement>(null);
@@ -507,7 +511,7 @@ export function FilterBar({
   if (
     compact &&
     shown.length === 0 &&
-    page.parameter === null &&
+    (page.parameter === null || switched) &&
     trailing === undefined
   )
     return null;
@@ -528,14 +532,16 @@ export function FilterBar({
           {page.title}
         </span>
         {page.parameter !== null && (
-          <span className="chip cursor-default hover:bg-state-hover">
+          <span
+            className={`chip cursor-default hover:bg-state-hover ${switched ? "filter-bar-entity" : ""}`}
+          >
             <span className="chip-k">{sentence(page.parameter.name)}</span>
             <span
               className="chip-v"
               data-parameter
               title={page.parameter.value}
             >
-              {page.parameter.value}
+              {entity}
             </span>
           </span>
         )}

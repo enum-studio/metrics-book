@@ -93,6 +93,18 @@ export const statementQuery = (label: string, facts?: unknown) => ({
 });
 
 /**
+ * Whether an entity page is open at its own path, `products/[product]`, with
+ * no entity chosen. It then offers its entities and reads nothing else.
+ */
+export const noEntity = (
+  parameter: { name: string; value: string } | null,
+): boolean => parameter !== null && parameter.value === `[${parameter.name}]`;
+
+/** The entities an entity page opens for: each key, named by its display label when it has one. */
+export const entitiesAql = (dimension: string, label: string | null) =>
+  `explore { dimensions { entity_key: ${dimension}${label === null ? "" : `, entity_name: ${label}`} } sorts { ${label === null ? "" : "entity_name asc, "}entity_key asc } }`;
+
+/**
  * The ranges a guide figure reads: the page's own on a page with a filter bar
  * (`filtered`), else the guide period, the last 90 days against the same days
  * a year before.
