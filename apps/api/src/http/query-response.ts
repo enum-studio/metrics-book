@@ -120,6 +120,12 @@ export async function withQueryResponse(
  * work: after `graceMs` of waiting, the client must have taken
  * `minimumBytesPerSecond` for each second it kept a write waiting. A write past
  * that fails and aborts `signal`, so the work stops and the stream ends.
+ *
+ * A piece written while no other is on its way goes at once. Pieces written
+ * while one is on its way wait and go on together as one chunk, so a page whose
+ * lines land together costs one compression flush and one socket write for
+ * them rather than one each. Each piece still waits for, and is refused with,
+ * the chunk that carries it, under its own allowance.
  */
 export function streamedQueryResponse(
   headers: Record<string, string>,
@@ -137,6 +143,26 @@ export function streamedQueryResponse(
   const encoder = new TextEncoder();
   let sent = 0;
   let waited = 0;
+  // The pieces waiting for the next chunk, that chunk once a piece asks for
+  // it, and the chunk on its way, which the next one waits behind.
+  let queued: Uint8Array[] = [];
+  let next: Promise<void> | undefined;
+  let onItsWay: Promise<unknown> = Promise.resolve();
+  const carry = (chunk: Uint8Array): Promise<void> => {
+    queued.push(chunk);
+    next ??= (async () => {
+      await onItsWay;
+      const pieces = queued;
+      queued = [];
+      next = undefined;
+      const written = writer.write(
+        pieces.length === 1 ? (pieces[0] as Uint8Array) : Buffer.concat(pieces),
+      );
+      onItsWay = written.catch(() => undefined);
+      await written;
+    })();
+    return next;
+  };
   return {
     response: new Response(stream.readable, { status: 200, headers }),
     /** Aborts when the client leaves or falls behind. */
@@ -147,7 +173,7 @@ export function streamedQueryResponse(
       const allowance =
         graceMs + ((sent + chunk.byteLength) * 1000) / minimumBytesPerSecond;
       const started = now();
-      const written = writer.write(chunk);
+      const written = carry(chunk);
       written.catch(() => undefined);
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {

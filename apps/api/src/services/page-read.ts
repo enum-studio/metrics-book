@@ -750,16 +750,20 @@ export function createPageRead(deps: Deps) {
             if (written !== undefined) await written;
             throw error;
           }
+          // A query's parts are handed over together, in order, so the
+          // stream can carry them as one chunk.
           const sendParts = async () => {
-            for (const [part, own] of owns) {
-              await send({
-                block: part.block,
-                part: part.part,
-                answer: part.tableLayout
-                  ? { ...own, table_layout: part.tableLayout }
-                  : own,
-              });
-            }
+            await Promise.all(
+              owns.map(([part, own]) =>
+                send({
+                  block: part.block,
+                  part: part.part,
+                  answer: part.tableLayout
+                    ? { ...own, table_layout: part.tableLayout }
+                    : own,
+                }),
+              ),
+            );
           };
           if (written === undefined) await sendParts();
           else {
