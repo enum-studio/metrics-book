@@ -46,12 +46,20 @@ it("counts nothing for a hover, and one visit for a hover then a click and for a
     page.on("response", (response) => {
       if (response.status() >= 400) failed.push(response.url());
     });
-    const landed = (suffix: string) =>
-      page.waitForResponse(
-        (response) =>
-          decodeURIComponent(new URL(response.url()).pathname).endsWith(suffix),
-        { timeout: 60_000 },
-      );
+    /**
+     * The whole answer to a request, with a limit, which response.finished()
+     * has not. A page's read comes in pieces, and leaving early cancels it.
+     */
+    const landed = async (suffix: string) => {
+      const request = await page.waitForEvent("requestfinished", {
+        predicate: (each) =>
+          decodeURIComponent(new URL(each.url()).pathname).endsWith(suffix),
+        timeout: 60_000,
+      });
+      const response = await request.response();
+      if (response === null) throw new Error(`No answer for ${suffix}`);
+      return response;
+    };
     const link = (to: string) =>
       page.locator(`a[href^="/pages/${to}"]`).first();
     const usage = async () => {
@@ -66,8 +74,6 @@ it("counts nothing for a hover, and one visit for a hover then a click and for a
           group by 1 order by 1`,
         [[PAGE, OTHER]],
       );
-      // Only the browser's: the api warms answers as a service account of its
-      // own while this runs, and those reads count under the api door.
       const { rows: figures } = await db.query<{ reads: number }>(
         "select coalesce(sum(reads), 0)::integer as reads from usage_day where resource_kind='metric' and door='web'",
       );
