@@ -68,7 +68,7 @@ from metrics_book.project.policy_tags import (
     meta_tags,
     read_document,
 )
-from metrics_book.semantic_rules.aml import AmlBlock, AmlReadError, read_repo
+from metrics_book.semantic_rules.aml import AmlBlock, AmlField, AmlReadError, read_repo
 from metrics_book.verify.roles import FUNCTIONAL_ROLES
 
 SHAPE = (
@@ -353,15 +353,15 @@ def _dimension_tags(
     catalog sync reads it."""
     every = list(blocks)
     models = {block.name: block for block in every if block.kind == "model"}
-    # A dimension written in a dataset goes by the dataset's name in
-    # metric_values.yml and by its model's elsewhere.
-    dimensions = {
-        f"{owner}.{field.name}": field
-        for block in every
-        for field in block.fields
-        if field.kind == "dimension"
-        for owner in (block.name, field.model or block.name)
-    }
+    # A dimension written in a dataset goes by its model's name, and by the
+    # dataset's where metric_values.yml gives a bare one. Two datasets may each
+    # write one of the same name, so a name takes the tags of them all.
+    dimensions: dict[str, list[AmlField]] = {}
+    for block in every:
+        for field in block.fields:
+            if field.kind == "dimension":
+                for owner in {block.name, field.model or block.name}:
+                    dimensions.setdefault(f"{owner}.{field.name}", []).append(field)
     by_owner: dict[str, dict[str, DbtColumn]] = {}
     for column in columns:
         if column.kind == "model":
@@ -376,10 +376,14 @@ def _dimension_tags(
         }
 
     def tags_of(dimension: str) -> set[str]:
-        field = dimensions.get(dimension)
-        if field is None:
-            return set()
-        model = field.model or dimension.partition(".")[0]
+        owner = dimension.partition(".")[0]
+        return {
+            tag
+            for field in dimensions.get(dimension, ())
+            for tag in field_tags(field, field.model or owner)
+        }
+
+    def field_tags(field: AmlField, model: str) -> set[str]:
         block = models.get(model)
         table = MART_TABLE.search(block.table_name or "") if block else None
         mart = by_owner.get((table.group(1) or table.group(2)) if table else model, {})

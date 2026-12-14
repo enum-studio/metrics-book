@@ -896,10 +896,17 @@ def test_an_order_over_a_dataset_s_own_tagged_dimension_is_refused(
         "  dimension buyer {\n    model: fct_notes\n    type: 'text'\n"
         "    definition: @sql {{ #SOURCE.customer_email }} ;;\n  }\n}\n"
     )
+    # Another dataset's untagged field of the same name does not hide the tag.
+    (root / "semantic/datasets/other.dataset.aml").write_text(
+        "Dataset other {\n  models: [fct_notes]\n"
+        "  dimension buyer {\n    model: fct_notes\n    type: 'text'\n"
+        "    definition: @sql {{ #SOURCE.channel }} ;;\n  }\n}\n"
+    )
     (root / "semantic/metric_values.yml").write_text(
-        "value_order: {notes.buyer: [ada@example.com]}\n"
+        "value_order:\n  notes.buyer: [ada@example.com]\n"
+        "  fct_notes.buyer: [ada@example.com]\n"
     )
 
-    (refusal,) = by_code(root)[codes.POLICY_TAGS_VALUE_ORDER_TAGGED]
+    refusals = by_code(root)[codes.POLICY_TAGS_VALUE_ORDER_TAGGED]
 
-    assert refusal["value"] == "notes.buyer"
+    assert [each["value"] for each in refusals] == ["fct_notes.buyer", "notes.buyer"]
