@@ -15,7 +15,8 @@ it("goes down and up again with visits counted, and keeps the counts made", asyn
   await withMigrationDatabase(
     "page_visit_once_round_trip",
     "0132_impersonated_read_links",
-    async ({ owner }) => {
+    async ({ owner, migrateUp }) => {
+      await migrateUp();
       const run = async (file: string) => {
         for (const sql of await statements(file)) await owner.query(sql);
       };

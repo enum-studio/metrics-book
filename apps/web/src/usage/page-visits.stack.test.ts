@@ -51,7 +51,6 @@ it("counts a page visit once: a click, a filter change, a return from the tab's 
       );
       await act();
       const response = await landed;
-      await response.finished();
       expect(response.status()).toBe(200);
       await page.waitForLoadState("networkidle");
     };
