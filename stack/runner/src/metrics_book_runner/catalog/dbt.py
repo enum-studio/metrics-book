@@ -261,9 +261,9 @@ def mart_relations(manifest: Mapping[str, object]) -> dict[str, str]:
     return relations
 
 
-# The worker runs every job itself, so a trace made for one run serves the next
-# while the model's SQL and all it reads are the same. Only this process writes
-# it; a restart starts empty.
+# A trace serves the chain's later jobs, and in the worker its later runs, while
+# the model's SQL and all it reads are the same. No child process can write it,
+# and every process, `mbr run` included, starts empty.
 KEPT_TRACES = KeptTraces()
 
 

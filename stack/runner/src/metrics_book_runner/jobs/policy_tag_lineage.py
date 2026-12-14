@@ -107,7 +107,7 @@ def run(context: JobContext) -> None:
             "declares_tags": declares,
             "flagged": len(flags),
             "columns": len(columns),
-            # Two traces per model: the graph's and the check's.
+            # Counts both passes: the graph's and the check's.
             "traced": KEPT_TRACES.traced - traced,
             "traces_reused": KEPT_TRACES.reused - reused,
         },

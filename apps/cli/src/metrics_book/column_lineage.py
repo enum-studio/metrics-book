@@ -114,8 +114,9 @@ class KeptTraces:
     the caller reads them from the manifest on every run.
 
     It lives in the memory of one process, so the core's and sqlglot's
-    versions cannot change under it, and nothing outside the process can write
-    to it. It holds one trace per kind and model name.
+    versions cannot change under it, and no other process can write to it. It
+    holds one trace per kind and model name, so versions of one dbt model
+    replace each other's and are traced every time.
     """
 
     def __init__(self) -> None:

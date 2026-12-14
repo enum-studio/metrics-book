@@ -1451,3 +1451,14 @@ def test_each_thing_known_of_a_relation_is_compared(
 
     assert first != second
     assert second == trace_model(asked, dialect="duckdb", **after)
+
+
+def test_a_trace_is_kept_for_one_dialect() -> None:
+    """Snowflake reads an unquoted name in capitals, DuckDB in small letters."""
+    kept = KeptTraces()
+    asked = CompiledModel("m", "", "select id from db.main.orders", ["id"])
+    schema = {"db.main.orders": {"id": "int"}}
+    for dialect in ("duckdb", "snowflake", "duckdb"):
+        trace = trace_model(asked, schema, dialect, kept=kept)
+        assert trace == trace_model(asked, schema, dialect)
+    assert kept.reused == 0
