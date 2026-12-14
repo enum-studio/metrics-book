@@ -1,4 +1,4 @@
-from decimal import Decimal
+import math
 from typing import Annotated, NoReturn
 
 import typer
@@ -220,24 +220,22 @@ def range_problem(
     at_least: float | None,
 ) -> str | None:
     """What is wrong with a range, in a sentence that names the fix. above and
-    below exclude their value; at_most and at_least include theirs."""
+    below exclude their value; at_most and at_least include theirs. Bounds compare
+    as floats, as the API reads them."""
+    if any(
+        value is not None and not math.isfinite(value)
+        for value in (above, below, at_most, at_least)
+    ):
+        return "Use a finite number, which JSON can carry, for every bound."
     if above is not None and below is not None:
         return "Use --above with --at-most for a range, never --above with --below."
     if at_most is not None and above is None:
         return "--at-most needs --above: the range is above N and at most M."
     if at_least is not None and below is None:
         return "--at-least needs --below: the range is below N and at least M."
-    if (
-        at_most is not None
-        and above is not None
-        and Decimal(repr(at_most)) <= Decimal(repr(above))
-    ):
+    if at_most is not None and above is not None and at_most <= above:
         return "--at-most must be greater than --above."
-    if (
-        at_least is not None
-        and below is not None
-        and Decimal(repr(at_least)) >= Decimal(repr(below))
-    ):
+    if at_least is not None and below is not None and at_least >= below:
         return "--at-least must be less than --below."
     return None
 
@@ -438,11 +436,17 @@ def set_alert(
     ] = None,
     at_most: Annotated[
         float | None,
-        typer.Option(help="With --above: stop at this value, which is included."),
+        typer.Option(
+            help="With --above: stop at this value, which is included. "
+            "A new condition replaces the old one, so repeat it to keep a range."
+        ),
     ] = None,
     at_least: Annotated[
         float | None,
-        typer.Option(help="With --below: stop at this value, which is included."),
+        typer.Option(
+            help="With --below: stop at this value, which is included. "
+            "A new condition replaces the old one, so repeat it to keep a range."
+        ),
     ] = None,
     change: Annotated[
         str | None, typer.Option(help="Signed percentage, such as -10%.")
@@ -478,6 +482,8 @@ def set_alert(
     Example: mb alerts set shop.sales --team finance --label Sales --below 38 --json
     A range: --above 50 --at-most 100 (the top is included), or --below 50
     --at-least 10. Two severities of one metric are two alerts, never a second metric.
+    A condition replaces the whole old one: changing --above on a range drops its
+    far bound unless you repeat --at-most (or --at-least with --below).
     """
     if team is None:
         usage(

@@ -1041,8 +1041,8 @@ mb alerts set [OPTIONS] [METRIC]
 - `--label VALUE`: Notification label; required on create.
 - `--above VALUE`: Trigger above this value.
 - `--below VALUE`: Trigger below this value.
-- `--at-most VALUE`: With --above: stop at this value, which is included.
-- `--at-least VALUE`: With --below: stop at this value, which is included.
+- `--at-most VALUE`: With --above: stop at this value, which is included. A new condition replaces the old one, so repeat it to keep a range.
+- `--at-least VALUE`: With --below: stop at this value, which is included. A new condition replaces the old one, so repeat it to keep a range.
 - `--change VALUE`: Signed percentage, such as -10%.
 - `--against VALUE`: prior_period or prior_year.
 - `--grain VALUE`: day, week or month; week on create.

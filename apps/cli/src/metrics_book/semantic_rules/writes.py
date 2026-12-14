@@ -1,10 +1,10 @@
 """Check write declarations against AML and each other's declared limits."""
 
 import json
+import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
-from decimal import Decimal
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
@@ -802,12 +802,26 @@ def check_writes(
                     nearest(dim, available, "Omit by to check the total."),
                 )
         when = doc["when"]
+        # JSON has no NaN or infinity, so no bound may be one.
+        finite = True
+        for edge in ("above", "below", "at_most", "at_least"):
+            if edge in when and not math.isfinite(float(when[edge])):
+                finite = False
+                refuse(
+                    d,
+                    "invalid",
+                    f"when.{edge}",
+                    str(when[edge]),
+                    f"{edge} must be a finite number, which JSON can carry",
+                    "Use a number such as 100.",
+                )
         for near, far, order in (("above", "at_most", ">"), ("below", "at_least", "<")):
-            if far not in when:
+            if far not in when or not finite:
                 continue
             # The schema keeps the far bound with its own near one; here it must
-            # lie past it, and the values compare as the decimals they are.
-            low, high = Decimal(str(when[near])), Decimal(str(when[far]))
+            # lie past it. The API reads both as JavaScript numbers, so compare
+            # as floats: two values that read as one number are no range.
+            low, high = float(when[near]), float(when[far])
             if (low >= high) if order == ">" else (low <= high):
                 refuse(
                     d,

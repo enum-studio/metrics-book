@@ -574,6 +574,14 @@ def test_creating_a_team_alert_without_a_metric_names_the_argument() -> None:
         (["--at-most", "100"], "needs --above"),
         (["--at-least", "1"], "needs --below"),
         (["--below", "5", "--at-most", "100"], "needs --above"),
+        (["--above", "nan"], "finite"),
+        (["--below", "inf"], "finite"),
+        (["--above", "50", "--at-most", "inf"], "finite"),
+        (["--below", "50", "--at-least", "-inf"], "finite"),
+        (
+            ["--above", "9007199254740992", "--at-most", "9007199254740993"],
+            "greater than --above",
+        ),
     ],
 )
 @pytest.mark.parametrize("form", ["create", "set"])

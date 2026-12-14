@@ -523,6 +523,15 @@ def test_alert_accepts_a_range(declared: Path, when: dict[str, object]) -> None:
         ({"above": 50, "at_most": 49.5}, "when.at_most"),
         ({"below": 50, "at_least": 50}, "when.at_least"),
         ({"below": 50, "at_least": 60}, "when.at_least"),
+        # JavaScript reads both as one number, so the API would refuse the catalog.
+        (
+            {"above": 9007199254740992, "at_most": 9007199254740993},
+            "when.at_most",
+        ),
+        ({"above": float("nan")}, "when.above"),
+        ({"below": float("inf")}, "when.below"),
+        ({"above": 50, "at_most": float("inf")}, "when.at_most"),
+        ({"below": 50, "at_least": float("-inf")}, "when.at_least"),
     ],
 )
 def test_alert_range_must_lie_past_its_near_bound(

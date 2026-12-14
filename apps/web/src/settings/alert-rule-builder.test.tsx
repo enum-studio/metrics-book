@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { DEMO_RECIPIENTS } from "./alert-recipients";
 import { AlertRuleBuilder } from "./alert-rule-builder";
 import type { PersonalAlertInput } from "./personal-alert-data";
-import type { AlertTeam } from "./team-alert-data";
+import type { AlertTeam, TeamInput } from "./team-alert-data";
 
 const PROJECT_CHOICE = "Everyone the project names (a reviewed file)";
 
@@ -418,5 +418,72 @@ it("writes a range into a shared rule's file", () => {
     );
   } finally {
     builder.close();
+  }
+});
+
+// Saving an edit sends the whole condition, so a range must survive a change
+// that does not touch it.
+it.each([
+  { above: 50, at_most: 100 },
+  { below: 50, at_least: 10 },
+])("keeps the range %j when only the label changes", (when) => {
+  const save = vi.fn<(team: string, input: TeamInput) => void>();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  act(() => {
+    root.render(
+      <AlertRuleBuilder
+        demo={false}
+        teams={[TEAM]}
+        saveTeam={save}
+        initial={{
+          id: "rule",
+          name: "team_rule",
+          team: "finance",
+          label: "Watch margin",
+          metric: "shop.sales",
+          when,
+          grain: "week",
+          severity: "warning",
+          enabled: true,
+          revision: "current-revision",
+          muted: false,
+          can_edit: true,
+          created_by: { id: "ana", name: "Ana" },
+          latest_change: null,
+          last_fired_at: null,
+          recipient_count: 12,
+          withheld: false,
+        }}
+      />,
+    );
+  });
+  try {
+    const label = container.querySelector<HTMLInputElement>(
+      'input[name="label"]',
+    );
+    if (!label) throw new Error("Missing label");
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(label, "Watch margin closely");
+      label.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => {
+      container
+        .querySelector("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+    expect(save).toHaveBeenCalledWith(
+      "finance",
+      expect.objectContaining({ label: "Watch margin closely", when }),
+    );
+  } finally {
+    act(() => {
+      root.unmount();
+    });
   }
 });

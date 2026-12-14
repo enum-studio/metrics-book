@@ -1581,11 +1581,14 @@ second metric that goes empty above a bound just to feed an alert. `mb check`,
 the CLI, the API and the database refuse `at_most` not above `above`,
 `at_least` not below `below`, a far bound without its near one, and `above`
 with `below`. Personal and team alerts take `--at-most` and `--at-least` on
-`mb alerts create` and `mb alerts set`. A value that moves past the far bound
+`mb alerts create` and `mb alerts set`. A condition given to `mb alerts set`
+replaces the whole old one, so repeat `--at-most` or `--at-least` to keep a
+range. A value that moves past the far bound
 (80 to 120) is not in that rule's range, so it raises nothing there and the
 other rule picks it up. A project alert with `by:` may say `skip_empty: true`
 to leave out a group whose `by` values are all empty, so a rating with no
-partner names nobody; the default is false.
+partner names nobody; the default is false. It leaves nothing out when a `by`
+field is masked for the reader, because a masked value reads as empty.
 
 `mb alerts test RULE --dry-run --json` asks the API to evaluate now as the
 rule's recipients. It requires admin permission and writes only audit rows.

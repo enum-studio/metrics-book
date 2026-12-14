@@ -340,6 +340,10 @@ export function alertRangeProblem(when: unknown): string | undefined {
 export const alertConditionError = (issue: { input?: unknown }) =>
   alertRangeProblem(issue.input) ??
   "Use change with against, above with at_most, below with at_least, or outside: expected.";
+/** A personal alert has no expected range, so its refusal does not offer one. */
+export const personalAlertConditionError = (issue: { input?: unknown }) =>
+  alertRangeProblem(issue.input) ??
+  "Use change with against, above with at_most, or below with at_least.";
 const rangeSound = (when: object) => alertRangeProblem(when) === undefined;
 export const alertCondition = z.union(
   [

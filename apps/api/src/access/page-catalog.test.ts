@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import {
   alertCondition,
+  alertConditionError,
+  personalAlertConditionError,
   loadPageCatalog,
   recordType,
   pageResourceOf,
@@ -679,4 +681,14 @@ it("names at_most when a range is written with above and below", () => {
   const result = alertCondition.safeParse({ above: 50, below: 100 });
   expect(result.success).toBe(false);
   expect(result.error?.issues[0]?.message).toContain("at_most");
+});
+
+it("does not offer outside: expected in a personal alert's refusal", () => {
+  const issue = { input: { outside: "expected" } };
+  expect(personalAlertConditionError(issue)).not.toContain("outside");
+  expect(personalAlertConditionError(issue)).toContain("at_most");
+  expect(alertConditionError(issue)).toContain("outside: expected");
+  expect(personalAlertConditionError({ input: { above: 5, below: 9 } })).toBe(
+    alertConditionError({ input: { above: 5, below: 9 } }),
+  );
 });
