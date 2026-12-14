@@ -38,4 +38,53 @@ describe("a streamed query response", () => {
       await expect(piece).rejects.toMatchObject({ name: "AbortError" });
     expect(stream.signal.aborted).toBe(true);
   });
+
+  it("gives a piece time for the bytes queued ahead of it", async () => {
+    const stream = streamedQueryResponse({}, new AbortController().signal, {
+      graceMs: 50,
+      minimumBytesPerSecond: 1000,
+    });
+    const reader = stream.response.body?.getReader();
+    if (reader === undefined) throw new Error("No body");
+    // The two go as one chunk of 301 bytes, which earns 351 ms. The small
+    // piece waits for all of it, and a client taking it at 200 ms keeps
+    // inside the rule.
+    const big = stream.write(`${"x".repeat(299)}\n`);
+    const small = stream.write("y\n");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await reader.read();
+    await Promise.all([big, small]);
+    expect(stream.signal.aborted).toBe(false);
+  });
+
+  it("writes nothing more once the stream aborts", async () => {
+    const stream = streamedQueryResponse({}, new AbortController().signal, {
+      graceMs: 20,
+      minimumBytesPerSecond: 1000,
+    });
+    const reader = stream.response.body?.getReader() as
+      ReadableStreamDefaultReader<Uint8Array> | undefined;
+    if (reader === undefined) throw new Error("No body");
+    const first = stream.write("a\n");
+    // Once the first piece is on its way, the next one waits behind it.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const queued = stream.write("b\n");
+    // Nobody reads in time, so the first piece aborts the stream.
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    await expect(queued).rejects.toMatchObject({ name: "AbortError" });
+    // The client then reads: the first piece was already handed to the
+    // writer, the queued one never is.
+    const read: string[] = [];
+    const taken = (async () => {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        read.push(decoder.decode(value));
+      }
+    })();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    stream.close();
+    await taken;
+    expect(read.join("")).toBe("a\n");
+  });
 });

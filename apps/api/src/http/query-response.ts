@@ -124,8 +124,10 @@ export async function withQueryResponse(
  * A piece written while no other is on its way goes at once. Pieces written
  * while one is on its way wait and go on together as one chunk, so a page whose
  * lines land together costs one compression flush and one socket write for
- * them rather than one each. Each piece still waits for, and is refused with,
- * the chunk that carries it, under its own allowance.
+ * them rather than one each. A piece's allowance counts every byte handed
+ * over up to and including its own, since it waits behind all of them, and
+ * time counts as waited once however many pieces wait at that moment. Once
+ * the stream aborts, nothing still queued is written.
  */
 export function streamedQueryResponse(
   headers: Record<string, string>,
@@ -141,8 +143,14 @@ export function streamedQueryResponse(
   const stream = new TransformStream<Uint8Array, Uint8Array>();
   const writer = stream.writable.getWriter();
   const encoder = new TextEncoder();
-  let sent = 0;
+  // Every byte handed to write, sent or still waiting, and the time spent
+  // with at least one write waiting: up to `since` in `waited`, after it in
+  // the writes now waiting.
+  let handed = 0;
   let waited = 0;
+  let waiting = 0;
+  let since = 0;
+  const waitedNow = () => waited + (waiting > 0 ? now() - since : 0);
   // The pieces waiting for the next chunk, that chunk once a piece asks for
   // it, and the chunk on its way, which the next one waits behind.
   let queued: Uint8Array[] = [];
@@ -155,6 +163,7 @@ export function streamedQueryResponse(
       const pieces = queued;
       queued = [];
       next = undefined;
+      signal.throwIfAborted();
       const written = writer.write(
         pieces.length === 1 ? (pieces[0] as Uint8Array) : Buffer.concat(pieces),
       );
@@ -170,9 +179,10 @@ export function streamedQueryResponse(
     async write(text: string) {
       signal.throwIfAborted();
       const chunk = encoder.encode(text);
-      const allowance =
-        graceMs + ((sent + chunk.byteLength) * 1000) / minimumBytesPerSecond;
-      const started = now();
+      handed += chunk.byteLength;
+      const allowance = graceMs + (handed * 1000) / minimumBytesPerSecond;
+      const delay = Math.max(0, allowance - waitedNow());
+      if (waiting++ === 0) since = now();
       const written = carry(chunk);
       written.catch(() => undefined);
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -180,24 +190,20 @@ export function streamedQueryResponse(
         await Promise.race([
           written,
           new Promise<never>((_, reject) => {
-            timer = setTimeout(
-              () => {
-                const error = new DOMException(
-                  "The client took the answer too slowly.",
-                  "AbortError",
-                );
-                stopped.abort(error);
-                reject(error);
-              },
-              Math.max(0, allowance - waited),
-            );
+            timer = setTimeout(() => {
+              const error = new DOMException(
+                "The client took the answer too slowly.",
+                "AbortError",
+              );
+              stopped.abort(error);
+              reject(error);
+            }, delay);
           }),
         ]);
       } finally {
         clearTimeout(timer);
-        waited += now() - started;
+        if (--waiting === 0) waited += now() - since;
       }
-      sent += chunk.byteLength;
     },
     /** Ends the body after its last piece. */
     close() {
