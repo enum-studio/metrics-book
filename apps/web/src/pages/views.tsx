@@ -31,9 +31,10 @@ export const viewsQuery = (page: string) =>
   });
 
 /**
- * Only the page's declared filters, each as text or a list of text. A stored
- * view is data, not a location: any other key it holds is dropped here, so it
- * never reaches the address.
+ * Only the page's declared filters, each as text or a list of text; an empty
+ * text is a dimension's default the person cleared. A stored view is data,
+ * not a location: any other key it holds is dropped here, so it never reaches
+ * the address.
  */
 export function declaredFilters(
   stored: unknown,
@@ -44,7 +45,7 @@ export function declaredFilters(
   for (const name of filters) {
     if (!Object.hasOwn(stored, name)) continue;
     const value: unknown = Reflect.get(stored, name);
-    if (typeof value === "string" && value !== "") kept[name] = value;
+    if (typeof value === "string") kept[name] = value;
     else if (Array.isArray(value)) {
       const list = value.filter(
         (each): each is string => typeof each === "string" && each !== "",
@@ -74,6 +75,7 @@ function suggestName(values: FilterValues, filters: readonly string[]): string {
   const parts = filters.flatMap((name) => {
     const value = values[name];
     if (value === undefined) return [];
+    if (value === "") return [`All ${sentence(name).toLowerCase()} values`];
     if (!Array.isArray(value)) return [sentence(value)];
     return value.length <= 2
       ? [value.map(readable).join(" and ")]

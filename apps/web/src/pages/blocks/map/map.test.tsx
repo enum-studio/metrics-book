@@ -216,6 +216,19 @@ it("draws the first metric's points and lists the top ten in view, never a total
   expect(listed()).toHaveLength(12);
 });
 
+it("opens the entity page of a key with a colon, a slash and a space", async () => {
+  await show(INPUTS, (client) => {
+    seed(INPUTS, {
+      "number_of_store_visits:current": answer([
+        { ...point("12", 100), key: "AE:12/3 b" },
+      ]),
+    })(client);
+  });
+  expect(
+    document.querySelector("[data-map-list] a")?.getAttribute("href"),
+  ).toBe("/pages/stores/AE%3A12%252F3%20b");
+});
+
 it("picks a metric, the category and a view with buttons", async () => {
   await show(
     INPUTS,

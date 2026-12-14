@@ -231,6 +231,31 @@ Stops being right when a sub page is meant to stand on its own, such as a
 page linked from outside its family to people who may not see the parent;
 then it belongs at the top level, not in a family.
 
+## A dimension filter's default narrows only where the reader sees it
+
+`default:` on a dimension filter in `shell.yml` was accepted and ignored until
+14 December 2026. `pageFilters` (`packages/charts/src/page-filters.ts`) now
+applies it, so the web app, the page read, exports and `get_page` agree.
+
+- **A page that does not list the filter is not narrowed.** A period or
+  currency default holds on every page, because a number needs one. A narrowed
+  dimension without a chip would be a wrong total no one could explain.
+- **Cleared is not the same as missing.** A missing key reads the default, so a
+  cleared filter needs a value of its own: no value, `country=` in an address
+  and `[]` in a call. A reserved word such as `all` could be a real value.
+- **One value.** The schema takes a single scalar, as for the other kinds.
+
+Revisit when a page needs a default of its own, or several values.
+
+## An entity's key is one segment of its page's path
+
+A path is split on slashes, so a slash in a key is written `%2F` in the path
+(`keySegment`) and read back where the page is resolved (`segmentKey`). A
+percent sign is written `%25`, so a key that holds the text `%2F` is not read
+as a slash. Whoever builds a URL encodes the whole path once more, as any path.
+Letting the parameter span segments instead was rejected: a mistyped address under an
+entity page would open an empty entity instead of answering not found.
+
 ## Keep named owners and titles with people
 
 Named metric owners and people's titles are database state, like team curation.

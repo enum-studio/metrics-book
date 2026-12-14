@@ -369,7 +369,11 @@ def export_page(
     pptx: Annotated[bool, typer.Option("--pptx", help="Export PowerPoint.")] = False,
     filters: Annotated[
         list[str] | None,
-        typer.Option("--filter", help="Apply name=value; repeat for several values."),
+        typer.Option(
+            "--filter",
+            help="Apply name=value; repeat for several values. "
+            "A bare name= clears the default a dimension filter opens on.",
+        ),
     ] = None,
     parameter: Annotated[
         str | None, typer.Option(help="Entity parameter value.")
@@ -398,7 +402,7 @@ def export_page(
     selected: dict[str, list[str]] = {}
     for value in filters or []:
         name, separator, member = value.partition("=")
-        if not separator or not name or not member:
+        if not separator or not name:
             raise refuse(
                 codes.USAGE,
                 "A filter is name=value.",

@@ -290,7 +290,7 @@ it("reads keys and names in one governed query, and asks the warehouse for a nam
     records([
       ["P-1", "Alder Gym"],
       ["P-9", null],
-      ["P-1/usage", "No address"],
+      ["..", "No address"],
     ]);
   expect(await run()).toEqual(
     answer([

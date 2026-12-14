@@ -1,7 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { entitiesAql } from "@metrics-book/charts/page-queries";
 import { runQuery, type Page } from "./data";
-import type { QueryInput } from "./filters";
+import { entityPagePath, keySegment, type QueryInput } from "./filters";
 
 /** What an entity page is read for, with where its entities are listed. */
 export type EntityParameter = NonNullable<Page["parameter"]>;
@@ -10,19 +10,19 @@ export type Entity = { key: string; name: string };
 
 /** An entity page, or one of its tabs, at the entity with this key. */
 export const withEntity = (path: string, name: string, key: string) =>
-  path.replace(`[${name}]`, () => key);
+  path.replace(`[${name}]`, () => keySegment(key));
 
 /**
- * Whether a key is one segment of an address. The router keeps a slash and
- * dots as they are, so any other key would open a tab, another entity or
- * another screen. The api answers no page for such a key either.
+ * Whether a key can be a segment of an address. A key of dots would climb to
+ * another screen, and the api answers no page for it, for a backslash or for
+ * a control character. A slash is written as `keySegment` writes it.
  */
 const openable = (key: string) =>
-  key !== "" && key !== "." && key !== ".." && !/[/\\\p{Cc}]/u.test(key);
+  key !== "" && key !== "." && key !== ".." && !/[\\\p{Cc}]/u.test(key);
 
 /** The page a block's `link` opens for a key, or null when the key has no address. The router encodes it. */
 export const linkedPage = (link: string, key: string) =>
-  openable(key) ? link.replace(/\[[^\]]+\]/u, () => key) : null;
+  openable(key) ? entityPagePath(link, key) : null;
 
 /** The entity page a tab belongs to: partners/[partner]/usage is under partners/[partner]. */
 export const entityHead = (path: string) =>

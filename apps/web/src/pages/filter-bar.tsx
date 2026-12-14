@@ -19,6 +19,7 @@ import { useEntityName } from "./entity";
 import {
   COMPARES,
   PERIODS,
+  dimensionDefault,
   type FilterSearch,
   type PageFilters,
   type ShellFilter,
@@ -35,18 +36,24 @@ export type FilterCommand = "add-filter" | "toggle-compare" | "open-period";
 /** Which list is open: a filter's name, or "add" for "+ Filter". */
 type Menu = string | null;
 
-/** Every control writes the URL: a link carries the view, and the back button undoes a change. */
+/**
+ * Every control writes the URL: a link carries the view, and the back button
+ * undoes a change. A filter set to nothing leaves the URL, unless it is a
+ * dimension that opens on a default: it stays as `country=`, which says the
+ * reader cleared it, where a missing key would bring the default back.
+ */
 function useSetFilter() {
   const navigate = useNavigate({ from: "/pages/$" });
-  return (name: string, value: string | string[] | undefined) =>
+  return (filter: ShellFilter, value: string | string[]) =>
     navigate({
       search: (previous: FilterSearch) => {
         const rest = Object.fromEntries(
-          Object.entries(previous).filter(([key]) => key !== name),
+          Object.entries(previous).filter(([key]) => key !== filter.name),
         );
-        return value === undefined || value.length === 0
-          ? rest
-          : { ...rest, [name]: value };
+        if (value.length > 0) return { ...rest, [filter.name]: value };
+        return dimensionDefault(filter).length > 0
+          ? { ...rest, [filter.name]: "" }
+          : rest;
       },
     });
 }
@@ -102,7 +109,7 @@ function ChoiceChip({
             aria-pressed={each === value}
             onClick={() => {
               setOpen(false);
-              void set(filter.name, each);
+              void set(filter, each);
             }}
           >
             <span>{sentence(each)}</span>
@@ -127,7 +134,7 @@ function Currency({ filter, value }: { filter: ShellFilter; value: string }) {
         value={value}
         maxLength={3}
         onChange={(event) => {
-          void set(filter.name, event.target.value.toUpperCase());
+          void set(filter, event.target.value.toUpperCase());
         }}
       />
     </label>
@@ -185,7 +192,7 @@ function ValueList({
             checked={chosen.includes(each)}
             onChange={(event) => {
               void set(
-                filter.name,
+                filter,
                 event.target.checked
                   ? [...chosen, each]
                   : chosen.filter((value) => value !== each),
@@ -248,7 +255,7 @@ function DimensionChip({
         onClick={() => {
           setOpen(false);
           removed.current?.focus();
-          void set(filter.name, undefined);
+          void set(filter, []);
         }}
       >
         <X size={13} aria-hidden="true" />
@@ -426,15 +433,25 @@ function watchStuck(
   };
 }
 
-/** Clears the page's own filters; shown only while one is set. */
-function ClearFiltersButton({ clear }: { clear: () => void }) {
+/**
+ * Puts the page's own filters back to how it opens; shown only while one is
+ * changed. Where a dimension opens on a default this brings it back, so the
+ * button says Reset rather than Clear.
+ */
+function ClearFiltersButton({
+  clear,
+  resets,
+}: {
+  clear: () => void;
+  resets: boolean;
+}) {
   return (
     <button
       type="button"
       className="inline-flex min-h-8 shrink-0 cursor-pointer items-center border-0 bg-transparent px-2 text-meta text-ink-secondary underline decoration-border underline-offset-3 hover:text-ink pointer-coarse:min-h-(--tap)"
       onClick={clear}
     >
-      Clear filters
+      {resets ? "Reset filters" : "Clear filters"}
     </button>
   );
 }
@@ -498,7 +515,7 @@ export function FilterBar({
       else if (action === "add-filter" && dimensions.length > 0) setMenu("add");
       else if (action === "toggle-compare" && compare !== undefined)
         void set(
-          compare.name,
+          compare,
           values.compare === "none" ? compareOn(compare) : "none",
         );
     };
@@ -590,7 +607,14 @@ export function FilterBar({
             setOpen={opener("add")}
           />
         )}
-        {clear !== undefined && <ClearFiltersButton clear={clear} />}
+        {clear !== undefined && (
+          <ClearFiltersButton
+            clear={clear}
+            resets={dimensions.some(
+              (filter) => dimensionDefault(filter).length > 0,
+            )}
+          />
+        )}
         {trailing !== undefined && (
           <span className="ml-auto flex min-w-0 items-center">{trailing}</span>
         )}

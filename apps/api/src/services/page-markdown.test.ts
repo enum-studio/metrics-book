@@ -2702,3 +2702,38 @@ it.each([
     expect(text).toContain(note);
   },
 );
+
+it("opens on a dimension filter's default and reads every value once it is cleared", async () => {
+  const opens: PageAnswer = {
+    ...page,
+    parameter: null,
+    filter_definitions: page.filter_definitions?.map((filter) =>
+      filter.name === "country" ? { ...filter, default: "DK" } : filter,
+    ),
+    sections: [
+      {
+        title: "Sales",
+        blocks: [
+          {
+            kpi_tiles: { metrics: [{ dataset: "sales", metric: "net_sales" }] },
+          },
+        ],
+      },
+    ],
+  };
+  const country = { field: "partners.country", operator: "is", values: ["DK"] };
+  const filtersOf = async (filters: Record<string, string | string[]>) => {
+    const { reads, markdown } = reader();
+    const text = await markdown(principal, opens, filters);
+    expect(reads.length).toBeGreaterThan(0);
+    return { text, filters: reads.map(({ input }) => input.input?.filters) };
+  };
+  const opened = await filtersOf({});
+  expect(opened.text).toContain("country: DK.");
+  for (const filters of opened.filters) expect(filters).toEqual([country]);
+  for (const cleared of ["", []]) {
+    const all = await filtersOf({ country: cleared });
+    expect(all.text).not.toContain("country:");
+    for (const filters of all.filters) expect(filters ?? []).toEqual([]);
+  }
+});

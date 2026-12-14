@@ -155,7 +155,8 @@ export default function Table(props: BlockProps) {
           ...Object.fromEntries(
             Object.entries(values).map(([key, value]) => [
               `${prefix}${key}`,
-              value,
+              // An emptied search or sort leaves the address.
+              value === "" ? undefined : value,
             ]),
           ),
         }),
