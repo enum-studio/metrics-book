@@ -9,6 +9,23 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.10 (2026-12-14)
+
+A page read makes fewer trips to the app database: it checks each dataset's
+row policy and catalog once per read, and groups its evidence inserts and
+rate limit takes. It asks Cerbos about the page and the reader's datasets in
+one check, one round trip fewer before the first query. The timing line
+shares time between work running side by side, so a stage is charged only
+for what it alone holds up. An impersonated metric read records its query
+link rows.
+
+Project format 4. To upgrade: `mb upgrade 0.5.10`.
+
+- Ask a page's own Cerbos decision in one check with the reader's datasets ([#516](https://github.com/enum-studio/metrics-book/pull/516))
+- Share a read's time between work running side by side in its timing line ([#515](https://github.com/enum-studio/metrics-book/pull/515))
+- Cut a page read's app database round trips ([#514](https://github.com/enum-studio/metrics-book/pull/514))
+- Let an impersonated read record its query link rows ([#512](https://github.com/enum-studio/metrics-book/pull/512))
+
 ## 0.5.9 (2026-12-13)
 
 A signed-in person can click through pages as fast as they like: a browser
