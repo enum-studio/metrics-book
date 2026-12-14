@@ -48,7 +48,13 @@ it("leads with the page title and actions, then the filters and named sections",
         ? each.querySelector("legend")?.textContent
         : each.textContent,
     ),
-  ).toEqual(["Sales overview", "Export", "Filters", "Trend", "Questions"]);
+  ).toEqual([
+    "Sales overview",
+    "Download PDF",
+    "Filters",
+    "Trend",
+    "Questions",
+  ]);
 });
 
 it("offers only catalog-visible Page metrics for an alert", async () => {

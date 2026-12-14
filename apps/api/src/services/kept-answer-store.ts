@@ -297,7 +297,8 @@ export function keptAnswerStore(options: {
       parts: StoredRowsParts,
       rows: AnswerRow[][],
     ) {
-      dropped.delete(key);
+      // A key deleted here stays unread from Postgres for its minute: its
+      // delete may still wait in the queue, and memory holds the new answer.
       if (macKey === undefined || pending >= PENDING_WRITES) return;
       // The stamp the answer was compiled under, read now, not at write time:
       // a stamp that changes while the write waits never labels this SQL.
@@ -316,13 +317,28 @@ export function keptAnswerStore(options: {
         for (const [held, until] of dropped)
           if (until <= now()) dropped.delete(held);
       dropped.set(key, now() + DROPPED_MS);
-      void pool
-        .query("delete from kept_answer where kind = 'header' and key = $1", [
-          key,
-        ])
+      // After the writes queued before it, so none puts the header back.
+      queue = queue
+        .then(async () => {
+          await pool.query(
+            "delete from kept_answer where kind = 'header' and key = $1",
+            [key],
+          );
+        })
         .catch(failed("delete"));
     },
-    /** Waits for the writes started so far. */
-    flush: () => queue,
+    /**
+     * Waits for the writes started so far, or for `atMostMs` when given: a
+     * stalled Postgres never holds a shutdown.
+     */
+    async flush(atMostMs?: number): Promise<void> {
+      if (atMostMs === undefined) return queue;
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, atMostMs);
+      });
+      await Promise.race([queue, late]);
+      clearTimeout(timer);
+    },
   };
 }

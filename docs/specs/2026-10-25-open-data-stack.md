@@ -1175,7 +1175,9 @@ same way, in the query.
 HTTP API (`POST /api/core.<op>`) at `ANFRA_URL`. It passes `show`, `query`
 (AQL only: any other `lang` is refused), `query.compile`, `lineage`, `search`,
 `validate`, `status` and `version`, and nothing else: `ingest`,
-`query.validate`, `query.export` and raw SQL never reach anfra. It strips the caller's cookies and
+`query.validate` and `query.export` never reach anfra, and no SQL does but
+anfra's own compile of the same request (rule 4, changed on 14 December
+2026). It strips the caller's cookies and
 `Origin` (anfra refuses cross-origin POSTs), sets a timeout and a row cap
 (1,000 rows for MCP and API callers unless asked for up to 50,000; anfra's
 cap of 1M rows and 256 MiB stays the ceiling), and rate limits per
@@ -2500,7 +2502,16 @@ does not run either itself: both write to production.
 2. Every route checks its own credential.
 3. The database is the authority on what is valid.
 4. anfra is reachable only from the api, through the allowlist in
-   `apps/api/src/semantic/`. Raw SQL and `ingest` never reach it.
+   `apps/api/src/semantic/`. `ingest` never reaches it, and no SQL from a
+   caller, a file or the database does. The one exception is `runCompiled` on
+   the streamed governed read. It sends, on the dataset's own data source, only
+   SQL that anfra's `/core.query.compile` returned for the request's full
+   compile key: dataset, AQL, input with row rules joined, the dataset's
+   compile digest, compiler, and the UTC day where the SQL depends on it. That
+   SQL is either compiled by this api process or read back under a MAC only the
+   api can make, and runs only after this request's row-plan, masking and
+   function proofs passed on exactly that SQL
+   (`docs/specs/2026-12-13-run-compiled-sql.md`).
 5. Every data request is decided by Cerbos before it reaches anfra and
    written to `audit_event`, report queries included. The SPA, the CLI, MCP
    and service accounts all reach data through the same service layer.

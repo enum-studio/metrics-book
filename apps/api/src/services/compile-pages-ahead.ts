@@ -288,6 +288,28 @@ export async function recordPass(
 }
 
 /**
+ * The audit row of one batch of held SQL compiled again after anfra ran it
+ * (compiled-sql-store.ts, recheck): how many keys, and how many differed.
+ * Never a key, an AQL or an input.
+ */
+export async function recordRecheck(
+  audit: AuditLog,
+  batch: { checked: number; changed: number; ms: number },
+): Promise<void> {
+  await audit.record({
+    principal: compileAheadPrincipal(),
+    requestId: randomUUID(),
+    action: "compile_ahead",
+    resource: { kind: "compiled_sql", id: "recheck" },
+    decision: "allow",
+    rows: batch.checked,
+    durationMs: Math.round(batch.ms),
+    status: "ok",
+    reason: `${String(batch.changed)} of ${String(batch.checked)} held queries compiled to other SQL`,
+  });
+}
+
+/**
  * What a pass follows: the runs in force, which a publish or rollback
  * changes, and the newest passed catalog sync, which a deploy's new
  * definitions arrive with.
