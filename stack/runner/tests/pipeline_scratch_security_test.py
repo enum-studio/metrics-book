@@ -45,7 +45,11 @@ def test_a_moved_scratch_root_stops_the_load_and_deletes_nothing_outside_it(
     monkeypatch.setenv(load.SCRATCH_URI, root.as_uri())
     monkeypatch.setenv(disk_floor.BUILD_DISK_FLOOR, "0")
 
+    recorded: list[tuple[str, str]] = []
+
     def run_watched_step(*arguments: Any, **options: Any) -> None:
+        # That the load began is on record before its first source runs.
+        assert recorded == [("load_started", "ops")]
         swap_scratch(root, outside)
         if step_fails:
             raise RuntimeError("step failed")
@@ -53,6 +57,7 @@ def test_a_moved_scratch_root_stops_the_load_and_deletes_nothing_outside_it(
     job = SimpleNamespace(
         project=load_project(project),
         warehouse=SimpleNamespace(refuse_unsafe_build_file=lambda: None),
+        record_step=lambda name, kind, **_: recorded.append((name, kind)),
         run_watched_step=run_watched_step,
     )
 

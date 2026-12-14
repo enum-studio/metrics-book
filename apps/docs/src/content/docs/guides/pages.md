@@ -110,6 +110,8 @@ Use `mb blocks list --json` for each block's inputs and examples. The ecommerce 
 
 Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, compare]` to select two, or `filters: []` to give a guide no filter controls. A fresh project defaults to `month_to_date` and `prior_period`. The ecommerce example sets `year_to_date` and `prior_year` and adds a channel dimension filter. Add shared dimension filters with their fully qualified semantic dimension, for example `{name: channel, dimension: fct_orders_base__orders.channel}`.
 
+A dimension filter can open on one value: `{name: country, dimension: customers.country, default: DK}`. Each Page that lists the filter opens on it, in the web app, page reads, exports and the MCP tool `get_page` alike. A Page that leaves the filter out of its `filters` is not narrowed. A reader clears the default with the cross on its chip, which keeps `country=` in the address, so a copied link opens what they saw. Reset filters brings the default back. An agent reads every value with `--filter country=`, or with `"filters": {"country": []}` in a call.
+
 ## Print a statement as a document
 
 A Page with a `statement` block prints as a document when exported to PDF; any other Page keeps its screen layout. Run `mb page export partners/[partner] --pdf --parameter P-1 --out statement.pdf`. The PDF follows these rules:

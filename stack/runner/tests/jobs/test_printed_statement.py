@@ -11,6 +11,7 @@ paper, and no section heading ends a page.
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 from jobs.pdf_text import pdf_text, squash
 
@@ -48,7 +49,7 @@ CONTROLS = [
 ]
 
 
-def export_pdf(preview_stack, monkeypatch, image_render_child) -> bytes:
+def export_pdf(preview_stack, monkeypatch, image_render_child, page: str) -> bytes:
     import httpx
     import psycopg
 
@@ -77,7 +78,8 @@ def export_pdf(preview_stack, monkeypatch, image_render_child) -> bytes:
         )
         assert signed.status_code == 200, signed.text
         queued = person.post(
-            f"/api/v1/pages/{PAGE}/export", json={"format": "pdf", "filters": {}}
+            f"/api/v1/pages/{quote(page)}/export",
+            json={"format": "pdf", "filters": {}},
         )
         assert queued.status_code == 202, queued.text
         export_id = str(queued.json()["export_id"])
@@ -102,7 +104,7 @@ def export_pdf(preview_stack, monkeypatch, image_render_child) -> bytes:
 def test_a_printed_statement_has_no_controls_and_no_heading_at_a_page_foot(
     preview_stack, monkeypatch, image_render_child, tmp_path
 ) -> None:
-    pdf = export_pdf(preview_stack, monkeypatch, image_render_child)
+    pdf = export_pdf(preview_stack, monkeypatch, image_render_child, PAGE)
     (tmp_path / "statement.pdf").write_bytes(pdf)
     pages = [squash("".join(runs)) for runs in pdf_text(pdf)]
     # The page counter paints first on every page; drop it and read the content.
@@ -125,3 +127,18 @@ def test_a_printed_statement_has_no_controls_and_no_heading_at_a_page_foot(
     assert any(page.startswith(title) for page in content[1:] for title in titles), [
         page[:40] for page in content
     ]
+
+
+def test_an_entity_prints_under_a_key_that_holds_a_slash_and_a_percent_sign(
+    preview_stack, monkeypatch, image_render_child
+) -> None:
+    # The path as the app writes it for the key `AE:50% 1/2` (page-filters.ts,
+    # keySegment). It passes the export's route, its stored page, the renderer's
+    # request list and the render credential's, each of which decodes it.
+    page = "key_probe/AE:50%25 1%2F2"
+    pdf = export_pdf(preview_stack, monkeypatch, image_render_child, page)
+    text = squash("".join("".join(runs) for runs in pdf_text(pdf)))
+    assert "AE:50%1/2" in text, text
+    # No order has this key, and a print leaves out a section that read nothing.
+    # Orders here would belong to other products.
+    assert "Ordersofthiskey" not in text, text
