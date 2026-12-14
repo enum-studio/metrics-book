@@ -3,7 +3,9 @@ import pg from "pg";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import type { Principal } from "../access/principal.js";
 import { AnfraQueueTimeout } from "../semantic/engine.js";
-import { createRateLimiter } from "./rate-limit.js";
+import { readFileSync } from "node:fs";
+import { WARM_ACCOUNT_PREFIX } from "../semantic/query-admission.js";
+import { createRateLimiter, QUERY_RATE_LIMIT } from "./rate-limit.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { seedCatalog } from "../../test/catalog-fixture.js";
@@ -31,9 +33,26 @@ async function used(principal: Principal, count: number, bucket = "query") {
     [principal.kind, principal.id, count, bucket],
   );
 }
+// The answer warm-up's own account (answer-warm-up.ts warmPrincipal): the
+// service account schema refuses this prefix to every declared account.
+const warm: Principal = {
+  kind: "service_account",
+  id: "answer_warm_up_0123456789abcdef",
+  roles: ["viewer"],
+  attributes: {},
+  via: "api",
+  client_id: null,
+};
+const counted = async (principal: Principal, bucket = "query") =>
+  (
+    await pool.query<{ count: number }>(
+      "select coalesce(sum(count), 0)::int as count from query_rate where principal_kind = $1 and principal_id = $2 and bucket = $3",
+      [principal.kind, principal.id, bucket],
+    )
+  ).rows[0]?.count;
 afterAll(async () => {
   await pool.query("delete from query_rate where principal_id = any($1)", [
-    ["report_preview", "preview-allowance-other"],
+    ["report_preview", "preview-allowance-other", warm.id, "answer_warm_upx"],
   ]);
   await Promise.all([pool.end(), migrator.end(), auditPool.end()]);
 });
@@ -147,4 +166,58 @@ it("distinguishes a cancelled queue waiter from an engine deadline", () => {
   expect(new AnfraQueueTimeout(AbortSignal.timeout(30_000)).cancelled).toBe(
     false,
   );
+});
+
+it("lets only the warm-up's own account query uncounted, and counts its other buckets", async () => {
+  const limiter = createRateLimiter(pool, QUERY_RATE_LIMIT, {
+    warmUncounted: true,
+  });
+  // Past the limit already: the warm account's queries still pass, and add nothing.
+  await used(warm, 60);
+  expect((await limiter.peek(warm, "query", "dataset_query")).allowed).toBe(
+    true,
+  );
+  expect((await limiter.take(warm, "query", "dataset_query")).allowed).toBe(
+    true,
+  );
+  expect((await limiter.take(warm)).allowed).toBe(true);
+  expect(await counted(warm)).toBe(60);
+  // Any other bucket is counted and refused as for any account.
+  await used(warm, 120, "ops_request");
+  expect((await limiter.take(warm, "ops_request")).allowed).toBe(false);
+  expect(await counted(warm, "ops_request")).toBe(121);
+  // The same id as another kind, and a name beside the prefix, are counted.
+  const lookalikes: Principal[] = [
+    { ...warm, kind: "person" },
+    { ...warm, id: "answer_warm_upx" },
+  ];
+  for (const principal of lookalikes) {
+    await used(principal, 60);
+    expect(
+      (await limiter.peek(principal, "query", "dataset_query")).allowed,
+    ).toBe(false);
+    expect(
+      (await limiter.take(principal, "query", "dataset_query")).allowed,
+    ).toBe(false);
+  }
+  // A limiter that does not turn it on, as the API key and download ones,
+  // counts the warm account too.
+  expect((await createRateLimiter(pool).take(warm)).allowed).toBe(false);
+  expect(await counted(warm)).toBe(61);
+});
+
+it("refuses the warm-up's reserved prefix to a project's service account", () => {
+  const schema = JSON.parse(
+    readFileSync(
+      new URL(
+        "../access/schemas/service_accounts.schema.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as { items: { properties: { name: { pattern: string } } } };
+  const name = new RegExp(schema.items.properties.name.pattern, "u");
+  expect(name.test(warm.id)).toBe(false);
+  expect(name.test(`${WARM_ACCOUNT_PREFIX}x`)).toBe(false);
+  expect(name.test("answer_warm_upx")).toBe(true);
 });

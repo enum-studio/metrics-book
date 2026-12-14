@@ -33,7 +33,7 @@ function spans(
 }
 
 describe("a request's timing summary", () => {
-  it("counts overlapping time once and splits the total by the most specific stage", () => {
+  it("counts overlapping time once and splits the total by what runs", () => {
     const timing = spans([
       ["page_plan", 0, 20],
       ["catalog", 5, 15],
@@ -56,11 +56,13 @@ describe("a request's timing summary", () => {
       busy_ms: 32,
     });
     expect(summary.stages.audit).toEqual({ count: 2, wall_ms: 4, busy_ms: 6 });
+    // Planning yields to the catalog and Cerbos calls it makes, which share
+    // the two milliseconds they run together.
     expect(summary.critical_path).toEqual({
       warehouse: 22,
-      cerbos: 2,
+      cerbos: 1,
       audit: 4,
-      catalog: 8,
+      catalog: 9,
       anfra: 18,
       page_plan: 10,
       other: 16,
@@ -71,6 +73,30 @@ describe("a request's timing summary", () => {
     );
     expect(sum).toBeCloseTo(summary.total_ms, 5);
     expect(summary.spans).toBe(9);
+  });
+
+  it("shares time between work side by side, not between work and its own statements", () => {
+    const timing = spans([
+      // One query waits on its audit commit while another masks.
+      ["audit", 0, 10],
+      ["mask", 0, 10],
+      // A catalog read and the statement it runs.
+      ["catalog", 10, 20],
+      ["db", 12, 18],
+      // An anfra call waiting on its compile, beside a Cerbos decision.
+      ["anfra", 20, 30],
+      ["compile", 20, 30],
+      ["cerbos", 20, 30],
+    ]);
+    const summary = timing.summary(timing.origin + 30);
+    expect(summary.critical_path).toEqual({
+      audit: 5,
+      mask: 5,
+      catalog: 10,
+      compile: 5,
+      cerbos: 5,
+      other: 0,
+    });
   });
 
   it("clips spans to the request and keeps counting past its span limit", () => {

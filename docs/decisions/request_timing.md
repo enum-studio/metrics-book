@@ -31,10 +31,25 @@ A span is three entries in typed arrays, so recording allocates nothing per
 call; a request keeps at most 8,192 spans and counts what it drops. The
 summary is computed once, when it is shown: a sweep over the sorted span
 edges gives each stage's wall time (overlaps counted once) and the critical
-path. The critical path gives each instant of the request to the most
-specific stage running then, in the order of `STAGES`, so it adds up to the
-total and `other` is time no stage covers. Warehouse comes first, so the
-critical path's non-warehouse entries add up to `overhead_ms`.
+path. The critical path gives each instant of the request to what runs
+then, so it adds up to the total and `other` is time no stage covers. An
+instant with a query running in the warehouse is all warehouse, so the
+critical path's non-warehouse entries add up to `overhead_ms`. Any other
+instant is shared equally by the kinds of work running, each kind charged to
+its most specific stage in the order of `STAGES`. A kind is work that nests:
+anfra's compile step inside its call, and an app database statement (`db`)
+inside the store, masking, catalog or rate-limit call that runs it. Every
+other stage is a kind of its own, and planning (`page_plan`) yields to the
+calls it makes.
+
+Until 13 December 2026 every instant went to the most specific stage
+running, whatever ran beside it. A page read runs its queries in parallel
+lanes, so one query's audit wait beside another's masking or database reads
+was all audit. On the template's warm Profit read that charged audit 54 ms,
+while an api writing no audit rows at all was 16 ms faster. Shared, audit
+reads about 26 ms. No split of wall time is the time a stage costs: on a busy
+event loop, work removed lets the rest run sooner. Measure a fix by its read,
+not by this figure.
 
 Work shared between requests, such as a catalog snapshot one request starts
 and another waits on, is recorded in the request that started it; the other

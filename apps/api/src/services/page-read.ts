@@ -40,11 +40,13 @@ import type { PageAnswer } from "./pages.js";
 import {
   openPrepaidRead,
   payPrepaidBatch,
+  readsInBrowser,
   type DatasetCatalog,
   type PrepaidRead,
   type QueryAnswer,
   type QueryService,
 } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
 import type { RateLimiter } from "./rate-limit.js";
 import { ServiceError } from "./service-error.js";
 import {
@@ -531,7 +533,7 @@ export function createPageRead(deps: Deps) {
       const parsed = pageReadInput.safeParse(raw);
       const opening =
         parsed.success && !parsed.data.plan
-          ? openPrepaidRead(deps.limiter, principal)
+          ? openPrepaidRead(deps.limiter, principal, true)
           : undefined;
       // Planning's own refusal answers first; this one is then not needed.
       opening?.catch(() => undefined);
@@ -566,7 +568,7 @@ export function createPageRead(deps: Deps) {
       // dataset draws one more, as a goals read does. A plan runs nothing.
       const prepaid = input.plan
         ? undefined
-        : await (opening ?? openPrepaidRead(deps.limiter, principal));
+        : await (opening ?? openPrepaidRead(deps.limiter, principal, true));
       return {
         plan,
         /**
@@ -686,11 +688,16 @@ export function createPageRead(deps: Deps) {
       failed ??= { error };
       stopped.abort();
     };
+    // Each planned dataset's payment, begun as the read starts (below).
+    const payments = new Map<string, Promise<void>>();
     const run = (query: PlannedQuery, index: number) => async () => {
       if (sent.overflow) return;
       signal.throwIfAborted();
       try {
-        await payPrepaidBatch(prepaid, principal, query.dataset);
+        // A payment refused as the read started refuses the dataset's
+        // queries with it, and takes no second token.
+        await (payments.get(query.dataset) ??
+          payPrepaidBatch(prepaid, principal, query.dataset));
         // Each answer's lease ends once its parts are sent.
         const child = new AbortController();
         let handed = false;
@@ -821,6 +828,17 @@ export function createPageRead(deps: Deps) {
               requestId,
               place: { rank, read: requestId },
               resultWriters: writers,
+              // A browser session's read paid one token for all of it, its
+              // alerts' value queries included; any other caller pays each.
+              ...(readsInBrowser(principal) && {
+                query: async (asker, input, options) => {
+                  await payPrepaidBatch(prepaid, asker, input.dataset);
+                  return unstoredQuery(deps.queries)(asker, input, {
+                    ...options,
+                    prepaid,
+                  });
+                },
+              }),
             },
             signal,
           ),
@@ -840,6 +858,16 @@ export function createPageRead(deps: Deps) {
       if (deferred.length) await send({ deferred });
       for (const { block, part, error } of refused)
         await send({ block, part, error: refusalOf(error) });
+      // Every planned dataset's batch is paid now, in plan order and together,
+      // so a later batch's token is not a round trip on its first query's
+      // path; its queries still wait for it to clear. A read stopped early
+      // has paid for the batches it planned.
+      for (const dataset of new Set(planned.map((query) => query.dataset))) {
+        const payment = payPrepaidBatch(prepaid, principal, dataset);
+        // Awaited by the dataset's queries; a refusal is theirs to answer.
+        payment.catch(() => undefined);
+        payments.set(dataset, payment);
+      }
       // Top of the page first: an alerts block takes its place among the
       // planned queries by its priority, and the rank of the query after it.
       const work: (() => Promise<void>)[] = [];
@@ -892,6 +920,10 @@ export function createPageRead(deps: Deps) {
 }
 export type PageRead = ReturnType<typeof createPageRead>;
 
+/** Alert value queries one page read may run: two a rule, the period and its comparison. */
+export const MAX_PAGE_ALERT_QUERIES = 40;
+const ALERT_QUERIES_PER_RULE = 2;
+
 /**
  * The page's alerts blocks, top of the page first, each with the rules it
  * names as the screen sends them to `GET /api/v1/alerts`, and refused as that
@@ -906,6 +938,9 @@ function alertsBlocks(
 ): AlertsBlock[] {
   const found: AlertsBlock[] = [];
   let priority = 0;
+  // Alert queries of the blocks read so far, top of the page first: a block
+  // that would take the read past its cap is refused, and runs nothing.
+  let alertQueries = 0;
   for (const [sectionIndex, section] of sections.entries())
     for (const [blockIndex, entry] of section.blocks.entries()) {
       const block = `${String(sectionIndex)}.${String(blockIndex)}`;
@@ -925,6 +960,29 @@ function alertsBlocks(
             : [];
       if (names.length === 0) continue;
       const rules = alertRuleNames.safeParse(names.join(","));
+      if (rules.success) {
+        const asks = rules.data.length * ALERT_QUERIES_PER_RULE;
+        if (alertQueries + asks > MAX_PAGE_ALERT_QUERIES) {
+          found.push({
+            block,
+            priority: at,
+            refused: new ServiceError(
+              400,
+              "page.too_many_queries",
+              "This page's alerts need more queries than one page read may run.",
+              undefined,
+              {
+                field: "rules",
+                value: alertQueries + asks,
+                rule: `A page read runs at most ${String(MAX_PAGE_ALERT_QUERIES)} alert queries, ${String(ALERT_QUERIES_PER_RULE)} a rule.`,
+                suggestion: `Move this alerts block to a sub page: ${block}.`,
+              },
+            ),
+          });
+          continue;
+        }
+        alertQueries += asks;
+      }
       found.push(
         rules.success
           ? { block, priority: at, rules: rules.data }

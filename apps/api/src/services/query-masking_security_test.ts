@@ -3908,7 +3908,6 @@ describe("a query answer kept in memory", () => {
         readerShapes: () => Promise.resolve([]),
         logger: createLogger("error"),
         pauseMs: 0,
-        spacingMs: 0,
       });
       const scoped = (country: string): Principal => ({
         ...viewer(),
