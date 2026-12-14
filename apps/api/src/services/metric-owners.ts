@@ -72,7 +72,10 @@ export const metricBudget = z.object({
   /** The metric tag keys whose values name the teams that set it. */
   owners_from: z.array(z.string()),
   can_set: z.boolean(),
-  /** The person owns the target, but the action that sets it is kept for other roles. */
+  /**
+   * The person's role may write the target, but no set_budget action lets them:
+   * it is kept for other roles, or the project has none.
+   */
   owner_closed: z.boolean(),
 });
 export const metricOwnerRead = metricOwnersAnswer

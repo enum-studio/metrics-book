@@ -1481,13 +1481,37 @@ describe("a month's days", () => {
     expect(button("Save 1 target")).toBeDefined();
   });
 
+  it("drops a review that arrives after the view has changed", async () => {
+    seed(2027, []);
+    await show({ year: 2027 });
+    let finish: (value: Awaited<ReturnType<typeof answer>>) => void = () =>
+      undefined;
+    vi.spyOn(api, "POST").mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }) as ReturnType<typeof api.POST>,
+    );
+    await type("Target Jan 2027", "100");
+    await click("Review changes");
+    // The browser's Back, while the review is on its way.
+    await show({ year: 2027, grain: "quarter" });
+    await act(async () => {
+      finish(answer(1));
+      await Promise.resolve();
+    });
+    expect(button("Save 1 target")).toBeUndefined();
+    expect(container.querySelector("[data-review]")).toBeNull();
+  });
+
   it("tells an owner the action is kept for others", async () => {
     seed(2027, []);
     await show(
       { year: 2027 },
       { budget: { ...BUDGET, can_set: false, owner_closed: true } },
     );
-    expect(container.textContent).toContain("You own this target");
+    expect(container.textContent).toContain(
+      "this project has not opened target setting to it",
+    );
     expect(container.textContent).not.toContain("target owners and admins");
   });
 

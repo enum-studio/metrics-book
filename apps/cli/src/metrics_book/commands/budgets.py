@@ -140,6 +140,11 @@ def assignments(url: str | None) -> list[JsonObject]:
 
 
 def owners_text(details: dict[str, object]) -> str:
+    if not details["roles"]:
+        return (
+            f"{details['metric']}: no one can set it. Let its owners run "
+            "actions/set_budget.yml with owners: true."
+        )
     lines = [
         f"{details['metric']}: set by {', '.join(map(str, details['roles']))}"  # type: ignore[call-overload]
     ]

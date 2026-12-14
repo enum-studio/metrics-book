@@ -356,7 +356,7 @@ export function BudgetView({
   const ownerReason = budget.can_set
     ? null
     : budget.owner_closed
-      ? "You own this target, but this project lets only other roles set it. Ask an admin."
+      ? "Your role may set this target, but this project has not opened target setting to it. That changes in actions/set_budget.yml."
       : notOwnerReason(metric.tags, budget.owners_from);
   /** The targets at another grain that hold a period and are not being replaced. */
   const holding = (period: Period) =>
@@ -864,6 +864,11 @@ export function BudgetView({
       : []),
   ];
   const invalid = changed.some(({ key }) => problemFor(key) !== undefined);
+  // An answer that arrives after the person moved on belongs to no view here.
+  const viewNow = useRef(view);
+  useEffect(() => {
+    viewNow.current = view;
+  }, [view]);
   const send = async (dryRun: boolean) => {
     setBusy(true);
     setFailure(null);
@@ -877,14 +882,18 @@ export function BudgetView({
         dryRun,
         replacing.size > 0,
       );
-      if (dryRun) setReview(answer);
-      else {
-        setReview(null);
-        setDraft(null);
-        setSaved(true);
+      if (dryRun) {
+        if (viewNow.current === view) setReview(answer);
+      } else {
+        setDraft((now) => (now?.view === view ? null : now));
+        if (viewNow.current === view) {
+          setReview(null);
+          setSaved(true);
+        }
         await client.invalidateQueries({ queryKey: ["budget", "records"] });
       }
     } catch (error) {
+      if (viewNow.current !== view) return;
       setReview(null);
       if (!(error instanceof ApiError)) {
         setFailure(error instanceof Error ? error.message : String(error));

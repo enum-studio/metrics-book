@@ -660,6 +660,13 @@ def test_an_owner_role_no_action_names_is_a_warning(declared: Path) -> None:
         "warning",
         ["marketing_budget_owner"],
     )
+    # An approval beside it neither takes the blame nor hides the gap.
+    for keys in ({}, {"owners": False}, {"roles": ["marketing_budget_owner"]}):
+        approval = document | {"roles": ["admin"]} | keys
+        (declared / "actions/approve_budget.yml").write_text(yaml.safe_dump(approval))
+        [problem] = budget_problems(declared)
+        assert problem.path.name == "set_budget.yml"
+    (declared / "actions/approve_budget.yml").unlink()
     # Saying so closes the action on purpose.
     path.write_text(yaml.safe_dump(document | {"roles": roles, "owners": False}))
     assert budget_problems(declared) == []

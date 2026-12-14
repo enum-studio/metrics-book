@@ -723,13 +723,15 @@ def check_writes(
     for name, d in records.items():
         if d.document["edit"] != "owner":
             continue
-        setters = [
-            action
-            for action in definitions["actions"].values()
-            if action.document["target"].get("records") == name
-        ]
+        # The tab and `mb budgets` set targets through this one action, whatever
+        # other action, such as an approval, writes the type too.
+        setter = definitions["actions"].get("set_budget")
         # `owners` in the file says what is meant, false included.
-        if not setters or any("owners" in each.document for each in setters):
+        if (
+            setter is None
+            or setter.document["target"].get("records") != name
+            or "owners" in setter.document
+        ):
             continue
         attached = d.document.get("attach", {}).get("metrics", [])
         owned = (
@@ -747,14 +749,14 @@ def check_writes(
             for key in d.document.get("owners_from", [])
             for team in tag_values(field, key)
             for role in owner_roles(team)
-        }.difference(*(each.document["roles"] for each in setters))
+        }.difference(setter.document["roles"])
         if closed:
             refuse(
-                setters[0],
+                setter,
                 "owner_cannot_run",
                 "roles",
                 sorted(closed),
-                f"The owners of {name} records can run an action that writes them",
+                f"The owners of {name} records can run set_budget, which sets them",
                 "Add owners: true so every owner can run it, or owners: false "
                 "to keep it for its roles.",
                 area="budgets",

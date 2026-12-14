@@ -164,8 +164,8 @@ owner roles of the type's metrics into its roles. A tag and a role assignment
 are then all a new owner needs. An action without the key keeps its list, so
 `roles: [admin]` closes the targets to their owners, and an approval beside
 `set_budget` stays with the people it names. `mb check` warns
-(`budgets.owner_cannot_run`) when no action names an owner's role and none says
-`owners`, and `owners: false` says it is meant. An owner whom the action leaves
+(`budgets.owner_cannot_run`) when `set_budget` leaves out an owner's role and
+does not say `owners`, and `owners: false` says it is meant. An owner whom the action leaves
 out is told so on the tab. Running the action decides
 nothing about a metric: the record write does. A flat team whose name holds
 two underscores, such as `ops__emea`, gets no role from the build, since the

@@ -9382,9 +9382,12 @@ Extends "Period records and budget owners". The design is
   owners answer asks both questions and opens nothing: the write asks again.
 - **No read.** A folder role opens no dataset, model or value. An action still
   asks whether the person may query the metric's dataset before it writes.
-- **Residual.** A change to a metric's `domain:` tag changes who sets its
-  target. It is a reviewed change to `semantic/`, not to `access/`, so a
-  project that uses folder owners needs code owners on `semantic/` too.
+- **Residual.** A change to a tag `owners_from` reads, `domain:` or `budget:`,
+  changes who sets the metric's target. With `owners: true`, which the template
+  ships, a tag that names a new team opens the action to that team's role too,
+  though an admin still assigns the role. It is a reviewed change to
+  `semantic/`, not to `access/`, so a project with target owners needs code
+  owners on `semantic/` and `actions/` too.
 
 ### Approved access boundary, 7 November 2026
 

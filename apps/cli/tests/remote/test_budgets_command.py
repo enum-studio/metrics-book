@@ -705,3 +705,10 @@ def test_owners_leaves_out_a_role_the_action_is_closed_to(shop: Path) -> None:
     assert document["roles"] == ["admin"]
     assert document["closed_roles"] == ["finance_budget_owner"]
     assert [o["email"] for o in document["owners"]] == ["boss@example.com"]
+
+
+def test_owners_says_so_when_no_action_sets_the_target(shop: Path) -> None:
+    (shop / "actions/set_budget.yml").unlink()
+    result = CliRunner().invoke(app, ["budgets", "owners", "total_net_sales_excl_vat"])
+    assert result.exit_code == 0, result.output
+    assert "total_net_sales_excl_vat: no one can set it" in result.output

@@ -493,6 +493,7 @@ describe("the budget block of a metric's owners answer", () => {
       scale: SCALE,
       owners_from: ["budget"],
       can_set: true,
+      owner_closed: false,
     });
     expect(await budget(api, finance(), key(SPEND))).toEqual({
       record_type: BUDGET.name,
@@ -502,6 +503,7 @@ describe("the budget block of a metric's owners answer", () => {
       scale: SCALE,
       owners_from: ["budget"],
       can_set: false,
+      owner_closed: false,
     });
   });
 
@@ -544,9 +546,10 @@ describe("the budget block of a metric's owners answer", () => {
       [...RECORD_ACTIONS, elsewhere],
     ]) {
       const missing = createMetricBudget(real, { ...CATALOG, actions });
-      expect((await missing(api, as(2, ["admin"]), key(SALES)))?.can_set).toBe(
-        false,
-      );
+      expect(await missing(api, as(2, ["admin"]), key(SALES))).toMatchObject({
+        can_set: false,
+        owner_closed: true,
+      });
     }
   });
 
