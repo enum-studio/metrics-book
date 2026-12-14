@@ -771,6 +771,26 @@ it("a newer prune with nothing pending clears an old waiting entry", async () =>
   }
 });
 
+it("a run that skipped its load says so first", async () => {
+  const caller = await person(["viewer", "ops_reader"]);
+  const loaded = await seed(1, { job: "chain" });
+  const skipped = await seed(1, { job: "chain" });
+  await migrator.query(
+    "insert into run_step(run_id,name,kind,started_at,wall_ms,status,detail) values($1,'load','ops',now(),0,'skipped',$2)",
+    [skipped, { skip_load: true }],
+  );
+  expect((await work.run(caller, skipped)).items[0]).toEqual({
+    kind: "load",
+    name: "load",
+    values: { status: "skipped" },
+  });
+  expect(
+    (await work.run(caller, loaded)).items.filter(
+      (item) => item.kind === "load",
+    ),
+  ).toEqual([]);
+});
+
 it("last_passed exposes counts to ops readers and keys only to dataset readers", async () => {
   const caller = await person(["viewer", "ops_reader"]);
   const type = `note_${randomUUID().replaceAll("-", "")}`;

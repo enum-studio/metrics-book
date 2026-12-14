@@ -80,7 +80,7 @@ it("puts failing checks first in amber and folds the passing ones into one line"
           passed: false,
           evidence: "failed",
           suggestion:
-            "Run a successful transform of the current Git SHA within 24 hours.",
+            "Run a chain that loads the sources, on the current Git SHA, within 24 hours.",
         },
         {
           ...check,
@@ -115,7 +115,7 @@ it("puts failing checks first in amber and folds the passing ones into one line"
     "Transform freshness fails: the last transform of this Git SHA failed. Must be <= 24 h.",
   );
   expect(failing[1]?.textContent).toContain(
-    "Run a successful transform of the current Git SHA within 24 hours.",
+    "Run a chain that loads the sources, on the current Git SHA, within 24 hours.",
   );
   // A command inside a suggestion is code, and the sentence ends.
   expect(failing[2]?.querySelector("code")?.textContent).toBe(

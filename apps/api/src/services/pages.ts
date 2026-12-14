@@ -1,3 +1,4 @@
+import { segmentKey } from "@metrics-book/charts/page-filters";
 import type { Pool } from "pg";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
@@ -267,7 +268,7 @@ export function createPageService({
           (segment, index) => index === at || segment === parts[index],
         )
       ) {
-        found.push({ page, value: parts[at] ?? "" });
+        found.push({ page, value: segmentKey(parts[at] ?? "") });
         break;
       }
     }

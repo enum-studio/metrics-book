@@ -960,6 +960,10 @@ downloads the stored PNG. JSON names its UTC `rendered_at` and deployed `git_sha
 local edits appear only after deployment and a chain run.
 Export with `mb page export partners/overview --markdown --out overview.md --json`.
 Repeat `--filter country=DK` for filters, and use `--parameter P-1` for an entity.
+A dimension filter in `shell.yml` may set `default: DK`, one value: each page that
+lists the filter opens on it, in the web app, page reads, exports and `get_page`.
+A page that leaves the filter out of its `filters` is not narrowed. To read every
+value, clear it: `--filter country=`, or `filters: {"country": []}` in a call.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`
@@ -1318,6 +1322,12 @@ wait for the first to finish and retry.
 An incremental model whose column was removed or changed type is rebuilt from
 scratch on a deployment, in the jobs service, only when a person asks for it:
 `mbr run chain --args '{"full_refresh": true}' --json`.
+
+A change to a model's code needs no new rows. On a deployment, when a person
+asks for it, a chain can build only what changed from the rows already loaded:
+`mbr run chain --args '{"select": "fct_orders+", "skip_load": true}' --json`.
+It refuses unless the last load finished for every source. Load times stay
+those of that load. A change to a pipeline needs a chain that loads.
 
 `mb dev up --with-monitoring --json` starts the baseline, provisions throwaway
 credentials through the local dev API, then starts the six-service

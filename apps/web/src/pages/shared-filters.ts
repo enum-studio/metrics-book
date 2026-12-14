@@ -36,7 +36,8 @@ function cleanValues(parsed: unknown): SharedFilters {
   return Object.fromEntries(
     Object.entries(parsed as Record<string, unknown>).flatMap(
       ([name, value]): [string, string | string[]][] =>
-        isText(value)
+        // An empty text is a dimension's default the person cleared.
+        isText(value) || value === ""
           ? [[name, value]]
           : Array.isArray(value) && value.length > 0 && value.every(isText)
             ? [[name, [...value]]]
@@ -109,15 +110,17 @@ const ANY_DAY = { today: "2026-01-01", weekStarts: "monday" };
 
 /**
  * The value the shared state keeps for one filter: one the filter can take,
- * set explicitly and not its default. Anything else is not stored.
+ * set explicitly and not its default. Anything else is not stored. A
+ * dimension whose default was cleared is kept as "", as the address holds it.
  */
 export function sharedValue(
   filter: ShellFilter,
   value: string | string[] | undefined,
 ): string | string[] | undefined {
   if (value === undefined) return undefined;
-  const chosen = pageFilters([filter], { [filter.name]: value }, ANY_DAY);
-  const otherwise = pageFilters([filter], {}, ANY_DAY);
+  const context = { ...ANY_DAY, shown: [filter.name] };
+  const chosen = pageFilters([filter], { [filter.name]: value }, context);
+  const otherwise = pageFilters([filter], {}, context);
   switch (filter.kind) {
     case "period":
       return chosen.period === otherwise.period ? undefined : chosen.period;
@@ -129,7 +132,12 @@ export function sharedValue(
         : chosen.currency;
     case "dimension": {
       const values = chosen.dimensions[filter.name] ?? [];
-      return values.length > 0 ? values : undefined;
+      const opens = otherwise.dimensions[filter.name] ?? [];
+      return JSON.stringify(values) === JSON.stringify(opens)
+        ? undefined
+        : values.length > 0
+          ? values
+          : "";
     }
   }
 }
