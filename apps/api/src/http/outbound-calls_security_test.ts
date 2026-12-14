@@ -91,6 +91,8 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-plan.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/page-read.ts", "pageFilters"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "guideRanges"],
+    // The rail's badges take their default range from it: date text, no transport.
+    ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "pageFilters"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "rangeFilter"],
     // profit-and-loss.ts: pure statement helpers and AQL text; it imports only page-filters.ts.
     ["@metrics-book/charts/page-filters", "packages/charts/src/profit-and-loss.ts", "rangeFilter"],
@@ -159,6 +161,14 @@ const FILE_IMPORTS = new Set(
     // The warm-up keys each page by the same request text a reader's page
     // read sends; pageReadRequest only builds that string.
     ["@metrics-book/charts/page-queries", "services/answer-warm-up.ts", "pageReadRequest"],
+    // What a visit asks beside its page, built by the functions the browser
+    // uses. HOME_TILE_VIEW is a constant; the others pick from the lists they
+    // are given or build request text. None of them sends anything.
+    ["@metrics-book/charts/page-queries", "services/visit-queries.ts", "HOME_TILE_VIEW"],
+    ["@metrics-book/charts/page-queries", "services/visit-queries.ts", "keyNumbers"],
+    ["@metrics-book/charts/page-queries", "services/visit-queries.ts", "pageReadRequest"],
+    ["@metrics-book/charts/page-queries", "services/visit-queries.ts", "railBadges"],
+    ["@metrics-book/charts/page-queries", "services/visit-queries.ts", "railRequests"],
     ["ajv/dist/2020.js", "db/delivery-configuration.ts", "Ajv2020"],
     ["ajv/dist/2020.js", "services/notification-settings.ts", "Ajv2020"],
     ["drizzle-orm/node-postgres", "auth/page-export-render.ts", "drizzle"],
