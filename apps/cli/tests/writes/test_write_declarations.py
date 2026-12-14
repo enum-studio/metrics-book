@@ -529,6 +529,7 @@ def test_alert_accepts_a_range(declared: Path, when: dict[str, object]) -> None:
             "when.at_most",
         ),
         ({"above": float("nan")}, "when.above"),
+        ({"above": 10**400}, "when.above"),
         ({"below": float("inf")}, "when.below"),
         ({"above": 50, "at_most": float("inf")}, "when.at_most"),
         ({"below": 50, "at_least": float("-inf")}, "when.at_least"),

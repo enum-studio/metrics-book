@@ -222,7 +222,7 @@ export function createPersonalAlerts(deps: {
             field: "when",
             rule: "personal alert condition",
             suggestion:
-              "Use change with against, above with at_most, or below with at_least, with finite numbers a JSON reader keeps apart.",
+              "Use change with against, above with at_most, or below with at_least, with numbers of at most 100 digits.",
           },
         );
       throw unavailable(cause);

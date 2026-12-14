@@ -1,8 +1,8 @@
 """Check write declarations against AML and each other's declared limits."""
 
 import json
-import math
 import re
+import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from difflib import get_close_matches
@@ -802,10 +802,10 @@ def check_writes(
                     nearest(dim, available, "Omit by to check the total."),
                 )
         when = doc["when"]
-        # JSON has no NaN or infinity, so no bound may be one.
+        # JSON has no NaN or infinity, and JavaScript reads a larger integer as one.
         finite = True
         for edge in ("above", "below", "at_most", "at_least"):
-            if edge in when and not math.isfinite(float(when[edge])):
+            if edge in when and not (abs(when[edge]) <= sys.float_info.max):
                 finite = False
                 refuse(
                     d,
