@@ -341,13 +341,17 @@ it.each(["timeout", "transport", "wrapped_timeout"])(
 
 it("loads anfra's datasets again in the background when anfra restarts or comes up after the api, never on an unhealthy answer", async () => {
   const shown: string[] = [];
+  let showHangs = false;
   const compiled: string[] = [];
   const anfra = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk: Buffer) => (body += chunk.toString()));
     request.on("end", () => {
       if (request.url?.includes("compile")) compiled.push(body);
-      if (request.url?.includes("show")) shown.push(body);
+      if (request.url?.includes("show")) {
+        shown.push(body);
+        if (showHangs) return;
+      }
       response
         .writeHead(200, { "content-type": "application/json" })
         .end(JSON.stringify({ sql: "select 1" }));
@@ -419,6 +423,22 @@ it("loads anfra's datasets again in the background when anfra restarts or comes 
     await settle();
     expect(compiled).toHaveLength(2);
     expect(shown).toHaveLength(2);
+    // Closing ends a read ahead that anfra does not answer.
+    showHangs = true;
+    queries.forgetDefinitions?.();
+    const ahead = queries.warmDefinitions?.(["restart_probe_dataset"]);
+    await vi.waitFor(() => {
+      expect(shown).toHaveLength(3);
+    });
+    await runtime.close();
+    expect(
+      await Promise.race([
+        ahead,
+        settle()
+          .then(settle)
+          .then(() => "still reading"),
+      ]),
+    ).toBe(0);
   } finally {
     anfra.closeAllConnections();
     await runtime.close();

@@ -418,6 +418,32 @@ it("gives a reader who waits on another's read its answer when the other leaves,
   expect(stalled.read.shows).toBe(2);
   hangs.open();
   expect(await warming).toBe(1);
+
+  // The read that answers a failed one can hang too: whoever waits on it
+  // leaves it as well.
+  const fails = gate();
+  const retried = gate();
+  const twice = service({
+    beforeShow: async (call) => {
+      if (call === 2) await retried.opened;
+      if (call !== 1) return;
+      await fails.opened;
+      throw new Error("anfra did not answer");
+    },
+  });
+  const failing = twice.queries.warmDefinitions?.([dataset]);
+  await expect.poll(() => twice.read.shows).toBe(1);
+  const waiting = [
+    (await joined(() => ask(twice.queries, GOVERNED)))(),
+    (await joined(() => ask(twice.queries, GOVERNED)))(),
+  ];
+  fails.open();
+  expect(await failing).toBe(0);
+  expect(await Promise.race(waiting)).toHaveProperty("answer");
+  expect(twice.read.shows).toBe(3);
+  retried.open();
+  for (const each of await Promise.all(waiting))
+    expect(each).toHaveProperty("answer");
 }, 120_000);
 
 it("reads no definitions ahead once the api closes", async () => {

@@ -1817,24 +1817,26 @@ export function createQueryService(deps: QueryDeps): QueryService {
     const kept = governedKept.get(dataset);
     if (kept !== undefined && kept.sync === sync) return kept;
     const none: Governed = { names: new Set<string>() };
-    const shared = governedReads.get(dataset)?.sync === sync;
-    if (!shared)
-      return (
-        (await untilAborted(readDefinitions(dataset, sync), signal)) ?? none
+    // It waits for another's read only so long. One that failed, maybe for a
+    // reason of its moment, is asked once more; one that hangs it leaves, and
+    // asks on its own.
+    for (let asked = 0; asked < 2; asked += 1) {
+      if (governedReads.get(dataset)?.sync !== sync)
+        return (
+          (await untilAborted(readDefinitions(dataset, sync), signal)) ?? none
+        );
+      const read = await untilAborted(
+        readDefinitions(dataset, sync),
+        AbortSignal.any([
+          signal,
+          AbortSignal.timeout(SHARED_DEFINITIONS_WAIT_MS),
+        ]),
       );
-    const read = await untilAborted(
-      readDefinitions(dataset, sync),
-      AbortSignal.any([
-        signal,
-        AbortSignal.timeout(SHARED_DEFINITIONS_WAIT_MS),
-      ]),
-    );
-    if (read?.definition !== undefined) return read;
-    if (signal.aborted) return none;
-    // The other's read hangs, so this query asks on its own.
-    if (read === undefined) return showDefinitions(dataset, signal);
-    // It failed, maybe for a reason of its moment: this query asks once more.
-    return (await untilAborted(readDefinitions(dataset, sync), signal)) ?? none;
+      if (read?.definition !== undefined) return read;
+      if (signal.aborted) return none;
+      if (read === undefined) return showDefinitions(dataset, signal);
+    }
+    return none;
   }
 
   async function unappliedFields(
