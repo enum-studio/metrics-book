@@ -19,6 +19,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 from collections.abc import Sequence
@@ -30,10 +31,13 @@ from metrics_book.assets import ASSETS
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 
+# The SQL below writes these three names as literal text; test_lake.py keeps
+# them equal to it. A name that varies goes through _identifier().
 EXTENSION = "ducklake"
 # The name dbt-duckdb attaches the lake under, and the schema its marts live in.
 ALIAS = "lake"
 SCHEMA = "marts"
+PLAIN_NAME = re.compile(r"[a-z_][a-z0-9_]*", re.ASCII)
 # Beside the build file: the catalog and its data path.
 FOLDER = "lake"
 # A plain DuckDB file a reader that must not load the extension (the agent-eval
@@ -143,7 +147,7 @@ def extension_directory() -> Path:
             with duckdb.connect(
                 config={**CLOSED, "extension_directory": str(folder)}
             ) as connection:
-                connection.execute(f"install {EXTENSION}")
+                connection.execute("install ducklake")
         except duckdb.Error as error:
             raise _unpinned(
                 "install",
@@ -205,6 +209,24 @@ def _literal(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
+def _identifier(name: str) -> str:
+    """A quoted SQL name: ATTACH binds no alias. Only a plain lowercase name
+    passes; its quotes are doubled all the same."""
+    if not PLAIN_NAME.fullmatch(name):
+        raise ValueError(f"{name[:80]!r} is not a plain lowercase name")
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _attach_statement(folder: Path, *, read_only: bool, moved: bool, alias: str) -> str:
+    options = f"data_path {_literal(data_path(folder))}"
+    if read_only:
+        options += ", read_only"
+    if read_only or moved:
+        options += ", override_data_path true"
+    catalog = _literal("ducklake:" + str(catalog_of(folder)))
+    return f"attach {catalog} as {_identifier(alias)} ({options})"
+
+
 def config() -> dict[str, str | bool | int | float | list[str]]:
     """DuckDB's connection options for a session that loads the lake: the pinned
     extension's folder, and nothing installed or loaded unasked."""
@@ -223,16 +245,23 @@ def attach(
     connection opened with config(). A lake keeps the data path it was made
     with; read_only, or moved for a lake copied there to write in, reads its
     files where they now are."""
-    connection.execute(f"load {EXTENSION}")
-    options = f"data_path {_literal(data_path(folder))}"
-    if read_only:
-        options += ", read_only"
-    if read_only or moved:
-        options += ", override_data_path true"
+    connection.execute("load ducklake")
     connection.execute(
-        f"attach {_literal('ducklake:' + str(catalog_of(folder)))} "
-        f"as {alias} ({options})"
+        _attach_statement(folder, read_only=read_only, moved=moved, alias=alias)
     )
+
+
+def _plain_attach_statement(path: Path, *, read_only: bool) -> str:
+    options = " (read_only)" if read_only else ""
+    return f"attach {_literal(str(path))} as lake{options}"
+
+
+def attach_plain(
+    connection: duckdb.DuckDBPyConnection, path: Path, *, read_only: bool = False
+) -> None:
+    """Attaches the plain DuckDB file at path (PLAIN_FILE) as `lake`, for a
+    reader that must not load the extension: the agent-eval verdict."""
+    connection.execute(_plain_attach_statement(path, read_only=read_only))
 
 
 def connect(
@@ -256,8 +285,8 @@ def prepare(folder: Path, *, moved: bool = False) -> None:
     with connect(folder, moved=moved) as connection:
         if new:
             for option, value in SET_AT_CREATION:
-                connection.execute(f"call {ALIAS}.set_option(?, ?)", [option, value])
-        connection.execute(f"create schema if not exists {ALIAS}.{SCHEMA}")
+                connection.execute("call lake.set_option(?, ?)", [option, value])
+        connection.execute("create schema if not exists lake.marts")
 
 
 def maintain(folder: Path, *, small_file_bytes: int = SMALL_FILE_BYTES) -> None:
@@ -266,13 +295,13 @@ def maintain(folder: Path, *, small_file_bytes: int = SMALL_FILE_BYTES) -> None:
     ones left as they are (D4 step 2). No CHECKPOINT: on a DuckLake it runs a
     full merge_adjacent_files, which would merge the large files too."""
     with connect(folder) as connection:
-        connection.execute(f"call ducklake_flush_inlined_data('{ALIAS}')")
+        connection.execute("call ducklake_flush_inlined_data('lake')")
         connection.execute(
-            f"call ducklake_rewrite_data_files('{ALIAS}', delete_threshold => 0)"
+            "call ducklake_rewrite_data_files('lake', delete_threshold => 0)"
         )
         connection.execute(
-            f"call ducklake_merge_adjacent_files('{ALIAS}', "
-            f"max_file_size => {int(small_file_bytes)})"
+            "call ducklake_merge_adjacent_files('lake', max_file_size => ?)",
+            [int(small_file_bytes)],
         )
 
 
@@ -291,8 +320,8 @@ def mart_files(folder: Path) -> dict[str, list[Path]]:
         found: dict[str, list[Path]] = {}
         for table in tables:
             rows = connection.execute(
-                f"select data_file from ducklake_list_files('{ALIAS}', ?, "
-                f"schema => '{SCHEMA}')",
+                "select data_file from ducklake_list_files('lake', ?, "
+                "schema => 'marts')",
                 [table],
             ).fetchall()
             found[table] = sorted(Path(path) for (path,) in rows)

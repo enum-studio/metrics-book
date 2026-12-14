@@ -38,6 +38,9 @@ from typing import Any, NoReturn
 
 import duckdb
 
+# The SQL below writes these two names as literal text: a name in SQL text is
+# either a literal or quoted by identifier(). lake_step_sql_security_test.py
+# keeps the constants equal to that text.
 ALIAS = "lake"
 SCHEMA = "marts"
 CATALOG = "lake.ducklake"
@@ -131,9 +134,30 @@ class Channel:
 
 
 def quote(text: str) -> str:
+    """A SQL string literal, for a path ATTACH cannot bind."""
     if "\x00" in text:
         refuse("lake.path", "a path holds NUL")
     return "'" + text.replace("'", "''") + "'"
+
+
+def identifier(name: str) -> str:
+    """A quoted SQL name, for a table DROP cannot bind. Only a plain lowercase
+    name passes; its quotes are doubled all the same."""
+    if not IDENTIFIER.fullmatch(name):
+        refuse("lake.identifier", f"{name[:80]!r} is not a plain table name")
+    return '"' + name.replace('"', '""') + '"'
+
+
+def attach_statement(folder: Path) -> str:
+    """ATTACH binds no parameter, so the catalog and data paths are quoted."""
+    catalog = quote("ducklake:" + str(folder / CATALOG))
+    data = quote(str(folder / DATA) + "/")
+    return f"attach {catalog} as lake (data_path {data})"
+
+
+def drop_statement(name: str) -> str:
+    """DROP binds no parameter, so the table's name is quoted."""
+    return f"drop table lake.marts.{identifier(name)}"
 
 
 def attach(folder: Path, extension: str, memory: str, threads: int) -> Any:
@@ -148,10 +172,7 @@ def attach(folder: Path, extension: str, memory: str, threads: int) -> Any:
     }
     connection = duckdb.connect(config=config)
     connection.load_extension("ducklake")
-    connection.execute(
-        f"attach {quote('ducklake:' + str(folder / CATALOG))} as {ALIAS} "
-        f"(data_path {quote(str(folder / DATA) + '/')})"
-    )
+    connection.execute(attach_statement(folder))
     # The extension is loaded and the lake attached: nothing this step runs may
     # change a setting, such as the folders DuckDB may read, from here on.
     connection.execute("set lock_configuration = true")
@@ -174,9 +195,9 @@ def live_files(connection: Any) -> dict[str, list[tuple[str, int]]]:
     sorted by the path beneath the data folder, which a file's index counts in."""
     rows = connection.execute(
         "select t.table_name, s.path || t.path || f.path, f.file_size_bytes "
-        f"from __ducklake_metadata_{ALIAS}.ducklake_data_file f "
-        f"join __ducklake_metadata_{ALIAS}.ducklake_table t using (table_id) "
-        f"join __ducklake_metadata_{ALIAS}.ducklake_schema s using (schema_id) "
+        "from __ducklake_metadata_lake.ducklake_data_file f "
+        "join __ducklake_metadata_lake.ducklake_table t using (table_id) "
+        "join __ducklake_metadata_lake.ducklake_schema s using (schema_id) "
         "where f.end_snapshot is null and t.end_snapshot is null "
         "and s.end_snapshot is null and s.schema_name = ? "
         "and f.path_is_relative and t.path_is_relative and s.path_is_relative "
@@ -199,14 +220,14 @@ def remove_unserved(connection: Any, channel: Channel) -> None:
     served = set(json.loads(channel.frame(CHUNK)))
     tables = connection.execute(
         "select table_name from information_schema.tables "
-        f"where table_catalog = {quote(ALIAS)} and table_schema = ?",
+        "where table_catalog = 'lake' and table_schema = ?",
         [SCHEMA],
     ).fetchall()
     for (name,) in tables:
         if name not in served:
             if not IDENTIFIER.fullmatch(name):
                 refuse("lake.prepare_refused", f"the lake has a table named {name!r}")
-            connection.execute(f"drop table {ALIAS}.{SCHEMA}.{name}")
+            connection.execute(drop_statement(name))
 
 
 def missing_files(
@@ -305,8 +326,8 @@ def prepare(arguments: list[str]) -> None:
     try:
         if size == 0:
             for option, value in SET_AT_CREATION:
-                connection.execute(f"call {ALIAS}.set_option(?, ?)", [option, value])
-            connection.execute(f"create schema if not exists {ALIAS}.{SCHEMA}")
+                connection.execute("call lake.set_option(?, ?)", [option, value])
+            connection.execute("create schema if not exists lake.marts")
         if size != 0:
             remove_unserved(connection, channel)
         marts = live_files(connection)
@@ -316,21 +337,21 @@ def prepare(arguments: list[str]) -> None:
         snapshots = {
             row[0]
             for row in connection.execute(
-                f"select snapshot_id from {ALIAS}.snapshots()"
+                "select snapshot_id from lake.snapshots()"
             ).fetchall()
         }
         newest = max(snapshots)
         expired = sorted(snapshots - kept - {0, newest})
         if expired:
             connection.execute(
-                f"call ducklake_expire_snapshots({quote(ALIAS)}, versions => ?)",
+                "call ducklake_expire_snapshots('lake', versions => ?)",
                 [expired],
             )
         connection.execute(
-            f"call ducklake_cleanup_old_files({quote(ALIAS)}, cleanup_all => true)"
+            "call ducklake_cleanup_old_files('lake', cleanup_all => true)"
         )
         connection.execute(
-            f"call ducklake_delete_orphaned_files({quote(ALIAS)}, cleanup_all => true)"
+            "call ducklake_delete_orphaned_files('lake', cleanup_all => true)"
         )
         # No `checkpoint`: with auto_compact on it runs the full merge, which
         # rewrites every file under the target size each run. Closing the
@@ -342,7 +363,7 @@ def prepare(arguments: list[str]) -> None:
 def check_options(connection: Any) -> None:
     rows = connection.execute(
         "select option_name, value, scope, scope_entry "
-        f"from {ALIAS}.options() order by 1, 3, 4"
+        "from lake.options() order by 1, 3, 4"
     ).fetchall()
     for name, value, scope, entry in rows:
         if name in IGNORED:
@@ -363,10 +384,10 @@ def space_needed(connection: Any) -> int:
     of every mart that has a delete or a small file, counted once."""
     row = connection.execute(
         "select coalesce(sum(f.file_size_bytes), 0) "
-        f"from __ducklake_metadata_{ALIAS}.ducklake_data_file f "
+        "from __ducklake_metadata_lake.ducklake_data_file f "
         "where f.end_snapshot is null "
         "and (f.file_size_bytes < ? or exists (select 1 "
-        f"from __ducklake_metadata_{ALIAS}.ducklake_delete_file d "
+        "from __ducklake_metadata_lake.ducklake_delete_file d "
         "where d.data_file_id = f.data_file_id and d.end_snapshot is null))",
         [SMALL_FILE_BYTES],
     ).fetchone()
@@ -394,17 +415,18 @@ def maintain(arguments: list[str]) -> None:
                 [ALIAS, SCHEMA],
             ).fetchall()
         ]
-        connection.execute(f"call ducklake_flush_inlined_data({quote(ALIAS)})")
+        connection.execute("call ducklake_flush_inlined_data('lake')")
         for table in tables:
-            for call in (
-                "ducklake_rewrite_data_files({}, {}, schema => {}, "
+            connection.execute(
+                "call ducklake_rewrite_data_files('lake', ?, schema => 'marts', "
                 "delete_threshold => 0)",
-                "ducklake_merge_adjacent_files({}, {}, schema => {}, "
-                f"max_file_size => {SMALL_FILE_BYTES})",
-            ):
-                connection.execute(
-                    "call " + call.format(quote(ALIAS), quote(table), quote(SCHEMA))
-                )
+                [table],
+            )
+            connection.execute(
+                "call ducklake_merge_adjacent_files('lake', ?, schema => 'marts', "
+                "max_file_size => ?)",
+                [table, SMALL_FILE_BYTES],
+            )
     finally:
         connection.close()
 

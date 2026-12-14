@@ -150,3 +150,11 @@ def parquet(con, table, path):
     ddl.copy_to_parquet(con, query=f"select * from {table}", target=path)
     # ok: no-sql-built-by-string-formatting-python
     ddl.copy_to_parquet(con, "select * from orders where id = $id", path, {"id": 1})
+    # ruleid: no-sql-built-by-string-formatting-python
+    ddl.create_view_as(con, "marts", "orders", f"select * from {table}")
+    # ruleid: no-sql-built-by-string-formatting-python
+    ddl.create_view_as(con, "marts", "orders", body="select * from " + table)
+    # ruleid: no-sql-built-by-string-formatting-python
+    ddl.equals_bound(con, f"({table})", 1)
+    # ok: no-sql-built-by-string-formatting-python
+    ddl.equals_bound(con, "map {1: 'a'}", 1)

@@ -517,9 +517,7 @@ def publish_and_serve(base: Path) -> str:
     folder = lake.folder_of(base / "build/build.duckdb")
     lake.prepare(folder)
     with lake.connect(folder) as connection:
-        connection.execute(
-            f"create table {lake.ALIAS}.{lake.SCHEMA}.daily as select 7 as orders"
-        )
+        connection.execute("create table lake.marts.daily as select 7 as orders")
     lake.maintain(folder)
     mart = {
         "resource_type": "model",

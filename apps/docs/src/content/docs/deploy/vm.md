@@ -14,6 +14,7 @@ The operator runs every step on a production host or in a production account. Th
 Complete [the shared preparation](/docs/deploy/#prepare-a-project) on the VM, including secrets, sign-in and the local image build.
 Point your domain's DNS records at the VM.
 Allow inbound 80 and 443 for Caddy, and restrict SSH to your administration network.
+Allow UDP 443 as well: Caddy [serves HTTP/3 by default](https://caddyserver.com/docs/caddyfile/options#protocols), which needs fewer round trips to connect, and browsers stay on HTTP/2 when that port is closed.
 Leave the api bound to `127.0.0.1:3000`; publish no database, Cerbos or anfra port.
 Expect Docker's Server version to be at least 28.
 Keep crash handlers away from every container's memory and secrets: run `sudo systemctl disable --now apport.service`, put `kernel.core_pattern = core` and `fs.suid_dumpable = 0` in `/etc/sysctl.d/90-metrics-book.conf`, then run `sudo sysctl --system`.
