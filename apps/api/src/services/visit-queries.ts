@@ -159,7 +159,7 @@ export function createHomeReads(deps: {
           values.read(
             principal,
             `${dataset}.${name}`,
-            HOME_TILE_VIEW,
+            { compare: HOME_TILE_VIEW.compare },
             undefined,
             requestId,
           ),

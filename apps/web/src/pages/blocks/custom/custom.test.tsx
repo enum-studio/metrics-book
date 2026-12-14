@@ -474,3 +474,28 @@ it("gives block text a sans-serif font when the theme sends none", () => {
   expect(style).toContain("font:var(--anfra-type-body,");
   expect(style).toMatch(/sans-serif\)\}/u);
 });
+
+it.each([
+  [{}, "320px"],
+  [{ height: 1008 }, "1008px"],
+])("draws a block with inputs %o %s high", (inputs, height) => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  act(() => {
+    root.render(
+      <CustomFrame
+        {...props}
+        inputs={inputs}
+        script=""
+        data={[]}
+        datasets={{}}
+        actions={[]}
+        brand={DEFAULT_NUMBER_BRAND}
+      />,
+    );
+  });
+  expect(container.querySelector("iframe")?.style.height).toBe(height);
+  act(() => {
+    root.unmount();
+  });
+});
