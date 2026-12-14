@@ -1,4 +1,5 @@
-import { pageCsv } from "../../page-csv";
+import { isDecimal } from "@metrics-book/charts";
+import { pageCsv, type PageCsv } from "../../page-csv";
 import {
   QueryObserver,
   queryOptions,
@@ -15,12 +16,20 @@ import {
 import {
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
+  joinTableRows,
   partNames,
+  readableAliases,
   readPlansTable,
+  refuseSharedKeyMask,
+  tableColumnsQuery,
   tableDataset,
   passOverHidden,
   tableDatasetOrder,
+  tableParts,
   tableQuery as tableAql,
+  tableText,
+  tableTotal,
+  tableTotalQuery,
   type TableSchema,
   type TableLayout,
 } from "@metrics-book/charts/page-queries";
@@ -125,20 +134,19 @@ async function plannedTable(
   }
 }
 
-/** Every row of the answer: its first page, then each next one. */
-async function collectTable(
+type Fields = readonly { name: string; alias: string }[];
+
+/** Every row of an answer by field name: its first page, then each next one. */
+async function everyRow(
   signal: AbortSignal,
-  anonymous: boolean,
   answer: QueryAnswer,
-  layout: TableLayout,
-  formats: Record<string, string | null>,
-  source?: PartSource,
+  fields: Fields,
 ) {
   const rows: TableRow[] = [];
   const rawRows: (typeof answer.result.records)[number][] = [];
   const add = (result: typeof answer.result) => {
     rawRows.push(...result.records);
-    const positions = layout.fields.map(({ name, alias }) => ({
+    const positions = fields.map(({ name, alias }) => ({
       name,
       index: result.fields.indexOf(alias),
     }));
@@ -156,27 +164,75 @@ async function collectTable(
     add(next.result);
     cursor = next.next_cursor;
   }
-  const capped = anonymous && rows.length > ANONYMOUS_TABLE_ROWS;
-  if (capped) {
-    rows.length = ANONYMOUS_TABLE_ROWS;
-    rawRows.length = ANONYMOUS_TABLE_ROWS;
-  }
   const types = Object.fromEntries(
-    layout.fields.map((field) => [
+    fields.map((field) => [
       field.name,
       answer.columns.find((column) => column.name === field.alias)
         ?.semantic_type ?? null,
     ]),
   );
-  return {
-    rows,
-    capped,
-    data: { columns: answer.columns, rows: rawRows },
-    key: layout.key,
-    formats,
-    types,
-    csv: pageCsv(answer, source, partNames.table),
+  return { answer, fields, rows, rawRows, types };
+}
+
+/** One of a table's queries, and how to send it when the page read did not. */
+type TableRead = {
+  part: string;
+  dataset: string;
+  aql: string;
+  fields: Fields;
+  limit?: number;
+  page_size?: number;
+};
+
+export type TableAnswer = {
+  rows: TableRow[];
+  capped: boolean;
+  data: {
+    columns: QueryAnswer["columns"];
+    rows: QueryAnswer["result"]["records"];
   };
+  key: string;
+  /** The Total row, for a table with `totals`; a text or date metric is null. */
+  totals?: TableRow;
+  formats: Record<string, string | null>;
+  types: Record<string, string | null>;
+  /** The stored answer's CSV; null when `tableCsv` writes it from the rows. */
+  csv: PageCsv | null;
+};
+
+/**
+ * The CSV of a table the server holds no single result for: one that joins
+ * datasets or has a Total row. Its columns read as the server's CSV writes
+ * them: the query's names as headings, and text that a spreadsheet would run
+ * as a formula quoted.
+ */
+export function tableCsv({
+  rows,
+  totals,
+  types,
+}: Pick<TableAnswer, "rows" | "totals" | "types">): string {
+  const names = Object.keys(types);
+  const cell = (value: unknown) => {
+    let written = tableText(value);
+    if (
+      typeof value === "string" &&
+      !isDecimal(value) &&
+      /^[=+\-@\t\r]/u.test(written)
+    )
+      written = `'${written}`;
+    return /[",\r\n]/u.test(written)
+      ? `"${written.replaceAll('"', '""')}"`
+      : written;
+  };
+  return [
+    readableAliases(names),
+    ...rows.map((row) => names.map((name) => row[name])),
+    ...(totals === undefined
+      ? []
+      : [names.map((name, index) => (index === 0 ? "Total" : totals[name]))]),
+  ]
+    .map((line) => `${line.map(cell).join(",")}\r\n`)
+    .join("");
 }
 
 export const tableQuery = (
@@ -186,10 +242,10 @@ export const tableQuery = (
   recordKey?: string,
   viewer?: PageViewer,
   descriptors?: PageMetricDescriptors,
-  /** The page read's `table` part, which answers the first page when the read planned this query. */
+  /** The page read's `table` part, whose block's parts answer each query's first page when the read planned this table. */
   source?: PartSource,
 ) =>
-  queryOptions<Awaited<ReturnType<typeof collectTable>>>({
+  queryOptions<TableAnswer>({
     ...readKeyed(
       [
         "pages",
@@ -209,30 +265,185 @@ export const tableQuery = (
       const columns = columnsOf(inputs);
       const metrics = columns.filter((column) => column.kind === "metric");
       const anonymous = viewer === "anonymous";
-      const definitionsFor = (dataset: string) =>
+      const definitionsFor = (main: string) =>
         Promise.all(
-          metrics.map(
-            async (column) =>
+          metrics.map(async (column) => {
+            const dataset = column.dataset ?? main;
+            return (
               descriptors?.[`${dataset}.${column.name}`] ??
               (await metricDefinition(
                 client,
                 { metric: column.name, dataset },
                 viewer,
-              )),
+              ))
+            );
+          }),
+        );
+      type Definitions = Awaited<ReturnType<typeof definitionsFor>>;
+      const dateOf = (defs: Definitions, metric: string | undefined) =>
+        defs[metrics.findIndex((column) => column.name === metric)]?.values
+          ?.date ?? null;
+      /** An answer's rows, its later pages read as one page read. */
+      const rowsFrom = (first: QueryAnswer, fields: Fields) =>
+        first.next_cursor === null
+          ? everyRow(signal, first, fields)
+          : pageRead(client, signal, () => everyRow(signal, first, fields));
+      /** One query's rows: the page read's answer when it planned this table. */
+      const readRows = async (
+        planned: boolean,
+        { part, dataset, aql, fields, limit, page_size }: TableRead,
+      ) => {
+        if (planned && source !== undefined)
+          return rowsFrom(await pagePart(client, source, part, signal), fields);
+        // The query and its pages are one page read. Nothing inside may
+        // call pageRead again: nested reads could fill the allowance and stall.
+        return pageRead(client, signal, async () =>
+          everyRow(
+            signal,
+            await read(
+              api.POST("/api/v1/query", {
+                signal,
+                body: {
+                  dataset,
+                  aql,
+                  // One row past the cap tells a cut table from one that fits.
+                  ...(limit !== undefined && { limit }),
+                  ...(page_size !== undefined && { page_size }),
+                  input: scopedInput(filters.input, parameter),
+                },
+              }),
+            ),
+            fields,
           ),
         );
-      const formatsOf = (defs: readonly { format?: string | null }[]) =>
-        Object.fromEntries(
+      };
+      type Rows = Awaited<ReturnType<typeof everyRow>>;
+      /**
+       * The whole table from its main query: its other datasets' columns and
+       * its totals read beside it, then joined on the row key.
+       */
+      const collect = async (
+        planned: boolean,
+        reading: Promise<Rows>,
+        layout: TableLayout,
+        definitions: Definitions,
+      ): Promise<TableAnswer> => {
+        const parts = tableParts(inputs, layout.dataset);
+        const others = parts.slice(1).map(({ dataset, metrics }) => ({
+          metrics,
+          query: {
+            part: partNames.tableColumns(dataset),
+            dataset,
+            ...tableColumnsQuery(layout.key, metrics, {
+              anonymous,
+              date: dateOf(definitions, metrics[0]),
+              range: filters.range,
+            }),
+          },
+        }));
+        const totals =
+          inputs.totals === true
+            ? parts
+                .filter(({ metrics }) => metrics.length > 0)
+                .map(({ dataset, metrics }) => ({
+                  part: partNames.tableTotal(dataset),
+                  dataset,
+                  ...tableTotalQuery(metrics, {
+                    date: dateOf(definitions, metrics[0]),
+                    range: filters.range,
+                  }),
+                }))
+            : [];
+        const [main, joined, summed] = await Promise.all([
+          reading,
+          Promise.all(
+            others.map(async ({ metrics, query }) => ({
+              metrics,
+              dataset: query.dataset,
+              limit: query.limit,
+              ...(await readRows(planned, query)),
+            })),
+          ),
+          Promise.all(totals.map((query) => readRows(planned, query))),
+        ]);
+        const capped = anonymous && main.rows.length > ANONYMOUS_TABLE_ROWS;
+        if (capped) {
+          main.rows.length = ANONYMOUS_TABLE_ROWS;
+          main.rawRows.length = ANONYMOUS_TABLE_ROWS;
+        }
+        const formats = Object.fromEntries(
           metrics.map((column, index) => [
             column.name,
-            defs[index]?.format ?? null,
+            definitions[index]?.format ?? null,
           ]),
         );
-      const collect = (
-        first: QueryAnswer,
-        layout: TableLayout,
-        formats: Record<string, string | null>,
-      ) => collectTable(signal, anonymous, first, layout, formats, source);
+        const answer = {
+          capped,
+          key: layout.key,
+          formats,
+          ...(inputs.totals === true && {
+            totals: Object.fromEntries(
+              summed.flatMap(({ rows: [row] }) =>
+                Object.entries(row ?? {}).map(([name, value]) => [
+                  name,
+                  tableTotal(value),
+                ]),
+              ),
+            ),
+          }),
+        };
+        if (joined.length === 0)
+          return {
+            ...answer,
+            rows: main.rows,
+            data: { columns: main.answer.columns, rows: main.rawRows },
+            types: main.types,
+            csv:
+              inputs.totals === true
+                ? null
+                : pageCsv(main.answer, source, partNames.table),
+          };
+        refuseSharedKeyMask(
+          main.answer.masked_fields,
+          layout.fields.find(({ name }) => name === layout.key)?.alias ?? "",
+        );
+        const rows = joinTableRows(layout.key, main.rows, joined);
+        const added = joined.flatMap(({ metrics }) => metrics);
+        return {
+          ...answer,
+          rows,
+          data: {
+            columns: [
+              ...main.answer.columns,
+              // The first field is the row key the join used.
+              ...joined.flatMap(({ answer, fields }) =>
+                fields
+                  .slice(1)
+                  .flatMap(({ name, alias }) =>
+                    answer.columns
+                      .filter((column) => column.name === alias)
+                      .map((column) => ({ ...column, name })),
+                  ),
+              ),
+            ],
+            rows: main.rawRows.map((row, index) => [
+              ...row,
+              ...added.map(
+                (name) => (rows[index]?.[name] ?? null) as (typeof row)[number],
+              ),
+            ]),
+          },
+          types: {
+            ...main.types,
+            ...Object.fromEntries(
+              joined.flatMap(({ metrics, types }) =>
+                metrics.map((name) => [name, types[name] ?? null]),
+              ),
+            ),
+          },
+          csv: null,
+        };
+      };
       // A planned table's layout comes with its answer, so its dataset's
       // schema is read only for a table the read left to read its own.
       if (source !== undefined) {
@@ -242,10 +453,13 @@ export const tableQuery = (
             : await plannedTable(client, source, signal);
         if (first?.table_layout !== undefined) {
           const layout = first.table_layout;
-          const formats = formatsOf(await definitionsFor(layout.dataset));
-          return first.next_cursor === null
-            ? collect(first, layout, formats)
-            : pageRead(client, signal, () => collect(first, layout, formats));
+          const definitions = await definitionsFor(layout.dataset);
+          return collect(
+            true,
+            rowsFrom(first, layout.fields),
+            layout,
+            definitions,
+          );
         }
       }
       const named = tableDataset(inputs);
@@ -293,11 +507,11 @@ export const tableQuery = (
         if (tableAql(inputs, detail, { ...options, date: null }) === null)
           continue;
         const definitions = await definitionsFor(dataset);
-        const formats = formatsOf(definitions);
-        const built = tableAql(inputs, detail, {
-          ...options,
-          date: definitions[0]?.values?.date ?? null,
-        });
+        const date = dateOf(
+          definitions,
+          tableParts(inputs, dataset)[0].metrics[0],
+        );
+        const built = tableAql(inputs, detail, { ...options, date });
         if (built === null) continue;
         const { aql, key, aliases, measures, limit, page_size } = built;
         // The page read plans the table's query without a record key: a
@@ -305,41 +519,21 @@ export const tableQuery = (
         // deciding by the same rule, plans nothing for it.
         const planned =
           source !== undefined &&
-          readPlansTable(inputs, detail, {
-            ...options,
-            date: definitions[0]?.values?.date ?? null,
-          });
+          readPlansTable(inputs, detail, { ...options, date });
         const layout = { dataset, key, fields: [...aliases, ...measures] };
-        return planned
-          ? await pagePart(client, source, partNames.table, signal).then(
-              (first) =>
-                first.next_cursor === null
-                  ? collect(first, layout, formats)
-                  : pageRead(client, signal, () =>
-                      collect(first, layout, formats),
-                    ),
-            )
-          : // The query and its pages are one page read. Nothing inside may
-            // call pageRead again: nested reads could fill the allowance and stall.
-            await pageRead(client, signal, async () =>
-              collect(
-                await read(
-                  api.POST("/api/v1/query", {
-                    signal,
-                    body: {
-                      dataset,
-                      aql,
-                      // One row past the cap tells a cut table from one that fits.
-                      limit,
-                      page_size,
-                      input: scopedInput(filters.input, parameter),
-                    },
-                  }),
-                ),
-                layout,
-                formats,
-              ),
-            );
+        return collect(
+          planned,
+          readRows(planned, {
+            part: partNames.table,
+            dataset,
+            aql,
+            fields: layout.fields,
+            limit,
+            page_size,
+          }),
+          layout,
+          definitions,
+        );
       }
       throw new Error(
         named === undefined

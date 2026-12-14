@@ -90,6 +90,8 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-asks.ts", "trendRanges"],
     ["@metrics-book/charts/page-filters", "services/page-plan.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/page-read.ts", "pageFilters"],
+    ["@metrics-book/charts/page-filters", "services/page-export-scope.ts", "keySegment"],
+    ["@metrics-book/charts/page-filters", "services/pages.ts", "segmentKey"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "guideRanges"],
     // The rail's badges take their default range from it: date text, no transport.
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "pageFilters"],
@@ -117,7 +119,6 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/profit-and-loss", "services/page-asks.ts", "statementLines"],
     ["@metrics-book/charts/profit-and-loss", "services/page-asks.ts", "statementParts"],
     ["@metrics-book/charts/profit-and-loss", "services/page-metric-names.ts", "statementLines"],
-    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "columnsOf"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "drawnByScript"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "partNames"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "readPlansTable"],
@@ -142,6 +143,9 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "pivotQuery"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableDataset"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableDatasetOrder"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableColumnsQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableParts"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableTotalQuery"],
     // A tile's breakdown: AQL text, grouped tiles, a label and a reading of
     // the api's own warnings. None of them awaits or fetches.
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownAql"],
@@ -164,6 +168,21 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableDataset"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableDatasetOrder"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableLabel"],
+    // A table of several datasets: each joins or sorts rows already read, or
+    // builds AQL text; TableJoinError is the refusal a join gives.
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "compareTableKeys"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "joinTableRows"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "refuseSharedKeyMask"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableColumnsQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "TableJoinError"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableParts"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableRecordKey"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableSortKey"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotal"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotalQuery"],
+    // Compares an entity page's value with its own placeholder.
+    ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "noEntity"],
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "pageReadRequest"],
     // The warm-up keys each page by the same request text a reader's page
     // read sends; pageReadRequest only builds that string.

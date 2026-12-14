@@ -120,6 +120,7 @@ const EVENT: components["schemas"]["AuditPage"]["events"][number] = {
   impersonation_id: null,
   metrics: null,
   preview_actor_id: null,
+  prefetch_id: null,
   request_id: "4a606038-582b-4674-a8ea-529555a956ab",
   session_id: null,
   status: "passed",

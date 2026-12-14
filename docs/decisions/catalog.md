@@ -92,6 +92,13 @@ Either way it leaves out `dbt_project_evaluator`, which `mb check` runs on its
 own. Compiling an evaluator rule queries the project's exceptions seed, and a
 generation built without that seed would stop the catalog.
 
+A run that built a selection compiled only that, so dbt compiles the project
+again here. It leaves the generic tests out: they are most of the nodes, and
+only the public demo publishes their SQL, so only there they are compiled.
+Every model, snapshot and singular test is compiled, which is what the policy
+tag check and the lineage read. Adding something that reads a generic test's
+compiled SQL means removing this exclusion.
+
 Stops being right when catalog must describe definitions from a different
 target than the published build, or dbt changes its no-compile artifact contract.
 

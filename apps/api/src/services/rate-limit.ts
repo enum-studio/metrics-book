@@ -45,6 +45,12 @@ export const BROWSER_READ_RATE_LIMIT: RateLimit = {
   limit: 240,
   windowSeconds: 60,
 };
+/**
+ * A read ahead of a click is refused, and not counted, once this many of the
+ * window's browser tokens are taken, so the pages a person opens always have
+ * the rest.
+ */
+export const PREFETCH_BELOW = 120;
 /** Visits a person may record in a minute: every resource page they open. */
 export const RECENT_VISIT_RATE_LIMIT: RateLimit = {
   limit: 120,
@@ -77,11 +83,14 @@ export type Taken =
   { allowed: true } | { allowed: false; retryAfter: number; first?: boolean };
 
 export interface RateLimiter {
-  /** Only dataset queries opt into the preview allowance; search shares the counter. */
+  /**
+   * Only dataset queries opt into the preview allowance; search shares the
+   * counter. A `prefetch` is counted only while PREFETCH_BELOW holds.
+   */
   take(
     principal: Principal,
     bucketOrFirstRefusal?: RateBucket | boolean,
-    purpose?: "dataset_query",
+    purpose?: "dataset_query" | "prefetch",
   ): Promise<Taken>;
   /**
    * Says whether one more take would fit the principal's window, and counts
@@ -105,6 +114,16 @@ const COUNT = `with window_of as (
   do update set count = query_rate.count + $5::int
   returning count, ceil(extract(epoch from
     (window_start + make_interval(secs => $3::int) - now())))::int as retry_after`;
+
+// One statement, so two prefetches at once cannot both take the last place.
+const COUNT_PREFETCH = `with window_of as (
+    select to_timestamp(floor(extract(epoch from now()) / $3::int) * $3::int) as start
+  )
+  insert into query_rate (principal_kind, principal_id, window_start, count, bucket)
+  select $1, $2, start, 1, $4 from window_of
+  on conflict (bucket, principal_kind, principal_id, window_start)
+  do update set count = query_rate.count + 1 where query_rate.count < $5::int
+  returning count`;
 
 const PEEK = `with window_of as (
     select to_timestamp(floor(extract(epoch from now()) / $3::int) * $3::int) as start
@@ -270,7 +289,7 @@ export function createRateLimiter(
     async take(
       principal,
       bucketOrFirstRefusal: RateBucket | boolean = "query",
-      purpose?: "dataset_query",
+      purpose?: "dataset_query" | "prefetch",
     ) {
       if (principal.kind === "anonymous" && hasAnonymousAdmission())
         return { allowed: true };
@@ -281,6 +300,19 @@ export function createRateLimiter(
           : "query";
       if (options.warmUncounted === true && warmQuery(principal, bucket))
         return { allowed: true };
+      if (purpose === "prefetch") {
+        const { windowSeconds } = limitsFor(principal, bucket);
+        const { rows } = await pool.query(COUNT_PREFETCH, [
+          principal.kind,
+          principal.id,
+          windowSeconds,
+          bucket,
+          PREFETCH_BELOW,
+        ]);
+        return rows.length === 1
+          ? { allowed: true }
+          : { allowed: false, retryAfter: windowSeconds };
+      }
       const limits = limitsFor(principal, bucket, purpose);
       const row = await count(principal, limits.windowSeconds, bucket);
       // A principal's first query of a window is when old windows go.

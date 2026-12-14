@@ -1,9 +1,21 @@
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useParams } from "@tanstack/react-router";
 import type { SubPage } from "../pages/data";
 import { NAV_ROW } from "./tree";
 
 /** The address of a page's own screen. */
 export const pageAddress = (path: string) => `/pages/${path}`;
+
+/**
+ * The open address, written as `pageAddress` writes it: the router keeps a
+ * colon or a percent sign in a key encoded, and a page's path does not.
+ */
+export function useOpenAddress() {
+  const { _splat } = useParams({ strict: false });
+  const pathname = useLocation({ select: (location) => location.pathname });
+  return _splat !== undefined && pathname.startsWith("/pages/")
+    ? pageAddress(_splat)
+    : pathname;
+}
 
 /** Whether the open address is one of these sub pages. */
 export const subPageOpen = (subpages: readonly SubPage[], pathname: string) =>
@@ -21,7 +33,7 @@ export function SubPages({
   subpages: readonly SubPage[];
   compact?: boolean;
 }) {
-  const pathname = useLocation({ select: (location) => location.pathname });
+  const pathname = useOpenAddress();
   if (compact || subpages.length === 0) return null;
   return (
     <ul className="mt-px mb-1 ml-2.5 flex basis-full flex-col gap-px border-l border-border pl-1">

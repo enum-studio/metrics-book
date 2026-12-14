@@ -5,7 +5,6 @@ import type {
 } from "@metrics-book/charts/page-filters";
 import { trendRanges } from "@metrics-book/charts/page-filters";
 import {
-  columnsOf,
   drawnByScript,
   mapDataset,
   mapMetricPlanned,
@@ -19,11 +18,14 @@ import {
   seriesAql,
   statementLabel,
   statementQuery,
+  tableColumnsQuery,
   tableDataset,
   passOverHidden,
   tableDatasetOrder,
+  tableParts,
   tableQuery,
   tableRecordKey,
+  tableTotalQuery,
   trendTabPlanned,
   type PartPeriod,
   type TableSchema,
@@ -459,8 +461,8 @@ export async function pageAsks(
       const date = await refusing(part, dateOf(ref));
       if (date !== null) asks.push(scalar(part, ref, date, range));
     } else if (kind === "table") {
-      const table = await refusing(partNames.table, tableAsk(inputs));
-      if (table !== null) asks.push(own(partNames.table, table));
+      const planned = await refusing(partNames.table, tableAsks(inputs));
+      for (const { part, ...ask } of planned) asks.push(own(part, ask));
     } else if (kind === "map") {
       for (const { part, ...ask } of await mapAsks(inputs))
         asks.push(own(part, ask));
@@ -598,15 +600,13 @@ export async function pageAsks(
   }
 
   /**
-   * A table's own query, on the dataset it names, else the first that holds
-   * all it reads, else the first that holds its rows, as the browser finds
-   * it, passing over a dataset whose schema cannot be read; null when the browser reads the table itself.
+   * A table's queries. Its rows come from the dataset it names, else the
+   * first that holds all it reads, else the first that holds its rows, as the
+   * browser finds it, passing over a dataset whose schema cannot be read.
+   * Each other dataset its metric columns name is one query more, and so is
+   * each dataset's Total row. None when the browser reads the table itself.
    */
-  async function tableAsk(inputs: Readonly<Record<string, unknown>>) {
-    const metrics = columnsOf(inputs).filter(
-      (column) => column.kind === "metric",
-    );
-    const first = metrics.at(0);
+  async function tableAsks(inputs: Readonly<Record<string, unknown>>) {
     const named = tableDataset(inputs);
     const all = named === undefined ? await lookups.datasets() : [named];
     const filterFields = input.filters.map((filter) => filter.field);
@@ -631,10 +631,15 @@ export async function pageAsks(
       };
       if (tableQuery(inputs, schema, { ...options, date: null }) === null)
         continue;
-      const date =
-        first === undefined
-          ? null
-          : await dateOf({ dataset, metric: first.name });
+      const parts = tableParts(inputs, dataset);
+      const dates = await Promise.all(
+        parts.map(({ dataset, metrics: [metric] }) =>
+          metric === undefined
+            ? Promise.resolve(null)
+            : dateOf({ dataset, metric }),
+        ),
+      );
+      const date = dates[0] ?? null;
       const built = tableQuery(inputs, schema, { ...options, date });
       if (built === null) continue;
       const recordKey = tableRecordKey(
@@ -643,8 +648,9 @@ export async function pageAsks(
         context.anonymous,
       );
       if (!readPlansTable(inputs, schema, { ...options, date, recordKey }))
-        return null;
-      return {
+        return [];
+      const main = {
+        part: partNames.table as string,
         dataset,
         aql: built.aql,
         tableLayout: {
@@ -657,6 +663,38 @@ export async function pageAsks(
         limit: built.limit,
         page_size: built.page_size,
       };
+      const others = parts.slice(1).map(({ dataset, metrics }, index) => {
+        const { aql, limit, page_size } = tableColumnsQuery(
+          built.key,
+          metrics,
+          { ...options, date: dates[index + 1] ?? null },
+        );
+        return {
+          part: partNames.tableColumns(dataset),
+          dataset,
+          aql,
+          limit,
+          page_size,
+        };
+      });
+      const totals =
+        inputs.totals === true
+          ? parts.flatMap(({ dataset, metrics }, index) =>
+              metrics.length === 0
+                ? []
+                : [
+                    {
+                      part: partNames.tableTotal(dataset),
+                      dataset,
+                      aql: tableTotalQuery(metrics, {
+                        ...options,
+                        date: dates[index] ?? null,
+                      }).aql,
+                    },
+                  ],
+            )
+          : [];
+      return [main, ...others, ...totals];
     }
     throw new ServiceError(
       400,

@@ -272,7 +272,11 @@ const deps = {
 // The page read's route mounts only with its service. Nothing here reaches
 // it: every request below has no credential, or a junk one the route's own
 // credential check refuses, before the service is called.
-const app = createApp({ ...deps, pageRead: { start: unreachable } });
+const app = createApp({
+  ...deps,
+  pageRead: { start: unreachable },
+  openedPages: { record: unreachable },
+});
 const FONT = "acme-400.woff2";
 const FONT_PATH = `/brand/fonts/${FONT}`;
 const brandedApp = createApp({
@@ -861,6 +865,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/page-exports/:id",
   "/api/v1/pages/:path{.+?}",
   "/api/v1/pages/:path{.+}/export",
+  "/api/v1/pages/:path{.+}/opened",
   "/api/v1/pages/:path{.+}/preview",
   "/api/v1/pages/:path{.+}/read",
   "/api/v1/quality",
@@ -936,7 +941,10 @@ describe("every REST endpoint", () => {
     // contract routes; pages_security_test.ts proves it refuses without a credential.
     // 137: /api/v1/me/saved/blocks, a block put in a person's space;
     // rest/space_security_test.ts proves it takes only a person's own sign-in.
-    expect(paths.size).toBe(137);
+    // 138: /api/v1/pages/*/opened, a page read ahead and then opened. The walk
+    // above proves it refuses without a credential, and
+    // rest/page-read_security_test.ts whose read it takes.
+    expect(paths.size).toBe(138);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -981,6 +989,7 @@ describe("every REST endpoint", () => {
       "/api/v1/sync/:name/discard",
       "/api/v1/verify/review",
       "/api/v1/pages/:path{.+}/read",
+      "/api/v1/pages/:path{.+}/opened",
     ])
       expect(paths.has(path), path).toBe(true);
     expect(paths.has("/api/v1/me")).toBe(true);

@@ -19,6 +19,7 @@ import { createNotificationDelivery } from "./services/notification-delivery.js"
 import { createDeliveryReconciliation } from "./services/delivery-reconciliation.js";
 import { createMyMetrics } from "./services/my-metrics.js";
 import { createGoalsService } from "./services/goals.js";
+import { createOpenedPages } from "./services/page-prefetch.js";
 import { createPageRead } from "./services/page-read.js";
 import {
   createCompilePagesAhead,
@@ -724,6 +725,12 @@ const pageRead = createPageRead({
   alerts: alertService,
   limiter,
 });
+const openedPages = createOpenedPages({
+  pool: limiterPool,
+  audit,
+  limiter,
+  hurry: anfraAdmission.hurry,
+});
 // The pages' planner (compile-pages-ahead.ts): catalog and page services of
 // its own, which decide for it alone and keep no audit row, and a page read
 // that plans and runs nothing. It plans a page only while no reader waits,
@@ -775,6 +782,7 @@ const answerWarmUp = createAnswerWarmUp({
 warmUpRef.current = answerWarmUp;
 const app = createApp({
   pageRead,
+  openedPages,
   goals: createGoalsService({
     pages,
     catalog: catalogService,
