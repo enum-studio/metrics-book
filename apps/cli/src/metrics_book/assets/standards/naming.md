@@ -115,6 +115,32 @@ and each currency is its own column in the mart. A metric in another
 currency sums that column, so it is a metric of its own, named with the
 currency. No metric, query or report converts an amount.
 
+### Breakdowns are not metrics
+
+A metric by a field is the same metric, and anfra splits it at query time. So
+a metric never names a value or a field it is cut by. The query names both the
+metric and the field:
+
+- Right: one metric `number_of_orders`, and
+  `explore { dimensions { fct_orders_base__orders.sales_channel } measures { number_of_orders } }`.
+- Wrong: `number_of_orders_by_channel`, `number_of_web_orders`,
+  `number_of_orders_on_weekends`, and a mart per breakdown that counts the
+  orders again.
+
+This holds for what people see too. A page asks for a metric and a field: a
+`table` with the field as rows, a `pivot` for two fields, a `trend`. A column,
+tile or chart that shows one slice is no reason for a metric. When the field
+does not exist, add it: a column on the fact, or on the dimension it joins.
+
+A slice is a metric of its own only when the business knows it by its own name
+and decides by it, or when a calculation needs it, such as a ratio that
+filters its numerator alone. `cancellation_rate` is one: cancelled orders over
+all orders.
+
+`mb check` warns with `semantic.breakdown_metric` when a metric is another
+metric of its dataset with a filter on one field, or its name ends in `_by_`
+and a dimension. It does not see a slice built on a measure of its own.
+
 A different calculation is a different metric, with its own name.
 `total_net_sales_after_returns_excl_vat` subtracts returns, so it is a new
 metric, never a variant of `total_net_sales_excl_vat`.

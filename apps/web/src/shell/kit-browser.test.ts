@@ -644,6 +644,77 @@ describe("a DataTable in the app", () => {
   }, 60_000);
 });
 
+/** A matrix's markup (data-table.tsx with `matrix`), wider than a phone. */
+const MATRIX_COLUMNS = ["Net sales", "Orders", "Return rate", "Markdown"];
+const matrixTable = `<div class="data-matrix"><div class="table-frame mb-table" tabindex="0" role="region" aria-label="Rows"><table role="table" aria-label="Rows" class="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Channel</th>${MATRIX_COLUMNS.map((name) => `<th role="columnheader" scope="col" class="mb-table-num"><span class="data-heading"><button>${name}</button></span></th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.map(([name, value]) => `<tr role="row" class="data-row"><th role="rowheader" scope="row" class="data-title break-words"><div class="data-title-text">${name}</div></th>${MATRIX_COLUMNS.map(() => `<td role="cell" class="data-cell break-words mb-table-num"><div class="data-value">€${value}.00</div></td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+
+describe("a matrix in the app", () => {
+  it("stays a table at every width, its first column held while the rest scrolls", async () => {
+    const cases: [viewport: number, width: number, scrolls: boolean][] = [
+      [1920, 1400, false],
+      [1280, 960, false],
+      [1280, 300, true],
+      [1000, 960, false],
+      [768, 720, false],
+      [375, 343, true],
+    ];
+    for (const [viewport, width, scrolls] of cases) {
+      const tab = await open(
+        "app",
+        `${routeSheets}<div style="width:${String(width)}px">${matrixTable}</div>`,
+        viewport,
+      );
+      try {
+        const what = `${String(width)} at ${String(viewport)}`;
+        const measured = await tab.evaluate(async () => {
+          const frame = document.querySelector(".table-frame");
+          const title = document.querySelector("tr.data-row .data-title");
+          const last = document.querySelector("tr.data-row td:last-child");
+          const corner = document.querySelector("thead th");
+          if (!frame || !title || !last || !corner) throw new Error("No table");
+          const rule = getComputedStyle(corner).borderInlineEndColor;
+          const line = getComputedStyle(corner).borderBottomColor;
+          frame.scrollLeft = frame.scrollWidth;
+          await new Promise(requestAnimationFrame);
+          const box = frame.getBoundingClientRect();
+          const held = title.getBoundingClientRect();
+          const row = title.closest("tr");
+          return {
+            row: row && getComputedStyle(row).display,
+            lines: [...document.querySelectorAll("tr.data-row > *")].map(
+              (cell) => Math.round(cell.getBoundingClientRect().top),
+            ),
+            head: corner.getBoundingClientRect().height,
+            scrolled: frame.scrollLeft > 0,
+            held: Math.abs(held.left - box.left) < 1,
+            // At the end of the scroll the last column is whole.
+            end: last.getBoundingClientRect().right <= box.right + 1,
+            page:
+              document.documentElement.scrollWidth <=
+              document.documentElement.clientWidth,
+            // The held column is ruled off in the rows' own line colour.
+            rule: rule === line,
+            tap: row?.getBoundingClientRect().height ?? 0,
+          };
+        });
+        expect(measured.row, what).toBe("table-row");
+        // Each row's cells share one line of the grid.
+        expect(new Set(measured.lines).size, what).toBe(rows.length);
+        expect(measured.head, what).toBeGreaterThan(20);
+        expect(measured.scrolled, what).toBe(scrolls);
+        expect(measured.held, what).toBe(true);
+        expect(measured.end, what).toBe(true);
+        expect(measured.page, what).toBe(true);
+        expect(measured.rule, what).toBe(scrolls);
+        if (viewport === 375)
+          expect(measured.tap, what).toBeGreaterThanOrEqual(44);
+      } finally {
+        await tab.close();
+      }
+    }
+  }, 60_000);
+});
+
 /** WCAG's contrast ratio of two `rgb(r, g, b)` colours. */
 function contrast(one: string, two: string): number {
   const luminance = (colour: string) => {

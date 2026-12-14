@@ -148,3 +148,30 @@ it("opens a linked row through its title's one link and leaves the rest alone", 
   );
   expect(plain?.classList.contains("link-card")).toBe(false);
 });
+
+it("keeps a matrix a table: its header names the values, so no cell carries a card's label", () => {
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <DataTable
+        label="Brands"
+        matrix
+        head={[
+          "Brand",
+          { label: "Sales", heading: <button>Sales</button>, card: "Sales" },
+        ]}
+      >
+        <DataRow cells={["Nordlys", "10"]} />
+      </DataTable>,
+    );
+  });
+  expect(document.querySelector(".data-table")).toBeNull();
+  expect(document.querySelector(".data-matrix tr.data-row")).not.toBeNull();
+  expect(document.querySelector("[data-label]")).toBeNull();
+  expect(
+    document.querySelector(".data-card-label, .data-heading-text"),
+  ).toBeNull();
+  expect(document.querySelector("thead th:last-child")?.textContent).toBe(
+    "Sales",
+  );
+});

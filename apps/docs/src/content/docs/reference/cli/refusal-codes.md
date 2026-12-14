@@ -151,6 +151,7 @@ and add a line under Changes. Do not delete the row.
 | `areas.unknown_domain` | current |
 | `areas.unknown_metric` | current |
 | `run.failed` | current |
+| `semantic.breakdown_metric` | current |
 | `semantic.format_invalid` | current |
 | `semantic.importance_required` | current |
 | `semantic.moves_with_form` | current |
@@ -1023,6 +1024,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `profit_and_loss` block: a total or group whose lines do not add up to its
   sum in `metric_tree.yml`, a metric on two lines, a second base line, or more
   than 40 lines.
+- 2026-12-14: `semantic.breakdown_metric` added, a warning. The metric is
+  another metric of its dataset with a filter on one field, or its name ends
+  in `_by_` and a dimension; the warning names the metric and the field to
+  query instead.
 - 2026-12-09: `pages.pivot_dataset` and `pages.pivot_same_dimension` added for
   the `pivot` block: no single dataset holds its rows, columns and metrics, or
   its rows and columns name the same dimension.
@@ -1141,6 +1146,7 @@ Metric reading metadata refuses these forms:
 
 | Code | Rule |
 |---|---|
+| semantic.breakdown_metric | A warning, not a refusal: remove the metric and query the one it names by the field it names, in the page, the report or AQL. |
 | semantic.format_invalid | Write a format of at most 4 sections whose brackets are one condition such as [>=2], one status of [status:better], [status:warning] or [status:worse], or a currency such as [$€], and order conditions so every section can be reached. |
 | semantic.importance_required | Add importance:critical, high, medium or low, or mark a building block. The metrics.importance convention can turn off this requirement. |
 | semantic.tag_count | Keep at most one importance, owner and role tag. |
