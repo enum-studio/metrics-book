@@ -506,6 +506,62 @@ def test_alert_expected_range_refusal_has_the_agreed_fields(declared: Path) -> N
     assert problem.suggestion == "use above or below with a threshold"
 
 
+@pytest.mark.parametrize(
+    "when", [{"above": 50, "at_most": 100}, {"below": 50, "at_least": 10}]
+)
+def test_alert_accepts_a_range(declared: Path, when: dict[str, object]) -> None:
+    document = declarations()["alerts/net_sales_up.yml"]
+    document["when"] = when
+    write(declared, "alerts/net_sales_up.yml", document)
+    assert findings(declared) == []
+
+
+@pytest.mark.parametrize(
+    ("when", "field"),
+    [
+        ({"above": 50, "at_most": 50}, "when.at_most"),
+        ({"above": 50, "at_most": 49.5}, "when.at_most"),
+        ({"below": 50, "at_least": 50}, "when.at_least"),
+        ({"below": 50, "at_least": 60}, "when.at_least"),
+    ],
+)
+def test_alert_range_must_lie_past_its_near_bound(
+    declared: Path, when: dict[str, object], field: str
+) -> None:
+    document = declarations()["alerts/net_sales_up.yml"]
+    document["when"] = when
+    write(declared, "alerts/net_sales_up.yml", document)
+    problem = next(p for p in findings(declared) if p.field == field)
+    assert problem.code == "alerts.invalid"
+    assert problem.suggestion
+
+
+@pytest.mark.parametrize(
+    "when", [{"at_most": 5}, {"at_least": 5}, {"above": 5, "below": 9}]
+)
+def test_alert_range_needs_its_near_bound(
+    declared: Path, when: dict[str, object]
+) -> None:
+    document = declarations()["alerts/net_sales_up.yml"]
+    document["when"] = when
+    write(declared, "alerts/net_sales_up.yml", document)
+    with pytest.raises(ProjectError) as raised:
+        load_project(declared)
+    assert "at_most" in str(raised.value.suggestion)
+
+
+def test_skip_empty_needs_a_breakdown(declared: Path) -> None:
+    document = declarations()["alerts/net_sales_up.yml"]
+    document.pop("by", None)
+    document["skip_empty"] = True
+    write(declared, "alerts/net_sales_up.yml", document)
+    problem = next(p for p in findings(declared) if p.field == "skip_empty")
+    assert problem.code == "alerts.invalid"
+    document["by"] = [BY]
+    write(declared, "alerts/net_sales_up.yml", document)
+    assert findings(declared) == []
+
+
 def test_alert_accepts_the_expected_range_of_its_metric(declared: Path) -> None:
     document = declarations()["alerts/net_sales_up.yml"]
     document["when"] = {"outside": "expected"}

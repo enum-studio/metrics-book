@@ -1573,6 +1573,22 @@ Mark one of your notifications read with `mb inbox read <id> --json`.
 Mark every unread notification read with `mb inbox read-all --json`.
 These commands use your own sign-in and the same visibility as the screen.
 
+An alert's `when` is `{above: N}`, `{below: N}`, `{change: "-10%", against:
+prior_period}` or `{outside: expected}`. `above` and `below` exclude N. A
+range adds an inclusive far bound: `{above: 50, at_most: 100}` or
+`{below: 50, at_least: 10}`. Two severities of one metric are two alerts with
+adjacent ranges, such as critical `{above: 100}` and warning `{above: 50,
+at_most: 100}`, which meet at 100 with no gap and no overlap. Never make a
+second metric that goes empty above a bound just to feed an alert. `mb check`,
+the CLI, the API and the database refuse `at_most` not above `above`,
+`at_least` not below `below`, a far bound without its near one, and `above`
+with `below`. Personal and team alerts take `--at-most` and `--at-least` on
+`mb alerts create` and `mb alerts set`. A value that moves past the far bound
+(80 to 120) is not in that rule's range, so it raises nothing there and the
+other rule picks it up. A project alert with `by:` may say `skip_empty: true`
+to leave out a group whose `by` values are all empty, so a rating with no
+partner names nobody; the default is false.
+
 `mb alerts test RULE --dry-run --json` asks the API to evaluate now as the
 rule's recipients. It requires admin permission and writes only audit rows.
 Use `--as EMAIL` to show one recipient's preview. A withheld item contains no

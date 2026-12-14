@@ -405,6 +405,7 @@ export function createAlertService({
                   current,
                   previous,
                   rule.expected,
+                  rule.skip_empty === true && (rule.by?.length ?? 0) > 0,
                 ),
                 ...(masked.size > 0 && {
                   masked_fields: [...masked.values()].sort(

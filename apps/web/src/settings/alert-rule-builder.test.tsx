@@ -368,3 +368,55 @@ it("closes with Cancel", () => {
     builder.close();
   }
 });
+
+it("sets a range on a personal alert and refuses one that points the wrong way", () => {
+  const save = vi.fn<(value: PersonalAlertInput) => void>();
+  const builder = renderBuilder(false, "sales.net_revenue", save);
+  try {
+    builder.input("label", "Visitors");
+    builder.select("condition", "above");
+    builder.input("threshold", "50");
+    builder.input("limit", "100");
+    builder.submit();
+    expect(save).toHaveBeenLastCalledWith({
+      label: "Visitors",
+      metric: "sales.net_revenue",
+      when: { above: 50, at_most: 100 },
+      grain: "week",
+      severity: "warning",
+    });
+    builder.input("limit", "50");
+    expect(builder.container.querySelector("button[disabled]")).not.toBeNull();
+    builder.submit();
+    expect(save).toHaveBeenCalledTimes(1);
+    builder.select("condition", "below");
+    expect(
+      builder.container.querySelector<HTMLInputElement>('input[name="limit"]')
+        ?.value,
+    ).toBe("");
+    builder.input("threshold", "100");
+    builder.input("limit", "50");
+    builder.submit();
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ when: { below: 100, at_least: 50 } }),
+    );
+  } finally {
+    builder.close();
+  }
+});
+
+it("writes a range into a shared rule's file", () => {
+  const builder = renderBuilder(false, "sales.net_revenue");
+  try {
+    builder.clickChoice(PROJECT_CHOICE);
+    builder.input("name", "visitors_warning");
+    builder.select("condition", "above");
+    builder.input("threshold", "50");
+    builder.input("limit", "100");
+    expect(builder.container.querySelector("pre")?.textContent).toContain(
+      "when:\n  above: 50\n  at_most: 100\n",
+    );
+  } finally {
+    builder.close();
+  }
+});

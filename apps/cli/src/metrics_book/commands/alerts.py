@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Annotated, NoReturn
 
 import typer
@@ -156,9 +157,11 @@ def describe_condition(when: JsonValue) -> str:
     if "outside" in when:
         return "outside expected range"
     if "above" in when:
-        return f"above {when['above']}"
+        high = f" and at most {when['at_most']}" if "at_most" in when else ""
+        return f"above {when['above']}{high}"
     if "below" in when:
-        return f"below {when['below']}"
+        low = f" and at least {when['at_least']}" if "at_least" in when else ""
+        return f"below {when['below']}{low}"
     if "change" in when:
         return f"change {when['change']} vs {when.get('against', 'prior_period')}"
     return ""
@@ -210,13 +213,54 @@ def personal_request(
     )
 
 
+def range_problem(
+    above: float | None,
+    below: float | None,
+    at_most: float | None,
+    at_least: float | None,
+) -> str | None:
+    """What is wrong with a range, in a sentence that names the fix. above and
+    below exclude their value; at_most and at_least include theirs."""
+    if above is not None and below is not None:
+        return "Use --above with --at-most for a range, never --above with --below."
+    if at_most is not None and above is None:
+        return "--at-most needs --above: the range is above N and at most M."
+    if at_least is not None and below is None:
+        return "--at-least needs --below: the range is below N and at least M."
+    if (
+        at_most is not None
+        and above is not None
+        and Decimal(repr(at_most)) <= Decimal(repr(above))
+    ):
+        return "--at-most must be greater than --above."
+    if (
+        at_least is not None
+        and below is not None
+        and Decimal(repr(at_least)) >= Decimal(repr(below))
+    ):
+        return "--at-least must be less than --below."
+    return None
+
+
 def alert_condition(
     above: float | None,
     below: float | None,
     change: str | None,
     against: str | None,
     outside_expected: bool = False,
+    at_most: float | None = None,
+    at_least: float | None = None,
 ) -> JsonObject:
+    problem = range_problem(above, below, at_most, at_least)
+    if problem is not None:
+        raise refuse(
+            codes.USAGE,
+            "Choose a sound range.",
+            field="condition",
+            value=None,
+            suggestion=problem,
+            exit_code=2,
+        )
     if sum(item is not None for item in (above, below, change)) + int(
         outside_expected
     ) != 1 or (against is not None and change is None):
@@ -234,8 +278,12 @@ def alert_condition(
     condition: JsonObject
     if above is not None:
         condition = {"above": above}
+        if at_most is not None:
+            condition["at_most"] = at_most
     elif below is not None:
         condition = {"below": below}
+        if at_least is not None:
+            condition["at_least"] = at_least
     elif outside_expected:
         condition = {"outside": "expected"}
     else:
@@ -253,6 +301,14 @@ def create_alert(
     ] = None,
     below: Annotated[
         float | None, typer.Option(help="Trigger below this value.")
+    ] = None,
+    at_most: Annotated[
+        float | None,
+        typer.Option(help="With --above: stop at this value, which is included."),
+    ] = None,
+    at_least: Annotated[
+        float | None,
+        typer.Option(help="With --below: stop at this value, which is included."),
     ] = None,
     change: Annotated[
         str | None, typer.Option(help="Signed percentage, such as -10%.")
@@ -278,8 +334,12 @@ def create_alert(
     """Activate an alert for yourself. --dry-run previews the request locally.
 
     Example: mb alerts create shop.sales --label "Sales drop" --change=-10% --json
+    A range: --above 50 --at-most 100 (the top is included), or
+    --below 50 --at-least 10.
     """
-    condition = alert_condition(above, below, change, against)
+    condition = alert_condition(
+        above, below, change, against, at_most=at_most, at_least=at_least
+    )
     body: JsonObject = {
         "label": label,
         "metric": metric,
@@ -376,6 +436,14 @@ def set_alert(
     below: Annotated[
         float | None, typer.Option(help="Trigger below this value.")
     ] = None,
+    at_most: Annotated[
+        float | None,
+        typer.Option(help="With --above: stop at this value, which is included."),
+    ] = None,
+    at_least: Annotated[
+        float | None,
+        typer.Option(help="With --below: stop at this value, which is included."),
+    ] = None,
     change: Annotated[
         str | None, typer.Option(help="Signed percentage, such as -10%.")
     ] = None,
@@ -408,6 +476,8 @@ def set_alert(
 
     Change with --id and --expect-revision. Pause and resume affect everyone.
     Example: mb alerts set shop.sales --team finance --label Sales --below 38 --json
+    A range: --above 50 --at-most 100 (the top is included), or --below 50
+    --at-least 10. Two severities of one metric are two alerts, never a second metric.
     """
     if team is None:
         usage(
@@ -429,7 +499,15 @@ def set_alert(
             label=label,
             grain=grain or "week",
             severity=severity or "warning",
-            when=alert_condition(above, below, change, against, outside_expected),
+            when=alert_condition(
+                above,
+                below,
+                change,
+                against,
+                outside_expected,
+                at_most,
+                at_least,
+            ),
         )
     else:
         require_revision(expect_revision)
@@ -444,10 +522,11 @@ def set_alert(
             # prior_year alert, so a change must say what it compares with.
             usage("against", "Supply --against prior_period or prior_year.")
         if outside_expected or any(
-            value is not None for value in (above, below, change, against)
+            value is not None
+            for value in (above, below, change, against, at_most, at_least)
         ):
             body["when"] = alert_condition(
-                above, below, change, against, outside_expected
+                above, below, change, against, outside_expected, at_most, at_least
             )
         if pause or resume:
             body["enabled"] = resume

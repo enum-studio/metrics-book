@@ -101,6 +101,8 @@ def test_alert_preview_reports_failures_from_the_remote_harness(serve: Serve) ->
         (["--above", "100"], {"above": 100}),
         (["--below", "0"], {"below": 0}),
         (["--change=-10%"], {"change": "-10%", "against": "prior_period"}),
+        (["--above", "50", "--at-most", "100"], {"above": 50, "at_most": 100}),
+        (["--below", "50", "--at-least", "10"], {"below": 50, "at_least": 10}),
     ],
 )
 def test_personal_preview_is_local(
@@ -560,3 +562,43 @@ def test_creating_a_team_alert_without_a_metric_names_the_argument() -> None:
     assert result.exit_code == 2, result.stdout
     refusal = json.loads(result.stdout)["refusals"][0]
     assert refusal["field"] == "metric" and "metric" in refusal["suggestion"]
+
+
+@pytest.mark.parametrize(
+    ("options", "words"),
+    [
+        (["--above", "50", "--below", "100"], "--at-most"),
+        (["--above", "50", "--at-most", "50"], "greater than --above"),
+        (["--above", "50", "--at-most", "49"], "greater than --above"),
+        (["--below", "50", "--at-least", "50"], "less than --below"),
+        (["--at-most", "100"], "needs --above"),
+        (["--at-least", "1"], "needs --below"),
+        (["--below", "5", "--at-most", "100"], "needs --above"),
+    ],
+)
+@pytest.mark.parametrize("form", ["create", "set"])
+def test_unsound_range_is_refused_with_its_fix(
+    form: str, options: list[str], words: str
+) -> None:
+    base = (
+        ["create", "shop.sales", "--label", "Sales"]
+        if form == "create"
+        else ["set", "shop.sales", "--team", "finance", "--label", "Sales"]
+    )
+    reply = CliRunner().invoke(app, ["alerts", *base, *options, "--dry-run", "--json"])
+    assert reply.exit_code == 2, reply.stdout
+    refusal = json.loads(reply.stdout)["refusals"][0]
+    assert refusal["field"] == "condition"
+    assert words in refusal["suggestion"]
+
+
+def test_range_reads_plainly_in_a_list() -> None:
+    from metrics_book.commands.alerts import describe_condition
+
+    assert (
+        describe_condition({"above": 50, "at_most": 100}) == "above 50 and at most 100"
+    )
+    assert (
+        describe_condition({"below": 50, "at_least": 10}) == "below 50 and at least 10"
+    )
+    assert describe_condition({"above": 50}) == "above 50"

@@ -871,6 +871,8 @@ mb alerts create [OPTIONS] METRIC
 - `--label VALUE`: Name shown in your notifications. Required.
 - `--above VALUE`: Trigger above this value.
 - `--below VALUE`: Trigger below this value.
+- `--at-most VALUE`: With --above: stop at this value, which is included.
+- `--at-least VALUE`: With --below: stop at this value, which is included.
 - `--change VALUE`: Signed percentage, such as -10%.
 - `--against VALUE`: Compare with prior_period or prior_year.
 - `--grain VALUE`: Use day, week or month. Default: `"week"`.
@@ -1039,6 +1041,8 @@ mb alerts set [OPTIONS] [METRIC]
 - `--label VALUE`: Notification label; required on create.
 - `--above VALUE`: Trigger above this value.
 - `--below VALUE`: Trigger below this value.
+- `--at-most VALUE`: With --above: stop at this value, which is included.
+- `--at-least VALUE`: With --below: stop at this value, which is included.
 - `--change VALUE`: Signed percentage, such as -10%.
 - `--against VALUE`: prior_period or prior_year.
 - `--grain VALUE`: day, week or month; week on create.

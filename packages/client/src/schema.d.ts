@@ -6913,8 +6913,10 @@ export interface operations {
                   }
                 | {
                     above: number;
+                    at_most?: number;
                   }
                 | {
+                    at_least?: number;
                     below: number;
                   }
                 | {
@@ -12587,8 +12589,10 @@ export interface operations {
                   }
                 | {
                     above: number;
+                    at_most?: number;
                   }
                 | {
+                    at_least?: number;
                     below: number;
                   };
             }[];
@@ -12622,8 +12626,10 @@ export interface operations {
                           }
                         | {
                             above: number;
+                            at_most?: number;
                           }
                         | {
+                            at_least?: number;
                             below: number;
                           }
                         | {
@@ -12652,8 +12658,10 @@ export interface operations {
                           }
                         | {
                             above: number;
+                            at_most?: number;
                           }
                         | {
+                            at_least?: number;
                             below: number;
                           }
                         | {
@@ -12691,8 +12699,10 @@ export interface operations {
                       }
                     | {
                         above: number;
+                        at_most?: number;
                       }
                     | {
+                        at_least?: number;
                         below: number;
                       }
                     | {
@@ -12818,8 +12828,10 @@ export interface operations {
               }
             | {
                 above: number;
+                at_most?: number;
               }
             | {
+                at_least?: number;
                 below: number;
               };
         };
@@ -12852,8 +12864,10 @@ export interface operations {
                 }
               | {
                   above: number;
+                  at_most?: number;
                 }
               | {
+                  at_least?: number;
                   below: number;
                 };
           };
@@ -14082,8 +14096,10 @@ export interface operations {
                       }
                     | {
                         above: number;
+                        at_most?: number;
                       }
                     | {
+                        at_least?: number;
                         below: number;
                       }
                     | {
@@ -14238,8 +14254,10 @@ export interface operations {
                       }
                     | {
                         above: number;
+                        at_most?: number;
                       }
                     | {
+                        at_least?: number;
                         below: number;
                       }
                     | {
@@ -26294,8 +26312,10 @@ export interface operations {
               }
             | {
                 above: number;
+                at_most?: number;
               }
             | {
+                at_least?: number;
                 below: number;
               }
             | {
@@ -26343,8 +26363,10 @@ export interface operations {
                           }
                         | {
                             above: number;
+                            at_most?: number;
                           }
                         | {
+                            at_least?: number;
                             below: number;
                           }
                         | {
@@ -26373,8 +26395,10 @@ export interface operations {
                           }
                         | {
                             above: number;
+                            at_most?: number;
                           }
                         | {
+                            at_least?: number;
                             below: number;
                           }
                         | {
@@ -26412,8 +26436,10 @@ export interface operations {
                       }
                     | {
                         above: number;
+                        at_most?: number;
                       }
                     | {
+                        at_least?: number;
                         below: number;
                       }
                     | {
@@ -26700,8 +26726,10 @@ export interface operations {
               }
             | {
                 above: number;
+                at_most?: number;
               }
             | {
+                at_least?: number;
                 below: number;
               }
             | {
@@ -26749,8 +26777,10 @@ export interface operations {
                           }
                         | {
                             above: number;
+                            at_most?: number;
                           }
                         | {
+                            at_least?: number;
                             below: number;
                           }
                         | {
@@ -26779,8 +26809,10 @@ export interface operations {
                           }
                         | {
                             above: number;
+                            at_most?: number;
                           }
                         | {
+                            at_least?: number;
                             below: number;
                           }
                         | {
@@ -26818,8 +26850,10 @@ export interface operations {
                       }
                     | {
                         above: number;
+                        at_most?: number;
                       }
                     | {
+                        at_least?: number;
                         below: number;
                       }
                     | {
@@ -26981,8 +27015,10 @@ export interface operations {
                         }
                       | {
                           above: number;
+                          at_most?: number;
                         }
                       | {
+                          at_least?: number;
                           below: number;
                         }
                       | {
@@ -27011,8 +27047,10 @@ export interface operations {
                         }
                       | {
                           above: number;
+                          at_most?: number;
                         }
                       | {
+                          at_least?: number;
                           below: number;
                         }
                       | {

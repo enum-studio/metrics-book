@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
+from decimal import Decimal
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
@@ -800,6 +801,34 @@ def check_writes(
                     "Alert breakdown dimensions belong to the metric's dataset",
                     nearest(dim, available, "Omit by to check the total."),
                 )
+        when = doc["when"]
+        for near, far, order in (("above", "at_most", ">"), ("below", "at_least", "<")):
+            if far not in when:
+                continue
+            # The schema keeps the far bound with its own near one; here it must
+            # lie past it, and the values compare as the decimals they are.
+            low, high = Decimal(str(when[near])), Decimal(str(when[far]))
+            if (low >= high) if order == ">" else (low <= high):
+                refuse(
+                    d,
+                    "invalid",
+                    f"when.{far}",
+                    when[far],
+                    f"{far} must be {'greater' if order == '>' else 'less'} than "
+                    f"{near}: {near} leaves out its value and {far} keeps its own",
+                    f"Set {far} to a value {'above' if order == '>' else 'below'} "
+                    f"{when[near]}, or drop {far} for a single threshold.",
+                )
+        if doc.get("skip_empty") and not doc.get("by"):
+            refuse(
+                d,
+                "invalid",
+                "skip_empty",
+                True,
+                "skip_empty leaves out a group whose by values are all empty, so "
+                "it needs by",
+                "Add by: [<dimension>] or remove skip_empty.",
+            )
         if (
             dataset
             and doc["when"].get("outside") == "expected"

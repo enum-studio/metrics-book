@@ -85,3 +85,18 @@ it("writes a changed above or below threshold with the given format", () => {
     ),
   ).toBe("Ana changed the threshold from 8,000 to 5,000, just now");
 });
+
+it("names a range when its bounds change", () => {
+  const range = (above: number, at_most: number) => ({
+    ...snapshot,
+    condition: { above, at_most },
+  });
+  expect(
+    changeSentence(
+      { ...change, before: range(50, 100), after: range(50, 120) },
+      Date.parse(change.at),
+    ),
+  ).toBe(
+    "Ana changed the threshold from 50 and at most 100 to 50 and at most 120, just now",
+  );
+});
