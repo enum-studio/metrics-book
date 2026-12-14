@@ -12,14 +12,11 @@ export type Pasted = {
   values: readonly string[];
   periods: readonly Period[];
   readings: readonly Reading[];
-  /** A row or column of it adds up the ones beside it. */
-  summed: boolean;
   /** Where the person was, to go back to once they have answered. */
   field: HTMLElement | null;
 };
 
-/** As much of the block as tells one reading from the other, a week's sum included. */
-const ROWS = 8;
+/** The columns that stay readable side by side; the rest follow under them. */
 const COLUMNS = 4;
 
 const LEFT_OUT = "Total, left out";
@@ -42,8 +39,6 @@ function Preview({
   const { block, values, periods } = pasted;
   const width = Math.max(...block.map((row) => row.length));
   const count = rows === "line" ? block.length : width;
-  const down = rows === "line" ? (by ?? "target") : grain;
-  const across = rows === "line" ? grain : (by ?? "target");
   const value = (at: number) =>
     total !== null && at === (total === "first" ? 0 : count - 1)
       ? LEFT_OUT
@@ -51,65 +46,74 @@ function Preview({
         ? "Target"
         : (values[total === "first" ? at - 1 : at] ?? "");
   const period = (at: number) => periods[at]?.label ?? "";
-  const columns = Array.from({ length: Math.min(width, COLUMNS) }, (_, at) =>
-    rows === "line" ? period(at) : value(at),
-  );
+  const columns = Array.from({ length: width }, (_, at) => ({
+    at,
+    label: rows === "line" ? period(at) : value(at),
+  }));
+  const down = rows === "line" ? (by ?? "target") : grain;
+  const across = rows === "line" ? grain : (by ?? "target");
   return (
     <section
       aria-labelledby={id}
       className="space-y-3 rounded border border-border p-4"
     >
       <h3 id={id} className="font-medium text-ink">
-        {sentence(down)} down, {across} across
+        {by === null
+          ? `One target for each ${grain}`
+          : `${sentence(down)} down, ${across} across`}
         {total !== null && `, total ${total}`}
       </h3>
-      <div className="mb-table">
-        <table className="table table-fixed">
-          <thead>
-            <tr>
-              <th scope="col">{sentence(down)}</th>
-              {columns.map((label) => (
-                <th key={label} scope="col" className="text-end break-words">
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {block.slice(0, ROWS).map((cells, at) => {
-              const label = rows === "line" ? value(at) : period(at);
-              return (
-                <tr key={label}>
-                  <th scope="row" className="text-start break-words">
-                    {label}
-                  </th>
-                  {columns.map((column, index) => (
-                    <td
-                      key={column}
-                      className={`truncate text-end tabular-nums ${label === LEFT_OUT || column === LEFT_OUT ? "text-ink-muted" : ""}`}
-                    >
-                      {cells[index] ?? ""}
-                    </td>
-                  ))}
+      {/* No number is left out of sight: a sum or a heading in what was
+          copied shows only by the name it would be given. */}
+      {columns
+        .filter(({ at }) => at % COLUMNS === 0)
+        .map(({ at: first }) => (
+          <div key={first} className="mb-table">
+            <table className="table table-fixed">
+              <thead>
+                <tr>
+                  <th scope="col">{sentence(down)}</th>
+                  {columns
+                    .slice(first, first + COLUMNS)
+                    .map(({ at, label }) => (
+                      <th key={at} scope="col" className="text-end break-words">
+                        {label}
+                      </th>
+                    ))}
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      {(block.length > ROWS || width > COLUMNS) && (
-        <p className="text-meta text-ink-muted">
-          Shows {Math.min(block.length, ROWS)} of {block.length} rows and{" "}
-          {columns.length} of {width} columns.
-        </p>
-      )}
+              </thead>
+              <tbody>
+                {block.map((cells, row) => {
+                  const name = rows === "line" ? value(row) : period(row);
+                  return (
+                    <tr key={name}>
+                      <th scope="row" className="text-start break-words">
+                        {name}
+                      </th>
+                      {columns
+                        .slice(first, first + COLUMNS)
+                        .map(({ at, label }) => (
+                          <td
+                            key={at}
+                            className={`text-end break-words tabular-nums ${name === LEFT_OUT || label === LEFT_OUT ? "text-ink-muted" : ""}`}
+                          >
+                            {cells[at] ?? ""}
+                          </td>
+                        ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ))}
       <button
         type="button"
         className="mb-button"
         aria-describedby={id}
         onClick={onPlace}
       >
-        Fill in by {by === null ? grain : down}
+        {by === null ? "Fill in" : `Fill in by ${down}`}
         {total !== null && `, total ${total}`}
       </button>
     </section>
@@ -150,10 +154,8 @@ export function PasteSheet({
       <div className="space-y-4">
         <p className="text-ink-secondary">
           {pasted.readings.length > 1
-            ? "They can be read in more than one way. Pick the one that matches what you copied."
-            : "Fill them in only if the names match what you copied."}
-          {pasted.summed &&
-            " Some of the numbers add up the ones beside them. If they are totals, copy the block again without them."}
+            ? "They can be read in more than one way. Pick the one where each number stands by its own name."
+            : "Fill them in if each number stands by its own name. Totals, headings and blank rows in what you copied move the numbers after them."}
         </p>
         {pasted.readings.map((reading) => (
           <Preview

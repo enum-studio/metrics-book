@@ -639,6 +639,9 @@ const filled = () =>
   );
 
 describe("rows that fold", () => {
+  const heldMonths = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(
+    " ",
+  );
   const opened = () =>
     groupRows()
       .filter(
@@ -689,6 +692,7 @@ describe("rows that fold", () => {
     await click("Collapse all");
     await fold("Jan 2027");
     await pasteInto("DK Jan 2027", "1\t2\tx\t7\n3\t4\t5\t8\n");
+    await click("Fill in by country");
     expect(opened()).toEqual(["Jan 2027", "Mar 2027"]);
     expect(container.textContent).toContain("Use digits and a point");
     await type("DK Mar 2027", "6");
@@ -756,7 +760,7 @@ describe("rows that fold", () => {
     expect(sums[1]).toContain("30");
     expect(sums[2]).toBe("No target");
     expect(container.querySelector("[data-year-total]")?.textContent).toMatch(
-      /60[12].* from 6 of 12 months$/u,
+      /60[12].*, partly set$/u,
     );
   });
 
@@ -766,7 +770,7 @@ describe("rows that fold", () => {
     expect(groupRows()[1]?.querySelector("td")?.textContent).toBe("In 2027");
     const total = container.querySelector("[data-year-total]")?.textContent;
     expect(total).toContain("1,200");
-    expect(total).not.toContain("from");
+    expect(total).not.toContain("partly");
   });
 
   it("compares no half set month with the whole metric", async () => {
@@ -791,6 +795,76 @@ describe("rows that fold", () => {
     await show({ year: 2026, by: "country" });
     expect(groupRows()[9]?.textContent).not.toContain("set");
     expect(monthCell("Variance", 10)).toContain("100");
+  });
+
+  it("compares a split seen in total only when every value that sold has a target", async () => {
+    const months = ["07", "08", "09"].map((month) => `2026-${month}-01`);
+    const total = actuals(months.map((month) => [month, 1000]));
+    const each = (value: string) =>
+      months.map((month) => record(month, "400", { country: value }));
+    const open = async (records: BudgetRecord[], known: boolean) => {
+      seed(2026, records, total, { trend: total });
+      const read = actualsQuery({
+        ...request(2026),
+        member: "shop.country",
+      }).queryKey;
+      if (known)
+        client.setQueryData(
+          read,
+          actuals([], [], {
+            DK: months.map((month) => [month, 600]),
+            SE: months.map((month) => [month, 400]),
+          }),
+        );
+      else client.removeQueries({ queryKey: read });
+      await show({ year: 2026, by: "total" });
+    };
+    vi.spyOn(api, "POST").mockRejectedValue(new Error("down"));
+    await open(each("DK"), true);
+    expect(monthCell("Target", 7)).toContain("400");
+    expect(monthCell("Variance", 7)).toBe("");
+    expect(groupRows()[2]?.querySelectorAll("td")[2]?.textContent).toBe("");
+    await open([...each("DK"), ...each("SE")], true);
+    expect(monthCell("Variance", 7)).toContain("200");
+    expect(groupRows()[2]?.querySelectorAll("td")[2]?.textContent).toContain(
+      "600",
+    );
+    // Without knowing what each value sold, there is no comparison to trust.
+    await open([...each("DK"), ...each("SE")], false);
+    expect(monthCell("Variance", 7)).toBe("");
+  });
+
+  it("counts a level's value set by day, though its days differ", async () => {
+    const days = Array.from({ length: 31 }, (_, at) =>
+      record(
+        `2025-10-${String(at + 1).padStart(2, "0")}`,
+        String(60 + at),
+        { country: "DK" },
+        "day",
+      ),
+    );
+    seed(
+      2025,
+      days,
+      actuals([], [], { DK: [["2025-10-01", 70]], SE: [["2025-10-01", 90]] }),
+      { member: "shop.country" },
+    );
+    await showFolded(
+      { year: 2025, by: "country" },
+      { budget: { ...DAILY, kind: "level" } },
+    );
+    expect(groupRows()[9]?.textContent).toContain("1 of 2 set");
+  });
+
+  it("says a year is partly set while a value has no target", async () => {
+    await splitOver(["DK", "SE"]);
+    for (const month of heldMonths) await type(`DK ${month} 2027`, "10");
+    const total = () =>
+      container.querySelector("[data-year-total]")?.textContent;
+    expect(total()).toMatch(/120.*, partly set$/u);
+    for (const month of heldMonths) await type(`SE ${month} 2027`, "10");
+    expect(total()).toMatch(/240\D*$/u);
+    expect(total()).not.toContain("partly");
   });
 
   it("counts what a closed split of a level holds, which has no sum", async () => {
@@ -833,6 +907,10 @@ describe("a block pasted into a split", () => {
   it("places values by months when it fits no other way", async () => {
     await splitOver(["DK", "SE"]);
     await pasteInto("DK Feb 2027", "10\t20\t30.5\t1\n40\t50\t60\t2\n");
+    // It fits only one way, and is still shown with its names first.
+    expect(filled()).toEqual({});
+    expect(button("Fill in by month")).toBeUndefined();
+    await click("Fill in by country");
     expect(filled()).toEqual({
       "DK Feb 2027": "10",
       "DK Mar 2027": "20",
@@ -857,6 +935,7 @@ describe("a block pasted into a split", () => {
       "V10 Jan 2027",
       cells.map((row) => row.join("\t")).join("\n"),
     );
+    await click("Fill in by month");
     expect(input("V10 Jan 2027")?.value).toBe("100");
     expect(input("V11 Jan 2027")?.value).toBe("101");
     expect(input("V10 Feb 2027")?.value).toBe("200");
@@ -1011,12 +1090,27 @@ describe("a block pasted into a split", () => {
     ]);
   });
 
-  it("says how much of a large block the preview shows", async () => {
-    const names = Array.from({ length: 10 }, (_, at) => `V${String(at + 10)}`);
-    await splitOver(names);
-    const row = Array.from({ length: 5 }, (_, at) => String(7 * at * at + 1));
-    await pasteInto("V10 Jan 2027", names.map(() => row.join("\t")).join("\n"));
-    expect(sheet()?.textContent).toContain("Shows 8 of 10 rows and 4 of 5");
+  it("shows every number of a wide block, a few columns at a time", async () => {
+    await splitOver(["DK", "SE"]);
+    const row = Array.from({ length: 12 }, (_, at) => String(at + 1));
+    await pasteInto("DK Jan 2027", row.join("\t"));
+    const tables = [...(sheet()?.querySelectorAll("table") ?? [])].map(
+      (table) =>
+        [...table.querySelectorAll("th, td")].map((c) => c.textContent),
+    );
+    expect(tables).toHaveLength(3);
+    expect(tables[2]).toEqual([
+      "Country",
+      "Sep 2027",
+      "Oct 2027",
+      "Nov 2027",
+      "Dec 2027",
+      "DK",
+      "9",
+      "10",
+      "11",
+      "12",
+    ]);
   });
 
   it("takes a total under the values from a later value on, not over them", async () => {
@@ -1030,6 +1124,7 @@ describe("a block pasted into a split", () => {
   it("runs a column down the fields under it, and no further", async () => {
     await splitOver(["DK", "SE"]);
     await pasteInto("DK Jan 2027", "1\n2\n");
+    await click("Fill in by country");
     expect(filled()).toEqual({ "DK Jan 2027": "1", "SE Jan 2027": "2" });
     await click("Discard changes");
     // Twelve months, or four months of DK, SE and Total: nothing says which.
@@ -1065,21 +1160,25 @@ describe("a column pasted down the year", () => {
     );
   });
 
-  it.each([
-    ["after its months", "10\n20\n40\n70\n50\n60\n"],
-    ["over its months", "70\n10\n20\n40\n50\n60\n"],
-  ])("is shown first when it holds a quarter's sum %s", async (_, block) => {
+  it("is shown by month first, so a quarter's sum between them is seen", async () => {
     seed(2027, []);
     await show({ year: 2027 });
-    await pasteInto("Target Jan 2027", block);
+    // The sheet showed rounded numbers, so the sum is not quite the parts'.
+    await pasteInto("Target Jan 2027", "1000\n1000\n1000\n3001\n1100\n");
     expect(filled()).toEqual({});
-    expect(sheet()?.textContent).toContain("If they are totals, copy");
-    expect(sheet()?.textContent).toContain("Jan 2027");
+    expect(
+      [...(sheet()?.querySelectorAll("tbody tr") ?? [])].map((row) =>
+        [...row.children].map((cell) => cell.textContent).join(" "),
+      ),
+    ).toEqual([
+      "Jan 2027 1000",
+      "Feb 2027 1000",
+      "Mar 2027 1000",
+      "Apr 2027 3001",
+      "May 2027 1100",
+    ]);
     await click("Cancel");
     expect(filled()).toEqual({});
-    await pasteInto("Target Jan 2027", block);
-    await click("Fill in by month");
-    expect(Object.keys(filled())).toHaveLength(6);
   });
 });
 
@@ -1451,6 +1550,7 @@ it("pastes a row of months down the year", async () => {
   seed(2027, []);
   await show({ year: 2027 });
   await pasteInto("Target Jan 2027", "10\t20\t30\n");
+  await click("Fill in");
   expect(
     ["Jan", "Feb", "Mar"].map((m) => input(`Target ${m} 2027`)?.value),
   ).toEqual(["10", "20", "30"]);
@@ -1803,11 +1903,51 @@ describe("a month's days", () => {
     seedJune([]);
     await show(JUNE, { budget: DAILY });
     await pasteInto("Target Tue 1 Jun", "10\n20\n30\n");
+    await click("Fill in");
     expect(
       ["Tue 1", "Wed 2", "Thu 3"].map(
         (day) => input(`Target ${day} Jun`)?.value,
       ),
     ).toEqual(["10", "20", "30"]);
+  });
+
+  it("starts on this week, or a month's first", async () => {
+    const unfolded = () =>
+      groupRows()
+        .filter((row) => row.querySelector("[aria-expanded=true]"))
+        .map((row) => row.parentElement?.dataset["group"]);
+    seedJune([]);
+    await showFolded(JUNE, { budget: DAILY });
+    expect(unfolded()).toEqual(["1 Jun to 6 Jun"]);
+    seed(2026, [], actuals(), { grain: "day", month: 11 });
+    await showFolded(
+      { year: 2026, grain: "day", month: 11 },
+      { budget: DAILY },
+    );
+    // The clock stands at Monday 30 November.
+    expect(unfolded()).toEqual(["30 Nov"]);
+  });
+
+  it("compares the last week of a past month that ends without sales", async () => {
+    const sold = actuals(
+      Array.from({ length: 30 }, (_, at): [string, number] => [
+        `2026-05-${String(at + 1).padStart(2, "0")}`,
+        12,
+      ]),
+    );
+    seed(
+      2026,
+      Array.from({ length: 31 }, (_, at) =>
+        record(`2026-05-${String(at + 1).padStart(2, "0")}`, "10", {}, "day"),
+      ),
+      sold,
+      { grain: "day", month: 5, trend: sold },
+    );
+    await show({ year: 2026, grain: "day", month: 5 }, { budget: DAILY });
+    const last = groupRows().at(-1)?.querySelectorAll("td");
+    expect(last?.[0]?.textContent).toContain("70");
+    expect(last?.[1]?.textContent).toContain("72");
+    expect(last?.[2]?.textContent).toContain("2");
   });
 
   it("shows a month set by day as their sum, and puts it back to one target", async () => {
@@ -2188,6 +2328,15 @@ describe("a month's days", () => {
         expect(
           bodyOf(post.mock.calls[0]).items.map((item) => item.fields.value),
         ).toEqual(["0.62", "0.0725", "1"]);
+      });
+
+      it("leaves out the sign a spreadsheet copies, which the field shows", async () => {
+        seed(2027, []);
+        await show({ year: 2027 }, { budget: LEVEL });
+        await pasteInto("Target Jan 2027", "11%\n12.5 %\n");
+        await click("Fill in");
+        expect(input("Target Jan 2027")?.value).toBe("11");
+        expect(input("Target Feb 2027")?.value).toBe("12.5");
       });
 
       it("writes a month's percentage out over its days", async () => {

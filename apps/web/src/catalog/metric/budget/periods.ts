@@ -209,8 +209,8 @@ export type PastedRows = "line" | "period";
 export type Reading = { rows: PastedRows; total: "first" | "last" | null };
 
 /**
- * Every way a pasted block can be read. The grid places it only when there is
- * one: a number on the wrong month or country looks as right as any other.
+ * Every way a pasted block can be read. A number on the wrong month or country
+ * looks as right as any other, so the person sees each one before it is used.
  */
 export function readingsOf(
   block: readonly string[][],
@@ -263,42 +263,6 @@ export function linesOf(
     : total === "last"
       ? lines.slice(0, -1)
       : lines;
-}
-
-/**
- * Whether a row or column of a block adds up the ones next to it, as a
- * quarter between its months does. Such a block fits the grid and still puts
- * every number after the sum on the wrong period. Three or more make a sum: a
- * quarter's months are three, and two that add up to a third are common.
- */
-export function holdsSums(
-  block: readonly string[][],
-  valueOf: (entry: string) => string | null,
-): boolean {
-  const summed = (lines: readonly string[][]) => {
-    const numbers = lines.map((line) =>
-      line.map((entry) => {
-        const value = valueOf(entry);
-        return value === null ? Number.NaN : Number(value);
-      }),
-    );
-    const length = Math.max(0, ...numbers.map((line) => line.length));
-    const adds = (at: number, from: number, to: number) =>
-      numbers.some((line) => line[at] !== 0) &&
-      numbers.every((line) => {
-        const sum = line.slice(from, to).reduce((all, each) => all + each, 0);
-        const own = line[at] ?? Number.NaN;
-        return Math.abs(sum - own) <= Math.abs(own) * 1e-9;
-      });
-    for (let at = 0; at < length; at += 1) {
-      for (let from = at - 3; from >= 0; from -= 1)
-        if (adds(at, from, at)) return true;
-      for (let to = at + 4; to <= length; to += 1)
-        if (adds(at, at + 1, to)) return true;
-    }
-    return false;
-  };
-  return summed(block) || summed(turned(block));
 }
 
 /**

@@ -55,7 +55,6 @@ import {
   foldsOf,
   type Grain,
   GRAINS,
-  holdsSums,
   isClosed,
   labelOf,
   linesOf,
@@ -91,6 +90,9 @@ function refusalText(error: ApiError) {
     .filter((part): part is string => typeof part === "string" && part !== "")
     .join(". ");
 }
+
+const daysAfter = (day: string, count: number) =>
+  new Date(Date.parse(day) + count * 86_400_000).toISOString().slice(0, 10);
 
 const PLAN_NOTE = "From the plan data";
 
@@ -300,6 +302,21 @@ export function BudgetView({
     ...actualsQuery({ ...request, ...shown, member: null, plan: hasPlan }),
     enabled: date !== null && by !== null && hasPlan,
   });
+  // Targets entered by a split, seen in total: what each value sold says
+  // whether their sum can stand for the whole metric.
+  const sold = useQuery({
+    ...actualsQuery({
+      ...request,
+      ...shown,
+      member: typeof entered === "string" ? (breakdowns[entered] ?? "") : "",
+      plan: false,
+    }),
+    enabled:
+      date !== null &&
+      by === null &&
+      typeof entered === "string" &&
+      entered in breakdowns,
+  });
   // The chart is by day for a month's days and else by month, whatever the
   // grain; at those two grains it is the grid's own read.
   const trend = useQuery({
@@ -328,13 +345,11 @@ export function BudgetView({
     enabled: date !== null && member !== null && open,
   });
   // A split's lines are known once both reads are in. Until then a pasted
-  // block cannot be told apart, and after a failure it never is for certain.
+  // block has no lines to go to.
   const listing =
     by !== null &&
     date !== null &&
     (grid.isPending || (open && member !== null && known.isPending));
-  const unlisted =
-    by !== null && (date === null || grid.isError || (open && known.isError));
   const model = useMemo(
     () =>
       buildModel(
@@ -678,7 +693,11 @@ export function BudgetView({
   const latestActual =
     [...(grid.data?.total.keys() ?? [])].sort().at(-1) ?? today;
   const notYet: Cell = { kind: "text", text: "Not yet", tone: "muted" };
-  const isFuture = (period: Period) => period.from > latestActual;
+  // A month that is over can end on a day without sales, which is not ahead.
+  const loadedTo = daysAfter(latestActual, 7);
+  const isFuture = (period: Period) =>
+    period.from > latestActual &&
+    (period.from > loadedTo || period.to >= daysAfter(today, -7));
   // Ahead of time there is nothing to compare with, so the targets stand alone.
   const begun = periods.some(
     (period) => period.from <= today || grid.data?.total.has(period.from),
@@ -745,6 +764,37 @@ export function BudgetView({
       ...(text === null ? { tone: "muted" as const } : {}),
     };
   };
+  /**
+   * Whether a period's target is entered by a split and leaves out a value
+   * that sold: its sum is then no target for the whole metric. Not knowing
+   * what each value sold counts as leaving one out.
+   */
+  const isPartial = (period: Period): boolean => {
+    const parts = holding(period);
+    const [part] = parts;
+    const level =
+      part === undefined
+        ? (model.levels.get(period.from) ??
+          (model.levels.has(period.from) ? null : by))
+        : dimensionOf(part);
+    if (level === null || totalOf(period).plan === true) return false;
+    const members =
+      level === by
+        ? grid.data?.members
+        : level === entered
+          ? sold.data?.members
+          : undefined;
+    if (members === undefined) return true;
+    return [...members].some(
+      ([value, series]) =>
+        (series.get(period.from) ?? 0) !== 0 &&
+        !(parts.length > 0
+          ? heldFor(period, value)
+          : level === by
+            ? targetShown(value, period) !== null
+            : model.stored.has(keyOf(value, period.from))),
+    );
+  };
   /** A target beside what came of it, once a period has begun. */
   const figuresOf = (
     period: Period,
@@ -760,6 +810,20 @@ export function BudgetView({
         }
       : {}),
   });
+  /** Whether the targets at another grain leave no day of a period without one. */
+  const heldFor = (period: Period, value?: string) => {
+    const parts = holding(period);
+    return (
+      parts.some(
+        (part) =>
+          part.from <= period.from &&
+          part.to >= period.to &&
+          (value === undefined || valueOf(part) === value),
+      ) ||
+      // As amounts, parts that cover the period whole have a sum.
+      targetOf(parts, period, "amount", value) !== null
+    );
+  };
   const rowOf = (value: string, line: number, column: number): TargetRow[] => {
     const period = periods[column];
     if (period === undefined) return [];
@@ -774,15 +838,10 @@ export function BudgetView({
         set:
           cell.kind === "input"
             ? cell.text !== ""
-            : (shown !== null &&
-                !(cell.kind === "locked" && cell.note === PLAN_NOTE)) ||
-              // A longer target that holds the period is its target too.
-              holding(period).some(
-                (part) =>
-                  part.from <= from &&
-                  part.to >= period.to &&
-                  (by === null || valueOf(part) === value),
-              ),
+            : holding(period).length > 0
+              ? heldFor(period, by === null ? undefined : value)
+              : shown !== null &&
+                !(cell.kind === "locked" && cell.note === PLAN_NOTE),
         name: `${by === null ? "Target" : value} ${label}`,
         onPaste: (block) => {
           paste(block, line, column);
@@ -793,7 +852,7 @@ export function BudgetView({
           by === null
             ? grid.data?.total.get(from)
             : grid.data?.members.get(value)?.get(from),
-          shown,
+          by === null && isPartial(period) ? null : shown,
         ),
       },
     ];
@@ -808,37 +867,37 @@ export function BudgetView({
     const last = some.at(-1);
     const texts: string[] = [];
     const counted = new Set<string>();
-    let covered = 0;
+    let whole = true;
     let around: string | null = null;
     for (const period of some) {
       const parts = holding(period);
       if (parts.length === 0) {
-        const { text } = totalOf(period);
-        if (text !== null) {
-          covered += 1;
-          texts.push(text);
-        }
+        const { text, plan } = totalOf(period);
+        if (text !== null) texts.push(text);
+        const level = model.levels.get(period.from);
+        if (
+          text === null ||
+          (by !== null &&
+            plan !== true &&
+            (level === undefined || level === by) &&
+            model.values.some((value) => targetShown(value, period) === null))
+        )
+          whole = false;
         continue;
       }
-      if (
-        targetOf(parts, period, budget.kind) !== null ||
-        parts.some((part) => part.from <= period.from && part.to >= period.to)
-      )
-        covered += 1;
+      if (!heldFor(period)) whole = false;
       for (const part of parts) {
         if (counted.has(part.id)) continue;
         counted.add(part.id);
+        const text = budgetValue(part);
         if (part.from < (first?.from ?? "") || part.to > (last?.to ?? ""))
           around = labelOf(part.attach_grain as RecordGrain, part.from);
-        else texts.push(...[budgetValue(part) ?? []].flat());
+        else if (text !== undefined) texts.push(text);
       }
     }
-    return {
-      text: around === null ? sumOf(texts) : null,
-      around,
-      covered,
-      whole: around === null && covered === some.length,
-    };
+    return around === null
+      ? { text: sumOf(texts), around, whole }
+      : { text: null, around, whole: false };
   };
   const sumOfPeriods = (some: readonly Period[], last: Period): Figures => {
     const { text, around, whole } = targetOver(some);
@@ -859,24 +918,8 @@ export function BudgetView({
         ? undefined
         : actuals.reduce((sum, value) => sum + value, 0),
       // Part of a target, or part of the actuals, is no comparison.
-      whole && !isFuture(last) ? text : null,
+      whole && !isFuture(last) && !some.some(isPartial) ? text : null,
     );
-  };
-  /** A split's sum to compare with: none while a value that sold has no target. */
-  const splitSum = (period: Period) => {
-    const { text, plan } = totalOf(period);
-    const [part] = holding(period);
-    const level =
-      part === undefined ? model.levels.get(period.from) : dimensionOf(part);
-    const partial =
-      plan !== true &&
-      (level === undefined || level === by) &&
-      model.values.some(
-        (value) =>
-          (grid.data?.members.get(value)?.get(period.from) ?? 0) !== 0 &&
-          targetShown(value, period) === null,
-      );
-    return partial ? null : text;
   };
   const at = periods.map((period, column) => ({ period, column }));
   const isOpen = ({ period }: { period: Period }) => !isClosed(period, now);
@@ -894,7 +937,7 @@ export function BudgetView({
                   period,
                   totalCell(period),
                   grid.data?.total.get(period.from),
-                  splitSum(period),
+                  isPartial(period) ? null : totalOf(period).text,
                 ),
               }
             : {}),
@@ -912,8 +955,16 @@ export function BudgetView({
                   {
                     key: `${grain}||${from}`,
                     label,
-                    // What is closed is read as its sum, unless all of it is.
-                    begins: some.some(isOpen) || !at.some(isOpen),
+                    // A month starts on this week, or its first. What is
+                    // closed of a year reads as its sum, unless all of it is.
+                    begins: byDay
+                      ? some.some(
+                          ({ period }) =>
+                            period.from ===
+                            (at.find(({ period }) => period.from === today)
+                              ?.period.from ?? at[0]?.period.from),
+                        )
+                      : some.some(isOpen) || !at.some(isOpen),
                     figures: sumOfPeriods(
                       some.map(({ period }) => period),
                       last.period,
@@ -938,7 +989,9 @@ export function BudgetView({
     let lost = 0;
     linesOf(pasted.block, reading).forEach((cells, line) => {
       const value = pasted.values[line];
-      cells.forEach((entry, column) => {
+      cells.forEach((text, column) => {
+        // The field shows the sign itself.
+        const entry = percent ? text.replace(/\s*%\s*$/u, "") : text;
         const period = pasted.periods[column];
         const cell =
           value === undefined || period === undefined
@@ -987,27 +1040,21 @@ export function BudgetView({
       values: (by === null ? [""] : model.values).slice(line),
       periods: periods.slice(column),
       readings,
-      summed: holdsSums(block, toValue),
       field:
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null,
     };
-    const [only] = readings;
-    if (only === undefined)
+    if (readings.length === 0)
       setNotice(
         by === null
           ? `Nothing was pasted. Paste one column of targets, with a row for each ${grain}.`
           : `Nothing was pasted, because the numbers do not fit from here. Paste one ${grain} as a column, or one ${what} as a row.`,
       );
-    else if (
-      readings.length === 1 &&
-      only.total === null &&
-      !pasted.summed &&
-      // As wide as the grid, a block may be targets beside their actuals.
-      (width === 1 || (width > columns && !unlisted))
-    )
-      place(pasted, only);
+    // Sums, headings and blank rows fit a table as well as targets do, so more
+    // than one number is always shown with its names before it is filled in.
+    else if (width === 1 && block.length === 1)
+      place(pasted, { rows: "line", total: null });
     else setAsking(pasted);
   };
   const fill = (
@@ -1415,8 +1462,7 @@ export function BudgetView({
                     <span className="font-medium text-ink tabular-nums">
                       {format(yearSum.text)}
                     </span>
-                    {!yearSum.whole &&
-                      ` from ${String(yearSum.covered)} of ${String(periods.length)} ${grain}s`}
+                    {!yearSum.whole && ", partly set"}
                   </>
                 )}
               </p>
