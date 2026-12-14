@@ -6,7 +6,7 @@ import re
 import stat
 import sys
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -22,6 +22,16 @@ from metrics_book.semantic_rules.aml import (
 
 PREFIX = "mb_source_"
 MAX_AML_BYTES = 32 * 1024 * 1024
+
+
+def served_files(root: Path) -> Iterator[tuple[Path, str]]:
+    """Each AML file anfra may serve from root, and its path under root."""
+    for path in files_under(root, missing_ok=True):
+        parts = path.relative_to(root).parts
+        if path.suffix.lower() == ".aml" and not any(
+            part.startswith(".") or part.endswith(".key") for part in parts
+        ):
+            yield path, "/".join(parts)
 
 
 def _read(path: Path) -> bytes:
@@ -329,23 +339,16 @@ def semantic_source_catalog(
     # A file anfra may serve that the reader does not read: no dataset's
     # inputs can then be placed.
     unread = False
-    for path in files_under(root, missing_ok=True):
-        parts = path.relative_to(root).parts
-        if path.suffix.lower() != ".aml" or any(
-            part.startswith(".") or part.endswith(".key") for part in parts
-        ):
-            continue
+    for path, name in served_files(root):
         data = read_file(path)
-        relative = "/".join(parts).encode()
+        relative = name.encode()
         digest.update(
             len(relative).to_bytes(8) + relative + hashlib.sha256(data).digest()
         )
-        hashed[path] = ("/".join(parts), hashlib.sha256(data).digest())
+        hashed[path] = (name, hashlib.sha256(data).digest())
         if path.suffix != ".aml":
             unread = True
-            refusal = refusal or CalendarRefusal(
-                "/".join(parts), 1, "file_not_read", path.suffix
-            )
+            refusal = refusal or CalendarRefusal(name, 1, "file_not_read", path.suffix)
             # anfra serves these files; the published catalog parses lowercase AML.
             # The API refuses a query naming the prefix anywhere, in any case,
             # so a name that only contains it could never be asked for.
@@ -356,16 +359,16 @@ def semantic_source_catalog(
             continue
         tokens = tokenize(data.decode(), path)
         words[path] = block_words(tokens)
-        refusal = refusal or calendar_refusal(tokens, "/".join(parts))
+        refusal = refusal or calendar_refusal(tokens, name)
         parsed = Parser(path, tokens).read()
-        for name in (
-            name
+        for declared in (
+            declared
             for block, _ in parsed.blocks
-            for name in (block.name, *(field.name for field in block.fields))
+            for declared in (block.name, *(field.name for field in block.fields))
         ):
-            if PREFIX in name.casefold():
+            if PREFIX in declared.casefold():
                 raise ValueError(
-                    f"{path}: {name} contains {PREFIX}, which is reserved for "
+                    f"{path}: {declared} contains {PREFIX}, which is reserved for "
                     "alert source checks. Rename it without that prefix."
                 )
         files.append(parsed)
@@ -384,8 +387,8 @@ def semantic_source_catalog(
 def fixed_calendar_refusal(root: Path) -> CalendarRefusal | None:
     """Why the semantic source under root may read the clock, or None when
     its compiled SQL holds as long as its dates do. For `mb check` on a working
-    tree, whose other rules read a symlinked file too (aml.read_repo); the
-    reader that serves a source refuses one."""
+    tree, whose other rules read a symlinked file too (aml.read_repo) and which
+    refuses it as semantic.file_linked; the reader that serves a source fails."""
     return semantic_source_catalog(root, Path.read_bytes).fixed_calendar_refusal
 
 
