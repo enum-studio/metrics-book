@@ -186,10 +186,17 @@ export function streamedQueryResponse(
       const written = carry(chunk);
       written.catch(() => undefined);
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let aborted: (() => void) | undefined;
       try {
         await Promise.race([
           written,
           new Promise<never>((_, reject) => {
+            // A write waiting when the stream aborts, behind a slower one
+            // say, is refused then, not at its own deadline.
+            aborted = () => {
+              reject(signal.reason as Error);
+            };
+            signal.addEventListener("abort", aborted, { once: true });
             timer = setTimeout(() => {
               const error = new DOMException(
                 "The client took the answer too slowly.",
@@ -202,6 +209,7 @@ export function streamedQueryResponse(
         ]);
       } finally {
         clearTimeout(timer);
+        if (aborted) signal.removeEventListener("abort", aborted);
         if (--waiting === 0) waited += now() - since;
       }
     },

@@ -87,4 +87,19 @@ describe("a streamed query response", () => {
     await taken;
     expect(read.join("")).toBe("a\n");
   });
+
+  it("refuses a write waiting behind the one that aborts, at that one's deadline", async () => {
+    const stream = streamedQueryResponse({}, new AbortController().signal, {
+      graceMs: 20,
+      minimumBytesPerSecond: 1000,
+    });
+    const first = stream.write("a\n");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Its own deadline is about a second later than the first's.
+    const behind = stream.write(`${"b".repeat(999)}\n`);
+    const started = performance.now();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    await expect(behind).rejects.toMatchObject({ name: "AbortError" });
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 });
