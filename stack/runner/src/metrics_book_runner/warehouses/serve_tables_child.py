@@ -19,6 +19,7 @@ import os
 import shutil
 import sys
 import threading
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -59,13 +60,16 @@ def emit(message: dict[str, Any]) -> None:
     os.write(1, json.dumps(message, allow_nan=False).encode() + b"\n")
 
 
-def remove(folder: Path) -> None:
-    """Every folder of these kinds: the caller holds the build lock, so none is
-    live."""
-    for prefix in LEFTOVERS:
-        for path in folder.glob(f"{prefix}*"):
-            if path.is_dir() and not path.is_symlink():
-                shutil.rmtree(path, ignore_errors=True)
+def remove(folder: Path) -> bool:
+    """Everything named as these are, and whether it all went: the caller holds the
+    build lock, so none is live."""
+    for path in (path for prefix in LEFTOVERS for path in folder.glob(f"{prefix}*")):
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            with suppress(OSError):
+                path.unlink()
+    return not any(name.startswith(LEFTOVERS) for name in os.listdir(folder))
 
 
 def build(request: dict[str, Any]) -> None:
@@ -156,8 +160,7 @@ def main() -> None:
         if operation == "list":
             contents(request)
             return
-        remove(Path(request["folder"]))
-        emit({"cleaned": True})
+        emit({"cleaned": remove(Path(request["folder"]))})
     except (duckdb.Error, OSError) as error:
         # A name only: a message can quote a path or a value.
         emit({"error": type(error).__name__})

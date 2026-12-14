@@ -275,7 +275,8 @@ def prepare(arguments: list[str]) -> None:
         if plain_file(folder_path / name):
             os.unlink(folder_path / name)
     # A parser that was killed leaves its working folder, which can hold a whole
-    # catalog: only this step, before anything opens the lake, can clear it.
+    # catalog. The worker's cleaner went first (serve_tables.clear_leftovers), since
+    # a disk under its floor stops this step before this line.
     for entry in folder_path.glob(PARSE_PREFIX + "*"):
         if entry.is_dir() and not entry.is_symlink():
             shutil.rmtree(entry, ignore_errors=True)

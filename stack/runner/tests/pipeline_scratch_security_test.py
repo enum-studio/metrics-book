@@ -3,6 +3,7 @@ anything outside it. On the stack the tree's parent belongs to the child's uid,
 so the child can rename the scratch root and put links in its place."""
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -64,6 +65,42 @@ def test_a_moved_scratch_root_stops_the_load_and_deletes_nothing_outside_it(
     assert (outside / "shop/kept").read_text() == "not scratch"
     # The package's folder was removed where the worker made it.
     assert not list((tmp_path / "moved").glob(f"{load.SCRATCH_PREFIX}*"))
+
+
+def test_a_load_clears_a_killed_builds_folders_before_it_checks_the_floor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """They can be what holds the disk under the floor, and nothing else in a chain
+    runs before the load's check."""
+    project = write_project(tmp_path / "project")
+    (project / "pipelines/shop").mkdir(parents=True)
+    (project / "pipelines/shop/__init__.py").write_text("")
+    monkeypatch.setenv(load.SCRATCH_URI, (tmp_path / "scratch").resolve().as_uri())
+    free = [1]
+    monkeypatch.setattr(disk_floor, "free_bytes", lambda _: free[0])
+
+    class LoadStartedError(Exception):
+        pass
+
+    def run_watched_step(*arguments: Any, **options: Any) -> None:
+        raise LoadStartedError
+
+    def job(clear: Callable[[], None]) -> JobContext:
+        return cast(
+            JobContext,
+            SimpleNamespace(
+                project=load_project(project),
+                warehouse=SimpleNamespace(
+                    clear_stale_build=clear, refuse_unsafe_build_file=lambda: None
+                ),
+                run_watched_step=run_watched_step,
+            ),
+        )
+
+    with pytest.raises(disk_floor.StepRefusal):
+        load.run(job(lambda: None))
+    with pytest.raises(LoadStartedError):
+        load.run(job(lambda: free.__setitem__(0, 2**50)))
 
 
 @pytest.mark.parametrize(("mode", "entry"), [(0o700, None), (0o755, "run")])

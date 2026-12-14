@@ -579,8 +579,28 @@ def test_the_next_build_clears_what_a_killed_writer_left_under_the_floor(
     warehouse.prepare_lake(SimpleNamespace(run_watched_step=watched))  # type: ignore[arg-type]
     assert seen == ["lake_prepare"]
     assert not any(path.exists() for path in left) and outside.is_dir()
-    link.unlink()
+    # A link of that name goes too, and never what it points to.
+    assert not os.path.lexists(link)
     publish(warehouse, 11)
+
+
+def test_a_leftover_that_cannot_be_removed_is_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    held = tmp_path / f"{serve_tables_child.PREFIX}held" / "kept"
+    held.mkdir(parents=True)
+    (held / "file").write_bytes(b"x")
+    held.chmod(0o500)
+    try:
+        serve_tables.clear_leftovers(tmp_path)
+        assert "lake_leftovers_kept" in caplog.text and "some remain" in caplog.text
+    finally:
+        held.chmod(0o700)
+    caplog.clear()
+    serve_tables.clear_leftovers(tmp_path)
+    assert caplog.text == "" and not list(tmp_path.iterdir())
+    serve_tables.clear_leftovers(tmp_path / "missing")
+    assert caplog.text == ""
 
 
 def test_a_start_writes_missing_views_again_beside_matching_tables(

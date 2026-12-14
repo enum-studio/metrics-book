@@ -308,23 +308,27 @@ def clear_leftovers(folder: Path) -> None:
     lake's folder. It runs before any check of the build floor: such a folder can
     hold every mart, and one that keeps the disk under the floor would refuse every
     build before a step could clear it. The caller holds the build lock."""
-    with suppress(FileNotFoundError):
+    try:
         if not any(
             name.startswith(serve_tables_child.LEFTOVERS) for name in os.listdir(folder)
         ):
             return
-        try:
-            converse(
-                {"operation": "clean", "folder": str(folder)},
-                lambda: None,
-                WORK_SECONDS,
-            )
-        except WarehouseRefusal as error:
-            logging.getLogger(__name__).warning(
-                "lake_leftovers_kept: a killed step's folders are still under the "
-                "lake's folder (%s)",
-                error.value,
-            )
+        answer = converse(
+            {"operation": "clean", "folder": str(folder)}, lambda: None, WORK_SECONDS
+        )
+        kept = None if answer.get("cleaned") is True else "some remain"
+    except FileNotFoundError:
+        return
+    except WarehouseRefusal as error:
+        kept = str(error.value)
+    except OSError as error:
+        kept = type(error).__name__
+    if kept is not None:
+        logging.getLogger(__name__).warning(
+            "lake_leftovers_kept: a killed step's folders are still under the lake's "
+            "folder (%s)",
+            kept,
+        )
 
 
 @contextmanager

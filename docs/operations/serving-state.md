@@ -31,17 +31,18 @@ A manifest that names a missing, zero-byte or invalid DuckDB catalog starts with
 empty typed views at that same protected path. Other open failures, including
 mode 000, log `serving_catalog_unavailable` and preserve the original file.
 Startup serves a separate protected empty catalog, named
-`serve-empty-<run>.<nonce>.duckdb`, retaining the published identity and history.
-For these empty views startup reads the dbt contracts, never the run's `.marts.json`
-or Parquet. It reads `.marts.json` only for a run whose tables match their record and
-whose views are gone, and writes those views again. For a lost or invalid catalog, the protected manifest and history stay byte for
-byte unchanged. For other open failures, only the manifest path changes.
-The published identity and rollback targets remain true.
-`mb verify`, implemented on the later `build/phase-10` branch, uses the last
-published identity for closed-period comparisons.
-The catalog records that it is an empty replacement so an explicit publish or
-rollback can rebuild it. Each start logs `serving_catalog_missing` with the run
-id until recovery. There is no operator step to start the stack.
+`serve-empty-<run>.<nonce>.duckdb`, retaining the published identity and
+history. For these empty views startup reads the dbt contracts, never the run's
+`.marts.json` or Parquet. For a run whose tables match their record it reads
+`.marts.json`, to write the run's views again if they are gone; if it cannot, it
+logs `serving_views_unavailable` and serves the tables. For a lost or invalid
+catalog, the protected manifest and history stay byte for byte unchanged. For
+other open failures, only the manifest path changes. The published identity and
+rollback targets remain true. `mb verify`, implemented on the later
+`build/phase-10` branch, uses the last published identity for closed-period
+comparisons. The catalog records that it is an empty replacement so an explicit
+publish or rollback can rebuild it. Each start logs `serving_catalog_missing`
+with the run id until recovery. There is no operator step to start the stack.
 
 A lost catalog gives no rows for grouped questions. Total questions can return
 null or zero. On anfra 0.13.3, the example's 115 metrics give null totals for 103

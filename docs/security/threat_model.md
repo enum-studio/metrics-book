@@ -6349,9 +6349,10 @@ guard in Phase 7.
     disk is checked twice: for an estimate before the writer starts, and for the
     size it came to before the copy. The writer ends after a stall, or a
     deadline set by the size of the Parquet. A folder a killed writer left is
-    cleared by the next load, `lake_prepare` and publish, before any of them
-    checks the disk floor. No uid 1001 process opens the file with DuckDB, at
-    publish or later; `explain` opens it in a uid 1000 child.
+    cleared by the next load and before the next `lake_prepare`, ahead of any
+    check of the disk floor, and again when the next writer starts. No uid 1001
+    process opens the file with DuckDB, at publish or later; `explain` opens it
+    in a uid 1000 child.
   - A second uid 1000 child lists the worker's sealed copy, with external access
     off. Publish refuses (`publish.served_tables`) a view, macro, sequence,
     index, type, constraint, extra schema, extra or missing table, comment or
