@@ -44,7 +44,7 @@ The rule applies to types with `edit: owner`. Other period types keep theirs.
 ### T3. A metric that does not sum takes a level
 
 The `rollup:` tag decides. `rollup:sum` is an amount to reach over the period.
-Every other rollup is a level: AED 80 per visit for June means 80 for the
+Every other rollup is a level: an average order value of 80 for June means 80 for the
 whole month.
 
 - A level is never divided over days or added up. Switching a month to days

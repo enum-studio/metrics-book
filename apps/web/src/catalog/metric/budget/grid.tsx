@@ -1,61 +1,8 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from "react";
+import { useState, type ComponentProps } from "react";
 import { Lock } from "lucide-react";
-import { DataRow, DataTable } from "../../../shell/data-table";
+import { DataGroup, DataRow, DataTable } from "../../../shell/data-table";
 import { parsePaste, turned } from "./periods";
 import { useReveal } from "./reveal";
-
-/**
- * The row-label column stays while the months scroll; the shadow under it and
- * the fade on the right edge show that more lies beyond. The table frame is
- * the shared DataTable's, so its scroll is read from the DOM.
- */
-const STICKY =
-  "sticky left-0 z-10 bg-surface in-[thead]:bg-sunken group-data-[scrolled]/edges:border-r group-data-[scrolled]/edges:border-border";
-
-function ScrollEdges({ children }: { children: ReactNode }) {
-  const wrapper = useRef<HTMLDivElement>(null);
-  const [scrolled, setScrolled] = useState(false);
-  const [more, setMore] = useState(false);
-  useEffect(() => {
-    const frame = wrapper.current?.querySelector(".table-frame");
-    if (!(frame instanceof HTMLElement)) return;
-    const update = () => {
-      setScrolled(frame.scrollLeft > 0);
-      setMore(frame.scrollLeft + frame.clientWidth < frame.scrollWidth - 1);
-    };
-    update();
-    frame.addEventListener("scroll", update);
-    window.addEventListener("resize", update);
-    return () => {
-      frame.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-    };
-  }, []);
-  return (
-    <div
-      ref={wrapper}
-      // The frame holds the cells' screen-reader text, which is positioned
-      // absolutely; as their containing block it clips them with the months.
-      className="group/edges relative [&_.table-frame]:relative"
-      data-scrolled={scrolled ? "" : undefined}
-    >
-      {children}
-      {more && (
-        <div
-          data-scroll-more
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-px right-px w-10 rounded-r bg-gradient-to-l from-surface to-transparent"
-        />
-      )}
-    </div>
-  );
-}
 
 /** One cell of the grid: a target a person may type into, or text. */
 export type Cell =
@@ -86,7 +33,14 @@ export type Cell =
     }
   | { kind: "text"; text: string; tone?: "better" | "worse" | "muted" };
 
-export type Row = { label: string; cells: Cell[] };
+/** What is set together, such as a country: one cell for each period. */
+export type TargetLine = {
+  label: string;
+  targets: readonly Cell[];
+  /** Left out while no period has begun: there is nothing to compare with. */
+  actuals?: readonly Cell[];
+  variances?: readonly Cell[];
+};
 
 const TONE = {
   better: "text-better",
@@ -97,7 +51,7 @@ const TONE = {
 /** A column of numbers: its heading sits over them, at the right. */
 const numbers = (label: string) => ({ label, className: "text-end" });
 
-/** One width for every period column, so open and closed months line up. */
+/** One width for every number, so open and closed periods line up. */
 const CELL = "flex min-w-28 flex-col items-end";
 
 /**
@@ -245,86 +199,82 @@ function CellView({
 }
 
 /**
- * The rows by the periods. Where there is room the periods are the columns.
- * With `down` they are the rows instead: a month's days, and every grain below
- * 1024 px, where a phone shows each as a card. A block pasted from a
- * spreadsheet fills the grid from the focused cell, the way the grid runs.
+ * The periods run down the page and the columns are always the same four, so
+ * no year, grain or split makes the table wider than the page. In a split each
+ * period is a heading with its values under it. Where there is no room for
+ * four columns each row is a card.
  */
 export function BudgetGrid({
   corner,
   periods,
-  rows,
-  down,
+  lines,
+  split,
   onEdit,
   onPaste,
 }: {
   corner: string;
   periods: readonly string[];
-  rows: readonly Row[];
-  down: boolean;
+  lines: readonly TargetLine[];
+  split: boolean;
   onEdit: (key: string, text: string) => void;
-  /** The block as rows by periods, and the row and period of the cell it was pasted into. */
-  onPaste: (block: string[][], row: number, period: number) => void;
+  /** The block as lines by periods, and the line and period it was pasted into. */
+  onPaste: (block: string[][], line: number, period: number) => void;
 }) {
-  if (down)
+  const compared = lines.some((line) => line.actuals !== undefined);
+  const row = (line: TargetLine, index: number, column: number) => {
+    const period = periods[column] ?? "";
+    const view = (cell: Cell | undefined) =>
+      cell === undefined ? null : (
+        <CellView
+          cell={cell}
+          label={`${line.label} ${period}`}
+          onEdit={onEdit}
+          onPaste={(block) => {
+            // One row of months is one line as it is; a column runs down them.
+            onPaste(
+              split || block.length === 1 ? block : turned(block),
+              index,
+              column,
+            );
+          }}
+        />
+      );
     return (
-      <DataTable
-        label="Targets by period"
-        head={[corner, ...rows.map((row) => numbers(row.label))]}
-      >
-        {periods.map((period, column) => (
-          <DataRow
-            key={period}
-            cells={[
-              period,
-              ...rows.map((row, rowIndex) => {
-                const cell = row.cells[column];
-                return cell === undefined ? null : (
-                  <CellView
-                    key={row.label}
-                    cell={cell}
-                    label={`${row.label} ${period}`}
-                    onEdit={onEdit}
-                    onPaste={(block) => {
-                      onPaste(turned(block), rowIndex, column);
-                    }}
-                  />
-                );
-              }),
-            ]}
-          />
-        ))}
-      </DataTable>
+      <DataRow
+        key={split ? line.label : period}
+        cells={[
+          split ? line.label : period,
+          view(line.targets[column]),
+          ...(compared
+            ? [view(line.actuals?.[column]), view(line.variances?.[column])]
+            : []),
+        ]}
+      />
     );
-  return (
-    <ScrollEdges>
-      <DataTable
-        label="Targets by period"
-        head={[{ label: corner, className: STICKY }, ...periods.map(numbers)]}
-      >
-        {rows.map((row, rowIndex) => (
-          <DataRow
-            key={row.label}
-            cells={[
-              // One line: the sticky column takes the width of the longest label.
-              <span key="label" className="whitespace-nowrap">
-                {row.label}
-              </span>,
-              ...row.cells.map((cell, column) => (
-                <CellView
-                  key={periods[column]}
-                  cell={cell}
-                  label={`${row.label} ${periods[column] ?? ""}`}
-                  onEdit={onEdit}
-                  onPaste={(block) => {
-                    onPaste(block, rowIndex, column);
-                  }}
-                />
-              )),
-            ]}
-          />
-        ))}
-      </DataTable>
-    </ScrollEdges>
+  };
+  const table = (
+    <DataTable
+      label="Targets by period"
+      // Two columns fit a phone, so targets alone stay a table there.
+      matrix={!compared}
+      head={[
+        corner,
+        numbers("Target"),
+        ...(compared ? [numbers("Actual"), numbers("Variance")] : []),
+      ]}
+      grouped={split}
+    >
+      {periods.map((period, column) =>
+        split ? (
+          <DataGroup key={period} label={period}>
+            {lines.map((line, index) => row(line, index, column))}
+          </DataGroup>
+        ) : (
+          lines.map((line, index) => row(line, index, column))
+        ),
+      )}
+    </DataTable>
   );
+  // A field stays near the period it is for.
+  return compared ? table : <div className="max-w-xl">{table}</div>;
 }

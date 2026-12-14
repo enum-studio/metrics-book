@@ -141,7 +141,8 @@ export function typedValue(entry: string, percent: boolean): string | null {
  */
 export function shareOf(amount: string, parts: number, scale: number) {
   const negative = amount.startsWith("-");
-  const [whole = "0", fraction = ""] = amount.replace("-", "").split(".");
+  const [whole = "0", written = ""] = amount.replace("-", "").split(".");
+  const fraction = written.replace(/0+$/u, "");
   const places = Math.max(scale, fraction.length);
   const units = BigInt(whole + fraction.padEnd(places, "0"));
   const each = units / BigInt(parts);

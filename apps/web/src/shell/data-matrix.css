@@ -123,6 +123,11 @@
     z-index: 3;
   }
 
+  /* A group's heading is as wide as the table, so it divides nothing. */
+  .data-matrix tr > .table-group {
+    border-inline-end: 0;
+  }
+
   .data-matrix tbody tr > :first-child {
     background: inherit;
   }

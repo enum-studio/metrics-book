@@ -24,7 +24,7 @@ import { qualifiedMetricName } from "../identity";
 import { ownersQuery, type Owners } from "../ownership";
 import { metricQuery, type Metric } from "../queries";
 import { FillDays } from "./fill";
-import { BudgetGrid, type Cell, type Row } from "./grid";
+import { BudgetGrid, type Cell, type TargetLine } from "./grid";
 import { Hint } from "./hint";
 import {
   buildModel,
@@ -52,6 +52,7 @@ import {
   offeredYears,
   periodsOf,
   runsOf,
+  turned,
   typedValue,
   variance,
   type Grain,
@@ -62,6 +63,7 @@ import {
   actualsQuery,
   budgetRecordsQuery,
   budgetValue,
+  valuesQuery,
   writeBudget,
   type WriteAnswer,
 } from "./queries";
@@ -70,23 +72,6 @@ import type { BudgetState } from "./search";
 const route = getRouteApi(
   "/shell/tree/catalog/metrics/$dataset/$metric/budget",
 );
-
-/** Below 1024 px the grid is one card per period (the app's phone-card rule). */
-function useNarrow() {
-  const query = "(max-width: 1023px)";
-  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const list = window.matchMedia(query);
-    const update = () => {
-      setNarrow(list.matches);
-    };
-    list.addEventListener("change", update);
-    return () => {
-      list.removeEventListener("change", update);
-    };
-  }, []);
-  return narrow;
-}
 
 /** The refusal's own words for a cell: code, rule and the suggestion. */
 function refusalText(error: ApiError) {
@@ -230,7 +215,6 @@ export function BudgetView({
 }) {
   const { data: brand } = useSuspenseQuery(brandQuery);
   const client = useQueryClient();
-  const narrow = useNarrow();
   const years = offeredYears(now);
   const year = Math.min(
     Math.max(search.year ?? now.getUTCFullYear(), years[0] ?? 0),
@@ -316,15 +300,37 @@ export function BudgetView({
     }),
     enabled: date !== null,
   });
+  // Ahead of time a period has no values of its own, so one that is still open
+  // offers those the metric has had since the start of last year.
+  const today = now.toISOString().slice(0, 10);
+  const member = by === null ? null : (breakdowns[by] ?? null);
+  const open = periods.some((period) => !isClosed(period, now));
+  const known = useQuery({
+    ...valuesQuery({
+      dataset,
+      metric: metric.name,
+      date: date ?? "",
+      member: member ?? "",
+      from: `${String(now.getUTCFullYear() - 1)}-01-01`,
+      to: today,
+    }),
+    enabled: date !== null && member !== null && open,
+  });
   const model = useMemo(
     () =>
       buildModel(
         records.data ?? [],
         grain,
         by,
-        by === null ? [] : [...(grid.data?.members.keys() ?? [])],
+        by === null
+          ? []
+          : [
+              ...(grid.data?.members.keys() ?? []),
+              // Kept from an open year, the answer is not a closed year's.
+              ...(open ? (known.data ?? []) : []),
+            ],
       ),
-    [records.data, grain, by, grid.data],
+    [records.data, grain, by, grid.data, known.data, open],
   );
   const held = useMemo(
     () => heldBy(records.data ?? [], periods),
@@ -634,119 +640,133 @@ export function BudgetView({
     };
   };
 
-  const rows: Row[] = [];
-  if (by === null)
-    rows.push({
-      label: "Target",
-      cells: periods.map((period) => inputCell("", period)),
-    });
-  else {
-    for (const value of model.values)
-      rows.push({
-        label: value,
-        cells: periods.map((period) => inputCell(value, period)),
-      });
-    // Levels do not add up, so a level's split has no total.
-    if (amount)
-      rows.push({
-        label: "Total",
-        cells: periods.map((period): Cell => {
-          const { text, locked, plan } = totalOf(period);
-          if (locked)
-            return {
-              kind: "locked",
-              reason: plan
-                ? `${PLAN_NOTE}. Enter values by ${by.replaceAll("_", " ")} to set a target.`
-                : (lockReason(
-                    model,
-                    period,
-                    by,
-                    now,
-                    ownerReason,
-                    holding(period),
-                  ) ?? "Entered at another level."),
-              text: text === null ? "No target" : format(text),
-              ...(plan ? { note: PLAN_NOTE } : {}),
-            };
-          return {
-            kind: "text",
-            text: text === null ? "No target" : format(text),
-            ...(text === null ? { tone: "muted" as const } : {}),
-          };
-        }),
-      });
-  }
   // Periods after the latest actual have no actual yet, which is not a gap.
-  const today = now.toISOString().slice(0, 10);
   const latestActual =
     [...(grid.data?.total.keys() ?? [])].sort().at(-1) ?? today;
-  const notYet = (): Cell => ({
-    kind: "text",
-    text: "Not yet",
-    tone: "muted",
-  });
+  const notYet: Cell = { kind: "text", text: "Not yet", tone: "muted" };
   const isFuture = (period: Period) => period.from > latestActual;
   // Ahead of time there is nothing to compare with, so the targets stand alone.
   const begun = periods.some(
     (period) => period.from <= today || grid.data?.total.has(period.from),
   );
-  const actualRow = (label: string, series: ReadonlyMap<string, number>) =>
-    rows.push({
-      label,
-      cells: periods.map((period): Cell => {
-        const value = series.get(period.from);
-        if (value === undefined && isFuture(period)) return notYet();
-        return {
-          kind: "text",
-          text: value === undefined ? "" : format(value),
-        };
-      }),
-    });
-  if (begun && by !== null)
-    for (const value of model.values)
-      actualRow(`Actual ${value}`, grid.data?.members.get(value) ?? new Map());
-  const actuals = periods.map((period) => grid.data?.total.get(period.from));
-  // In a split the total is the members' sum, which a level does not have.
-  if (begun && (amount || by === null)) {
-    actualRow("Actual", grid.data?.total ?? new Map());
-    rows.push({
-      label: "Variance",
-      cells: periods.map((period, index): Cell => {
-        const entry = variance(actuals[index] ?? null, totalOf(period).text);
-        if (entry === null && isFuture(period)) return notYet();
-        if (entry === null) return { kind: "text", text: "" };
-        // What shows as zero is neither better nor worse, and has no sign.
-        const gap = differenceRoundsToZero(
-          entry.amount,
-          percent ? percentFormat : metric.format,
-          brand,
-        )
-          ? 0
-          : entry.amount;
-        const tone = varianceTone(gap, metric.tags);
-        return {
-          kind: "text",
-          // A percentage differs in points: a percent of a percent misleads.
-          text: percent
-            ? pointsText(gap, brand, places)
-            : `${formatDifference(gap, metric.format, brand)}${
-                entry.percent === null
-                  ? ""
-                  : ` (${formatValue(gap === 0 ? 0 : entry.percent, "0.0%", brand)})`
-              }`,
-          ...(tone === undefined ? {} : { tone }),
-        };
-      }),
-    });
-  }
+  const actualCell = (value: number | undefined, period: Period): Cell =>
+    value === undefined && isFuture(period)
+      ? notYet
+      : { kind: "text", text: value === undefined ? "" : format(value) };
+  const varianceCell = (
+    actual: number | undefined,
+    target: string | null,
+    period: Period,
+  ): Cell => {
+    const entry = variance(actual ?? null, target);
+    if (entry === null)
+      return isFuture(period) ? notYet : { kind: "text", text: "" };
+    // What shows as zero is neither better nor worse, and has no sign.
+    const gap = differenceRoundsToZero(
+      entry.amount,
+      percent ? percentFormat : metric.format,
+      brand,
+    )
+      ? 0
+      : entry.amount;
+    const tone = varianceTone(gap, metric.tags);
+    return {
+      kind: "text",
+      // A percentage differs in points: a percent of a percent misleads.
+      text: percent
+        ? pointsText(gap, brand, places)
+        : `${formatDifference(gap, metric.format, brand)}${
+            entry.percent === null
+              ? ""
+              : ` (${formatValue(gap === 0 ? 0 : entry.percent, "0.0%", brand)})`
+          }`,
+      ...(tone === undefined ? {} : { tone }),
+    };
+  };
+  const totalCell = (period: Period): Cell => {
+    const { text, locked, plan } = totalOf(period);
+    if (locked)
+      return {
+        kind: "locked",
+        reason: plan
+          ? `${PLAN_NOTE}. Enter values by ${(by ?? "").replaceAll("_", " ")} to set a target.`
+          : (lockReason(model, period, by, now, ownerReason, holding(period)) ??
+            "Entered at another level."),
+        text: text === null ? "No target" : format(text),
+        ...(plan ? { note: PLAN_NOTE } : {}),
+      };
+    return {
+      kind: "text",
+      text: text === null ? "No target" : format(text),
+      ...(text === null ? { tone: "muted" as const } : {}),
+    };
+  };
+  /** A line of targets beside what came of them, once a period has begun. */
+  const lineOf = (
+    label: string,
+    target: (period: Period) => Cell,
+    series: ReadonlyMap<string, number> | undefined,
+    against: (period: Period) => string | null,
+  ): TargetLine => ({
+    label,
+    targets: periods.map(target),
+    ...(begun
+      ? {
+          actuals: periods.map((period) =>
+            actualCell(series?.get(period.from), period),
+          ),
+          variances: periods.map((period) =>
+            varianceCell(series?.get(period.from), against(period), period),
+          ),
+        }
+      : {}),
+  });
+  const lines: TargetLine[] =
+    by === null
+      ? [
+          lineOf(
+            "Target",
+            (period) => inputCell("", period),
+            grid.data?.total,
+            (period) => totalOf(period).text,
+          ),
+        ]
+      : [
+          ...model.values.map((value) =>
+            lineOf(
+              value,
+              (period) => inputCell(value, period),
+              grid.data?.members.get(value),
+              (period) => effective(value, period.from),
+            ),
+          ),
+          // Levels do not add up, so a level's split has no total.
+          ...(amount
+            ? [
+                lineOf(
+                  "Total",
+                  totalCell,
+                  grid.data?.total,
+                  (period) => totalOf(period).text,
+                ),
+              ]
+            : []),
+        ];
 
-  const paste = (block: string[][], row: number, column: number) => {
+  const paste = (pasted: string[][], line: number, column: number) => {
+    // In a split a block is values by periods, unless it fits only turned over.
+    const room = model.values.length - line;
+    const width = Math.max(...pasted.map((cells) => cells.length));
+    const block =
+      by !== null && pasted.length > room && width <= room
+        ? turned(pasted)
+        : pasted;
     const next = new Map(drafts);
     let lost = 0;
-    block.forEach((cells, rowOffset) => {
-      const target = rows[row + rowOffset];
+    block.forEach((cells, lineOffset) => {
+      const target = lines[line + lineOffset];
       cells.forEach((entry, columnOffset) => {
-        const cell = target?.cells[column + columnOffset];
+        const cell = target?.targets[column + columnOffset];
         if (cell?.kind !== "input") {
           lost += 1;
           return;
@@ -870,7 +890,7 @@ export function BudgetView({
   ];
   const invalid = changed.some(({ key }) => problemFor(key) !== undefined);
   // A review that arrives after the person moved on belongs to no view here. A
-  // save did or did not happen wherever they are, so they always hear of it.
+  // save did or did not happen, so on this metric's page they hear of it.
   const viewNow = useRef(view);
   useEffect(() => {
     viewNow.current = view;
@@ -1157,20 +1177,20 @@ export function BudgetView({
           />
         )}
         <BudgetGrid
-          corner={byDay ? "Day" : narrow ? "Period" : ""}
+          corner={sentence(by ?? grain)}
           periods={labels}
-          rows={rows}
-          down={narrow || byDay}
+          lines={lines}
+          split={by !== null}
           onEdit={edit}
           onPaste={paste}
         />
       </div>
-      {(grid.isError || trend.isError) && (
+      {(grid.isError || trend.isError || known.isError) && (
         <p role="alert" className="text-worse">
           The actual values could not be read.
         </p>
       )}
-      {by !== null && grid.isPending && date !== null && (
+      {by !== null && date !== null && (grid.isPending || known.isLoading) && (
         <Loading what={`${by.replaceAll("_", " ")} values`} />
       )}
       {!budget.can_set && total}
@@ -1179,7 +1199,7 @@ export function BudgetView({
           data-save-bar
           // While there are changes the bar stays in view: the days run past
           // the screen, and what they add up to is what is being decided.
-          className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${editing ? "sticky bottom-0 z-10 border-t border-border bg-surface pt-3 pb-[calc(var(--space-3)+var(--safe-bottom,0px))]" : ""}`}
+          className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${begun ? "" : "max-w-xl"} ${editing ? "sticky bottom-0 z-10 border-t border-border bg-surface pt-3 pb-[calc(var(--space-3)+var(--safe-bottom,0px))]" : ""}`}
         >
           <div className="min-w-0 flex-1 basis-64 space-y-1">
             {total}

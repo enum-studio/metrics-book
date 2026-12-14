@@ -10,6 +10,7 @@ import { BudgetView, type BudgetBlock } from "./page";
 import {
   actualsQuery,
   budgetRecordsQuery,
+  valuesQuery,
   type Actuals,
   type ActualsRequest,
   type BudgetRecord,
@@ -166,8 +167,21 @@ function seed(
     plan?: boolean;
     /** The plan breaks down by the split's dimension. */
     planBy?: boolean;
+    /** The split's values since the start of last year. */
+    known?: string[];
   } = {},
 ) {
+  client.setQueryData(
+    valuesQuery({
+      dataset: "shop",
+      metric: "net_sales",
+      date: metric.values?.date ?? "",
+      member: options.member ?? "",
+      from: "2025-01-01",
+      to: "2026-11-30",
+    }).queryKey,
+    options.known ?? [],
+  );
   client.setQueryData(
     budgetRecordsQuery(
       "net_sales",
@@ -268,6 +282,12 @@ const chart = () =>
     container.querySelector("[data-plan-chart]")?.getAttribute("data-lines") ??
       "[]",
   ) as Drawn[];
+const heads = () =>
+  [...container.querySelectorAll("th[scope=col]")].map((th) => th.textContent);
+const groupLabels = () =>
+  [...container.querySelectorAll("th[scope=rowgroup]")].map(
+    (th) => th.textContent,
+  );
 const rowLabels = () =>
   [...container.querySelectorAll("tr th[scope=row]")].map(
     (th) => th.textContent,
@@ -282,19 +302,17 @@ const pasteInto = (label: string, text: string) =>
     await Promise.resolve();
   });
 
-it("renders the year's periods with budget, actual and variance rows", async () => {
+it("runs the year's periods down, with target, actual and variance across", async () => {
   seed(
     2027,
     [record("2027-01-01", "120000.25")],
     actuals([["2027-01-01", 130000]]),
   );
   await show({ year: 2027 });
-  const heads = [...container.querySelectorAll("th[scope=col]")].map(
-    (th) => th.textContent,
-  );
-  expect(heads[1]).toBe("Jan 2027");
-  expect(heads[12]).toBe("Dec 2027");
-  expect(rowLabels()).toEqual(["Target", "Actual", "Variance"]);
+  expect(heads()).toEqual(["Month", "Target", "Actual", "Variance"]);
+  expect(rowLabels()).toHaveLength(12);
+  expect(rowLabels()[0]).toBe("Jan 2027");
+  expect(rowLabels()[11]).toBe("Dec 2027");
   // The record is attached to the bare metric name, so this read found it.
   expect(input("Target Jan 2027")?.value).toBe("120,000");
   // Without a plan metric the chart draws the targets themselves.
@@ -327,15 +345,8 @@ it("reads a past year's actuals and plan, not a trailing window", async () => {
 it("reads quarters and years from the answer at that grain, not as sums of months", async () => {
   seed(2025, [], actuals([["2025-04-01", 5000]]), { grain: "quarter" });
   await show({ year: 2025, grain: "quarter" });
-  const actual = [...container.querySelectorAll("tr")].find(
-    (row) => row.querySelector("th")?.textContent === "Actual",
-  );
-  expect(actual?.textContent).toContain("5,000");
-  expect(
-    [...container.querySelectorAll("th[scope=col]")].map(
-      (th) => th.textContent,
-    ),
-  ).toEqual(["", "Q1 2025", "Q2 2025", "Q3 2025", "Q4 2025"]);
+  expect(monthCell("Actual", 2)).toContain("5,000");
+  expect(rowLabels()).toEqual(["Q1 2025", "Q2 2025", "Q3 2025", "Q4 2025"]);
 });
 
 it("asks the governed query route for the year at the grain, with the plan and the split", async () => {
@@ -375,13 +386,24 @@ it("shows a closed period read only with a lock and its reason", async () => {
   expect(container.textContent).toContain("100 (11.1%)");
 });
 
-const cellsOf = (label: string) =>
-  [...container.querySelectorAll("tr")]
-    .find((row) => row.querySelector("th")?.textContent === label)
-    ?.querySelectorAll("td");
-/** The column of a month in a one-row-per-label grid: January is the first. */
+/**
+ * A month's cell, January first: the column named Target, Actual or Variance,
+ * or the target of the value a split names.
+ */
+const cellAt = (label: string, month: number) => {
+  const split = groupLabels().length > 0;
+  const column = heads().indexOf(label);
+  const value = split ? (column === -1 ? label : "Total") : undefined;
+  const rows = [
+    ...container.querySelectorAll("tr:has(> th[scope=row])"),
+  ].filter(
+    (row) =>
+      value === undefined || row.querySelector("th")?.textContent === value,
+  );
+  return rows[month - 1]?.querySelectorAll("td")[Math.max(column, 1) - 1];
+};
 const monthCell = (label: string, month: number) =>
-  cellsOf(label)?.[month - 1]?.textContent ?? "";
+  cellAt(label, month)?.textContent ?? "";
 
 it("shows the published plan where no budget is stored, locked in a closed month", async () => {
   seed(2026, [], actuals([["2026-10-01", 1000]], [["2026-10-01", 900]]), {
@@ -471,9 +493,8 @@ it("tones the variance by the metric's direction", async () => {
   const tone = async (tags: string[]) => {
     Object.assign(metric, { tags });
     await show({ year: 2026 });
-    return [...container.querySelectorAll("tr")]
-      .find((row) => row.querySelector("th")?.textContent === "Variance")
-      ?.querySelector("span.tabular-nums:not(:empty)")?.className;
+    return cellAt("Variance", 10)?.querySelector("span.tabular-nums")
+      ?.className;
   };
   const original = [...metric.tags];
   try {
@@ -507,24 +528,16 @@ it("opens on the level the records use, with each value's actual and a read only
   expect(
     container.querySelector('button[aria-pressed="true"]')?.textContent,
   ).toBe("Country");
-  expect(rowLabels()).toEqual([
-    "DK",
-    "NO",
-    "SE",
-    "Total",
-    "Actual DK",
-    "Actual NO",
-    "Actual SE",
-    "Actual",
-    "Variance",
-  ]);
+  // Each month is a heading, and its values and their total are under it.
+  expect(heads()).toEqual(["Country", "Target", "Actual", "Variance"]);
+  expect(groupLabels()).toHaveLength(12);
+  expect(rowLabels().slice(0, 4)).toEqual(["DK", "NO", "SE", "Total"]);
   expect(input("Total Jan 2027")).toBeNull();
-  const row = (label: string) =>
-    [...container.querySelectorAll("tr")].find(
-      (each) => each.querySelector("th")?.textContent === label,
-    );
-  expect(row("Total")?.textContent).toContain("151");
-  expect(row("Actual DK")?.textContent).toContain("90");
+  expect(monthCell("Total", 1)).toContain("151");
+  const denmark = [
+    ...container.querySelectorAll("tr:has(> th[scope=row])"),
+  ][0]?.querySelectorAll("td");
+  expect(denmark?.[1]?.textContent).toContain("90");
   // A value with no budget is an empty entry, not zero.
   expect(input("NO Jan 2027")?.value).toBe("");
 });
@@ -588,8 +601,8 @@ it("pastes a 2x3 block from a spreadsheet at the focused cell", async () => {
 it("says how many pasted cells fell off the grid or onto a cell that cannot be edited", async () => {
   seed(2027, [], actuals());
   await show({ year: 2027 });
-  // Dec takes the first cell; the second runs off the right edge, and the
-  // second row lands on the Actual row.
+  // Dec takes the first cell; the second row runs off the year's end, and
+  // the second column lands on the actuals.
   await pasteInto("Target Dec 2027", "1\t2\n3\t4\n");
   expect(input("Target Dec 2027")?.value).toBe("1");
   expect(container.textContent).toContain(
@@ -825,31 +838,44 @@ it("keeps a typed value exact while it is a draft", async () => {
   expect(input("Target Jan 2027")?.value).toBe("470000.125");
 });
 
-it("keeps the row labels in view and hints at months beyond the edge", async () => {
-  seed(2027, []);
-  await show({ year: 2027 });
-  const label = container.querySelector("th[scope=row]");
-  expect(label?.className).toContain("sticky");
-  expect(container.querySelector("[data-scroll-more]")).toBeNull();
-  const frame = container.querySelector(".table-frame");
-  Object.defineProperty(frame, "scrollWidth", { value: 2000 });
-  Object.defineProperty(frame, "clientWidth", { value: 800 });
-  await act(async () => {
-    frame?.dispatchEvent(new Event("scroll"));
-    await Promise.resolve();
+it("turns a pasted table of months by values the way the split runs", async () => {
+  seed(2027, [], actuals([], [], { DK: [], SE: [] }), {
+    member: "shop.country",
   });
-  expect(container.querySelector("[data-scroll-more]")).not.toBeNull();
+  await show({ year: 2027, by: "country" });
+  await pasteInto("DK Jan 2027", "1\t10\n2\t20\n3\t30\n");
+  expect(
+    ["Jan", "Feb", "Mar"].map((m) => [
+      input(`DK ${m} 2027`)?.value,
+      input(`SE ${m} 2027`)?.value,
+    ]),
+  ).toEqual([
+    ["1", "10"],
+    ["2", "20"],
+    ["3", "30"],
+  ]);
 });
 
-it("turns the grid into one card per period below 1024 px", async () => {
-  media(true);
-  seed(2027, [], actuals([["2027-01-01", 1]]));
+it("offers the values of the last years where a year has none of its own", async () => {
+  const known = ["DK", "SE"];
+  const split = { member: "shop.country", known };
+  seed(2027, [], actuals(), split);
+  await show({ year: 2027, by: "country" });
+  expect(rowLabels().slice(0, 3)).toEqual(["DK", "SE", "Total"]);
+  expect(input("SE Jan 2027")).not.toBeNull();
+  // A closed year keeps to the values it had.
+  seed(2025, [], actuals([], [], { NO: [["2025-01-01", 1]] }), split);
+  await show({ year: 2025, by: "country" });
+  expect(rowLabels().slice(0, 2)).toEqual(["NO", "Total"]);
+});
+
+it("pastes a row of months down the year", async () => {
+  seed(2027, []);
   await show({ year: 2027 });
-  const heads = [...container.querySelectorAll("th[scope=col]")].map(
-    (th) => th.textContent,
-  );
-  expect(heads).toEqual(["Period", "Target", "Actual", "Variance"]);
-  expect(container.querySelectorAll("tr th[scope=row]")).toHaveLength(12);
+  await pasteInto("Target Jan 2027", "10\t20\t30\n");
+  expect(
+    ["Jan", "Feb", "Mar"].map((m) => input(`Target ${m} 2027`)?.value),
+  ).toEqual(["10", "20", "30"]);
 });
 
 describe("the Total row in a split", () => {
@@ -898,12 +924,6 @@ describe("the Total row in a split", () => {
     expect(container.textContent).toContain("the months show the plan data");
     expect(container.textContent).not.toContain("only the total comes");
   });
-
-  it("keeps every row label on one line", async () => {
-    await split([]);
-    for (const row of container.querySelectorAll("tbody tr th"))
-      expect(row.querySelector("span.whitespace-nowrap")).not.toBeNull();
-  });
 });
 
 it("tells a setter which months take a number and how closed months change", async () => {
@@ -925,8 +945,9 @@ it("does not tell a reader who cannot set the budget how to set it", async () =>
 
 describe("a locked cell's reason", () => {
   const lockedCell = () => {
-    const cell =
-      cellsOf("Target")?.[9]?.querySelector<HTMLElement>("[data-locked]");
+    const cell = cellAt("Target", 10)?.querySelector<HTMLElement>(
+      "[data-locked]",
+    );
     if (cell === null || cell === undefined) throw new Error("no locked cell");
     return cell;
   };
@@ -979,7 +1000,7 @@ describe("a locked cell's reason", () => {
 it("leaves the actual and variance out where every period is ahead", async () => {
   seed(2027, [record("2027-01-01", "900")]);
   await show({ year: 2027 });
-  expect(rowLabels()).toEqual(["Target"]);
+  expect(heads()).toEqual(["Month", "Target"]);
 });
 
 it("shows a difference that rounds to zero without a sign or a verdict", async () => {
@@ -990,9 +1011,7 @@ it("shows a difference that rounds to zero without a sign or a verdict", async (
   );
   await show({ year: 2026 });
   expect(monthCell("Variance", 10)).toBe("0 (0.0%)");
-  expect(cellsOf("Variance")?.[9]?.innerHTML).not.toMatch(
-    /text-(better|worse)/u,
-  );
+  expect(cellAt("Variance", 10)?.innerHTML).not.toMatch(/text-(better|worse)/u);
 });
 
 it("offers no level where the metric has no split", async () => {
@@ -1445,7 +1464,7 @@ describe("a month's days", () => {
   it("names the longer target once in a day it holds", async () => {
     seedJune([record("2027-06-01", "900000")]);
     await show(JUNE, { budget: DAILY });
-    expect(monthCell("Tue 1 Jun", 1)).toContain("In Jun 2027");
+    expect(monthCell("Target", 1)).toContain("In Jun 2027");
     expect(container.textContent).not.toContain("No single target");
   });
 
@@ -1655,7 +1674,7 @@ describe("a month's days", () => {
         await show({ year: 2026 }, { budget: LEVEL });
         expect(monthCell("Variance", 10)).toBe("−2.2 points");
         expect(monthCell("Variance", 9)).toBe("0.0 points");
-        expect(cellsOf("Variance")?.[8]?.innerHTML).not.toContain("text-worse");
+        expect(cellAt("Variance", 9)?.innerHTML).not.toContain("text-worse");
       });
     });
 
@@ -1663,7 +1682,7 @@ describe("a month's days", () => {
       seedJune([record("2027-06-01", "45.5")]);
       await show(JUNE, { budget: LEVEL });
       // The month's level holds on each of its days.
-      expect(monthCell("Tue 1 Jun", 1)).toContain("46");
+      expect(monthCell("Target", 1)).toContain("46");
       await click("Set Jun 2027 by day");
       expect(input("Target Tue 1 Jun")?.value).toBe("45.5");
       expect(input("Target Wed 30 Jun")?.value).toBe("45.5");
@@ -1692,7 +1711,7 @@ describe("a month's days", () => {
         { member: "shop.country" },
       );
       await show({ year: 2027 }, { budget: LEVEL });
-      expect(rowLabels()).toEqual(["DK", "Actual DK"]);
+      expect(rowLabels()).toEqual(Array(12).fill("DK"));
     });
   });
 });

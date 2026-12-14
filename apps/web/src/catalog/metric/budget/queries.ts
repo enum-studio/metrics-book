@@ -101,6 +101,19 @@ export type ActualsRequest = {
   plan: boolean;
 };
 
+/** A page that is cut short would leave values out, so it is refused. */
+function refuseMore(answer: {
+  has_more: boolean;
+  next_cursor?: string | null;
+}) {
+  if (answer.has_more || answer.next_cursor)
+    throw new ApiError(
+      422,
+      "budget.actuals_too_many",
+      "The period has more values than one page holds. Choose a dimension with fewer values.",
+    );
+}
+
 const cellNumber = (cell: unknown) =>
   typeof cell === "string" || typeof cell === "number" ? Number(cell) : null;
 
@@ -129,12 +142,7 @@ export const actualsQuery = (request: ActualsRequest) =>
           body: { dataset, aql, limit: 1000, page_size: 1000 },
         }),
       );
-      if (answer.has_more || answer.next_cursor)
-        throw new ApiError(
-          422,
-          "budget.actuals_too_many",
-          "The period has more values than one page holds. Choose a dimension with fewer values.",
-        );
+      refuseMore(answer);
       const { fields, records } = answer.result;
       const period = fields.indexOf("period");
       const who = fields.indexOf("member");
@@ -169,5 +177,37 @@ export const actualsQuery = (request: ActualsRequest) =>
         }
       }
       return { total, plan: planSeries, members, planMembers };
+    },
+  });
+
+/**
+ * The values of a split the metric has had between two days. A period that has
+ * not begun has none of its own, and each of them can still take a target.
+ */
+export const valuesQuery = (request: {
+  dataset: string;
+  metric: string;
+  date: string;
+  member: string;
+  from: string;
+  to: string;
+}) =>
+  queryOptions({
+    queryKey: ["budget", "values", request],
+    retry: false,
+    queryFn: async (): Promise<string[]> => {
+      const { dataset, metric, date, member, from, to } = request;
+      const aql = `explore { dimensions { member: ${member} } measures { actual: ${metric} } filters { ${date} >= @${from}, ${date} <= @${to} } sorts { member asc } }`;
+      const answer = await read(
+        api.POST("/api/v1/query", {
+          body: { dataset, aql, limit: 1000, page_size: 1000 },
+        }),
+      );
+      refuseMore(answer);
+      const { result } = answer;
+      const who = result.fields.indexOf("member");
+      return result.records
+        .map((row) => valueText(row[who]))
+        .filter((value) => value !== "");
     },
   });

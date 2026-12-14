@@ -82,6 +82,8 @@ it("shares an amount exactly, the last part taking what does not divide", () => 
     Array.from({ length: 30 }, () => "30000"),
   );
   expect(shareOf("100", 3, 2)).toEqual(["33.33", "33.33", "33.34"]);
+  // Zeros a file wrote after the amount add no decimals to its parts.
+  expect(shareOf("100.0000", 3, 2)).toEqual(["33.33", "33.33", "33.34"]);
   expect(shareOf("-100", 3, 2)).toEqual(["-33.33", "-33.33", "-33.34"]);
   expect(shareOf("1", 31, 0)[30]).toBe("1");
   for (const amount of ["900001.01", "0.05", "12345678901234567890.1234"])
