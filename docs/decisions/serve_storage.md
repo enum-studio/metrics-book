@@ -139,6 +139,9 @@ publish, and 135 MB for the tables of each kept run. Across marts the tables
 took 0.93 to 1.4 times their Parquet. Generations share unchanged Parquet files
 by hardlink, and share no table files.
 
+A pruned run's tables keep their disk until anfra closes the file, up to an hour
+after its last query. A query that still asks for that run gets its own numbers.
+
 ## When this stops being right
 
 - **Publish takes longer than a project's run budget allows.** Then serve plain

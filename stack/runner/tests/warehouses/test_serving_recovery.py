@@ -424,14 +424,14 @@ def test_retention_gives_readers_a_grace_period_and_states_its_limit(
         final = str(uuid4())
         write_duckdb_run(warehouse, final, 10)
         warehouse.publish(final, export_models=(), manifest=PUBLISH_MANIFEST)
-        # Past the grace period: gone, and a reader still holding it gets an error.
+        # Past the grace period: gone. A reader still holding the run's tables has
+        # the whole file, so it goes on with that run's own numbers.
         assert not (warehouse.marts / runs[0]).exists()
         assert not (warehouse.anfra_config / f"serve-{runs[0]}.duckdb").exists()
         assert not (warehouse.anfra_config / ".unpublished").exists()
         assert not (warehouse.anfra_config / "serve-.unpublished.duckdb").exists()
         assert not orphan.exists()
-        with pytest.raises(duckdb.IOException):
-            held.execute(QUERY).fetchone()
+        assert held.execute(QUERY).fetchone() == (0,)
         # A retained rollback target is never removed, however old its stamp.
         assert (warehouse.anfra_config / f"serve-{next_run}.duckdb").exists()
         assert warehouse.rollback() == next_run
