@@ -1015,12 +1015,15 @@ function relationColumns(
         .flatMap((key) => [fold(key), ...servedModels(catalog, key)]),
     ),
   ];
-  return fromCatalog(from, keys.join("\0"), () => {
-    const known = (key: string) =>
-      catalog.models.has(key) || catalog.marts.has(key);
-    if (!keys.some(known)) return undefined;
+  const known = (key: string) =>
+    catalog.models.has(key) || catalog.marts.has(key);
+  // A name the catalog does not hold adds nothing, so it is not in the key:
+  // the catalog's own names bound what is kept.
+  const named = keys.filter((key) => known(key) || from.has(key));
+  return fromCatalog(from, named.join("\0"), () => {
+    if (!named.some(known)) return undefined;
     const columns = new Map<string, string[]>();
-    for (const key of keys)
+    for (const key of named)
       for (const mart of [key, catalog.models.get(key)])
         for (const [column, tags] of from.get(mart ?? "") ?? [])
           add(columns, column, tags);

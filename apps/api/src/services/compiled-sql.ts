@@ -138,7 +138,10 @@ export function compiledSqlHorizon(
     catalog.fixedCalendarSource === true;
   if (!fixed) return { anyDay: false, oneDay: false };
   // Read from the AQL and its input alone, so a page's queries are read once.
-  const key = `${JSON.stringify(input ?? null)}\0${aql}`;
+  // Kept by digest: a caller's long AQL costs the cache 64 characters.
+  const key = createHash("sha256")
+    .update(JSON.stringify([input ?? null, aql]))
+    .digest("hex");
   const kept = horizons.get(key);
   if (kept) return { ...kept };
   const anyDay = fixedPageDates(aql, input);
@@ -146,17 +149,14 @@ export function compiledSqlHorizon(
     anyDay,
     oneDay: anyDay || fixedPageDates(aql, input, "one_day"),
   };
-  if (key.length <= HORIZON_KEY_CHARS) {
-    if (horizons.size >= HORIZONS_KEPT)
-      horizons.delete(horizons.keys().next().value ?? "");
-    horizons.set(key, horizon);
-  }
+  if (horizons.size >= HORIZONS_KEPT)
+    horizons.delete(horizons.keys().next().value ?? "");
+  horizons.set(key, horizon);
   return { ...horizon };
 }
 
-/** How many AQL horizons are kept, oldest out first, and the longest key kept. */
+/** How many AQL horizons are kept, oldest out first. */
 export const HORIZONS_KEPT = 2048;
-const HORIZON_KEY_CHARS = 64 * 1024;
 const horizons = new Map<string, { anyDay: boolean; oneDay: boolean }>();
 
 /**

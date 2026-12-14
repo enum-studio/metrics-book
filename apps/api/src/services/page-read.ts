@@ -76,7 +76,9 @@ export {
  * it failed: the same AbortError a bare abort() makes, made once, as each new
  * DOMException captures a stack.
  */
-const QUERY_DONE = new DOMException("This operation was aborted", "AbortError");
+const QUERY_DONE = Object.freeze(
+  new DOMException("This operation was aborted", "AbortError"),
+);
 
 export const pageReadInput = z.strictObject({
   /** The page's filter bar, as the page's address holds it. */
