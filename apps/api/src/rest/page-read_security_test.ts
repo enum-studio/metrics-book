@@ -14,6 +14,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -212,6 +213,7 @@ const pages: PageCatalog = {
           "sales/weekly",
           "sales/gross",
           "sales/gross-trend",
+          "sales/gross-country",
           "sales/year-trend",
           "sales/long",
           "sales/drawn-pivots",
@@ -227,6 +229,7 @@ const pages: PageCatalog = {
     filters: [
       { name: "period", kind: "period", default: "last_30_days" },
       { name: "compare", kind: "compare", default: "prior_year" },
+      { name: "country", kind: "dimension", dimension: COUNTRY_FIELD },
     ],
     exports: [],
     csv: false,
@@ -260,6 +263,12 @@ const pages: PageCatalog = {
       ],
     },
     page("sales/gross", "everyone", [GROSS]),
+    {
+      ...page("sales/gross-country", "everyone", [GROSS]),
+      filters: ["period", "compare", "country"],
+      exports: ["pdf"],
+    },
+    { ...page("countries/[market]", "everyone", [GROSS]), ...BY_MARKET },
     page("finance/costs", ["finance_viewer"], [COGS]),
     // Two datasets, the second's block after three of the first, so a read
     // of it pays two batches and the second's query waits for a lane.
@@ -452,7 +461,7 @@ afterAll(async () => {
 });
 
 /** A query service as the read's, for a part's own per-block query. */
-const ownQueries = () =>
+const ownQueries = (rules: readonly RowRule[] = [], calls?: string[]) =>
   createQueryService({
     ui: DEFAULT_UI,
     pool,
@@ -460,12 +469,12 @@ const ownQueries = () =>
     catalog: {
       ...fixture.datasets,
       semanticSourceDigest: fixtureSemanticDigest(),
-      rowRules: () => [],
+      rowRules: () => rules,
       rowJoins: () => JOINS,
     },
     authorizer,
     audit: fixture.audit,
-    engine,
+    engine: watchedEngine(calls, engine),
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     publicBaseUrl: new URL(BASE),
     maskingKey: maskingKey("4e".repeat(32)),
@@ -2884,6 +2893,231 @@ describe("each planned query", () => {
       await expect(
         verifyRowPlan(each, [{ ...COUNTRY, values: ["DK"] }], JOINS),
       ).resolves.toBeUndefined();
+  });
+});
+
+describe("a comparison beside a masked key column", () => {
+  // The fact behind gross sales holds a customer id readers see masked; the
+  // metric and its date field read other columns.
+  const DATE = `${ORDERS}.order_created_date`;
+  const NODES = [
+    `dbt_column:${CUSTOMER}`,
+    `dimension:${DATE}`,
+    `dimension:${COUNTRY_FIELD}`,
+  ];
+  const pii = tagPolicy("pii", "Identifies a single person.", {
+    mask: "sha256",
+    aggregates: "count_only",
+  });
+  beforeEach(async () => {
+    policies = new Map([[pii.tag, pii]]);
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array['ecommerce_sales']),
+              ($2, 'dimension', 'semantic', 'order_created_date', '{}'::jsonb, array['ecommerce_sales']),
+              ($3, 'dimension', 'semantic', 'shipping_country_code', '{}'::jsonb, array['ecommerce_sales'])`,
+      NODES,
+    );
+  });
+  afterEach(async () => {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [NODES],
+    );
+    await migrator.query(
+      "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
+      [`metric:${GROSS.dataset}.${GROSS.metric}`],
+    );
+  });
+
+  const denmark = { filters: { country: "DK" } };
+  const DENMARK = [{ field: COUNTRY_FIELD, operator: "is", values: ["DK"] }];
+  /** Reads a page as one query of both periods; each part must be its own query's answer. */
+  const asOwnQueries = async (
+    reader: Principal,
+    path: string,
+    body: Parameters<typeof readLines>[4] = {},
+  ) => {
+    const { plan, lines } = await readLines(
+      reader,
+      path,
+      undefined,
+      undefined,
+      body,
+    );
+    expect(plan.queries).toHaveLength(1);
+    expect(plan.queries[0]?.aql).toContain("| where(");
+    const { pageRead } = services();
+    const { asks } = await pageRead.start(reader, path, body, randomUUID());
+    expect(asks).toHaveLength(2);
+    const queries = ownQueries();
+    for (const ask of asks) {
+      const own = await queries.queryDataset(reader, {
+        dataset: ask.dataset,
+        aql:
+          ask.kind === "scalar"
+            ? scalarAql(ask.metric, ask.date, ask.range)
+            : ask.aql,
+        input: ask.input,
+        ...(ask.kind === "own" && {
+          ...(ask.limit !== undefined && { limit: ask.limit }),
+          ...(ask.page_size !== undefined && { page_size: ask.page_size }),
+        }),
+      });
+      expect(own.result.records.length).toBeGreaterThan(0);
+      expect(own.result.records[0]?.at(-1)).not.toBeNull();
+      const line = parts(lines).find((each) => each.part === ask.part);
+      if (line === undefined || !("answer" in line))
+        throw new Error(`${ask.part} was refused: ${JSON.stringify(line)}`);
+      expect(line.answer.result).toEqual(own.result);
+      expect(line.answer.masked_fields).toEqual(own.masked_fields);
+    }
+    return asks;
+  };
+
+  it.each([
+    ["sales/gross", {}, []],
+    ["sales/gross-trend", {}, []],
+    ["sales/gross-country", denmark, DENMARK],
+    ["countries/DK", {}, DENMARK],
+  ])(
+    "answers a masked reader as each part's own query does: %s",
+    async (path, body, filters) => {
+      const asks = await asOwnQueries(person(["viewer"]), path, body);
+      for (const ask of asks) expect(ask.input?.filters).toEqual(filters);
+    },
+  );
+
+  it("answers a masked reader's export, filtered and with its periods pinned", async () => {
+    const reader = person(["viewer"]);
+    const path = "sales/gross-country";
+    const { asks } = await services().pageRead.start(
+      reader,
+      path,
+      denmark,
+      randomUUID(),
+    );
+    const condition = asks
+      .map((ask) => {
+        if (ask.kind !== "scalar") throw new Error("Expected scalar asks");
+        return `(${DATE} >= @${ask.range.start} and ${DATE} <= @${ask.range.end})`;
+      })
+      .join(" or ");
+    await migrator.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values ($1,'Exporter',$1 || '@example.com','dev',true)`,
+      [reader.id],
+    );
+    const { rows } = await migrator.query<{ id: string }>(
+      `insert into page_export(page,format,filters,theme,requested_by,connection,datasets,required_filters)
+       values ($1,'pdf','{}'::jsonb,'light',$2,'{}'::jsonb,array[$3],'[]'::jsonb) returning id`,
+      [path, reader.id, GROSS.dataset],
+    );
+    const exported: Principal = {
+      ...reader,
+      via: "api",
+      page_export: {
+        id: String(rows[0]?.id),
+        catalog_datasets: [GROSS.dataset],
+        query_datasets: [GROSS.dataset],
+        row_scopes: { [GROSS.dataset]: null },
+        alert_sources: {},
+        record_sources: {},
+        alert_rules: [],
+        reference_date: NOW.toISOString().slice(0, 10),
+        conditions: [{ dataset: GROSS.dataset, condition }],
+        format: "pdf",
+        filters: DENMARK,
+      },
+    };
+    await asOwnQueries(exported, path, denmark);
+  });
+
+  it("under a row rule, answers each period by its own query as a filter on the rule's value does, and proves no filtered measure", async () => {
+    const viewer = person(["viewer"]);
+    const unruled = await readLines(
+      viewer,
+      "sales/gross-country",
+      undefined,
+      [],
+      denmark,
+    );
+    const answers = (lines: readonly PageReadLine[]) =>
+      parts(lines).map((line) => {
+        if (!("answer" in line)) throw new Error(JSON.stringify(line));
+        return [line.part, Number(line.answer.result.records[0]?.at(-1))];
+      });
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
+    );
+    const ruled = (roles: string[]) => ({
+      ...person(roles),
+      attributes: { markets: ["DK"], customers: ["5"] },
+    });
+    for (const [path, body] of [
+      ["sales/gross", {}],
+      ["sales/gross-country", denmark],
+    ] as const) {
+      const { plan, lines } = await readLines(
+        ruled(["viewer"]),
+        path,
+        undefined,
+        [COUNTRY],
+        body,
+      );
+      expect(plan.queries).toHaveLength(2);
+      expect(answers(lines).sort()).toEqual(answers(unruled.lines).sort());
+    }
+    // The merged query itself: the row proof refuses it before any mask.
+    const [merged] = unruled.plan.queries;
+    const calls: string[] = [];
+    for (const roles of [["viewer"], ["viewer", "pii_reader"]])
+      await expect(
+        ownQueries([COUNTRY], calls).queryDataset(ruled(roles), {
+          dataset: GROSS.dataset,
+          aql: merged?.aql ?? "",
+        }),
+      ).rejects.toMatchObject({
+        status: 403,
+        code: "forbidden",
+        message: "The semantic query could not prove every row restriction.",
+      });
+    expect(calls).toContain("compile");
+    for (const run of ["queryRows", "runCompiled"])
+      expect(calls).not.toContain(run);
+    // A rule on the masked column refuses both periods, as any query of it.
+    const { lines } = await readLines(
+      ruled(["viewer"]),
+      "sales/gross",
+      undefined,
+      [
+        {
+          ...COUNTRY,
+          field: CUSTOMER,
+          attribute: "customers",
+          column: "customer_id",
+        },
+      ],
+    );
+    expect(
+      parts(lines).map((line) => "error" in line && line.error.code),
+    ).toEqual(["masked_field_filter", "masked_field_filter"]);
+  });
+
+  it("refuses both windows of a metric that carries the tag itself, as its own query is refused", async () => {
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["pii"],"policy_tags_own":["pii"]}'::jsonb where id = $1`,
+      [`metric:${GROSS.dataset}.${GROSS.metric}`],
+    );
+    const { lines } = await readLines(person(["viewer"]), "sales/gross");
+    expect(
+      parts(lines).map((line) => [
+        line.part,
+        "error" in line && line.error.code,
+      ]),
+    ).toEqual([
+      ["tile:0:current", "masked_field_use"],
+      ["tile:0:comparison", "masked_field_use"],
+    ]);
   });
 });
 

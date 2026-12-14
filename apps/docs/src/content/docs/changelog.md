@@ -103,6 +103,14 @@ Project format 4. To upgrade: `mb upgrade 0.5.12`.
 - Make semgrep pass: literal SQL, test code out of the SQL rules, reviewed exceptions ([#483](https://github.com/enum-studio/metrics-book/pull/483))
 - Count the tag catalog listener's pool in the recovery test ([#481](https://github.com/enum-studio/metrics-book/pull/481))
 
+Readers who see a column masked now get tiles, trends and goals with a
+comparison. A page reads a metric's two periods in one query, and that query
+was refused when the table behind the metric held a masked column, such as a
+customer id, that the metric never reads. It is now masked as the metric alone
+is, also with a page filter such as one country set, on an entity page and in a
+page export. A metric that carries a masked tag itself and a filter on a masked
+column are still refused.
+
 ## 0.5.11 (2026-12-14)
 
 A warm page read spends less CPU on checks. A masked query's plan proof is

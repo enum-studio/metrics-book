@@ -4805,8 +4805,23 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   `count_only` and `deny` only. An ad hoc field, and a field the
   catalog does not list, such as a measure its model's map leaves out, takes
   every tag of the models it reads, or of the whole catalog for a model whose
-  mart the catalog cannot name. A `year` column may be grouped by its year,
-  which equals its mask.
+  mart the catalog cannot name. One ad hoc measure does not: a listed metric
+  limited to dates, `m0: metric | where(f >= @a, f <= @b)`, is the number the
+  metric answers under those filters, so it takes the metric's tags and those
+  of each field in the `where`. The api reads that only from the exact text
+  the page planner and goals write (`filtered-metrics.ts`). Beside it the
+  query's structured input may hold only what a page and its export write:
+  `is` filters on a plain `model.field`, with a value and no modifier or
+  aggregation, and an export's pinned periods of one date field as a
+  condition. Each of their fields adds its tags as a field of the `where`
+  does. Any other operator or condition, a sort or a date drill keeps the
+  wider rule. A condition or filter on a field the catalog does not list,
+  whose tag does not fit or sits on no column it reads adds every tag of its
+  model and the ad hoc ones. The plan's proof runs on it unchanged, so a
+  filter on a masked column is refused as before. Under a row rule the row
+  plan proof refuses the filtered measure itself, so a page reads each period
+  in its own query there. A `year` column may be grouped by its year, which
+  equals its mask.
 - **Reference cycles.** The catalog sync gives a semantic field in or reading
   a reference cycle every tag in the project, not only its model's. This
   over-masks and fails closed, so it stays.
