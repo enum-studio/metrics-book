@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 from anfra_upgrade_support import (
+    BASELINE_COMPOSE,
     DISPATCH_SCRIPT,
     GROUPED_SCRIPT,
     VERSION_PROBE,
@@ -39,6 +40,44 @@ globalThis.fetch = async (url) => Response.json(replies.get(url));
         timeout=10,
     )
     assert json.loads(versions) == {"before": "0.14.2", "after": "0.25.1"}
+
+
+def test_the_historical_engine_is_one_container_beside_several(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project.yml"
+    project.write_text(
+        "services:\n  anfra:\n    image: current\n    deploy:\n"
+        "      replicas: ${MB_HOST_ANFRA_PROCESSES:-1}\n"
+        "networks: {query: {}}\nvolumes: {marts: {}, anfra_config: {}}\n"
+    )
+    baseline = tmp_path / "baseline.yml"
+    baseline.write_text(
+        BASELINE_COMPOSE.format(
+            hostname="historical",
+            project_compose=json.dumps(str(project)),
+            image="baseline",
+            labels="{}",
+        )
+    )
+    # Reads the files only: compose refuses a named service with several here.
+    rendered = subprocess.run(
+        [
+            *("docker", "compose", "--file", str(project), "--file", str(baseline)),
+            *("config", "--format", "json"),
+        ],
+        check=False,
+        env={**os.environ, "MB_HOST_ANFRA_PROCESSES": "4"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert rendered.returncode == 0, rendered.stderr
+    services = json.loads(rendered.stdout)["services"]
+    assert {name: one["deploy"]["replicas"] for name, one in services.items()} == {
+        "anfra": 4,
+        "historical": 1,
+    }
 
 
 @pytest.mark.parametrize("value", ["-1", "-1.000000000"])
