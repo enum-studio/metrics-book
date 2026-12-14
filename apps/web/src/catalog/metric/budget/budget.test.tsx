@@ -582,32 +582,129 @@ it("states the refusal's rule before saving when the level conflicts", async () 
   expect(input("Target Feb 2027")).not.toBeNull();
 });
 
-it("pastes a 2x3 block from a spreadsheet at the focused cell", async () => {
-  seed(2027, [], actuals([], [], { DK: [], SE: [] }), {
-    member: "shop.country",
+const splitOver = (names: string[]) => {
+  seed(
+    2027,
+    [],
+    actuals([], [], Object.fromEntries(names.map((name) => [name, []]))),
+    { member: "shop.country" },
+  );
+  return show({ year: 2027, by: "country" });
+};
+/** Every field that holds a number, by its name. */
+const filled = () =>
+  Object.fromEntries(
+    [
+      ...container.querySelectorAll<HTMLInputElement>(".table-frame input"),
+    ].flatMap((field) =>
+      field.value === ""
+        ? []
+        : [[field.getAttribute("aria-label") ?? "", field.value]],
+    ),
+  );
+
+describe("a block pasted into a split", () => {
+  it("places values by months when it fits no other way", async () => {
+    await splitOver(["DK", "SE"]);
+    await pasteInto("DK Feb 2027", "10\t20\t30.5\t1\n40\t50\t60\t2\n");
+    expect(filled()).toEqual({
+      "DK Feb 2027": "10",
+      "DK Mar 2027": "20",
+      "DK Apr 2027": "30.5",
+      "DK May 2027": "1",
+      "SE Feb 2027": "40",
+      "SE Mar 2027": "50",
+      "SE Apr 2027": "60",
+      "SE May 2027": "2",
+    });
+    expect(container.textContent).not.toContain("had no editable target");
   });
-  await show({ year: 2027, by: "country" });
-  await pasteInto("DK Feb 2027", "10\t20\t30.5\n40\t50\t60\n");
-  expect(
-    ["Feb", "Mar", "Apr"].map((m) => input(`DK ${m} 2027`)?.value),
-  ).toEqual(["10", "20", "30.5"]);
-  expect(
-    ["Feb", "Mar", "Apr"].map((m) => input(`SE ${m} 2027`)?.value),
-  ).toEqual(["40", "50", "60"]);
-  expect(input("DK Jan 2027")?.value).toBe("");
-  expect(container.textContent).not.toContain("had no editable target");
+
+  it("turns months by values over when it fits no other way", async () => {
+    // More values than the block has rows, and more columns than months.
+    const names = Array.from({ length: 15 }, (_, at) => `V${String(at + 10)}`);
+    await splitOver(names);
+    const cells = Array.from({ length: 12 }, (_, month) =>
+      names.map((_name, at) => String((month + 1) * 100 + at)),
+    );
+    await pasteInto(
+      "V10 Jan 2027",
+      cells.map((row) => row.join("\t")).join("\n"),
+    );
+    expect(input("V10 Jan 2027")?.value).toBe("100");
+    expect(input("V11 Jan 2027")?.value).toBe("101");
+    expect(input("V10 Feb 2027")?.value).toBe("200");
+    expect(input("V24 Dec 2027")?.value).toBe("1214");
+    expect(Object.keys(filled())).toHaveLength(180);
+  });
+
+  it.each([
+    ["One country", { "DK Feb 2027": "3", "SE Jan 2027": "2" }],
+    ["One month", { "DK Feb 2027": "2", "SE Jan 2027": "3" }],
+  ])("asks when it fits both ways round: %s", async (answer, rest) => {
+    await splitOver(["DK", "SE"]);
+    await pasteInto("DK Jan 2027", "1\t3\n2\t4\n");
+    expect(filled()).toEqual({});
+    expect(container.textContent).toContain("fit both ways round");
+    await click(answer);
+    expect(filled()).toEqual({
+      "DK Jan 2027": "1",
+      "SE Feb 2027": "4",
+      ...rest,
+    });
+    expect(container.textContent).not.toContain("fit both ways round");
+  });
+
+  it("never reads a Total row as a month", async () => {
+    await splitOver(["DK", "SE"]);
+    // DK, SE and Total for January and February.
+    await pasteInto("DK Jan 2027", "1\t10\n2\t20\n3\t30\n");
+    expect(filled()).toEqual({});
+    await click("One country");
+    expect(filled()).toEqual({
+      "DK Jan 2027": "1",
+      "DK Feb 2027": "10",
+      "SE Jan 2027": "2",
+      "SE Feb 2027": "20",
+    });
+    expect(container.textContent).toContain(
+      "2 pasted cells had no editable target.",
+    );
+  });
+
+  it("runs a column down the fields under it, and no further", async () => {
+    await splitOver(["DK", "SE"]);
+    await pasteInto("DK Jan 2027", "1\n2\n3\n");
+    expect(filled()).toEqual({ "DK Jan 2027": "1", "SE Jan 2027": "2" });
+    await click("Discard changes");
+    // Twelve months, or four months of DK, SE and Total: nothing says which.
+    await pasteInto("DK Jan 2027", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n");
+    expect(filled()).toEqual({});
+    expect(container.textContent).toContain("Nothing was pasted");
+  });
 });
 
-it("says how many pasted cells fell off the grid or onto a cell that cannot be edited", async () => {
+it("says how many pasted cells ran past the year", async () => {
   seed(2027, [], actuals());
   await show({ year: 2027 });
-  // Dec takes the first cell; the second row runs off the year's end, and
-  // the second column lands on the actuals.
-  await pasteInto("Target Dec 2027", "1\t2\n3\t4\n");
-  expect(input("Target Dec 2027")?.value).toBe("1");
+  await pasteInto("Target Dec 2027", "1\n2\n3\n");
+  expect(filled()).toEqual({ "Target Dec 2027": "1" });
   expect(container.textContent).toContain(
-    "3 pasted cells had no editable target.",
+    "2 pasted cells had no editable target.",
   );
+});
+
+it("pastes nothing when a block holds more than the targets", async () => {
+  seed(2026, [], actuals([["2026-10-01", 1000]]));
+  await show({ year: 2026 });
+  // A target and its actual, or two months: either could be meant.
+  for (const block of ["1\t2", "1\t2\t3\t4\n5\t6\t7\t8"]) {
+    await pasteInto("Target Nov 2026", block);
+    expect(filled()).toEqual({});
+    expect(container.textContent).toContain(
+      "Paste one column of targets, with a row for each month.",
+    );
+  }
 });
 
 it("rejects a malformed cell inline and will not review it", async () => {
@@ -838,22 +935,114 @@ it("keeps a typed value exact while it is a draft", async () => {
   expect(input("Target Jan 2027")?.value).toBe("470000.125");
 });
 
-it("turns a pasted table of months by values the way the split runs", async () => {
-  seed(2027, [], actuals([], [], { DK: [], SE: [] }), {
-    member: "shop.country",
+const DAILY: BudgetBlock = {
+  ...BUDGET,
+  grains: ["day", "month", "quarter", "year"],
+};
+
+describe("a split value's variance", () => {
+  const seen = (value: string, month: number) =>
+    [
+      ...(cellAt(value, month)?.closest("tr")?.querySelectorAll("td") ?? []),
+    ].map((cell) => cell.textContent);
+  it("compares with the target its cell shows, when that is set by day", async () => {
+    seed(
+      2026,
+      Array.from({ length: 30 }, (_, day) =>
+        record(
+          `2026-11-${String(day + 1).padStart(2, "0")}`,
+          "10",
+          { country: "DK" },
+          "day",
+        ),
+      ),
+      actuals([["2026-11-01", 250]], [], { DK: [["2026-11-01", 250]] }),
+      { member: "shop.country" },
+    );
+    await show({ year: 2026, by: "country" }, { budget: DAILY });
+    const [target, actual, gap] = seen("DK", 11);
+    expect(target).toContain("300");
+    expect(actual).toContain("250");
+    expect(gap).toContain("50 (-16.7%)");
   });
-  await show({ year: 2027, by: "country" });
-  await pasteInto("DK Jan 2027", "1\t10\n2\t20\n3\t30\n");
-  expect(
-    ["Jan", "Feb", "Mar"].map((m) => [
-      input(`DK ${m} 2027`)?.value,
-      input(`SE ${m} 2027`)?.value,
-    ]),
-  ).toEqual([
-    ["1", "10"],
-    ["2", "20"],
-    ["3", "30"],
-  ]);
+
+  it("is empty when the cell shows no target", async () => {
+    seed(
+      2026,
+      [record("2026-10-01", "90")],
+      actuals(
+        [["2026-10-01", 90]],
+        [["2026-10-01", 100]],
+        {
+          DK: [["2026-10-01", 90]],
+        },
+        { DK: [["2026-10-01", 100]] },
+      ),
+      { plan: true, planBy: true, member: "shop.country" },
+    );
+    await show(
+      { year: 2026, by: "country" },
+      { hasPlan: true, planBreakdowns: ["country"] },
+    );
+    const [target, , gap] = seen("DK", 10);
+    expect(target).toContain("No target");
+    expect(gap).toBe("");
+  });
+});
+
+describe("the values a split can take a target for", () => {
+  const ask = () =>
+    valuesQuery({
+      dataset: "shop",
+      metric: "net_sales",
+      date: "shop.order_date",
+      member: "shop.country",
+      from: "2025-01-01",
+      to: "2026-11-30",
+    });
+  const page = (more: boolean) =>
+    reply({
+      result: {
+        fields: ["member", "actual"],
+        records: [
+          ["DK", "1"],
+          [null, "2"],
+          ["SE", "3"],
+        ],
+      },
+      has_more: more,
+      next_cursor: null,
+    });
+  it("reads them between the two days, without the rows that name none", async () => {
+    const post = vi.spyOn(api, "POST").mockResolvedValue(page(false));
+    expect(await client.query(ask())).toEqual(["DK", "SE"]);
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      body: {
+        dataset: "shop",
+        aql: "explore { dimensions { member: shop.country } measures { actual: net_sales } filters { shop.order_date >= @2025-01-01, shop.order_date <= @2026-11-30 } sorts { member asc } }",
+      },
+    });
+  });
+  it("refuses a list that is cut short", async () => {
+    vi.spyOn(api, "POST").mockResolvedValue(page(true));
+    await expect(client.query(ask())).rejects.toMatchObject({
+      kind: "budget.actuals_too_many",
+    });
+  });
+  it("says a list may be incomplete, and only where the list is used", async () => {
+    const split = { member: "shop.country" };
+    seed(2025, [], actuals([], [], { NO: [["2025-01-01", 1]] }), split);
+    seed(2027, [], actuals(), split);
+    client.removeQueries({ queryKey: ["budget", "values"] });
+    vi.spyOn(api, "POST").mockRejectedValue(new Error("down"));
+    await show({ year: 2027, by: "country" });
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain("Some values may be missing");
+    });
+    expect(container.textContent).not.toContain("actual values could not");
+    await show({ year: 2025, by: "country" });
+    expect(container.textContent).not.toContain("Some values may be missing");
+  });
 });
 
 it("offers the values of the last years where a year has none of its own", async () => {
@@ -1032,10 +1221,6 @@ it("says Not yet for actual and variance after the latest actual", async () => {
 });
 
 describe("a month's days", () => {
-  const DAILY: BudgetBlock = {
-    ...BUDGET,
-    grains: ["day", "month", "quarter", "year"],
-  };
   const JUNE = { year: 2027, grain: "day", month: 6 };
   const days = (
     value: (day: number) => string,

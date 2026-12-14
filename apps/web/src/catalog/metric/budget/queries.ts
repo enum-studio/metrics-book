@@ -206,8 +206,9 @@ export const valuesQuery = (request: {
       refuseMore(answer);
       const { result } = answer;
       const who = result.fields.indexOf("member");
-      return result.records
-        .map((row) => valueText(row[who]))
-        .filter((value) => value !== "");
+      // Rows that name no value have nothing to set a target for.
+      return result.records.flatMap((row) =>
+        row[who] === null || row[who] === "" ? [] : [valueText(row[who])],
+      );
     },
   });

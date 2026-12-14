@@ -201,3 +201,39 @@ export const turned = (block: readonly string[][]): string[][] =>
     { length: Math.max(0, ...block.map((row) => row.length)) },
     (_, at) => block.map((row) => row[at] ?? ""),
   );
+
+/** What each row of a pasted block is: a line of the grid or a period. */
+export type PastedRows = "line" | "period";
+
+/**
+ * Every way a pasted block can be read. The grid places it only when there is
+ * one: a number on the wrong month or country looks as right as any other.
+ */
+export function readingsOf(
+  block: readonly string[][],
+  room: {
+    /** The lines from the pasted cell on, a split's Total row included. */
+    lines: number;
+    periods: number;
+    split: boolean;
+    /** The columns of numbers on screen: the target, and what came of it. */
+    columns: number;
+  },
+): PastedRows[] {
+  const height = block.length;
+  const width = Math.max(0, ...block.map((row) => row.length));
+  if (height === 0 || width === 0) return [];
+  if (!room.split) {
+    if (width === 1) return ["period"];
+    // As wide as the grid, a row is a target beside its actual, not periods.
+    return height === 1 && width > room.columns ? ["line"] : [];
+  }
+  // A column runs down the fields under the one it was pasted into.
+  if (width === 1) return height <= room.lines ? ["line"] : [];
+  return [
+    ...(height <= room.lines && width <= room.periods ? ["line" as const] : []),
+    ...(width <= room.lines && height <= room.periods
+      ? ["period" as const]
+      : []),
+  ];
+}

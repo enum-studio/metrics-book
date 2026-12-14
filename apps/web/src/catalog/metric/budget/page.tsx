@@ -51,11 +51,13 @@ import {
   labelOf,
   offeredYears,
   periodsOf,
+  readingsOf,
   runsOf,
   turned,
   typedValue,
   variance,
   type Grain,
+  type PastedRows,
   type Period,
   type RecordGrain,
 } from "./periods";
@@ -68,6 +70,9 @@ import {
   type WriteAnswer,
 } from "./queries";
 import type { BudgetState } from "./search";
+
+/** A block from a spreadsheet, and the line and period it was pasted into. */
+type Pasted = { block: string[][]; line: string; period: string };
 
 const route = getRouteApi(
   "/shell/tree/catalog/metrics/$dataset/$metric/budget",
@@ -355,6 +360,8 @@ export function BudgetView({
   const [review, setReview] = useState<WriteAnswer | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // A pasted block that fits both ways round waits for the person to say which.
+  const [asking, setAsking] = useState<Pasted | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [answered, setAnswered] = useState(view);
@@ -395,6 +402,15 @@ export function BudgetView({
   const effective = (value: string, from: string) => {
     return toValue(valueText(keyOf(value, from))) ?? planText(value, from);
   };
+  /** A split value's target as its cell shows it, whatever grain holds it. */
+  const targetShown = (value: string, period: Period) => {
+    const parts = holding(period);
+    if (parts.length > 0) return targetOf(parts, period, budget.kind, value);
+    const level = model.levels.get(period.from);
+    return level !== undefined && level !== by
+      ? null
+      : effective(value, period.from);
+  };
   /** Every stored target of a period, whatever level it was entered at. A level has no sum. */
   const storedSum = (from: string) => {
     const entries = [...model.stored.entries()].filter(([key]) =>
@@ -415,6 +431,7 @@ export function BudgetView({
     setSaved(false);
     setFailure(null);
     setNotice(null);
+    setAsking(null);
   };
   // A review, a refusal or a notice is about the view it was asked in.
   if (answered !== view) {
@@ -737,7 +754,7 @@ export function BudgetView({
               value,
               (period) => inputCell(value, period),
               grid.data?.members.get(value),
-              (period) => effective(value, period.from),
+              (period) => targetShown(value, period),
             ),
           ),
           // Levels do not add up, so a level's split has no total.
@@ -753,14 +770,11 @@ export function BudgetView({
             : []),
         ];
 
-  const paste = (pasted: string[][], line: number, column: number) => {
-    // In a split a block is values by periods, unless it fits only turned over.
-    const room = model.values.length - line;
-    const width = Math.max(...pasted.map((cells) => cells.length));
-    const block =
-      by !== null && pasted.length > room && width <= room
-        ? turned(pasted)
-        : pasted;
+  const place = ({ block: copied, ...at }: Pasted, rows: PastedRows) => {
+    // Found again by name: a split's values may have loaded since the paste.
+    const line = lines.findIndex(({ label }) => label === at.line);
+    const column = periods.findIndex(({ from }) => from === at.period);
+    const block = rows === "line" ? copied : turned(copied);
     const next = new Map(drafts);
     let lost = 0;
     block.forEach((cells, lineOffset) => {
@@ -780,6 +794,33 @@ export function BudgetView({
     if (lost > 0)
       setNotice(
         `${String(lost)} pasted ${lost === 1 ? "cell" : "cells"} had no editable target.`,
+      );
+  };
+
+  const paste = (block: string[][], line: number, column: number) => {
+    const pasted = {
+      block,
+      line: lines[line]?.label ?? "",
+      period: periods[column]?.from ?? "",
+    };
+    const readings = readingsOf(block, {
+      lines: lines.length - line,
+      periods: periods.length - column,
+      split: by !== null,
+      columns: begun ? 3 : 1,
+    });
+    const [only] = readings;
+    if (only !== undefined && readings.length === 1) {
+      place(pasted, only);
+      return;
+    }
+    reset();
+    if (only !== undefined) setAsking(pasted);
+    else
+      setNotice(
+        by === null
+          ? `Nothing was pasted. Paste one column of targets, with a row for each ${grain}.`
+          : `Nothing was pasted, because the numbers do not fit from here. Paste one ${grain} as a column, or one ${by.replaceAll("_", " ")} as a row.`,
       );
   };
 
@@ -1185,9 +1226,15 @@ export function BudgetView({
           onPaste={paste}
         />
       </div>
-      {(grid.isError || trend.isError || known.isError) && (
+      {(grid.isError || trend.isError) && (
         <p role="alert" className="text-worse">
           The actual values could not be read.
+        </p>
+      )}
+      {open && known.isError && (
+        <p role="alert" className="text-worse">
+          Some values may be missing here, because the list of them could not be
+          read.
         </p>
       )}
       {by !== null && date !== null && (grid.isPending || known.isLoading) && (
@@ -1199,7 +1246,7 @@ export function BudgetView({
           data-save-bar
           // While there are changes the bar stays in view: the days run past
           // the screen, and what they add up to is what is being decided.
-          className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${begun ? "" : "max-w-xl"} ${editing ? "sticky bottom-0 z-10 border-t border-border bg-surface pt-3 pb-[calc(var(--space-3)+var(--safe-bottom,0px))]" : ""}`}
+          className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${begun ? "" : "max-w-xl"} ${editing || notice !== null || asking !== null ? "sticky bottom-0 z-10 border-t border-border bg-surface pt-3 pb-[calc(var(--space-3)+var(--safe-bottom,0px))]" : ""}`}
         >
           <div className="min-w-0 flex-1 basis-64 space-y-1">
             {total}
@@ -1219,6 +1266,28 @@ export function BudgetView({
               </p>
             )}
             {notice !== null && <p role="status">{notice}</p>}
+            {asking !== null && by !== null && (
+              <div data-asking className="space-y-2">
+                <p role="status">
+                  The pasted numbers fit both ways round. What is each row you
+                  copied?
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {(["line", "period"] as const).map((rows) => (
+                    <button
+                      key={rows}
+                      type="button"
+                      className="mb-button"
+                      onClick={() => {
+                        place(asking, rows);
+                      }}
+                    >
+                      One {rows === "line" ? by.replaceAll("_", " ") : grain}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {saved && (
               <p role="status">
                 Saved.{hasPlan && " The plan updates after the next run."}

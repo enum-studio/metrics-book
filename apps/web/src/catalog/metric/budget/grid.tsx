@@ -1,7 +1,7 @@
 import { useState, type ComponentProps } from "react";
 import { Lock } from "lucide-react";
 import { DataGroup, DataRow, DataTable } from "../../../shell/data-table";
-import { parsePaste, turned } from "./periods";
+import { parsePaste } from "./periods";
 import { useReveal } from "./reveal";
 
 /** One cell of the grid: a target a person may type into, or text. */
@@ -86,7 +86,9 @@ export function NumberField({
 }
 
 const Note = ({ children }: { children: string }) => (
-  <span className="text-meta leading-4 text-ink-muted">{children}</span>
+  <span className="max-w-36 text-end text-meta leading-4 whitespace-normal text-ink-muted">
+    {children}
+  </span>
 );
 
 /**
@@ -190,7 +192,10 @@ function CellView({
       />
       {cell.note !== undefined && cell.text === "" && <Note>{cell.note}</Note>}
       {problem && (
-        <span role="alert" className="text-meta text-worse">
+        <span
+          role="alert"
+          className="max-w-36 text-end text-meta whitespace-normal text-worse"
+        >
           {problem}
         </span>
       )}
@@ -217,7 +222,7 @@ export function BudgetGrid({
   lines: readonly TargetLine[];
   split: boolean;
   onEdit: (key: string, text: string) => void;
-  /** The block as lines by periods, and the line and period it was pasted into. */
+  /** The block as it was copied, and the line and period it was pasted into. */
   onPaste: (block: string[][], line: number, period: number) => void;
 }) {
   const compared = lines.some((line) => line.actuals !== undefined);
@@ -230,12 +235,7 @@ export function BudgetGrid({
           label={`${line.label} ${period}`}
           onEdit={onEdit}
           onPaste={(block) => {
-            // One row of months is one line as it is; a column runs down them.
-            onPaste(
-              split || block.length === 1 ? block : turned(block),
-              index,
-              column,
-            );
+            onPaste(block, index, column);
           }}
         />
       );
