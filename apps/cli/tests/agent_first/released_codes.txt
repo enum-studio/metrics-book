@@ -440,6 +440,7 @@ policy_tags.rollback_unrecorded
 policy_tags.split_by_tagged
 policy_tags.undeclared
 policy_tags.upstream_untagged
+policy_tags.value_order_tagged
 project.assignments_retired
 project.definition_file
 project.input_type

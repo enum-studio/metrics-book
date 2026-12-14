@@ -42,6 +42,8 @@ import {
 import {
   breakdownAql,
   breakdownGroups,
+  breakdownLabel,
+  breakdownUnsplit,
   pivotAliases,
   pivotDataset,
   pivotHeading,
@@ -1062,27 +1064,40 @@ export function createPageMarkdown(deps: Deps) {
         (ref) => detailOf(ref)?.values?.date ?? null,
       );
       return mapReads(groups, async (group) => {
-        const answer = await query({
-          dataset: group.dataset,
-          aql: breakdownAql(group, applied.range),
-          input,
-          limit: 1000,
-          page_size: 1000,
-        });
+        const heading = pivotHeading(group.by);
+        let answer;
+        try {
+          answer = await query({
+            dataset: group.dataset,
+            aql: breakdownAql(group, applied.range),
+            input,
+            limit: 1000,
+            page_size: 1000,
+          });
+        } catch (error) {
+          // A breakdown by a value masked for this reader is refused; the
+          // tiles' own numbers still stand, as on the screen.
+          if (!refusedBlock(error)) throw error;
+          const note = `The breakdown by ${heading.toLowerCase()} is not available to you.`;
+          checkPending(note);
+          return note;
+        }
         const { fields, records } = answer.result;
         const at = (row: readonly unknown[], name: string) =>
           row[fields.indexOf(name)];
+        if (answer.has_more) {
+          const note = `There are more than 1,000 values of ${heading.toLowerCase()}, so the breakdown by it is left out.`;
+          checkPending(note);
+          return note;
+        }
         // A metric the dimension does not split would repeat its total on
         // every row, so it is named under the table instead.
         const unsplit = new Set(
-          answer.warnings.flatMap((warning) =>
-            warning.code === "breakdown_not_applied"
-              ? [warning.metric.split(".").at(-1)]
-              : [],
-          ),
+          group.tiles
+            .map((tile) => tile.metric)
+            .filter((name) => breakdownUnsplit(answer.warnings, name)),
         );
         const tiles = group.tiles.filter((tile) => !unsplit.has(tile.metric));
-        const heading = pivotHeading(group.by);
         const table = [
           `#### By ${heading.toLowerCase()}`,
           ...(tiles.length === 0
@@ -1091,7 +1106,7 @@ export function createPageMarkdown(deps: Deps) {
                 markdownTable(
                   [heading, ...tiles.map((tile) => tile.metric)],
                   records.map((row) => [
-                    pivotLabel(at(row, "category")),
+                    breakdownLabel(at(row, "category")),
                     ...tiles.map(({ index, metric: name }) =>
                       pivotText(
                         at(row, `value_${String(index)}`),

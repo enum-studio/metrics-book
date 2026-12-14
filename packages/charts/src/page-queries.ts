@@ -245,6 +245,32 @@ export const breakdownAql = (group: BreakdownGroup, range: Range) =>
       ", ",
     )} } filters { ${rangeFilter(group.date, range)} } sorts { category asc } }`;
 
+/** A breakdown's category as its row reads it. An empty text and a missing value are two rows of the query, so they keep two names. */
+export const breakdownLabel = (value: unknown) =>
+  value === "" ? "Blank" : pivotLabel(value);
+
+/**
+ * Whether the dimension does not split the metric, so every category would
+ * repeat its total: the query service says so, or it could not check yet and
+ * the answer holds one number throughout.
+ */
+export function breakdownUnsplit(
+  warnings: readonly { code: string; metric?: string; field?: string }[],
+  metric: string,
+): boolean {
+  const names = (value: string | undefined) =>
+    value?.split(".").at(-1) === metric;
+  const unchecked = warnings.some(
+    ({ code }) =>
+      code === "warnings_incomplete" || code === "warnings_not_checked",
+  );
+  return warnings.some(
+    (warning) =>
+      (warning.code === "breakdown_not_applied" && names(warning.metric)) ||
+      (unchecked && warning.code === "repeated_total" && names(warning.field)),
+  );
+}
+
 /**
  * A breakdown's categories in the one order every tile of a block keeps, so a
  * category has one place and one colour: the declared ones first, then the

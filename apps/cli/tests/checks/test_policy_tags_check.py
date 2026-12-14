@@ -854,3 +854,20 @@ def test_a_budget_split_by_an_untagged_dimension_is_silent(tmp_path: Path) -> No
     root = budget_project(tmp_path, meta="{}")
 
     assert codes.POLICY_TAGS_SPLIT_BY_TAGGED not in by_code(root)
+
+
+def test_an_order_over_a_tagged_dimension_is_refused(tmp_path: Path) -> None:
+    # The order is sent with the page as written: nothing masks it there.
+    root = budget_project(tmp_path)
+    with (root / "metric_values.yml").open("a") as values:
+        values.write(
+            "value_order:\n"
+            "  fct_notes.channel: [web]\n"
+            "  fct_notes.customer_email: [ada@example.com]\n"
+        )
+
+    (refusal,) = by_code(root)[codes.POLICY_TAGS_VALUE_ORDER_TAGGED]
+
+    assert refusal["value"] == "fct_notes.customer_email"
+    assert refusal.get("severity") != "warning"
+    assert "ada@example.com" not in str(refusal)

@@ -478,13 +478,21 @@ export const changeText = (change: number, brand: NumberBrand) =>
 export const percentFormat = (format: string | null) =>
   /%/u.test((format ?? "").replace(/"[^"]*"|\[[^\]]*\]/gu, ""));
 
-/** A rate's change in points of the rate, signed, one decimal: 0.031 is "+3.1 pp". */
-export const pointsText = (change: number, options: FormatOptions) =>
-  `${formatValue(change * 100, "0.0", { signDisplay: "exceptZero", ...options })} pp`;
+/** The decimals a rate's change in points shows: its format's own, and at least one. */
+const pointsDecimals = (format: string | null) =>
+  Math.max(1, /\.([0#]+)%/u.exec(format ?? "")?.[1]?.length ?? 0);
 
-/** Whether a change in points shows as zero at the one decimal `pointsText` writes. */
-export const pointsRoundToZero = (change: number) =>
-  Math.abs(change) * 100 < 0.05;
+/** A rate's change in points of the rate, signed: 0.031 is "+3.1 pp", and "+3.10 pp" beside a rate written 0.00%. */
+export const pointsText = (
+  change: number,
+  format: string | null,
+  options: FormatOptions,
+) =>
+  `${formatValue(change * 100, `0.${"0".repeat(pointsDecimals(format))}`, { signDisplay: "exceptZero", ...options })} pp`;
+
+/** Whether a change in points shows as zero at the decimals `pointsText` writes. */
+export const pointsRoundToZero = (change: number, format: string | null) =>
+  Math.abs(change) * 100 < 0.5 * 10 ** -pointsDecimals(format);
 
 /**
  * Whether a relative change shows as zero at the one decimal `changeText`

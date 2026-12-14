@@ -21,6 +21,7 @@ import {
   breakdownCategories,
   breakdownForm,
   breakdownGroups,
+  breakdownUnsplit,
   pivotMetricPlanned,
   pivotOf,
   pivotParts,
@@ -746,6 +747,21 @@ describe("tile breakdowns", () => {
     expect(breakdownCategories(many, [], (each) => many.indexOf(each))[0]).toBe(
       "i",
     );
+  });
+
+  it("calls a metric unsplit when the api says so, or cannot check one repeated number", () => {
+    const repeated = { code: "repeated_total", field: "shop.net_sales" };
+    expect(
+      breakdownUnsplit(
+        [{ code: "breakdown_not_applied", metric: "shop.net_sales" }],
+        "net_sales",
+      ),
+    ).toBe(true);
+    // Checked and split: two countries may well hold the same number.
+    expect(breakdownUnsplit([repeated], "net_sales")).toBe(false);
+    const unchecked = [repeated, { code: "warnings_not_checked" }];
+    expect(breakdownUnsplit(unchecked, "net_sales")).toBe(true);
+    expect(breakdownUnsplit(unchecked, "orders")).toBe(false);
   });
 
   it("stacks only parts that make up the tile's value, and puts a rate on a meter", () => {

@@ -29,12 +29,15 @@ import "./breakdown.css";
  */
 export const SectionBreakdowns = createContext<boolean | undefined>(undefined);
 
-/** The one button that unfolds every breakdown of a section, and folds them again. */
+/** The one button that unfolds every breakdown of a section, and folds them again. Its words say the state, so it carries no expanded state beside them. */
 export function BreakdownToggle({
   shown,
+  of,
   toggle,
 }: {
   shown: boolean;
+  /** The section's title, read out where a page has several of these. */
+  of?: string;
   toggle: () => void;
 }) {
   const Icon = shown ? X : Plus;
@@ -42,12 +45,13 @@ export function BreakdownToggle({
     <button
       type="button"
       data-breakdown-toggle
-      aria-expanded={shown}
+      data-shown={shown ? "" : undefined}
       className={shown ? "mb-button primary" : "mb-button"}
       onClick={toggle}
     >
       <Icon size={14} aria-hidden="true" />
       {shown ? "Hide breakdowns" : "Show breakdowns"}
+      {of !== undefined && <span className="sr-only">{` for ${of}`}</span>}
     </button>
   );
 }
@@ -64,6 +68,7 @@ export type TileBreakdownState =
   | { state: "loading" }
   | { state: "failed"; error: unknown }
   | { state: "unsplit"; by: string }
+  | { state: "cut"; by: string }
   | { state: "parts"; by: string; parts: Part[] };
 
 /**
@@ -104,10 +109,18 @@ export function useTileBreakdowns(
           ? [...(answers[at]?.data?.values() ?? [])]
           : [],
       );
+      const ranked = refs
+        .map((ref, index) =>
+          declared[index]?.by === by
+            ? answers[keys.indexOf(`${ref.dataset} ${by}`)]?.data?.get(index)
+            : undefined,
+        )
+        .find((tile) => tile?.splits);
       found = breakdownCategories(
         [...new Set(tiles.flatMap(({ values }) => [...values.keys()]))],
         order,
-        (category) => tiles[0]?.values.get(category) ?? 0,
+        // The first tile on the page that the dimension splits ranks them.
+        (category) => ranked?.values.get(category) ?? 0,
       );
       categories.set(by, found);
     }
@@ -122,19 +135,25 @@ export function useTileBreakdowns(
     const tile = answer.data.get(index);
     const by = breakdown.by;
     if (tile?.splits === false) return { state: "unsplit", by };
+    if (tile?.cut) return { state: "cut", by };
     const all = categoriesOf(breakdown);
     const undeclared = all.filter((each) => !breakdown.order.includes(each));
+    // A declared value keeps its colour while others come and go. Past the
+    // palette that would leave late ones grey, so there the place decides.
+    const fixed = breakdown.order.length <= BREAKDOWN_SHOWN;
     return {
       state: "parts",
       by,
       // A category another tile has and this one lacks keeps its row, so the
       // tiles' rows line up and a missing number reads as missing.
-      parts: all.map((category) => ({
+      parts: all.map((category, place) => ({
         category,
         value: tile?.values.get(category) ?? null,
-        colour: breakdown.order.includes(category)
-          ? breakdown.order.indexOf(category)
-          : breakdown.order.length + undeclared.indexOf(category),
+        colour: !fixed
+          ? place
+          : breakdown.order.includes(category)
+            ? breakdown.order.indexOf(category)
+            : breakdown.order.length + undeclared.indexOf(category),
       })),
     };
   });
@@ -182,6 +201,10 @@ export function TileBreakdown({
         ) : breakdown.state === "unsplit" ? (
           <p className="text-meta text-ink-secondary">
             {`This number is not split by ${pivotHeading(breakdown.by).toLowerCase()}.`}
+          </p>
+        ) : breakdown.state === "cut" ? (
+          <p className="text-meta text-ink-secondary">
+            {`There are too many values of ${pivotHeading(breakdown.by).toLowerCase()} to show here.`}
           </p>
         ) : (
           <Parts

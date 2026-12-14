@@ -2,7 +2,8 @@ import { queryOptions } from "@tanstack/react-query";
 import {
   breakdownAql,
   breakdownGroups,
-  pivotLabel,
+  breakdownLabel,
+  breakdownUnsplit,
 } from "@metrics-book/charts/page-queries";
 import {
   metricDefinition,
@@ -14,10 +15,11 @@ import type { PageFilters } from "../../filters";
 import type { PageViewer } from "../../viewer";
 import { metricRefs, scopedInput, type Parameter } from "../types";
 
-/** One tile's parts: its metric per category, and whether the dimension splits it at all. */
+/** One tile's parts: its metric per category, whether the dimension splits it at all, and whether it has more categories than one query reads. */
 export type TileParts = {
   values: Map<string, number | null>;
   splits: boolean;
+  cut: boolean;
 };
 
 /**
@@ -78,15 +80,12 @@ export const breakdownRead = (
             parts.set(index, {
               values: new Map(
                 answer.result.records.map((row) => [
-                  pivotLabel(row[category]),
+                  breakdownLabel(row[category]),
                   numberCell(row[value]),
                 ]),
               ),
-              splits: !answer.warnings.some(
-                (warning) =>
-                  warning.code === "breakdown_not_applied" &&
-                  warning.metric.split(".").at(-1) === metric,
-              ),
+              splits: !breakdownUnsplit(answer.warnings, metric),
+              cut: answer.has_more,
             });
           }
         }),

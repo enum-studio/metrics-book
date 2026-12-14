@@ -2510,3 +2510,46 @@ it("writes what a tile unfolds into as a table per dimension, and names a metric
   );
   expect(text).toContain("orders is not split by country.");
 });
+
+it.each([
+  [
+    "refused",
+    "The breakdown by country is not available to you.",
+    () => Promise.reject(Object.assign(new Error("masked"), { status: 403 })),
+  ],
+  [
+    "cut",
+    "There are more than 1,000 values of country, so the breakdown by it is left out.",
+    (answer: object) => Promise.resolve({ ...answer, has_more: true }),
+  ],
+] as const)(
+  "keeps the tiles' own numbers when their breakdown is %s",
+  async (_, note, reply) => {
+    const { markdown, dependencies } = reader();
+    const answered = dependencies.queries.queryDataset;
+    dependencies.queries.queryDataset = async (as, query) => {
+      const answer = await answered(as, query);
+      return query.aql.includes("category:")
+        ? (reply(answer) as Promise<typeof answer>)
+        : answer;
+    };
+    const text = await markdown(principal, {
+      ...page,
+      sections: [
+        {
+          blocks: [
+            {
+              kpi_tiles: {
+                metrics: [
+                  { ...ref, breakdown: { by: "countries.country", order: [] } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(text).toContain("| Metric | Value | Change |");
+    expect(text).toContain(note);
+  },
+);
