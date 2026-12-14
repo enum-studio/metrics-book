@@ -319,6 +319,11 @@ describe("the pages' planner", () => {
       logger: createLogger("debug", (line) => warned.push(line)),
     });
     const requests = await plan();
+    // As of another day, the page's periods end on that day: the next day's
+    // reads are new queries, planned through the same services.
+    const later = await plan(Date.parse("2031-03-05T00:00:30.000Z"));
+    expect(JSON.stringify(requests)).not.toContain("2031-03");
+    expect(JSON.stringify(later)).toContain("2031-03");
     // Every query of the page, planned: none was refused for want of a
     // grant, and none ran, since the planner's query service rejects each.
     expect(requests.length).toBeGreaterThan(0);
@@ -395,6 +400,78 @@ describe("the pages' planner", () => {
     await ahead.stop();
     // The first look only remembers what boot compiled under.
     expect(seen).toEqual(["pages:publish", "pages:catalog"]);
+  });
+
+  it("compiles the next day's reads once before 00:00 UTC, planned as of the next day, and again after a catalog change", async () => {
+    const seen: string[] = [];
+    const plannedAt: (number | undefined)[] = [];
+    const tomorrow: number[] = [];
+    let clock = Date.parse("2026-12-12T23:40:00.000Z");
+    let state = { runs: "a", catalog: "x" };
+    const looked: (() => void)[] = [];
+    const report = {
+      asked: 1,
+      present: 0,
+      kept: 1,
+      skipped: 0,
+      moved: 0,
+      stopped: false,
+      ms: 1,
+    };
+    const ahead = createCompilePagesAhead({
+      planned: (at) => {
+        plannedAt.push(at);
+        return Promise.resolve([REQUEST]);
+      },
+      compile: () => Promise.resolve(report),
+      compileTomorrow: (requests) => {
+        tomorrow.push(requests.length);
+        return Promise.resolve(report);
+      },
+      trigger: () => {
+        const at = state;
+        for (const next of looked.splice(0)) next();
+        return Promise.resolve(at);
+      },
+      audit: {
+        record: (event) => {
+          seen.push(event.resource.id);
+          return Promise.resolve();
+        },
+      },
+      logger,
+      pollMs: 5,
+      now: () => clock,
+    });
+    const nextLook = () => new Promise<void>((resolve) => looked.push(resolve));
+    ahead.start();
+    // Before the window: nothing.
+    await nextLook();
+    await nextLook();
+    // Inside it: one pass, however many looks.
+    clock = Date.parse("2026-12-12T23:46:00.000Z");
+    await nextLook();
+    await nextLook();
+    await nextLook();
+    // A deploy inside the window compiles today's and the next day's again.
+    state = { runs: "a", catalog: "y" };
+    await nextLook();
+    await nextLook();
+    // At the day's turn the next day's SQL is the readers' to compile.
+    clock = Date.parse("2026-12-12T23:59:45.000Z");
+    state = { runs: "a", catalog: "z" };
+    await nextLook();
+    await nextLook();
+    await ahead.stop();
+    const nextDay = Date.parse("2026-12-13T00:00:30.000Z");
+    expect(seen).toEqual([
+      "pages:midnight",
+      "pages:catalog",
+      "pages:midnight",
+      "pages:catalog",
+    ]);
+    expect(plannedAt).toEqual([nextDay, undefined, nextDay, undefined]);
+    expect(tomorrow).toEqual([1, 1]);
   });
 
   it("reads a publish and a passed catalog sync as the api's own role", async () => {

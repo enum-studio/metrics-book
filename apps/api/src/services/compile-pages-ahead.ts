@@ -4,7 +4,12 @@ import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type pg from "pg";
 import type { Logger } from "../log.js";
-import type { AheadReport, AheadRequest } from "./compile-ahead.js";
+import {
+  aheadOfMidnightAt,
+  type AheadReport,
+  type AheadRequest,
+} from "./compile-ahead.js";
+import { DAY_TURN_MS, nextUtcDayOf } from "./compiled-sql.js";
 import { readRunsInForce } from "./lineage-flags.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import type { CatalogService } from "./catalog.js";
@@ -14,8 +19,8 @@ import type { DatasetCatalog } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 
 // Compiles every page's default read before anyone reads it, so the first
-// reader after a deploy, a catalog sync or a restart finds each query's SQL
-// kept and skips the api's own compile (docs/decisions/semantic.md, "Pages
+// reader after a deploy, a catalog sync, a restart or 00:00 UTC finds each
+// query's SQL kept and skips the api's own compile (docs/decisions/semantic.md, "Pages
 // compiled ahead"). It plans each page as one reserved account with no
 // roles, through page and catalog services of its own that decide with
 // planningAuthorizer and write to planningAudit, and it compiles only: it
@@ -108,23 +113,32 @@ export type PlanningRead = Pick<ReturnType<typeof createPageRead>, "start">;
 /**
  * Every query each page's default read sends, as a person's open page sends
  * it: planned and deferred, in page order. A page planning refuses is left
- * to its first reader.
+ * to its first reader. Given a time, each page is planned as of it: a page's
+ * periods end on its day, so the next day's reads are new queries.
  */
 export function plannedRequests(deps: {
   pageRead: PlanningRead;
+  /** The page read as of another time, for the next day's reads. */
+  pageReadAt?: (at: number) => PlanningRead;
   pagePaths: () => readonly string[];
   /** Waits while readers wait for anfra, before each page. */
   idle?: () => Promise<void>;
   logger: Logger;
-}): () => Promise<AheadRequest[]> {
-  return async () => {
+}): (at?: number) => Promise<AheadRequest[]> {
+  return async (at) => {
+    let pageRead = deps.pageRead;
+    if (at !== undefined) {
+      if (deps.pageReadAt === undefined)
+        throw new Error("planning as of another time needs pageReadAt");
+      pageRead = deps.pageReadAt(at);
+    }
     const principal = compileAheadPrincipal();
     const requests: AheadRequest[] = [];
     let refused = 0;
     for (const path of deps.pagePaths()) {
       await deps.idle?.();
       try {
-        const started = await deps.pageRead.start(
+        const started = await pageRead.start(
           principal,
           path,
           {
@@ -193,18 +207,19 @@ export function createPagePlanner(deps: {
   limiter: RateLimiter;
   idle?: () => Promise<void>;
   logger: Logger;
-}): () => Promise<AheadRequest[]> {
+}): (at?: number) => Promise<AheadRequest[]> {
   const planning = { authorizer: planningAuthorizer(), audit: planningAudit() };
   const catalogService = deps.catalogFor(planning);
-  return plannedRequests({
-    pageRead: createPageRead({
-      pages: createPageService({
-        ...planning,
-        pool: deps.pool,
-        catalog: deps.catalog,
-        pages: deps.pages,
-        catalogService,
-      }),
+  const pageService = createPageService({
+    ...planning,
+    pool: deps.pool,
+    catalog: deps.catalog,
+    pages: deps.pages,
+    catalogService,
+  });
+  const pageRead = (now?: () => Date) =>
+    createPageRead({
+      pages: pageService,
       catalog: catalogService,
       queries: {
         weekStarts: deps.weekStarts,
@@ -213,7 +228,11 @@ export function createPagePlanner(deps: {
       },
       datasets: deps.catalog,
       limiter: deps.limiter,
-    }),
+      ...(now && { now }),
+    });
+  return plannedRequests({
+    pageRead: pageRead(),
+    pageReadAt: (at) => pageRead(() => new Date(at)),
     pagePaths: () => deps.pages.pages.map((page) => page.path),
     ...(deps.idle && { idle: deps.idle }),
     logger: deps.logger,
@@ -224,7 +243,7 @@ export function createPagePlanner(deps: {
 export async function recordPass(
   audit: AuditLog,
   pass: {
-    trigger: "boot" | "catalog" | "publish";
+    trigger: "boot" | "catalog" | "publish" | "midnight";
     planned: number;
     compiled: number;
     ms: number;
@@ -279,13 +298,17 @@ export const COMPILE_PAGES_POLL_MS = 15_000;
 
 /**
  * After boot: compiles the pages' default reads again whenever the newest
- * passed catalog sync or the runs in force change, behind readers, and
- * records each pass. One pass at a time; a change during a pass is taken at
- * the next look.
+ * passed catalog sync or the runs in force change, and once before each
+ * 00:00 UTC as the next day plans them, behind readers, and records each
+ * pass. One pass at a time; a change during a pass is taken at the next
+ * look.
  */
 export function createCompilePagesAhead(deps: {
-  planned: () => Promise<readonly AheadRequest[]>;
+  /** The pages' reads, as of now or of the given time. */
+  planned: (at?: number) => Promise<readonly AheadRequest[]>;
   compile: (requests: readonly AheadRequest[]) => Promise<AheadReport>;
+  /** Compiles the next day's reads (compilePlannedTomorrow). */
+  compileTomorrow?: (requests: readonly AheadRequest[]) => Promise<AheadReport>;
   /** What a pass follows: the runs in force and the newest passed catalog sync. */
   trigger: () => Promise<{ runs: string; catalog: string } | undefined>;
   audit: AuditLog;
@@ -298,12 +321,26 @@ export function createCompilePagesAhead(deps: {
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> | undefined;
   let stopped = false;
+  // The UTC day whose reads the last midnight pass compiled.
+  let tomorrowDone: string | undefined;
 
-  async function pass(trigger: "catalog" | "publish"): Promise<void> {
+  async function pass(
+    trigger: "catalog" | "publish" | "midnight",
+  ): Promise<void> {
     const started = now();
     let report: AheadReport | undefined;
     try {
-      report = await deps.compile(await deps.planned());
+      if (trigger === "midnight") {
+        const compileTomorrow = deps.compileTomorrow;
+        if (compileTomorrow === undefined)
+          throw new Error("a midnight pass needs compileTomorrow");
+        // Planned as just past the next midnight: each page's periods end
+        // on the next day, as its first reader's will.
+        const midnight = Date.parse(`${nextUtcDayOf(started)}T00:00:00.000Z`);
+        report = await compileTomorrow(
+          await deps.planned(midnight + DAY_TURN_MS),
+        );
+      } else report = await deps.compile(await deps.planned());
     } finally {
       // Recorded either way: a pass that stopped on an error says so.
       await recordPass(deps.audit, {
@@ -319,12 +356,27 @@ export function createCompilePagesAhead(deps: {
 
   async function look(): Promise<void> {
     const found = await deps.trigger();
-    if (found === undefined) return;
-    const before = last;
-    last = found;
-    if (before === undefined) return;
-    if (found.catalog !== before.catalog) await pass("catalog");
-    else if (found.runs !== before.runs) await pass("publish");
+    if (found !== undefined) {
+      const before = last;
+      last = found;
+      if (before !== undefined) {
+        if (found.catalog !== before.catalog) {
+          await pass("catalog");
+          // The definitions changed: the next day's SQL is compiled again.
+          tomorrowDone = undefined;
+        } else if (found.runs !== before.runs) await pass("publish");
+      }
+    }
+    // Inside the window before 00:00 UTC, once a day.
+    const at = now();
+    if (
+      deps.compileTomorrow !== undefined &&
+      aheadOfMidnightAt(at) === at &&
+      tomorrowDone !== nextUtcDayOf(at)
+    ) {
+      tomorrowDone = nextUtcDayOf(at);
+      await pass("midnight");
+    }
   }
 
   return {

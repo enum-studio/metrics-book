@@ -568,6 +568,54 @@ describe("compiled SQL shared across api processes", () => {
     ]);
   });
 
+  it("compiles before midnight the pages' reads as the next day plans them, so the day's first reader in this process or another compiles nothing", async () => {
+    const today = utcDayOf(Date.now());
+    const tomorrow = nextUtcDayOf(Date.now());
+    const late = Date.parse(`${today}T23:50:00.000Z`);
+    // A page's period ends on its day: the next day's read is a new query
+    // with fixed dates, and a relative period's query keyed by its day.
+    const fixed = `explore { measures { value: sales } filters { orders.day >= @2026-01-01, orders.day <= @${tomorrow} } }`;
+    const rolling =
+      "explore { measures { order_count } filters { orders.day matches @(last month) } }";
+    const compiled = (aql: string, referenceTime?: string) =>
+      aql === rolling
+        ? `select 1 where day >= date '${(referenceTime ?? new Date(late).toISOString()).slice(0, 10)}'`
+        : `select /* ${aql} */ 1`;
+    const api = apiProcess({ now: () => late, compiled });
+    const report = await api.store.compilePlannedTomorrow([
+      { dataset: "ecommerce_sales", aql: fixed, input: undefined },
+      { dataset: "ecommerce_sales", aql: rolling, input: undefined },
+    ]);
+    expect(report).toMatchObject({ asked: 2, kept: 2, moved: 0 });
+    // Fixed dates compile now and hold on every day; the day's query is
+    // checked from today's start, then compiled from tomorrow's.
+    expect(api.compiles).toEqual([
+      fixed,
+      rolling,
+      `${rolling} @ ${today}T00:00:30.000Z`,
+      `${rolling} @ ${tomorrow}T00:00:30.000Z`,
+    ]);
+    const fixedKey = compile(fixed).key;
+    const rollingKey = compiledSqlKey(compile(rolling), tomorrow);
+    // The running process holds both in memory, under the keys the next
+    // day's first reader forms.
+    expect(await api.store.get(fixedKey, false)).toBe(
+      `select /* ${fixed} */ 1`,
+    );
+    expect(await api.store.get(rollingKey, false)).toBe(
+      `select 1 where day >= date '${tomorrow}'`,
+    );
+    // Another process after midnight reads them without compiling.
+    const morning = apiProcess({
+      now: () => Date.parse(`${tomorrow}T00:00:45.000Z`),
+    });
+    expect(await morning.store.get(fixedKey)).toBe(`select /* ${fixed} */ 1`);
+    expect(await morning.store.get(rollingKey)).toBe(
+      `select 1 where day >= date '${tomorrow}'`,
+    );
+    expect(morning.compiles).toEqual([]);
+  });
+
   it("compiles a later pass only while no reader waits for anfra", async () => {
     let busy = true;
     const { store, compiles } = apiProcess({

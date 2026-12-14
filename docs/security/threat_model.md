@@ -4163,6 +4163,12 @@ compile instead of two.
   sync or change of the runs in force (looked at every 15 seconds), the api
   plans every page's default read as a person's open page plans it and
   compiles each query it sends, planned and deferred (`compile-pages-ahead.ts`).
+  Once in the 15 minutes before 00:00 UTC it plans them again as of the next
+  day, whose periods end on that day, and compiles those queries the same way:
+  SQL with fixed dates under its key without a day, and SQL keyed by its day
+  from the next day's start with the api's own reference time and the
+  same-SQL check, as the compile before midnight UTC does. It stops at the
+  day's turn.
   - *As whom.* `compile_ahead`, a service account with no roles and no
     attributes, so no row rule and no mask set. Both project schemas refuse a
     declared service account of that name, and no credential resolves to it.
@@ -4170,8 +4176,8 @@ compile instead of two.
     catalog and page services of its own, built by `createPagePlanner`, which
     takes no query service and no audit log. They decide with
     `planningAuthorizer`, which allows every question the planner asks,
-    holds no admin permission and throws for any other principal, and write
-    to `planningAudit`, which keeps no row and throws for any other
+    holds no admin permission and rejects any other principal, and write
+    to `planningAudit`, which keeps no row and rejects any other
     principal. So it plans a page as the page's widest reader would, and may
     compile SQL of a page or metric a given reader may not see. That SQL is
     the definitions' alone: no row rule is joined and the page's defaults
@@ -4190,15 +4196,17 @@ compile instead of two.
   - *Behind readers.* It plans a page only while no reader's query waits for
     anfra, and compiles under the same rule.
   - *One audit row a pass.* `audit_event` gets one row a pass, action
-    `compile_ahead`, resource `compiled_sql` `pages:<boot|catalog|publish>`,
+    `compile_ahead`, resource `compiled_sql` `pages:<boot|catalog|publish|midnight>`,
     with the queries compiled in `rows`, written when the pass settles (the
     boot's may settle after the api serves). A pass that stops on an error
     writes `status` `error`. Usage counts `describe`, `query` and `view`
     rows, so the planner never shows as a reader.
     `compile-pages-ahead_security_test.ts` pins the principal, both refusals,
     the planner's own services on a real page with no audit row and no
-    query, the trigger and the rows; `compiled-sql-store.test.ts` pins the
-    boot order, the budget, the rows' age and the readers-first lane. That a
+    query, the trigger, the once-a-day midnight pass planned as of the next
+    day, and the rows; `compiled-sql-store.test.ts` pins the boot order, the
+    budget, the rows' age, the readers-first lane and the next day's keys a
+    reader after midnight finds in this process and another. That a
     row-ruled reader keys and proves its own SQL is pinned by
     `query-masking_security_test.ts`.
 - **After anfra restarts.** The api's health check reads anfra's
