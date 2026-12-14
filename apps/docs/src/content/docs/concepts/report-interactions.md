@@ -11,7 +11,7 @@ To make an HTML report do more, start from the [interaction gallery](https://anf
 
 ## What the gallery holds
 
-58 interaction patterns in 9 groups, plus a "Top picked" group of the 7 that readers reach for most:
+Interaction patterns in 9 groups, plus a "Top picked" group of the ones readers reach for most:
 
 - **Dates and time:** pick the period, its detail and what to compare it with.
 - **Selections:** click or drag on one chart to filter the others.
@@ -31,5 +31,13 @@ Each pattern shows the interaction working, and its "Copy magic" button copies a
 2. Copy its prompt with "Copy magic", and give it to your agent with the report, for example `semantic/apps/executive/flash.html`.
 3. The agent adds the interaction through anfra's SDK. The report still asks for metrics by name, so every number keeps its one definition.
 4. Run `mb check`. It compiles every query in every report with anfra, so a broken one fails before anyone reviews it. Then review the change in a pull request like any other.
+
+## What works differently here
+
+- **Rows behind a number.** anfra's own "View underlying data" menu item needs a plugin that Metrics Book does not load. Your agent lists the rows with a second query, which keeps your row rules and masks.
+- **Images.** A report runs in a sandboxed frame and shows only images stored inside the report itself. It cannot load one from another site.
+- **Opening another page.** A report cannot open one. Use a `table` or `map` block on a Page, where each row or point links to its own page.
+
+`mb help reports` tells your agent which pattern fits which question.
 
 The gallery is anfra's work and publishes no licence, so Metrics Book links to it and does not copy its prompts.
