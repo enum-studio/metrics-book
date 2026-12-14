@@ -137,7 +137,9 @@ a second grain of this one.
 
 **The metric's `rollup:` tag decides how its target reads.** `rollup:sum` is
 an amount: its parts add up. Every other rollup, and a missing one, is a level:
-it holds in every part, is never shared over days and never added up. The
+it holds in every part, is never shared over days and never added up. A
+percentage is stored as a fraction and typed on the Targets tab as the percent
+it reads as, so nobody types 62 for 0.62 by mistake. The
 owners answer says which as `kind`, so the screen and an agent read it the same
 way.
 
@@ -156,9 +158,15 @@ matches no role, so only admin writes it. One underscore stays a plain name:
 older ones decide a flat team the same way.
 
 An action runs only for the roles its file names, and an owner's role is in no
-file. So the build adds the owner roles of the type's metrics to each action
-that writes it. A tag and a role assignment are then all a new owner needs.
-Running the action decides nothing about a metric: the record write does.
+file. So an action that says `owners: true` names them: the build writes the
+owner roles of the type's metrics into its roles. A tag and a role assignment
+are then all a new owner needs. An action without the key keeps its list, so
+`roles: [admin]` closes the targets to their owners, and an approval beside
+`set_budget` stays with the people it names. Running the action decides
+nothing about a metric: the record write does. A flat team whose name holds
+two underscores, such as `ops__emea`, gets no role from the build, since the
+name could be a folder. Under older policies that team still owns its targets,
+so the action's file lists its role itself.
 
 Stops being right when reading follows folders too. Then one role on a folder
 should be able to name both.

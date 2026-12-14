@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Select } from "../../../shell/page";
-import { decimal, labelOf, type Period } from "./periods";
+import { NumberField } from "./grid";
+import { labelOf, typedValue, type Period } from "./periods";
 
 /**
  * One value for a run of days, such as a campaign's: it fills the grid's open
@@ -9,11 +10,14 @@ import { decimal, labelOf, type Period } from "./periods";
 export function FillDays({
   days,
   values,
+  percent,
   onFill,
 }: {
   days: readonly Period[];
   /** The split's values, or none for the metric's one target. */
   values: readonly string[];
+  /** The metric is a percentage, so the value is typed in percent. */
+  percent: boolean;
   onFill: (
     from: string,
     to: string,
@@ -25,7 +29,10 @@ export function FillDays({
   const [to, setTo] = useState(days.at(-1)?.from ?? "");
   const [value, setValue] = useState("");
   const [text, setText] = useState("");
-  const exact = decimal(text);
+  const valid = typedValue(text, percent) !== null;
+  const count = days.filter(
+    (each) => each.from >= from && each.from <= to,
+  ).length;
   const day = (
     label: string,
     chosen: string,
@@ -55,8 +62,7 @@ export function FillDays({
       className="inline-fields"
       onSubmit={(event) => {
         event.preventDefault();
-        if (exact !== null)
-          onFill(from, to, exact, value === "" ? null : value);
+        if (valid) onFill(from, to, text.trim(), value === "" ? null : value);
       }}
     >
       {day(
@@ -95,9 +101,9 @@ export function FillDays({
       )}
       <label>
         with
-        <input
-          className="field w-28 text-right tabular-nums"
-          inputMode="decimal"
+        <NumberField
+          className="w-full lg:w-28"
+          unit={percent ? "%" : undefined}
           aria-label="Value for each day"
           value={text}
           onChange={(event) => {
@@ -105,8 +111,8 @@ export function FillDays({
           }}
         />
       </label>
-      <button type="submit" className="mb-button" disabled={exact === null}>
-        Fill days
+      <button type="submit" className="mb-button" disabled={!valid}>
+        Fill {count} {count === 1 ? "day" : "days"}
       </button>
     </form>
   );

@@ -36,8 +36,8 @@ def budget(root: Path) -> dict[str, Any]:
     return document
 
 
-def budget_problems(root: Path) -> list[Problem]:
-    return [p for p in findings(root) if p.code.startswith("budgets.")]
+def budget_problems(root: Path, area: str = "budgets") -> list[Problem]:
+    return [p for p in findings(root) if p.code.startswith(f"{area}.")]
 
 
 def test_the_template_budget_type_passes(declared: Path) -> None:
@@ -577,20 +577,28 @@ def test_a_folders_roles_run_from_the_top_folder_to_its_own() -> None:
     assert owner_roles("sales_ops") == ["sales_ops_budget_owner"]
 
 
-def test_every_owner_role_may_run_the_action_that_sets_its_target(
-    declared: Path,
-) -> None:
-    # An owner holds a role no action file names; without the build adding it,
-    # the Targets tab would open cells whose write the action refuses.
+def owned_action(root: Path, name: str = "set_budget", **keys: object) -> None:
+    path = root / "actions/set_budget.yml"
+    document = yaml.safe_load(path.read_text()) | keys
+    (root / f"actions/{name}.yml").write_text(yaml.safe_dump(document))
+
+
+def action_roles(root: Path) -> dict[str, list[str]]:
+    actions = json.loads(page_catalog_json(root))["actions"]
+    assert not any("owners" in action for action in actions)
+    return {action["name"]: action["roles"] for action in actions}
+
+
+def test_owners_true_lets_every_owner_role_run_the_action(declared: Path) -> None:
+    # An owner holds a role no action file names, so the file names the owners.
     def roles() -> list[str]:
-        catalog = json.loads(page_catalog_json(declared))
-        [action] = [a for a in catalog["actions"] if a["name"] == "set_budget"]
-        found: list[str] = action["roles"]
-        return found
+        return action_roles(declared)["set_budget"]
 
     listed = roles()
     assert listed == ["admin", "finance_budget_owner", "marketing_budget_owner"]
     by_folder(declared)
+    owned_action(declared, owners=True)
+    assert budget_problems(declared) == []
     path = declared / SALES
     text = path.read_text()
     old = "  @tag('domain:sales.orders')"
@@ -607,17 +615,24 @@ def test_every_owner_role_may_run_the_action_that_sets_its_target(
     assert len(added) == len(set(added))
 
 
-def test_an_action_on_another_record_type_gains_no_owner_role(declared: Path) -> None:
-    before = {
-        action["name"]: action["roles"]
-        for action in json.loads(page_catalog_json(declared))["actions"]
-    }
+def test_an_action_runs_for_the_roles_it_names_and_nobody_else(declared: Path) -> None:
+    # A project closes its targets, or keeps an approval, by naming admin alone;
+    # an action on the same type that names the owners must not open it.
     by_folder(declared)
-    after = {
-        action["name"]: action["roles"]
-        for action in json.loads(page_catalog_json(declared))["actions"]
-    }
+    owned_action(declared, "approve_budget", roles=["admin"])
+    owned_action(declared, "freeze_budget", roles=["admin"], owners=False)
+    before = action_roles(declared)
+    owned_action(declared, owners=True)
+    after = action_roles(declared)
+    assert after["approve_budget"] == after["freeze_budget"] == ["admin"]
     assert {name for name in before if before[name] != after[name]} == {"set_budget"}
+
+
+def test_owners_true_needs_a_type_its_owners_edit(declared: Path) -> None:
+    path = declared / "actions/add_order_note.yml"
+    path.write_text(yaml.safe_dump(yaml.safe_load(path.read_text()) | {"owners": True}))
+    found = [p.code for p in budget_problems(declared, "actions")]
+    assert found == ["actions.owners_not_owned"]
 
 
 def test_a_listed_type_may_take_its_owners_from_the_folder(declared: Path) -> None:

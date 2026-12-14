@@ -9,6 +9,7 @@ import { type DatasetCatalog, notFound, ServiceError } from "./query.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 import { grantShape } from "../access/database-access.js";
 import {
+  actionResource,
   RECORD_GRAINS,
   type CatalogRecordType,
 } from "../access/page-catalog.js";
@@ -136,8 +137,9 @@ export function createMetricBudget(
    * period type that lists the metric's node. can_set asks Cerbos the question
    * a record write asks, on the input the record store builds for that write
    * from the bare name a record holds, and counts an allow only when an owner
-   * or admin role explains it, as the record store does. Impersonation is read
-   * only, so it sets nothing, as the write refuses it.
+   * or admin role explains it, as the record store does. It also asks whether
+   * the person may run set_budget, which a project can keep for fewer people.
+   * Impersonation is read only, so it sets nothing, as the write refuses it.
    */
   return async function budgetOf(
     client: Pick<Pool, "query">,
@@ -191,9 +193,18 @@ export function createMetricBudget(
       allowed: false,
       outputs: [],
     };
+    const action = records.actions.find(({ name }) => name === "set_budget");
+    const runs =
+      action === undefined ||
+      (
+        await authorizeInChunks(authorizer, person, "run", [
+          actionResource(action),
+        ])
+      ).every(Boolean);
     return {
       ...block,
       can_set:
+        runs &&
         decision.allowed &&
         matchedOwnerRoles(person.roles, decision.outputs).length > 0,
     };

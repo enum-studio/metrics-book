@@ -453,9 +453,10 @@ def add_owner_roles(
     record_types: list[dict[str, Any]],
     blocks: Sequence[AmlBlock],
 ) -> None:
-    """Lets every owner of an owner-edited type run the actions that write it, so
-    a tag and a role assignment are all a new owner needs. Which metric each of
-    them may write stays the record's own decision."""
+    """Writes out `owners: true` as the roles that own the type's records, so a
+    tag and a role assignment are all a new owner needs. An action without it
+    runs for the roles its file names and nobody else. Which metric each owner
+    may write stays the record's own decision."""
     tags = {
         (block.name, field.name): field.tags
         for block in blocks
@@ -475,6 +476,9 @@ def add_owner_roles(
         if each["edit"] == "owner"
     }
     for action in actions:
+        # The api reads roles alone, so the key itself stays out of the catalog.
+        if not action.pop("owners", False):
+            continue
         added = owners.get(action["target"].get("records"), set())
         action["roles"] = [
             *action["roles"],

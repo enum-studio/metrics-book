@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { Lock } from "lucide-react";
 import { DataRow, DataTable } from "../../../shell/data-table";
 import { parsePaste, turned } from "./periods";
@@ -57,6 +63,8 @@ export type Cell =
       kind: "input";
       key: string;
       text: string;
+      /** What the number is counted in, drawn in the field: "%". */
+      unit?: string;
       /** Why a stored target is not in the plan yet, on hover. */
       hint?: string;
       /** The stored value in the metric's format, shown while the cell is not focused. */
@@ -86,8 +94,36 @@ const TONE = {
   muted: "text-ink-muted",
 } as const;
 
+/** A column of numbers: its heading sits over them, at the right. */
+const numbers = (label: string) => ({ label, className: "text-end" });
+
 /** One width for every period column, so open and closed months line up. */
 const CELL = "flex min-w-28 flex-col items-end";
+
+/** A field for a target, its number at the right edge and its unit after it. */
+export function NumberField({
+  unit,
+  className = "w-28",
+  ...input
+}: ComponentProps<"input"> & { unit?: string | undefined }) {
+  return (
+    <span className={`relative inline-flex ${className}`}>
+      <input
+        className={`field w-full text-end tabular-nums ${unit === undefined ? "" : "pe-6"}`}
+        inputMode="decimal"
+        {...input}
+      />
+      {unit !== undefined && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-ink-muted"
+        >
+          {unit}
+        </span>
+      )}
+    </span>
+  );
+}
 
 const Note = ({ children }: { children: string }) => (
   <span className="text-meta leading-4 text-ink-muted">{children}</span>
@@ -148,6 +184,9 @@ function CellView({
   onPaste: (block: string[][]) => void;
 }) {
   const [focused, setFocused] = useState(false);
+  // A number half typed is not yet wrong, so the problem waits for the blur.
+  const [typing, setTyping] = useState(false);
+  const problem = typing ? undefined : cell.kind === "input" && cell.problem;
   if (cell.kind === "text")
     return (
       <span
@@ -159,11 +198,10 @@ function CellView({
   if (cell.kind === "locked") return <LockedCell cell={cell} />;
   return (
     <div className={`${CELL} gap-0.5`}>
-      <input
-        className="field w-28 text-right tabular-nums"
-        inputMode="decimal"
+      <NumberField
+        unit={cell.unit}
         aria-label={label}
-        aria-invalid={cell.problem === undefined ? undefined : true}
+        aria-invalid={problem ? true : undefined}
         // The raw decimal string is what is edited and sent; the formatted
         // text is display only, so a typed or pasted value is never parsed
         // through a float.
@@ -173,10 +211,12 @@ function CellView({
         }}
         onBlur={() => {
           setFocused(false);
+          setTyping(false);
         }}
         placeholder={cell.placeholder}
         title={cell.hint}
         onChange={(event) => {
+          setTyping(true);
           onEdit(cell.key, event.target.value);
         }}
         onPaste={(event) => {
@@ -184,13 +224,14 @@ function CellView({
           // A single cell pastes as plain text into the input.
           if (!/[\t\n]/u.test(text)) return;
           event.preventDefault();
+          setTyping(false);
           onPaste(parsePaste(text));
         }}
       />
       {cell.note !== undefined && cell.text === "" && <Note>{cell.note}</Note>}
-      {cell.problem !== undefined && (
+      {problem && (
         <span role="alert" className="text-meta text-worse">
-          {cell.problem}
+          {problem}
         </span>
       )}
     </div>
@@ -223,7 +264,7 @@ export function BudgetGrid({
     return (
       <DataTable
         label="Targets by period"
-        head={[corner, ...rows.map((row) => row.label)]}
+        head={[corner, ...rows.map((row) => numbers(row.label))]}
       >
         {periods.map((period, column) => (
           <DataRow
@@ -253,7 +294,7 @@ export function BudgetGrid({
     <ScrollEdges>
       <DataTable
         label="Targets by period"
-        head={[{ label: corner, className: STICKY }, ...periods]}
+        head={[{ label: corner, className: STICKY }, ...periods.map(numbers)]}
       >
         {rows.map((row, rowIndex) => (
           <DataRow

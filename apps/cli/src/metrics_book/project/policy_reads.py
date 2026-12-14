@@ -43,6 +43,7 @@ PURE = frozenset(
         "endsWith",
         "contains",
         "matches",
+        "replace",
     }
 )
 # Where a policy holds CEL: the strings under these keys, however deep.

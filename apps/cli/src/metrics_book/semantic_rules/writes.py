@@ -703,6 +703,15 @@ def check_writes(
             if unknown(d, "target.records", target["records"], records, "record_type"):
                 continue
             record = records[target["records"]].document
+            if doc.get("owners") and record["edit"] != "owner":
+                refuse(
+                    d,
+                    "owners_not_owned",
+                    "owners",
+                    True,
+                    "owners: true names the owners of an edit: owner record type",
+                    f"Remove owners from actions/{d.name}.yml and list its roles.",
+                )
             if "attach" not in record and record.get("entity") != doc["entity"]:
                 compatible = [
                     name

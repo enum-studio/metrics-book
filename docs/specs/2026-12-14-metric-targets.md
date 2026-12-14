@@ -80,6 +80,8 @@ folder sets the targets of every metric in it and in the folders below it.
 - A folder part that itself holds two underscores in a row, or starts or ends
   with one, could be read as two folders. It names no one, and `mb check`
   refuses it (`budgets.owner_tag_invalid`).
+- The action that sets targets names its owners with `owners: true`. Without
+  it, an action runs for the roles its file lists and nobody else.
 - A folder role sets targets and opens nothing to read. A person needs a role
   that reads the dataset too.
 

@@ -240,6 +240,12 @@ async function type(label: string, text: string) {
     await Promise.resolve();
   });
 }
+/** Leaves the field, as a click on a button does. */
+const leave = (label: string) =>
+  act(async () => {
+    input(label)?.dispatchEvent(new Event("focusout", { bubbles: true }));
+    await Promise.resolve();
+  });
 const button = (name: string) =>
   [...container.querySelectorAll("button")].find((b) =>
     b.textContent.startsWith(name),
@@ -274,7 +280,11 @@ const pasteInto = (label: string, text: string) =>
   });
 
 it("renders the year's periods with budget, actual and variance rows", async () => {
-  seed(2027, [record("2027-01-01", "120000.25")]);
+  seed(
+    2027,
+    [record("2027-01-01", "120000.25")],
+    actuals([["2027-01-01", 130000]]),
+  );
   await show({ year: 2027 });
   const heads = [...container.querySelectorAll("th[scope=col]")].map(
     (th) => th.textContent,
@@ -588,6 +598,9 @@ it("rejects a malformed cell inline and will not review it", async () => {
   seed(2027, []);
   await show({ year: 2027 });
   await type("Target Jan 2027", "12,5 abc");
+  // Half a number is not yet a wrong one.
+  expect(container.textContent).not.toContain("Use digits and a point");
+  await leave("Target Jan 2027");
   expect(container.textContent).toContain("Use digits and a point");
   expect(button("Review changes")?.disabled).toBe(true);
 });
@@ -660,7 +673,10 @@ it("shows a refusal on its cell with the code, rule and suggestion", async () =>
   await show({ year: 2027, by: "country" });
   await type("DK Jan 2027", "10");
   await type("SE Jan 2027", "20");
+  await leave("SE Jan 2027");
   await click("Review changes");
+  // The refused target may be out of view, so the page goes to it.
+  expect(document.activeElement).toBe(input("SE Jan 2027"));
   const alerts = [...container.querySelectorAll("[role=alert]")].map(
     (node) => node.textContent,
   );
@@ -824,7 +840,7 @@ it("keeps the row labels in view and hints at months beyond the edge", async () 
 
 it("turns the grid into one card per period below 1024 px", async () => {
   media(true);
-  seed(2027, []);
+  seed(2027, [], actuals([["2027-01-01", 1]]));
   await show({ year: 2027 });
   const heads = [...container.querySelectorAll("th[scope=col]")].map(
     (th) => th.textContent,
@@ -955,6 +971,32 @@ describe("a locked cell's reason", () => {
       "Only Finance's target owners and admins can set this target.",
     );
   });
+});
+
+it("leaves the actual and variance out where every period is ahead", async () => {
+  seed(2027, [record("2027-01-01", "900")]);
+  await show({ year: 2027 });
+  expect(rowLabels()).toEqual(["Target"]);
+});
+
+it("shows a difference that rounds to zero without a sign or a verdict", async () => {
+  seed(
+    2026,
+    [record("2026-10-01", "1000000")],
+    actuals([["2026-10-01", 999999.7]]),
+  );
+  await show({ year: 2026 });
+  expect(monthCell("Variance", 10)).toBe("0 (0.0%)");
+  expect(cellsOf("Variance")?.[9]?.innerHTML).not.toMatch(
+    /text-(better|worse)/u,
+  );
+});
+
+it("offers no level where the metric has no split", async () => {
+  seed(2027, []);
+  await show({ year: 2027 }, { budget: { ...BUDGET, split_by: [] } });
+  expect(select("By")).toBeNull();
+  expect(container.querySelector("#budget-by")).toBeNull();
 });
 
 it("says Not yet for actual and variance after the latest actual", async () => {
@@ -1349,6 +1391,17 @@ describe("a month's days", () => {
     expect(container.textContent).toContain(
       "use one target for each month first",
     );
+    // A month is the longest step down, so it has no such advice.
+    const june = Array.from({ length: 14 }, (_, n) => `M${String(n)}`).flatMap(
+      (country) => days(() => "1", { country }),
+    );
+    seed(2027, june, actuals(), { member: "shop.country" });
+    await show({ year: 2027 }, { budget: DAILY });
+    expect(button("Use one target")).toBeUndefined();
+    expect(container.textContent).toContain(
+      "one target cannot take their place here",
+    );
+    expect(container.textContent).not.toContain("for each month first");
   });
 
   it("offers one target only over parts that lie inside the period", async () => {
@@ -1364,6 +1417,42 @@ describe("a month's days", () => {
     await show({ year: 2027 }, { budget: DAILY });
     expect(input("Target Mar 2027")).toBeNull();
     expect(button("Use one target")).toBeUndefined();
+  });
+
+  it("offers no one target in place of days set at different levels", async () => {
+    const mixed = [
+      ...days(() => "10").slice(0, 10),
+      ...days(() => "10", { country: "DK" }).slice(10),
+    ];
+    seed(2027, mixed, actuals(), { member: "shop.country" });
+    await show({ year: 2027, by: "total" }, { budget: DAILY });
+    expect(button("Use one target")).toBeUndefined();
+    expect(container.textContent).toContain("set at more than one level");
+  });
+
+  it("names the longer target once in a day it holds", async () => {
+    seedJune([record("2027-06-01", "900000")]);
+    await show(JUNE, { budget: DAILY });
+    expect(monthCell("Tue 1 Jun", 1)).toContain("In Jun 2027");
+    expect(container.textContent).not.toContain("No single target");
+  });
+
+  it("says how many days a fill sets", async () => {
+    seedJune([]);
+    await show(JUNE, { budget: DAILY });
+    expect(button("Fill 30 days")).toBeDefined();
+    await fill("2027-06-30", "2027-06-30", "5");
+    expect(button("Fill 1 day")).toBeDefined();
+  });
+
+  it("keeps the total and the save in view while there are changes", async () => {
+    seedJune([]);
+    await show(JUNE, { budget: DAILY });
+    const bar = () => container.querySelector("[data-save-bar]");
+    expect(bar()?.className).not.toContain("sticky");
+    await fill("2027-06-01", "2027-06-30", "10");
+    expect(bar()?.className).toContain("sticky");
+    expect(bar()?.textContent).toContain("Jun 2027: 300");
   });
 
   it("offers a reader no way to change the grain", async () => {
@@ -1382,6 +1471,56 @@ describe("a month's days", () => {
 
   describe("of a level", () => {
     const LEVEL: BudgetBlock = { ...DAILY, kind: "level" };
+
+    describe("that is a percentage", () => {
+      const original = metric.format;
+      beforeEach(() => {
+        Object.assign(metric, { format: "0.0%" });
+      });
+      afterEach(() => {
+        Object.assign(metric, { format: original });
+      });
+
+      it("takes the percent a person reads and sends the fraction", async () => {
+        seed(2027, [record("2027-01-01", "0.625")]);
+        await show({ year: 2027 }, { budget: LEVEL });
+        expect(input("Target Jan 2027")?.value).toBe("62.5");
+        const post = vi.spyOn(api, "POST").mockResolvedValue(answer(3));
+        await type("Target Feb 2027", "62");
+        await type("Target Mar 2027", "7.25%");
+        await type("Target Apr 2027", "100");
+        // What is stored already is no change.
+        await type("Target Jan 2027", "62.5");
+        await click("Review changes");
+        expect(
+          bodyOf(post.mock.calls[0]).items.map((item) => item.fields.value),
+        ).toEqual(["0.62", "0.0725", "1"]);
+      });
+
+      it("writes a month's percentage out over its days", async () => {
+        seedJune([record("2027-06-01", "0.62")]);
+        await show(JUNE, { budget: LEVEL });
+        await click("Set Jun 2027 by day");
+        expect(input("Target Tue 1 Jun")?.value).toBe("62");
+        await fill("2027-06-01", "2027-06-01", "70");
+        expect(input("Target Tue 1 Jun")?.value).toBe("70");
+      });
+
+      it("gives the variance in points", async () => {
+        seed(
+          2026,
+          [record("2026-09-01", "0.62"), record("2026-10-01", "0.62")],
+          actuals([
+            ["2026-09-01", 0.6199],
+            ["2026-10-01", 0.598],
+          ]),
+        );
+        await show({ year: 2026 }, { budget: LEVEL });
+        expect(monthCell("Variance", 10)).toBe("−2.2 points");
+        expect(monthCell("Variance", 9)).toBe("0.0 points");
+        expect(cellsOf("Variance")?.[8]?.innerHTML).not.toContain("text-worse");
+      });
+    });
 
     it("repeats the month's level on each day and never adds it up", async () => {
       seedJune([record("2027-06-01", "45.5")]);
@@ -1412,7 +1551,7 @@ describe("a month's days", () => {
       seed(
         2027,
         [record("2027-01-01", "45", { country: "DK" })],
-        actuals([], [], { DK: [["2027-01-01", 44]] }),
+        actuals([["2027-01-01", 44]], [], { DK: [["2027-01-01", 44]] }),
         { member: "shop.country" },
       );
       await show({ year: 2027 }, { budget: LEVEL });

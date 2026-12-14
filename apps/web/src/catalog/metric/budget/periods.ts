@@ -108,6 +108,33 @@ export function decimal(entry: string): string | null {
   return DECIMAL.test(text) ? text : null;
 }
 
+/** A decimal string with its point moved, exactly: 0.625 by two places is 62.5. */
+function shifted(text: string, places: number): string {
+  const negative = text.startsWith("-");
+  const [whole = "0", fraction = ""] = text.replace("-", "").split(".");
+  const at = whole.length + places;
+  const all = (whole + fraction)
+    .padEnd(at, "0")
+    .padStart(whole.length + fraction.length + Math.max(0, 1 - at), "0");
+  const point = Math.max(1, at);
+  const head = all.slice(0, point).replace(/^0+(?=\d)/u, "");
+  const tail = all.slice(point).replace(/0+$/u, "");
+  return `${negative ? "-" : ""}${head}${tail === "" ? "" : `.${tail}`}`;
+}
+
+/**
+ * How a target is typed. A percentage is stored as a fraction and typed as the
+ * percent it reads as, so 62 or "62%" is 0.62; any other number is typed as it is.
+ */
+export const entryOf = (stored: string, percent: boolean) =>
+  percent && decimal(stored) !== null ? shifted(stored, 2) : stored;
+/** The exact decimal string the API takes for what was typed, or null when it is not a number. */
+export function typedValue(entry: string, percent: boolean): string | null {
+  if (!percent) return decimal(entry);
+  const text = decimal(entry.replace(/%\s*$/u, ""));
+  return text === null ? null : shifted(text, -2);
+}
+
 /**
  * An amount shared over a number of periods, exactly: every part is the same
  * and the last takes what does not divide, so the parts add up to the amount.

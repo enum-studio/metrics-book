@@ -16,7 +16,7 @@ A metric that takes a target has a Targets tab on its page. Its target owners an
 - **Grain** sets the target by day, month, quarter or year, as the metric allows.
 - **By** sets one total, or a target for each value of a dimension, such as each market.
 
-Each period shows the Target, the Actual so far and the Variance between them. "Not yet" marks a period that has not started.
+Each period shows the Target, the Actual so far and the Variance between them. "Not yet" marks a period that has not started. A year or month that is all ahead shows the targets alone.
 
 ## Set a campaign by day
 
@@ -26,11 +26,11 @@ A month has one target or a target for every day, never both. Every day needs a 
 
 ## A rate takes a level
 
-A rate, an average or a price is not added up. Its target for June holds on every day of June.
+A rate, an average or a price is not added up. Its target for June holds on every day of June. Type a percentage as you read it: 62 is 62%. Its variance is in points.
 
 ## Review your changes before you save
 
-Type the numbers with digits and a point, such as 120000.25. "Review changes" checks them and counts what changes. "Save" writes them.
+Type the numbers with digits and a point, such as 120000.25. What the days add up to stays in view at the bottom while you type. "Review changes" checks them and counts what changes. "Save" writes them.
 
 > **A closed period cannot change.** A period that starts before the current month is closed. If the page says only target owners and admins can set it, you need that role. Ask an admin.
 

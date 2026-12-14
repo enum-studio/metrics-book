@@ -11,7 +11,7 @@ import { useDialogs } from "../../../shell/dialog-test";
 import { close, openAt, seedRead, SHELL, TODAY } from "../../test-open";
 import { tileQuery } from "../data";
 import { barsOf } from "../bridge";
-import { pointsText } from "../drivers";
+import { pointsText } from "../../../shell/text";
 import { bridgeQuery, driversQuery } from "./queries";
 import { guideRanges } from "../../filters";
 import { changePill, guideFilters } from "./value";

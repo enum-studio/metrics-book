@@ -120,7 +120,10 @@ team is a tag in git and a role assignment, never a policy edit. Assign a role
 only when a person asks.
 `owners_from: [domain]` uses the metric's folder instead: `domain:sales.orders`
 is set by `sales_budget_owner` and `sales__orders_budget_owner`, a dot written
-as two underscores, so a role on a folder covers every folder below it. It sets
+as two underscores, so a role on a folder covers every folder below it. Write
+`owners: true` in `actions/set_budget.yml` so those roles may run it; an action
+without it runs only for its `roles` (`actions.owners_not_owned` refuses it on
+a type that is not `edit: owner`). It sets
 targets and opens nothing to read. `mb check` refuses a folder part a role
 cannot name without doubt (`budgets.owner_tag_invalid`).
 `metrics: any` on an `edit: owner` type gives every shown metric a target and

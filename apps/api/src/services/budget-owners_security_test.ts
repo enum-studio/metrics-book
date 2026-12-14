@@ -93,7 +93,7 @@ const SET_BUDGET: CatalogAction = {
   entity: "orders.order",
   fields: [],
   target: { records: BUDGET.name },
-  roles: ["viewer", "account_manager"],
+  roles: ["admin", "viewer", "account_manager"],
 };
 const SCALE =
   BUDGET.fields.find((field) => field.name === "value")?.scale ?? Number.NaN;
@@ -514,6 +514,17 @@ describe("the budget block of a metric's owners answer", () => {
 
   it("lets admin set any listed metric", async () => {
     expect((await budget(api, as(2, ["admin"]), key(SPEND)))?.can_set).toBe(
+      true,
+    );
+  });
+
+  it("is false for an owner where the action is kept for admin, and true for admin", async () => {
+    const closed = createMetricBudget(real, {
+      ...CATALOG,
+      actions: [...RECORD_ACTIONS, { ...SET_BUDGET, roles: ["admin"] }],
+    });
+    expect((await closed(api, finance(), key(SALES)))?.can_set).toBe(false);
+    expect((await closed(api, as(2, ["admin"]), key(SALES)))?.can_set).toBe(
       true,
     );
   });

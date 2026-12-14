@@ -12,7 +12,8 @@ Which metrics take a target, and who sets each, are in git. The numbers are ente
 - `records/budget.yml` lists the metrics that take a target, each with a plan metric beside it. `metrics: any` gives every metric one, a rate or an average included.
 - A month has one target or a target for every day, never both. Its days add up to the month.
 - A rate or an average takes a level. It holds on each day and is never added up.
-- `owners_from` names who sets a target: a team tag, or the metric's folder. A role on a folder covers the folders below it.
+- A percentage is stored as a fraction: 62% is 0.62, in a CSV file too. The Targets tab takes 62. For 62.5% the type's `value` field needs `scale: 3` or more.
+- `owners_from` names who sets a target: a team tag, or the metric's folder. A role on a folder covers the folders below it. `owners: true` on the action lets them run it.
 - A month's target is locked on the first day of the next month, in UTC.
 - An edit adds a version, and a second target for the same metric and period is refused.
 - No MCP tool writes a target. An agent sets one only with a person's own sign-in, when that person asks.

@@ -9349,6 +9349,10 @@ Extends "Period records and budget owners". The design is
   `budget-owners_security_test.ts` proves the allowed and refused roles on real
   Cerbos, and the project's policy tests pin them. The audit row names the role
   that matched.
+- **Running the action.** An action runs for the roles its file names. With
+  `owners: true` the build adds the owner roles of the type's metrics to that
+  one action; no other action on the type changes, so one kept for admin stays
+  with admin. The record write still decides each metric.
 - **No read.** A folder role opens no dataset, model or value. An action still
   asks whether the person may query the metric's dataset before it writes.
 - **Residual.** A change to a metric's `domain:` tag changes who sets its

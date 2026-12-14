@@ -1,18 +1,22 @@
-import { formatDifference, formatValue } from "@metrics-book/charts";
+import {
+  differenceRoundsToZero,
+  formatDifference,
+  formatValue,
+} from "@metrics-book/charts";
 import {
   useQuery,
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../../../api/client";
 import { treeQuery } from "../../../api/catalog";
 import { LineView, type Line } from "../../../charts/line";
 import { Select } from "../../../shell/page";
 import { brandQuery } from "../../../shell/brand";
 import { ErrorState, Loading } from "../../../shell/states";
-import { sentence } from "../../../shell/text";
+import { pointsText, sentence } from "../../../shell/text";
 import { MetricFailure } from "../../values/page";
 import { MetricHeader } from "../header";
 import { qualifiedMetricName } from "../identity";
@@ -40,13 +44,14 @@ import {
 } from "./model";
 import {
   daysOf,
-  decimal,
+  entryOf,
   GRAINS,
   isClosed,
   labelOf,
   offeredYears,
   periodsOf,
   runsOf,
+  typedValue,
   variance,
   type Grain,
   type Period,
@@ -107,9 +112,10 @@ const NO_TEXTS: ReadonlyMap<string, string> = new Map();
 const NO_IDS: ReadonlySet<string> = new Set();
 
 /** How targets are entered here, behind the question mark by the controls. */
-const howTo = (budget: BudgetBlock, hasPlan: boolean) =>
+const howTo = (budget: BudgetBlock, hasPlan: boolean, percent: boolean) =>
   [
     "Open periods take a number: type it or paste a block from a spreadsheet.",
+    ...(percent ? ["This one is in percent: 62 is 62%."] : []),
     ...(budget.grains.includes("day")
       ? [
           budget.kind === "amount"
@@ -120,6 +126,9 @@ const howTo = (budget: BudgetBlock, hasPlan: boolean) =>
     "Closed periods change through a pull request that names the metric in expected_changes.",
     ...(hasPlan ? ["A saved target is in the plan after the next run."] : []),
   ].join(" ");
+
+/** The most reasons listed at once, so a long list never covers the grid. */
+const MAX_REASONS = 3;
 
 /** The replaced targets in a review: "in place of Jun 2027 and Jul 2027". */
 function replacedText(replaced: WriteAnswer["replaced"]) {
@@ -241,6 +250,11 @@ export function BudgetView({
   );
   const byDay = grain === "day";
   const amount = budget.kind === "amount";
+  // Asked of the format itself: 1 reads 100% where the metric is a percentage.
+  const percent = /^100(?:\.0+)?%$/u.test(
+    formatDifference(1, metric.format, { ...brand, locale: "en" }),
+  );
+  const toValue = (entry: string) => typedValue(entry, percent);
   const records = useQuery(
     budgetRecordsQuery(
       metric.name,
@@ -345,9 +359,11 @@ export function BudgetView({
 
   const format = (value: string | number | null) =>
     value === null ? "" : formatValue(value, metric.format, brand);
+  /** The stored target as it is typed, so a draft equal to it is no change. */
   const storedText = (key: string) => {
     const record = model.stored.get(key);
-    return record === undefined ? undefined : budgetValue(record);
+    const text = record === undefined ? undefined : budgetValue(record);
+    return text === undefined ? undefined : entryOf(text, percent);
   };
   const valueText = (key: string): string =>
     drafts.get(key) ?? storedText(key) ?? "";
@@ -366,7 +382,7 @@ export function BudgetView({
   };
   /** What is in effect for a cell: its target, or else the plan. */
   const effective = (value: string, from: string) => {
-    return decimal(valueText(keyOf(value, from))) ?? planText(value, from);
+    return toValue(valueText(keyOf(value, from))) ?? planText(value, from);
   };
   /** Every stored target of a period, whatever level it was entered at. A level has no sum. */
   const storedSum = (from: string) => {
@@ -417,7 +433,12 @@ export function BudgetView({
   ) => {
     setDraft({
       view: viewAt(level),
-      texts: new Map([...drafts, ...started]),
+      texts: new Map([
+        ...drafts,
+        ...[...started].map(
+          ([key, text]) => [key, entryOf(text, percent)] as const,
+        ),
+      ]),
       replacing: new Set([...replacing, ...ids]),
     });
     reset();
@@ -447,8 +468,8 @@ export function BudgetView({
   const problemFor = (key: string) => {
     const text = drafts.get(key);
     if (problems.has(key)) return problems.get(key);
-    if (text !== undefined && decimal(text) === null)
-      return "Use digits and a point, such as 120000.25.";
+    if (text !== undefined && toValue(text) === null)
+      return `Use digits and a point, such as ${percent ? "62.5" : "120000.25"}.`;
     return undefined;
   };
 
@@ -457,29 +478,43 @@ export function BudgetView({
     const parts = holding(period);
     const reason = lockReason(model, period, by, now, ownerReason, parts);
     const text = valueText(key);
+    const exact = toValue(text);
     const [other] = parts;
     if (reason !== null && other !== undefined) {
       const inside = parts.every(
         (part) => part.from >= period.from && part.to <= period.to,
       );
       const tooMany = parts.length > MAX_TARGETS;
+      // One target takes one level's place: it cannot stand for a mix of them.
+      const oneLevel = parts.every(
+        (part) => dimensionOf(part) === dimensionOf(other),
+      );
       const total = targetOf(
         parts,
         period,
         budget.kind,
         by === null ? undefined : value,
       );
+      const around = `In ${labelOf(other.attach_grain as RecordGrain, other.from)}`;
       return {
         kind: "locked",
-        reason:
-          inside && tooMany
-            ? `${reason} It has ${String(parts.length)}, and one save takes ${String(MAX_TARGETS)}: use one target for each month first.`
-            : reason,
-        text: total === null ? "No single target" : format(total),
-        note: inside
-          ? `Set by ${other.attach_grain ?? "day"}`
-          : `In ${labelOf(other.attach_grain as RecordGrain, other.from)}`,
+        reason: !inside
+          ? reason
+          : !oneLevel
+            ? `${reason} They are set at more than one level, so one target cannot take their place.`
+            : tooMany
+              ? `${reason} It has ${String(parts.length)}, and one save takes ${String(MAX_TARGETS)}${grain === "month" ? ", so one target cannot take their place here." : ": use one target for each month first."}`
+              : reason,
+        ...(inside
+          ? {
+              text: total === null ? "No single target" : format(total),
+              note: `Set by ${other.attach_grain ?? "day"}`,
+            }
+          : total === null
+            ? { text: around }
+            : { text: format(total), note: around }),
         ...(inside &&
+        oneLevel &&
         !tooMany &&
         budget.can_set &&
         canTake(dimensionOf(other)) &&
@@ -499,8 +534,8 @@ export function BudgetView({
     if (reason !== null) {
       const level = model.levels.get(period.from);
       const split = by === null && level !== undefined && level !== null;
-      const stored = split ? storedSum(period.from) : text;
-      if (stored !== null && stored !== "")
+      const stored = split ? storedSum(period.from) : exact;
+      if (stored !== null)
         return { kind: "locked", reason, text: format(stored) };
       if (split)
         return {
@@ -528,12 +563,20 @@ export function BudgetView({
         ? { hint: "In the plan after the next run" }
         : {}),
       // A stored value reads like the locked cells until it is focused.
-      ...(model.stored.has(key) && !drafts.has(key) && text !== ""
-        ? { formatted: format(text) }
-        : {}),
+      // A percentage keeps its number, beside the field's own percent sign.
+      ...(percent
+        ? { unit: "%" }
+        : model.stored.has(key) && !drafts.has(key) && exact !== null
+          ? { formatted: format(exact) }
+          : {}),
       ...(planned === undefined
         ? {}
-        : { placeholder: format(planned), note: PLAN_NOTE }),
+        : {
+            placeholder: percent
+              ? format(planned).replace(/\s*%$/u, "")
+              : format(planned),
+            note: PLAN_NOTE,
+          }),
       ...(problem === undefined ? {} : { problem }),
     };
   };
@@ -614,14 +657,19 @@ export function BudgetView({
       });
   }
   // Periods after the latest actual have no actual yet, which is not a gap.
-  const latestActual = [...(grid.data?.total.keys() ?? [])].sort().at(-1);
+  const today = now.toISOString().slice(0, 10);
+  const latestActual =
+    [...(grid.data?.total.keys() ?? [])].sort().at(-1) ?? today;
   const notYet = (): Cell => ({
     kind: "text",
     text: "Not yet",
     tone: "muted",
   });
-  const isFuture = (period: Period) =>
-    latestActual !== undefined && period.from > latestActual;
+  const isFuture = (period: Period) => period.from > latestActual;
+  // Ahead of time there is nothing to compare with, so the targets stand alone.
+  const begun = periods.some(
+    (period) => period.from <= today || grid.data?.total.has(period.from),
+  );
   const actualRow = (label: string, series: ReadonlyMap<string, number>) =>
     rows.push({
       label,
@@ -634,31 +682,40 @@ export function BudgetView({
         };
       }),
     });
-  if (by !== null)
+  if (begun && by !== null)
     for (const value of model.values)
       actualRow(`Actual ${value}`, grid.data?.members.get(value) ?? new Map());
   const actuals = periods.map((period) => grid.data?.total.get(period.from));
   // In a split the total is the members' sum, which a level does not have.
-  if (amount || by === null) {
+  if (begun && (amount || by === null)) {
     actualRow("Actual", grid.data?.total ?? new Map());
     rows.push({
       label: "Variance",
       cells: periods.map((period, index): Cell => {
         const entry = variance(actuals[index] ?? null, totalOf(period).text);
         if (entry === null && isFuture(period)) return notYet();
-        return entry === null
-          ? { kind: "text", text: "" }
-          : {
-              kind: "text",
-              text: `${formatDifference(entry.amount, metric.format, brand)}${
+        if (entry === null) return { kind: "text", text: "" };
+        // What shows as zero is neither better nor worse, and has no sign.
+        const gap = differenceRoundsToZero(
+          entry.amount,
+          percent ? "0.0%" : metric.format,
+          brand,
+        )
+          ? 0
+          : entry.amount;
+        const tone = varianceTone(gap, metric.tags);
+        return {
+          kind: "text",
+          // A percentage differs in points: a percent of a percent misleads.
+          text: percent
+            ? pointsText(gap, brand)
+            : `${formatDifference(gap, metric.format, brand)}${
                 entry.percent === null
                   ? ""
-                  : ` (${formatValue(entry.percent, "0.0%", brand)})`
+                  : ` (${formatValue(gap === 0 ? 0 : entry.percent, "0.0%", brand)})`
               }`,
-              ...(varianceTone(entry.amount, metric.tags) === undefined
-                ? {}
-                : { tone: varianceTone(entry.amount, metric.tags) }),
-            };
+          ...(tone === undefined ? {} : { tone }),
+        };
       }),
     });
   }
@@ -800,7 +857,7 @@ export function BudgetView({
       const answer = await writeBudget(
         changed.map(({ item }) => ({
           ...item,
-          fields: { value: decimal(item.fields.value) ?? item.fields.value },
+          fields: { value: toValue(item.fields.value) ?? item.fields.value },
         })),
         dryRun,
         replacing.size > 0,
@@ -826,6 +883,15 @@ export function BudgetView({
       setBusy(false);
     }
   };
+
+  // A refused target may be far down the days, so the page goes to it.
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (problems.size > 0)
+      frame.current
+        ?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')
+        ?.focus();
+  }, [problems]);
 
   const labels = periods.map((period) => period.label);
   const drawnPeriods = useMemo(
@@ -868,9 +934,19 @@ export function BudgetView({
     ) : (
       <Loading what="the targets" />
     );
+  const total = daysTotal !== null && (
+    <p data-days-total className="font-medium text-ink tabular-nums">
+      {labelOf("month", periods[0]?.from ?? "")}: {format(daysTotal)}
+      {before !== null && (
+        <span className="font-normal text-ink-secondary">
+          , was {format(before)}
+        </span>
+      )}
+    </p>
+  );
   const changing = (review?.counts.new ?? 0) + (review?.counts.changed ?? 0);
   return (
-    <div className="mt-4 space-y-5">
+    <div ref={frame} className="mt-4 space-y-5">
       <div className="inline-fields">
         <label>
           Year
@@ -926,52 +1002,52 @@ export function BudgetView({
           </label>
         )}
         {/* Below 768 the level is a select like Year and Grain: the
-            segments would run past a phone's edge. */}
-        <label className="md:hidden">
-          By
-          <Select
-            aria-label="By"
-            value={by ?? "total"}
-            disabled={editing}
-            onChange={(event) => {
-              onSearch({ by: event.target.value });
-            }}
-          >
-            {[null, ...dimensions].map((value) => (
-              <option key={value ?? "total"} value={value ?? "total"}>
-                {value === null ? "Total" : sentence(value)}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <div className="hidden items-center gap-2 md:flex">
-          <span id="budget-by">By</span>
-          <div
-            className="mb-segmented"
-            role="group"
-            aria-labelledby="budget-by"
-          >
-            {[null, ...dimensions].map((value) => (
-              <button
-                key={value ?? "total"}
-                type="button"
-                aria-pressed={by === value}
+            segments would run past a phone's edge. A metric without a split
+            has one level, so there is nothing to choose. */}
+        {dimensions.length > 0 && (
+          <>
+            <label className="md:hidden">
+              By
+              <Select
+                aria-label="By"
+                value={by ?? "total"}
                 disabled={editing}
-                onClick={() => {
-                  onSearch({ by: value ?? "total" });
+                onChange={(event) => {
+                  onSearch({ by: event.target.value });
                 }}
               >
-                {value === null ? "Total" : sentence(value)}
-              </button>
-            ))}
-          </div>
-        </div>
-        {budget.can_set && <Hint text={howTo(budget, hasPlan)} />}
-        {editing && (
-          <button type="button" className="mb-button" onClick={discard}>
-            Discard changes
-          </button>
+                {[null, ...dimensions].map((value) => (
+                  <option key={value ?? "total"} value={value ?? "total"}>
+                    {value === null ? "Total" : sentence(value)}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <div className="hidden items-center gap-2 md:flex">
+              <span id="budget-by">By</span>
+              <div
+                className="mb-segmented"
+                role="group"
+                aria-labelledby="budget-by"
+              >
+                {[null, ...dimensions].map((value) => (
+                  <button
+                    key={value ?? "total"}
+                    type="button"
+                    aria-pressed={by === value}
+                    disabled={editing}
+                    onClick={() => {
+                      onSearch({ by: value ?? "total" });
+                    }}
+                  >
+                    {value === null ? "Total" : sentence(value)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
         )}
+        {budget.can_set && <Hint text={howTo(budget, hasPlan, percent)} />}
       </div>
       {editing && (
         <p className="text-ui text-ink-muted">
@@ -1038,6 +1114,7 @@ export function BudgetView({
           key={view}
           days={periods}
           values={by === null ? [] : model.values}
+          percent={percent}
           onFill={fill}
         />
       )}
@@ -1049,19 +1126,6 @@ export function BudgetView({
         onEdit={edit}
         onPaste={paste}
       />
-      {daysTotal !== null && (
-        <p data-days-total className="text-ink-secondary">
-          {labelOf("month", periods[0]?.from ?? "")}: {format(daysTotal)}
-          {before !== null && `, was ${format(before)}`}
-        </p>
-      )}
-      {blocking.length > 0 && (
-        <ul data-missing className="text-ink-secondary">
-          {blocking.map((text) => (
-            <li key={text}>{text}</li>
-          ))}
-        </ul>
-      )}
       {(grid.isError || trend.isError) && (
         <p role="alert" className="text-worse">
           The actual values could not be read.
@@ -1070,63 +1134,99 @@ export function BudgetView({
       {by !== null && grid.isPending && date !== null && (
         <Loading what={`${by.replaceAll("_", " ")} values`} />
       )}
-      {failure !== null && (
-        <p role="alert" className="text-worse">
-          {failure}
-        </p>
-      )}
-      {notice !== null && <p role="status">{notice}</p>}
-      {saved && (
-        <p role="status">
-          Saved.{hasPlan && " The plan updates after the next run."}
-        </p>
-      )}
-      {review !== null && (
-        <p role="status" data-review>
-          {changing} {changing === 1 ? "target changes" : "targets change"}
-          {review.counts.unchanged > 0 &&
-            `, ${String(review.counts.unchanged)} unchanged`}
-          {review.replaced.length > 0 && `, ${replacedText(review.replaced)}`}
-        </p>
-      )}
+      {!budget.can_set && total}
       {budget.can_set && (
-        <div className="flex flex-wrap gap-2">
-          {review === null ? (
-            <button
-              type="button"
-              className="mb-button"
-              disabled={
-                changed.length === 0 || invalid || blocking.length > 0 || busy
-              }
-              onClick={() => {
-                void send(true);
-              }}
-            >
-              Review changes
-            </button>
-          ) : (
-            <>
+        <div
+          data-save-bar
+          // While there are changes the bar stays in view: the days run past
+          // the screen, and what they add up to is what is being decided.
+          className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${editing ? "sticky bottom-0 z-10 border-t border-border bg-surface pt-3 pb-[calc(var(--spacing)*3+var(--safe-bottom,0px))]" : ""}`}
+        >
+          <div className="min-w-0 flex-1 basis-64 space-y-1">
+            {total}
+            {blocking.length > 0 && (
+              <ul data-missing className="text-ink-secondary">
+                {blocking.slice(0, MAX_REASONS).map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+                {blocking.length > MAX_REASONS && (
+                  <li>And {blocking.length - MAX_REASONS} more.</li>
+                )}
+              </ul>
+            )}
+            {failure !== null && (
+              <p role="alert" className="text-worse">
+                {failure}
+              </p>
+            )}
+            {notice !== null && <p role="status">{notice}</p>}
+            {saved && (
+              <p role="status">
+                Saved.{hasPlan && " The plan updates after the next run."}
+              </p>
+            )}
+            {review !== null && (
+              <p role="status" data-review>
+                {changing}{" "}
+                {changing === 1 ? "target changes" : "targets change"}
+                {review.counts.unchanged > 0 &&
+                  `, ${String(review.counts.unchanged)} unchanged`}
+                {review.replaced.length > 0 &&
+                  `, ${replacedText(review.replaced)}`}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {editing && (
               <button
                 type="button"
                 className="mb-button"
-                disabled={busy || changing === 0}
-                onClick={() => {
-                  void send(false);
-                }}
+                disabled={busy}
+                onClick={discard}
               >
-                Save {changing} {changing === 1 ? "target" : "targets"}
+                Discard changes
               </button>
+            )}
+            {review === null ? (
               <button
                 type="button"
-                className="mb-button"
+                className="mb-button primary"
+                disabled={
+                  changed.length === 0 || invalid || blocking.length > 0 || busy
+                }
                 onClick={() => {
-                  setReview(null);
+                  void send(true);
                 }}
               >
-                Keep editing
+                {busy ? "Checking…" : "Review changes"}
               </button>
-            </>
-          )}
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="mb-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setReview(null);
+                  }}
+                >
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  className="mb-button primary"
+                  disabled={busy || changing === 0}
+                  onClick={() => {
+                    void send(false);
+                  }}
+                >
+                  {busy
+                    ? "Saving…"
+                    : `Save ${String(changing)} ${changing === 1 ? "target" : "targets"}`}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

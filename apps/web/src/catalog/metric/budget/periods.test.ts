@@ -3,12 +3,14 @@ import { sumOf } from "./model";
 import {
   daysOf,
   decimal,
+  entryOf,
   isClosed,
   parsePaste,
   periodsOf,
   runsOf,
   shareOf,
   turned,
+  typedValue,
   variance,
 } from "./periods";
 
@@ -105,4 +107,25 @@ it("turns a pasted block over, filling a short row with blanks", () => {
     ["1", "3"],
     ["2", ""],
   ]);
+});
+
+it("turns a percentage between what is typed and what is stored, exactly", () => {
+  for (const [stored, typed] of [
+    ["0.62", "62"],
+    ["0.625", "62.5"],
+    ["0.0725", "7.25"],
+    ["0.005", "0.5"],
+    ["1", "100"],
+    ["12.5", "1250"],
+    ["-0.03", "-3"],
+    ["0", "0"],
+  ] as const) {
+    expect(entryOf(stored, true)).toBe(typed);
+    expect(typedValue(typed, true)).toBe(stored);
+  }
+  expect(typedValue("62.50 %", true)).toBe("0.625");
+  expect(typedValue("abc", true)).toBeNull();
+  expect(typedValue("", true)).toBeNull();
+  expect(typedValue("62%", false)).toBeNull();
+  expect(entryOf("1000.50", false)).toBe("1000.50");
 });

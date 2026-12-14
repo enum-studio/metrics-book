@@ -174,6 +174,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_unknown` | current |
 | `actions.field_wider` | current |
 | `actions.invalid` | current |
+| `actions.owners_not_owned` | current |
 | `actions.unknown_connection` | current |
 | `actions.unknown_dimension` | current |
 | `actions.unknown_operation` | current |
