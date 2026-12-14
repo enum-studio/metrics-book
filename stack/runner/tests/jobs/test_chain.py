@@ -1,7 +1,9 @@
+import os
 import shutil
 from decimal import Decimal
 from pathlib import Path
 
+import psycopg
 import pytest
 from jobs_support import Runs, served_net_sales, served_run, set_net_sales, steps
 
@@ -132,6 +134,61 @@ def test_a_chain_refuses_a_full_refresh_that_is_not_true_or_false(
         chain.run(context)
     assert refused.value.refusals[0].code == "transform_full_refresh_invalid"
     assert steps(context.run_id) == []
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_a_chain_refuses_a_skip_load_that_is_not_true_or_false(
+    context: JobContext, value: object
+) -> None:
+    context.args = {"skip_load": value}
+    with pytest.raises(RefusalError) as refused:
+        chain.run(context)
+    assert refused.value.refusals[0].code == "chain_skip_load_invalid"
+    assert refused.value.refusals[0].field == "args.skip_load"
+    assert steps(context.run_id) == []
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_chain_that_skips_the_load_keeps_the_last_real_load_time(
+    unbuilt_chained: Project, warehouse: Warehouse
+) -> None:
+    def loaded_at() -> dict[str, str]:
+        with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+            return dict(
+                connection.execute(
+                    "select id, attrs->>'ingested_at' from catalog_node "
+                    "where attrs ? 'ingested_at'"
+                ).fetchall()
+            )
+
+    first = execute(unbuilt_chained, "chain", trigger="manual", arguments={})
+    assert first.status == "passed", first.error
+    assert not first.skipped_load
+    before = loaded_at()
+    assert before
+
+    outcome = execute(
+        unbuilt_chained,
+        "chain",
+        trigger="manual",
+        arguments={"select": "fct_orders", "skip_load": True},
+    )
+
+    assert outcome.status == "passed", outcome.error
+    assert outcome.skipped_load
+    recorded = steps(outcome.run_id)
+    assert (recorded[0].name, recorded[0].kind, recorded[0].status) == (
+        "load",
+        "ops",
+        "skipped",
+    )
+    assert recorded[0].detail == {"skip_load": True}
+    assert not [step for step in recorded if step.kind.startswith("dlt_")]
+    assert [step.name for step in recorded if step.kind == "dbt_model"] == [FCT_ORDERS]
+    assert served_run(warehouse) == outcome.run_id
+    assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
+    # The rows are as old as they were, however new the build is.
+    assert loaded_at() == before
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)

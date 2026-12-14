@@ -1317,6 +1317,11 @@ An incremental model whose column was removed or changed type is rebuilt from
 scratch on a deployment, in the jobs service, only when a person asks for it:
 `mbr run chain --args '{"full_refresh": true}' --json`.
 
+A change to a model's code needs no new rows. On a deployment, when a person
+asks for it, a chain can build only what changed from the rows already loaded:
+`mbr run chain --args '{"select": "fct_orders+", "skip_load": true}' --json`.
+Load times stay those of the last real load.
+
 `mb dev up --with-monitoring --json` starts the baseline, provisions throwaway
 credentials through the local dev API, then starts the six-service
 `restarts_only` profile. It requires dev admin access and a monitoring service

@@ -11,25 +11,33 @@ generation is served before every data exit can read them.
 A chain's arguments are transform's: its selection, {"select": ...,
 "exclude": ...} in dbt's selector syntax, and {"full_refresh": true}, which
 builds incremental models from nothing. The other jobs run with none.
+
+{"skip_load": true} is the chain's own: it loads no source and builds from the
+rows the last load left. The run records a skipped `load` step, every source
+keeps the time it last loaded, and monitoring hears no success from the run
+(report.py), since a chain whose sources fail to load would pass this way.
 """
 
 import os
 import sys
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
-from metrics_book.output.codes import CHAIN_ARGUMENT_UNKNOWN
+from metrics_book.output.codes import CHAIN_ARGUMENT_UNKNOWN, CHAIN_SKIP_LOAD_INVALID
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs import find_job, quality_score, transform
-from metrics_book_runner.report import Outcome, report
+from metrics_book_runner.report import LOAD_STEP, Outcome, report
 
 JOBS = ("load", "transform", "policy_tag_lineage", "publish", "catalog", "prune")
+SKIP_LOAD_ARGUMENT = "skip_load"
+ARGUMENTS = (*transform.ARGUMENTS, SKIP_LOAD_ARGUMENT)
 
 
 def run(context: JobContext) -> None:
     arguments = context.args
-    if unknown := sorted(set(arguments) - set(transform.ARGUMENTS)):
+    if unknown := sorted(set(arguments) - set(ARGUMENTS)):
         raise RefusalError(
             [
                 Refusal(
@@ -37,15 +45,17 @@ def run(context: JobContext) -> None:
                     f"args.{unknown[0]}",
                     unknown[0],
                     "A chain takes select, exclude and full_refresh for its "
-                    "transform, and nothing else.",
-                    'Use --args \'{"select": "fct_orders+"}\', '
+                    "transform, and skip_load, and nothing else.",
+                    'Use --args \'{"select": "fct_orders+", "skip_load": true}\', '
                     "'{\"full_refresh\": true}' or no --args.",
                 )
             ],
             f"chain_argument_unknown: args.{unknown[0]}",
             exit_code=2,
         )
-    # Both arguments are checked before load spends anything.
+    # Every argument is checked before load spends anything.
+    without_load = skip_load(arguments)
+    building = {k: v for k, v in arguments.items() if k != SKIP_LOAD_ARGUMENT}
     transform.full_refresh(arguments)
     if transform.selection(arguments):
         context.warehouse.refuse_partial_build()
@@ -59,7 +69,17 @@ def run(context: JobContext) -> None:
                 "select trigger from run where id = %s", (context.run_id,)
             ).fetchone() == ("bench",):
                 return
-            context.args = arguments if name == "transform" else {}
+            if name == "load" and without_load:
+                context.record_step(
+                    LOAD_STEP,
+                    "ops",
+                    started_at=datetime.now(UTC),
+                    wall_ms=0,
+                    status="skipped",
+                    detail={SKIP_LOAD_ARGUMENT: True},
+                )
+                continue
+            context.args = building if name == "transform" else {}
             find_job(name, context.project.root)(context)
             catalog_ran = catalog_ran or name == "catalog"
             if name == "publish":
@@ -96,6 +116,28 @@ def run(context: JobContext) -> None:
             ),
             os.environ,
         )
+
+
+def skip_load(arguments: Mapping[str, object]) -> bool:
+    """The skip_load argument, a JSON boolean; absent is false."""
+    value = arguments.get(SKIP_LOAD_ARGUMENT, False)
+    if not isinstance(value, bool):
+        raise RefusalError(
+            [
+                Refusal(
+                    CHAIN_SKIP_LOAD_INVALID,
+                    f"args.{SKIP_LOAD_ARGUMENT}",
+                    repr(value)[:256],
+                    "skip_load is true or false.",
+                    'Use --args \'{"select": "fct_orders+", "skip_load": true}\' '
+                    "to build from the rows already loaded.",
+                )
+            ],
+            f"{CHAIN_SKIP_LOAD_INVALID}: args.{SKIP_LOAD_ARGUMENT} "
+            "is not true or false",
+            exit_code=2,
+        )
+    return value
 
 
 def record_orphans(context: JobContext) -> None:
