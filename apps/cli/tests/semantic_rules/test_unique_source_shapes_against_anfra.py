@@ -20,13 +20,15 @@ which rewrites the file and passes; review the diff, one entry a line.
 
 import os
 import re
-import subprocess
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from uuid import uuid4
 
-import yaml
+import httpx
+from cli_support import resource_prefix
+from testkit import anfra
 
+from metrics_book.dev.images import base_images
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.unique_source import unique_source_warnings
 
@@ -45,38 +47,33 @@ from .unique_source_shapes import (
 )
 
 MARTS = re.compile(r'"marts"\."(\w+)"')
-Job = tuple[Path, str, str]
 # A compile that fails without anfra refusing it is tried this many times.
 ATTEMPTS = 3
 
 
-def channel_cte(repo: Path, anfra_tool: str, dataset: str, metric: str) -> object:
+def channel_cte(client: httpx.Client, dataset: str, metric: str) -> object:
     """The models of the CTE that lists the channels' rows: the first, unless
     anfra first builds a many_to_many bridge without them. REFUSED when anfra
     refuses the join shape. Any other failure is tried again, then fails the
-    test with what docker and anfra printed, and SQL that reads no channels
-    fails it at once: neither reads as a refusal."""
+    test with what anfra answered, and SQL that reads no channels fails it at
+    once: neither reads as a refusal."""
     query = f"explore {{ dimensions {{ {CHANNELS}.channel }} measures {{ {metric} }} }}"
     failures: list[str] = []
     for _ in range(ATTEMPTS):
-        run = subprocess.run(
-            [
-                *("docker", "exec", "--workdir", str(repo.resolve()), anfra_tool),
-                *("anfra", "query", "compile", "--dataset", dataset, query),
-            ],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if not run.returncode:
-            break
-        if anfra_refusal(run.stderr):
-            return REFUSED
-        failures.append(
-            f"exit {run.returncode}: {run.stderr.strip()[-2000:]}"
-            f" {run.stdout.strip()[-2000:]}"
-        )
+        try:
+            answer = client.post(
+                "/api/core.query.compile",
+                json={"dataset": dataset, "query": query, "lang": "aql"},
+            )
+        except httpx.TransportError as error:
+            failures.append(f"{type(error).__name__}: {error}")
+        else:
+            if answer.status_code == 200:
+                break
+            # The error anfra's CLI prints as YAML, as JSON, which is YAML too.
+            if anfra_refusal(answer.text):
+                return REFUSED
+            failures.append(f"{answer.status_code}: {answer.text.strip()[-2000:]}")
         # A failure under load gets a moment to clear before the next try.
         time.sleep(1)
     else:
@@ -84,7 +81,7 @@ def channel_cte(repo: Path, anfra_tool: str, dataset: str, metric: str) -> objec
             f"{dataset}|{metric} did not compile and anfra did not refuse it, "
             f"{ATTEMPTS} times:\n" + "\n".join(failures)
         )
-    sql = str(yaml.safe_load(run.stdout)["sql"])
+    sql = str(answer.json()["sql"])
     # A query with no GROUP BY is one CTE.
     parts = sql.split("GROUP BY")
     for part in parts[:-1] or parts:
@@ -97,34 +94,38 @@ def channel_cte(repo: Path, anfra_tool: str, dataset: str, metric: str) -> objec
 
 
 def test_every_recorded_shape_still_reads_as_recorded(
-    tmp_path: Path, anfra_tool: str
+    tmp_path: Path, docker_engine: None, repo_root: Path
 ) -> None:
     cases = recorded_cases()
     repo = repository(tmp_path / "repo", cases)
     warnings = list(unique_source_warnings(repo, read_repo(repo)))
     fixed, pins = pinned_cases(cases, warnings)
     pinned_repo = repository(tmp_path / "pinned", fixed)
-    jobs: dict[str, dict[str, Job]] = {
-        "reads": {
-            f"{name}|{metric}": (repo, name, metric)
-            for name, case in cases.items()
-            for metric in case.metrics
-        },
-        "pins": {key: (pinned_repo, ds, metric) for key, (ds, metric) in pins.items()},
+    sections: dict[str, tuple[Path, dict[str, tuple[str, str]]]] = {
+        "reads": (
+            repo,
+            {
+                f"{name}|{metric}": (name, metric)
+                for name, case in cases.items()
+                for metric in case.metrics
+            },
+        ),
+        "pins": (pinned_repo, pins),
     }
+    image = base_images(repo_root / "stack/compose.yml")["anfra"]
     now: dict[str, dict[str, object]] = {}
-    # The first compile of a project is slow and a parallel first one fails: do
-    # one of each alone, so only a refusal anfra means is recorded.
-    for section_jobs in jobs.values():
-        root, name, metric = next(iter(section_jobs.values()))
-        channel_cte(root, anfra_tool, name, metric)
-    with ThreadPoolExecutor(6) as pool:
-        for section, section_jobs in jobs.items():
-            answers = pool.map(
-                lambda job: channel_cte(job[0], anfra_tool, job[1], job[2]),
-                section_jobs.values(),
-            )
-            now[section] = dict(zip(section_jobs, answers, strict=True))
+    # One server per project: `anfra query compile` starts anfra for each shape,
+    # which took this test past half an hour on a Linux host.
+    for section, (root, jobs) in sections.items():
+        name = f"{resource_prefix()}-shapes-{section}-{uuid4().hex[:8]}"
+        with (
+            anfra.server(image, root, [], name) as url,
+            httpx.Client(base_url=url, timeout=120, trust_env=False) as client,
+        ):
+            now[section] = {
+                key: channel_cte(client, dataset, metric)
+                for key, (dataset, metric) in jobs.items()
+            }
     # Every printed pin, applied, compiles with the metric's own fact read before
     # any other fact, recording or not.
     assert pins_not_own_first(warnings, now["pins"]) == []
