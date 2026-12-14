@@ -576,18 +576,14 @@ export function createPageService({
           ? invalidName(path)
           : `page:${found[0].page.path}`,
         async () => {
-          const chosen = await resolvePage(principal, path);
-          const { page, value } = chosen;
-          const hasCustom = page.sections.some((section) =>
-            section.blocks.some((block) =>
-              Object.entries(block).some(
-                ([name, inputs]) =>
-                  name === "custom" || inputs.code !== undefined,
-              ),
-            ),
-          );
-          const needsQuery =
-            hasCustom ||
+          // A reader's datasets, actions and record types are the same
+          // questions whichever page is read. Asked with the page's own
+          // decision, they reach Cerbos in its one check instead of a second
+          // check after it. A page that is missing or refused answers as it
+          // did, and leaves no rejection behind. A report preview and a page
+          // export keep the page's answer first: the preview records the
+          // catalog it was shown.
+          const queriesAnyway =
             pages.actions.length > 0 ||
             pages.record_types.some((type) => type.entity !== undefined);
           const entities = new Set([
@@ -596,35 +592,20 @@ export function createPageService({
               type.entity === undefined ? [] : [type.entity],
             ),
           ]);
-          // Once the page is chosen, none of these reads needs another's
-          // answer: each is asked at once, so the page waits for the
-          // slowest of them rather than for their sum.
-          const [
-            described,
-            family,
-            queried,
-            actionDecisions,
-            typeDecisions,
-            memberships,
-          ] = inOrder(
-            await Promise.allSettled([
+          const pageIndependent = async () => {
+            // Built before any question starts: an entry that cannot become
+            // a resource refuses the lot, with nothing left running.
+            const actions = pages.actions.map(actionResource);
+            const types = pages.record_types.map((type) =>
+              recordTypeResource(type),
+            );
+            return Promise.allSettled([
               visibleDatasets(authorizer, catalog, principal),
-              familyOf(principal, page, value),
-              needsQuery
+              queriesAnyway
                 ? visibleDatasets(authorizer, catalog, principal, "query")
                 : undefined,
-              authorizeInChunks(
-                authorizer,
-                principal,
-                "run",
-                pages.actions.map(actionResource),
-              ),
-              authorizeInChunks(
-                authorizer,
-                principal,
-                "read",
-                pages.record_types.map((type) => recordTypeResource(type)),
-              ),
+              authorizeInChunks(authorizer, principal, "run", actions),
+              authorizeInChunks(authorizer, principal, "read", types),
               Promise.allSettled(
                 [...entities].map(async (entity) => ({
                   entity,
@@ -634,8 +615,56 @@ export function createPageService({
                   }),
                 })),
               ).then(inOrder),
+            ]);
+          };
+          const early =
+            principal.observePreviewCatalog || principal.page_export
+              ? undefined
+              : pageIndependent();
+          early?.catch(() => undefined);
+          let chosen: Awaited<ReturnType<typeof resolvePage>>;
+          try {
+            chosen = await resolvePage(principal, path);
+          } catch (error) {
+            // A missing or refused page answers once what was asked with it
+            // has settled, so no read outlives the answer.
+            await early?.catch(() => undefined);
+            throw error;
+          }
+          const { page, value } = chosen;
+          const hasCustom = page.sections.some((section) =>
+            section.blocks.some((block) =>
+              Object.entries(block).some(
+                ([name, inputs]) =>
+                  name === "custom" || inputs.code !== undefined,
+              ),
+            ),
+          );
+          // Once the page is chosen, none of these reads needs another's
+          // answer: each is asked at once, so the page waits for the
+          // slowest of them rather than for their sum.
+          const [
+            [
+              described,
+              queriedAnyway,
+              actionDecisions,
+              typeDecisions,
+              memberships,
+            ],
+            family,
+            queriedForPage,
+          ] = inOrder(
+            await Promise.allSettled([
+              (early ?? pageIndependent()).then((outcomes) =>
+                inOrder(outcomes),
+              ),
+              familyOf(principal, page, value),
+              hasCustom && !queriesAnyway
+                ? visibleDatasets(authorizer, catalog, principal, "query")
+                : undefined,
             ]),
           );
+          const queried = queriedAnyway ?? queriedForPage;
           const datasets = new Set(described);
           const queryable = queried === undefined ? datasets : new Set(queried);
           const visibleEntities = new Set(
