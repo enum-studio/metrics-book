@@ -122,3 +122,11 @@
   file: apps/web/src/boot.ts
   line: '  const response = await fetch("/api/v1/me", { credentials: "include" });'
   reason: "The SPA's boot code runs in the person's browser, where the guarded fetcher does not exist. It reads the fixed relative same-origin URL /api/v1/me from the api that served it, as brand.ts reads brand.json. Martin approved on 14 December 2026."
+- rule: "runner-child-launch-confined"
+  file: stack/runner/src/metrics_book_runner/warehouses/serve_tables.py
+  line: "from metrics_book_runner.identity import ("
+  reason: "Imports launch_child for the one child below and no other launcher. Waiting for Martin's approval in the pull request."
+- rule: "runner-child-launch-confined"
+  file: stack/runner/src/metrics_book_runner/warehouses/serve_tables.py
+  line: "        process, existing = launch_child("
+  reason: "The uid 1000 child that writes a run's marts as DuckDB tables, and the one that lists the copy, started by path under python -I with only PATH. It runs as the step and not the worker because it parses Parquet a step wrote; the worker copies and checks what it wrote (docs/security/threat_model.md, Served tables). Waiting for Martin's approval in the pull request."

@@ -60,11 +60,13 @@ def options(run: str, current: str | None) -> str:
     the log says so, and the next serve_init writes limits again."""
     if memory := os.environ.get(MEMORY):
         return limited(run, *sized(memory))
-    options = (current or "").partition("?")[2].removeprefix(READ_ONLY[1:])
-    if found := LIMITS.fullmatch(options):
-        return limited(run, int(found["memory"]), int(found["scratch"]))
-    logger.warning("serving_limits_missing run=%s", run)
-    return READ_ONLY
+    if current is None:
+        logger.warning("serving_limits_missing run=%s", run)
+        return READ_ONLY
+    found = LIMITS.fullmatch(current.partition("?")[2].removeprefix(READ_ONLY[1:]))
+    if found is None:
+        return READ_ONLY
+    return limited(run, int(found["memory"]), int(found["scratch"]))
 
 
 def limited(run: str, memory: int, scratch: int) -> str:

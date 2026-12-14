@@ -807,8 +807,9 @@ def main() -> None:
                 # The tables anfra opens, and the log it would replay beside them.
                 lambda: tables.write_bytes(b"corrupt"),
                 lambda: tables.with_name(f"{tables.name}.wal").write_bytes(b"log"),
-                lambda: os.chmod(tables, 0o660),
-                lambda: os.chmod(tables.parent, 0o2770),
+                # Only an owner may change a mode, whatever the mode is.
+                lambda: os.chmod(tables, 0o600),
+                lambda: os.chmod(tables.parent, 0o600),
             ),
             "step_links_parquet": (
                 target.unlink,

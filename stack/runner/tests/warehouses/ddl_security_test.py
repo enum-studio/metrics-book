@@ -54,6 +54,12 @@ def test_a_name_that_is_not_a_plain_identifier_is_refused(
         with pytest.raises(WarehouseError, match="is not a name DuckDB SQL may use"):
             ddl.create_empty_view(connection, "main", name, [("a", "varchar")])
         with pytest.raises(WarehouseError, match="is not a name DuckDB SQL may use"):
+            ddl.create_empty_table(connection, "main", "empty", [(name, "varchar")])
+        with pytest.raises(WarehouseError, match="is not a name DuckDB SQL may use"):
+            ddl.create_empty_table(connection, name, "empty", [("a", "varchar")])
+        with pytest.raises(WarehouseError, match="is not a name DuckDB SQL may use"):
+            ddl.create_empty_table(connection, "main", name, [("a", "varchar")])
+        with pytest.raises(WarehouseError, match="is not a name DuckDB SQL may use"):
             ddl.create_view_as(connection, "main", name, "select 1 as a")
         with pytest.raises(WarehouseError, match="is not a name DuckDB SQL may use"):
             ddl.create_view_as(connection, name, "v", "select 1 as a")
@@ -80,6 +86,8 @@ def test_a_column_type_that_is_not_a_plain_type_is_refused(
     with duckdb.connect() as connection:
         with pytest.raises(WarehouseError, match="is not a column type"):
             ddl.create_empty_view(connection, "main", "empty", [("a", kind)])
+        with pytest.raises(WarehouseError, match="is not a column type"):
+            ddl.create_empty_table(connection, "main", "empty", [("a", kind)])
         with pytest.raises(WarehouseError, match="is not a column type"):
             ddl.cast_parameter(kind)
         assert tables(connection) == []

@@ -198,13 +198,10 @@ def refuse_without_room_for_copy(size: int, store: Path) -> None:
 def table_statements(marts: Mapping[str, lake.LakeMart]) -> dict[str, str]:
     """The statement DuckDB gives each table the record describes."""
     with duckdb.connect() as connection:
-        connection.execute(f'create schema "{ddl.identifier(SERVED_SCHEMA)}"')
+        ddl.create_schema(connection, SERVED_SCHEMA)
         for name, mart in marts.items():
-            selected = ", ".join(
-                f'cast(null as {column.type}) as "{ddl.identifier(column.name)}"'
-                for column in mart.columns
-            )
-            connection.execute(f"create table {relation(name)} as select {selected}")
+            columns = [(column.name, column.type) for column in mart.columns]
+            ddl.create_empty_table(connection, SERVED_SCHEMA, name, columns)
         return dict(
             connection.execute(
                 "select schema_name || '.' || table_name, sql from duckdb_tables()"
