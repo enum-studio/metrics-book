@@ -95,6 +95,29 @@ generation built without that seed would stop the catalog.
 Stops being right when catalog must describe definitions from a different
 target than the published build, or dbt changes its no-compile artifact contract.
 
+## Trace a model's columns again only when something it reads changed
+
+A partial run builds a few models, yet the check in front of publish covers
+every column that goes live. Tracing every model's SQL was most of that step,
+so the worker keeps each model's trace in memory and uses it again while the
+compiled SQL and everything known of the relations it reads are equal
+(`KeptTraces` in `apps/cli/src/metrics_book/column_lineage.py`). Tags, hooks
+and flags are never kept: the check works them out for every column, every
+run. The step's `traced` and `traces_reused` details count both.
+
+sqlglot gets only the relations a query reads, not the whole project. That is
+what makes the comparison complete, and it stops the cost per model from
+growing with the project. On 616 project models copied from the example, the
+check took 19 s of CPU instead of 44 s, and 0.5 s with nothing changed.
+
+Memory rather than a file or a table, because a project step could write a
+file, and the core's and sqlglot's versions cannot change inside a process. A
+deploy therefore starts empty, and the first catalog or chain fills it. Where
+a relation's name holds the run id (Postgres, BigQuery and Snowflake) a trace
+serves only its own run.
+
+Stops being right when jobs no longer run in one long-lived worker process.
+
 ## Anchor a fresh deployment before its first publication
 
 Before a non-benchmark publish step has passed, startup records one core

@@ -33,6 +33,7 @@ from metrics_book.project.policy_tags import load_policy_tags
 from metrics_book.semantic_source import read_semantic_source
 from metrics_book_runner.artifacts import read_file, read_run_manifest
 from metrics_book_runner.catalog.dbt import (
+    KEPT_TRACES,
     generate_artifacts,
     keep_artifacts,
     mart_relations,
@@ -64,6 +65,7 @@ def run(context: JobContext) -> None:
     flags: Flags = {}
     columns: ColumnTags = {}
     relations: dict[str, str] = {}
+    traced, reused = KEPT_TRACES.traced, KEPT_TRACES.reused
     if declares:
         with tempfile.TemporaryDirectory(prefix="mb_lineage_") as directory:
             root = Path(directory).resolve()
@@ -74,7 +76,7 @@ def run(context: JobContext) -> None:
             context.project.root, context.warehouse, context.project.stack.schedules
         )
         graph = read_dbt(
-            manifest, catalog, sources, context.warehouse.sql_dialect
+            manifest, catalog, sources, context.warehouse.sql_dialect, KEPT_TRACES
         ).graph
         flags = lineage_flags(
             graph,
@@ -83,6 +85,7 @@ def run(context: JobContext) -> None:
             policies,
             context.warehouse.sql_dialect,
             locked_revisions(context.project.root),
+            KEPT_TRACES,
         )
         # Each column's declared tags, resolved as the catalog sync resolves
         # them for display (catalog.policy_tags.apply_policy_tags).
@@ -104,6 +107,9 @@ def run(context: JobContext) -> None:
             "declares_tags": declares,
             "flagged": len(flags),
             "columns": len(columns),
+            # Two traces per model: the graph's and the check's.
+            "traced": KEPT_TRACES.traced - traced,
+            "traces_reused": KEPT_TRACES.reused - reused,
         },
     )
 

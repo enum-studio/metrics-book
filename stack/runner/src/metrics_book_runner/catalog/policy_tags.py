@@ -44,6 +44,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Final
 
+from metrics_book.column_lineage import KeptTraces
 from metrics_book.output import codes
 from metrics_book.project.column_tags import (
     EVERY_COLUMN,
@@ -179,6 +180,7 @@ def apply_policy_tags(
     dialect: str | None = None,
     flags: "Flags | None" = None,
     packages: Mapping[str, str] | None = None,
+    kept: KeptTraces | None = None,
 ) -> None:
     """Writes `policy_tags`, `declassified`, `policy_tags_fallback` and
     `policy_tags_unfit` into the attrs of every tagged raw column, dbt column
@@ -223,7 +225,9 @@ def apply_policy_tags(
             attrs["declassified"] = dict(sorted(found.declassified[id].items()))
         graph.nodes[id] = replace(node, attrs=attrs)
     if flags is None and manifest is not None and dialect is not None:
-        flags = lineage_flags(graph, manifest, catalog, policies, dialect, packages)
+        flags = lineage_flags(
+            graph, manifest, catalog, policies, dialect, packages, kept
+        )
     for id, by_tag in sorted((flags or {}).items()):
         node = graph.nodes.get(id)
         if node is not None:
@@ -301,6 +305,7 @@ def lineage_flags(
     policies: Mapping[str, PolicyTag],
     dialect: str,
     packages: Mapping[str, str] | None = None,
+    kept: KeptTraces | None = None,
 ) -> Flags:
     """Each raw and dbt column the lineage check of `mb check` refuses, by
     graph id: each tag it must carry, with the refusal code, the upstream
@@ -310,7 +315,9 @@ def lineage_flags(
     package hook the core's allowlist does not name at that revision, as
     `mb check` refuses with `policy_tags.package_hook`, makes every project
     model untraced, so every column that does not declare every tag is
-    flagged. Without `packages` every package hook counts as unlisted.
+    flagged. Without `packages` every package hook counts as unlisted. `kept`
+    holds the column traces of earlier calls (KeptTraces), never a tag or a
+    flag: both are worked out again here, for every column.
 
     It runs only when some column declares a tag, as `mb check` does. A model
     whose output columns it cannot name flags every column the warehouse
@@ -324,7 +331,7 @@ def lineage_flags(
     ):
         return {}
     lineage = trace_lineage(
-        with_warehouse_columns(manifest, catalog), policies, dialect, packages
+        with_warehouse_columns(manifest, catalog), policies, dialect, packages, kept
     )
     # A column only the warehouse reports is one no YAML declares.
     for column in lineage.columns.values():

@@ -2,8 +2,9 @@
 
 import logging
 import re
-from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Literal
 
 from sqlglot import exp
@@ -11,7 +12,7 @@ from sqlglot.errors import ParseError, SqlglotError
 from sqlglot.lineage import Node, lineage
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from sqlglot.optimizer.qualify import qualify
-from sqlglot.optimizer.scope import Scope, build_scope
+from sqlglot.optimizer.scope import Scope, build_scope, traverse_scope
 from sqlglot.schema import MappingSchema
 
 EdgeType = Literal["pass_through", "rename", "transformation"]
@@ -65,6 +66,178 @@ class ColumnTrace:
     unresolved: list[UnresolvedColumn]
 
 
+@dataclass(frozen=True)
+class ModelTrace:
+    """One model traced: what its query outputs, what it reads, and how.
+
+    `columns` holds the names the query outputs, or None when they cannot all
+    be named: the SQL does not parse, or a `*` reads a relation the schema
+    does not describe in full. `relations` holds each relation the query
+    reads, written as the schema writes it, or dotted when the schema does
+    not hold it; a table function is written `<function>`.
+    """
+
+    columns: tuple[str, ...] | None
+    relations: tuple[str, ...]
+    edges: tuple[ColumnEdge, ...]
+    unresolved: tuple[UnresolvedColumn, ...]
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class _Relation:
+    """All a trace can learn about one relation it reads."""
+
+    name: str
+    # In order, because a `*` outputs them in order.
+    columns: tuple[tuple[str, str], ...]
+    partial: bool
+    open: bool
+
+
+@dataclass(frozen=True)
+class _Kept:
+    model: CompiledModel
+    dialect: str
+    relations: tuple[_Relation, ...]
+    trace: ModelTrace
+
+
+class KeptTraces:
+    """Each model's last trace, used again only while every input is equal.
+
+    A trace is kept only when sqlglot was given nothing but the relations in
+    `_Kept.relations`, so it cannot depend on anything the comparison leaves
+    out. The values themselves are compared, not a hash: the compiled SQL, the
+    column names asked for, the dialect, and each relation's columns, their
+    types and order. Policy tags are no input of a trace and are not kept:
+    the caller reads them from the manifest on every run.
+
+    It lives in the memory of one process, so the core's and sqlglot's
+    versions cannot change under it, and nothing outside the process can write
+    to it. It holds one trace per kind and model name.
+    """
+
+    def __init__(self) -> None:
+        self._kept: dict[tuple[str, str], _Kept] = {}
+        self.traced = 0
+        self.reused = 0
+
+    def find(
+        self,
+        kind: str,
+        model: CompiledModel,
+        dialect: str,
+        known: "_Known",
+    ) -> ModelTrace | None:
+        kept = self._kept.get((kind, model.name))
+        if (
+            kept is not None
+            and known.unambiguous
+            and kept.model == _fixed(model)
+            and kept.dialect == dialect
+            and kept.relations == known.describe(r.name for r in kept.relations)
+        ):
+            self.reused += 1
+            return kept.trace
+        self.traced += 1
+        return None
+
+    def keep(
+        self,
+        kind: str,
+        model: CompiledModel,
+        dialect: str,
+        relations: tuple[_Relation, ...] | None,
+        trace: ModelTrace,
+    ) -> None:
+        if relations is None:
+            self._kept.pop((kind, model.name), None)
+        else:
+            self._kept[kind, model.name] = _Kept(
+                _fixed(model), dialect, relations, trace
+            )
+
+
+def _fixed(model: CompiledModel) -> CompiledModel:
+    return replace(model, columns=tuple(model.columns))
+
+
+@lru_cache(maxsize=16_384)
+def _relation_parts(relation: str, dialect: str) -> tuple[str, ...]:
+    return _parts(
+        normalize_identifiers(exp.to_table(relation, dialect=dialect), dialect)
+    )
+
+
+class _Known:
+    """The relations a trace may read, and which of them one query reads."""
+
+    def __init__(
+        self,
+        schema: Mapping[str, Mapping[str, str]],
+        dialect: str,
+        partial: Collection[str] = (),
+        open_relations: Collection[str] = (),
+    ) -> None:
+        self.schema = schema
+        self.dialect = dialect
+        self.partial = partial
+        self.open_relations = open_relations
+        self.names = {_relation_parts(r, dialect): r for r in schema}
+        # Two spellings of one relation, or names of different depths, make
+        # sqlglot's answer depend on the whole schema.
+        self.unambiguous = (
+            len(self.names) == len(schema) and len({len(p) for p in self.names}) == 1
+        )
+
+    def describe(self, relations: Iterable[str]) -> tuple[_Relation, ...] | None:
+        found = []
+        for name in relations:
+            columns = self.schema.get(name)
+            if columns is None:
+                return None
+            found.append(
+                _Relation(
+                    name,
+                    tuple(columns.items()),
+                    name in self.partial,
+                    name in self.open_relations,
+                )
+            )
+        return tuple(found)
+
+    def read_by(self, parsed: exp.Expr) -> tuple[_Relation, ...] | None:
+        """The relations a query reads, when the schema holds each under its
+        full name. None when it may read anything else: a table function, a
+        relation the schema does not hold, or a name that is not fully
+        qualified, which a new relation elsewhere could change the meaning of.
+        """
+        if not self.unambiguous or not isinstance(parsed, exp.Query):
+            return None
+        query = normalize_identifiers(parsed.copy(), self.dialect)
+        ctes = {cte.alias_or_name.lower() for cte in query.find_all(exp.CTE)}
+        read: dict[str, None] = {}
+        for table in query.find_all(exp.Table):
+            if not isinstance(table.this, exp.Identifier):
+                return None
+            relation = self.names.get(_parts(table))
+            if relation is not None:
+                read[relation] = None
+            elif len(table.parts) > 1 or table.name.lower() not in ctes:
+                return None
+        try:
+            scopes = traverse_scope(query)
+        except SqlglotError:
+            return None
+        # A CTE's name read where that CTE is not in scope is a relation's.
+        for scope in scopes:
+            for source in scope.sources.values():
+                if isinstance(source, exp.Table) and _parts(source) not in self.names:
+                    return None
+        return self.describe(read) if read else None
+
+
 class _TraceError(Exception):
     """A column whose parents sqlglot cannot name; the message is the reason."""
 
@@ -98,21 +271,31 @@ class _Tracer:
             self.schema.add_table(table, dict(columns), dialect=dialect)
             self.relation_names[_parts(table)] = relation
 
+    def qualify(self, parsed: exp.Expr) -> exp.Expr:
+        return qualify(
+            parsed.copy(),
+            schema=self.schema,
+            dialect=self.dialect,
+            validate_qualify_columns=False,
+            identify=False,
+        )
+
     def trace(
-        self, model: CompiledModel
+        self,
+        model: CompiledModel,
+        parsed: exp.Expr | None = None,
+        statement: exp.Expr | None = None,
     ) -> tuple[list[ColumnEdge], list[UnresolvedColumn]]:
+        """`parsed` is the model's SQL already parsed, and `statement` what
+        `qualify` made of it, which this call may change."""
         try:
-            parsed: exp.Expr = exp.maybe_parse(model.compiled_sql, dialect=self.dialect)
+            if parsed is None:
+                parsed = _parse(model.compiled_sql, self.dialect)
             renamed = _renamed_relation(parsed)
             if renamed:
                 raise _TraceError(renamed)
-            statement = qualify(
-                parsed,
-                schema=self.schema,
-                dialect=self.dialect,
-                validate_qualify_columns=False,
-                identify=False,
-            )
+            if statement is None:
+                statement = self.qualify(parsed)
             by_name = _by_name(statement)
             if by_name:
                 raise _TraceError(by_name)
@@ -235,6 +418,7 @@ def column_edges(
     models: Sequence[CompiledModel],
     schema: Mapping[str, Mapping[str, str]],
     dialect: str,
+    kept: KeptTraces | None = None,
 ) -> ColumnTrace:
     """Traces each model's columns to the physical columns they read.
 
@@ -249,33 +433,42 @@ def column_edges(
     cannot trace. Such a column has no edge, and neither has one it traces
     in part, so a reader never takes a part for the whole. When the SQL does
     not parse or qualify, every column of that model is unresolved.
+
+    A model whose SQL and relations equal those of its trace in `kept` is not
+    traced again.
     """
-    tracer = _Tracer(schema, dialect)
+    known = _Known(schema, dialect)
+    whole: _Tracer | None = None
     edges: list[ColumnEdge] = []
     unresolved: list[UnresolvedColumn] = []
     for model in models:
-        model_edges, model_unresolved = tracer.trace(model)
-        edges.extend(model_edges)
-        unresolved.extend(model_unresolved)
+        trace = kept.find("edges", model, dialect, known) if kept else None
+        if trace is None:
+            try:
+                parsed = _parse(model.compiled_sql, dialect)
+            except SqlglotError:
+                parsed = None
+            relations = known.read_by(parsed) if parsed else None
+            if relations is None:
+                whole = whole or _Tracer(schema, dialect)
+                found = whole.trace(model, parsed)
+            else:
+                found = _Tracer(_described(relations), dialect).trace(model, parsed)
+            trace = ModelTrace(None, (), tuple(found[0]), tuple(found[1]))
+            if kept:
+                kept.keep("edges", model, dialect, relations, trace)
+        edges.extend(trace.edges)
+        unresolved.extend(trace.unresolved)
     return ColumnTrace(edges, unresolved)
 
 
-@dataclass(frozen=True)
-class ModelTrace:
-    """One model traced: what its query outputs, what it reads, and how.
+def _parse(sql: str, dialect: str) -> exp.Expr:
+    parsed: exp.Expr = exp.maybe_parse(sql, dialect=dialect)
+    return parsed
 
-    `columns` holds the names the query outputs, or None when they cannot all
-    be named: the SQL does not parse, or a `*` reads a relation the schema
-    does not describe in full. `relations` holds each relation the query
-    reads, written as the schema writes it, or dotted when the schema does
-    not hold it; a table function is written `<function>`.
-    """
 
-    columns: list[str] | None
-    relations: list[str]
-    edges: list[ColumnEdge]
-    unresolved: list[UnresolvedColumn]
-    reason: str = ""
+def _described(relations: Iterable[_Relation]) -> dict[str, dict[str, str]]:
+    return {relation.name: dict(relation.columns) for relation in relations}
 
 
 def trace_model(
@@ -284,19 +477,54 @@ def trace_model(
     dialect: str,
     partial: Collection[str] = (),
     open_relations: Collection[str] = (),
+    kept: KeptTraces | None = None,
 ) -> ModelTrace:
     """Traces every column `model.columns` names and every column its query
     outputs, as `column_edges` does. `partial` names the relations of
     `schema` whose column list may be incomplete, so a `*` over one of them
     cannot name what it outputs. A column read from one of `open_relations`
-    that the schema does not list is still an edge."""
-    tracer = _Tracer(schema, dialect, open_relations)
+    that the schema does not list is still an edge. A model whose SQL, names
+    and relations equal those of its trace in `kept` is not traced again."""
+    known = _Known(schema, dialect, partial, open_relations)
+    trace = kept.find("model", model, dialect, known) if kept else None
+    if trace is not None:
+        return trace
     try:
-        parsed: exp.Expr = exp.maybe_parse(model.compiled_sql, dialect=dialect)
+        parsed = _parse(model.compiled_sql, dialect)
     except SqlglotError as error:
         reason = f"the compiled SQL cannot be analysed: {_describe(error)}"
-        unresolved = [UnresolvedColumn(model.name, c, reason) for c in model.columns]
-        return ModelTrace(None, ["<unparsed>"], [], unresolved, reason)
+        return ModelTrace(
+            None,
+            ("<unparsed>",),
+            (),
+            tuple(UnresolvedColumn(model.name, c, reason) for c in model.columns),
+            reason,
+        )
+    read = known.read_by(parsed)
+    # Given only the relations it reads, a trace costs the same in a large
+    # project as in a small one, and can depend on no other relation.
+    trace = _trace_parsed(
+        model,
+        parsed,
+        schema if read is None else _described(read),
+        dialect,
+        partial,
+        open_relations,
+    )
+    if kept:
+        kept.keep("model", model, dialect, read, trace)
+    return trace
+
+
+def _trace_parsed(
+    model: CompiledModel,
+    parsed: exp.Expr,
+    schema: Mapping[str, Mapping[str, str]],
+    dialect: str,
+    partial: Collection[str],
+    open_relations: Collection[str],
+) -> ModelTrace:
+    tracer = _Tracer(schema, dialect, open_relations)
     ctes = {cte.alias_or_name.lower() for cte in parsed.find_all(exp.CTE)}
     relations: list[str] = []
     for table in parsed.find_all(exp.Table):
@@ -314,6 +542,7 @@ def trace_model(
         for star in parsed.find_all(exp.Star)
     )
     outputs: list[str] | None = None
+    statement: exp.Expr | None = None
     reason = ""
     duplicated: set[str] = set()
     if starred and unknown:
@@ -324,13 +553,7 @@ def trace_model(
         reason = unnamed
     else:
         try:
-            statement = qualify(
-                parsed.copy(),
-                schema=tracer.schema,
-                dialect=dialect,
-                validate_qualify_columns=False,
-                identify=False,
-            )
+            statement = tracer.qualify(parsed)
             selects = statement.selects if isinstance(statement, exp.Query) else []
             if any(
                 isinstance(item, exp.Star)
@@ -351,7 +574,9 @@ def trace_model(
             seen.add(spelled(name, dialect))
             names.append(name)
     edges, unresolved = tracer.trace(
-        CompiledModel(model.name, model.relation, model.compiled_sql, names)
+        CompiledModel(model.name, model.relation, model.compiled_sql, names),
+        parsed,
+        statement,
     )
     if duplicated:
         # The warehouse renames all but one of them, and which is which is
@@ -363,7 +588,13 @@ def trace_model(
             and not any(u.column == name for u in unresolved)
         ]
         edges = [e for e in edges if spelled(e.column, dialect) not in duplicated]
-    return ModelTrace(outputs, relations, edges, unresolved, reason)
+    return ModelTrace(
+        None if outputs is None else tuple(outputs),
+        tuple(relations),
+        tuple(edges),
+        tuple(unresolved),
+        reason,
+    )
 
 
 def _output_names(
