@@ -1490,8 +1490,8 @@ nothing. A refusal carries the api's own `code`, `field`, `value`, `rule` and
   with at least 3 readers. `mb usage KIND` lists every visible resource of a
   kind. A page opened in the app counts once a visit; up to 0.5.11 a visit
   counted about twice, and the server's own warm-up reads counted as an agent's.
-  Those counts are kept, so do not read the drop in page, metric and agent
-  counts at that upgrade as lost readers: people are counted as before.
+  Those counts are kept, so do not read the drop in page, metric, dataset and
+  agent counts at that upgrade as lost readers: people are counted as before.
   As an admin, `mb usage --json --range 30d` returns the Usage report:
   read a lot and documented little, not read in 90 days, searches that found
   nothing with the fix, agent tools and teams. Use it to add missing names in a
