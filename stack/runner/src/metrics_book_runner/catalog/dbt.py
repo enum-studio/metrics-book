@@ -59,6 +59,8 @@ from metrics_book_runner.warehouses.model_profile import (
 )
 
 DOCS_STEP = "dbt docs generate"
+# dbt's selector for the tests a YAML file declares, such as not_null.
+GENERIC_TESTS = "test_type:generic"
 # mb check builds dbt_project_evaluator on its own; it is no part of what the
 # catalog reads. Compiling one of its rules queries the project's exceptions
 # seed (its filter_exceptions macro), which a generation built without the seed
@@ -149,7 +151,9 @@ def generate_artifacts(
 
     dbt reads warehouse metadata with `dbt_catalog_environment` and builds no
     models. A matching current build supplies compiled SQL; other provenance
-    compiles anew. The profile is transform's prod target and holds no password.
+    compiles anew, without the generic tests when this run built a selection:
+    its build compiled and ran the ones it selected. The profile is transform's
+    prod target and holds no password.
     With `run_id`, dbt reads that run's own build, published or not; without
     it, the served generation.
     """
@@ -183,13 +187,21 @@ def generate_artifacts(
     # A partial build compiled only what it selected, so its manifest lacks
     # the compiled SQL of every model it skipped: docs generate compiles them.
     built = context.connection.execute(
-        "select r.git_sha from run r where r.id = %s and r.trigger <> 'bench' "
-        "and exists (select 1 from run_step s where s.run_id = r.id "
+        "select r.git_sha, s.detail ? 'selection' from run r "
+        "join run_step s on s.run_id = r.id where r.id = %s and r.trigger <> 'bench' "
         "and s.kind = 'dbt_build' and s.name = 'dbt build' and s.status = 'passed' "
-        "and not s.detail ? 'selection')",
+        "order by s.id desc limit 1",
         (context.run_id,),
     ).fetchone()
-    if built == (context.git_sha,) and environment.get("MB_RUN_ID") == context.run_id:
+    partial = built is not None and built[1]
+    if partial and not (context.project.root / "access/anonymous.yml").is_file():
+        # Most of a project's nodes, and only the public demo publishes their
+        # SQL (model_sql.py). They stay in the manifest, uncompiled.
+        argv.append(GENERIC_TESTS)
+    if (
+        built == (context.git_sha, False)
+        and environment.get("MB_RUN_ID") == context.run_id
+    ):
         try:
             manifest = read_run_manifest(
                 context, context.run_id, current=True, target=TARGET_NAME
