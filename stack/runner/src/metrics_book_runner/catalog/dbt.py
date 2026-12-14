@@ -22,6 +22,7 @@ from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from metrics_book.column_lineage import (
     ColumnEdge,
     CompiledModel,
+    KeptTraces,
     UnresolvedColumn,
     column_edges,
 )
@@ -260,8 +261,18 @@ def mart_relations(manifest: Mapping[str, object]) -> dict[str, str]:
     return relations
 
 
+# A trace serves the chain's later jobs, and in the worker its later runs, while
+# the model's SQL and all it reads are the same. No child process can write it,
+# and every process, `mbr run` included, starts empty.
+KEPT_TRACES = KeptTraces()
+
+
 def read_dbt(
-    manifest: Artifact, catalog: Artifact, raw_tables: Graph, dialect: str
+    manifest: Artifact,
+    catalog: Artifact,
+    raw_tables: Graph,
+    dialect: str,
+    kept: KeptTraces | None = None,
 ) -> DbtRead:
     """The project's dbt models and columns added to the raw tables read_sources
     found, with the edges between them.
@@ -275,7 +286,8 @@ def read_dbt(
     as well, since a model's edge to a raw table needs both ends in one graph.
     `dialect` is the warehouse's `sql_dialect`. A source dbt names that no
     raw table matches (nothing has loaded it) gets no edge, and the columns
-    that read it are unresolved.
+    that read it are unresolved. `kept` holds the column traces of earlier
+    calls (KeptTraces).
     """
     fields(manifest, {"metadata": dict, "nodes": dict, "sources": dict})
     fields(manifest["metadata"], {"project_name": str})
@@ -349,7 +361,9 @@ def read_dbt(
             primary_keys.get(model_id),
         )
     _add_depends_on(graph, models, manifest["sources"])
-    read = _add_column_lineage(graph, models, columns, manifest["sources"], dialect)
+    read = _add_column_lineage(
+        graph, models, columns, manifest["sources"], dialect, kept
+    )
     return replace(read, tests=_tests(manifest, models, columns))
 
 
@@ -446,6 +460,7 @@ def _add_column_lineage(
     columns: Mapping[str, list[tuple[str, str | None]]],
     sources: Artifact,
     dialect: str,
+    kept: KeptTraces | None,
 ) -> DbtRead:
     # The columns of each relation sqlglot may read, and the node of each, by
     # (relation name, column as the dialect compares it). A relation that is
@@ -491,7 +506,7 @@ def _add_column_lineage(
         for node in models
         if node["relation_name"] is not None
     ]
-    trace = column_edges(compiled, schema, dialect)
+    trace = column_edges(compiled, schema, dialect, kept)
     unresolved = list(trace.unresolved)
     by_column: dict[tuple[str, str], list[ColumnEdge]] = {}
     for edge in trace.edges:

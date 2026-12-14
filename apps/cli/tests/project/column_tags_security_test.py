@@ -4,12 +4,14 @@ only declared tags, so every gap the guard cannot prove closed is a refusal:
 a column it cannot trace takes every tag upstream of its model, and nothing
 it cannot see passes."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from metrics_book.column_lineage import CompiledModel, KeptTraces, trace_model
 from metrics_book.dbt_packages import PINS
 from metrics_book.project.column_tags import (
     Lineage,
@@ -1221,3 +1223,242 @@ def test_an_unlisted_package_hook_is_refused_and_untraces_every_model(
     assert [(f["field"], f["value"]) for f in refused] == [
         ("transform/package-lock.yml:dbt_project_evaluator", hooks[0])
     ]
+
+
+# A trace kept from an earlier run decides nothing about tags, and is used only
+# while the SQL and everything it read are equal (KeptTraces).
+
+
+def three_hops() -> dict[str, Any]:
+    """source -> stg -> dim -> mart, with no tag on the column `id` reads."""
+    return manifest(
+        {
+            "model.t.stg": model(
+                "stg",
+                [SOURCE],
+                f"select id, email from {SRC}",
+                column("id"),
+                column("email", "pii"),
+            ),
+            "model.t.dim": model(
+                "dim",
+                ["model.t.stg"],
+                "select * from {{ ref('stg') }}",
+                column("id"),
+                column("email", "pii"),
+            ),
+            "model.t.mart": model(
+                "mart",
+                ["model.t.dim"],
+                "select id as customer, lower(email) as contact from {{ ref('dim') }}",
+                column("customer"),
+                column("contact", "pii"),
+            ),
+        }
+    )
+
+
+def traced(found: dict[str, Any], kept: KeptTraces | None = None) -> Lineage:
+    return trace_lineage(found, {"pii", "salary"}, "duckdb", None, kept)
+
+
+def refused(lineage: Lineage) -> set[tuple[str, str]]:
+    return {(gap.column.address, gap.tag) for gap in lineage.gaps}
+
+
+@pytest.mark.parametrize("tag", ["pii", "salary"])
+def test_a_kept_trace_flags_every_column_below_a_newly_tagged_one(tag: str) -> None:
+    before = three_hops()
+    kept = KeptTraces()
+    assert not refused(traced(before, kept))
+    assert (kept.traced, kept.reused) == (3, 0)
+
+    # One upstream column gains a tag, and nothing else changes.
+    after = deepcopy(before)
+    after["sources"][SOURCE]["columns"]["id"] = column("id", tag)
+    lineage = traced(after, kept)
+
+    assert (kept.traced, kept.reused) == (3, 3)
+    assert refused(lineage) == {
+        ("stg.id", tag),
+        ("dim.id", tag),
+        ("mart.customer", tag),
+    }
+    assert lineage == traced(after)
+
+
+def test_a_kept_trace_follows_a_model_column_that_gains_or_loses_its_tag() -> None:
+    plain = three_hops()
+    kept = KeptTraces()
+    traced(plain, kept)
+
+    tagged = deepcopy(plain)
+    tagged["nodes"]["model.t.dim"]["columns"]["id"] = column("id", "salary")
+    assert refused(traced(tagged, kept)) == {("mart.customer", "salary")}
+    assert not refused(traced(plain, kept))
+
+    untagged = deepcopy(plain)
+    untagged["nodes"]["model.t.dim"]["columns"]["email"] = column("email")
+    assert refused(traced(untagged, kept)) == {("dim.email", "pii")}
+    assert kept.traced == 3
+
+
+def test_a_kept_trace_never_hides_a_hook() -> None:
+    kept = KeptTraces()
+    found = three_hops()
+    traced(found, kept)
+
+    found["nodes"]["model.t.dim"]["config"]["post-hook"] = [
+        {"sql": "update {{ this }} set id = email", "transaction": True}
+    ]
+    lineage = traced(found, kept)
+
+    assert {("dim.id", "pii"), ("mart.customer", "pii")} <= refused(lineage)
+    assert lineage == traced(found)
+
+
+def _sql(found: dict[str, Any]) -> None:
+    found["nodes"]["model.t.dim"]["raw_code"] = (
+        "select email as id, email from {{ ref('stg') }}"
+    )
+
+
+def _new_column(found: dict[str, Any]) -> None:
+    found["nodes"]["model.t.stg"]["columns"]["phone"] = column("phone", "salary")
+
+
+def _type(found: dict[str, Any]) -> None:
+    found["nodes"]["model.t.stg"]["columns"]["id"]["data_type"] = "bigint"
+
+
+def _order(found: dict[str, Any]) -> None:
+    columns = found["nodes"]["model.t.stg"]["columns"]
+    columns["id"] = columns.pop("id")
+
+
+def _unlisted(found: dict[str, Any]) -> None:
+    """stg's columns can no longer all be named, so the * over it cannot."""
+    found["nodes"]["model.t.stg"]["raw_code"] += " {{ var('x') }}"
+
+
+def _renamed(found: dict[str, Any]) -> None:
+    found["nodes"]["model.t.stg"]["relation_name"] = '"db"."other"."stg"'
+
+
+@pytest.mark.parametrize(
+    "change", [_sql, _new_column, _type, _order, _unlisted, _renamed]
+)
+def test_a_changed_input_traces_the_model_that_reads_it_again(
+    change: Callable[[dict[str, Any]], None],
+) -> None:
+    kept = KeptTraces()
+    before = three_hops()
+    traced(before, kept)
+
+    after = deepcopy(before)
+    change(after)
+    made = kept.traced
+    lineage = traced(after, kept)
+
+    # dim reads stg, so it at least is traced again.
+    assert kept.traced > made
+    assert lineage == traced(after)
+
+
+def test_traces_kept_from_other_projects_change_no_answer() -> None:
+    """Every refused shape names its models alike, so each finds another's
+    trace under its own model names."""
+    found = [manifest(nodes) for _, nodes in sorted(shapes().items())]
+    found += [three_hops(), dispatching({})]
+    fresh = [traced(each) for each in found]
+    kept = KeptTraces()
+    for at in [*range(len(found)), *reversed(range(len(found))), *range(len(found))]:
+        assert traced(found[at], kept) == fresh[at]
+    assert kept.reused
+
+
+ORDERS = '"db"."main"."orders"'
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # A name that is not fully qualified may mean another relation later.
+        "select id from orders",
+        "with orders as (select id from orders) select id from orders",
+        # A CTE's name read outside that CTE's scope is a relation's.
+        f"select id, (with late as (select id from {ORDERS}) select max(id) from late)"
+        f" as m from {ORDERS} where id in (select id from late)",
+        # Neither is in the schema the trace compares.
+        f"select o.id from {ORDERS} o join read_csv('x.csv') c on c.id = o.id",
+        f'select o.id from {ORDERS} o join "db"."main"."unknown" u on u.id = o.id',
+        "select 1 as id",
+        "select id from ((",
+    ],
+)
+def test_a_trace_that_may_read_more_than_it_compares_is_never_kept(sql: str) -> None:
+    kept = KeptTraces()
+    schema = {ORDERS: {"id": "int"}}
+    asked = CompiledModel("m", "", sql, ["id"])
+    for _ in range(2):
+        trace_model(asked, schema, "duckdb", kept=kept)
+    assert (kept.traced, kept.reused) == (2, 0)
+
+
+def test_a_second_spelling_of_a_relation_ends_its_reuse() -> None:
+    """The warehouse reads both names as one relation, so which columns it has
+    is no longer what the kept trace saw."""
+    kept = KeptTraces()
+    asked = CompiledModel("m", "", f"select * from {ORDERS}", [])
+    schema = {ORDERS: {"id": "int"}}
+    assert trace_model(asked, schema, "duckdb", kept=kept).columns == ("id",)
+
+    schema["db.main.ORDERS"] = {"id": "int", "email": "text"}
+    again = trace_model(asked, schema, "duckdb", kept=kept)
+
+    assert kept.reused == 0
+    assert again == trace_model(asked, schema, "duckdb")
+
+
+@pytest.mark.parametrize(
+    ("sql", "before", "after"),
+    [
+        (
+            f"select * from {ORDERS}",
+            {"schema": {ORDERS: {"id": "int", "email": "text"}}},
+            {"schema": {ORDERS: {"email": "text", "id": "int"}}},
+        ),
+        (
+            f"select * from {ORDERS}",
+            {"schema": {ORDERS: {"id": "int"}}},
+            {"schema": {ORDERS: {"id": "int"}}, "partial": {ORDERS}},
+        ),
+        (
+            f"select email from {ORDERS}",
+            {"schema": {ORDERS: {"id": "int"}}, "open_relations": {ORDERS}},
+            {"schema": {ORDERS: {"id": "int"}}},
+        ),
+    ],
+    ids=["column order", "partial", "open"],
+)
+def test_each_thing_known_of_a_relation_is_compared(
+    sql: str, before: dict[str, Any], after: dict[str, Any]
+) -> None:
+    kept = KeptTraces()
+    asked = CompiledModel("m", "", sql, [])
+    first = trace_model(asked, dialect="duckdb", kept=kept, **before)
+    second = trace_model(asked, dialect="duckdb", kept=kept, **after)
+
+    assert first != second
+    assert second == trace_model(asked, dialect="duckdb", **after)
+
+
+def test_a_trace_is_kept_for_one_dialect() -> None:
+    """Snowflake reads an unquoted name in capitals, DuckDB in small letters."""
+    kept = KeptTraces()
+    asked = CompiledModel("m", "", "select id from db.main.orders", ["id"])
+    schema = {"db.main.orders": {"id": "int"}}
+    for dialect in ("duckdb", "snowflake", "duckdb"):
+        trace = trace_model(asked, schema, dialect, kept=kept)
+        assert trace == trace_model(asked, schema, dialect)
+    assert kept.reused == 0
