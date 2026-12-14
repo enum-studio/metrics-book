@@ -435,19 +435,20 @@ def served_columns(warehouse: Warehouse) -> list[str]:
 def layout(warehouse: Warehouse) -> tuple[list[object], list[object]]:
     """The partition and sort keys the lake holds for fct_orders."""
     assert isinstance(warehouse, DuckdbWarehouse)
-    live = (
-        "table_id in (select table_id from ducklake_table "
-        "where table_name = 'fct_orders' and end_snapshot is null) "
-        "and i.end_snapshot is null"
-    )
     with duckdb.connect(str(warehouse.lake.catalog), read_only=True) as connection:
         partition = connection.execute(
             "select c.transform from ducklake_partition_column c join "
-            f"ducklake_partition_info i using (partition_id, table_id) where {live}"
+            "ducklake_partition_info i using (partition_id, table_id) where "
+            "table_id in (select table_id from ducklake_table "
+            "where table_name = 'fct_orders' and end_snapshot is null) "
+            "and i.end_snapshot is null"
         ).fetchall()
         sort = connection.execute(
             "select e.expression from ducklake_sort_expression e join "
-            f"ducklake_sort_info i using (sort_id, table_id) where {live}"
+            "ducklake_sort_info i using (sort_id, table_id) where "
+            "table_id in (select table_id from ducklake_table "
+            "where table_name = 'fct_orders' and end_snapshot is null) "
+            "and i.end_snapshot is null"
         ).fetchall()
     return partition, sort
 

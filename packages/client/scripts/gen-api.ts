@@ -13,7 +13,7 @@ const providerSchema = "#/components/schemas/WarehouseResourceProvider";
 let foundProvider = false;
 const definitions = await openapiTS(source, {
   // The published package stands alone, so the providers stay the literal
-  // union openapi-typescript writes for the enum. The enum must still equal
+  // union openapi-typescript writes for the enum. Those values must still equal
   // the runner's descriptor, which the api checks its answers against.
   transform(schema, { path }) {
     if (path !== providerSchema) return undefined;
@@ -80,7 +80,7 @@ const generated = execFileSync("prettier", ["--stdin-filepath", output], {
 });
 
 // The refusal codes as a value too, so failed() can tell the API's own code
-// from any other body's `error` at run time. The same enum as RefusalCode.
+// from any other body's `error` at run time. The same values as RefusalCode.
 const codesOutput = fileURLToPath(
   new URL("../src/refusal-codes.ts", import.meta.url),
 );

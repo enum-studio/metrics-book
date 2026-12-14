@@ -503,7 +503,7 @@ Beside the limits, compose gives serving the right of way:
   the kernel kills a build before anything that serves.
 - **No IO weight yet.** cgroup v2 `io.weight` needs the BFQ scheduler, which
   most cloud VMs do not run, and Docker ignores it there; `io.max` needs the
-  device's numbers. Disk is in the host sizing spec's second part.
+  device's numbers.
 
 Why this shape:
 
@@ -566,9 +566,15 @@ hands Compose an allowlisted environment and no env file, so anfra keeps its
 floor there while jobs, started with `dc`, is sized; the api, Postgres and
 Cerbos keep their floors and the api its 2 anfra query slots. Widening that allowlist is
 a change to the host launcher's security test, left for its own review.
-Postgres settings, anfra's own, disk and spill, query classes and concurrency,
-`mb check` and `mb verify` reporting, and a serving latency proof under a build
-are the host sizing spec's second part.
+Four more pieces are open issues: Postgres's memory and settings, with the
+build share when it is the warehouse
+([#527](https://github.com/enum-studio/metrics-book/issues/527)), a step that
+runs out of memory saying so
+([#528](https://github.com/enum-studio/metrics-book/issues/528)), drift between
+the host and the sizes in `mb sizing` and `mb verify`
+([#529](https://github.com/enum-studio/metrics-book/issues/529)), and page
+latency measured under a build
+([#530](https://github.com/enum-studio/metrics-book/issues/530)).
 
 Test stacks size the same way: `stack/e2e` and `stack/dev/test-vm.sh` start
 stacks through `mb dev up`, so a proof on the test VM runs with half the VM as
