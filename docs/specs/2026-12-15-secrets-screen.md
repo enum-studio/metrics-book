@@ -87,10 +87,10 @@ succeed. Connecting and sending each have a short timeout, and the thread never
 holds up a lane or a shutdown. A failure logs `secrets.report_unavailable` and
 the error's class, no name and no driver text.
 
-**Where the api does it.** In the server process after start, the same way,
-with a TypeScript twin of the hint rules. `MIGRATOR_DATABASE_URL` is gone from
-that process; it is reported as set, because the container stops before the
-server when the migration has no login.
+**Where the api does it.** In the server process after start, the same way, with
+a TypeScript twin of the hint rules. `MIGRATOR_DATABASE_URL` is gone from that
+process; it is reported as set, because the container stops before the server
+when the migration has no login. With no value to compare, it has no date.
 
 Both implementations run the same table of made-up values and expected hints
 (`apps/cli/src/metrics_book/secrets/screen_hint_cases.json`), so they cannot
@@ -173,12 +173,13 @@ sync or connection name, so a pipeline called `pinterest` is not caught by
 - at least 10 different characters, and both a letter and a digit;
 - its last 8 characters are all letters and digits, and not all digits, so
   `merchant-0001-4821` and `Sommer-Kampagne-Shop-2026` show nothing;
-- it does not decode from base64 to printable text (ASCII 32 to 126), as
-  `user:password` in a basic auth header does. The test runs on the whole value
-  and on each part between dots that has at least 12 characters. In a JWT, which
-  is three parts whose first two each decode to a JSON object, it runs on the
-  third part alone. It takes both base64 alphabets and missing padding, and
-  refuses any other character, so Python and Node agree.
+- it does not decode from base64 to printable text (ASCII 32 to 126, line breaks
+  at the end ignored), as `user:password` in a basic auth header does. The test
+  runs on the whole value and on each part between dots that has at least 12
+  characters. In a JWT, which is three parts whose first two each decode to a
+  JSON object, it runs on the third part alone. It takes both base64 alphabets
+  and missing padding, and refuses any other character, so Python and Node
+  agree.
 
 A JWT passes, and shows the end of its signature. Anything that fails shows
 **No hint**, with the same words whatever the reason. The report does not say
@@ -211,7 +212,10 @@ first 16 bits. The key is derived by HKDF, under the label
 `AUTH_SECRET` for api, `DATABASE_URL` for jobs. The name and the value are kept
 apart in the input by the name's length. A mark:
 
-- is useless without that key, which the database does not hold;
+- is useless without that key, which the database does not hold. The one
+  exception is the key's own mark, which is also the report's key mark: someone
+  who guesses the whole `DATABASE_URL` or `AUTH_SECRET` can test the guess
+  against 16 bits. Both are long random values by default;
 - narrows a guess by at most 16 bits even with the key. That is for each mark:
   one password used under three names gives three, and so does each key change
   that someone keeps a copy of;
@@ -266,7 +270,7 @@ project's files. A name takes the first row that fits:
 | in a connection's `secret_names` | `connections` | the connection |
 | `DBT_ENV_SECRET_*` | `dbt` | dbt models |
 | in `NOTIFICATION_SECRET_NAMES` | `notifications` | the channel |
-| a core name | its `area` in `core.yml`: `sign_in`, `search`, `warehouse`, `app_database`, `monitoring`, `delivery` or `backups` | the containers |
+| a core name | its `area` in `core.yml`: `sign_in`, `search`, `warehouse`, `app_database` (sessions and the report signing key too), `monitoring`, `delivery`, `backups` or `provider` (the Infisical identity) | the containers |
 
 A project name nothing uses shows "Nothing uses this", which is how a leftover
 is found. The page groups by area, project areas first.
@@ -413,7 +417,9 @@ has no hint. Their rules are in the database (rule 3):
   within a minute of the last stored one writes nothing; if its report changed
   it is refused, and the reporter tries again.
 - Its errors are fixed sentences without the row, and callers bind every
-  parameter, so a server with more talkative logging than ours prints no hint.
+  parameter, so an error prints no hint. A server set to log every statement
+  with its parameters would still print four-character hints; ours does not, and
+  the docs say not to turn that on for this database.
 - A hint must match `^[A-Za-z0-9_-]{4}$`, a name `^[A-Z][A-Z0-9_]*$` and at most
   200 characters, a mark `^[0-9a-f]{4}$`. A report has at most 1,000 items.
 - `jobs_rw` may execute the function and select nothing. `api_rw` may execute it
