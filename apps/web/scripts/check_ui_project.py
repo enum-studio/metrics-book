@@ -34,12 +34,14 @@ from psycopg.types.json import Jsonb
 
 from metrics_book.dataset_catalog import catalog_json
 from metrics_book.dev.brand_image import stage_brand
-from metrics_book.model_domains_catalog import FILE as MODEL_DOMAINS_FILE
+from metrics_book.image_dbt import compile_inputs, compiled_models
 from metrics_book.model_domains_catalog import (
+    COMPILED_FILE,
     MANIFEST,
     compiled_manifest,
     model_domains_catalog,
 )
+from metrics_book.model_domains_catalog import FILE as MODEL_DOMAINS_FILE
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import load_project
 from metrics_book.report_catalog import report_catalog_json
@@ -111,13 +113,21 @@ def stage(target: Path) -> None:
         capture_output=False,
         timeout=600,
     )
+    # With a restricted domain the build decides on the models it compiled, without
+    # one on the parse's manifest.
+    record = compiled_models(target, compile_inputs(target))
     manifest = target / MANIFEST
     manifest.parent.mkdir(parents=True, exist_ok=True)
-    manifest.write_text(json.dumps(compiled_manifest(target)))
+    compiled = manifest.parent / COMPILED_FILE
+    if record is None:
+        manifest.write_text(json.dumps(compiled_manifest(target)))
+    else:
+        compiled.write_text(json.dumps(record))
     try:
-        document = model_domains_catalog(target, compile=True)
+        document = model_domains_catalog(target, compiled=compiled)
     finally:
-        manifest.unlink()
+        manifest.unlink(missing_ok=True)
+        compiled.unlink(missing_ok=True)
     (target / "catalog" / MODEL_DOMAINS_FILE).write_text(
         json.dumps(document, separators=(",", ":"))
     )

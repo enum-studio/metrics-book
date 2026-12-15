@@ -239,7 +239,7 @@ def compiled_manifest(root: Path, warehouse: str | None = None) -> Mapping[str, 
 
 
 def model_domains_catalog(
-    root: Path, *, compile: bool = False, compiled: Path | None = None
+    root: Path, *, compiled: Path | None = None
 ) -> dict[str, object]:
     """The file's document, or ExposedError naming everything it refuses.
 
@@ -247,16 +247,13 @@ def model_domains_catalog(
     a relation they read that dbt records no edge for travels or is refused
     (`domains.unresolved_relation`), as in `mb check`. The api build passes
     `compiled`, the jobs image's compile, which must be of exactly these files
-    (`proven_manifest`). `compile` compiles here instead and raises CompileError
-    when dbt cannot."""
+    (`proven_manifest`). Nothing is compiled here."""
     domains = load_domains(root)
     flags = {name: each.restricted for name, each in domains.items()}
     restricted = {name for name, closed in flags.items() if closed}
     manifest: Mapping[str, Any]
     if restricted and (root / DBT_PROJECT).is_file() and compiled is not None:
         manifest = proven_manifest(root, compiled)
-    elif restricted and (root / DBT_PROJECT).is_file() and compile:
-        manifest = compiled_manifest(root)
     else:
         manifest = _manifest(root)
     blocks = aml_blocks(root)
@@ -285,7 +282,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     try:
         document = model_domains_catalog(arguments.root, compiled=arguments.compiled)
-    except (ExposedError, CompileError) as error:
+    except ExposedError as error:
         print(error, file=sys.stderr)
         return 1
     (arguments.output / FILE).write_text(json.dumps(document, separators=(",", ":")))

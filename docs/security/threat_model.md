@@ -2288,8 +2288,9 @@ Crossing: authorization questions, the api's reads and writes.
   `mb build` writes into the api image from the project's `semantic/` datasets
   and `access/domains.yml` (anfra 0.14.2's `show` does not give tags). The
   declared domains and their flags come from `catalog/model_domains.json`,
-  which the project's jobs image writes in its build stage and the api image
-  copies. Both files are root's and mode 0644, so the api cannot change them;
+  which the api build's `model_domains` stage writes, run in the project's jobs
+  image, and the api image copies. Both files are root's and mode 0644, so the
+  api cannot change them;
   the api reads both once at start and does not start with either missing or
   malformed, with a dataset naming a domain the map does not declare, or with
   a dataset flag that differs from the declared one. Cerbos reads
@@ -2365,9 +2366,20 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   (`domains.compiled_outdated`). It never compiles there or falls back to the
   parse's manifest, which has no compiled SQL. What the compile's stage cannot see
   could go stale unnoticed, so a `*-paths` key or a link that leads out of
-  `transform/` stops the build (`build.dbt_path_outside`), in a package too. A
-  model whose relation names depend on the day it compiles keeps the day of the
-  compile, as any built image did before.
+  `transform/` stops the build (`build.dbt_path_outside`), in a package too, and
+  so does a `packages-install-path` other than `dbt_packages`. A path with Jinja,
+  a comment included, or with `..` is refused as it stands, since dbt opens
+  another path than the text shows. `mb check` and the start of `mb build` refuse
+  a path of `dbt_project.yml` with the same code (`metrics_book.dbt_paths`); only
+  the image build checks the links. The clock is an input the checksums do not
+  hold. A model whose relation names depend on the date is decided as it compiled
+  on the day of the kept compile, and that answer lasts until a file in
+  `transform/`, a package, the warehouse type or the core image changes, or
+  Docker's build cache is cleared. Before the compile was kept, the next build of
+  any commit compiled again and refused such a model once its date had come.
+  In between, only an `mb check` of the domains refuses it now, as that compiles on
+  the day it runs, so a model that names relations by date is for the pull
+  request's reviewer to see.
   `compiled_models_security_test.py` proves the refusals, and
   `model_domains_image_security_test.py` proves on a warm cache that a changed
   model, source, dataset or restricted flag gives a new answer.
@@ -2408,9 +2420,10 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
     a function the resolver has never heard of that reads a relation from a
     scalar position (not a table function, not on the refused names) is not
     seen; the build compiles on a stand-in target (`compile`, a nil
-    `MB_RUN_ID`, the build's environment and clock), so any Jinja whose value
-    differs between that compile and the run can compile to a harmless read and
-    run a restricted one: `target.name`, `flags.WHICH`, the run time
+    `MB_RUN_ID`, the build's environment, and the clock of the day Docker's cache
+    first kept that compile, which can be many commits ago), so any Jinja whose
+    value differs between that compile and the run can compile to a harmless read
+    and run a restricted one: `target.name`, `flags.WHICH`, the run time
     (`run_started_at`, `modules.datetime`), `invocation_id`, `--vars` passed
     only at run, an `env_var()` whose value differs between the jobs image's
     build environment and the runner's, and a `ref()` in a branch not taken at

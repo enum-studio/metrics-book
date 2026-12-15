@@ -4,7 +4,8 @@
 A cached step must be given every file its answer depends on: what it is not given
 cannot make it run again. Each command here is one step:
 
-- `paths` holds dbt to `transform/`, the one folder those stages copy.
+- `paths` holds dbt to `transform/`, the one folder those stages copy
+  (`dbt_paths`).
 - `inputs` reduces `stack.yml` and `access/domains.yml` to the two answers the compile
   needs, so any other change to them keeps the compile.
 - `compile` writes the compiled models of a project with a restricted domain, beside
@@ -19,10 +20,11 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
+from metrics_book.dbt_paths import check_dbt_paths, outside
 from metrics_book.model_domains_catalog import (
     COMPILED_FILE,
     COMPILED_VERSION,
@@ -32,58 +34,24 @@ from metrics_book.model_domains_catalog import (
     transform_files,
 )
 from metrics_book.output import codes
-from metrics_book.output.refusal import RefusalError, refuse
-from metrics_book.project import ProjectError, as_refusal, parse_yaml
+from metrics_book.output.refusal import RefusalError
+from metrics_book.project import ProjectError, as_refusal
 from metrics_book.project.domains import DBT_PROJECT, load_domains
 
 INPUTS_FILE = "compile.json"
 
 
-def _outside(field: str, value: str) -> RefusalError:
-    return refuse(
-        codes.BUILD_DBT_PATH_OUTSIDE,
-        "dbt reads files inside transform/ only: the image build caches dbt's work by "
-        "that folder, so a change outside it would be missed",
-        field=field,
-        value=value,
-        suggestion="Move the files into transform/ and write the path out, "
-        "relative to dbt_project.yml and without Jinja.",
-    )
-
-
-def _dbt_paths(document: object) -> Iterator[tuple[str, str]]:
-    """Each folder a dbt_project.yml gives dbt to read: every `*-paths` key, and
-    where its packages are."""
-    for key, value in document.items() if isinstance(document, dict) else ():
-        name = str(key).replace("_", "-")
-        if name.endswith("-paths") or name == "packages-install-path":
-            for path in value if isinstance(value, list) else [value]:
-                yield str(key), str(path)
-
-
 def check_paths(root: Path) -> None:
-    """RefusalError when dbt could read a file outside transform/: through a path of
-    the project's or a package's dbt_project.yml, or through a link."""
-    transform = Path(os.path.abspath(root / "transform"))
+    """RefusalError when dbt could read a file outside transform/: through a link, or
+    through a path of the project's or a package's dbt_project.yml."""
+    transform = root / "transform"
+    real = transform.resolve()
     for directory, folders, files in os.walk(transform, followlinks=False):
         for name in [*folders, *files]:
             path = Path(directory) / name
-            if path.is_symlink() and not path.resolve().is_relative_to(
-                transform.resolve()
-            ):
-                raise _outside(str(path.relative_to(root)), os.readlink(path))
-    for project in (
-        transform / "dbt_project.yml",
-        *sorted(transform.glob("dbt_packages/*/dbt_project.yml")),
-    ):
-        if not project.is_file():
-            continue
-        relative = str(project.relative_to(root))
-        document = parse_yaml(relative, project.read_text(newline=""))
-        for key, value in _dbt_paths(document):
-            target = Path(os.path.abspath(project.parent / value))
-            if "{{" in value or "{%" in value or not target.is_relative_to(transform):
-                raise _outside(f"{relative}:{key}", value)
+            if path.is_symlink() and not path.resolve().is_relative_to(real):
+                raise outside(str(path.relative_to(root)), os.readlink(path))
+    check_dbt_paths(root)
 
 
 def compile_inputs(root: Path) -> dict[str, object]:

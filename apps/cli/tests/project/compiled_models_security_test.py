@@ -9,13 +9,15 @@ model_domains_image_security_test.py proves the same through Docker's warm cache
 import json
 import shutil
 from collections.abc import Callable
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
 from testkit.cache import CHECKOUT
 
-from metrics_book import image_dbt, model_domains_catalog
+from metrics_book import dbt_paths, image_dbt, model_domains_catalog
 from metrics_book.assets import ASSETS
+from metrics_book.dbt_paths import INSTALL_PATH
 from metrics_book.model_domains_catalog import COMPILED_FILE, FILE, MANIFEST, main
 from metrics_book.output import codes
 
@@ -262,6 +264,63 @@ def test_the_compiles_inputs_change_only_with_the_two_answers(
             "model-paths: [../../../semantic]",
             "model-paths",
         ),
+        # dbt renders a comment away, so the text alone looked like a folder inside.
+        (
+            "dbt_project.yml",
+            'macro-paths: [macros, "{# shared #}../jobs/macros"]',
+            "macro-paths",
+        ),
+        (
+            "dbt_packages/helper/dbt_project.yml",
+            'macro-paths: ["{# x #}/jobs/macros"]',
+            "macro-paths",
+        ),
+        # `..` goes up from where the link leads, not from where it stands.
+        (
+            "dbt_project.yml",
+            'macro-paths: [macros, "models/deep/link/../jobs/macros"]',
+            "macro-paths",
+        ),
+        # Rendering drops the line break, which hid the `..` and the link's name.
+        (
+            "dbt_project.yml",
+            'macro-paths: ["models/deep/link/..\\n"]',
+            "macro-paths",
+        ),
+        ("dbt_project.yml", 'macro-paths: ["macros\\r\\n"]', "macro-paths"),
+        ("dbt_project.yml", 'macro-paths: ["\\x2e\\x2e/jobs"]', "macro-paths"),
+        ("dbt_project.yml", "macro-paths: [macros/..]", "macro-paths"),
+        ("dbt_project.yml", "macro-paths: ../jobs/macros", "macro-paths"),
+        ("dbt_project.yml", "macro-paths: [[../jobs/macros]]", "macro-paths"),
+        ("dbt_project.yml", "macro_paths: [../jobs/macros]", "macro_paths"),
+        ("dbt_project.yml", "macro-paths: [~/macros]", "macro-paths"),
+        ("dbt_project.yml", "macro-paths: ['..\\jobs\\macros']", "macro-paths"),
+        ("dbt_project.yml", "macro-paths: ['../*/macros']", "macro-paths"),
+        ("dbt_project.yml", 'macro-paths: [""]', "macro-paths"),
+        # Every other key of dbt 1.12 that names folders to read.
+        *(
+            ("dbt_project.yml", f"{key}: [../jobs]", key)
+            for key in (
+                "analysis-paths",
+                "asset-paths",
+                "data-paths",
+                "docs-paths",
+                "function-paths",
+                "osi-paths",
+                "snapshot-paths",
+                "source-paths",
+                "test-paths",
+            )
+        ),
+        # The paths of packages installed elsewhere would not be read here.
+        *(
+            ("dbt_project.yml", f"packages-install-path: {value}", INSTALL_PATH)
+            for value in (
+                "../jobs/packages",
+                "vendored",
+                "\"{{ env_var('X', 'dbt_packages') }}\"",
+            )
+        ),
     ],
 )
 def test_a_dbt_path_that_leaves_transform_is_refused(
@@ -272,6 +331,8 @@ def test_a_dbt_path_that_leaves_transform_is_refused(
     field: str,
 ) -> None:
     root, _ = project
+    (root / "transform/models/deep").mkdir()
+    (root / "transform/models/deep/link").symlink_to("../..")
     assert image_dbt.main(["paths", str(root)]) == 0
     with (root / "transform" / project_file).open("a") as file:
         file.write(f"\n{line}\n")
@@ -281,6 +342,39 @@ def test_a_dbt_path_that_leaves_transform_is_refused(
     refusal = json.loads(capsys.readouterr().err)
     assert refusal["code"] == codes.BUILD_DBT_PATH_OUTSIDE
     assert refusal["field"] == f"transform/{project_file}:{field}"
+    if field == INSTALL_PATH:
+        assert "packages-install-path: dbt_packages" in refusal["suggestion"]
+
+
+def test_every_folder_key_of_dbt_is_held_to_transform() -> None:
+    """A dbt upgrade that adds a key fails here until someone reads what it does.
+    dbt writes to the target and the log path, which each run sets itself."""
+    from dbt.contracts.project import Project
+
+    keys = {
+        field.metadata.get("alias") or Project.Config.aliases.get(field.name)
+        for field in fields(Project)
+        if field.name.endswith(("_path", "_paths"))
+    }
+
+    held = {
+        name
+        for _, name, _ in dbt_paths._dbt_paths({str(key): "models" for key in keys})
+    }
+    assert keys - held == {"target-path", "log-path"}
+
+
+def test_a_dbt_path_inside_transform_passes(project: tuple[Path, Path]) -> None:
+    root, _ = project
+    (root / "transform/shared").symlink_to("macros")
+    with (root / "transform/dbt_project.yml").open("a") as file:
+        file.write(
+            "\nmodel-paths: [models, ./more/models/]\nmacro-paths: [shared, macros]\n"
+            "docs-paths: ['docs/*', .]\nasset-paths:\nanalysis-paths: []\n"
+            "packages-install-path: ./dbt_packages/\ntarget-path: target\n"
+        )
+
+    assert image_dbt.main(["paths", str(root)]) == 0
 
 
 def test_a_link_that_leaves_transform_is_refused(

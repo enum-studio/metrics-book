@@ -19,7 +19,12 @@ same time, and a failed build names its image. The build keeps its work in
 Docker's build cache, so clearing that cache before each deploy brings the old
 time back. One thing to check before you upgrade: every `*-paths` entry in
 `transform/dbt_project.yml` and every link in `transform/` must stay inside
-`transform/`, without Jinja, or the build stops (`build.dbt_path_outside`).
+`transform/`. Write each path out, without Jinja and without `..`. Set
+`packages-install-path` to `dbt_packages`, or leave it out. Otherwise `mb check`
+and `mb build` refuse the path, and the image build refuses the link
+(`build.dbt_path_outside`). A model whose table names depend on the date is now
+checked against restricted domains as it compiled on the day its files last
+changed, not again on each build.
 
 A dimension written without a `definition` keeps only the policy tags of the
 column of its own name, which is the column it reads. It used to take every tag

@@ -241,6 +241,12 @@ def test_a_change_that_exposes_a_restricted_model_is_refused_on_a_warm_cache(
 ) -> None:
     assert _map(build_stage(restricted_project))["nodes"]["dbt_model:fct_orders"] == []
     _replace(restricted_project, name, old, new)
+    if not kept:
+        # Docker still holds the compile of the last run's same bytes, so each run
+        # writes bytes of its own.
+        comment = "--" if name.endswith(".sql") else "#"
+        with (restricted_project / name).open("a") as file:
+            file.write(f"\n{comment} {uuid4()}\n")
 
     built = build_stage(restricted_project)
 

@@ -1005,10 +1005,14 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   first file that differs. Value: how many differ. Suggestion: run `mb build` again;
   if it refuses again, build once with an empty Docker build cache.
 - `build.dbt_path_outside`: a `*-paths` key of `transform/dbt_project.yml` or of a
-  package, or a link in `transform/`, leads out of `transform/` or is written in
-  Jinja. The jobs image keeps dbt's work until a file in `transform/` changes, so it
-  would miss a change elsewhere. Suggestion: move the files into `transform/` and
-  write the path out.
+  package, or a link in `transform/`, leads out of `transform/`, or the path is
+  written with Jinja or `..`. The jobs image keeps dbt's work until a file in
+  `transform/` changes, so it would miss a change elsewhere. Suggestion: move the
+  files into `transform/` and write the path out. Also `packages-install-path` in
+  `transform/dbt_project.yml` with any value but `dbt_packages`, where the build
+  installs the packages. Suggestion: write `packages-install-path: dbt_packages`,
+  or leave the key out. `mb check` and `mb build` refuse a path before any image is
+  built; a link is refused in the image build.
 - `domains.unresolved_relation`: field `<node>:compiled_code` or
   `<file>:<model or dataset> <name>:@sql`, the relation as value. A project
   model's compiled SQL, or an AML `@sql` fragment, reads a relation that is no
@@ -1041,7 +1045,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-15: `domains.compiled_outdated` and `build.dbt_path_outside` added. The
   jobs image keeps a restricted project's compiled models between builds, so the
   api build refuses a compile of other files than the commit's, and the jobs build
-  refuses a dbt path or link that leaves `transform/`.
+  refuses a dbt path or link that leaves `transform/`. `mb check` and `mb build`
+  refuse the path before any image is built. `mb check` answered such a path with
+  `project.unusable` before.
 - 2026-12-15: `policy_tags.later_run_unread` added, a warning. `mb check`
   cannot compile the SQL a later run of an incremental model builds, so it judged
   only the first build's. `policy_tags.lineage_untagged` now also reads that SQL,

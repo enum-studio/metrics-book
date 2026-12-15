@@ -763,6 +763,31 @@ def test_project_build_validation_checks_locks_only_without_syncs(
             validate_project_build(project)
 
 
+@pytest.mark.parametrize("sync", [False, True])
+def test_a_dbt_path_outside_transform_is_refused_before_any_image(
+    acme: Path, sync: bool
+) -> None:
+    """The jobs image's build refuses it too, but that runs at deploy."""
+    from metrics_book.dev.images import validate_project_build
+    from metrics_book.output.refusal import RefusalError
+    from metrics_book.project import load_project
+
+    project = load_project(acme)
+    if sync:
+        project = replace(project, syncs=(None,))  # type: ignore[arg-type]
+    with (acme / "transform/dbt_project.yml").open("a") as file:
+        file.write('\nmacro-paths: [macros, "../jobs/macros"]\n')
+
+    with pytest.raises(RefusalError) as caught:
+        validate_project_build(project)
+
+    (refusal,) = caught.value.refusals
+    assert refusal.code == "build.dbt_path_outside"
+    assert refusal.field == "transform/dbt_project.yml:macro-paths"
+    assert refusal.value == "../jobs/macros"
+    assert "into transform/" in str(refusal.suggestion)
+
+
 def layer(service: str) -> list[str]:
     return ["docker", "build", "--file", f"stack/{service}.Dockerfile", "."]
 
@@ -831,3 +856,62 @@ def test_a_failed_image_is_named_and_leaves_no_build_running(
     # Each image's output is in one piece, whatever ran beside it.
     lines = [line.split()[0] for line in capsys.readouterr().err.splitlines()]
     assert len(list(groupby(lines))) == len(started)
+
+
+def test_an_interrupt_of_mb_alone_stops_every_running_build(tmp_path: Path) -> None:
+    """Ctrl-C in a terminal reaches docker itself. A supervisor's interrupt reaches
+    only mb, so mb runs in a session of its own here and is the one signalled."""
+    import os
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    docker = tmp_path / "docker"
+    docker.write_text(
+        f"#!{sys.executable}\nimport os, pathlib, sys, time\n"
+        "name = pathlib.Path(sys.argv[sys.argv.index('--file') + 1]).stem\n"
+        "pathlib.Path(name + '.writing').write_text(str(os.getpid()))\n"
+        "os.rename(name + '.writing', name + '.pid')\n"
+        "if name != 'jobs':\n    time.sleep(120)\n"
+    )
+    docker.chmod(0o755)
+    services = ["jobs", "api", "anfra", "cerbos"]
+    script = (
+        "import signal, pathlib\n"
+        "from metrics_book.dev import images, process\n"
+        # A parent that ignores the signal, as a test worker may, hands that on.
+        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+        "process.validate_lock = lambda _: None\n"
+        "images.build_layers(process.SubprocessExecutor(), "
+        f"{[layer(each) for each in services]!r}, pathlib.Path('.'))\n"
+    )
+    mb = subprocess.Popen(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": str(tmp_path)},
+        stdin=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + 90
+        while len(list(tmp_path.glob("*.pid"))) < len(services):
+            assert mb.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        os.kill(mb.pid, signal.SIGINT)
+        _, errors = mb.communicate(timeout=60)
+    finally:
+        left = []
+        for each in tmp_path.glob("*.pid"):
+            try:
+                os.kill(int(each.read_text()), signal.SIGKILL)
+                left.append(each.stem)
+            except ProcessLookupError:
+                pass
+        mb.kill()
+        mb.wait()
+
+    assert left == []
+    assert "KeyboardInterrupt" in errors

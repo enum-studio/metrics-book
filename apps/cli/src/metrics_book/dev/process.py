@@ -17,6 +17,16 @@ from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, as_refusal
 
 BUILD_OUTPUT_LOCK = threading.Lock()
+# The docker builds of this process that run now and were not told to stop.
+RUNNING_BUILDS: set[subprocess.Popen[str]] = set()
+
+
+def stop_builds() -> None:
+    """Ask each running docker build to stop, once: asked again and again, docker
+    quits at once instead of ending its build first."""
+    for build in tuple(RUNNING_BUILDS):
+        RUNNING_BUILDS.discard(build)
+        build.terminate()
 
 
 class CaptureTimeoutError(DevError):
@@ -128,7 +138,7 @@ class SubprocessExecutor:
                     validate_lock(cwd)
                 except ProjectError as error:
                     raise as_refusal(error, exit_code=1) from error
-            completed = subprocess.run(
+            with subprocess.Popen(
                 argv,
                 cwd=cwd,
                 stdin=subprocess.DEVNULL,
@@ -137,25 +147,32 @@ class SubprocessExecutor:
                 stderr=subprocess.STDOUT if building else None,
                 text=True,
                 errors="replace",
-                check=False,
-            )
+            ) as process:
+                if building:
+                    RUNNING_BUILDS.add(process)
+                try:
+                    output, _ = process.communicate()
+                except BaseException:
+                    # As subprocess.run does when it is interrupted.
+                    process.kill()
+                    raise
+                finally:
+                    RUNNING_BUILDS.discard(process)
         except FileNotFoundError as error:
             raise DevError(f"{argv[0]} is not installed or not on PATH") from error
         if building:
             # Images build side by side: each one's output stays in one piece.
             with BUILD_OUTPUT_LOCK:
-                sys.stderr.write(completed.stdout)
-        if completed.returncode != 0:
+                sys.stderr.write(output)
+        if process.returncode != 0:
             raise DevError(
-                f"{' '.join(argv[:2])} exited with {completed.returncode}; "
+                f"{' '.join(argv[:2])} exited with {process.returncode}; "
                 "its output is above",
                 field="process.exit_code",
-                value=completed.returncode,
+                value=process.returncode,
                 suggestion="Read the child diagnostics above, "
                 "correct the configuration and retry",
-                output="\n".join(completed.stdout.splitlines()[-60:])
-                if building
-                else "",
+                output="\n".join(output.splitlines()[-60:]) if building else "",
             )
 
     def capture(
