@@ -88,6 +88,7 @@ export function useMetricSheetSearch() {
           return next;
         },
         replace: current !== undefined,
+        resetScroll: false,
       });
     },
     [navigate, current],

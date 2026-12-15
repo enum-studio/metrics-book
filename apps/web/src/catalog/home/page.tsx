@@ -220,6 +220,18 @@ function Overview({ tree }: { tree: Tree }) {
             linked
             title={
               <Link
+                to="/catalog/pages"
+                className={`row-link ${LINK_CARD_TARGET}`}
+              >
+                Pages
+              </Link>
+            }
+            note="See every team's pages in one list."
+          />
+          <Panel
+            linked
+            title={
+              <Link
                 to="/catalog/models"
                 className={`row-link ${LINK_CARD_TARGET}`}
               >
