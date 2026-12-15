@@ -312,6 +312,15 @@ def test_a_setting_out_of_range_is_refused(value: str) -> None:
     assert refusal.code == "map_tiles.setting_invalid"
 
 
+def test_the_limit_stops_at_what_a_fetch_can_read_in_its_deadline() -> None:
+    four = 4 * 1024**3
+    assert map_tiles.max_bytes({"MAP_TILES_MAX_BYTES": str(four)}) == four
+    refusal = refused(
+        lambda: map_tiles.max_bytes({"MAP_TILES_MAX_BYTES": str(four + 1)})
+    )
+    assert refusal.code == "map_tiles.setting_invalid"
+
+
 def test_a_tile_that_opens_without_end_or_breaks_off_is_refused() -> None:
     for data in (zipped(b"\0" * (map_tiles.TILE_PLAIN_BYTES + 1)), OCEAN[:-3]):
         refusal = refused(

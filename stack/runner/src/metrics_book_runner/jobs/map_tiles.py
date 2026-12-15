@@ -26,7 +26,8 @@ from metrics_book_runner.refusals import StepRefusal
 
 MAX_BYTES_SETTING = "MAP_TILES_MAX_BYTES"
 DEFAULT_MAX_BYTES = 1024**3
-MAX_BYTES_RANGE = (64 * 1024**2, 64 * 1024**3)
+# The most a fetch can read within its deadline.
+MAX_BYTES_RANGE = (64 * 1024**2, 4 * 1024**3)
 # Ids and offsets are held in memory until the download is planned.
 MAX_TILES = 1_000_000
 # The largest real tile opens to well under 4 MiB; a browser opens each one.
