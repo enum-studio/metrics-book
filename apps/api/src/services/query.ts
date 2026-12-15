@@ -2534,9 +2534,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
           ...(error instanceof ServiceError && { code: error.code }),
         });
       };
-      // A dataset the reader may not query is the query's own to refuse, so a
-      // withheld metric's audit row says allow only where Cerbos did.
+      // A dataset the reader may not query, or whose row policy is not the
+      // published one, is the query's own to refuse, so a withheld metric's
+      // audit row says allow only where that query's would.
       const decided = new Map<string, Promise<boolean>>();
+      const matches = rowPolicyOnce();
       const mayQuery = (dataset: string) => {
         let allowed = decided.get(dataset);
         if (allowed === undefined) {
@@ -2546,7 +2548,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             const [answer] = await authorizer.authorize(principal, "query", [
               { kind: "dataset", id: dataset, attr },
             ]);
-            return answer === true;
+            return answer === true && (await matches(dataset));
           })().catch((error: unknown) => {
             failed(error);
             return false;

@@ -388,7 +388,7 @@ export default function Table(props: BlockProps) {
     if (refused !== undefined) {
       const title = withheldTitle(refused);
       return (
-        <span className="block text-right">
+        <span className={column.bar ? "block" : "block text-right"}>
           <span
             className={MASKED_VALUE}
             title={title}

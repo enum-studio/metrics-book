@@ -73,7 +73,7 @@ export default function PivotBlock(props: BlockProps) {
       );
       // Until the read says what it withholds, a picked metric may be the one
       // it answers, so nothing is asked for beside it.
-      return viewer == null || (planned ? read === null : held === null)
+      return viewer == null || read === null || (!planned && held === null)
         ? { ...query, enabled: false }
         : query;
     }),

@@ -4042,6 +4042,8 @@ describe("a metric no aggregate of may reach the reader", () => {
           "0.1 table",
           "0.2 pivot:0:cells",
           "0.3 profit_and_loss:0:current",
+          // Its columns answer by place, so only a refusal shows it held.
+          "0.3 profit_and_loss:columns:0",
           "0.4 table",
           "0.5 table",
         ]),
@@ -4095,6 +4097,59 @@ describe("a metric no aggregate of may reach the reader", () => {
       } finally {
         down.mockRestore();
       }
+      // A dataset the reader may not query: its own query refuses it.
+      const decide = authorizer.authorize.bind(authorizer);
+      const refused = vi
+        .spyOn(authorizer, "authorize")
+        .mockImplementation((who, action, resources) =>
+          action === "query"
+            ? Promise.resolve(resources.map(() => false))
+            : decide(who, action, resources),
+        );
+      const withholding = queries.metricWithholding?.(viewer);
+      const requestId = randomUUID();
+      try {
+        expect(
+          await withholding?.withheld(GROSS.dataset, GROSS.metric),
+        ).toBeNull();
+        await withholding?.record(requestId);
+      } finally {
+        refused.mockRestore();
+      }
+      const rows = await migrator.query(
+        "select 1 from audit_event where request_id=$1",
+        [requestId],
+      );
+      expect(rows.rows).toEqual([]);
+    });
+  });
+
+  it("writes one audit row for the metrics of a dataset one tag withholds", async () => {
+    await withCost(async () => {
+      // afterEach takes the tag off net sales again.
+      await migrator.query(
+        `update catalog_node set attrs = attrs || '{"policy_tags":["cost"]}'::jsonb where id=$1`,
+        [METRIC],
+      );
+      const withholding = services().queries.metricWithholding?.(
+        person(["viewer"]),
+      );
+      const requestId = randomUUID();
+      for (const { dataset, metric } of [GROSS, SALES])
+        expect(await withholding?.withheld(dataset, metric)).not.toBeNull();
+      await withholding?.record(requestId);
+      // What is recorded is not recorded again.
+      await withholding?.record(requestId);
+      const rows = await migrator.query<{ metrics: string[]; after: unknown }>(
+        "select metrics, after from audit_event where request_id=$1",
+        [requestId],
+      );
+      expect(rows.rows).toEqual([
+        {
+          metrics: [GROSS.metric, SALES.metric],
+          after: { unmasked: [], masked: [cost.tag] },
+        },
+      ]);
     });
   });
 });
