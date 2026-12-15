@@ -9907,7 +9907,13 @@ Extends "Period records and budget owners". The decision is in
   against that column and filter it to one metric. That query, a metric that
   reads the column or a plan metric under another name, a sync and the mart's
   preview follow the column's tag alone. A project that restricts a metric with
-  targets puts its targets in a column of their own and tags it. A metric
+  targets puts its targets in a column of their own and tags it. `mb check`
+  warns with `policy_tags.target_untagged` where it can trace the metric and its
+  plan column. The warning guards nothing at runtime and reads the files alone.
+  It misses a metric withheld through a key it joins on, a column no dbt YAML
+  declares, a `type: 'query'` model or a function the catalog does not know, and
+  the same targets in the marts and
+  models above the plan. A metric
   added by a publish is covered from the next catalog sync. A plan metric in
   another dataset than its metric is open to that dataset's readers, unless a
   policy tag withholds the metric.

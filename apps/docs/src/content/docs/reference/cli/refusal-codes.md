@@ -236,6 +236,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.package_hook` | current |
 | `policy_tags.rollback_unrecorded` | current |
 | `policy_tags.split_by_tagged` | current |
+| `policy_tags.target_untagged` | current |
 | `policy_tags.undeclared` | current |
 | `policy_tags.upstream_untagged` | current |
 | `policy_tags.value_order_tagged` | current |
@@ -891,6 +892,18 @@ a policy tag. The split's value is published to the warehouse as
 that column of `raw_records.<type>` with the same tags, or to split by an
 untagged breakdown.
 
+`policy_tags.target_untagged`, a warning that never fails the check: field
+`semantic/<file>:<dataset>.plan_<metric>`, value the plan mart's column. A
+policy tag withholds a metric, the metric takes targets or has a plan metric,
+and they are published in a column without that tag. The API withholds the metric's plan metrics, but a
+reader of the dataset can query the column itself and read the targets. A metric
+without a plan metric is named by its own field and the column the other plan
+metrics share. A metric whose value the tag leaves open, such as a total under
+`aggregates: allowed`, gives no warning. The suggestion is a column of their own
+for that metric's targets, with the tag. It puts today's SQL of the plan mart in
+an `int_` model, with the tests on its targets, and selects the mart from it, so
+`mb check` can trace the new column.
+
 `policy_tags.value_order_tagged`: field
 `semantic/metric_values.yml:value_order.<dimension>`, value the dimension. The
 order lists values a policy tag masks, and it reaches every reader of a page
@@ -1044,6 +1057,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-15: `policy_tags.target_untagged` added, a warning. A metric a policy
+  tag withholds takes targets, and the plan mart publishes them in a column
+  without that tag.
 - 2026-12-15: `pages.hint_too_long` and `pages.hint_needs_title` added for a
   page's `hint:`: at most 400 characters, and on a section only beside a title.
   `pages.prose_block` added. `mb check` refuses a `prose` block on a page that is

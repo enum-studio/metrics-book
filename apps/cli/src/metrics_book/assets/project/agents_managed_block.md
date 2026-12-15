@@ -482,7 +482,8 @@ private detail in either.
   reads none of its targets and sets none, whatever role sets targets. The
   targets of all metrics share one column in the plan mart, which keeps its own
   tag. Tag a metric that has targets, and give its targets a tagged column of
-  their own there.
+  their own there. `mb check` warns where it can trace the gap
+  (`policy_tags.target_untagged`), and its suggestion says how to close it.
 - The catalog sync runs the same check after each build. A column it refuses
   is locked in the catalog and refused to every caller, admins included, with
   `policy_tags.lineage_untagged`, the column, the upstream tagged column and
