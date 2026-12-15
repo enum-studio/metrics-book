@@ -79,6 +79,7 @@ An omitted setting keeps its default.
 | `semantic.look_alike_links` | On | Off only | Yes |
 | `semantic.label_folds` | None | Lowercase non-ASCII letter to 1-3 lowercase ASCII letters | No |
 | `semantic.label_stop_words` | None | Extra ASCII words ignored in label comparisons | No |
+| `pages.prose_blocks` | `anywhere` | `anywhere`, or `guides_only` to refuse a `prose` block on any page but a guide | No |
 
 Prefixes, suffixes, words and tag keys are at most 16 characters.
 Model and boolean prefixes are a lowercase letter followed by lowercase letters
@@ -148,6 +149,7 @@ and one exact target; wildcards are refused.
 | `metrics.*`, `semantic.look_alike_links` | `name: <dataset>.<metric>` |
 | `semantic.label_matches_name` | `name: <model>.<dimension>` or `<dataset>.<metric>` |
 | `sql.*` except `sql.line_length` | `path: <source-file>` |
+| `pages.prose_blocks` | `path: pages/<page>.yml` |
 
 A model prefix exception waives the name shape, including `__`, but keeps layer
 folders, unit tests and mart contracts.

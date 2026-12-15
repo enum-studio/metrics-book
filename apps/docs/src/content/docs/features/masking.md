@@ -13,6 +13,10 @@ A project declares its own tags in `access/policy_tags.yml`, each with a mask an
 - `mb tags apply` tags a column. `mb check` refuses a column built from a tagged one unless it carries the tag or declassifies it with a reason.
 - A hash is keyed with a secret from your server, so hashing a list of guesses does not match it. For a column with few values, use `null`, `constant` or `deny`.
 
+## See what is masked
+
+Policy tags in the catalog lists every tag, what people without access see instead, and how many columns, fields and metrics carry it. A tag's page says when to use it, where it sits, and whether you see the real values or the mask. Once you are signed in it also names the roles that see the real values, and administrators see the people who hold them. The page follows your own access: it never names or counts a model you may not see.
+
 ## Learn more
 
 - [Masking on metricsbook.io](https://metricsbook.io/govern/masking/)

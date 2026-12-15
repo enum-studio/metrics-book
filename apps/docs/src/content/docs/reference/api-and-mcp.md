@@ -27,6 +27,8 @@ All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
 | `get_report`    | `path`                                                  | `GET /reports/{path}`                |
 | `list_labels` | none | `GET /labels` |
 | `get_label` | `name` | `GET /labels/{name}` |
+| `list_policy_tags` | none | `GET /catalog/policy-tags` |
+| `get_policy_tag` | `name` | `GET /catalog/policy-tags/{name}` |
 | `get_page` | optional `path`, `filters`, `parameter` | `GET /shell` for visible Pages in `groups[].pages[]`; `POST /pages/{path}/export` with `format: markdown` to read |
 | `my_metrics` | optional `compare`, `limit`, `cursor` | `GET /me/metrics` |
 | `ask_question` | `resource_kind`, `resource_key`, `title`, optional `body` | `POST /questions` |
@@ -56,6 +58,8 @@ assigned on the metric. Reassigning the metric updates who receives future alert
 Search returns small anchors with names, summaries, aliases, scores and template provenance. It defaults to 10 hits, with a maximum of 50. REST takes comma-separated `kinds` and textual booleans; MCP uses arrays and booleans.
 
 Labels organize resources and never decide access. `list_labels` returns each label the project declares in `labels.yml`, with when to use it and how many resources you may see carry it, by kind. `get_label` lists those resources: catalog nodes, and the pages, syncs, alerts, actions and record types, each decided by the rule that already shows it to you. A resource you may not see is neither counted nor named, and an undeclared label answers like a missing one. Pass `labels` to `search` (REST: `labels=shopify,sales`) to keep hits carrying any of the given labels; each anchor returns its `labels`. Catalog, page, sync, alert, action and record type answers carry `labels` too.
+
+Policy tags mark the columns that not everyone may read. `list_policy_tags` returns each tag the project declares in `access/policy_tags.yml`, with its mask, whether totals still work, whether it is masked for you, and how many columns, fields and metrics you may see carry it. It also lists the columns the catalog flagged, each with a `suggestion`. `get_policy_tag` adds when the tag applies, everything you may see that carries it, the columns that were declassified with their reasons, and the roles whose policy sees the real values. Carriers you may not see are neither counted nor named, and a `suggestion` or reason that names one is replaced. A caller who is not signed in gets no roles and no owner. An owner's email address goes only to a person's own browser session and the CLI; a team name goes to everyone signed in. An admin reads the people and service accounts who see a tag's real values at `GET /admin/policy-tags/{tag}/people`, with a browser session or the CLI.
 
 Use detail tools before a query. A metric answer includes its definition, guidance, dataset, format, terms, reports, lineage summary and freshness. Dataset detail gives models, relationships and available fields. Lineage accepts `direction` of `up`, `down` or `both`, and `level` of `table` or `column`; depth defaults to 3, at most 10.
 

@@ -18,6 +18,7 @@ import {
   type Report,
 } from "../reports/data";
 import { brandQuery, parseBrand } from "./brand";
+import { meQuery } from "./theme";
 import { DEFAULT_LOOK } from "./brand-look.fixture";
 import { type Tree, treeQuery } from "../api/catalog";
 import {
@@ -275,6 +276,7 @@ describe("the catalog tree", () => {
       "dbt models",
       "Data sources",
       "Reverse ETL",
+      "Policy tags",
       "Catalog",
     ]);
     expect(
@@ -492,6 +494,44 @@ describe("the catalog tree", () => {
     expect(labels).toEqual(["Profit", "Sales", "Other"]);
     expect(item("Orders").getAttribute("aria-current")).toBe("page");
   });
+
+  it.each([
+    ["/catalog/metrics", treeQuery.queryKey],
+    ["/reports", reportsQuery.queryKey],
+  ])(
+    "says in one quiet line that the list on %s cannot be read",
+    async (path, key) => {
+      vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+        Promise.resolve(
+          Response.json(
+            {
+              error: {
+                kind: "policy_tags.lineage_gap",
+                message: "A raw refusal",
+              },
+            },
+            { status: 403 },
+          ),
+        ),
+      );
+      await open(path, TREE, {}, (client) => {
+        client.removeQueries({ queryKey: key, exact: true });
+        client.removeQueries({ queryKey: meQuery.queryKey });
+        client.setDefaultOptions({
+          queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+        });
+      });
+      await vi.waitFor(() => {
+        expect(
+          document.querySelector("aside [data-panel-unavailable]")?.textContent,
+        ).toBe("Not available right now");
+      });
+      expect(document.querySelector("aside [role=alert]")).toBeNull();
+      expect(document.querySelector("aside")?.textContent).not.toContain(
+        "A raw refusal",
+      );
+    },
+  );
 
   it("keeps a loaded tree when a background refetch fails", async () => {
     const { queryClient } = await open("/catalog/metrics");

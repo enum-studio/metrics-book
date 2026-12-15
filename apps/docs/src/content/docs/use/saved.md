@@ -11,6 +11,12 @@ jobs: [{ title: Save a view, line: Keep a dashboard's filters to open again late
 
 [Your space](app:/saved) is the first choice of the Team switcher. Make a section with "New section", such as Monday morning, and put what you read then in it. Only you see your space.
 
+## Choose the key numbers on your home
+
+Press Customize beside Key numbers on your home. Search for a metric by its name, its area or another name it goes by, and press Enter to add it. Drag a row by its handle to move it, or use the arrow keys while the handle has focus. Nothing changes until you press Save.
+
+Until you have pinned a metric, your list starts as the numbers your project chose. "Back to the standard numbers" brings those back. Home shows 8 numbers, so with 8 chosen you remove one before you add another. A metric you pin from its own page joins your list, and after the eighth it shows its name only. If it is your first, it takes the place of your project's numbers.
+
 ## Add a whole page or one block of it
 
 Press Save in a page's, a report's or a metric's header to pin it to your home, in your order, or to put it in a section. `P` pins or unpins it at once.

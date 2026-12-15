@@ -15,6 +15,7 @@ import { useNavigate, useLocation } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { SeriesScope } from "../../charts/hover-sync";
 import { verdict, type Direction } from "../../charts/change";
+import { lastToDate, type ToDate } from "../../charts/to-date";
 import { ReportLine } from "./deferred";
 import type { Marker } from "../../charts/line";
 import { pagesSearch } from "../../url-state";
@@ -50,6 +51,7 @@ import {
   type Grain,
   type Point,
 } from "./data";
+import { BlockToolsHint } from "../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "./large-view";
 import { BlockEmpty, BlockFailure } from "./state";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
@@ -119,6 +121,7 @@ export function TrendTable({
   better,
   whole = false,
   keep = false,
+  toDate,
 }: {
   label: string;
   grain: Grain;
@@ -132,6 +135,8 @@ export function TrendTable({
   whole?: boolean;
   /** No large view holds the columns a narrow block gives up. */
   keep?: boolean;
+  /** The step that holds only part of its days. */
+  toDate?: ToDate;
 }) {
   const compared = previous.length > 0;
   return (
@@ -159,7 +164,14 @@ export function TrendTable({
           <DataRow
             key={point.date}
             cells={[
-              calendarDate(point.date, grain),
+              toDate?.category === point.date ? (
+                <>
+                  {calendarDate(point.date, grain)}{" "}
+                  <span className="text-ink-muted">{toDate.words}</span>
+                </>
+              ) : (
+                calendarDate(point.date, grain)
+              ),
               formatValue(point.value, format, brand),
               ...(compared
                 ? [
@@ -299,6 +311,11 @@ function TrendLine({
     () => trend.data?.current.map((point) => point.date) ?? [],
     [trend.data],
   );
+  const { period, range } = filters;
+  const toDate = useMemo(
+    () => lastToDate(trend.data?.current ?? [], grain, { period, range }),
+    [trend.data, grain, period, range],
+  );
   const markers = useMemo(
     () => markersOn(categories, visibleNotes ?? []),
     [categories, visibleNotes],
@@ -366,6 +383,7 @@ function TrendLine({
             better={better}
             whole={whole}
             keep={!large.offered}
+            toDate={toDate}
           />
         ) : (
           <ReportLine
@@ -382,6 +400,7 @@ function TrendLine({
             better={better}
             scope={whole ? undefined : seriesScope}
             zoom
+            toDate={toDate}
           />
         )}
         <TrendNotes notes={shownNotes} />
@@ -483,6 +502,7 @@ export default function Trend(props: BlockProps) {
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center gap-2 self-end">
         {viewSwitch}
+        <BlockToolsHint />
         <LargeViewButton large={large} disabled={!drawn} />
       </div>
       {metrics.length > CHOICES && (

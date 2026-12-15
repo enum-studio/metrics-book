@@ -700,6 +700,34 @@ This stops being right if tables routinely show more than 1,000 rows that
 need a total, or if anfra lets a query name the rows another query returned;
 then the read should plan the total as a dependent part on the server.
 
+## A page explains itself in hints
+
+A reader comes to a dashboard for its numbers, so the text that explains them
+waits behind a (?) beside the title (`hint:` on the page, a section or a block)
+instead of standing between the blocks. The same words serve an agent, which
+cannot open anything: the page read carries each hint, and Markdown and MCP
+print it as a quote under what it explains.
+
+PDF, PowerPoint, previews and Present draw neither the (?) nor the text. A (?)
+nobody can open is noise, and a list of footnotes would bring back the
+paragraphs the page was freed of.
+
+A hint takes links to metrics as `prose` does, and a link names a metric. The
+page catalog resolves those links at build (`hint_metrics`), and the API leaves
+out a hint whose linked metric belongs to a dataset the reader may not describe.
+It leaves out the hint alone: a `prose` block is dropped whole because it is the
+text, while a hint's block shows numbers the reader may see. The list itself is
+never sent. A hint's `[[name]]` counts wherever it stands, in code and beside an
+escaped bracket too. A metric written as plain words is not a link, and
+review of the page file is what keeps such words fit for everyone who reads it.
+
+The limit is 400 characters, about three sentences. Longer text is a guide or a
+metric's definition. `pages.prose_blocks: guides_only` is off by default because
+existing pages use `prose` freely and a project chooses its own house style.
+
+This stops being right if readers print pages as their main way of reading them,
+or if an export can carry notes of its own, such as a slide's speaker notes.
+
 ## A number withheld from the reader
 
 A policy tag with `aggregates: deny` refuses every aggregate over its column

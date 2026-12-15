@@ -192,7 +192,14 @@ def main(
                         else {}
                     ),
                     **(
-                        {"rule_id": problem.rule_id, "name": problem.name}
+                        {
+                            "rule_id": problem.rule_id,
+                            **(
+                                {"name": problem.name}
+                                if problem.exception_path is None
+                                else {"path": problem.exception_path}
+                            ),
+                        }
                         if house_style
                         else {}
                     ),

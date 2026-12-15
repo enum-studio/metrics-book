@@ -699,6 +699,51 @@ it("hides a built-in dimension-only table whose inferred dataset cannot be descr
   ]);
 });
 
+it("drops a hint that links a metric the reader may not describe, and keeps what it explains", async () => {
+  const built = build([]);
+  const secret = (where: string) => ({
+    hint: `${where} leaves out [[margins.margin]].`,
+    hint_metrics: [hiddenMetric],
+  });
+  const plain = { hint: "Counts [[orders]].", hint_metrics: [metric] };
+  const hinted = {
+    ...page("hinted", "Hinted", "everyone"),
+    ...secret("The page"),
+  };
+  hinted.sections = [
+    {
+      title: "Orders",
+      ...secret("The section"),
+      blocks: [
+        { kpi_tiles: { metrics: [metric], ...secret("The block") } },
+        { trend: { metrics: [metric], ...plain } },
+      ],
+    },
+  ];
+  const app = application(built.auth, real, { ...catalog, pages: [hinted] });
+  const viewer = await signIn(built, ["viewer"]);
+  const answer = await body(await get(app, "/pages/hinted", viewer));
+  expect(answer.hint).toBeUndefined();
+  expect(answer.sections).toEqual([
+    {
+      title: "Orders",
+      blocks: [
+        { kpi_tiles: { metrics: [metric] } },
+        { trend: { metrics: [metric], hint: plain.hint } },
+      ],
+    },
+  ]);
+  expect(JSON.stringify(answer)).not.toContain("margin");
+  const admin = await body(
+    await get(app, "/pages/hinted", await signIn(built, ["admin"])),
+  );
+  expect(admin.hint).toBe(secret("The page").hint);
+  expect(JSON.stringify(admin)).toContain(secret("The section").hint);
+  expect(JSON.stringify(admin)).toContain(secret("The block").hint);
+  // The list of linked metrics is the API's own working, never an answer.
+  expect(JSON.stringify(admin)).not.toContain("hint_metrics");
+});
+
 it("drops a table that joins a dataset the reader may not describe, and names none of its metrics", async () => {
   const built = build([]);
   const joined = page("joined", "Joined", "everyone");
