@@ -1201,6 +1201,7 @@ it.each(["viewer", "sales_viewer", "admin", "none", "service"])(
 
 it.each([
   ["GET", "/admin/people"],
+  ["GET", "/admin/access/roles"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
   ["GET", "/me/connections"],

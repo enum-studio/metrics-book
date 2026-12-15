@@ -254,6 +254,7 @@ export const openApiApp = createApp({
   adminPeople: {
     title: notCalled,
     people: notCalled,
+    accessRoles: notCalled,
     accessTest: notCalled,
     serviceAccounts: notCalled,
     own: () => ({ list: notCalled, revoke: notCalled, signOut: notCalled }),
@@ -464,6 +465,7 @@ export const contractDependencies = {
   adminPeople: {
     title: invalidInput,
     people: invalidInput,
+    accessRoles: invalidInput,
     accessTest: invalidInput,
     serviceAccounts: invalidInput,
     own: () => ({

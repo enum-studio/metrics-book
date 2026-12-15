@@ -68,13 +68,27 @@ async function signIn(email: string) {
  */
 const SCREEN_LOADED_MS = 30_000;
 
-async function give(page: Page, email: string, roles: string) {
+/** The modal in front, named by its title. */
+const modal = (page: Page, name: string) =>
+  page.getByRole("dialog", { name, exact: true });
+
+async function give(page: Page, email: string) {
   await page
-    .getByLabel("Email address", { exact: true })
-    .fill(email, { timeout: SCREEN_LOADED_MS });
-  await page.getByLabel("Sign-in provider").fill("dev");
-  await page.getByLabel("Roles", { exact: true }).fill(roles);
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+    .getByRole("button", { name: "Add person" })
+    .click({ timeout: SCREEN_LOADED_MS });
+  const form = modal(page, "Add person");
+  await form.getByLabel("Email address").fill(email);
+  await form.getByLabel("Signs in with").fill("dev");
+  await form.getByRole("checkbox", { name: /^Viewer/u }).check();
+  await form.getByRole("button", { name: "Add person" }).click();
+}
+
+/** Opens a person's panel from the list. */
+async function openPerson(page: Page, email: string) {
+  await page
+    .getByRole("button", { name: email, exact: true })
+    .click({ timeout: SCREEN_LOADED_MS });
+  return modal(page, email);
 }
 
 /** Whether a list shows a card per row, as it does where it is narrower than 56rem. */
@@ -102,8 +116,8 @@ async function suspend(page: Page, email: string) {
 /** A person with a live viewer rule and a user row, made through the screen. */
 async function viewer(page: Page, email: string) {
   await page.goto("/admin/people");
-  await give(page, email, "viewer");
-  await check(page.getByText(`Invited ${email}.`)).toBeVisible();
+  await give(page, email);
+  await check(modal(page, `${email} is invited`)).toBeVisible();
   const { own, status } = await signIn(email);
   expect(status).toBe(200);
   await page.reload();
@@ -113,80 +127,86 @@ async function viewer(page: Page, email: string) {
 it("invites a person, who signs in, then edits, refuses a stale edit and the last admin, and revokes", async () => {
   const page = await context.newPage();
   await page.goto("/admin/people");
-  await give(page, "guest@example.com", "viewer");
-  const invited = page.getByRole("status").filter({
-    hasText: "Invited guest@example.com.",
-  });
+  await give(page, "guest@example.com");
+  const invited = modal(page, "guest@example.com is invited");
   await check(invited).toContainText("No email was sent");
   await check(invited).toContainText(`${stack.baseURL}/sign-in`);
-  const invitations = page.getByRole("table", { name: "Invitations" });
-  await check(
-    invitations.getByRole("rowheader", {
-      name: "guest@example.com",
-      exact: true,
-    }),
-  ).toBeVisible();
+  await invited.getByRole("button", { name: "Done" }).click();
+  const row = page
+    .getByRole("table", { name: "People" })
+    .getByRole("row")
+    .filter({ hasText: "guest@example.com" });
+  await check(row).toContainText("Invited");
+
+  // A waiting invitation's roles can change; its attributes stay as they were.
+  let panel = await openPerson(page, "guest@example.com");
+  await panel.getByRole("button", { name: "Change roles" }).click();
+  let form = modal(page, "Change roles of guest@example.com");
+  await form.getByRole("checkbox", { name: /^Ops reader/u }).check();
+  await form.getByRole("button", { name: "Save" }).click();
+  await check(form).toHaveCount(0);
+  await check(panel).toContainText("Ops reader");
 
   const { own: guest, status } = await signIn("guest@example.com");
   expect(status).toBe(200);
   await page.reload();
-  await check(
-    page
-      .getByRole("table", { name: "People" })
-      .getByRole("rowheader", { name: "guest@example.com", exact: true }),
-  ).toBeVisible();
-  await check(invitations).toHaveCount(0);
-  const rules = page.getByRole("table", { name: "Access rules" });
-  const row = rules.getByRole("row").filter({ hasText: "guest@example.com" });
+  await check(row).toContainText("Active");
   await check(row).toContainText("Viewer");
+  await check(row).toContainText("Ops reader");
 
   // A second tab edits first; this tab's revision is then stale.
   const other = await context.newPage();
   await other.goto("/admin/people");
-  await page
-    .getByRole("button", { name: "Edit the rule for guest@example.com" })
+  for (const tab of [page, other]) {
+    panel = await openPerson(tab, "guest@example.com");
+    await panel.getByRole("button", { name: "Change roles" }).click();
+  }
+  form = modal(other, "Change roles of guest@example.com");
+  await form
+    .getByRole("button", { name: "Use a role that is not listed" })
     .click();
-  await other
-    .getByRole("button", { name: "Edit the rule for guest@example.com" })
-    .click();
-  await other
-    .getByLabel("Roles", { exact: true })
-    .last()
-    .fill("viewer, finance");
-  await other.getByLabel(/^Attributes/).fill("region: eu, us");
-  await other.getByRole("button", { name: "Save" }).click();
-  await check(
-    other
-      .getByRole("table", { name: "Access rules" })
-      .getByRole("row")
-      .filter({ hasText: "guest@example.com" }),
-  ).toContainText("Region: eu, us");
-  await page.getByLabel("Roles", { exact: true }).last().fill("viewer");
-  await page.getByRole("button", { name: "Save" }).click();
-  await check(page.getByRole("alert")).toContainText("access.stale_revision");
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await form.getByLabel("Role name").fill("finance");
+  await form.getByRole("button", { name: "Add role" }).click();
+  await form.getByText("Attributes", { exact: true }).click();
+  await form
+    .getByRole("textbox", { name: /^One per line/u })
+    .fill("region: eu, us");
+  await form.getByRole("button", { name: "Save" }).click();
+  await check(modal(other, "guest@example.com")).toContainText(
+    "Region: eu, us",
+  );
+  form = modal(page, "Change roles of guest@example.com");
+  await form.getByRole("checkbox", { name: /^Ops reader/u }).uncheck();
+  await form.getByRole("button", { name: "Save" }).click();
+  await check(form.getByRole("alert")).toContainText("access.stale_revision");
+  await form.getByRole("button", { name: "Cancel" }).click();
   await page.reload();
-  await check(row).toContainText("Finance");
+  panel = await openPerson(page, "guest@example.com");
+  await check(panel).toContainText("Finance");
+  await panel.getByRole("button", { name: "Close" }).click();
 
   // The dev person is the only direct admin; the database keeps one.
-  await page
-    .getByRole("button", { name: "Revoke the rule for dev@metrics-book.test" })
-    .click();
-  await check(
-    page.getByText(
-      "Revoke this rule? No other rule gives dev@metrics-book.test access",
-    ),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Revoke rule" }).click();
-  await check(page.getByRole("alert")).toContainText("access.last_admin");
-  await check(page.getByRole("alert")).toContainText(
+  panel = await openPerson(page, "dev@metrics-book.test");
+  await panel.getByRole("button", { name: "Remove access" }).click();
+  form = modal(page, "Remove the access of dev@metrics-book.test?");
+  await check(form).toContainText(
+    "No other rule lets them in, so they lose access at once.",
+  );
+  await form.getByRole("button", { name: "Remove access" }).click();
+  await check(form.getByRole("alert")).toContainText("access.last_admin");
+  await check(form.getByRole("alert")).toContainText(
     "Grant another verified person admin before removing this admin.",
   );
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await panel.getByRole("button", { name: "Close" }).click();
 
-  await page
-    .getByRole("button", { name: "Revoke the rule for guest@example.com" })
-    .click();
-  await page.getByRole("button", { name: "Revoke rule" }).click();
+  panel = await openPerson(page, "guest@example.com");
+  await panel.getByRole("button", { name: "Remove access" }).click();
+  form = modal(page, "Remove the access of guest@example.com?");
+  await form.getByRole("button", { name: "Remove access" }).click();
+  await check(form).toHaveCount(0);
+  await check(panel).toContainText("No access");
+  await panel.getByRole("button", { name: "Close" }).click();
   await check(row).toHaveCount(0);
   expect(
     (await guest.request.get("/api/v1/me")).status(),
@@ -194,23 +214,51 @@ it("invites a person, who signs in, then edits, refuses a stale edit and the las
   await guest.close();
 }, 90_000);
 
+it("lets a whole domain in, changes its roles and removes the rule after asking", async () => {
+  const page = await context.newPage();
+  await page.goto("/admin/people?view=automatic");
+  await page
+    .getByRole("button", { name: "Add rule" })
+    .click({ timeout: SCREEN_LOADED_MS });
+  let form = modal(page, "Add rule");
+  await form.getByLabel("Domain", { exact: true }).fill("partner.example.org");
+  await form.getByLabel("Signs in with").fill("dev");
+  await form.getByRole("checkbox", { name: /^Viewer/u }).check();
+  await form.getByRole("button", { name: "Add rule" }).click();
+  await modal(page, "Access added")
+    .getByRole("button", { name: "Done" })
+    .click();
+  const name = "Everyone at partner.example.org";
+  const row = page.getByRole("row").filter({ hasText: name });
+  await check(row).toContainText("Viewer");
+  await page.getByRole("button", { name }).click();
+  form = modal(page, name);
+  await form.getByRole("checkbox", { name: /^Ops reader/u }).check();
+  await form.getByRole("button", { name: "Save" }).click();
+  await check(row).toContainText("Ops reader");
+  await page.getByRole("button", { name }).click();
+  await modal(page, name).getByRole("button", { name: "Remove rule" }).click();
+  form = modal(page, `Remove the rule for ${name}?`);
+  await check(form).toContainText("unless another rule gives it");
+  await form.getByRole("button", { name: "Remove rule" }).click();
+  await check(row).toHaveCount(0);
+}, 90_000);
+
 it("suspends a person from the screen, who is refused, and unsuspends them after asking", async () => {
   const page = await context.newPage();
   const own = await viewer(page, "held@example.com");
-  const table = page.getByRole("table", { name: "People" });
-  const row = table.getByRole("row").filter({
-    has: page.getByRole("rowheader", { name: "held@example.com", exact: true }),
-  });
-  await check(
-    page.getByRole("button", { name: "Suspend dev@metrics-book.test" }),
-  ).toHaveCount(0);
-  await row.getByRole("button", { name: "Suspend held@example.com" }).click();
-  await check(table).toContainText("They are signed out at once");
-  const confirm = table.getByRole("button", { name: "Suspend", exact: true });
+  let panel = await openPerson(page, "dev@metrics-book.test");
+  await check(panel.getByRole("button", { name: "Suspend" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Close" }).click();
+  panel = await openPerson(page, "held@example.com");
+  await panel.getByRole("button", { name: "Suspend" }).click();
+  let form = modal(page, "Suspend held@example.com?");
+  await check(form).toContainText("They are signed out at once");
+  const confirm = form.getByRole("button", { name: "Suspend" });
   await check(confirm).toBeDisabled();
-  await table.getByLabel("Reason, kept in the audit log").fill("Left the team");
+  await form.getByLabel("Reason, kept in the audit log").fill("Left the team");
   await confirm.click();
-  await check(row).toContainText("Suspended");
+  await check(panel).toContainText("Suspended");
   expect((await own.request.get("/api/v1/me")).status()).toBeGreaterThanOrEqual(
     401,
   );
@@ -221,16 +269,14 @@ it("suspends a person from the screen, who is refused, and unsuspends them after
     `select ban_reason from "user" where email = 'held@example.com'`,
   );
   expect(stored.rows).toEqual([{ ban_reason: "Left the team" }]);
-  await check(
-    row.getByRole("button", { name: "View as held@example.com" }),
-  ).toHaveCount(0);
-  await row.getByRole("button", { name: "Unsuspend held@example.com" }).click();
-  await check(table).toContainText("Their old sessions stay ended.");
-  await table.getByRole("button", { name: "Unsuspend", exact: true }).click();
+  await check(panel.getByRole("button", { name: "View as" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Unsuspend" }).click();
+  form = modal(page, "Unsuspend held@example.com?");
+  await check(form).toContainText("Their old sessions stay ended.");
+  await form.getByRole("button", { name: "Unsuspend" }).click();
   // Status says what holds now; the attempt while suspended is history.
-  const status = row.getByRole("cell").nth(3);
-  await check(status).toHaveText("Allowed now");
-  await check(row.getByRole("cell").nth(2)).toContainText("Refused at sign-in");
+  await check(panel.getByRole("definition").first()).toHaveText("Active");
+  await check(panel.getByRole("definition").nth(1)).toContainText("refused");
   // Unsuspending restores eligibility, not the old session.
   expect((await own.request.get("/api/v1/me")).status()).toBeGreaterThanOrEqual(
     401,
@@ -239,8 +285,11 @@ it("suspends a person from the screen, who is refused, and unsuspends them after
   expect(again.status).toBe(200);
   await again.own.close();
   await page.reload();
-  await check(row.getByRole("cell").nth(2)).toContainText("Allowed at sign-in");
-  await check(status).toHaveText("Allowed now");
+  panel = await openPerson(page, "held@example.com");
+  await check(panel.getByRole("definition").first()).toHaveText("Active");
+  await check(panel.getByRole("definition").nth(1)).not.toContainText(
+    "refused",
+  );
   await own.close();
 }, 90_000);
 
@@ -273,8 +322,10 @@ async function verifyReturnedAdmin(page: Page) {
 it("views as a person read only on every screen and returns", async () => {
   const page = await context.newPage();
   const own = await viewer(page, "reader@example.com");
-  await page
-    .getByRole("button", { name: "View as reader@example.com" })
+  await (
+    await openPerson(page, "reader@example.com")
+  )
+    .getByRole("button", { name: "View as" })
     .click();
   await page.waitForURL((url) => url.pathname === "/");
   const banner = page.getByRole("status").filter({ hasText: "Viewing as" });
@@ -321,7 +372,11 @@ it("views as a person read only on every screen and returns", async () => {
 it("says the view ended at its deadline and still returns", async () => {
   const page = await context.newPage();
   const own = await viewer(page, "late@example.com");
-  await page.getByRole("button", { name: "View as late@example.com" }).click();
+  await (
+    await openPerson(page, "late@example.com")
+  )
+    .getByRole("button", { name: "View as" })
+    .click();
   await page.waitForURL((url) => url.pathname === "/");
   const expired = await migrator.query(
     `update access_impersonation
@@ -347,12 +402,14 @@ it("keeps a typed suspension reason when the screen turns from cards to a table"
   const page = await context.newPage();
   const own = await viewer(page, "turned@example.com");
   await page.setViewportSize({ width: 768, height: 1024 });
-  const people = page.getByRole("table", { name: "People" });
+  await check(page.getByRole("table", { name: "People" })).toBeVisible();
   expect(await asCards(page, "People")).toBe(true);
-  await people
-    .getByRole("button", { name: "Suspend turned@example.com" })
+  await (
+    await openPerson(page, "turned@example.com")
+  )
+    .getByRole("button", { name: "Suspend" })
     .click();
-  const reason = people.getByLabel("Reason, kept in the audit log");
+  const reason = page.getByLabel("Reason, kept in the audit log");
   await reason.fill("Typed before turning");
   await page.setViewportSize({ width: 1920, height: 900 });
   expect(await asCards(page, "People")).toBe(false);
@@ -373,9 +430,7 @@ it("shows People and the banner at every size, light and dark", async () => {
     for (const width of [375, 768, 1024, 1280, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/admin/people");
-      await check(
-        page.getByRole("table", { name: "Access rules" }),
-      ).toBeVisible();
+      await check(page.getByRole("table", { name: "People" })).toBeVisible();
       // A phone or tablet gets cards; a wide screen gets the table.
       if (width <= 768) expect(await asCards(page, "People")).toBe(true);
       if (width === 1920) expect(await asCards(page, "People")).toBe(false);
@@ -389,11 +444,13 @@ it("shows People and the banner at every size, light and dark", async () => {
         path: join(output, `people-${scheme}-${String(width)}.png`),
         fullPage: true,
       });
-      const people = page.getByRole("table", { name: "People" });
-      await people
-        .getByRole("button", { name: "Suspend shown@example.com" })
-        .click();
-      await people
+      const panel = await openPerson(page, "shown@example.com");
+      await page.screenshot({
+        path: join(output, `person-${scheme}-${String(width)}.png`),
+      });
+      await panel.getByRole("button", { name: "Suspend" }).click();
+      const form = modal(page, "Suspend shown@example.com?");
+      await form
         .getByLabel("Reason, kept in the audit log")
         .fill("Shown for the screenshot");
       expect(
@@ -401,17 +458,19 @@ it("shows People and the banner at every size, light and dark", async () => {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
-      await people
-        .getByRole("button", { name: "Cancel" })
-        .scrollIntoViewIfNeeded();
       await page.screenshot({
         path: join(output, `suspend-${scheme}-${String(width)}.png`),
       });
-      await people.getByRole("button", { name: "Cancel" }).click();
+      await form.getByRole("button", { name: "Cancel" }).click();
+      await panel.getByRole("button", { name: "Close" }).click();
     }
   }
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByRole("button", { name: "View as shown@example.com" }).click();
+  await (
+    await openPerson(page, "shown@example.com")
+  )
+    .getByRole("button", { name: "View as" })
+    .click();
   await page.waitForURL((url) => url.pathname === "/");
   // Their home is short with nothing pinned; the catalog scrolls.
   await page.goto("/catalog");

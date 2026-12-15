@@ -15,6 +15,7 @@ import {
   createOwnActions,
   type AdminActions,
 } from "./admin-action.js";
+import type { AccessRoles } from "./access-roles.js";
 import { createConnections } from "./connections.js";
 import { ServiceError } from "./query.js";
 
@@ -142,6 +143,7 @@ export function createAdminPeople(deps: {
   logger: Logger;
   audit: AuditLog;
   metricOwners: MetricOwners;
+  accessRoles: () => Promise<AccessRoles>;
 }) {
   const { pool, access, act } = deps;
   const rate = databaseRateLimitStorage(pool, deps.logger);
@@ -150,13 +152,14 @@ export function createAdminPeople(deps: {
     requestId: string,
     action: string,
     work: () => Promise<T>,
+    permission: "read_audit" | "read_access" = "read_audit",
   ) =>
     guarded(() =>
       act({
         principal,
         requestId,
         action,
-        permission: "read_audit",
+        permission,
         resourceId: action,
         forbidden:
           "This operation needs a person with the admin role. Ask an admin.",
@@ -292,6 +295,28 @@ export function createAdminPeople(deps: {
               : null,
         };
       }),
+    accessRoles: (principal: Principal, requestId: string) =>
+      run(
+        principal,
+        requestId,
+        "list_access_roles",
+        async () => {
+          const counted = await rate.consume(`access_roles:${principal.id}`, {
+            window: 60,
+            max: 20,
+          });
+          if (!counted.allowed)
+            throw new ServiceError(
+              429,
+              "rate_limited",
+              "Wait before reading the roles again.",
+              counted.retryAfter ?? 1,
+            );
+          return await deps.accessRoles();
+        },
+        // Like every other read of who has what, not the audit log's.
+        "read_access",
+      ),
     accessTest: (principal: Principal, requestId: string, body: unknown) =>
       run(principal, requestId, "test_access", async () => {
         const counted = await rate.consume(`access_test:${principal.id}`, {

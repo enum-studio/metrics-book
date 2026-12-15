@@ -29,12 +29,14 @@ import { connectionRoutes } from "../admin/connections.js";
 import { type AppEnv, crossSiteRefusal } from "../app.js";
 import { CLI_CLIENT_ID } from "../auth/oauth.js";
 import { createAdminPeople } from "../services/admin-people.js";
+import { noAccessRoles } from "../../test/no-access-roles.js";
 import { createAuditRead } from "../services/audit-read.js";
 import { createConnections } from "../services/connections.js";
 import { adminPeopleRoutes } from "./admin-people.js";
 
 const routes = [
   ["GET", "/admin/people"],
+  ["GET", "/admin/access/roles"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
   ["GET", "/me/connections"],
@@ -192,6 +194,7 @@ async function adapters(anonymous: boolean) {
       () => Promise.resolve(principal),
       resources.api,
       createAdminPeople({
+        accessRoles: noAccessRoles,
         ...deps,
         metricOwners: createMetricOwners({
           pool,

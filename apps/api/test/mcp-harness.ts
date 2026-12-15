@@ -1,6 +1,7 @@
 import { createMetricOwners } from "../src/services/metric-owners.js";
 import { grantAccess, resetAccessFixtures } from "./database-grants.js";
 import { createAdminPeople } from "../src/services/admin-people.js";
+import { noAccessRoles } from "./no-access-roles.js";
 import { signInAudit } from "./sign-in-audit.js";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
@@ -85,6 +86,7 @@ export const app: Hono<AppEnv> = createApp({
   connections: createConnections({ pool, access: auth.access, act }),
   auditRead: createAuditRead({ pool, act }),
   adminPeople: createAdminPeople({
+    accessRoles: noAccessRoles,
     metricOwners: createMetricOwners({
       pool,
       logger,

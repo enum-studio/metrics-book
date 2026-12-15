@@ -18,6 +18,7 @@ import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
 import { connectionList, revokedConnection } from "../admin/shapes.js";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { accessRolesResult } from "../services/access-roles.js";
 import {
   accessTestBody,
   accessTestResult,
@@ -36,6 +37,7 @@ callers(
   "list_people",
   "set_person_title",
   "access_test",
+  "list_access_roles",
   "list_service_accounts",
 );
 
@@ -132,6 +134,18 @@ export function adminPeopleRoutes(
     peoplePage,
     (principal, c) =>
       services.people(principal, c.get("requestId"), c.req.query()),
+  );
+  register(
+    "get",
+    "/admin/access/roles",
+    "list_access_roles",
+    {
+      summary: "List the roles access can be given with",
+      description:
+        "Every role the project names or somebody holds, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.",
+    },
+    accessRolesResult,
+    (principal, c) => services.accessRoles(principal, c.get("requestId")),
   );
   register(
     "post",

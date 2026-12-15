@@ -83,6 +83,7 @@ const deps = {
   adminPeople: {
     title: unreachable,
     people: unreachable,
+    accessRoles: unreachable,
     accessTest: unreachable,
     serviceAccounts: unreachable,
     own: () => ({
@@ -770,6 +771,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/access/changes",
   "/api/v1/admin/access/invitations",
   "/api/v1/admin/access/password-links",
+  "/api/v1/admin/access/roles",
   "/api/v1/admin/audit",
   "/api/v1/admin/connections",
   "/api/v1/admin/connections/:id",

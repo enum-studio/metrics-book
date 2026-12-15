@@ -7,14 +7,22 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
  * that changes.
  */
 const LARGE =
-  "inset-x-0 top-0 mx-auto h-dvh sm:top-(--space-7) sm:h-fit sm:max-h-[calc(100dvh-2*var(--space-7))] sm:w-[calc(100%-2*var(--space-7))] sm:max-w-screen-2xl sm:rounded-card sm:border";
+  "inset-x-0 top-0 mx-auto h-dvh max-h-dvh w-full sm:top-(--space-7) sm:h-fit sm:max-h-[calc(100dvh-2*var(--space-7))] sm:w-[calc(100%-2*var(--space-7))] sm:max-w-screen-2xl sm:rounded-card sm:border";
+
+/**
+ * A short form or question: it hangs from the top of the window, so its head
+ * and what is above a growing part stay where they are.
+ */
+const DIALOG =
+  "inset-x-0 top-(--space-5) mx-auto h-fit max-h-[calc(100dvh-2*var(--space-5))] w-[min(32rem,calc(100%-2*var(--space-4)))] rounded-card border sm:top-(--space-8) sm:max-h-[calc(100dvh-2*var(--space-8))]";
 
 /**
  * The one sheet frame: a modal `<dialog>` on the right edge, so the browser
  * traps focus, makes the page behind inert and draws it in the top layer. It
  * is the whole screen on a phone and 32rem from 640px (`width` replaces the
  * wider limit), with a head with Close, a scrolling body and an optional
- * footer. `large` draws it in the middle instead, near the window's size. Escape or a click on the backdrop closes it, focus moves into the
+ * footer. `large` draws it in the middle instead, near the window's size, and
+ * `dialog` as a small box for a form or a question. Escape or a click on the backdrop closes it, focus moves into the
  * panel on open and each time `focusKey` changes, and goes back to `opener`
  * when the sheet leaves (or to what held focus before it opened, without one).
  */
@@ -27,6 +35,7 @@ export function SideSheet({
   footer,
   width = "sm:max-w-lg",
   large = false,
+  dialog = false,
   children,
 }: {
   label: string;
@@ -38,12 +47,15 @@ export function SideSheet({
   footer?: ReactNode;
   width?: string;
   large?: boolean;
+  dialog?: boolean;
   children: ReactNode;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const close = useRef(onClose);
   const back = useRef(opener);
   const remembered = useRef<HTMLElement | null>(null);
+  // Text selected in a field and let go outside ends in a click on the backdrop.
+  const pressedInside = useRef(false);
   useEffect(() => {
     close.current = onClose;
     back.current = opener;
@@ -82,7 +94,9 @@ export function SideSheet({
     };
   }, []);
   useEffect(() => {
-    panel.current?.focus({ preventScroll: true });
+    // A form starts at its first field; everything else at the sheet itself.
+    const field = panel.current?.querySelector<HTMLElement>("[data-first]");
+    (field ?? panel.current)?.focus({ preventScroll: true });
   }, [focusKey]);
   return (
     <dialog
@@ -99,10 +113,15 @@ export function SideSheet({
         if (event.target !== event.currentTarget) return;
         close.current();
       }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close.current();
+      onMouseDown={(event) => {
+        pressedInside.current = event.target !== event.currentTarget;
       }}
-      className={`fixed m-0 max-h-dvh w-full max-w-none flex-col border-border bg-surface p-0 text-ink shadow-card outline-none backdrop:bg-(--scrim) open:flex ${large ? LARGE : `inset-y-0 right-0 left-auto h-dvh border-l ${width}`}`}
+      onClick={(event) => {
+        const outside = event.target === event.currentTarget;
+        if (outside && !pressedInside.current) close.current();
+        pressedInside.current = false;
+      }}
+      className={`fixed m-0 max-w-none flex-col border-border bg-surface p-0 text-ink shadow-card outline-none backdrop:bg-(--scrim) open:flex ${large ? LARGE : dialog ? DIALOG : `inset-y-0 right-0 left-auto h-dvh max-h-dvh w-full border-l ${width}`}`}
     >
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0 flex-1 text-meta text-ink-secondary">

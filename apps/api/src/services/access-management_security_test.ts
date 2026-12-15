@@ -1,6 +1,7 @@
 import { createMetricOwners } from "./metric-owners.js";
 import { databaseRolesForUser } from "../access/database-access.js";
 import { accessTestResult, createAdminPeople } from "./admin-people.js";
+import { noAccessRoles } from "../../test/no-access-roles.js";
 import { createAdminActions } from "./admin-action.js";
 import { z } from "zod";
 import {
@@ -449,6 +450,7 @@ it("accepts a pending invitation through real sign-in and loses access immediate
     gitSha: "test",
     accessManagement: service,
     adminPeople: createAdminPeople({
+      accessRoles: noAccessRoles,
       metricOwners: createMetricOwners({
         pool,
         logger,
@@ -533,6 +535,7 @@ it("serves access reads and changes through authenticated routes with CSRF and n
     gitSha: "test",
     accessManagement: service,
     adminPeople: createAdminPeople({
+      accessRoles: noAccessRoles,
       metricOwners: createMetricOwners({
         pool,
         logger,
@@ -1072,6 +1075,7 @@ function reviewApplication(authPool: pg.Pool = pool) {
     gitSha: "review-test",
     accessManagement: service,
     adminPeople: createAdminPeople({
+      accessRoles: noAccessRoles,
       metricOwners: createMetricOwners({
         pool,
         logger,
@@ -1267,6 +1271,7 @@ it("uses the SQL matcher for non-ASCII admission and address-only previews", asy
   });
   const application = reviewApplication();
   const people = createAdminPeople({
+    accessRoles: noAccessRoles,
     metricOwners: createMetricOwners({
       pool,
       logger,

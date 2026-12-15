@@ -236,6 +236,7 @@ REMOTE_ARGV = {
     "access invitations revoke": (
         "access invitations revoke 12345678-1234-4234-9234-123456789abc --revision 1"
     ),
+    "access roles": "access roles",
     "access test": "access test --email first@example.com",
     "access password-link": "access password-link first@example.com",
     "auth login": "auth login",
