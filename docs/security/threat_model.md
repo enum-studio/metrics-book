@@ -9402,6 +9402,14 @@ Cerbos and Postgres (B2), the maintaining agent (B9), and VM recovery (B10).
 - **Asset.** `team_home` and `team_home_item` hold headings, order and stable
   references. They hold no numbers, definitions or permissions. Forged entries
   could steer a reader or leak a restricted name if resolution skipped access.
+- **Declared teams, 15 December 2026.** Only a role `shell.yml` names as a team
+  gets a home, alert editors or new team alerts, and only such a team receives
+  a question by its owner tag. The service checks it after the Cerbos decision,
+  so a caller without the permission learns no team names from the refusal, and
+  an alert editor, who is no admin, only those of their own teams. The shell
+  gives a team's heading to its members and admins, as its home does. It
+  narrows what could be written before and opens nothing. Removing what another
+  role has left stays allowed, with the same checks and audit.
 - **B1/B2.** Browser and CLI call one service with current database roles.
   Each route checks its own credential. Membership permits filtered team reads;
   management requires the access design's `admin/read_access` or

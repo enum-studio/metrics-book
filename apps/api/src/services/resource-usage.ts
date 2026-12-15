@@ -249,8 +249,10 @@ export function createResourceUsage(deps: {
   pool: Pick<Pool, "query">;
   visibility: UsageVisibility;
   audit: AuditLog;
+  /** The teams the project declares (declaredTeams); a reader of another role has none. */
+  teams: readonly string[];
 }): ResourceUsageService {
-  const { pool, visibility, audit } = deps;
+  const { pool, visibility, audit, teams: declared } = deps;
 
   async function record(
     principal: Principal,
@@ -372,7 +374,10 @@ export function createResourceUsage(deps: {
           doors: byDoor,
           teams: foldTeams(
             teamRows.rows.map((row) => ({
-              team: row.team,
+              team:
+                row.team !== null && declared.includes(row.team)
+                  ? row.team
+                  : null,
               people: Number(row.people),
             })),
             new Map(

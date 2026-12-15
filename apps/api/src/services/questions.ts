@@ -109,7 +109,6 @@ const ANSWER = `a.id,a.question_id,a.body,a.author,a.created_at,a.edited_at,a.ve
   (select u.name from "user" u where u.id=a.verified_by) as verified_by_name`;
 /** The most people one event names: the database refuses more. */
 const MAX_RECIPIENTS = 500;
-const TEAM = /^[a-z][a-z0-9_]{0,62}$/u;
 const RESOURCE_NOT_FOUND: Record<Kind, NotFoundCode> = {
   metric: "metric_not_found",
   dataset: "dataset_not_found",
@@ -146,6 +145,8 @@ export function createQuestions(deps: {
   notificationChannels?: readonly string[];
   /** What the project serves; links follow it. */
   ui: Ui;
+  /** The teams the project declares (declaredTeams): an owner tag may name one. */
+  teams: readonly string[];
 }) {
   const { pool, audit, authorizer } = deps;
   const { ui } = deps;
@@ -536,9 +537,10 @@ export function createQuestions(deps: {
       const person = rows[0];
       if (person) return { kind: "person", assignee: person.id };
     }
-    // A team is a role someone can hold: a curated team home, or a role of an
-    // active assignment. A tag naming no such role would reach nobody.
-    if (owner !== null && TEAM.test(owner)) {
+    // A team the project declares, with a home or a person who holds its role.
+    // A tag naming another would reach nobody, and an access role is no team.
+    // The question stores at most 63 characters.
+    if (owner !== null && owner.length <= 63 && deps.teams.includes(owner)) {
       const { rows: known } = await client.query<{ found: boolean }>(
         `select exists(select from team_home where role=$1)
           or exists(select from access_assignment where state='active' and $1=any(roles)

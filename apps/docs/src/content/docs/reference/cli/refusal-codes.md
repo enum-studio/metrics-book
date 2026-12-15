@@ -354,6 +354,7 @@ and add a line under Changes. Do not delete the row.
 | `curation.invalid_home` | current |
 | `curation.item_replaced` | current |
 | `curation.target_unavailable` | current |
+| `curation.unknown_team` | current |
 | `currency_unknown` | current |
 | `data_source_environment_reference` | current |
 | `dev.chain_running` | current |
@@ -1041,6 +1042,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-15: `curation.unknown_team` added. A home belongs to a team
+  `shell.yml` declares under `teams:` on a group. Use one of the names in
+  `suggestion`, or declare the team. `alert_editors.unknown_team` now follows
+  the same list.
 - 2026-12-15: `policy_tags.new_locks_held` added. A chain that would lock columns
   readers use today stops before publish, and the served run keeps serving.
 - 2026-12-15: `policy_tags.later_run_unread` added, a warning. `mb check`

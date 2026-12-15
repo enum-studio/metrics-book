@@ -39,7 +39,7 @@ An ambiguous name lists only visible candidates.
 | `actions.field_required` | 400 | Send a value for every field the action requires. |
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
 | `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |
-| `alert_editors.unknown_team` | 400 | List the teams and choose one with active members. |
+| `alert_editors.unknown_team` | 400 | Use a team `shell.yml` declares that has active members; `suggestion` lists them. |
 | `alerts.no_change` | 400 | Send at least one changed field. |
 | `alerts.not_team_editor` | 403 | Ask one of the team's alert editors, which `suggestion` names when there are any. |
 | `alerts.stale_revision` | 409 | Read the alert and send its current revision. |
@@ -56,6 +56,7 @@ An ambiguous name lists only visible candidates.
 | `curation.invalid_home` | 400 | Fix the field named in `field` (`heading`, `role` or `items`), which the database refused. |
 | `curation.item_replaced` | 409 | Read the team home again and add the item by name. |
 | `curation.target_unavailable` | 404 | Use a team role, dataset.metric, an area name or a report path available to you. |
+| `curation.unknown_team` | 400 | Use a team `shell.yml` declares; `suggestion` lists them. A home of another role can only be cleared. |
 | `dataset_not_found` | 404 | Search for datasets you can use, then use a returned name. |
 | `demo_auth_limited` | 429 | Wait for `Retry-After`; stop sending failed credentials from this address. |
 | `demo_busy` | 429 or 503 | Wait for `Retry-After`, then retry when demo capacity recovers. |

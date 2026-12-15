@@ -316,6 +316,34 @@ it("lists only the pages a person may view and drops an emptied group", async ()
   ]);
 });
 
+it("names a team by its home's heading, to its members and admins only", async () => {
+  const names = async (roles: string[]) => {
+    const built = build([]);
+    const app = application(built.auth, real);
+    return (await body(await get(app, "/shell", await signIn(built, roles))))
+      .team_names;
+  };
+  await migrator.query(
+    `insert into team_home (role, heading, updated_by) values
+      ('finance_viewer', 'Money team', 'test'), ('other_lens', 'Other lens', 'test'),
+      ('viewer', 'Everyone', 'test')`,
+  );
+  try {
+    expect(await names(["admin"])).toEqual({
+      finance_viewer: "Money team",
+      other_lens: "Other lens",
+    });
+    expect(await names(["finance_viewer", "viewer"])).toEqual({
+      finance_viewer: "Money team",
+    });
+    expect(await names(["viewer"])).toBeUndefined();
+  } finally {
+    await migrator.query(
+      "delete from team_home where role in ('finance_viewer','other_lens','viewer')",
+    );
+  }
+});
+
 it("lists only the key numbers whose dataset the reader may describe, the demo's visitor included", async () => {
   const built = build([]);
   // One sales metric (orders) and one finance metric (margins, restricted).

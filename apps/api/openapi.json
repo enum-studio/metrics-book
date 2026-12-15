@@ -4572,6 +4572,7 @@
               "sync.quota_exceeded",
               "curation.invalid_home",
               "curation.item_replaced",
+              "curation.unknown_team",
               "views.person_required",
               "views.name_exists",
               "views.limit_reached",
@@ -5353,6 +5354,10 @@
       "TeamHome": {
         "additionalProperties": false,
         "properties": {
+          "declared": {
+            "description": "False for a role that shell.yml does not declare as a team. Its saved home still shows to the people who hold the role, and an admin can only clear it.",
+            "type": "boolean"
+          },
           "heading": {
             "type": ["string", "null"]
           },
@@ -5372,7 +5377,14 @@
             "type": "string"
           }
         },
-        "required": ["role", "heading", "revision", "items", "item_count"],
+        "required": [
+          "role",
+          "heading",
+          "revision",
+          "items",
+          "item_count",
+          "declared"
+        ],
         "type": "object"
       },
       "UriTooLongRefusal": {
@@ -18414,6 +18426,10 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "declared": {
+                            "description": "False for a role that shell.yml does not declare as a team. It is listed while it has editors or alerts, and gets new editors only while it has alerts, which only an editor can remove.",
+                            "type": "boolean"
+                          },
                           "editors": {
                             "items": {
                               "additionalProperties": false,
@@ -18451,7 +18467,8 @@
                           "revision",
                           "editors",
                           "member_count",
-                          "team_alert_count"
+                          "team_alert_count",
+                          "declared"
                         ],
                         "type": "object"
                       },
@@ -23752,6 +23769,10 @@
                           "can_edit": {
                             "type": "boolean"
                           },
+                          "declared": {
+                            "description": "False for a role that shell.yml does not declare as a team. It is listed while it has alerts, and gets no new ones.",
+                            "type": "boolean"
+                          },
                           "editors": {
                             "items": {
                               "additionalProperties": false,
@@ -23779,7 +23800,8 @@
                           "role",
                           "member_count",
                           "editors",
-                          "can_edit"
+                          "can_edit",
+                          "declared"
                         ],
                         "type": "object"
                       },
@@ -47980,6 +48002,15 @@
                         }
                       },
                       "required": ["metrics"],
+                      "type": "object"
+                    },
+                    "team_names": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
                       "type": "object"
                     },
                     "ui": {

@@ -708,6 +708,8 @@ an access change too: an agent runs it only when a person tells them to, and
 gives the link to that person alone.
 
 Read team homes with `mb curation home --json` or `mb curation teams view ROLE`.
+A team is a role named under `teams:` on a group in `shell.yml`; only those have
+a home, alert editors and team alerts. Access roles such as viewer are no teams.
 Agents do not run curation-changing commands unless a person tells them to.
 Curation writes use the same explicit access:write grant and local dry-run.
 Restore requires fresh sign-in and resolves curation against served definitions.

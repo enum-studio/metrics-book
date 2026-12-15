@@ -409,6 +409,7 @@ DOMAINS_UNKNOWN: Final = "domains.unknown"
 CURATION_TARGET_UNAVAILABLE: Final = "curation.target_unavailable"
 CURATION_INVALID_HOME: Final = "curation.invalid_home"
 CURATION_ITEM_REPLACED: Final = "curation.item_replaced"
+CURATION_UNKNOWN_TEAM: Final = "curation.unknown_team"
 ACCESS_STALE_REVISION: Final = "access.stale_revision"
 ACCESS_ASSIGNMENT_EXISTS: Final = "access.assignment_exists"
 ACCESS_LAST_ADMIN: Final = "access.last_admin"
@@ -443,6 +444,7 @@ CURATION_CODES: Final = (
     CURATION_TARGET_UNAVAILABLE,
     CURATION_INVALID_HOME,
     CURATION_ITEM_REPLACED,
+    CURATION_UNKNOWN_TEAM,
     ACCESS_PERSON_REQUIRED,
     ACCESS_ADMIN_REQUIRED,
     ACCESS_SCOPE_REQUIRED,
