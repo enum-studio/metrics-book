@@ -1010,7 +1010,7 @@ def selected_toc(data: bytes) -> bytes:
             continue
         match = re.fullmatch(
             r"(TABLE DATA|TABLE|SEQUENCE OWNED BY|SEQUENCE SET|SEQUENCE|DEFAULT|"
-            r"CONSTRAINT|FK CONSTRAINT|INDEX) (public|drizzle) "
+            r"CONSTRAINT|FK CONSTRAINT|CHECK CONSTRAINT|INDEX) (public|drizzle) "
             r"([A-Za-z_][A-Za-z0-9_]*)(?: ([A-Za-z_][A-Za-z0-9_]*))? ([a-z_]+)",
             description,
         )
@@ -1030,7 +1030,9 @@ def selected_toc(data: bytes) -> bytes:
         if schema == "public":
             if kind == "INDEX":
                 allowed = name in INDEXES
-            elif kind in {"CONSTRAINT", "FK CONSTRAINT"}:
+            elif kind in {"CONSTRAINT", "FK CONSTRAINT", "CHECK CONSTRAINT"}:
+                # pg_dump writes a NOT VALID check as its own entry; a valid
+                # check stays inside its table's definition.
                 allowed = name in TABLES and child in CONSTRAINTS
             elif kind.startswith("SEQUENCE"):
                 allowed = name in SEQUENCES
@@ -1045,7 +1047,7 @@ def selected_toc(data: bytes) -> bytes:
                 raise RestoreError("restore_toc_refused", "backup_id")
         if schema == "drizzle" and (
             (
-                kind in {"CONSTRAINT", "FK CONSTRAINT"}
+                kind in {"CONSTRAINT", "FK CONSTRAINT", "CHECK CONSTRAINT"}
                 and child != "__drizzle_migrations_pkey"
             )
             or (kind == "DEFAULT" and child != "id")
@@ -1359,6 +1361,7 @@ SEQUENCES = frozenset(
 
 CONSTRAINTS = frozenset(
     {
+        "audit_event_open_prefetch_check",
         "compiled_sql_key_compiler_pk",
         "kept_answer_kind_key_compiler_pk",
         "password_credential_user_id_user_id_fk",
