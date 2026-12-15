@@ -1,0 +1,378 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { act, useEffect, useImperativeHandle } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { CityMapProps } from "../../../charts/city/map";
+import type { MapPoint } from "../../../charts/map-layout";
+import { pageQuery, type Page } from "../../data";
+import { pageFilters } from "../../filters";
+import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
+import { mapQuery, type MapAnswer } from "./data";
+import { streetsQuery } from "./streets";
+
+// MapLibre needs WebGL, so the street map is a stand-in that keeps what the
+// block hands it and reports the land it is told to show.
+const map = vi.hoisted(
+  (): {
+    last?: CityMapProps;
+    shown: unknown[];
+    able: boolean;
+    theme: unknown;
+  } => ({
+    shown: [],
+    able: true,
+    theme: { categorical: ["#336699"], roles: { previous: "#999999" } },
+  }),
+);
+vi.mock("../../../charts/city/map", () => ({
+  default: function Streets(props: CityMapProps) {
+    const { ref, onBounds, start } = props;
+    useEffect(() => {
+      map.last = props;
+    });
+    useEffect(() => {
+      onBounds(start);
+    }, [onBounds]);
+    useImperativeHandle(ref, () => ({
+      show: (bounds) => {
+        map.shown.push(bounds);
+        onBounds(bounds);
+      },
+      reveal: () => undefined,
+    }));
+    return <div data-streets />;
+  },
+}));
+vi.mock("../../../charts/map", () => ({
+  default: () => <div data-plain />,
+}));
+// The palette comes from the instance's stylesheet, which no test loads.
+vi.mock("../../../charts/theme", async (original) => ({
+  ...(await original()),
+  useChartTheme: () => map.theme,
+}));
+vi.mock("./streets", async (original) => ({
+  ...(await original()),
+  drawsStreets: () => map.able,
+}));
+
+vi.setConfig({ testTimeout: 60000 });
+beforeEach(() => {
+  map.last = undefined;
+  map.shown = [];
+  map.able = true;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(close);
+
+const VISITS = { dataset: "shop", metric: "number_of_store_visits" };
+const RATING = { dataset: "shop", metric: "store_rating" };
+const LISBON = { west: -9.3, south: 38.6, east: -9, north: 38.9 };
+const PORTO = { west: -8.7, south: 41.1, east: -8.5, north: 41.2 };
+const INPUTS = {
+  points: "stores.location_id",
+  latitude: "stores.latitude",
+  longitude: "stores.longitude",
+  label: "stores.store_name",
+  category: "stores.store_type",
+  metrics: [VISITS, RATING],
+  views: ["points", "clusters"],
+  link: "stores/[location_id]",
+  compare: true,
+  places: [
+    { name: "Lisbon", bounds: LISBON },
+    { name: "Porto", bounds: PORTO },
+  ],
+};
+const store = (
+  key: string,
+  label: string,
+  value: number,
+  place: "lisbon" | "porto" = "lisbon",
+  category = "gym",
+): MapPoint => ({
+  key,
+  label,
+  latitude: (place === "lisbon" ? 38.7 : 41.15) + Number(key) / 1000,
+  longitude: (place === "lisbon" ? -9.1 : -8.6) + Number(key) / 1000,
+  category,
+  value,
+});
+const answer = (points: MapPoint[], extra: Partial<MapAnswer> = {}) => ({
+  points,
+  missing: 0,
+  capped: false,
+  label: "Number of store visits",
+  format: "#,##0",
+  direction: "higher" as const,
+  dated: true,
+  csv: "/api/v1/query-results/map.csv",
+  data: { columns: [], rows: [] },
+  ...extra,
+});
+const VISITED = [
+  store("1", "Amber Gym", 900),
+  store("2", "Birch Hotel", 300, "lisbon", "hotel"),
+  store("3", "Cedar Gym", 600),
+  store("4", "Dune Padel", 500, "porto", "padel"),
+];
+const STREETS = {
+  version: "0123456789abcdef",
+  areas: [],
+  names: [],
+  credit: {
+    label: "© OpenStreetMap",
+    url: "https://www.openstreetmap.org/copyright",
+  },
+};
+const FILTERS = pageFilters(
+  SHELL.filters,
+  {},
+  { today: TODAY, weekStarts: "monday" },
+);
+
+const settle = async () => {
+  for (let round = 0; round < 4; round++)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+};
+type Setting = {
+  address?: string;
+  version?: string | null;
+  seed?: (client: QueryClient) => void;
+};
+const show = async (
+  points: MapPoint[] = VISITED,
+  { address = "", version = STREETS.version, seed }: Setting = {},
+) => {
+  const opened = await openAt(`/pages/sales/overview${address}`, (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      sections: [{ blocks: [{ map: INPUTS }] }] as Page["sections"],
+    });
+    client.setQueryData(streetsQuery.queryKey, { ...STREETS, version });
+    const put = (
+      ref: typeof VISITS,
+      period: "current" | "comparison",
+      data: MapAnswer,
+    ) =>
+      client.setQueryData(
+        mapQuery(ref, INPUTS, FILTERS, null, period).queryKey,
+        data,
+      );
+    put(VISITS, "current", answer(points));
+    put(
+      VISITS,
+      "comparison",
+      answer([store("1", "Amber Gym", 600), store("3", "Cedar Gym", 800)]),
+    );
+    const rating = { label: "Store rating", format: "0.0" };
+    put(
+      RATING,
+      "current",
+      answer(
+        points.map((point, index) => ({ ...point, value: 3 + index / 2 })),
+        rating,
+      ),
+    );
+    put(RATING, "comparison", answer([], rating));
+    seed?.(client);
+  });
+  // The first test waits for the map's own code to load.
+  await vi.waitFor(async () => {
+    await settle();
+    expect(
+      document.querySelector("[data-streets], [data-plain]"),
+    ).not.toBeNull();
+  });
+  return opened;
+};
+const cards = () =>
+  [...document.querySelectorAll("[data-map-list] li")].map((item) =>
+    item.textContent.trim(),
+  );
+const named = (name: string) => {
+  const found = [
+    ...document.querySelectorAll<HTMLElement>("button, select, input, a"),
+  ].find(
+    (each) =>
+      (each.getAttribute("aria-label") ??
+        each.closest("label")?.querySelector("span")?.textContent ??
+        each.textContent) === name || each.textContent === name,
+  );
+  if (found === undefined) throw new Error(`Nothing is named ${name}`);
+  return found;
+};
+const press = async (name: string) => {
+  await act(async () => {
+    named(name).click();
+    await Promise.resolve();
+  });
+  await settle();
+};
+const set = async (name: string, value: string) => {
+  const field = named(name) as HTMLInputElement | HTMLSelectElement;
+  const prototype =
+    field instanceof HTMLSelectElement
+      ? HTMLSelectElement.prototype
+      : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
+      field,
+      value,
+    );
+    field.dispatchEvent(
+      new Event(field instanceof HTMLSelectElement ? "change" : "input", {
+        bubbles: true,
+      }),
+    );
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+it("opens on the first place, lists what is in view and says each point's change", async () => {
+  await show();
+  expect(map.last?.start).toEqual(LISBON);
+  // The store in Porto is on the map and not in the list.
+  expect(map.last?.points).toHaveLength(4);
+  expect(cards()).toEqual([
+    "Amber Gym900↑ +50.0%Gym",
+    "Cedar Gym600↓ -25.0%Gym",
+    "Birch Hotel300Hotel",
+  ]);
+  const verdicts = [...document.querySelectorAll(".city-change")].map((each) =>
+    each.getAttribute("data-verdict"),
+  );
+  expect(verdicts).toEqual(["better", "worse"]);
+  expect(document.querySelector("[data-plain]")).toBeNull();
+  expect(named("© OpenStreetMap").getAttribute("href")).toBe(
+    STREETS.credit.url,
+  );
+});
+
+it("follows the map: the list is the land in view after each move", async () => {
+  await show();
+  await act(async () => {
+    map.last?.onBounds(PORTO);
+    await Promise.resolve();
+  });
+  expect(cards()).toEqual(["Dune Padel500Padel"]);
+  expect(document.body.textContent).toContain("1 in view");
+});
+
+it("flies to a chosen place and keeps it in the address", async () => {
+  const { router } = await show();
+  await set("City", "Porto");
+  expect(map.shown).toEqual([PORTO]);
+  expect(router.state.location.search).toMatchObject({ map_place: "Porto" });
+  expect(cards()).toEqual(["Dune Padel500Padel"]);
+});
+
+it("opens on the place the address names", async () => {
+  await show(VISITED, { address: "?map_place=Porto" });
+  expect(map.last?.start).toEqual(PORTO);
+});
+
+it("goes to where the points are when the filters leave the place empty", async () => {
+  await show([store("4", "Dune Padel", 500, "porto", "padel")]);
+  expect(map.last?.start).toEqual(PORTO);
+  expect((named("City") as HTMLSelectElement).value).toBe("Porto");
+});
+
+it("narrows the map and the list to the chosen types", async () => {
+  await show();
+  await press("Hotel");
+  expect(map.last?.points.map(({ label }) => label)).toEqual(["Birch Hotel"]);
+  await press("Gym");
+  expect(cards()).toHaveLength(3);
+  expect(named("Gym").getAttribute("aria-pressed")).toBe("true");
+});
+
+it("searches every place, not only the land in view", async () => {
+  await show();
+  await set("Search by name", "dune");
+  expect(cards()).toEqual(["Dune Padel500Padel"]);
+  expect(document.body.textContent).toContain("1 found");
+  await press("Clear the search");
+  expect(cards()).toHaveLength(3);
+});
+
+it("sorts by another metric, either way", async () => {
+  await show();
+  await set("Sort by", "1");
+  expect(cards().map((card) => card.slice(0, 5))).toEqual([
+    "Cedar",
+    "Birch",
+    "Amber",
+  ]);
+  expect(cards()[0]).toContain("4.0");
+  await press("Highest first");
+  expect(cards()[0]).toContain("Amber");
+  expect(map.last?.lowest).toBe(true);
+});
+
+it("filters by any metric's range", async () => {
+  await show();
+  await press("Filters");
+  await set("Lowest Store rating", "1");
+  expect(cards().map((card) => card.slice(0, 5))).toEqual(["Cedar", "Birch"]);
+  expect(named("Filters, 1 on")).toBeDefined();
+});
+
+it("opens a point beside the map with a way to its own page, and goes back", async () => {
+  await show(VISITED, {
+    seed: (client) => {
+      client.setQueryData(pageQuery("stores/3").queryKey, {
+        ...PAGE,
+        path: "stores/3",
+        sections: [],
+      });
+    },
+  });
+  await act(async () => {
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-map-list] button")[1]
+      ?.click();
+    await Promise.resolve();
+  });
+  await settle();
+  expect(document.querySelector("[data-open] h3")?.textContent).toBe(
+    "Cedar Gym",
+  );
+  expect(map.last?.open?.label).toBe("Cedar Gym");
+  expect(named("Open the full page").getAttribute("href")).toBe(
+    "/pages/stores/3",
+  );
+  await press("Back to the list");
+  expect(cards()).toHaveLength(3);
+  expect(map.last?.open).toBeNull();
+  // The keyboard goes on from the card it left.
+  expect(document.activeElement?.textContent).toContain("Cedar Gym");
+});
+
+it("keeps the plain map without stored streets, and in a browser that cannot draw them", async () => {
+  await show(VISITED, { version: null });
+  expect(document.querySelector("[data-plain]")).not.toBeNull();
+  expect(document.querySelector("[data-streets]")).toBeNull();
+  close();
+  map.able = false;
+  await show();
+  expect(document.querySelector("[data-plain]")).not.toBeNull();
+  close();
+  map.able = true;
+  await show();
+  await act(async () => {
+    map.last?.onUnable();
+    await Promise.resolve();
+  });
+  await settle();
+  expect(document.querySelector("[data-plain]")).not.toBeNull();
+});

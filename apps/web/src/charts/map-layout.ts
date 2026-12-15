@@ -417,3 +417,14 @@ export function categoryNames(points: readonly MapPoint[]): string[] {
     (left, right) => left.localeCompare(right),
   );
 }
+
+/** Each category's colour in name order, so a category keeps its colour as the view changes; past eight, the quiet comparison colour. */
+export function categoryColours(
+  names: readonly string[],
+  categorical: readonly string[],
+  other: string,
+): Map<string, string> {
+  return new Map(
+    names.map((name, index) => [name, categorical[index] ?? other]),
+  );
+}

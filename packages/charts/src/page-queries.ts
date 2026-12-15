@@ -1432,6 +1432,24 @@ export function mapQuery(
 }
 
 /**
+ * A map's photos: each point's key beside its `image` dimension, in the map's
+ * own dataset. The caller narrows it to the points its list shows, so a photo
+ * is read only once someone looks at it. Null when the block names no image.
+ */
+export function mapPhotosQuery(
+  inputs: Readonly<Record<string, unknown>>,
+): { aql: string; key: string; image: string; field: string } | null {
+  const { points, image } = inputs;
+  if (typeof points !== "string" || typeof image !== "string") return null;
+  return {
+    aql: `explore { dimensions { point: ${points}, photo: ${image} } }`,
+    key: "point",
+    image: "photo",
+    field: points,
+  };
+}
+
+/**
  * A pivot's parts for one metric: its cells, and with totals on its row,
  * column and grand totals. A total is a query of its own, never a sum of
  * cells, since a metric need not add up.
