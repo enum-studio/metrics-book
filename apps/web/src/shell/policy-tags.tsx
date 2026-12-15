@@ -1,4 +1,5 @@
-import { Fragment, useId, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { Fragment, type ReactNode, useId } from "react";
 import type { operations } from "../api/schema";
 
 /** A policy tag as catalog answers carry it. */
@@ -139,14 +140,43 @@ export function PolicyTagsNotes({
   );
 }
 
+/** A tag's name as a chip that opens the tag's own page. */
+export function PolicyTagChip({
+  name,
+  describedBy,
+  focusable = true,
+  unfit = false,
+  children,
+}: {
+  name: string;
+  describedBy?: string;
+  focusable?: boolean;
+  unfit?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <Link
+      to="/catalog/policy-tags/$name"
+      params={{ name }}
+      className="badge max-w-full text-left [overflow-wrap:anywhere]"
+      data-policy-tag={name}
+      data-policy-tag-unfit={unfit ? "true" : undefined}
+      tabIndex={focusable ? undefined : -1}
+      aria-describedby={describedBy}
+    >
+      {name}
+      {children}
+    </Link>
+  );
+}
+
 /**
  * One chip per column policy tag a field or column carries. A tag the caller
  * may not unmask also says what they get instead ("hashed for you"); one they
  * may unmask shows only its name. The tag name stays
  * as written: it is what a person types in `mb tags`. Each chip describes
  * itself with the tag's description from access/policy_tags.yml through
- * aria-describedby, and a tap or click shows that note, so it is reachable
- * without hover. A long tag name wraps instead of widening the row.
+ * aria-describedby and opens the tag's page, which shows it. A long tag name wraps instead of widening the row.
  *
  * Beside the chips it says when the catalog gave the tags by its fallback for
  * unknown lineage, and which tags' masks cannot apply to the column's type,
@@ -178,7 +208,7 @@ export function PolicyTags({
   compact?: boolean;
   /**
    * False for a copy of the chips hidden from assistive technology, such as
-   * a phone card's label: the chips stay tappable, out of the tab order.
+   * a phone card's label: the chips stay links, out of the tab order.
    */
   focusable?: boolean;
   /** False when the page shows the fallback and unfit warnings elsewhere; the chips stay marked. */
@@ -186,7 +216,6 @@ export function PolicyTags({
   className?: string;
 }) {
   const id = useId();
-  const [open, setOpen] = useState<string | null>(null);
   const locks = lineage ?? [];
   if (!tags?.length && locks.length === 0) return null;
   const locked = new Set(locks.map((lock) => lock.tag));
@@ -200,22 +229,14 @@ export function PolicyTags({
     >
       {chipped.map((tag, index) => {
         const note = `${id}-${String(index)}`;
-        const shown = open === tag.name;
         return (
           <Fragment key={tag.name}>
-            <button
-              type="button"
-              className="badge max-w-full text-left [overflow-wrap:anywhere]"
-              data-policy-tag={tag.name}
-              tabIndex={focusable ? undefined : -1}
-              data-policy-tag-unfit={denied.has(tag.name) ? "true" : undefined}
-              aria-describedby={note}
-              aria-expanded={shown}
-              onClick={() => {
-                setOpen(shown ? null : tag.name);
-              }}
+            <PolicyTagChip
+              name={tag.name}
+              describedBy={note}
+              focusable={focusable}
+              unfit={denied.has(tag.name)}
             >
-              {tag.name}
               {tag.masked && locks.length === 0 ? (
                 <span
                   className="ml-1 opacity-80"
@@ -224,14 +245,8 @@ export function PolicyTags({
                   {maskPhrase(tag.mask)}
                 </span>
               ) : null}
-            </button>
-            <span
-              id={note}
-              role="note"
-              className={
-                shown ? "basis-full text-meta text-ink-secondary" : "sr-only"
-              }
-            >
+            </PolicyTagChip>
+            <span id={note} className="sr-only">
               {tag.description ?? `Policy tag ${tag.name}`}
             </span>
           </Fragment>

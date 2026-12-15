@@ -1139,6 +1139,7 @@ export async function startCliStack(
               password: options.password === true,
             }),
             adminPeople: createAdminPeople({
+              authorizer,
               metricOwners,
               pool: api,
               access,

@@ -36,20 +36,21 @@ Spec: `docs/specs/2026-10-30-phase-8-screens.md`. Standards:
 Each screen's folder belongs to the issue that builds it. Work only in your
 own:
 
-| Folder | Routes | Issue |
-|---|---|---|
-| `src/home/` | `/`, the person's home and the landing page | home spec, wave D |
-| `src/catalog/home/` | `/catalog` | 20 |
-| `src/catalog/metric/` | `/catalog/metrics/{dataset}/{metric}` | 11 |
-| `src/catalog/values/` | `/catalog/metrics/{dataset}/{metric}/values` | 21 |
-| `src/catalog/dataset/` | `/catalog/datasets/{name}` | 12 |
-| `src/catalog/lineage/` | `/catalog/lineage/{node}` | 13 |
-| `src/catalog/terms/` | `/catalog/terms`, `/catalog/terms/{name}` | 14 |
-| `src/search/` | `/search` | 15 |
-| `src/reports/` | `/reports`, `/reports/{path}` | 16 |
-| None: the api renders them, in `apps/api/src/auth/` | `/sign-in`, `/consent`, `/device` | 17 |
-| `src/settings/`, `src/admin/` but `src/admin/ops/` | `/settings/connections`, `/admin/people`, `/admin/service-accounts`, `/admin/connections`, `/admin/audit` | 18 |
-| `src/admin/ops/` | `/admin/ops` | 19 |
+| Folder                                              | Routes                                                                                                    | Issue                     |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `src/home/`                                         | `/`, the person's home and the landing page                                                               | home spec, wave D         |
+| `src/catalog/home/`                                 | `/catalog`                                                                                                | 20                        |
+| `src/catalog/metric/`                               | `/catalog/metrics/{dataset}/{metric}`                                                                     | 11                        |
+| `src/catalog/values/`                               | `/catalog/metrics/{dataset}/{metric}/values`                                                              | 21                        |
+| `src/catalog/dataset/`                              | `/catalog/datasets/{name}`                                                                                | 12                        |
+| `src/catalog/lineage/`                              | `/catalog/lineage/{node}`                                                                                 | 13                        |
+| `src/catalog/terms/`                                | `/catalog/terms`, `/catalog/terms/{name}`                                                                 | 14                        |
+| `src/catalog/policy-tags/`                          | `/catalog/policy-tags`, `/catalog/policy-tags/{name}`                                                     | none: built after phase 8 |
+| `src/search/`                                       | `/search`                                                                                                 | 15                        |
+| `src/reports/`                                      | `/reports`, `/reports/{path}`                                                                             | 16                        |
+| None: the api renders them, in `apps/api/src/auth/` | `/sign-in`, `/consent`, `/device`                                                                         | 17                        |
+| `src/settings/`, `src/admin/` but `src/admin/ops/`  | `/settings/connections`, `/admin/people`, `/admin/service-accounts`, `/admin/connections`, `/admin/audit` | 18                        |
+| `src/admin/ops/`                                    | `/admin/ops`                                                                                              | 19                        |
 
 A screen needs a new route, search param or dependency: ask the owner of
 issue 01's files (`src/router.tsx`, `src/url-state.ts`, `package.json`)
@@ -156,8 +157,7 @@ prints "passed on rerun" beside the first run's failures, so intermittent
 faults stay visible. A second failure exits 1. Route-table problems, bad
 arguments, a wrong file count and a shot past its deadline never get a rerun.
 
-`CANNOT_LOAD` permits only missing preview images on `/reports`, with status
-404. The Operations check starts a seeded VictoriaMetrics container and
+`CANNOT_LOAD` permits only missing preview images on `/reports`, with status 404. The Operations check starts a seeded VictoriaMetrics container and
 requires `/api/v1/ops/usage` to load. Apart from handled preview 503s, any
 other failed request or status fails the run. The api's log is in
 `.metrics_book/state/check-ui/api.log`.

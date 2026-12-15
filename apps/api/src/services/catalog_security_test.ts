@@ -36,6 +36,7 @@ import { AuditUnavailable } from "../audit/audit-log.js";
 import type { DatasetAnswer } from "./catalog-shapes.js";
 import { CATALOG_STATEMENTS, createCatalogService } from "./catalog.js";
 import { LABEL_STATEMENTS } from "./labels.js";
+import { POLICY_TAG_STATEMENTS } from "./policy-tag-catalog.js";
 import { DATA_FRESHNESS_STATEMENT } from "./catalog-data-freshness.js";
 import {
   catalogTreeAnswer,
@@ -1721,6 +1722,9 @@ describe("the visibility predicate", () => {
       treeModels: TREE_MODELS_STATEMENT,
       labelList: LABEL_STATEMENTS.list,
       labelResources: LABEL_STATEMENTS.resources,
+      policyTagCarriers: POLICY_TAG_STATEMENTS.carriers,
+      policyTagParents: POLICY_TAG_STATEMENTS.parents,
+      policyTagDatasets: POLICY_TAG_STATEMENTS.datasets,
     })) {
       expect(statement, name).toContain(VISIBLE);
       expect(statement, name).not.toContain("<@");

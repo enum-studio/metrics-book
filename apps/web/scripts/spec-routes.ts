@@ -27,6 +27,8 @@ export const SPEC_ROUTES: readonly string[] = [
   "/catalog/reverse-etl/$sync",
   "/catalog/terms",
   "/catalog/terms/$name",
+  "/catalog/policy-tags",
+  "/catalog/policy-tags/$name",
   "/search",
   "/inbox",
   "/questions",

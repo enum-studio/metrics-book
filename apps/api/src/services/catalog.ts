@@ -129,6 +129,16 @@ import {
   type LabelsAnswer,
   validLabel,
 } from "./labels.js";
+import {
+  getPolicyTag,
+  KEPT_POLICY_TAG_STATEMENTS,
+  listPolicyTags,
+  type PolicyTagAnswer,
+  type PolicyTagsAnswer,
+  rolesThatUnmask,
+  rolesToAsk,
+  validPolicyTag,
+} from "./policy-tag-catalog.js";
 
 export const DEFAULT_DEPTH = 3;
 export const MAX_DEPTH = 10;
@@ -308,6 +318,7 @@ export const KEPT_STATEMENTS: ReadonlySet<string> = new Set([
   TAG_POLICIES_STATEMENT,
   MODELS_STATEMENT,
   SHOWN_COLUMNS_STATEMENT,
+  ...KEPT_POLICY_TAG_STATEMENTS,
 ]);
 
 /** What the service reads through: a pg.Pool, or a test's one session. */
@@ -339,6 +350,11 @@ export type CatalogDeps = {
   pages?: PageCatalog;
   /** The deployed commit, which an alert rule's source is checked against. */
   commit: string;
+  /**
+   * The roles people and service accounts hold now, which a policy tag's page
+   * asks Cerbos about. Without it only the roles the shipped policy reads are.
+   */
+  heldRoles?: () => Promise<readonly string[]>;
   /** How many catalog snapshots hold a connection at once (SNAPSHOT_LIMIT). */
   snapshotLimit?: number;
   /** How long a snapshot waits for its turn before answering 503 (SNAPSHOT_WAIT_MS). */
@@ -473,6 +489,13 @@ export interface CatalogService {
     input: { name: string },
     liveSyncNames?: () => Promise<ReadonlySet<string>>,
   ): Promise<LabelAnswer>;
+  /** Every declared policy tag, with what the caller may see that carries it. */
+  listPolicyTags(principal: Principal): Promise<PolicyTagsAnswer>;
+  /** One policy tag, where it sits and, for a signed-in caller, the roles that unmask it. */
+  getPolicyTag(
+    principal: Principal,
+    input: { name: string },
+  ): Promise<PolicyTagAnswer>;
 }
 
 /** What a request came to: an answer, or a refusal with the audit row to write for it. */
@@ -1851,6 +1874,64 @@ function catalogService(
           };
         });
       });
+    },
+
+    listPolicyTags: (principal) =>
+      serve<PolicyTagsAnswer>(principal, "policy_tags", (allowed, record) =>
+        snapshot(async (db) => {
+          const answer = await listPolicyTags(db, allowed, {
+            authorizer,
+            principal,
+            record,
+          });
+          return {
+            answer,
+            id: "policy_tags",
+            dataset: null,
+            rows: answer.policy_tags.length,
+          };
+        }),
+      ),
+
+    getPolicyTag: (principal, { name }) => {
+      const fallback = named("policy_tag", name);
+      return serve<PolicyTagAnswer>(
+        principal,
+        fallback,
+        async (allowed, record) => {
+          if (!validPolicyTag(name))
+            return {
+              error: notFound("policy_tag_not_found"),
+              id: fallback,
+              reason: "invalid_name",
+            };
+          const answer = await snapshot((db) =>
+            getPolicyTag(db, allowed, { authorizer, principal, record }, name),
+          );
+          if (answer === null)
+            return {
+              error: notFound("policy_tag_not_found"),
+              id: fallback,
+              reason: "not_found",
+            };
+          // Roles are people's access, so an anonymous reader gets none. They
+          // are decided after the snapshot gave its connection back.
+          const readers =
+            principal.kind === "anonymous"
+              ? null
+              : await rolesThatUnmask(
+                  authorizer,
+                  name,
+                  rolesToAsk(name, (await deps.heldRoles?.()) ?? []),
+                );
+          return {
+            answer: { ...answer, readers },
+            id: fallback,
+            dataset: null,
+            rows: answer.carriers.length,
+          };
+        },
+      );
     },
 
     getTerm: (principal, { name }) => {

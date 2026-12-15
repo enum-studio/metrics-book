@@ -441,7 +441,10 @@ For reports:
 
 A policy tag such as `pii` marks columns whose values not everyone may see.
 Every tag is the project's own, declared in `access/policy_tags.yml` with its
-description, `applies_when`, examples, `mask` and `aggregates`.
+description, `applies_when`, examples, `mask` and `aggregates`. The app's
+Policy tags pages show that text to every caller, the anonymous demo included,
+and a `declassify` reason to whoever sees its column, so write no secret or
+private detail in either.
 
 - Read `mb tags show <tag> --json` before you tag a column, and follow its
   `applies_when` and `not_examples`.
@@ -477,6 +480,11 @@ description, `applies_when`, examples, `mask` and `aggregates`.
   (`policy_tags.upstream_untagged`). Each refusal's suggestion is the
   `mb tags apply` command that fixes it, and `mb tags --json` lists them under
   `lineage_refusals`.
+- A metric's targets follow its value: a person the metric is withheld from
+  reads none of its targets and sets none, whatever role sets targets. The
+  targets of all metrics share one column in the plan mart, which keeps its own
+  tag. Tag a metric that has targets, and give its targets a tagged column of
+  their own there.
 - The catalog sync runs the same check after each build. A column it refuses
   is locked in the catalog and refused to every caller, admins included, with
   `policy_tags.lineage_untagged`, the column, the upstream tagged column and
