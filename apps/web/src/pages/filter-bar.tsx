@@ -106,7 +106,7 @@ function ChoiceChip({
       >
         <span className="chip-k">{name}</span>
         <span className="chip-v">{sentence(value)}</span>
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={16} aria-hidden="true" />
       </button>
       <Popover
         anchor={anchor}
@@ -419,7 +419,7 @@ function DimensionChip({
         <span className="chip-v">
           {on ? chosenText(chosen) : unmet ? "Choose" : "All"}
         </span>
-        {needed && <ChevronDown size={14} aria-hidden="true" />}
+        {needed && <ChevronDown size={16} aria-hidden="true" />}
       </button>
       {!needed && (
         <button
@@ -434,7 +434,7 @@ function DimensionChip({
               : set(filter, []));
           }}
         >
-          <X size={13} aria-hidden="true" />
+          <X size={16} aria-hidden="true" />
         </button>
       )}
       <Popover
@@ -510,7 +510,7 @@ function AddFilter({
           else setOpen(true);
         }}
       >
-        <Plus size={14} aria-hidden="true" />
+        <Plus size={16} aria-hidden="true" />
         Filter
       </button>
       <Popover
