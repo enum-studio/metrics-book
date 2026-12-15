@@ -6,11 +6,15 @@ from typing import Any
 from playwright.sync_api import Page
 
 MAX_POWERPOINT_BYTES = 50 * 1024 * 1024
-SECTION_SELECTOR = "main > .block-stack > section"
+# How a drawn page is built (apps/web/src/pages/content.tsx); a web test holds it
+# to these three.
+TITLE_SELECTOR = "main header h1"
+SECTION_SELECTOR = "main .block-stack > section"
+BLOCK_SELECTOR = ":scope > div > [data-block]"
 
 # Only read the existing DOM. In particular, never follow a CSV link or issue
 # another query: all data belongs to the renderer's already authorized reads.
-CAPTURE_PAGE = """() => {
+CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt]) => {
   const root = getComputedStyle(document.documentElement);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1;
@@ -48,17 +52,17 @@ CAPTURE_PAGE = """() => {
     }));
   };
   return {
-    title: text(document.querySelector('main > header h1')),
+    title: text(document.querySelector(titleAt)),
     parameter: text(document.querySelector('[data-parameter-title]')),
     filter_summary: text(document.querySelector('[data-export-filters]')),
     scale: window.devicePixelRatio,
     text_font: family('text'), display_font: family('display'),
     ink: color('ink'), surface: color('surface'), accent: color('accent'),
-    sections: Array.from(document.querySelectorAll('main > .block-stack > section'))
+    sections: Array.from(document.querySelectorAll(sectionsAt))
       .map((section, index) => ({
         index, visible: visible(section),
         title: text(section.querySelector(':scope > h2')),
-        blocks: Array.from(section.querySelectorAll(':scope > div > [data-block]'))
+        blocks: Array.from(section.querySelectorAll(blocksAt))
           .map((block, index) => ({
             index, visible: visible(block),
             kind: block.getAttribute('data-block'), box: box(block),
@@ -119,17 +123,21 @@ class RenderedPage:
 def capture_page(page: Page) -> RenderedPage:
     """Read only visible settled blocks, taking PNGs at device scale 2."""
     page.evaluate("document.fonts.ready")
-    document: dict[str, Any] = page.evaluate(CAPTURE_PAGE)
+    document: dict[str, Any] = page.evaluate(
+        CAPTURE_PAGE, [TITLE_SELECTOR, SECTION_SELECTOR, BLOCK_SELECTOR]
+    )
     if document["scale"] != 2:
         raise ValueError("powerpoint_requires_2x")
+    # Every page has a title: without one the page was not read, and a deck with
+    # nothing in it must fail instead of reaching the reader.
+    if not document["title"]:
+        raise ValueError("powerpoint_page_not_read")
     sections: list[Section] = []
     image_bytes = 0
     for section in document["sections"]:
         blocks: list[Block] = []
         elements = (
-            page.locator(SECTION_SELECTOR)
-            .nth(section["index"])
-            .locator(":scope > div > [data-block]")
+            page.locator(SECTION_SELECTOR).nth(section["index"]).locator(BLOCK_SELECTOR)
         )
         for block in section["blocks"]:
             native = (block["kind"] == "table" and block["cells"]) or (

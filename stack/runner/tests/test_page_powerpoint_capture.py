@@ -18,7 +18,7 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
                 --font-display: 'Acme Display', serif; --mb-ink:#112233;
                 --mb-surface:#f1f2f3; --mb-accent:#cc4422">
                 <style>body {line-height:20px} h1,h2,h3,p {margin:0}</style>
-                <body><main><header><h1>Rendered page</h1>
+                <body><main><div><div><header><div><h1>Rendered page</h1></div>
                 <span hidden data-export-filters>
                   Month to date: 2026-11-01 to 2026-11-25
                 </span></header>
@@ -39,7 +39,7 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
                     <p data-kpi-value>42</p><p data-kpi-change>↑ 2</p></div></div>
                   <div data-block="trend"
                     style="width:200px;height:100px;background:#cc4422">Trend</div>
-                </div></section></div></main></body></html>""")
+                </div></section></div></div></div></main></body></html>""")
             result = capture_page(page)
             assert result.title == "Rendered page"
             assert result.filter_summary == "Month to date: 2026-11-01 to 2026-11-25"
@@ -71,5 +71,8 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             one_x.set_content("<main></main>")
             with pytest.raises(ValueError, match=r"^powerpoint_requires_2x$"):
                 capture_page(one_x)
+            page.set_content("<main><p>Another page</p></main>")
+            with pytest.raises(ValueError, match=r"^powerpoint_page_not_read$"):
+                capture_page(page)
         finally:
             browser.close()

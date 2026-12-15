@@ -16,6 +16,11 @@ metric. Readers who may see the number notice no change, and the check that
 refuses masked numbers is the same. The Markdown export (`get_page`) still
 leaves such a block out whole.
 
+A PowerPoint export holds its page again. Since 0.5.0 every one came out as a
+single title slide without a title, because the exporter no longer found the
+page's sections. An export that cannot read the page now fails instead of
+giving an empty file.
+
 ## 0.5.15 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.15`.
