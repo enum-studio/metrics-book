@@ -305,6 +305,8 @@ const ROWS_TOTAL: PageCatalog["pages"][number] = {
 };
 // Gross sales first beside net sales on every kind of block that reads them
 // together: a reader who may not aggregate gross sales still gets the rest.
+const COUNTRY_ROWS =
+  "dim_ecommerce_high_level__countries.shipping_country_code";
 const MIXED: PageCatalog["pages"][number] = {
   ...page("sales/mixed", "everyone", []),
   sections: [
@@ -330,7 +332,7 @@ const MIXED: PageCatalog["pages"][number] = {
         { table: { rows: COUNTRY_FIELD, columns: [GROSS] } },
         {
           table: {
-            rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+            rows: COUNTRY_ROWS,
             columns: [GROSS],
           },
         },
@@ -3868,8 +3870,23 @@ describe("a metric no aggregate of may reach the reader", () => {
   const METRIC_ID = `metric:${GROSS.dataset}.${GROSS.metric}`;
   const COLUMN_ID =
     "dbt_column:fct_orders_base__order_lines.gross_sales_excl_vat_eur";
+  // The dimensions the page's queries show and filter by, as a synced catalog
+  // lists them: a field it does not list takes every tag and fails closed.
+  const FIELDS = [
+    COUNTRY_FIELD,
+    `${ORDERS}.channel`,
+    `${ORDERS}.order_created_date`,
+    "dim_ecommerce_high_level__dates.calendar_date",
+    COUNTRY_ROWS,
+  ];
   async function withCost(run: () => Promise<void>) {
     policies = new Map([[cost.tag, cost]]);
+    const listed = await migrator.query<{ id: string }>(
+      `insert into catalog_node(id,kind,layer,name,attrs,datasets)
+       select 'dimension:' || field,'dimension','semantic',field,'{}'::jsonb,array['ecommerce_sales']
+       from unnest($1::text[]) field on conflict (id) do nothing returning id`,
+      [FIELDS],
+    );
     await migrator.query(
       "insert into catalog_node(id,kind,layer,name,attrs,datasets) values ($1,'dbt_column','mart','gross_sales_excl_vat_eur','{\"policy_tags\":[\"cost\"]}'::jsonb,array['ecommerce_sales'])",
       [COLUMN_ID],
@@ -3881,7 +3898,10 @@ describe("a metric no aggregate of may reach the reader", () => {
     try {
       await run();
     } finally {
-      await migrator.query("delete from catalog_node where id=$1", [COLUMN_ID]);
+      await migrator.query(
+        "delete from catalog_node where id=any($1::text[])",
+        [[COLUMN_ID, ...listed.rows.map(({ id }) => id)]],
+      );
       await migrator.query(
         "update catalog_node set attrs = attrs - 'policy_tags' where id=$1",
         [METRIC_ID],
@@ -3890,14 +3910,47 @@ describe("a metric no aggregate of may reach the reader", () => {
   }
   const byPart = (lines: readonly PageReadLine[]) =>
     new Map(parts(lines).map((line) => [`${line.block} ${line.part}`, line]));
+  /** Each part's outcome: "answer", or its refusal's code and field. */
+  const outcomes = (lines: readonly PageReadLine[]) =>
+    Object.fromEntries(
+      [...byPart(lines)].map(([part, line]) => [
+        part,
+        "error" in line
+          ? `${line.error.code} ${line.error.field ?? ""}`
+          : "answer",
+      ]),
+    );
+  const WITHHELD = `masked_field_use ${GROSS.metric}`;
 
   it("is left out of every query and refused alone, and the rest of each block answers", async () => {
     await withCost(async () => {
       const requestId = randomUUID();
       const seen = await readLines(person(["viewer"]), MIXED.path, requestId);
-      expect(seen.sql.length).toBeGreaterThan(0);
+      const lines = byPart(seen.lines);
+      expect(outcomes(seen.lines)).toEqual({
+        "0.0 tile:0:current": WITHHELD,
+        "0.0 tile:1:current": "answer",
+        "0.0 tile:1:comparison": "answer",
+        "0.1 table": "answer",
+        [`0.1 table_total:${SALES.dataset}`]: "answer",
+        "0.2 pivot:0:cells": WITHHELD,
+        "0.2 pivot:1:cells": "answer",
+        "0.3 profit_and_loss:0:current": WITHHELD,
+        "0.3 profit_and_loss:1:current": "answer",
+        "0.3 profit_and_loss:1:comparison": "answer",
+        "0.3 profit_and_loss:columns:0": "answer",
+        "0.4 table": "answer",
+        "0.5 table": "answer",
+      });
+      for (const [, line] of lines)
+        if ("error" in line)
+          expect(line).toMatchObject({
+            withheld: true,
+            error: { status: 403, value: cost.tag },
+          });
       // No query names the metric or reads its column, and no query audit does.
       expect(JSON.stringify(seen.plan.queries)).not.toContain(GROSS.metric);
+      expect(seen.sql.length).toBeGreaterThan(0);
       for (const each of seen.sql) expect(each).not.toContain("gross_sales");
       const audited = await migrator.query<{ metrics: string[] | null }>(
         `select query.metrics from audit_event link join audit_event query
@@ -3923,32 +3976,6 @@ describe("a metric no aggregate of may reach the reader", () => {
           after: { unmasked: [], masked: [cost.tag] },
         },
       ]);
-      const lines = byPart(seen.lines);
-      const refused = [...lines].filter(([, line]) => "error" in line);
-      expect(refused.map(([part]) => part).sort()).toEqual([
-        "0.0 tile:0:current",
-        "0.2 pivot:0:cells",
-        "0.3 profit_and_loss:0:current",
-      ]);
-      for (const [, line] of refused)
-        expect(line).toMatchObject({
-          withheld: true,
-          error: {
-            status: 403,
-            code: "masked_field_use",
-            field: GROSS.metric,
-            value: cost.tag,
-          },
-        });
-      for (const part of [
-        "0.0 tile:1:current",
-        "0.1 table",
-        `0.1 table_total:${SALES.dataset}`,
-        "0.2 pivot:1:cells",
-        "0.3 profit_and_loss:1:current",
-        "0.3 profit_and_loss:columns:0",
-      ])
-        expect(lines.get(part), part).toHaveProperty("answer");
       const table = lines.get("0.1 table");
       if (table === undefined || !("answer" in table))
         throw new Error("The table was not answered");
@@ -4005,16 +4032,20 @@ describe("a metric no aggregate of may reach the reader", () => {
         if ("answer" in line)
           expect(line.answer.result.fields.join()).not.toContain("gross");
       }
-      for (const part of [
-        "0.0 tile:0:current",
-        "0.1 table",
-        "0.2 pivot:0:cells",
-        "0.3 profit_and_loss:0:current",
-        "0.3 profit_and_loss:columns:0",
-      ])
-        expect(byPart(lines).get(part), part).toMatchObject({
-          error: { status: 403 },
-        });
+      const refused = Object.entries(outcomes(lines)).flatMap(
+        ([part, outcome]) =>
+          outcome.startsWith("masked_field_") ? [part] : [],
+      );
+      expect(refused).toEqual(
+        expect.arrayContaining([
+          "0.0 tile:0:current",
+          "0.1 table",
+          "0.2 pivot:0:cells",
+          "0.3 profit_and_loss:0:current",
+          "0.4 table",
+          "0.5 table",
+        ]),
+      );
     });
   });
 
