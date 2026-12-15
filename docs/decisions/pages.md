@@ -801,6 +801,15 @@ project adds the questions its own meetings need or turns a core one off.
   page, and a sub page needs its parent too. A page's score, its gaps and its
   rank are read through the same decision (`pageResourcesOf`).
 - **Guides are exempt, and a sub page takes its parent's** unless it has its own.
+- **On screen the answers sit behind the (?) at the title.** A reader who knows
+  the report never scrolls past them, and a new one finds them where a hint
+  already is. There is one control: with answers it opens a side sheet that holds
+  the page's hint too, without them it is the hint.
+- **Search reads the page catalog, not the catalog graph.** A page's access is
+  its own Cerbos decision, which a catalog node cannot carry. The search asks
+  Cerbos for the caller's pages first and ranks only those, in Postgres for its
+  English word stems. The answers are matched by words, never by meaning, so no
+  report text goes to an embedding provider.
 
 This stops being right if reports are built by people who never touch a page
 file; then the answers need an editor in the app.

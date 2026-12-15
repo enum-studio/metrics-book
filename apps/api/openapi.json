@@ -41872,6 +41872,32 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "about": {
+                      "items": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "enum": ["core", "project"],
+                              "type": "string"
+                            },
+                            "section": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["section", "name", "origin", "text"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "type": "array"
+                    },
                     "actions": {
                       "items": {
                         "additionalProperties": false,
@@ -49753,7 +49779,8 @@
                               "dataset",
                               "relationship",
                               "term",
-                              "report"
+                              "report",
+                              "page"
                             ],
                             "type": "string"
                           },
