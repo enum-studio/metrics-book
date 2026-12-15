@@ -374,6 +374,7 @@ export default function PageScreen() {
                     metric_search: value,
                   }),
                   replace: true,
+                  resetScroll: false,
                 });
               },
             }}
