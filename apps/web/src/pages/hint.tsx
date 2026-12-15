@@ -90,6 +90,20 @@ export function Hinted({
   );
 }
 
+/** The hint of a block that has a row of tools, for the block to draw there. */
+export const ToolsHint = createContext<
+  { about: string; hint: unknown } | undefined
+>(undefined);
+
+/** Stands in a block's row of tools, before View large. */
+export function BlockToolsHint() {
+  const own = useContext(ToolsHint);
+  const text = useDrawnHint(own?.hint);
+  return own === undefined || text === null ? null : (
+    <PageHint about={own.about} text={text} />
+  );
+}
+
 /** The (?) of a block that has no title to stand beside: at its top right. */
 export function BlockHint({ about, hint }: { about: string; hint: unknown }) {
   const text = useDrawnHint(hint);

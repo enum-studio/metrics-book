@@ -1329,6 +1329,13 @@ export function BudgetView({
     () => drawnPeriods.map((period) => period.label),
     [drawnPeriods],
   );
+  // The actual of the period that holds today is not whole yet.
+  const toDate = useMemo(() => {
+    const running = drawnPeriods.find(
+      (period) => period.from <= today && today <= period.to,
+    );
+    return running && { category: running.label, words: "to date" };
+  }, [drawnPeriods, today]);
   const drawn = trendLines.some((line) =>
     line.values.some((value) => value !== null),
   );
@@ -1516,9 +1523,10 @@ export function BudgetView({
           <LineView
             categories={categories}
             lines={trendLines}
+            toDate={toDate}
             format={metric.format}
             brand={brand}
-            label={`Actual and ${hasPlan ? "plan" : "target"} by ${byDay ? "day" : "month"}. The ${hasPlan ? "plan" : "target"} is the dashed line.`}
+            label={`Actual and ${hasPlan ? "plan" : "target"} by ${byDay ? "day" : "month"}. The ${hasPlan ? "plan" : "target"} is dashed from start to end.`}
           />
         )}
         {byDay && budget.can_set && periods.some((p) => !isClosed(p, now)) && (

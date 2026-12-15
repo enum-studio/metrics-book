@@ -15,8 +15,8 @@
   display: grid;
   gap: var(--space-3, 0.75rem);
 }
-/* The fold control sits at the left, over the labels it folds, which keeps
-   the block's top right free for its Add to Your space button. */
+/* The fold control sits at the left, over the labels it folds, and View
+   large at the right. */
 .mb-pl-tools {
   display: flex;
   justify-content: flex-start;

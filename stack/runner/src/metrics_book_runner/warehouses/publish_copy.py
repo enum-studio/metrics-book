@@ -26,6 +26,7 @@ import resource
 import stat
 import sys
 from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
 CHUNK_BYTES = 1024 * 1024
@@ -62,23 +63,30 @@ def hash_file(
 ) -> str:
     """Copy the first size bytes to output when given; optionally return SHA256."""
     digest, done, unsynced = hashlib.sha256() if fingerprint else None, 0, 0
-    while done < size:
-        if on_chunk is not None:
-            on_chunk()
-        chunk = os.pread(descriptor, min(CHUNK_BYTES, size - done), done)
-        if not chunk:
-            raise ShortReadError
-        if output is not None:
-            view = memoryview(chunk)
-            while view:
-                view = view[os.write(output, view) :]
-            unsynced += len(chunk)
-            if unsynced >= SYNC_BYTES:
-                os.fsync(output)
-                unsynced = 0
-        if digest is not None:
-            digest.update(chunk)
-        done += len(chunk)
+    hashed: Future[None] | None = None
+    # Hashing takes as long as writing, so it runs beside it, one chunk behind.
+    with ThreadPoolExecutor(1) as beside:
+        while done < size:
+            if on_chunk is not None:
+                on_chunk()
+            chunk = os.pread(descriptor, min(CHUNK_BYTES, size - done), done)
+            if not chunk:
+                raise ShortReadError
+            if hashed is not None:
+                hashed.result()
+            if digest is not None:
+                hashed = beside.submit(digest.update, chunk)
+            if output is not None:
+                view = memoryview(chunk)
+                while view:
+                    view = view[os.write(output, view) :]
+                unsynced += len(chunk)
+                if unsynced >= SYNC_BYTES:
+                    os.fsync(output)
+                    unsynced = 0
+            done += len(chunk)
+        if hashed is not None:
+            hashed.result()
     if on_chunk is not None:
         on_chunk()
     return digest.hexdigest() if digest is not None else ""

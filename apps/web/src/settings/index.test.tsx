@@ -1,4 +1,5 @@
 import type * as shellNavigation from "../shell/nav";
+import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { chooseTheme, meQuery } from "../shell/theme";
@@ -178,7 +179,9 @@ it("says what is true on each settings page, in amber when it needs action", asy
   const now = new Date(`${TODAY}T12:00:00Z`);
   const at = (minutes: number) =>
     new Date(now.getTime() + minutes * 60_000).toISOString();
+  let cache: QueryClient | undefined;
   await openAt("/settings", (client) => {
+    cache = client;
     client.setQueryData(meQuery.queryKey, {
       kind: "person",
       id: "admin",
@@ -386,4 +389,40 @@ it("says what is true on each settings page, in amber when it needs action", asy
   expect(
     document.querySelector("main .settings-destination-icon")?.tagName,
   ).toBe("svg");
+  // Checks that only wait for a new version are named as that, until one of
+  // them, or any other, is a fault.
+  const ops = async (status: string) => {
+    await act(async () => {
+      cache?.setQueryData(["ops", "doctor"], {
+        as_of: at(0),
+        git_sha: "abc",
+        items: [
+          {
+            kind: "version_setup",
+            name: "abc",
+            values: { status, since: at(-2), checks: "catalog" },
+          },
+        ],
+        next_cursor: null,
+        checks: [
+          {
+            code: "catalog",
+            evidence: "missing",
+            field: "catalog",
+            passed: false,
+            rule: "r",
+            suggestion: "s",
+            value: null,
+          },
+        ],
+      });
+      // The query cache tells its readers on the next timer turn.
+      await new Promise((done) => setTimeout(done));
+    });
+    return document.querySelector(
+      'main a[href^="/admin/ops"] .settings-destination-fact',
+    )?.textContent;
+  };
+  expect(await ops("running")).toBe("A new version is being set up.");
+  expect(await ops("failed")).toBe("1 check failing.");
 });

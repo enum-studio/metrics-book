@@ -47,6 +47,22 @@ it("draws a (?) beside the page's, a section's and the tiles' title, and above t
   expect(document.querySelector("[data-hint-text]")).toBeNull();
 });
 
+it("draws a chart's (?) once, in its row of tools before View large", async () => {
+  await open("/pages/sales/overview", {
+    ...HINTED,
+    sections: [
+      { title: "Visits", blocks: [{ trend: { ...TILES, hint: "By day." } }] },
+    ],
+  });
+  expect(names()).toEqual(["About Sales overview", "About this trend"]);
+  const large = document.querySelector("[data-large-view]");
+  expect(
+    large?.previousElementSibling
+      ?.querySelector("[data-hint]")
+      ?.getAttribute("aria-label"),
+  ).toBe("About this trend");
+});
+
 it("opens a section's hint as Markdown and leaves the section unfolded", async () => {
   await open();
   const button = document.querySelector<HTMLElement>(

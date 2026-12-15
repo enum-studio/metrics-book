@@ -30,7 +30,7 @@ import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardTiles } from "./blocks/kpi-tiles";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
-import { BlockHint, Hinted, HintsDrawn } from "./hint";
+import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { PreviewIdentity } from "./preview-context";
 import {
@@ -151,6 +151,9 @@ function sectionRows(section: PlacedSection, dashboard: boolean) {
   return rows;
 }
 
+/** The blocks with a row of tools, which draw their (?) in it (BlockToolsHint). */
+const HINT_IN_TOOLS = new Set(["trend", "table", "pivot", "profit_and_loss"]);
+
 /** What the (?) of a block without a title says it is about, where "this <name>" reads wrong. */
 const UNTITLED: Readonly<Record<string, string>> = {
   kpi_tiles: "these numbers",
@@ -182,6 +185,11 @@ function PageBlock({
   // Titled tiles draw the (?) beside their title themselves.
   const ownHint =
     name === "kpi_tiles" && typeof title === "string" && draw === undefined;
+  const about =
+    typeof title === "string"
+      ? title
+      : (UNTITLED[name] ?? `this ${readable(name).toLowerCase()}`);
+  const inTools = HINT_IN_TOOLS.has(name);
   const guide = useContext(PageDefinition)?.kind === "guide";
   const id =
     place === undefined
@@ -207,16 +215,7 @@ function PageBlock({
       className={`col-span-1 min-w-0 ${SPAN[width]} ${guide ? guideBlockClass(name) : ""} ${control === null ? "" : "block-host"}`}
     >
       {control}
-      {!ownHint && (
-        <BlockHint
-          about={
-            typeof title === "string"
-              ? title
-              : (UNTITLED[name] ?? `this ${readable(name)}`)
-          }
-          hint={hint}
-        />
-      )}
+      {!ownHint && !inTools && <BlockHint about={about} hint={hint} />}
       {Block === undefined ? (
         <p
           data-not-drawn
@@ -227,7 +226,9 @@ function PageBlock({
       ) : (
         <BlockIdContext.Provider value={id}>
           <ReportRenderer what={readable(name)}>
-            <Block {...shared} inputs={blockInputs} width={width} />
+            <ToolsHint.Provider value={inTools ? { about, hint } : undefined}>
+              <Block {...shared} inputs={blockInputs} width={width} />
+            </ToolsHint.Provider>
           </ReportRenderer>
         </BlockIdContext.Provider>
       )}
@@ -406,6 +407,7 @@ function PageBody({
   actions: headerActions,
   controls,
   tabs,
+  waiting,
   exportFormat,
   only,
   eyebrow,
@@ -428,6 +430,8 @@ function PageBody({
   controls?: ReactNode;
   /** The family's tabs: the header then names the family, the lede stays the page's own. */
   tabs?: ReactNode;
+  /** Drawn in place of the sections while a filter the page needs is open. */
+  waiting?: ReactNode;
   exportFormat?: ExportFormat;
   metricSearch?: BlockProps["metricSearch"];
   filters: PageFilters;
@@ -620,12 +624,13 @@ function PageBody({
             </header>
             {tabs}
             {controls}
-            {selectedSections.length === 0 && (
+            {waiting}
+            {waiting === undefined && selectedSections.length === 0 && (
               <EmptyState title="This page has no sections">
                 Add a section to the page's file to show something here.
               </EmptyState>
             )}
-            {sections.length > 0 && (
+            {waiting === undefined && sections.length > 0 && (
               <PageFailureNotices>
                 <div
                   className={

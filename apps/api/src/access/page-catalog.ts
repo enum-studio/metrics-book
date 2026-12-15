@@ -288,6 +288,23 @@ const page = z
       })
       .optional(),
     filters: z.array(name),
+    /**
+     * What the page says of a filter beyond listing it: kept on the bar, or
+     * needed before the page reads anything, with the datasets that hold its
+     * values. Left out when every filter is a plain name.
+     */
+    filter_options: z
+      .record(
+        name,
+        z.union([
+          z.strictObject({ show: z.literal("always") }),
+          z.strictObject({
+            needed: z.enum(["one", "several"]),
+            datasets: z.array(name),
+          }),
+        ]),
+      )
+      .optional(),
     exports: exportsSchema,
     csv: z.boolean(),
     audience,

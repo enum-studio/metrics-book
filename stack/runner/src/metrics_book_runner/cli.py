@@ -63,6 +63,7 @@ from metrics_book_runner.schedule import (
     request_scheduled_job,
     scheduled_requests,
 )
+from metrics_book_runner.secret_report import start_secret_report
 from metrics_book_runner.serving import prepare_serving, write_data_source
 from metrics_book_runner.warehouses import (
     ServingRefusalError,
@@ -865,6 +866,7 @@ def worker(
             crontab.write_text(rendered)
             crontab.chmod(0o600)
             children[0].append(str(crontab))
+            start_secret_report(project, os.environ)
             raise typer.Exit(
                 code=supervise(
                     children,

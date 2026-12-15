@@ -79,6 +79,26 @@ it("adds the block to a section with the filters it keeps", async () => {
   );
 });
 
+it("always keeps the filters of a page that needs one of them", async () => {
+  mockReads({ pinned: false, saved: false, folder_id: null });
+  await open((client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...BLOCKS,
+      filter_definitions: [
+        {
+          name: "country",
+          kind: "dimension",
+          dimension: "orders.country",
+          needed: "one",
+        },
+      ],
+    });
+  });
+  await click(adds()[0]);
+  expect(popButton("Add")).toBeDefined();
+  expect(document.querySelector(".space-keep")).toBeNull();
+});
+
 it("offers nothing to the demo's visitor or while viewing as someone", async () => {
   await open((client) => {
     client.setQueryData(meQuery.queryKey, {

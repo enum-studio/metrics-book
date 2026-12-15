@@ -285,6 +285,9 @@ Project secrets use `SOURCES__*`, `DESTINATION__<warehouse>__CREDENTIALS__*` or
 `DBT_ENV_SECRET_*` with a nonempty suffix, or a
 `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml` declares,
 and `used_by: [jobs]` only.
+`hint: last4` lets jobs report the value's last four characters to the app
+database. Add it only for a token the vendor generated, never for a value a
+person chose. `description` and `how_to_get` are for people to read.
 Core settings belong in an operator's Compose override outside the project.
 `mb check` and `mb build` refuse stale encrypted names. To remove one, ask a
 person to run `mb secrets remove NAME --container CONTAINER`, which rewrites the
@@ -1015,6 +1018,12 @@ A dimension filter in `shell.yml` may set `default: DK`, one value: each page th
 lists the filter opens on it, in the web app, page reads, exports and `get_page`.
 A page that leaves the filter out of its `filters` is not narrowed. To read every
 value, clear it: `--filter country=`, or `filters: {"country": []}` in a call.
+A page's `filters` entry may be a name or `{name: market, show: always}`, which
+keeps that dimension on the bar without a value, or `{name: customer, needed: one}`
+(or `several`), which the page reads nothing without. Show the one to three
+filters people use most; mark one needed only when the page means nothing
+without it. `mb page list --json` gives `needed_filters`: pass one on every
+read and export, such as `--filter customer=Acme`, or get `pages.filter_needed`.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`

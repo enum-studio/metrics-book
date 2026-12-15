@@ -140,11 +140,11 @@ function Score({ quality }: { quality: ResourceQuality }) {
           {quality.dimensions.map((dimension) => (
             <li
               key={dimension.name}
-              className="grid grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-3"
+              className="grid grid-cols-[7rem_minmax(0,1fr)_4rem] items-center gap-3"
             >
               <span>{sentence(dimension.name)}</span>
               <Bar value={dimension.points} max={dimension.max} />
-              <span className="text-meta text-ink-secondary tabular-nums">
+              <span className="text-right text-meta text-ink-secondary tabular-nums">
                 {points(dimension.points)} / {String(dimension.max)}
               </span>
             </li>

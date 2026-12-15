@@ -7,6 +7,8 @@ every caller. The flag never becomes a declared tag, and declaring the tag
 clears it.
 """
 
+from typing import Any
+
 import pytest
 
 from metrics_book.column_lineage import KeptTraces
@@ -21,7 +23,9 @@ from metrics_book_runner.catalog.graph import (
 from metrics_book_runner.catalog.policy_tags import (
     LINEAGE,
     LINEAGE_UNTAGGED,
+    Flags,
     apply_policy_tags,
+    lineage_flags,
 )
 
 PII = "pii"
@@ -193,6 +197,93 @@ def test_a_tagged_column_over_an_untagged_parent_flags_the_parent() -> None:
     assert detail["code"] == "policy_tags.upstream_untagged"
     assert detail["origin"] == "customer_orders.customer_id"
     assert built.nodes[raw_id].attrs[LINEAGE_UNTAGGED] == [PII]
+
+
+def siblings(staged: str, fct: str = "email") -> Flags:
+    """stg reads the untagged email; dim.email tags it and fct.email does not.
+    The warehouse reports every column, and the flags are by graph id."""
+    tagged: dict[str, Any] = {
+        "email": {"name": "email", "meta": {"policy_tags": [PII]}}
+    }
+    models: dict[str, tuple[str, str, list[str], dict[str, Any]]] = {
+        "stg": (staged, SOURCE_ID, ["id", "email", "ssn"], {}),
+        "dim": (
+            'select email from "db"."marts"."stg"',
+            "model.p.stg",
+            ["email"],
+            tagged,
+        ),
+        "fct": (f'select {fct} from "db"."marts"."stg"', "model.p.stg", ["email"], {}),
+    }
+    built = graph()
+    every = manifest()
+    source = every["sources"][SOURCE_ID]  # type: ignore[index]
+    source["columns"] = {
+        "email": {"name": "email"},
+        "id": {"name": "id"},
+        "ssn": {"name": "ssn", "meta": {"policy_tags": [PII]}},
+    }
+    every["nodes"] = {
+        f"model.p.{name}": {
+            "resource_type": "model",
+            "package_name": "p",
+            "name": name,
+            "depends_on": {"nodes": [parent]},
+            "relation_name": f'"db"."marts"."{name}"',
+            "compiled_code": sql,
+            "columns": declared
+            or {column: {"name": column} for column in columns if column != "ssn"},
+        }
+        for name, (sql, parent, columns, declared) in models.items()
+    }
+    catalog: dict[str, Any] = {"nodes": {}}
+    for name, (_, _, columns, _) in models.items():
+        catalog["nodes"][f"model.p.{name}"] = {
+            "columns": {column: {"name": column} for column in columns}
+        }
+        built.add_node(Node(f"dbt_model:{name}", "dbt_model", "mart", name))
+        for column in columns:
+            id = f"dbt_column:{name}.{column}"
+            built.add_node(Node(id, "dbt_column", "mart", column))
+            built.add_edge(Edge(id, f"dbt_model:{name}", "column", "contains"))
+    return lineage_flags(built, every, catalog, POLICIES, "duckdb")
+
+
+def test_a_flag_is_marked_carried_only_where_every_reader_has_one_of_its_own() -> None:
+    source = 'from "db"."shop"."customers"'
+    # fct.email reads stg.email, as dim.email does, and nothing flags it: the
+    # api must not limit the lock on stg.email to stg.
+    for staged in (
+        f"select id, email, ssn {source}",
+        # The cast has no name, so every column of stg is flagged at once.
+        f"select id, email, ssn::varchar {source}",
+    ):
+        flags = siblings(staged)
+        assert "dbt_column:fct.email" not in flags
+        assert "carried" not in flags["dbt_column:stg.email"][PII]
+    # fct.email reads the tagged ssn through stg: both have their own flag.
+    flags = siblings(f"select id, email, ssn {source}", "ssn as email")
+    for id in ("dbt_column:stg.ssn", "dbt_column:fct.email"):
+        assert flags[id][PII]["carried"] == "down"
+
+
+def test_a_column_nothing_traces_is_not_marked_carried() -> None:
+    built = graph()
+    other = manifest({"customer_id": {"name": "customer_id"}})
+    model = other["nodes"][MODEL_ID]  # type: ignore[index]
+    model["compiled_code"] = (
+        'select my_udf(id) as contact, id as customer_id from "db"."shop"."customers"'
+    )
+    other["sources"][SOURCE_ID]["columns"]["email"] = {"name": "email"}  # type: ignore[index]
+    other["sources"][SOURCE_ID]["columns"]["note"] = {  # type: ignore[index]
+        "name": "note"
+    }
+    model["columns"]["customer_email"] = {
+        "name": "customer_email",
+        "meta": {"policy_tags": [PII]},
+    }
+    flags = lineage_flags(built, other, CATALOG, POLICIES, "duckdb")
+    assert "carried" not in flags[WIDE][PII]
 
 
 def test_without_a_dialect_the_sync_publishes_no_flag() -> None:

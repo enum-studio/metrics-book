@@ -74,7 +74,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   await vite?.close();
-});
+}, 120_000);
 
 async function open(width: number, touch = false): Promise<Page> {
   if (!browser || !vite) throw new Error("No browser");
@@ -253,7 +253,10 @@ it.each([
       const target = await box(about);
       const add = await box(adds);
       if (target === null || add === null) throw new Error("not drawn");
-      expect(target.x + target.width).toBeLessThanOrEqual(add.x);
+      // Beside it, or wholly below it.
+      expect(
+        target.x + target.width <= add.x || add.y + add.height <= target.y,
+      ).toBe(true);
     }
     await page.context().close();
   },

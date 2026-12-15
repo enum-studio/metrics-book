@@ -3,6 +3,12 @@ export type ShellFilter = {
   kind: "period" | "compare" | "currency" | "dimension";
   dimension?: string;
   default?: unknown;
+  /** The page keeps this dimension on its bar, with or without a value. */
+  show?: "always" | undefined;
+  /** The page reads nothing until this dimension has a value: one, or one or more. */
+  needed?: "one" | "several" | undefined;
+  /** Where a needed filter's values are listed, when the reader may query it. */
+  choices?: { dataset: string } | undefined;
 };
 export type QueryInput = {
   filters: {
@@ -189,6 +195,24 @@ export const dimensionDefault = ({
     typeof value === "boolean")
     ? list(String(value))
     : [];
+
+/**
+ * The needed filters a search leaves open: one with no value, or with several
+ * where the page takes one. Until there is none the page reads nothing, so the
+ * screen, the page read, the exports and the previews all ask here.
+ */
+export const openFilters = <T extends ShellFilter>(
+  filters: readonly T[],
+  search: FilterSearch,
+): T[] =>
+  filters.filter((filter) => {
+    if (filter.needed === undefined) return false;
+    const asked = search[filter.name];
+    const values = asked === undefined ? dimensionDefault(filter) : list(asked);
+    return (
+      values.length === 0 || (filter.needed === "one" && values.length > 1)
+    );
+  });
 
 /**
  * The one place a filter bar's URL becomes the query service's input.
@@ -406,6 +430,38 @@ export function trendRanges(
       end: addDays(range.end, -length),
     },
   };
+}
+
+/** The last day of a trend's step, given the day it starts on. */
+const stepEnd = (step: string, grain: TrendGrain) => {
+  const start = step.slice(0, 10);
+  return grain === "day"
+    ? start
+    : addDays(grain === "week" ? addDays(start, 7) : addMonths(start, 1), -1);
+};
+
+/** The periods that ended before today; every other one holds today. */
+const ENDED: readonly Period[] = [
+  "yesterday",
+  "last_month",
+  "last_quarter",
+  "last_year",
+];
+
+/**
+ * Whether a step holds only part of its days: `running` where it holds today,
+ * `cut` where a period that is over ends inside it, else null. Today counts as
+ * part of a day, so a step that ends today is still running.
+ */
+export function unfinishedStep(
+  step: string,
+  grain: TrendGrain,
+  { period, range }: Pick<PageFilters, "period" | "range">,
+): "running" | "cut" | null {
+  const end = stepEnd(step, grain);
+  const running = !ENDED.includes(period);
+  if (end < range.end || (end === range.end && !running)) return null;
+  return running ? "running" : "cut";
 }
 
 /** The comparison line's name where a person reads it: "Last year" when the trend compares a year earlier. */

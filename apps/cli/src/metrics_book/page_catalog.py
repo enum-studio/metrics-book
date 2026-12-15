@@ -19,7 +19,13 @@ from metrics_book.project.metric_values import (
     read_metric_values,
 )
 from metrics_book.project.owner_policies import owner_roles
-from metrics_book.project.pages import Page, entity_label, load_pages, load_shell
+from metrics_book.project.pages import (
+    Page,
+    entity_label,
+    load_pages,
+    load_shell,
+    page_filters,
+)
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
@@ -276,6 +282,12 @@ def page_catalog_json(project_root: Path) -> str:
     for entry in shell["filters"]:
         if "dimension" in entry:
             entry["kind"] = "dimension"
+    narrows = {
+        entry["name"]: entry["dimension"]
+        for entry in shell["filters"]
+        if "dimension" in entry
+    }
+
     pages = []
     project_pages = load_pages(project_root)
     for page in [*project_pages, *core_documents]:
@@ -346,6 +358,19 @@ def page_catalog_json(project_root: Path) -> str:
                             + ", ".join(sorted(candidates))
                         )
                     inputs["dataset"] = next(iter(candidates))
+        filters, options = page_filters(document, [f["name"] for f in shell["filters"]])
+        filter_options: dict[str, dict[str, Any]] = {
+            name: {
+                **option,
+                # Where a reader who must choose one finds the values.
+                **(
+                    {"datasets": sorted(datasets_holding(blocks, narrows[name]))}
+                    if "needed" in option
+                    else {}
+                ),
+            }
+            for name, option in options.items()
+        }
         label = entity_label(page, project_pages)
         if label is not None:
             labelled = label["dimension"].split(".", 1)[0]
@@ -367,24 +392,13 @@ def page_catalog_json(project_root: Path) -> str:
                 "parameter": page.parameter,
                 "dimension": dimension,
                 **(
-                    {
-                        "entity_datasets": sorted(
-                            b.name
-                            for b in blocks
-                            if b.kind == "dataset"
-                            and (
-                                b.name == dimension.split(".", 1)[0]
-                                or dimension.split(".", 1)[0] in b.models
-                            )
-                        )
-                    }
+                    {"entity_datasets": sorted(datasets_holding(blocks, dimension))}
                     if dimension is not None
                     else {}
                 ),
                 **({"entity_label": label} if label is not None else {}),
-                "filters": document.get(
-                    "filters", [f["name"] for f in shell["filters"]]
-                ),
+                "filters": filters,
+                **({"filter_options": filter_options} if filter_options else {}),
                 "exports": exports,
                 "csv": csv,
                 "audience": document.get("audience", "everyone"),

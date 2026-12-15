@@ -44,6 +44,7 @@ from metrics_book.project.pages import (
     block_catalog,
     entity_parameter,
     load_shell,
+    page_filters,
     page_parameter,
     parent_page,
 )
@@ -1323,11 +1324,61 @@ def check_pages(
                 suggestion,
             )
         check_subpages(document)
-        for i, name in enumerate(document.value.get("filters", [])):
-            reference(
-                document, ("filters", i), name, filters, codes.PAGES_UNKNOWN_FILTER
-            )
-        shown = document.value.get("filters", list(filter_dimensions))
+        listed = document.value.get("filters", [])
+        shown, _ = page_filters(document.value, filter_dimensions)
+        for i, entry in enumerate(listed):
+            plain = isinstance(entry, str)
+            name = shown[i]
+            named = ("filters", i) if plain else ("filters", i, "name")
+            reference(document, named, name, filters, codes.PAGES_UNKNOWN_FILTER)
+            if shown.index(name) != i and not (
+                plain and isinstance(listed[shown.index(name)], str)
+            ):
+                refuse_at(
+                    document,
+                    named,
+                    codes.PAGES_FILTER_REPEATED,
+                    name,
+                    "A page lists each filter once, so it says one thing about it",
+                    f"Remove one of the two {name} entries",
+                )
+            if plain or name not in filters:
+                continue
+            option = next((key for key in ("needed", "show") if key in entry), None)
+            if option is None:
+                continue
+            if name not in filter_dimensions:
+                refuse_at(
+                    document,
+                    (*named[:-1], option),
+                    codes.PAGES_FILTER_CONFLICT,
+                    entry[option],
+                    f"{name} is not a dimension filter: it is on the bar and has a "
+                    "value on every page that lists it",
+                    f"Write the plain name: {name}",
+                )
+            elif "needed" in entry and "show" in entry:
+                refuse_at(
+                    document,
+                    (*named[:-1], "show"),
+                    codes.PAGES_FILTER_CONFLICT,
+                    entry["show"],
+                    "A needed filter is always shown, so it takes no show",
+                    f"Use {{name: {name}, needed: {entry['needed']}}}",
+                )
+            elif (
+                "needed" in entry
+                and filter_dimensions[name].rpartition(".")[2] == parameter
+            ):
+                refuse_at(
+                    document,
+                    (*named[:-1], "needed"),
+                    codes.PAGES_FILTER_CONFLICT,
+                    entry["needed"],
+                    f"The page is read for one {parameter}, which its address "
+                    "already names",
+                    f"Remove {name} from filters",
+                )
         # What narrows every query of the page: its filters and its entity.
         scope = [filter_dimensions[name] for name in shown if name in filter_dimensions]
         if parameter is not None:
