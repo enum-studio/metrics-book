@@ -167,7 +167,7 @@ text, never CSS. Left out, each is today's look.
 
 | Key | Values (default first) | What changes |
 |---|---|---|
-| `rail.style` | `light`, `dark` | the rail in the palette's light or dark roles |
+| `rail.style` | `light`, `dark` | the rail in the palette's light or dark roles; its open team menu keeps the page's, so it is light on a dark rail |
 | `rail.active` | `tint`, `pill` | `pill` fills the current row with `accent`, its text in `accent-ink`, as `nav_item.style: filled` does |
 | `rail.items` | `regular`, `large` | `large`: 15 px text in 44 px rows, 20 px icons, the team menu and the collapsed rail included; sub pages and catalog folders have 14 px text in 36 px rows |
 | `rail.logo_height` | 24, or 12 to 32 | the logo's height in px, in the menu and in the sign-in corner; a wordmark keeps its proportions. A stacked logo (your product name under your wordmark) works best at 28 to 32 |

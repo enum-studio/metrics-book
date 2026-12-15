@@ -7,6 +7,7 @@ import {
   type PageCatalog,
   type CatalogRecordType,
 } from "../access/page-catalog.js";
+import type { MaskingAudit } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
@@ -26,6 +27,12 @@ import {
 import { actionKeyDimension, actionRowVisible } from "./action-row-scope.js";
 import type { QueryService } from "./query.js";
 import { recordDatasets, refuseQualifiedMetric } from "./records.js";
+import {
+  createTargetAccess,
+  holdsTargets,
+  type TargetAccess,
+  targetWriteRefusal,
+} from "./target-access.js";
 import { narrowFields, narrowMasking } from "./narrow-masking.js";
 import { catalogTagPolicies, type TagPolicies } from "./query-masking.js";
 import {
@@ -47,7 +54,7 @@ export type ActionDeps = {
   authorizer: Authorizer;
   /** An action names an entity of a dataset; its runner must be able to query that dataset. */
   catalog: DatasetCatalog;
-  queries?: Pick<QueryService, "queryDataset">;
+  queries?: Pick<QueryService, "queryDataset" | "metricReading">;
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
   records: Pick<
@@ -229,6 +236,54 @@ export function createActionService({
     masking?.refuseFilters(keys, "write");
   }
   const byType = new Map(recordTypes.map((type) => [type.name, type]));
+  const targetAccess = createTargetAccess({
+    pool,
+    authorizer,
+    tagPolicies,
+    ...(queries && { queries }),
+  });
+
+  /** One decision per metric for all the items of a batch. */
+  const onceEach = (): TargetAccess => {
+    const made = new Map<string, ReturnType<TargetAccess>>();
+    return (principal, metric) => {
+      const before = made.get(metric);
+      if (before !== undefined) return before;
+      const reading = targetAccess(principal, metric);
+      made.set(metric, reading);
+      return reading;
+    };
+  };
+
+  /**
+   * Refuses a write to a target whose metric's own value is withheld from the
+   * writer: the write would set it blind, and its answer carries the value it
+   * replaces. A record is named by its id alone, so its refusal answers like a
+   * missing one, as its history does.
+   */
+  async function refuseBlindTarget(
+    principal: Principal,
+    declared: CatalogRecordType,
+    target: { metric?: string; recordId?: string },
+    access: TargetAccess,
+    decided: (masking: MaskingAudit) => void,
+  ) {
+    let { metric } = target;
+    if (metric === undefined && target.recordId !== undefined) {
+      const { rows } = await pool.query<{ attach_metric: string | null }>(
+        "select attach_metric from record where type=$1 and id::text=$2",
+        [declared.name, target.recordId],
+      );
+      metric = rows[0]?.attach_metric ?? undefined;
+    }
+    if (metric === undefined) throw notFound("action_not_found");
+    const { refusal, masking } = await access(principal, metric);
+    if (masking) decided(masking);
+    if (refusal === null) return;
+    throw target.metric === undefined
+      ? notFound("action_not_found")
+      : targetWriteRefusal(refusal, metric);
+  }
 
   async function record(
     principal: Principal,
@@ -240,6 +295,7 @@ export function createActionService({
       status: string;
       reason?: string;
       dataset?: string;
+      masking?: MaskingAudit;
     },
   ) {
     try {
@@ -261,6 +317,7 @@ export function createActionService({
     raw: unknown,
     dryRun: boolean,
     deferBudgetAcceptance = false,
+    access: TargetAccess = targetAccess,
   ) {
     const action = byName.get(name);
     const verb = dryRun ? "dry_run" : "run";
@@ -369,6 +426,36 @@ export function createActionService({
       });
       throw notFound("action_not_found");
     }
+    // Before the body is read: no later refusal tells of a target's value,
+    // of what it would replace or of the record's fields.
+    let masking: MaskingAudit | undefined;
+    if (declared !== undefined && holdsTargets(declared))
+      try {
+        await refuseBlindTarget(
+          principal,
+          declared,
+          { metric: attachMetric, recordId },
+          access,
+          (decided) => {
+            masking = decided;
+          },
+        );
+      } catch (cause) {
+        const error =
+          cause instanceof ServiceError ? cause : unavailable(cause);
+        await record(principal, requestId, action.name, {
+          action: verb,
+          decision: "deny",
+          status: error.code,
+          reason:
+            error.code === "action_not_found"
+              ? "target_value_withheld"
+              : error.code,
+          dataset,
+          ...(masking && { masking }),
+        });
+        throw error;
+      }
     let body: z.infer<typeof singleActionBody>;
     try {
       const parsed = singleActionBody.safeParse(raw);
@@ -449,6 +536,7 @@ export function createActionService({
         decision: "allow",
         status: "accepted",
         dataset,
+        ...(masking && { masking }),
       });
     return { action, declared, body, dataset, datasets, keyDimension, verb };
   }
@@ -507,6 +595,7 @@ export function createActionService({
             }
           }
           checkBudgetItems(items);
+          const access = onceEach();
           for (const [index, item] of items.entries()) {
             try {
               const { action, declared } = await prepare(
@@ -515,6 +604,8 @@ export function createActionService({
                 name,
                 item,
                 dryRun,
+                false,
+                access,
               );
               if (
                 !("records" in action.target) ||

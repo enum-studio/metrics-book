@@ -61,18 +61,27 @@ from metrics_book_runner.warehouses.native import refuse_constant, unique_object
 
 FOLDER = ".serve"
 FILE = serve_tables_child.FILE
+# No rows, in the writer's own folder (`lake.view_sql`). A schema map names the
+# columns, so this file's own do not matter.
+EMPTY = "empty.parquet"
 RECORD_KEY = "served_tables"
 CHILD_SCRIPT = Path(serve_tables_child.__file__)
-# A table file measured 0.93 to 1.4 times its marts' Parquet; twice leaves room.
+# A table file measured 0.93 to 1.8 times its marts' Parquet; twice leaves room.
 ROOM_PER_PARQUET_BYTE = 2
 # The least a file takes whatever its marts hold: DuckDB's headers and its blocks.
 ROOM_MINIMUM_BYTES = 16 * 1024 * 1024
 STALL_SECONDS = 300
 # A child that keeps moving still ends: this long, and a second for each megabyte
-# of Parquet. Writing tables measured over 50 times as fast.
+# of Parquet. Writing tables measured over 15 times as fast.
 WORK_SECONDS = 600
 PARQUET_BYTES_PER_SECOND = 1024 * 1024
 EXIT_SECONDS = 30
+# The jobs image's allocator policy: without it DuckDB keeps memory it has freed,
+# outside its own limit (docs/decisions/runner.md).
+ALLOCATOR = "DUCKDB_JE_MALLOC_CONF"
+# How a writer ends that ran out of memory: DuckDB's own limit, or the kernel's,
+# which looks like any other death.
+WRITTEN_AGAIN = ("OutOfMemoryException", "crashed")
 REPLY_MAX_BYTES = 16 * 1024 * 1024
 
 
@@ -90,13 +99,13 @@ def refused(value: object, rule: str) -> WarehouseRefusal:
 @dataclass(frozen=True)
 class Resources:
     """What a child's DuckDB takes: the dbt build's own budget, which is free while
-    publish runs."""
+    publish runs. It takes a thread for each CPU the container may use, as far as
+    the memory goes round (`serve_tables_child.shares`)."""
 
     memory_limit: str
-    threads: int
 
-    def request(self) -> dict[str, str | int]:
-        return {"memory_limit": self.memory_limit, "threads": self.threads}
+    def request(self) -> dict[str, str]:
+        return {"memory_limit": self.memory_limit}
 
 
 @dataclass(frozen=True)
@@ -227,7 +236,10 @@ def converse(
     with CHILD_LOCK:
         process, existing = launch_child(
             [sys.executable, "-I", str(CHILD_SCRIPT)],
-            {"PATH": os.defpath},
+            {
+                "PATH": os.defpath,
+                **{k: v for k, v in os.environ.items() if k == ALLOCATOR},
+            },
             stdin=PIPE,
             stderr=DEVNULL,
         )
@@ -267,6 +279,9 @@ def converse(
         raise refused("malformed", "The table writer speaks JSON lines.")
     if "error" in message:
         raise refused(str(message["error"])[:64], "Every mart is written as a table.")
+    if set(message) == {"bytes"}:
+        # Its last progress, so it ended before its answer.
+        raise refused("crashed", "The table writer answers when it is done.")
     return message
 
 
@@ -282,8 +297,8 @@ def last_line(descriptor: int, watch: Callable[[], None], seconds: float) -> byt
             if time.monotonic() - started > seconds:
                 raise refused(
                     "deadline",
-                    f"The table writer ends within {round(seconds)} seconds, set by "
-                    "the size of the marts' Parquet.",
+                    "The table writer ends within the time the size of the marts' "
+                    "Parquet gives it, a second attempt included.",
                 )
             if not selector.select(1):
                 continue
@@ -342,36 +357,56 @@ def built(
     work = f"{serve_tables_child.PREFIX}{uuid4()}"
     folders = [f"{generation}/", f"{scratch / work}/"]
     allowed = ", ".join(ddl.string_literal(folder) for folder in folders)
-    statements = [f'create schema "{ddl.identifier(SERVED_SCHEMA)}"']
+    empty = scratch / work / EMPTY
     with duckdb.connect() as connection:
-        for name, mart in marts.items():
-            files = [
-                generation / name / f"{index}.parquet"
-                for index in range(len(mart.files))
-            ]
-            body = lake.view_sql(connection, mart, files)
-            statements.append(f"create table {relation(name)} as {body}")
-    request = {
-        "folder": str(scratch),
-        "work": work,
-        **resources.request(),
-    }
+        # The largest first, so the last table is not the one all others wait for.
+        tables = [
+            f"create table {relation(mart.name)} as "
+            + lake.view_sql(
+                connection,
+                mart,
+                [
+                    generation / mart.name / f"{index}.parquet"
+                    for index in range(len(mart.files))
+                ],
+                empty=empty,
+            )
+            for mart in sorted(
+                marts.values(),
+                key=lambda mart: sum(item.size for item in mart.files),
+                reverse=True,
+            )
+        ]
     watch = FloorWatch((scratch, generation), build_floor_bytes())
     try:
-        message = converse(
-            {
-                **request,
-                "operation": "build",
-                "setup": [
-                    f"set allowed_directories = [{allowed}]",
-                    "set enable_external_access = false",
-                    "set lock_configuration = true",
-                ],
-                "statements": statements,
-            },
-            watch,
-            work_seconds(marts),
-        )
+        request = {
+            "operation": "build",
+            "folder": str(scratch),
+            "work": work,
+            **resources.request(),
+            "setup": [
+                "copy (select 1 as nothing where false) to "
+                f"{ddl.string_literal(empty)} (format parquet)",
+                f"set allowed_directories = [{allowed}]",
+                "set enable_external_access = false",
+                "set lock_configuration = true",
+            ],
+            "schema": f'create schema "{ddl.identifier(SERVED_SCHEMA)}"',
+            "tables": tables,
+        }
+        started, seconds = time.monotonic(), work_seconds(marts)
+        try:
+            message = converse({**request, "alone": False}, watch, seconds)
+        except WarehouseRefusal as error:
+            if error.value not in WRITTEN_AGAIN:
+                raise
+            logging.getLogger(__name__).warning(
+                "served_tables_written_again (%s): the writer ran out of memory or "
+                "died; now one table on one thread",
+                error.value,
+            )
+            left = seconds - (time.monotonic() - started)
+            message = converse({**request, "alone": True}, watch, left)
         size = message.get("built")
         if type(size) is not int or size <= 0:
             raise refused("malformed", "The table writer names its file's size.")

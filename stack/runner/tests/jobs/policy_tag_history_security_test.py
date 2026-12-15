@@ -13,11 +13,15 @@ from testkit.postgres import Database
 from metrics_book.project.column_tags import Earlier
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
+from metrics_book_runner.jobs import policy_tag_lineage
 from metrics_book_runner.jobs.policy_tag_lineage import (
+    FAILED_STEP,
     STEP,
     earlier_tags,
+    held_tags,
     keeps_rows,
     model_tables,
+    record_failed_build,
     write_flags,
 )
 
@@ -119,6 +123,33 @@ class History:
             self.step(STEP, "lineage", **detail)
         if published:
             self.step("publish", "publish", run_id=run, marts=["fct_orders"])
+        return run
+
+    def fail(
+        self,
+        commit: str,
+        held: dict[str, dict[str, bool]] | None,
+        *,
+        kept: tuple[str, ...] = (MART, STAGING),
+        status: str = "passed",
+    ) -> str:
+        """A chain whose dbt build wrote both models and then failed a test."""
+        run = self.start(commit)
+        self.step("dbt build", "dbt_build")
+        for id in (MART, STAGING):
+            self.step(id, "dbt_model", unique_id=id)
+        detail: dict[str, object] = {
+            "tables": model_tables(manifest()),
+            "kept_rows": list(kept),
+        }
+        if held is not None:
+            detail["held"] = held
+        self.step(FAILED_STEP, "lineage", **detail)
+        for name, outcome in (("dbt build", "failed"), (FAILED_STEP, status)):
+            self.context.connection.execute(
+                "update run_step set status = %s where run_id = %s and name = %s",
+                (outcome, run, name),
+            )
         return run
 
     def found(
@@ -248,6 +279,113 @@ def test_a_build_without_a_record_counts_for_a_table_it_may_have_left(
     history.build(kept=())
     history.end("load failed", other, loaded="failed")
     assert history.found() == {}
+
+
+def test_a_failed_builds_own_step_says_what_its_rows_hold(history: History) -> None:
+    broken, fix = "b" * 40, "c" * 40
+    column = "dbt_column:stg_orders.id"
+    history.build(kept=())
+    # The fix is another commit, so nothing it runs says what the failed one
+    # wrote. Without the step the rows may hold every tag.
+    history.fail(broken, {})
+    assert history.found(fix) == {}
+    # What the check found on the failed build stays on the rows it left, and
+    # only on the table it wrote: the mart starts from the served generation.
+    history.fail(broken, {column: {"pii": True}})
+    found = history.found(fix)
+    assert MART not in found
+    assert found[STAGING].tags.keys() == {"pii"}
+    assert found[STAGING].columns == {"id": frozenset({"pii"})}
+    # A rebuild drops them, in a failed build too.
+    history.fail(broken, {}, kept=())
+    assert history.found(fix) == {}
+    # A tag only kept rows may hold is not the column's own.
+    history.fail(broken, {column: {"salary": False}})
+    found = history.found(fix)
+    assert found[STAGING].tags.keys() == {"salary"}
+    assert found[STAGING].columns == {}
+
+
+@pytest.mark.parametrize("left", ["selection", "killed"])
+def test_a_failed_builds_step_says_nothing_of_another_run_of_its_commit(
+    history: History, left: str
+) -> None:
+    broken = "b" * 40
+    history.build(kept=())
+    # A selection read the tables an earlier commit built; a killed run may have
+    # taken a first build's branch. The next run of the commit did neither.
+    if left == "selection":
+        selection = {"select": "stg_orders"}
+        history.build(
+            commit=broken, recorded=False, published=False, selection=selection
+        )
+    else:
+        history.end(records.STOPPED_MID_RUN, broken)
+    history.fail(broken, {})
+    assert unknown(history.found("c" * 40), STAGING)
+
+
+@pytest.mark.parametrize(
+    ("held", "status"), [(None, "passed"), ({}, "failed")], ids=["silent", "failed"]
+)
+def test_a_failed_build_no_step_explains_may_hold_every_tag(
+    history: History, held: dict[str, dict[str, bool]] | None, status: str
+) -> None:
+    history.build(kept=())
+    history.fail("b" * 40, held, status=status)
+    assert unknown(history.found("c" * 40), STAGING)
+
+
+@pytest.mark.parametrize("failure", ["selection", "passed", "judge", "database"])
+def test_a_failed_build_the_check_cannot_judge_leaves_no_word_on_its_rows(
+    history: History, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    def judge(_context: object, *, failed: bool) -> None:
+        assert failure == "judge" and failed
+        raise ValueError("a value")
+
+    monkeypatch.setattr(policy_tag_lineage, "judge", judge)
+    context = history.context
+    run = history.start()
+    # A selection's models read tables that an earlier commit built.
+    selected = {"selection": {"select": "stg_orders"}} if failure == "selection" else {}
+    history.step("dbt build", "dbt_build", **selected)
+    if failure != "passed":
+        context.connection.execute(
+            "update run_step set status = 'failed' where run_id = %s", (run,)
+        )
+    if failure == "database":
+        # The chain raises what ended the run, whatever happens here.
+        monkeypatch.setattr(context, "connection", None)
+        record_failed_build(context)
+        return
+    record_failed_build(context)
+    found = context.connection.execute(
+        "select status, detail from run_step where run_id = %s and name = %s",
+        (run, FAILED_STEP),
+    ).fetchall()
+    # The type alone: a message can quote a value.
+    expected = [("failed", {"cause": "ValueError"})] if failure == "judge" else []
+    assert found == expected
+
+
+def test_what_a_failed_build_held_keeps_every_tag_the_check_found() -> None:
+    gap = {"code": "c", "origin": "o", "suggestion": "s"}
+    assert held_tags(
+        {
+            "dbt_column:a.x": {"pii": gap, "salary": {**gap, "rows": "kept"}},
+            "raw_column:r.t.x": {"pii": gap},
+        },
+        {
+            "dbt_column:a.x": (["salary"], []),
+            "dbt_column:a.y": ([], ["pii"]),
+            "dbt_column:a.z": ([], []),
+            "raw_column:r.t.y": (["pii"], []),
+        },
+    ) == {
+        "dbt_column:a.x": {"pii": True, "salary": True},
+        "dbt_column:a.y": {"pii": True},
+    }
 
 
 def test_a_publish_that_may_have_landed_leaves_rows_but_is_no_rebuild(

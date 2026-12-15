@@ -19,6 +19,7 @@ import {
   tooltipElement,
 } from "./sparkline-tooltip";
 import { useChartTheme } from "./theme";
+import { withToDate, type ToDate } from "./to-date";
 
 /**
  * The significant digits a tick has, so its compact label keeps them all: an
@@ -70,6 +71,23 @@ const zoomedBy = (event: unknown, points: number): boolean => {
   );
 };
 
+/**
+ * A line's values in two parts: without the step that is not whole, and that
+ * step with its neighbours, which is drawn dashed. The second is null where
+ * there is no such step or no piece of line reaches it.
+ */
+function parted(
+  values: readonly (number | null)[],
+  at: number,
+): [(number | null)[], (number | null)[] | null] {
+  const reaches = at > 0 && values[at] != null && values[at - 1] != null;
+  if (!reaches) return [[...values], null];
+  return [
+    values.map((value, index) => (index === at ? null : value)),
+    values.map((value, index) => (Math.abs(index - at) <= 1 ? value : null)),
+  ];
+}
+
 /** One empty list, so a chart without notes keeps its option between renders. */
 const NO_MARKERS: readonly Marker[] = [];
 
@@ -85,6 +103,8 @@ const ZOOM_POINTS = 5;
  * (`hover-sync.ts`); `zoom` lets a mouse drag across it to zoom, which a
  * "Reset zoom" button undoes. A zoom is a reading aid: it is never kept and
  * goes when the data changes.
+ * `toDate` names the step that holds only part of its days: the piece of a
+ * solid line that leads to it is dashed, and its tooltip says so.
  */
 export function LineView({
   categories,
@@ -100,6 +120,7 @@ export function LineView({
   scope,
   zoom = false,
   steppable = true,
+  toDate,
 }: {
   categories: readonly string[];
   lines: readonly Line[];
@@ -116,11 +137,14 @@ export function LineView({
   zoom?: boolean;
   /** A sparkline takes focus and steps through its points with the arrow keys. */
   steppable?: boolean;
+  toDate?: ToDate;
 }) {
   const target = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ReturnType<typeof echarts.init>>(null);
   const [zoomed, setZoomed] = useState(false);
   const stepped = useRef<number | null>(null);
+  /** The series that holds the first line's unfinished step, for the arrow keys. */
+  const tail = useRef<{ series: number; at: number }>(null);
   const theme = useChartTheme();
   const plan = lines.find((line) => line.plan === true);
   const actual = lines.find(
@@ -139,10 +163,18 @@ export function LineView({
         : line.previous === true
           ? roles.previous
           : roles.current;
-    const series = lines.map((line, index) => ({
+    const unfinished =
+      toDate === undefined ? -1 : categories.indexOf(toDate.category);
+    const parts = lines.map((line) =>
+      parted(
+        line.values,
+        line.previous === true || line.plan === true ? -1 : unfinished,
+      ),
+    );
+    const whole = lines.map((line, index) => ({
       type: "line" as const,
       name: line.name,
-      data: [...line.values],
+      data: parts[index]?.[0] ?? [],
       showSymbol: false,
       // The sparkline's dot on the hovered point, in the line's own colour.
       ...(sparkline ? { symbol: "circle", symbolSize: 7 } : {}),
@@ -176,6 +208,25 @@ export function LineView({
           }
         : {}),
     }));
+    // The same name and colour, so the legend and the eye read one line.
+    const series = [
+      ...whole,
+      ...whole.flatMap(({ lineStyle, ...line }, index) => {
+        const data = parts[index]?.[1] ?? null;
+        return data === null
+          ? []
+          : [
+              {
+                ...line,
+                data,
+                lineStyle: { ...lineStyle, type: "dashed" as const },
+                markPoint: undefined,
+              },
+            ];
+      }),
+    ];
+    tail.current =
+      parts[0]?.[1] == null ? null : { series: whole.length, at: unfinished };
     const current = lines.find((line) => line.previous !== true);
     const previous = lines.find((line) => line.previous === true);
     const option: ChartOption = sparkline
@@ -219,6 +270,7 @@ export function LineView({
                   dateGrain,
                   format,
                   brand,
+                  toDate,
                 }),
               );
             },
@@ -272,7 +324,8 @@ export function LineView({
               const withNotes = (text: string) => [text, ...noted].join("\n");
               if (plan !== undefined && actual !== undefined) {
                 // Every line's value, then the variance: actual minus plan,
-                // shown when both have a value.
+                // shown when both have a value. A plan covers its whole
+                // period, so only the other lines are said to be to date.
                 const a = actual.values[index] ?? null;
                 const p = plan.values[index] ?? null;
                 return withNotes(
@@ -280,7 +333,7 @@ export function LineView({
                     date,
                     ...lines.map(
                       (line) =>
-                        `${line.name}: ${formatValue(line.values[index] ?? null, format, brand)}`,
+                        `${line.plan === true ? line.name : withToDate(line.name, category, toDate)}: ${formatValue(line.values[index] ?? null, format, brand)}`,
                     ),
                     ...(a !== null && p !== null
                       ? [`Variance: ${formatDifference(a - p, format, brand)}`]
@@ -290,7 +343,7 @@ export function LineView({
               }
               return withNotes(
                 pointTooltip({
-                  date,
+                  date: withToDate(date, category, toDate),
                   name: current?.name ?? label,
                   value: current?.values[index] ?? null,
                   ...(previous === undefined
@@ -420,6 +473,7 @@ export function LineView({
     scope,
     zoomable,
     label,
+    toDate,
   ]);
   const summary = sparkline
     ? rangeSummary({
@@ -429,6 +483,7 @@ export function LineView({
         dateGrain,
         format,
         brand,
+        toDate,
       })
     : label;
   // A full chart says what it shows in one line for a screen reader; the
@@ -444,6 +499,7 @@ export function LineView({
           dateGrain,
           format,
           brand,
+          toDate,
         });
   const hideTip = () => {
     stepped.current = null;
@@ -472,7 +528,8 @@ export function LineView({
               stepped.current = next;
               chartRef.current?.dispatchAction({
                 type: "showTip",
-                seriesIndex: 0,
+                seriesIndex:
+                  tail.current?.at === next ? tail.current.series : 0,
                 dataIndex: next,
               });
             }

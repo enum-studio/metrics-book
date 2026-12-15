@@ -452,6 +452,15 @@ it("shows a resource's score, rank, gain, missing checks and every check by dime
   expect(
     document.querySelector('[aria-label="Dimensions"]')?.textContent,
   ).toContain("Documentation20 / 45");
+  // Only a dimension with every point is drawn quieter.
+  for (const row of document.querySelectorAll('[aria-label="Dimensions"] li')) {
+    const [points, max] = (row.lastElementChild?.textContent ?? "").split(
+      " / ",
+    );
+    expect(row.querySelector(".quality-bar")?.hasAttribute("data-full")).toBe(
+      points === max,
+    );
+  }
   const missing = [
     ...document.querySelectorAll('table[aria-label="Missing"] tbody tr'),
   ].map((row) => row.textContent);

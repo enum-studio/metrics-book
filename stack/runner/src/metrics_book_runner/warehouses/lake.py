@@ -699,8 +699,14 @@ def view_sql(
     connection: duckdb.DuckDBPyConnection,
     mart: LakeMart,
     files: Sequence[Path],
+    *,
+    empty: Path | None = None,
 ) -> str:
-    """The body of a mart's serving view over the generation's own files."""
+    """The body of a mart's serving view over the generation's own files.
+
+    `empty` is a Parquet file of no rows. DuckDB reads a single file with a schema
+    map on one thread, and a list of two on all of them, so the writer of the tables
+    names it beside a mart's only file (docs/decisions/serve_storage.md)."""
     if len(files) != len(mart.files):
         raise lake_refused(f"marts.{mart.name}.files", len(files), "One file each.")
     if not mart.columns:
@@ -717,7 +723,8 @@ def view_sql(
             )
             + " where false"
         )
-    paths = ", ".join(ddl.string_literal(path) for path in files)
+    beside = [empty] if empty is not None and len(files) == 1 else []
+    paths = ", ".join(ddl.string_literal(path) for path in [*files, *beside])
     schema = prove_schema(connection, mart.columns)
     # With an explicit schema DuckDB reads no footer when it binds the view, so
     # without a count it plans the scan as 0 rows. Its join order then puts big
