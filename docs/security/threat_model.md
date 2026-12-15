@@ -9758,8 +9758,9 @@ Extends "Period records and budget owners". The decision is in
 - **No oracle.** A write is refused before its body is read. A record named by
   id alone answers like a missing one. The refusal names the metric and the tag,
   as a query of the metric does, never a target.
-- **Fails closed.** A metric the catalog does not hold, a tag Cerbos cannot
-  decide and SQL anfra cannot compile refuse, never allow. `can_set` is a
+- **Fails closed.** A tag Cerbos cannot decide and SQL anfra cannot compile
+  refuse, never allow. So does a record read or a write for a metric the catalog
+  does not hold; for a query of its plan, see the residual. `can_set` is a
   preview: undecided, it is false, and the write decides again.
 - **Residual.** The published targets of all metrics share one value column, so
   no tag of one metric sits on it. Any reader of the dataset can write a query
