@@ -99,7 +99,12 @@ def domains_in_use(
     except AmlReadError:
         blocks = ()
     found: dict[str, list[str]] = {}
-    for use in [*domain_uses(root, blocks), *term_uses(root, blocks)]:
+    try:
+        terms = term_uses(root, blocks)
+    except AmlReadError as error:
+        # A term behind the link may name a domain this would take away.
+        raise TemplateError(str(error)) from error
+    for use in [*domain_uses(root, blocks), *terms]:
         name = first_segment(use.domain)
         if use.file not in owned and name in declared:
             found.setdefault(name, []).append(f"{use.kind}:{use.name}")

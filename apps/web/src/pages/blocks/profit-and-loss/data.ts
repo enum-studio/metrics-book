@@ -3,6 +3,7 @@ import {
   statementCompares,
   statementGrain,
   statementGroups,
+  statementWithheld,
   statementLines,
   statementParts,
   statementSteps,
@@ -24,6 +25,8 @@ import {
 import type { PageFilters, Range } from "../../filters";
 import {
   pagePart,
+  partWithheld,
+  type PageReadSnapshot,
   readKeyed,
   type BlockRead,
   type QueryAnswer,
@@ -50,6 +53,8 @@ export type StatementData = {
   comparison: (number | null)[] | null;
   /** By line index, then by step. */
   cells: (number | null)[][];
+  /** The lines withheld from this reader, and the groups that would sum one. */
+  withheld: number[];
 };
 
 const scalarPart = (
@@ -170,7 +175,39 @@ export const statementQuery = (
           lowerIsBetter: display?.direction === "lower",
         };
       });
-      const dates = definitions.map((each) => each?.values?.date ?? null);
+      // The read leaves a withheld line out of its group's columns, which are
+      // named by place, so the groups here must leave out the same lines. Each
+      // line's total lands before its columns are read.
+      const refused = new Set<number>();
+      const isWithheld = (index: number) =>
+        source !== undefined &&
+        partWithheld(
+          client.getQueryData<PageReadSnapshot>(source.read.key),
+          source,
+          statementParts.total(index, "current"),
+        );
+      if (source !== undefined)
+        await Promise.all(
+          lines.map(async ({ index, ref }) => {
+            if (ref === null) return;
+            if ((definitions[index]?.values?.date ?? null) === null) return;
+            const part = statementParts.total(index, "current");
+            try {
+              await pagePart(client, source, part, signal);
+            } catch (error) {
+              if (!isWithheld(index)) throw error;
+              refused.add(index);
+            }
+          }),
+        );
+      // A line without a date has no part to wait for. Its refusal came before
+      // the answers just read, and its group must not show the rest as its sum.
+      for (const { index, ref } of lines)
+        if (ref !== null && isWithheld(index)) refused.add(index);
+      const withheld = [...statementWithheld(lines, refused)];
+      const dates = definitions.map((each, index) =>
+        refused.has(index) ? null : (each?.values?.date ?? null),
+      );
       const groups = statementGroups(lines, (index) => dates[index] ?? null);
       const empty = () => lines.map((): number | null => null);
 
@@ -253,6 +290,14 @@ export const statementQuery = (
           : null,
         columns(),
       ]);
-      return { lines: views, grain, steps, current, comparison, cells };
+      return {
+        lines: views,
+        grain,
+        steps,
+        current,
+        comparison,
+        cells,
+        withheld,
+      };
     },
   });
