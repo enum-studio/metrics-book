@@ -10,6 +10,7 @@ from metrics_book.semantic_rules.aml import (
     AmlReadError,
     metric_references,
     read_repo,
+    tokenize,
 )
 
 from .semantic_rules_support import write_files
@@ -349,6 +350,21 @@ def test_an_escape_anfra_may_read_differently_is_refused(
             )
     with pytest.raises(AmlReadError, match=r":3: the escape"):
         read(f"Dataset d {{\n  models: []\n  label: '''\n  a{written}\n  '''\n}}\n")
+
+
+@pytest.mark.parametrize("end", ["\r", "\u2028", "\u2029"])
+def test_a_line_end_anfra_may_not_end_a_comment_at_is_refused(end: str) -> None:
+    """Whichever way anfra reads the line after it, guessing the other hides a
+    definition, a policy tag or a row permission from the catalog."""
+    for hidden in ("@tag('policy:pii')", "/*"):
+        with pytest.raises(AmlReadError, match=r":2: a // comment is followed by"):
+            tokenize(f"Model m {{\n  // note{end}{hidden}\n}}\n", Path("m.aml"))
+    for plain in ("\n", "\r\n", ""):
+        assert [t.kind for t in tokenize(f"a // note{plain}", Path("m.aml"))] == [
+            "word", "eof",
+        ]  # fmt: skip
+    # Inside a string it ends nothing.
+    assert tokenize(f"'// a{end}b'", Path("m.aml"))[0].text == f"// a{end}b"
 
 
 def test_the_escapes_it_reads_are_the_six_it_names(read: Read) -> None:

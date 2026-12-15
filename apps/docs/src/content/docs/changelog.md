@@ -7,6 +7,21 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+A dimension written without a `definition` keeps only the policy tags of the
+column of its own name, which is the column it reads. It used to take every tag
+of its model, so one tagged column hid every count and share built on the
+model's other columns from readers who see the tag masked. This applies after
+the next catalog sync.
+
+A number you may not see no longer takes the rest of its block with it. When a
+policy tag with `aggregates: deny` is masked for a reader, an open Page leaves
+that metric out of its queries and answers everything else. A tile, a trend tab,
+a guide figure and a statement line show as not visible on their own. A table
+keeps the column with empty, marked cells, and a pivot opens on its next
+metric. Readers who may see the number notice no change, and the check that
+refuses masked numbers is the same. The Markdown export (`get_page`) still
+leaves such a block out whole.
+
 A page can show its important filters on the bar. `{name: country, show: always}`
 in a page's `filters` keeps a dimension there at "All", one click from its
 values, instead of under "+ Filter". A reader can put it away with its cross,
@@ -20,15 +35,6 @@ meaning. On every page "+ Filter" now goes away once it has nothing left to add.
 
 A drawn block no longer shows the browser's "Custom block" tooltip. Screen
 readers hear the block's title, or the page's.
-
-A number you may not see no longer takes the rest of its block with it. When a
-policy tag with `aggregates: deny` is masked for a reader, an open Page leaves
-that metric out of its queries and answers everything else. A tile, a trend tab,
-a guide figure and a statement line show as not visible on their own. A table
-keeps the column with empty, marked cells, and a pivot opens on its next
-metric. Readers who may see the number notice no change, and the check that
-refuses masked numbers is the same. The Markdown export (`get_page`) still
-leaves such a block out whole.
 
 ## 0.5.15 (2026-12-15)
 

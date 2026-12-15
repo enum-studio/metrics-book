@@ -706,6 +706,25 @@ def test_a_domain_that_moved_since_the_merge_base_is_listed(
     assert "domain sales -> people" in render_finding(changed[0])
 
 
+def test_a_stale_local_main_lists_no_domain_change_origin_already_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = project(tmp_path)
+    git = _git_repository(root, monkeypatch)
+    git("init", "-b", "main")
+    git("add", "-A")
+    git("commit", "-m", "base")
+    git("checkout", "-b", "change")
+    sales = root / "semantic/datasets/sales.dataset.aml"
+    sales.write_text(sales.read_text().replace("domain:sales", "domain:people"))
+    git("commit", "-a", "-m", "merged by someone else")
+    assert changes_against_base(root)
+    # No origin/HEAD, as in a project made here and pushed.
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    assert changes_against_base(root) == []
+
+
 def test_changes_that_cannot_be_listed_say_so_instead_of_vanishing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

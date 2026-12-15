@@ -93,6 +93,53 @@ def test_a_detached_run_at_origin_main_ignores_a_stale_local_main(
     ]
 
 
+@pytest.mark.parametrize("behind", ["refs/heads/main", "refs/remotes/origin/main"])
+def test_a_branch_is_measured_from_whichever_main_is_closer(
+    repository: Repository, behind: str
+) -> None:
+    # The branch starts at the newer of the two, so what landed between them is
+    # someone else's, whichever ref stayed behind.
+    start = repository.git("rev-parse", "HEAD").strip()
+    repository.write("someone_elses.py")
+    repository.commit("main moves on")
+    repository.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    repository.git("switch", "--quiet", "--create", "task")
+    repository.git("update-ref", behind, start)
+    repository.write("mine.py")
+    repository.commit("mine")
+
+    assert changed_files(repository.root) == [Path("mine.py")]
+
+
+def test_a_branch_that_merged_origin_main_in_ignores_a_stale_local_main(
+    repository: Repository,
+) -> None:
+    repository.git("switch", "--quiet", "--create", "task")
+    repository.write("mine.py")
+    repository.commit("mine")
+    repository.git("switch", "--quiet", "--create", "landed", "main")
+    repository.write("someone_elses.py")
+    repository.commit("origin's main moves on")
+    repository.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    repository.git("switch", "--quiet", "task")
+    repository.git("merge", "--quiet", "--no-ff", "--no-edit", "origin/main")
+
+    assert changed_files(repository.root) == [Path("mine.py")]
+
+
+@pytest.mark.parametrize("only", ["refs/heads/main", "refs/remotes/origin/main"])
+def test_a_branch_is_measured_from_the_only_main_there_is(
+    repository: Repository, only: str
+) -> None:
+    repository.git("switch", "--quiet", "--create", "task")
+    repository.git("branch", "--delete", "--force", "main")
+    repository.git("update-ref", only, "HEAD")
+    repository.write("mine.py")
+    repository.commit("mine")
+
+    assert changed_files(repository.root) == [Path("mine.py")]
+
+
 def test_work_on_branch_main_counts_only_what_is_not_committed(
     repository: Repository,
 ) -> None:
