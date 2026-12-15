@@ -7,6 +7,27 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+The catalog has a Policy tags section, under Resources. It lists every tag the
+project declares, with what it hides in plain words, whether totals still work,
+and how many columns, fields and metrics carry it. A tag's page shows when to
+use it, where it sits by dataset and table, which columns no longer carry it
+and why, and which roles see the real values. Administrators also see the
+people. Columns the catalog flagged are listed with their fix. Every policy tag
+elsewhere in the app now opens its page. The same reads are
+`GET /api/v1/catalog/policy-tags`, `GET /api/v1/catalog/policy-tags/{name}` and
+the MCP tools `list_policy_tags` and `get_policy_tag`. The description, when to
+use it and examples in `access/policy_tags.yml` are shown to everyone who may
+open the catalog, the visitors of an open demo included, and a column's
+`declassify` reason to everyone who sees the column, so keep private detail out
+of them.
+
+On a duckdb warehouse with several GB of marts, publish takes less than half the
+time: 5.8 GB of marts on 12 CPUs took 2.5 minutes after a small change, where they
+took 6.4. Publish writes every mart as a DuckDB table, and did so one after another,
+mostly on one CPU. It now uses every CPU the jobs container has and writes up to
+four marts at a time, as far as the container's memory goes round. Pages read the
+same tables as before. Nothing to do on upgrade.
+
 A chain no longer takes working pages down by locking their columns. When the
 policy tag check would lock a column that the served run answers and a field,
 metric, page or sync reads, the chain stops before publish with
@@ -18,6 +39,15 @@ served run: a column gained a tag or lost a declassify, or a mart column is gone
 If you hide values in a model's SQL and keep the column's name, tag the column
 too, or a stopped chain keeps showing the old values. This starts with the second
 chain after the upgrade.
+
+The commit that fixes a failed dbt test no longer locks an incremental model. A
+failed build had already written its rows, and the next commit's chain took every
+policy tag for them, so it locked the model and the marts above it until a full
+refresh. The chain now records which tags a failed build's rows may hold, and the
+next one locks only for those. After a run that was killed, a failed run of a
+selection (`select` or `exclude`), or a failed `transform` on its own, the next
+commit still needs the full refresh:
+`mbr run chain --args '{"full_refresh": true}'`.
 
 A trend's table and a `table` block are tables on every screen but a phone. In
 half a page they used to turn into a card per row. Now a narrow block keeps its
@@ -128,6 +158,19 @@ it reads another model's column of the same name. Where the api cannot tell whic
 model a query reads, or the check cannot say that it locked every column below
 the one at fault, the query is still refused by the name. The lineage step
 records which is which, so this starts with the first chain after the upgrade.
+
+A question about a metric or dataset that a team owns reaches that team again when its
+people joined by invitation. It went to the admins instead once the invitations' dates
+had passed, unless the team had a curated home.
+
+A metric's targets follow its value. Where a policy tag withholds a metric from
+you, its targets are now withheld too, with the same refusal: on the Targets
+tab, in `mb budgets list`, over the API and MCP, and in every figure that reads
+`plan_<metric>` or `plan_variance_of_<metric>`. Setting a target for such a
+metric is refused, also for its target owner. People who may see the metric
+notice no change. The targets of all metrics share one column in the plan mart,
+and a query written against that column follows the column's own tag. If you tag
+a metric that has targets, give its targets a tagged column of their own there.
 
 ## 0.5.15 (2026-12-15)
 

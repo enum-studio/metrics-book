@@ -18,6 +18,7 @@ import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { partSource, useBlockRead, useWithheldParts } from "../../page-read";
 import { usePageDefinition } from "../records/data";
+import { BlockToolsHint } from "../../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
@@ -113,7 +114,8 @@ export default function PivotBlock(props: BlockProps) {
           <DownloadCsv csv={cells.csv} />
         )}
         {!whole && (
-          <div className="ml-auto flex">
+          <div className="ml-auto flex items-center gap-2">
+            <BlockToolsHint />
             <LargeViewButton
               large={large}
               disabled={!ready || cells.cells.length === 0}

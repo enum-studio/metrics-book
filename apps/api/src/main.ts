@@ -55,7 +55,7 @@ import { loadAdminActions } from "./auth/impersonation.js";
 import { createAccessManagement } from "./services/access-management.js";
 import { join } from "node:path";
 import { loadReportPreview } from "./spa/report-preview.js";
-import { createAdminPeople } from "./services/admin-people.js";
+import { createAdminPeople, heldRoles } from "./services/admin-people.js";
 import { monitoringEverRead } from "./services/ops-health.js";
 import { createOpsUsage } from "./services/ops-usage.js";
 import { createPreferences } from "./services/preferences.js";
@@ -434,6 +434,7 @@ function catalogServices(base: typeof services) {
     }),
     allowAnonymousModelPaths: config.anonymous !== null,
     reverseEtl,
+    heldRoles: heldRoles(limiterPool, config.access),
   });
   return { reportService, modelTests, catalogService };
 }
@@ -515,6 +516,7 @@ const recordService = createRecordService({
   maskingKey: maskingKey(config.authSecret),
 });
 const metricOwners = createMetricOwners({
+  queries,
   logger,
   pool: limiterPool,
   authorizer,
@@ -1038,6 +1040,7 @@ const app = createApp({
   }),
   metricOwners,
   adminPeople: createAdminPeople({
+    authorizer,
     metricOwners,
     pool: limiterPool,
     access: config.access,

@@ -50,6 +50,8 @@ class Conventions:
     required_tags: tuple[str, ...] = ()
     label_folds: Mapping[str, str] = field(default_factory=dict)
     label_stop_words: tuple[str, ...] = ()
+    # Where a page may hold a prose block (docs/standards/naming.md, Text on pages).
+    prose_blocks: Literal["anywhere", "guides_only"] = "anywhere"
     # Labels documentation: adds to the metric description sections.
     metric_labels: tuple[str, ...] = ()
     off: frozenset[str] = frozenset()
@@ -254,6 +256,7 @@ class FixedRule:
 
 MART_FILES = (("performance.md", "Storage: file count is read cost"),)
 SQL_STYLE = (("sql.md", "Writing the SQL"), ("sql.md", "Checks"))
+PAGE_TEXT = (("naming.md", "Text on pages"),)
 METRIC_NAMES = (("naming.md", "Metric names"),)
 LABELS = (("naming.md", "Labels and descriptions"),)
 COLUMN_NAMES = (("sql.md", "Columns"), ("naming.md", "Dimension names"))
@@ -491,6 +494,15 @@ RULES = (
         can_be_off=False,
         shape="list",
         overrides=METRIC_NAMES + LABELS,
+    ),
+    Rule(
+        "pages.prose_blocks",
+        DEFAULTS.prose_blocks,
+        "enum",
+        can_be_off=False,
+        allowed_values=("anywhere", "guides_only"),
+        exception_targets=("path",),
+        overrides=PAGE_TEXT,
     ),
 )
 

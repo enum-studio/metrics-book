@@ -17,12 +17,12 @@ templates:
       pages/guides/how-the-shop-makes-money.yml: d905ce5cb9c7fbffd882647a19190928469388245f3d9373ae965e65edac4751
       pages/guides/how-we-work-here.yml: a2603f34d3f374114d38784220ca1cdb3cec8540da3ec04fbf251521f2e8a477
       pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f
-      pages/management/acquisition.yml: d23ec3f415d84b8fe2ffd5334a27897df9433d81dff31d42fd11f7ceae83d8d9
-      pages/management/funnel.yml: d07c2add99fe3382406755c10b94b2210676acdc3a2cf0b051c3c4ad98ed99ae
+      pages/management/acquisition.yml: 6cedce834406191107eea27dc2460ba866824647a7c2fe0f002056796a4922a2
+      pages/management/funnel.yml: 315bcc95cb35f5d4a5a393b5af844aed807806b8300a6d3e6f7f41aa1946a2b8
       pages/management/overview.yml: d28a21b4076e8eaa093115d309316a7f007da7645cc5d1c3ac2ac6c7275a22d3
       pages/management/profit.yml: a130f023702875c3c0e1e9d0b558d56e18b0dcf6900afe1b4a78f7167b022203
-      pages/management/profit/by-market.yml: 6dc31282d83646d42c0d7f38bb35893ff1d798607dd3eb4ca843701d1f9587e8
-      pages/management/retention.yml: 4e97c5b1e8537cbad15f41d9d0ec6cb362ff0b868fec6ff4885dfe99a9f1e9c0
+      pages/management/profit/by-market.yml: 0fc6bfa8f9d906e2952541f8661eb55309ba23b36f264261b75dafea58f6db76
+      pages/management/retention.yml: 68cd179ec519b98c7399af6c6ee8a657144fc8e9db975d0ed191c08dc9c4a2ba
       pages/operations/[order].yml: 4db1ac7ca12c54062a7de580732a986a13ddbe54cea293bb04f0354c8f79cac4
       pages/operations/orders.yml: 58290339c542cc375cdc8e4b8d32d6d704b1dabc43714034bcff73f5ac1c4580
       pages/operations/performance.yml: 542d67b33d534f901ba564ae73e039f4043dfebe9d6be275acc35e756ffb9532

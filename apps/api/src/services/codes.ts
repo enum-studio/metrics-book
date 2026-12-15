@@ -17,6 +17,7 @@ export const NOT_FOUND_CODES = [
   "node_not_found",
   "report_not_found",
   "label_not_found",
+  "policy_tag_not_found",
   "page_not_found",
   "action_not_found",
   "record_type_not_found",
@@ -106,6 +107,12 @@ export const NOT_FOUND_REFUSALS: Record<
     message: "No label with that name is declared. Ask for the list of labels.",
     field: "label",
     suggestion: "List the labels, then ask for one of them by its name.",
+  },
+  policy_tag_not_found: {
+    message:
+      "No policy tag with that name is declared. Ask for the list of policy tags.",
+    field: "policy_tag",
+    suggestion: "List the policy tags, then ask for one of them by its name.",
   },
   page_not_found: {
     message:

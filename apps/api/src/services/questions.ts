@@ -539,12 +539,13 @@ export function createQuestions(deps: {
     }
     // A team the project declares, with a home or a person who holds its role.
     // A tag naming another would reach nobody, and an access role is no team.
+    // The expires_at of an assignment is its invitation's: once accepted, the
+    // person keeps the role after that date (access_person).
     // The question stores at most 63 characters.
     if (owner !== null && owner.length <= 63 && deps.teams.includes(owner)) {
       const { rows: known } = await client.query<{ found: boolean }>(
         `select exists(select from team_home where role=$1)
-          or exists(select from access_assignment where state='active' and $1=any(roles)
-            and (expires_at is null or expires_at>now())) as found`,
+          or exists(select from access_assignment where state='active' and $1=any(roles)) as found`,
         [owner],
       );
       if (known[0]?.found === true) return { kind: "team", assignee: owner };

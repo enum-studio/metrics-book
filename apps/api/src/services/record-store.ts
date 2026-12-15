@@ -721,13 +721,23 @@ export function createRecordStore(
       throw new ServiceError(
         403,
         "forbidden",
-        `Your roles do not write ${type} records.`,
+        owner === undefined
+          ? `Your roles do not write ${type} records.`
+          : `Your roles do not let you set a target for ${metric}.`,
         undefined,
         {
           field: "type",
           value: type,
-          rule: "a role of an action that writes the type, or admin",
-          suggestion: "Ask an admin for a role that writes these records.",
+          ...(owner === undefined
+            ? {
+                rule: "a role of an action that writes the type, or admin",
+                suggestion:
+                  "Ask an admin for a role that writes these records.",
+              }
+            : {
+                rule: "the role of the team that sets the metric's targets, or admin",
+                suggestion: `Ask an admin for the role that sets the targets of ${metric}.`,
+              }),
         },
       );
     return result;

@@ -643,7 +643,15 @@ def page_targets(
                 ({value["dataset"]} if isinstance(value.get("dataset"), str) else set())
                 | named
                 | custom
-                | set().union(*(datasets(item) for item in value.values()))
+                # A hint's links read no data, and the api's list of what a
+                # preview shows leaves them out too (services/pages.ts).
+                | set().union(
+                    *(
+                        datasets(item)
+                        for key, item in value.items()
+                        if key != "hint_metrics"
+                    )
+                )
             )
         return set()
 

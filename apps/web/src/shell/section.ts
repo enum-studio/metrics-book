@@ -11,6 +11,7 @@ export const RESOURCE_SECTIONS = [
   { to: "/catalog/models", label: "dbt models" },
   { to: "/catalog/data-sources", label: "Data sources" },
   { to: "/catalog/reverse-etl", label: "Reverse ETL" },
+  { to: "/catalog/policy-tags", label: "Policy tags" },
   { to: "/catalog", label: "Catalog" },
 ] as const;
 

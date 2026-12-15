@@ -21,15 +21,22 @@ and each of its columns must carry or declassify them too. A column that itself
 carried the tag cannot declassify it until the next rebuild, and a model whose
 rows no record explains may hold every tag.
 
+dbt writes a model before it tests it, so a failed build leaves rows too. The
+chain has the same check judge it (record_failed_build), and the run's own step
+says what each column held. That is no lineage record: the database refuses one
+for a failed build, no data exit reads the step, and publish refuses the run.
+
 A failure raises, which fails the run before publish: the previous
 generation keeps serving. So does a run that would lock a column readers use
 today, where keeping that generation hides nothing (new_locks).
 """
 
 import re
+import sys
 import tempfile
 import time
 from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -53,6 +60,7 @@ from metrics_book_runner.catalog.dbt import (
     generate_artifacts,
     keep_artifacts,
     mart_relations,
+    read_artifacts,
     read_dbt,
 )
 from metrics_book_runner.catalog.policy_tags import (
@@ -65,20 +73,41 @@ from metrics_book_runner.catalog.policy_tags import (
 from metrics_book_runner.catalog.sources import read_sources
 from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.identity import share_directory
+from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.lock import holds_run_locks
 from metrics_book_runner.new_locks import check_detail, refuse_new_locks
 from metrics_book_runner.records import ROLLBACK_SWITCH_UNCERTAIN, STOPPED_MID_RUN
 from metrics_book_runner.warehouses import manifest_mart_nodes
 
 STEP = "policy_tag_lineage"
+# What a failed build left, as a step of the run that failed.
+FAILED_STEP = "policy_tag_lineage_failed_build"
 
 
-def run(context: JobContext) -> None:
-    started, tick = datetime.now(UTC), time.monotonic()
+@dataclass(frozen=True)
+class Judged:
+    """What the lineage check says of one build."""
+
+    policies: Mapping[str, Any]
+    # The manifest of the build itself, with the SQL dbt ran.
+    built: Mapping[str, Any]
+    declares: bool
+    kept_rows: list[str]
+    flags: Flags
+    columns: ColumnTags
+    relations: dict[str, str]
+    # Column traces made and reused, over both passes: the graph's and the
+    # check's.
+    traced: int
+    reused: int
+
+
+def judge(context: JobContext, *, failed: bool = False) -> Judged:
+    """Judges this run's own build, or with `failed` the one that failed."""
     policies = load_policy_tags(context.project.root)
     # The production manifest transform saved says whether any column
     # declares a tag; without one the check flags nothing and dbt is not run.
-    built = read_run_manifest(context, context.run_id, current=True)
+    built = read_run_manifest(context, context.run_id, current=True, failed=failed)
     declares = declares_tags(built, policies)
     kept_rows = keeps_rows(context, built)
     flags: Flags = {}
@@ -89,8 +118,10 @@ def run(context: JobContext) -> None:
         with tempfile.TemporaryDirectory(prefix="mb_lineage_") as directory:
             root = Path(directory).resolve()
             share_directory(root)
-            generate_artifacts(context, root, run_id=context.run_id)
-            manifest, catalog = keep_artifacts(context, root)
+            generate_artifacts(context, root, run_id=context.run_id, failed=failed)
+            manifest, catalog = (
+                read_artifacts(root) if failed else keep_artifacts(context, root)
+            )
         sources = read_sources(
             context.project.root, context.warehouse, context.project.stack.schedules
         )
@@ -118,10 +149,27 @@ def run(context: JobContext) -> None:
         apply_policy_tags(graph, manifest, policies, blocks, flags=flags)
         columns = column_tags(graph)
         relations = mart_relations(manifest)
+    return Judged(
+        policies,
+        built,
+        declares,
+        kept_rows,
+        flags,
+        columns,
+        relations,
+        KEPT_TRACES.traced - traced,
+        KEPT_TRACES.reused - reused,
+    )
+
+
+def run(context: JobContext) -> None:
+    started, tick = datetime.now(UTC), time.monotonic()
+    found = judge(context)
+    flags = found.flags
     if not holds_run_locks(context.connection, context.run_id, build_only=True):
         raise LockLost(STEP)
-    write_flags(context, declares, flags, columns, relations)
-    check = check_detail(built, policies)
+    write_flags(context, found.declares, flags, found.columns, found.relations)
+    check = check_detail(found.built, found.policies)
     context.record_step(
         STEP,
         "lineage",
@@ -130,16 +178,15 @@ def run(context: JobContext) -> None:
         status="passed",
         rows=len(flags),
         detail={
-            "declares_tags": declares,
+            "declares_tags": found.declares,
             "flagged": len(flags),
-            "columns": len(columns),
-            # Counts both passes: the graph's and the check's.
-            "traced": KEPT_TRACES.traced - traced,
-            "traces_reused": KEPT_TRACES.reused - reused,
+            "columns": len(found.columns),
+            "traced": found.traced,
+            "traces_reused": found.reused,
             # What a later run's earlier_tags reads: each model's table, and
             # the models whose tables hold rows from before this run.
-            "tables": model_tables(built),
-            "kept_rows": kept_rows,
+            "tables": model_tables(found.built),
+            "kept_rows": found.kept_rows,
             # What a later run compares itself with (new_locks).
             **check,
         },
@@ -163,6 +210,59 @@ def run(context: JobContext) -> None:
             },
         )
         raise
+
+
+def record_failed_build(context: JobContext) -> None:
+    """Says what the rows of this run's failed build may hold, so the next
+    commit's run knows them (earlier_tags). Where it cannot, such as for a
+    build stopped before dbt wrote its results, no step says so and the rows
+    may hold every tag. Nor is a selection judged: it read parents an earlier
+    commit built, whose SQL this manifest does not hold. Never replaces the
+    failure that ended the run."""
+    started, tick = datetime.now(UTC), time.monotonic()
+    try:
+        build = context.connection.execute(
+            "select status, detail ? 'selection' from run_step where run_id = %s "
+            "and kind = 'dbt_build' and name = %s order by id desc limit 1",
+            (context.run_id, BUILD_STEP),
+        ).fetchone()
+        if build != ("failed", False):
+            return
+        found = judge(context, failed=True)
+        detail: dict[str, object] = {
+            "tables": model_tables(found.built),
+            "kept_rows": found.kept_rows,
+            "held": held_tags(found.flags, found.columns),
+        }
+        status = "passed"
+    except Exception as error:
+        # The type alone: a database error can quote a value.
+        detail, status = {"cause": type(error).__name__}, "failed"
+    try:
+        context.record_step(
+            FAILED_STEP,
+            "lineage",
+            started_at=started,
+            wall_ms=int((time.monotonic() - tick) * 1000),
+            status=status,
+            detail=detail,
+        )
+    except Exception:
+        # Fixed text only: a database exception can contain credentials.
+        print(f"mbr: {FAILED_STEP}_not_recorded", file=sys.stderr)
+
+
+def held_tags(flags: Flags, columns: ColumnTags) -> dict[str, dict[str, bool]]:
+    """Each dbt column that may hold a tag, by node id: its tags, each with
+    whether that is certain of the column itself (KEPT_TAGS)."""
+    held: dict[str, dict[str, bool]] = {}
+    for id, by_tag in flags.items():
+        for tag, detail in by_tag.items():
+            held.setdefault(id, {})[tag] = "rows" not in detail
+    for id, (tags, unfit) in columns.items():
+        for tag in (*tags, *unfit):
+            held.setdefault(id, {})[tag] = True
+    return {id: tags for id, tags in held.items() if id.startswith("dbt_column:")}
 
 
 def declares_tags(manifest: Mapping[str, object], policies: Mapping[str, Any]) -> bool:
@@ -349,7 +449,9 @@ def earlier_tags(
 # steps, so it may have built any of them. A whole build that lists no such
 # model ran a commit without it, where another model may have had its table. A
 # build without a lineage record counts as known only when a recorded one, or
-# this run, ran the same commit.
+# this run, ran the same commit. A failed build's own step
+# (record_failed_build) speaks for that build alone: another run of its commit
+# may have read other tables or taken another branch.
 #
 # A rebuild counts for the table the model has now: a model that takes over the
 # name of another finds that one's rows. Each lineage step lists every model's
@@ -364,7 +466,12 @@ with model as (
     as m(id, columns, "table", mart, never)
 ), lineage as (
   select run_id, detail from run_step
-   where kind = 'lineage' and name = 'policy_tag_lineage' and status = 'passed'
+   where kind = 'lineage' and status = 'passed'
+     and name in ('policy_tag_lineage', 'policy_tag_lineage_failed_build')
+), failed_build as (
+  select run_id from run_step
+   where kind = 'lineage' and status = 'passed'
+     and name = 'policy_tag_lineage_failed_build' and detail ? 'held'
 ), attempt as (
   select r.id as run_id, r.git_sha, r.started_at, b.detail,
          coalesce(r.error = %(stopped)s, false) as stopped,
@@ -373,7 +480,8 @@ with model as (
                   and coalesce(p.detail->>'run_id', p.run_id::text) = r.id::text
                 ) as published,
          exists (select from publish_intent i where i.run_id = r.id) as intended,
-         exists (select from policy_tag_lineage l where l.run_id = r.id) as recorded,
+         exists (select from policy_tag_lineage l where l.run_id = r.id) as vouches,
+         exists (select from failed_build f where f.run_id = r.id) as judged,
          exists (select from run_step s where s.run_id = r.id
                   and s.kind = 'dbt_model') as listed
     from run r left join run_step b
@@ -391,7 +499,8 @@ with model as (
   select model.id as model, model.columns, model."table", model.mart,
          model.never, a.run_id, a.git_sha,
          a.started_at, a.detail, a.published, s.status,
-         a.recorded and s.status is not null as recorded
+         a.vouches and s.status is not null as vouches,
+         (a.vouches or a.judged) and s.status is not null as recorded
     from model join attempt a on a.published or a.intended or not model.mart
     left join run_step s
       on s.run_id = a.run_id and s.kind = 'dbt_model' and s.name = model.id
@@ -433,7 +542,7 @@ select model.id, rebuild.at,
        exists (select from kept k where k.model = model.id and not k.recorded
                 and k.git_sha is distinct from %(sha)s
                 and not exists (select from kept o where o.model = k.model
-                                 and o.recorded and o.git_sha = k.git_sha))
+                                 and o.vouches and o.git_sha = k.git_sha))
        or exists (select from lineage l join attempt a on a.run_id = l.run_id
                    cross join jsonb_each_text(l.detail->'tables') as t(id, "table")
                    where a.started_at > rebuild.at
@@ -463,6 +572,13 @@ select lower(substr(held.node_id, length(%(model)s) + 1)), held.tag,
       from policy_tag_lineage_flag f
       cross join jsonb_array_elements_text(f.tags) as t(tag)
      where f.run_id = any(%(runs)s)
+    union all
+    select h.key, t.key, t.value = 'true'::jsonb
+      from run_step s
+      cross join jsonb_each(s.detail->'held') as h
+      cross join jsonb_each(h.value) as t
+     where s.run_id = any(%(runs)s) and s.kind = 'lineage'
+       and s.name = 'policy_tag_lineage_failed_build' and s.status = 'passed'
   ) as held
  where starts_with(lower(held.node_id), %(model)s)
  group by 1, 2
