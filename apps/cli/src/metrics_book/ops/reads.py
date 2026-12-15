@@ -184,6 +184,8 @@ def doctor(
     row and exits 0; --strict exits 1 for an absent URL or missing api row.
     Record the status page, never a ping or heartbeat URL carrying a credential.
     The URL is recorded, not verified or fetched.
+    The two secret_report rows count missing and due secrets from what api and
+    jobs report. They are printed and never change the exit code, --strict included.
 
     Example: mb ops doctor --strict --json
 

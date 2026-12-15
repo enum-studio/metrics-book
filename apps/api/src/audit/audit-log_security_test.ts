@@ -279,6 +279,18 @@ it("keeps the policy tags of an impersonated data request in its impersonation r
       requestId: tagged,
       masking: { unmasked: [], masked: ["pii", "salary"] },
     });
+    // A read of secrets has no row here, so it is refused and not cut short.
+    const secrets = randomUUID();
+    for (const action of ["list_secrets", "read_secret_hints"])
+      await expect(
+        log.record({
+          ...base,
+          requestId: secrets,
+          action,
+          resource: { kind: "secret", id: "section" },
+          secrets: { commit: "a".repeat(40), positions: [1] },
+        }),
+      ).rejects.toThrow("An impersonated read cannot hold secrets");
     const { rows } = await owner.query<{
       request_id: string;
       after: unknown;
@@ -286,8 +298,9 @@ it("keeps the policy tags of an impersonated data request in its impersonation r
       impersonation_id: string;
     }>(
       "select request_id, after, actor_person_id, impersonation_id from audit_event where request_id = any($1::uuid[])",
-      [[plain, tagged]],
+      [[plain, tagged, secrets]],
     );
+    expect(rows).toHaveLength(2);
     const byRequest = new Map(rows.map((row) => [row.request_id, row]));
     expect(byRequest.get(plain)).toMatchObject({
       after: null,
@@ -491,7 +504,7 @@ describe("rows written together", () => {
             if (name !== "query")
               return Reflect.get(target, name, receiver) as unknown;
             return async (text: string, values: unknown[]) => {
-              statements.push(values.length / 23);
+              statements.push(values.length / 24);
               if (first && hold) {
                 first = false;
                 await hold;
