@@ -5,6 +5,7 @@ import schema from "./schemas/anonymous.schema.json" with { type: "json" };
 import { readAccessFile } from "./project-access.js";
 import type { Principal } from "./principal.js";
 import { loadDatasetCatalog } from "./catalog.js";
+import { isMapTilePath } from "./map-tile-path.js";
 
 export type AnonymousAccess = { version: 1; roles: string[] };
 const validate = new Ajv2020().compile<AnonymousAccess>(schema);
@@ -34,7 +35,7 @@ const READ_PATHS = [
   /^\/api\/v1\/catalog\/models\/[a-z_][a-z0-9_]{0,127}\/(?:preview|profile)$/u,
   /^\/api\/v1\/catalog\/raw-tables\/raw_[a-z_][a-z0-9_]{0,123}\.[a-z_][a-z0-9_]{0,127}\/preview$/u,
   /^\/api\/v1\/catalog\/raw-tables\/raw_sample_ecommerce\.[a-z_][a-z0-9_]{0,127}\/profile$/u,
-  /^\/api\/v1\/(me|search|catalog\/(?:tree|sources|syncs|models(?:\/folders)?)|metrics\/[^/]+(?:\/values)?|metrics\/[^/]+\/[^/]+\/(?:bridge|drivers)|book(?:\/areas\/[a-z][a-z0-9_]*)?|goals|quality|quality\/(?:metric|model|dataset|source)\/[^/]+|datasets\/[^/]+|terms\/[^/]+|lineage\/[^/]+|reports(?:\/.+\.html(?:\/definition|\/preview)?)?|shell|pages\/.+|query-results\/[^/]+)$/u,
+  /^\/api\/v1\/(me|search|catalog\/(?:tree|sources|syncs|models(?:\/folders)?)|metrics\/[^/]+(?:\/values)?|metrics\/[^/]+\/[^/]+\/(?:bridge|drivers)|book(?:\/areas\/[a-z][a-z0-9_]*)?|goals|map-tiles|quality|quality\/(?:metric|model|dataset|source)\/[^/]+|datasets\/[^/]+|terms\/[^/]+|lineage\/[^/]+|reports(?:\/.+\.html(?:\/definition|\/preview)?)?|shell|pages\/.+|query-results\/[^/]+)$/u,
   /^\/$/u,
   /^\/catalog(?:\/.*)?$/u,
   /^\/search$/u,
@@ -64,7 +65,7 @@ export function anonymousMayReach(method: string, path: string): boolean {
   if (isPageReadRequest(method, path)) return true;
   return (
     ["GET", "HEAD"].includes(method) &&
-    READ_PATHS.some((pattern) => pattern.test(path))
+    (READ_PATHS.some((pattern) => pattern.test(path)) || isMapTilePath(path))
   );
 }
 export function anonymousPrincipal(

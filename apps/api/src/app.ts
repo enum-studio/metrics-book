@@ -210,6 +210,9 @@ import { reportFrameRoutes, reportFramePolicy } from "./spa/report-frame.js";
 import { reportPreviewHostRoutes } from "./spa/report-preview.js";
 import { metricsRoutes } from "./ops/metrics-routes.js";
 import type { OpsMetrics } from "./services/ops-metrics.js";
+import { mapTileRoutes } from "./rest/map-tiles.js";
+import type { MapTiles } from "./services/map-tiles.js";
+import { isMapTileRequest } from "./access/map-tile-path.js";
 import { modelPreviewRoutes } from "./rest/model-previews.js";
 import { bookRoutes, metricExplainRoutes } from "./rest/book.js";
 import type { BookService } from "./services/book.js";
@@ -255,6 +258,7 @@ export type AppDeps = {
   modelTests?: ReturnType<typeof createModelTestsService>;
   /** Reads the quality score the runner wrote; main.ts builds it. */
   quality?: QualityService;
+  mapTiles?: MapTiles;
   modelPreviews?: ReturnType<typeof createModelPreviews>;
   modelProfiles?: ReturnType<typeof createModelProfiles>;
   search?: ReturnType<typeof createSearchService>;
@@ -609,11 +613,15 @@ export function createApp(
           const limits = deps.auth.anonymousLimits;
           if (limits === null)
             throw new Error("Anonymous access needs its admission limits");
-          // The build's hashed files have their own allowance, so a rich
-          // page's assets leave the request allowance to screens and data.
+          // The build's hashed files and the map's tiles have their own
+          // allowance, so a rich page's assets leave the request allowance to
+          // screens and data.
           limits.take(
             failureBucket(clientAddress(c, (await deps.auth.$context).options)),
-            isAssetRequest(c.req.method, c.req.path) ? "assets" : "requests",
+            isAssetRequest(c.req.method, c.req.path) ||
+              isMapTileRequest(c.req.method, c.req.path)
+              ? "assets"
+              : "requests",
           );
           if (!hasCredential && anonymousMayReach(c.req.method, c.req.path))
             c.set("principal", anonymousPrincipal(anonymous, "api"));
@@ -639,7 +647,11 @@ export function createApp(
         clientAddress(c, (await deps.auth.$context).options),
       );
       const data =
-        (principal?.kind === "anonymous" && c.req.path.startsWith("/api/")) ||
+        (principal?.kind === "anonymous" &&
+          c.req.path.startsWith("/api/") &&
+          // A map view's burst of tiles would fill the admission queue. Each
+          // is one key read, held to two at once by its own service.
+          !isMapTileRequest(c.req.method, c.req.path)) ||
         c.req.path.startsWith(`${AUTH_BASE_PATH}/`);
       const query =
         c.req.path === "/api/v1/query" ||
@@ -1003,6 +1015,11 @@ export function createApp(
     );
   if (deps.goals !== undefined)
     app.route("/api/v1", goalsRoutes(authenticate, resources.api, deps.goals));
+  if (deps.mapTiles !== undefined)
+    app.route(
+      "/api/v1",
+      mapTileRoutes(authenticate, resources.api, deps.mapTiles),
+    );
   if (deps.modelPreviews !== undefined)
     app.route(
       "/api/v1",

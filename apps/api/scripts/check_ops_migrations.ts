@@ -233,6 +233,7 @@ const tags = [
   "0135_page_prefetch",
   "0136_alert_condition_range",
   "0137_record_day_targets",
+  "0138_map_tiles",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

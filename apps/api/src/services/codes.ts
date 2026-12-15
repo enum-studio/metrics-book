@@ -25,6 +25,7 @@ export const NOT_FOUND_CODES = [
   "model_profile_not_found",
   "ops_not_found",
   "question_not_found",
+  "map_tile_not_found",
 ] as const;
 
 export type NotFoundCode = (typeof NOT_FOUND_CODES)[number];
@@ -140,6 +141,12 @@ export const NOT_FOUND_REFUSALS: Record<
     message: "No preview of that model is available to you.",
     field: "name",
     suggestion: "Use the model documentation and lineage available to you.",
+  },
+  map_tile_not_found: {
+    message: "The stored street map has no such tile.",
+    field: "version",
+    suggestion:
+      "Read GET /api/v1/map-tiles again, then ask for a tile of that version inside its areas.",
   },
   ops_not_found: {
     message:

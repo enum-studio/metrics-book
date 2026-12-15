@@ -1393,6 +1393,8 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /api/v1/goals",
       "GET /api/v1/datasets/:name",
       "GET /api/v1/lineage/:node",
+      "GET /api/v1/map-tiles",
+      "GET /api/v1/map-tiles/:version/:z/:x/:y",
       "GET /api/v1/me",
       "GET /api/v1/metrics/:name",
       "GET /api/v1/metrics/:name/values",

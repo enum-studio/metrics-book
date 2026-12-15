@@ -1,3 +1,4 @@
+import { isMapTilePath } from "../access/map-tile-path.js";
 import { FONT_NAME } from "../brand/paths.js";
 
 export function parseOwnerReadPath(path: string): string | undefined {
@@ -26,6 +27,8 @@ export function exportReadPath(
     return path === "/api/v1/query" || path === `/api/v1/pages/${page}/read`;
   if (method !== "GET") return false;
   if (path === `/api/v1/pages/${page}`) return true;
+  // A printed map draws the same public tiles for every page.
+  if (path === "/api/v1/map-tiles" || isMapTilePath(path)) return true;
   // `path` arrives percent-decoded once (page-export-render.ts), so the
   // browser's `metric%3A` id reaches here as `metric:`; a double-encoded
   // `%253A` stays `%3A` and matches nothing.

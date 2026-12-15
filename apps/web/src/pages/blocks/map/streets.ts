@@ -19,7 +19,21 @@ export const streetsQuery = queryOptions({
   retry: false,
   queryFn: async ({ signal }): Promise<MapTiles> => {
     try {
-      return await read(api.GET("/api/v1/map-tiles", { signal }));
+      const { areas, ...streets } = await read(
+        api.GET("/api/v1/map-tiles", { signal }),
+      );
+      return {
+        ...streets,
+        areas: areas.map(
+          ({
+            bounds: [west = 0, south = 0, east = 0, north = 0],
+            ...zooms
+          }) => ({
+            ...zooms,
+            bounds: [west, south, east, north],
+          }),
+        ),
+      };
     } catch (error) {
       if (signal.aborted) throw error;
       return NONE;

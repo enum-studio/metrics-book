@@ -30,6 +30,7 @@ import { createPreferences } from "../services/preferences.js";
 import { createAuth, sessionCookieName, type AuthDeps } from "./auth.js";
 import { createLogger } from "../log.js";
 import { loadSpa } from "../spa/spa.js";
+import { mapTiles, storeTile, TILE_PATH } from "../../test/map-tiles.js";
 import { loadAdminActions } from "./impersonation.js";
 import { createAccessManagement } from "../services/access-management.js";
 import { writeProjectCatalog } from "../../test/project-catalog.js";
@@ -1377,6 +1378,49 @@ it.each([false, true])(
     ).toEqual([]);
   },
 );
+it("reads the street map during impersonation, recording the index and no tile", async () => {
+  await storeTile(owner);
+  const cookie = await enter();
+  const mapApp = createApp({
+    pool,
+    auth,
+    logger,
+    gitSha: "test",
+    mapTiles: mapTiles(pool),
+  });
+  const get = (path: string, headers: Record<string, string>, method = "GET") =>
+    mapApp.request(`${origin}${path}`, {
+      method,
+      headers: { origin, ...headers },
+    });
+  const operations = async () =>
+    (
+      await owner.query<{ resource_id: string; decision: string }>(
+        "select resource_id, decision from audit_event where principal_id=$1 and action='browser_operation' order by id",
+        [target],
+      )
+    ).rows;
+  expect((await get("/api/v1/map-tiles", { cookie })).status).toBe(200);
+  const recorded = [
+    { resource_id: "GET /api/v1/map-tiles", decision: "allow" },
+  ];
+  expect(await operations()).toEqual(recorded);
+  expect((await get(TILE_PATH, { cookie })).status).toBe(200);
+  expect(await operations()).toEqual(recorded);
+  // A bearer token beside the cookie and a write stay refused and recorded.
+  expect(
+    (await get(TILE_PATH, { cookie, authorization: "Bearer junk" })).status,
+  ).toBe(403);
+  expect((await get(TILE_PATH, { cookie }, "POST")).status).toBe(403);
+  expect(await operations()).toEqual([
+    ...recorded,
+    { resource_id: "GET /api/v1/map-tiles", decision: "deny" },
+    { resource_id: "POST /api/v1/map-tiles", decision: "deny" },
+  ]);
+  // Ended, the cookie reads no tile.
+  await owner.query("delete from session where user_id=$1", [target]);
+  expect((await get(TILE_PATH, { cookie })).status).toBe(403);
+});
 it("audits unexpected policy loading failures with both identities", async () => {
   const cookie = await enter();
   const folder = resolve(

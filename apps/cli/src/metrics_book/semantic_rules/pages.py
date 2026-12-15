@@ -31,6 +31,7 @@ from metrics_book.page_plan import (
 )
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.inputs import definition_inputs, project_file_findings
+from metrics_book.project.map_places import place_problems
 from metrics_book.project.metric_values import (
     SCHEMA,
     breakdown_field,
@@ -331,7 +332,8 @@ def check_pages(
         document: Document, where: tuple[str | int, ...], inputs: dict[str, object]
     ) -> None:
         """A map's fields are dimensions of its points' model, and one dataset
-        holds that model and every metric (pages.map_dataset)."""
+        holds that model and every metric (pages.map_dataset). Its places are
+        named once and sized as a place (pages.map_places)."""
         points = str(inputs["points"])
         model = points.split(".")[0]
         reference(
@@ -419,6 +421,16 @@ def check_pages(
                     "names its dataset",
                     "Set dataset to " + ", ".join(sorted(holders)),
                 )
+        places = inputs.get("places")
+        for place in place_problems(places if isinstance(places, list) else ()):
+            refuse_at(
+                document,
+                (*where, "places", place.index, *place.field),
+                codes.PAGES_MAP_PLACES,
+                place.value,
+                place.rule,
+                place.suggestion,
+            )
         if "link" in inputs:
             link = inputs["link"]
             reference(document, (*where, "link"), link, pages, codes.PAGES_UNKNOWN_PAGE)
