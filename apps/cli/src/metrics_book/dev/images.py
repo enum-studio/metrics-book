@@ -33,6 +33,7 @@ from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.notification_operations import has_notifications
 from metrics_book.project.warehouse_traits import warehouse_railway_target
 from metrics_book.report_catalog import report_catalog_json
+from metrics_book.secret_catalog import secret_catalog_json
 from metrics_book.secrets import load_manifest
 from metrics_book.secrets.providers import infisical_provider
 from metrics_book.secrets.stored import check_review_owner, check_stored_names
@@ -318,14 +319,15 @@ def api_build_contexts(
     *,
     pages_catalog: str,
     reports_catalog: str,
+    secrets_catalog: str,
 ) -> dict[str, str]:
     """Stage the API image's brand, blocks and generated catalog contexts.
 
     Staging the brand reads stack.yml. The dataset catalog is the one the
-    caller built, or built here. The page and report catalogs are the caller's
-    too; the page catalog carries the checked scripts for the blocks context.
-    The dataset, page and report catalogs are files of one folder, as a build
-    argument holds at most 128 KiB on Linux.
+    caller built, or built here. The page, report and secret catalogs are the
+    caller's too; the page catalog carries the checked scripts for the blocks
+    context. The catalogs are files of one folder, as a build argument holds at
+    most 128 KiB on Linux.
     """
     brand = stage_brand(root)
     # The catalog checks references, file types and links before any source is copied.
@@ -346,6 +348,7 @@ def api_build_contexts(
     safe_write(root, datasets / "datasets.json", content.encode())
     safe_write(root, datasets / "pages.json", pages_catalog.encode())
     safe_write(root, datasets / "reports.json", reports_catalog.encode())
+    safe_write(root, datasets / "secrets.json", secrets_catalog.encode())
     return {
         "brand": str(brand),
         "blocks": str(blocks),
@@ -462,6 +465,7 @@ def _project_layer_commands(
             catalog,
             pages_catalog=pages_catalog,
             reports_catalog=reports,
+            secrets_catalog=secret_catalog_json(project),
         )
     }
     return [
