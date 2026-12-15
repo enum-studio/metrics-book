@@ -1445,6 +1445,12 @@
           "description": "The drawing's height in pixels, on screen and in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
           "examples": [1008]
         },
+        "link": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The entity page the block may open, such as stores/[store]. From a click, the script calls Anfra.block.open(key) and the app opens that page for the key, keeping the page's filters.",
+          "examples": ["stores/[store]"]
+        },
         "width": {
           "enum": ["full", "half", "third"],
           "default": "full"

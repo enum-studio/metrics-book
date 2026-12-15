@@ -763,6 +763,26 @@ def test_block_script_refusals(
         assert problem.suggestion == "sales"
 
 
+@pytest.mark.parametrize("link", ["partners/[partnr]", "partners/overview"])
+def test_a_custom_blocks_link_names_an_entity_page(
+    page_project: Path, link: str
+) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_text("document.body.textContent = 1;")
+
+    def linked(to: str) -> list[dict[str, object]]:
+        custom = {"script": "step_chart", "datasets": ["sales"], "link": to}
+        return [{"custom": custom}]
+
+    write_page(page_project, linked("partners/[partner]"))
+    assert findings(page_project) == []
+    write_page(page_project, linked(link))
+    [problem] = findings(page_project)
+    assert problem.code == "pages.unknown_page"
+    assert problem.field.endswith(".custom.link") and problem.value == link
+    assert problem.suggestion == "partners/[partner]"
+
+
 def test_blocks_refuse_unshipped_file_types_without_reading(page_project: Path) -> None:
     (page_project / "blocks").mkdir(exist_ok=True)
     (page_project / "blocks/private.txt").write_text("not executable")
