@@ -1053,8 +1053,12 @@ file and grants no read or write operation.
   (`pages/blocks/custom/open_security_test.ts`).
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
-  it stands in. The host reads none of them: they widen neither `datasets`,
-  `link` nor `actions` (`pages/blocks/custom/settings_security_test.ts`).
+  it stands in. The browser's host refuses a dataset, page or action only a
+  setting names (`pages/blocks/custom/settings_security_test.ts`). The catalog
+  carries them as `name` and `value` pairs, so no reader of it, in the build,
+  the api or the runner, takes a setting called `dataset` or `metric` for one:
+  a setting hides no block and widens no export
+  (`services/settings_security_test.ts`).
   The frame never gets a
   credential or an open connect-src. Page previews admit only the existing
   constant bearer-authenticated preview frame, and no action POST.

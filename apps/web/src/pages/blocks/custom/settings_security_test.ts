@@ -3,20 +3,28 @@ import { expect, it } from "vitest";
 import { mountReport } from "../../../reports/host";
 import { pageFilters } from "../../filters";
 import { blockDefinition } from ".";
-import { blockPlugin } from "./bridge";
+import { blockPlugin, scriptInputs } from "./bridge";
 
 const filters = pageFilters(
   [],
   {},
   { today: "2026-12-15", weekStarts: "monday" },
 );
+/** The block as the catalog carries it, its settings as pairs. */
 const plugin = (settings: Record<string, unknown>) =>
   blockPlugin(
     {
       filters,
       parameter: null,
       width: "full",
-      inputs: { script: "split_change", datasets: ["sales"], settings },
+      inputs: scriptInputs({
+        script: "split_change",
+        datasets: ["sales"],
+        settings: Object.entries(settings).map(([name, value]) => ({
+          name,
+          value,
+        })),
+      }),
     },
     [],
     [],
@@ -54,7 +62,7 @@ function drawn(settings: Record<string, unknown>): Document {
   return frame;
 }
 
-it("hands the script its settings as the data the page file holds, and runs none of them", () => {
+it("hands the script its settings from the catalog as data, and runs none of them", () => {
   const run = "document.body.dataset.owned = 'yes'";
   const settings = {
     rows: "dim_stores.region",
@@ -73,7 +81,7 @@ it("hands the script its settings as the data the page file holds, and runs none
   expect(body.dataset.owned).toBeUndefined();
 });
 
-it("grants nothing by a setting: a dataset, page or action named only there is refused", async () => {
+it("refuses a dataset, page or action that only a setting names", async () => {
   const { host } = plugin({
     datasets: ["payroll"],
     link: "people/[member]",

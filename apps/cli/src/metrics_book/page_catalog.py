@@ -218,7 +218,13 @@ def page_catalog_json(project_root: Path) -> str:
             return value
         resolved: dict[str, Any] = {}
         for key, item in value.items():
-            if key in ("metric", "badge") and isinstance(item, str):
+            if key == "settings":
+                # A script's own words, whatever they are called: as pairs, no
+                # reader of the catalog takes one for a metric or a dataset.
+                resolved[key] = [
+                    {"name": name, "value": setting} for name, setting in item.items()
+                ]
+            elif key in ("metric", "badge") and isinstance(item, str):
                 resolved[key] = metric(item)
             elif key == "metrics" and isinstance(item, list):
                 resolved[key] = [tile(entry, value) for entry in item]

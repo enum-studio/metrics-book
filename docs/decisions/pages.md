@@ -457,10 +457,12 @@ ahead of time.
 
 `settings` gives a script up to 16 plain values, so one script draws many
 blocks: scripts cannot import each other, and a copy per page is a bug to fix
-once per page. They travel as the rest of the block's inputs do, as JSON in
-`Anfra.block.inputs`, under a key of their own so that none can stand in for
-`link`, `height` or `datasets`. They grant nothing: the host reads no setting,
-and a dataset named only there is still refused. Nesting is refused, because a
+once per page. The script reads them as a map under a key of their own, so that none can stand
+in for `link`, `height` or `datasets`. The catalog carries them as `name` and
+`value` pairs instead: the build, the api and the runner find metrics and
+datasets in a block by key, at any depth, and a setting called `metric` or
+`dataset` would be taken for one. They grant nothing: a dataset named only
+there is still refused. Nesting is refused, because a
 tree of options is a language of its own. This stops being right when a block
 needs a setting the host must act on; that is an input with a name in the schema.
 

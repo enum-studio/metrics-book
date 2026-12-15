@@ -22,7 +22,7 @@ import { BlockFailure } from "../state";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
-import { blockPlugin } from "./bridge";
+import { blockPlugin, scriptInputs } from "./bridge";
 import { PageDefinition } from "../../definition-context";
 import { useBlockRead } from "../../page-read";
 import { customDataQuery } from "./data";
@@ -80,9 +80,7 @@ export function CustomFrame({
       filters: props.filters,
       parameter: props.parameter,
       width: props.width,
-      inputs: Object.fromEntries(
-        Object.entries(props.inputs).filter(([key]) => key !== "code"),
-      ),
+      inputs: scriptInputs(props.inputs),
     }),
     [props.filters, props.parameter, props.width, props.inputs],
   );
