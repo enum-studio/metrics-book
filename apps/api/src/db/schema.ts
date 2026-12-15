@@ -2278,7 +2278,7 @@ export const mapTile = pgTable(
     ),
     check(
       "map_tile_data_check",
-      sql`octet_length(${table.data}) >= 1 and octet_length(${table.data}) <= 4194304 and substring(${table.data} from 1 for 2) = decode('1f8b', 'hex')`,
+      sql`octet_length(${table.data}) >= 1 and octet_length(${table.data}) <= 1048576 and substring(${table.data} from 1 for 2) = decode('1f8b', 'hex')`,
     ),
   ],
 );

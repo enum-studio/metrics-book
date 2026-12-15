@@ -3758,7 +3758,7 @@
         },
         "map_tile_data_check": {
           "name": "map_tile_data_check",
-          "value": "octet_length(\"map_tile\".\"data\") >= 1 and octet_length(\"map_tile\".\"data\") <= 4194304 and substring(\"map_tile\".\"data\" from 1 for 2) = decode('1f8b', 'hex')"
+          "value": "octet_length(\"map_tile\".\"data\") >= 1 and octet_length(\"map_tile\".\"data\") <= 1048576 and substring(\"map_tile\".\"data\" from 1 for 2) = decode('1f8b', 'hex')"
         }
       },
       "isRLSEnabled": false

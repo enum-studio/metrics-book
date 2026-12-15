@@ -11977,7 +11977,11 @@ anonymous door only where it is open.
   (`apps/api/src/http/anonymous-tiles.ts`). One past that waits two seconds and
   is then refused with 503. An answer still unsent after 30 seconds is cut when
   its client took less than 16 KiB a second, so a client that reads nothing
-  keeps no place for long.
+  keeps no place for long. A stored tile is at most 1 MiB, so all of them
+  together hold at most 128 MiB.
+- Accepted: four addresses that each hold 32 unread answers keep other
+  anonymous visitors from the tiles while they go on. Signed-in readers and
+  every data request have places of their own.
 - `isMapTileRequest` (`apps/api/src/access/map-tile-path.ts`) matches only a
   GET or HEAD of a tile that can exist. On the public demo such a request
   takes from the asset allowance and skips data admission; a look-alike is an

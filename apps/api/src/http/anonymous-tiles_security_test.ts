@@ -8,6 +8,7 @@ import { answer } from "../admin/routes.js";
 import type { AppEnv } from "../app.js";
 import { ANONYMOUS_LIMITS } from "../config.js";
 import { createTileAnswers } from "./anonymous-tiles.js";
+import { bufferedQueryResponse } from "./query-response.js";
 
 const SETTINGS = {
   tileAnswers: 3,
@@ -17,7 +18,7 @@ const SETTINGS = {
   tileSendBytesPerSecond: 1024,
 };
 /** More than the kernel's buffers take for a client that reads nothing. */
-const UNREAD = new Uint8Array(32 * 1024 * 1024);
+const UNREAD = Buffer.alloc(32 * 1024 * 1024);
 
 const servers: Server[] = [];
 const sockets: Socket[] = [];
@@ -37,8 +38,9 @@ async function start(settings: Partial<typeof SETTINGS> = {}) {
         c.req.param("size") === "fails"
           ? Promise.reject(new Error("no tile"))
           : Promise.resolve(
-              c.body(
-                c.req.param("size") === "large" ? UNREAD : new Uint8Array(10),
+              bufferedQueryResponse(
+                c.req.param("size") === "large" ? UNREAD : Buffer.alloc(10),
+                {},
               ),
             ),
       ),
@@ -105,14 +107,23 @@ it("gives the place back when the answer is sent, while its connection stays ope
 
 it("cuts a client that stops reading, so nobody keeps a place", async () => {
   const { answers, hold } = await start({
-    tileSendMs: 300,
-    tileSendBytesPerSecond: 1024 ** 3,
+    tileSendMs: 500,
+    // What the kernel takes at once counts as read, so the pace is above that.
+    tileSendBytesPerSecond: 32 * 1024 ** 2,
   });
   const socket = await hold("a");
+  await vi.waitFor(
+    () => {
+      expect(answers.held).toBe(0);
+    },
+    { timeout: 4_000 },
+  );
   const closed = once(socket, "close");
+  let read = 0;
+  socket.on("data", (data) => (read += data.length));
   socket.resume();
   await closed;
-  expect(answers.held).toBe(0);
+  expect(read).toBeLessThan(UNREAD.byteLength);
 });
 
 it("gives the place of a request that ended while it waited to the next one", async () => {

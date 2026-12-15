@@ -6,7 +6,7 @@ CREATE TABLE "map_tile" (
 	"data" "bytea" NOT NULL,
 	CONSTRAINT "map_tile_version_z_x_y_pk" PRIMARY KEY("version","z","x","y"),
 	CONSTRAINT "map_tile_place_check" CHECK ("map_tile"."z" >= 0 and "map_tile"."z" <= 15 and "map_tile"."x" >= 0 and "map_tile"."x" <= (1 << "map_tile"."z") - 1 and "map_tile"."y" >= 0 and "map_tile"."y" <= (1 << "map_tile"."z") - 1),
-	CONSTRAINT "map_tile_data_check" CHECK (octet_length("map_tile"."data") >= 1 and octet_length("map_tile"."data") <= 4194304 and substring("map_tile"."data" from 1 for 2) = decode('1f8b', 'hex'))
+	CONSTRAINT "map_tile_data_check" CHECK (octet_length("map_tile"."data") >= 1 and octet_length("map_tile"."data") <= 1048576 and substring("map_tile"."data" from 1 for 2) = decode('1f8b', 'hex'))
 );
 --> statement-breakpoint
 CREATE TABLE "map_tile_set" (
