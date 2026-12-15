@@ -234,6 +234,9 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     # The contract itself: the OpenAPI document and the brand schema.
     contract_operations = {"get_openapi", "get_brand_schema"}
     assert contract_operations <= operations
+    # A street map's tiles, which only a drawn map reads.
+    map_operations = {"get_map_tile", "get_map_tiles"}
+    assert map_operations <= operations
     saved_view_operations = {
         "create_saved_view",
         "list_saved_views",
@@ -244,6 +247,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         operations
         - book_operations
         - quality_operations
+        - map_operations
         - saved_view_operations
         - warehouse_operations
         - model_operations
