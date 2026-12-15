@@ -382,7 +382,7 @@ def test_a_failed_batch_keeps_the_previews_of_the_others(
     assert set(took) == set(relations)
     assert all(type(each) is int for each in took.values())
 
-    # A refused session counts as one however many run at once.
+    # The rest of the round's sessions read on, and the limit ends the read there.
     opened.clear()
     monkeypatch.setattr(warehouse_module, "PREVIEW_REFUSALS", 1)
     assert set(warehouse.read_model_previews(relations)) == {
@@ -390,6 +390,79 @@ def test_a_failed_batch_keeps_the_previews_of_the_others(
         "orders_2",
         "orders_3",
     }
+
+
+def test_a_refused_round_costs_one_refusal_and_its_unread_models_come_last(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slow = {"orders_0", "orders_1", "orders_2"}
+    opened: list[int] = []
+    asked: list[str] = []
+
+    class Reader:
+        def call(self, _: str, descriptor: dict[str, Any], __: str) -> object:
+            asked.append(descriptor["alias"])
+            if descriptor["alias"] in slow:
+                raise native.WarehouseRefusalError("warehouse_child_timeout", 30_000)
+            return [["paid"]]
+
+    def side_by_side(_: list[str], count: int, work: Callable[[Reader], None]) -> int:
+        opened.append(count)
+        refused = 0
+        for _session in range(count):
+            try:
+                work(Reader())
+            except native.WarehouseRefusalError:
+                refused += 1
+        return refused
+
+    monkeypatch.setattr(native, "side_by_side", side_by_side)
+    monkeypatch.setattr(warehouse_module, "preview_sessions", lambda _: 3)
+    monkeypatch.setattr(warehouse_module, "PREVIEW_BATCH", 2)
+    monkeypatch.setattr(warehouse_module, "PREVIEW_SHARE", 1)
+    monkeypatch.setattr(warehouse_module, "PREVIEW_REFUSALS", 2)
+    warehouse = DuckdbWarehouse(
+        build_path=tmp_path / "build.duckdb", marts=tmp_path / "marts"
+    )
+    names = [f"orders_{n}" for n in range(12)]
+    relations = {
+        name: ModelPreviewRelation(
+            name, "staging", name, ("status",), RUN, False, False
+        )
+        for name in names
+    }
+    assert set(warehouse.read_model_previews(relations)) == set(names) - slow
+    assert opened == [3, 3, 3]
+    # Every model was asked for once, the first round's unread ones at the end.
+    assert asked == [*names[:3], *names[6:], *names[3:6]]
+
+    # Rounds that are refused still end the read.
+    slow.update(names)
+    asked.clear()
+    assert warehouse.read_model_previews(relations) == {}
+    assert asked == [*names[:3], *names[6:9]]
+
+
+def test_a_preview_that_needs_to_spill_gives_no_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = tmp_path / "build.duckdb"
+    (tmp_path / "marts").mkdir()
+    with duckdb.connect(str(build)) as connection:
+        connection.execute("create schema staging")
+        connection.execute(
+            "create view staging.orders as select * from ("
+            "select repeat(md5(i::varchar), 8) as status, i as place "
+            "from range(600000) t(i) order by status offset 500000)"
+        )
+    warehouse = DuckdbWarehouse(build_path=build, marts=tmp_path / "marts")
+    relation = ModelPreviewRelation(
+        "orders", "staging", "orders", ("status", "place"), RUN, False, False
+    )
+    # A working directory DuckDB could spill to, unlike the container's.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(warehouse_module, "DUCKDB_MEMORY_LIMIT", "64MiB")
+    assert warehouse._read_model_preview(relation.descriptor, RUN) is None
 
 
 def test_previews_read_side_by_side_are_the_ones_read_one_by_one(

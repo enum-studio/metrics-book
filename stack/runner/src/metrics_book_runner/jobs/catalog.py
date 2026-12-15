@@ -265,9 +265,11 @@ def hash_inputs(
 
 
 class Stretches:
-    """The job's own work as recorded steps, one after the other, so that the
-    run's steps account for all of its time. What records a step of its own, such
-    as dbt and the embeddings, runs between two of them."""
+    """The job's own work as recorded steps, one after the other. What records a
+    step of its own, such as dbt, the embeddings and the quality score, runs
+    between two of them or after the last, so the run's steps account for its
+    time. One thing is in no step: in a catalog job on its own, the profile and
+    the few lookups generate_artifacts makes before it starts dbt."""
 
     def __init__(self, context: JobContext) -> None:
         self.context = context
@@ -537,7 +539,8 @@ def run(context: JobContext) -> None:
             folder_readmes=folder_readmes,
         )
         stretches.finish()
-        # The quality score reads the load times this catalog just recorded.
+        # The quality score reads the load times this catalog just recorded, and
+        # records its own step whenever the image has a project to score.
         quality_score.after_run(context)
     except Exception as error:
         stretches.fail(error)

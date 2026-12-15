@@ -738,11 +738,25 @@ the models' columns and proving their SQL, in Python, took 2 seconds.
   them. The same project took 14 to 17 seconds with six sessions, 21 with four,
   and every model got its sample.
 - **What bounds a session has not changed.** Each is its own child, with its own
-  30 seconds and memory limit, and the read stops after four refused sessions.
-  Sessions take models from one shared round of batches, so a refused one loses
-  the sample it was reading. The children start and end together, under one
-  hold of the child lock: a process left behind cannot be told from another
-  child's, so cleanup takes them all.
+  30 seconds and memory limit. Sessions take models from one shared round of
+  batches. A refused session, such as one whose 30 seconds ran out, loses only
+  the sample it was reading, which is not tried again. Its child is killed at
+  once and the round's other sessions read on. What a round leaves unread goes to
+  the end of the list.
+- **The read stops after four rounds with a refused session.** A round's sessions
+  share the same 30 seconds, so refusals still cost at most about two minutes,
+  however many sessions a round has. Counting sessions instead let one slow round
+  of four or more end the read: on a simulated project 15 of 266 models got a
+  sample where 214 had before.
+- **Cleanup takes all the children.** They start under one hold of the child lock,
+  and a process left behind cannot be told from another child's. Only the thread
+  that cleans up reaps a child. A reader thread that reaped one made a stop during
+  the read look like a process that survived it, which refuses every later child.
+- **A sample does not spill to disk.** DuckDB's default is `.tmp` in the working
+  directory, which side by side sessions would share, and two that spill there
+  fail. In the jobs container that folder is on the read-only root, so a view that
+  needed more than its 1,536 MiB never gave a sample there. Outside a container it
+  could, and no longer does.
 - **One thread per query.** Eight threads in one session took 20 seconds, and
   the rows of an unordered view then differed from run to run, so an unchanged
   catalog would look changed.
@@ -750,7 +764,8 @@ the models' columns and proving their SQL, in Python, took 2 seconds.
   tag masks.
 
 The job's own time is recorded in four steps of kind `lineage`: `read catalog
-graph`, `read model samples`, `prepare catalog` and `replace catalog`. The
+graph`, `read model samples`, `prepare catalog` and `replace catalog`. dbt, the
+embeddings and the quality score record steps of their own. The
 samples step's `detail` says how many models were to be read, how many were, how
 many gave no sample, and the slowest five by name in milliseconds, which the
 worker measures itself. It is `skipped`, with the error's class, when the read

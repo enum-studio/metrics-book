@@ -187,9 +187,10 @@ MARKER_MODE = 0o644
 # Metadata refresh and the final commit share one transaction. Give large prunes
 # ten minutes while still bounding a native wait on step-written bytes.
 PRUNE_TIMEOUT_SECONDS = 600
-# Row previews one child session of at most 30 seconds reads, and how many
-# sessions may fail before the rest are left out. Failures hold the build lock
-# for at most two minutes; sessions that answer hold it as long as they read.
+# Row previews one child session of at most 30 seconds reads, and how many rounds
+# of sessions side by side may hold a refused one before the rest are left out.
+# Refused rounds hold the build lock for at most two minutes; rounds that answer
+# hold it as long as they read.
 PREVIEW_BATCH = 32
 PREVIEW_REFUSALS = 4
 # What one of the sessions read side by side can take of the container: DuckDB's
@@ -1043,6 +1044,8 @@ class DuckdbWarehouse(PruningWarehouse):
         # model reads in batches, and a slow sample costs only its own batch.
         # Sessions side by side share the batches of one round: a session that
         # is refused loses the sample it was reading, and the others read on.
+        # What a round leaves unread is read after everything else. A round's
+        # sessions end within the same 30 seconds, so it counts as one refusal.
         result: dict[str, PreviewRows] = {}
         took = {} if milliseconds is None else milliseconds
         pending = list(relations.items())
@@ -1052,11 +1055,13 @@ class DuckdbWarehouse(PruningWarehouse):
             sessions = min(at_once, math.ceil(len(pending) / PREVIEW_SHARE))
             size = sessions * PREVIEW_BATCH
             waiting, pending = deque(pending[:size]), pending[size:]
-            refused += native.side_by_side(
+            if native.side_by_side(
                 self.native_configuration(),
                 sessions,
                 partial(read_waiting_previews, waiting, result, took),
-            )
+            ):
+                refused += 1
+                pending.extend(waiting)
         return result
 
     def defined_functions(self) -> frozenset[str] | None:
@@ -1147,13 +1152,15 @@ class DuckdbWarehouse(PruningWarehouse):
         config: dict[str, str | bool | int | float | list[str]] = {
             "threads": 1,
             "memory_limit": DUCKDB_MEMORY_LIMIT,
+            # An in-memory DuckDB spills to .tmp in the working directory, where
+            # two children side by side break each other's files. The jobs
+            # container's root is read-only, so there a spill fails anyway.
+            "max_temp_directory_size": "0B",
+            "temp_directory": "",
         }
         if profile:
             config.update(
-                threads=profile.threads,
-                memory_limit=f"{profile.memory_mib}MiB",
-                max_temp_directory_size="0B",
-                temp_directory="",
+                threads=profile.threads, memory_limit=f"{profile.memory_mib}MiB"
             )
         timeout_ms = profile.timeout_seconds * 1000 if profile else None
         try:
