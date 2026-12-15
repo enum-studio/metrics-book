@@ -20,6 +20,7 @@ from reverse_etl_support import (
 )
 
 from metrics_book.project import FORMAT, load_project
+from metrics_book.sizing import API_MEMORY_MAX_MIB
 
 TEST_WAREHOUSES = {
     "test_no_sync_project_keeps_build_and_query_available": ("duckdb",),
@@ -461,8 +462,12 @@ def test_grants_preflight_and_api_deadline(
             ]
         )
     )
-    assert limits["Memory"] == 512 * 1024 * 1024
-    assert limits["NanoCpus"] == 1_000_000_000
+    # The api runs under the limits compose resolves, which follow the host's size.
+    config = json.loads(stack.compose("config", "--format", "json"))
+    configured = config["services"]["api"]["deploy"]["resources"]["limits"]
+    assert limits["Memory"] == int(configured["memory"])
+    assert 512 <= limits["Memory"] / 2**20 <= API_MEMORY_MAX_MIB
+    assert limits["NanoCpus"] == float(configured["cpus"]) * 1e9 > 0
     records = stack.sql(
         "migrator",
         "metrics_book",
