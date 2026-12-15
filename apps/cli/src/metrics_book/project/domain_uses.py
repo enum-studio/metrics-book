@@ -26,8 +26,9 @@ from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.domains import tag_domains
 from metrics_book.project.model_domains import domain_value
 from metrics_book.semantic_roots import TERM_SUFFIX, TERMS_FOLDER
-from metrics_book.semantic_rules.aml import AmlBlock, files_under, read_repo
+from metrics_book.semantic_rules.aml import AmlBlock, read_repo
 from metrics_book.semantic_rules.rules import is_term
+from metrics_book.templates.generated import GENERATED
 
 SEMANTIC = "semantic"
 DBT_FOLDER = "transform"
@@ -72,7 +73,8 @@ def aml_uses(root: Path, blocks: tuple[AmlBlock, ...]) -> list[Use]:
 
 def term_uses(root: Path, blocks: tuple[AmlBlock, ...]) -> list[Use]:
     """The domain each term file and each term-tagged dimension names. A file that
-    does not read is left to the semantic check."""
+    does not read and a symlinked folder are passed over, one at a time: the
+    semantic check refuses them, and every other term still counts."""
     found = [
         Use(
             "term",
@@ -87,10 +89,14 @@ def term_uses(root: Path, blocks: tuple[AmlBlock, ...]) -> list[Use]:
         for domain in tag_domains(each.tags)
     ]
     folder = root / TERMS_FOLDER
-    for path in files_under(folder, missing_ok=True):
-        if path.suffix != TERM_SUFFIX:
+    for path in sorted(folder.rglob(f"*{TERM_SUFFIX}")):
+        if GENERATED & set(path.relative_to(folder).parts):
             continue
-        head = path.read_text(errors="replace").split("\n---\n", 1)[0]
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        head = text.split("\n---\n", 1)[0]
         relative = path.relative_to(root).as_posix()
         entry = _load(relative, head.removeprefix("---\n"))
         domain = entry.get("domain") if isinstance(entry, dict) else None

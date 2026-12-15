@@ -253,6 +253,16 @@ def test_a_term_is_listed_under_a_declared_domain(tmp_path: Path) -> None:
     assert check_root(root) == []
 
 
+def test_a_link_in_the_terms_folder_hides_no_other_term(tmp_path: Path) -> None:
+    root = project(tmp_path, {"terms/cohort.md": term("peple.hiring")})
+    (root / "elsewhere").mkdir()
+    (root / "terms/linked").symlink_to(root / "elsewhere")
+    (root / "terms/broken.md").symlink_to(root / "gone.md")
+
+    # The semantic check refuses the links; this one still reads the rest.
+    assert only(check_root(root))["field"] == "terms/cohort.md:domain"
+
+
 def test_a_dbt_group_and_a_source_domain_must_be_declared(tmp_path: Path) -> None:
     root = project(
         tmp_path,

@@ -7,7 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+`mb templates copy` leaves out a term's domain when the project does not declare
+it, and says so in `left_out_domains`. The copied term used to fail `mb check`.
+
+A linked folder or a broken link in `terms/` no longer ends the domains check with
+a traceback, nor does a linked folder end `mb templates remove` with one. The
+semantic check refuses the link, and every other term is still read.
 
 ## 0.5.14 (2026-12-15)
 
@@ -81,6 +86,14 @@ last, under Other, and a project that uses none keeps a single table. `mb check`
 refuses a domain `access/domains.yml` does not declare and names the nearest. A
 term's folder never decides access. `get_term`, `mb term` and the catalog tree
 return it as `domain`.
+
+A dimension tagged `term` that already has a `domain:` tag may need a change:
+`mb check` now refuses the tag when the domain is not declared, and refuses two
+of them.
+
+The Metrics page changes in two ways. Metrics filed directly in a folder that has
+subfolders are now under that folder's heading, beside them. Metrics without a
+domain are in a section of their own, last, under Other.
 
 The Ops page says what is wrong, whether it matters and what to do next. Real
 problems are under Needs attention; what a server never had, such as monitoring
