@@ -151,6 +151,20 @@ const PAGES = [
   }),
   page("sales/plain", "Weekly sales"),
   page("guides/recruit", "Recruit partners in an area", { kind: "guide" }),
+  // Only a section the project added: it asks no question.
+  page("sales/agenda", "Numbers for the meeting", {
+    subtitle: "What we go through each week.",
+    about: [
+      [
+        {
+          section: "agenda_item",
+          name: "Agenda item",
+          origin: "project",
+          text: "Monday standup",
+        },
+      ],
+    ],
+  }),
 ];
 
 describe("search over the reports", () => {
@@ -166,6 +180,13 @@ describe("search over the reports", () => {
     }).search(principal(), { query, kinds: ["page"], ...input });
   const ids = async (...asked: Parameters<typeof find>) =>
     (await find(...asked)).anchors.map(({ id }) => id);
+
+  it("shows the subtitle of a report that asks no question, not a project's own section", async () => {
+    const { anchors } = await find("monday standup");
+    expect(anchors.map(({ id, summary }) => ({ id, summary }))).toEqual([
+      { id: "page:sales/agenda", summary: "What we go through each week." },
+    ]);
+  });
 
   it("finds a report by a question in the reader's own words", async () => {
     const answer = await find("which area should we recruit in next");

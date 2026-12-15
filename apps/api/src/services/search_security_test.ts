@@ -23,6 +23,7 @@ import {
 } from "../../test/catalog-fixture.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createSearchService } from "./search.js";
+import { searchPages } from "./search-pages.js";
 import { SEARCH_SQL } from "./search.js";
 import { VISIBLE } from "./lineage.js";
 import { fakeEmbedder } from "../../test/fake-embedder.js";
@@ -492,6 +493,7 @@ describe("reports in search", () => {
     pages: CatalogPage[],
     authorizer = createAuthorizer(cerbosUrl()),
     embedder: QueryEmbedder | null = null,
+    limit = 1000,
   ) =>
     createSearchService({
       pool: {
@@ -506,7 +508,7 @@ describe("reports in search", () => {
         pages,
       },
       audit: createAuditLog(auditPool, api),
-      limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+      limiter: createRateLimiter(api, { limit, windowSeconds: 86400 }),
       embedder,
     });
   const reader = (roles: string[]) => {
@@ -602,18 +604,48 @@ describe("reports in search", () => {
     expect(answer.anchors).toEqual([]);
   });
 
-  it("answers the longest query over many reports within the api's statement timeout", async () => {
-    const many = Array.from({ length: 150 }, (_, index) =>
-      page(`sales/page-${String(index)}`, "everyone"),
-    );
+  it("reads many long reports for the longest query within the api's statement timeout", async () => {
     // Every word is its own stem: the most a query of 8192 characters can hold.
-    const query = Array.from({ length: 2000 }, (_, index) =>
-      (index + 46656).toString(36),
-    )
-      .join(" ")
-      .slice(0, 8192);
-    const started = performance.now();
-    await service(many).search(reader(["viewer"]), { query, kinds: ["page"] });
-    expect(performance.now() - started).toBeLessThan(2000);
+    const words = (count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        (index + 46656).toString(36),
+      ).join(" ");
+    const many = Array.from({ length: 150 }, (_, index) =>
+      page(`sales/page-${String(index)} ${words(900)}`, "everyone"),
+    );
+    const client = await api.connect();
+    try {
+      await client.query("begin read only");
+      await client.query("set local statement_timeout = 2000");
+      const found = await searchPages(client, many, {
+        query: words(2000).slice(0, 8192),
+        labels: undefined,
+        limit: 10,
+        rank: (position) => 1 / position,
+      });
+      expect(found.anchors).toHaveLength(10);
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
+  });
+
+  it("asks about no report for a refused query or a caller past the limit", async () => {
+    const authorizer = createAuthorizer(cerbosUrl());
+    const asked = vi.spyOn(authorizer, "authorize");
+    const pagesAsked = () =>
+      asked.mock.calls.filter(([, , resources]) =>
+        resources.some(({ kind }) => kind === "page"),
+      ).length;
+    const principal = reader(["viewer"]);
+    const limited = service([OPEN], authorizer, null, 1);
+    const ask = (query: string) =>
+      limited.search(principal, { query, kinds: ["page"] });
+    await expect(ask(" ")).rejects.toMatchObject({ status: 400 });
+    expect(pagesAsked()).toBe(0);
+    await ask("partner drop");
+    expect(pagesAsked()).toBe(1);
+    await expect(ask("partner drop")).rejects.toMatchObject({ status: 429 });
+    expect(pagesAsked()).toBe(1);
   });
 });

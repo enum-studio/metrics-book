@@ -13,8 +13,8 @@ import type { SearchAnchor } from "./search-shapes.js";
  * Words are matched by their stem and without filler words, so "which area
  * should we recruit in next" looks for area, recruit and next. A page counts
  * when it holds at least half of them, and both when there are only two. At most
- * 64 words count, and each page is read into words once, so a query of the
- * longest length stays far from the statement timeout.
+ * 64 words count, the first by the alphabet, and each page is read into words
+ * once, so a query of the longest length stays far from the statement timeout.
  */
 export const PAGE_SEARCH_SQL = `with asked as (
   select (tsvector_to_array(to_tsvector('english', $2)))[1:64] as words
