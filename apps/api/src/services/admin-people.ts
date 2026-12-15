@@ -231,6 +231,7 @@ async function impersonateAnswers(
     suspended: boolean;
     grant: z.infer<typeof grantShape>;
   }[],
+  undecided: (cause: unknown) => void,
 ): Promise<Impersonate[]> {
   if (
     reader.kind !== "person" ||
@@ -270,8 +271,9 @@ async function impersonateAnswers(
           answers.set(key, (await isAdmin(target)) ? "admin" : "allowed");
         }),
       );
-  } catch {
-    // Whoever has no answer yet is undecided. The start says what is wrong.
+  } catch (cause) {
+    // Whoever has no answer yet is undecided, and the start decides.
+    undecided(cause);
   }
   return people.map(
     ({ grant }, position) =>
@@ -386,6 +388,12 @@ export function createAdminPeople(deps: {
             suspended: row.facts?.banned === true,
             grant: grantShape.parse(row.current_access),
           })),
+          (cause) => {
+            deps.logger.error("Impersonation answers failed", {
+              request_id: requestId,
+              error: cause instanceof Error ? cause.name : typeof cause,
+            });
+          },
         );
         return {
           people: listed.map((row, position) => {

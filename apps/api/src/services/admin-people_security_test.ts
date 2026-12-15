@@ -463,7 +463,9 @@ it("says whom the reader can impersonate by the start's own rules, and nothing t
     expect(new Set(Object.values(found))).toEqual(new Set(["not_permitted"]));
   expect(asked).not.toHaveBeenCalled();
   // Without a plan, or with a policy file nobody can read, the list still opens
-  // and calls nobody allowed. What needs no plan is still said.
+  // and calls nobody allowed. What needs no plan is still said, and the log
+  // says what failed.
+  const logged = vi.spyOn(logger, "error");
   for (const broken of [
     {
       authorizer: {
@@ -476,7 +478,8 @@ it("says whom the reader can impersonate by the start's own rules, and nothing t
         throw new Error("unreadable policy");
       },
     },
-  ])
+  ]) {
+    logged.mockClear();
     expect(await answers(peopleWith(cerbos, broken))).toMatchObject({
       "admin@example.com": "yourself",
       "i-plain@example.com": "undecided",
@@ -484,4 +487,24 @@ it("says whom the reader can impersonate by the start's own rules, and nothing t
       "i-banned@example.com": "suspended",
       "i-none@example.com": "no_access",
     });
+    expect(logged.mock.calls.map(([message]) => message)).toEqual([
+      "Impersonation answers failed",
+    ]);
+  }
+  logged.mockRestore();
+  // One page asks about at most 50 different grants; the rest are undecided.
+  await owner.query(`insert into "user"(id,name,email,provider,email_verified_at_sign_in)
+    select 'i-store-' || n,'Store','i-store-' || n || '@example.com','dev',true from generate_series(1, 60) n`);
+  await owner.query(`insert into access_assignment(email,provider,roles,attributes,created_by,accepted_user_id,accepted_at,state)
+    select 'i-store-' || n || '@example.com','dev','{viewer}',jsonb_build_object('store', jsonb_build_array(n::text)),'test','i-store-' || n,now(),'active'
+    from generate_series(1, 60) n`);
+  asked.mockClear();
+  const many = Object.entries(await answers(custom)).filter(([email]) =>
+    email.startsWith("i-store-"),
+  );
+  expect(many).toHaveLength(60);
+  expect(asked).toHaveBeenCalledTimes(50);
+  expect(new Set(many.map(([, answer]) => answer))).toEqual(
+    new Set(["allowed", "undecided"]),
+  );
 });
