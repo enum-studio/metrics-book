@@ -17,9 +17,10 @@ from testkit.cache import CHECKOUT
 
 from metrics_book import dbt_paths, image_dbt, model_domains_catalog
 from metrics_book.assets import ASSETS
-from metrics_book.dbt_paths import INSTALL_PATH
+from metrics_book.dbt_paths import INSTALL_PATH, check_dbt_paths
 from metrics_book.model_domains_catalog import COMPILED_FILE, FILE, MANIFEST, main
 from metrics_book.output import codes
+from metrics_book.output.refusal import RefusalError
 
 FIXTURE = CHECKOUT / "stack/testkit/fixtures/restricted_domains"
 ORDERS = "transform/models/sales/fct_orders.sql"
@@ -297,6 +298,8 @@ def test_the_compiles_inputs_change_only_with_the_two_answers(
         ("dbt_project.yml", "macro-paths: ['..\\jobs\\macros']", "macro-paths"),
         ("dbt_project.yml", "macro-paths: ['../*/macros']", "macro-paths"),
         ("dbt_project.yml", 'macro-paths: [""]', "macro-paths"),
+        # A closing brace alone already sends the value through dbt's Jinja.
+        ("dbt_project.yml", 'macro-paths: ["macros#}"]', "macro-paths"),
         # Every other key of dbt 1.12 that names folders to read.
         *(
             ("dbt_project.yml", f"{key}: [../jobs]", key)
@@ -362,6 +365,163 @@ def test_every_folder_key_of_dbt_is_held_to_transform() -> None:
         for _, name, _ in dbt_paths._dbt_paths({str(key): "models" for key in keys})
     }
     assert keys - held == {"target-path", "log-path"}
+
+
+HELPER = "transform/dbt_packages/helper/dbt_project.yml"
+OWN = "transform/dbt_project.yml"
+
+
+def _image_refusal(
+    root: Path, capsys: pytest.CaptureFixture[str], code: str = ""
+) -> dict[str, str]:
+    """What the image step alone refuses, with the check of the text left out: that
+    one reads the file by other rules than dbt, so it may miss what dbt sees."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(image_dbt, "check_dbt_paths", lambda _: None)
+        assert image_dbt.main(["paths", str(root)]) == 1
+    refusal: dict[str, str] = json.loads(capsys.readouterr().err)
+    assert refusal["code"] == (code or codes.BUILD_DBT_PATH_OUTSIDE)
+    return refusal
+
+
+@pytest.mark.parametrize("file", [OWN, HELPER])
+@pytest.mark.parametrize("space", ["\u00a0", "\u3000", "\n\u2003 "])
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_a_space_dbt_strips_hides_no_path(
+    project: tuple[Path, Path],
+    capsys: pytest.CaptureFixture[str],
+    file: str,
+    space: str,
+    quote: str,
+) -> None:
+    """YAML reads the space as the start of a key with the quotes in it, and dbt
+    strips it first and reads the path."""
+    root, _ = project
+    line = f"{space}{quote}macro-paths{quote}: [macros, ../../../jobs]\n"
+    (root / file).write_text(line + (root / file).read_text(), encoding="utf-8")
+
+    with pytest.raises(RefusalError) as caught:
+        check_dbt_paths(root)
+
+    assert caught.value.refusals[0].field == f"{file}:macro-paths"
+    assert _image_refusal(root, capsys)["field"] == f"{file}:macro-paths"
+
+
+@pytest.mark.parametrize("file", [OWN, HELPER])
+@pytest.mark.parametrize("key", ["\u00a0macro-paths", "macro\u2010paths", "macro\tx"])
+def test_a_key_that_is_not_plain_ascii_is_refused(
+    project: tuple[Path, Path],
+    capsys: pytest.CaptureFixture[str],
+    file: str,
+    key: str,
+) -> None:
+    root, _ = project
+    with (root / file).open("a", encoding="utf-8") as text:
+        text.write(f"\n{json.dumps(key)}: [macros]\n")
+
+    with pytest.raises(RefusalError) as caught:
+        check_dbt_paths(root)
+
+    assert caught.value.refusals[0].field == f"{file}:{key!a}"
+    assert _image_refusal(root, capsys)["field"] == f"{file}:{key!a}"
+
+
+@pytest.mark.parametrize("file", [OWN, HELPER])
+def test_the_image_step_believes_dbts_reading(
+    project: tuple[Path, Path],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    file: str,
+) -> None:
+    """Whatever the next way is to write a path this repository reads as another: the
+    text here is harmless, and only what dbt's loader returns leads out."""
+    from dbt.config import project as dbt_project
+
+    root, _ = project
+    load = dbt_project.load_raw_project
+
+    def differs(folder: str) -> dict[str, object]:
+        document: dict[str, object] = load(folder)
+        if Path(folder) == (root / file).parent:
+            document["macro-paths"] = ["../jobs/macros"]
+        return document
+
+    monkeypatch.setattr(dbt_project, "load_raw_project", differs)
+    check_dbt_paths(root)
+
+    assert image_dbt.main(["paths", str(root)]) == 1
+
+    refusal = json.loads(capsys.readouterr().err)
+    assert refusal["code"] == codes.BUILD_DBT_PATH_OUTSIDE
+    assert refusal["field"] == f"{file}:macro-paths"
+    assert refusal["value"] == "../jobs/macros"
+
+
+@pytest.mark.parametrize("text", ["name: [\n", "- name\n", "name: !!timestamp x\n"])
+def test_a_file_dbt_cannot_load_is_refused(
+    project: tuple[Path, Path], capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    root, _ = project
+    (root / HELPER).write_text(text)
+
+    assert _image_refusal(root, capsys, codes.PROJECT_UNUSABLE)["field"] == HELPER
+
+
+@pytest.mark.parametrize(
+    "flags, field",
+    [
+        ("{v2_parser: sh -c true}", "v2_parser"),
+        ("{use_v2_parser: true}", "use_v2_parser"),
+        ("{send_anonymous_usage_stats: false, 'V2-Parser ': x}", "V2-Parser "),
+    ],
+)
+def test_a_parser_command_is_refused(
+    project: tuple[Path, Path],
+    capsys: pytest.CaptureFixture[str],
+    flags: str,
+    field: str,
+) -> None:
+    """dbt runs v2_parser as a command, which may read what the stage cannot see."""
+    root, _ = project
+    with (root / OWN).open("a") as text:
+        text.write(f"\nflags: {flags}\n")
+
+    with pytest.raises(RefusalError) as caught:
+        check_dbt_paths(root)
+
+    assert caught.value.refusals[0].field == f"{OWN}:flags.{field}"
+    assert _image_refusal(root, capsys)["field"] == f"{OWN}:flags.{field}"
+
+
+def test_a_package_may_use_yaml_that_only_dbt_accepts(
+    project: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Its user cannot edit it. A path it leads out by is refused all the same."""
+    root, _ = project
+    package = root / HELPER
+    package.write_text(
+        "name: helper\nversion: '1.0.0'\nmacro-paths: [lib]\nmacro-paths: [macros]\n"
+        "vars: &shared {model-paths: [models]}\n<<: *shared\n"
+        # dbt reads the flags of the project it runs, never a package's.
+        "flags: {use_v2_parser: true}\n"
+    )
+    check_dbt_paths(root)
+    assert image_dbt.main(["paths", str(root)]) == 0
+
+    package.write_text(package.read_text().replace("[models]", "[../../../jobs]"))
+
+    with pytest.raises(RefusalError):
+        check_dbt_paths(root)
+    assert _image_refusal(root, capsys)["field"] == f"{HELPER}:model-paths"
+
+
+def test_dbt_opens_a_path_without_braces_as_it_is_written() -> None:
+    """The check holds the value dbt loads, which dbt then renders."""
+    from dbt.config.renderer import DbtProjectYamlRenderer
+
+    renderer = DbtProjectYamlRenderer()
+    for path in ("macros", "'../jobs'", '"../jobs"', "5", "docs/*", "a # b", "$HOME"):
+        assert renderer.render_value(path) == path
 
 
 def test_a_dbt_path_inside_transform_passes(project: tuple[Path, Path]) -> None:

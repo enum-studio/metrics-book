@@ -1008,7 +1008,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   package, or a link in `transform/`, leads out of `transform/`, or the path is
   written with Jinja or `..`. The jobs image keeps dbt's work until a file in
   `transform/` changes, so it would miss a change elsewhere. Suggestion: move the
-  files into `transform/` and write the path out. Also `packages-install-path` in
+  files into `transform/` and write the path out. Also a top-level key of
+  `dbt_project.yml` that is not plain printable ASCII: type the key again. Also
+  `v2_parser` or `use_v2_parser` in the project's `flags`, as dbt runs that parser
+  as a command: remove both. Also `packages-install-path` in
   `transform/dbt_project.yml` with any value but `dbt_packages`, where the build
   installs the packages. Suggestion: write `packages-install-path: dbt_packages`,
   or leave the key out. `mb check` and `mb build` refuse a path before any image is

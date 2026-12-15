@@ -3,10 +3,12 @@
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Protocol, overload
@@ -27,6 +29,20 @@ def stop_builds() -> None:
     for build in tuple(RUNNING_BUILDS):
         RUNNING_BUILDS.discard(build)
         build.terminate()
+
+
+@contextmanager
+def terminate_interrupts() -> Iterator[None]:
+    """SIGTERM stops the docker builds started here the way an interrupt does. By
+    default it ends mb alone, and its builds run on."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 class CaptureTimeoutError(DevError):

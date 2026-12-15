@@ -2369,9 +2369,15 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   `transform/` stops the build (`build.dbt_path_outside`), in a package too, and
   so does a `packages-install-path` other than `dbt_packages`. A path with Jinja,
   a comment included, or with `..` is refused as it stands, since dbt opens
-  another path than the text shows. `mb check` and the start of `mb build` refuse
-  a path of `dbt_project.yml` with the same code (`metrics_book.dbt_paths`); only
-  the image build checks the links. The clock is an input the checksums do not
+  another path than the text shows. The image build holds the document dbt's own
+  loader returns, for the project and for each installed package, so a file that
+  another YAML reader sees otherwise cannot hide a path, and an error from that
+  loader stops the build. A top-level key that is not plain printable ASCII is
+  refused too. So are `v2_parser` and `use_v2_parser` in the project's `flags`: dbt
+  runs `v2_parser` as a command, which could read any file at run time. dbt ignores
+  a package's `flags`. `mb check` and the start of `mb build` refuse the same from
+  the text of `dbt_project.yml` with the same code (`metrics_book.dbt_paths`); only
+  the image build checks the links and asks dbt. The clock is an input the checksums do not
   hold. A model whose relation names depend on the date is decided as it compiled
   on the day of the kept compile, and that answer lasts until a file in
   `transform/`, a package, the warehouse type or the core image changes, or

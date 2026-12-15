@@ -5,7 +5,7 @@ A cached step must be given every file its answer depends on: what it is not giv
 cannot make it run again. Each command here is one step:
 
 - `paths` holds dbt to `transform/`, the one folder those stages copy
-  (`dbt_paths`).
+  (`dbt_paths`), on the paths dbt's own loader returns.
 - `inputs` reduces `stack.yml` and `access/domains.yml` to the two answers the compile
   needs, so any other change to them keeps the compile.
 - `compile` writes the compiled models of a project with a restricted domain, beside
@@ -24,7 +24,12 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
-from metrics_book.dbt_paths import check_dbt_paths, outside
+from metrics_book.dbt_paths import (
+    check_dbt_paths,
+    check_document,
+    dbt_projects,
+    outside,
+)
 from metrics_book.model_domains_catalog import (
     COMPILED_FILE,
     COMPILED_VERSION,
@@ -34,16 +39,35 @@ from metrics_book.model_domains_catalog import (
     transform_files,
 )
 from metrics_book.output import codes
-from metrics_book.output.refusal import RefusalError
+from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.project import ProjectError, as_refusal
 from metrics_book.project.domains import DBT_PROJECT, load_domains
 
 INPUTS_FILE = "compile.json"
 
 
+def dbt_document(root: Path, project: Path) -> object:
+    """The dbt_project.yml as dbt itself loads it, before it renders any Jinja, whose
+    result may differ at run time. RefusalError when dbt cannot load it."""
+    from dbt.config.project import load_raw_project
+
+    try:
+        return load_raw_project(str(project.parent))
+    except Exception as error:  # dbt lets its YAML reader's own errors through.
+        raise refuse(
+            codes.PROJECT_UNUSABLE,
+            "dbt loads the file, so the folders it reads are known",
+            field=project.relative_to(root).as_posix(),
+            value=f"{type(error).__name__}: {str(error)[:500]}",
+            suggestion="Correct the file. For a package's, change its version in "
+            "transform/packages.yml.",
+        ) from error
+
+
 def check_paths(root: Path) -> None:
     """RefusalError when dbt could read a file outside transform/: through a link, or
-    through a path of the project's or a package's dbt_project.yml."""
+    through the project's or a package's dbt_project.yml, read from its text and then
+    as dbt reads it. The second reading decides where the two differ."""
     transform = root / "transform"
     real = transform.resolve()
     for directory, folders, files in os.walk(transform, followlinks=False):
@@ -52,6 +76,8 @@ def check_paths(root: Path) -> None:
             if path.is_symlink() and not path.resolve().is_relative_to(real):
                 raise outside(str(path.relative_to(root)), os.readlink(path))
     check_dbt_paths(root)
+    for project in dbt_projects(root):
+        check_document(root, project, dbt_document(root, project))
 
 
 def compile_inputs(root: Path) -> dict[str, object]:

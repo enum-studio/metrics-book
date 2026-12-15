@@ -25,7 +25,7 @@ from metrics_book.dev import DevError
 from metrics_book.dev.answers import answered_questions
 from metrics_book.dev.brand_image import checked_brand, stage_brand
 from metrics_book.dev.identity import derive_dev_identity
-from metrics_book.dev.process import Executor, stop_builds
+from metrics_book.dev.process import Executor, stop_builds, terminate_interrupts
 from metrics_book.dev.workspace import SOURCE_ROOTS, Workspace, is_core_checkout
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
@@ -516,6 +516,7 @@ def _build_layer(executor: Executor, argv: Sequence[str], root: Path) -> None:
         raise
 
 
+@terminate_interrupts()
 def build_layers(
     executor: Executor, commands: Sequence[Sequence[str]], root: Path
 ) -> None:
@@ -524,8 +525,8 @@ def build_layers(
     others are waited for, so nothing is left running, and the first failure in the
     images' order is raised.
 
-    Ctrl-C in a terminal reaches the docker processes too, but an interrupt sent to
-    mb alone does not, so mb stops them itself before it leaves."""
+    Ctrl-C in a terminal reaches the docker processes too, but an interrupt or a
+    SIGTERM sent to mb alone does not, so mb stops them itself before it leaves."""
     first, *others = commands
     _build_layer(executor, first, root)
     with ThreadPoolExecutor(max_workers=len(others)) as pool:
@@ -543,6 +544,7 @@ def build_layers(
         build.result()
 
 
+@terminate_interrupts()
 def build_images(
     workspace: Workspace,
     executor: Executor,

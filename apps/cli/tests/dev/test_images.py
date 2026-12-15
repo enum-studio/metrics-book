@@ -858,8 +858,12 @@ def test_a_failed_image_is_named_and_leaves_no_build_running(
     assert len(list(groupby(lines))) == len(started)
 
 
-def test_an_interrupt_of_mb_alone_stops_every_running_build(tmp_path: Path) -> None:
-    """Ctrl-C in a terminal reaches docker itself. A supervisor's interrupt reaches
+@pytest.mark.parametrize("sent", ["SIGINT", "SIGTERM"])
+@pytest.mark.parametrize("waiting", [["jobs"], ["api", "anfra", "cerbos"]])
+def test_a_signal_to_mb_alone_stops_every_running_build(
+    tmp_path: Path, sent: str, waiting: list[str]
+) -> None:
+    """Ctrl-C in a terminal reaches docker itself. A supervisor's signal reaches
     only mb, so mb runs in a session of its own here and is the one signalled."""
     import os
     import signal
@@ -873,7 +877,7 @@ def test_an_interrupt_of_mb_alone_stops_every_running_build(tmp_path: Path) -> N
         "name = pathlib.Path(sys.argv[sys.argv.index('--file') + 1]).stem\n"
         "pathlib.Path(name + '.writing').write_text(str(os.getpid()))\n"
         "os.rename(name + '.writing', name + '.pid')\n"
-        "if name != 'jobs':\n    time.sleep(120)\n"
+        f"if name in {waiting!r}:\n    time.sleep(120)\n"
     )
     docker.chmod(0o755)
     services = ["jobs", "api", "anfra", "cerbos"]
@@ -897,10 +901,10 @@ def test_an_interrupt_of_mb_alone_stops_every_running_build(tmp_path: Path) -> N
     )
     try:
         deadline = time.monotonic() + 90
-        while len(list(tmp_path.glob("*.pid"))) < len(services):
+        while not all((tmp_path / f"{each}.pid").exists() for each in waiting):
             assert mb.poll() is None and time.monotonic() < deadline
             time.sleep(0.05)
-        os.kill(mb.pid, signal.SIGINT)
+        os.kill(mb.pid, signal.Signals[sent])
         _, errors = mb.communicate(timeout=60)
     finally:
         left = []
