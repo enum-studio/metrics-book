@@ -168,6 +168,31 @@ const shell = z.strictObject({
 });
 /** What a tile unfolds into, resolved from metric_values.yml by mb build. */
 const breakdown = z.strictObject({ by: name, order: z.array(name) });
+/** The places a map shows in street detail, sized and named as `mb check` holds them. */
+const places = z
+  .array(
+    z.strictObject({
+      name: name
+        .refine((value) => Array.from(value).length <= 60)
+        .refine((value) => !/\p{Cc}/u.test(value)),
+      bounds: z
+        .strictObject({
+          west: z.number().min(-180).max(180),
+          south: z.number().min(-85).max(85),
+          east: z.number().min(-180).max(180),
+          north: z.number().min(-85).max(85),
+        })
+        .refine(
+          (value) => value.west < value.east && value.south < value.north,
+        ),
+    }),
+  )
+  .min(1)
+  .max(30)
+  .refine(
+    (entries) =>
+      new Set(entries.map((entry) => entry.name)).size === entries.length,
+  );
 const inputs = z
   .object({
     ...hint,
@@ -179,6 +204,7 @@ const inputs = z
       })
       .optional(),
     datasets: z.array(name).optional(),
+    places: places.optional(),
     metric: metric.optional(),
     metrics: z
       .array(

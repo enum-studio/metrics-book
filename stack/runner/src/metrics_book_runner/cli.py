@@ -116,7 +116,7 @@ class Stopped(KeyboardInterrupt):
     """
 
     def __init__(self, signum: int) -> None:
-        super().__init__(f"stopped by {signal.Signals(signum).name}")
+        super().__init__(records.STOPPED_BY + signal.Signals(signum).name)
         self.signum = signum
 
 
@@ -898,6 +898,7 @@ def worker(
                 }
             }
             with scheduled_requests(path, database_url, jobs):
+                from metrics_book_runner.jobs.map_tiles import due_check
                 from metrics_book_runner.jobs.model_profiles import enqueue_due
 
                 profile_enabled = (
@@ -905,10 +906,12 @@ def worker(
                     or bool(project.stack.model_previews)
                     or (project.root / "access/anonymous.yml").is_file()
                 )
+                map_tiles_due = due_check(project.root)
                 while True:
                     if not take_and_run(connection, project, git_sha):
                         if profile_enabled:
                             enqueue_due(connection, git_sha)
+                        map_tiles_due(connection)
                         time.sleep(IDLE_SECONDS)
 
 

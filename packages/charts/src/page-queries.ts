@@ -1379,6 +1379,12 @@ export function readPlansTable(
 export const MAP_VIEWS = ["points", "heatmap", "clusters"] as const;
 export type MapView = (typeof MAP_VIEWS)[number];
 
+/** A place a map shows in street detail (`places`); the map opens on the first. */
+export type MapPlace = {
+  name: string;
+  bounds: { west: number; south: number; east: number; north: number };
+};
+
 /** A map block's views, in its own order, `points` alone when it names none. */
 export function mapViews(inputs: Readonly<Record<string, unknown>>): MapView[] {
   const listed: unknown[] = Array.isArray(inputs.views) ? inputs.views : [];
