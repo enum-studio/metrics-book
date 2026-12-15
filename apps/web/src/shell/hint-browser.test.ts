@@ -147,6 +147,21 @@ it.each(["Enter", "Escape"])(
   60_000,
 );
 
+it("stays open while the keyboard is on its link, wherever the mouse goes", async () => {
+  const page = await open(1280);
+  const { button, text } = parts(page);
+  await button.focus();
+  await page.keyboard.press("Escape");
+  await text.waitFor({ state: "detached" });
+  await button.hover();
+  await text.waitFor();
+  await page.keyboard.press("Tab");
+  await page.mouse.move(900, 600);
+  await page.waitForTimeout(800);
+  expect(await text.isVisible()).toBe(true);
+  await page.context().close();
+}, 60_000);
+
 it("stands level with a guide's section title", async () => {
   const page = await open(1280);
   const centre = async (name: string, role: "button" | "heading") => {

@@ -132,7 +132,12 @@ export function Hint({
       }}
       onPointerLeave={(event) => {
         pressing.current = false;
-        if (event.pointerType !== "mouse" || pinned.current || keyboard.current)
+        if (
+          event.pointerType !== "mouse" ||
+          pinned.current ||
+          keyboard.current ||
+          panel.current?.contains(document.activeElement) === true
+        )
           return;
         clearTimeout(leaving.current);
         leaving.current = setTimeout(close, LEAVE_MS);
