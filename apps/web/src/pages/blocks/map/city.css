@@ -749,6 +749,15 @@
   min-height: 32rem;
   margin: var(--space-3);
 }
+/* Under the map, not over it: macOS Preview prints the soft edge as a grey bar. */
+.city[data-still][data-layout="stacked"] {
+  --foot: 0px;
+}
+.city[data-still][data-layout="stacked"] .city-panel {
+  margin-top: 0;
+  border-radius: var(--radius-none);
+  box-shadow: var(--shadow-none);
+}
 .city[data-still] .city-scroll {
   max-height: none;
   flex: none;
