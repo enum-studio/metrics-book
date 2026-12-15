@@ -326,7 +326,8 @@ def test_a_page_only_commit_keeps_every_slow_step_and_carries_its_own_commit(
                 "/project/secret_names/jobs": "0:0 644",
                 "/project/catalog/quality.json": "0:0 644",
                 "/project/catalog/compiled_manifest.json": "0:0 644",
-                "/project/transform": f"1000:1000 {mode('transform')}",
+                # A folder COPY names as its target gets 755, whatever the host's has.
+                "/project/transform": "1000:1000 755",
                 "/project/transform/dbt_project.yml": "1000:1000 "
                 + mode("transform/dbt_project.yml"),
                 "/project/transform/target/manifest.json": "1000:1000 644",
