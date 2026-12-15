@@ -267,16 +267,15 @@ describe("the catalog tree", () => {
     expect(
       Array.from(main.querySelectorAll("a"), (link) => link.textContent),
     ).toEqual([
-      "Catalog",
+      "Metrics",
+      "Terms",
       // Guides holds the core's guides, so it shows in every project.
       "Guides",
-      "Pages",
-      "Metrics",
       "Datasets",
       "dbt models",
       "Data sources",
       "Reverse ETL",
-      "Terms",
+      "Catalog",
     ]);
     expect(
       Array.from(
