@@ -94,6 +94,16 @@ export default function PageScreen() {
     () => readFilters(declared, shared.search),
     [declared, shared.search],
   );
+  // A link to another entity keeps the bar as it is, put away filters too.
+  const linkFilters = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(shared.search).filter(([name]) =>
+          declared.some((filter) => filter.name === name),
+        ),
+      ),
+    [declared, shared.search],
+  );
   // One read of the page's data, planned and streamed by the server, top of
   // the page first. Present draws from the same read; an export's file is
   // drawn by the preview, which holds its own.
@@ -213,7 +223,7 @@ export default function PageScreen() {
         key={path}
         page={page.data}
         parameter={parameter}
-        filters={ownFilters}
+        filters={linkFilters}
       />
     );
   // The values this person last shared may still fill it.
@@ -384,7 +394,7 @@ export default function PageScreen() {
                 <EntitySwitcher
                   page={page.data}
                   parameter={parameter}
-                  filters={ownFilters}
+                  filters={linkFilters}
                 />
               ) : undefined
             }

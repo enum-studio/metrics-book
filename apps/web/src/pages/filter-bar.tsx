@@ -479,7 +479,7 @@ function AddFilter({
   chosen: Readonly<Record<string, readonly string[]>>;
   open: boolean;
   setOpen: (open: boolean) => void;
-  /** Puts an always shown filter back on the bar, its values open. */
+  /** Puts an always shown filter back as the page opens it, its values open. */
   restore: (filter: ShellFilter) => void;
   /** Closed with none left to add, so the button goes: the one set last. */
   emptied: (name: string) => void;
@@ -759,6 +759,8 @@ export function FilterBar({
   )
     return null;
   const opener = (name: string) => (open: boolean) => {
+    // Its last value was unticked: the chip goes with its list.
+    if (!open && off.includes(name)) refocus.current = () => add.current;
     // Closing is of its own list: a menu that opened another may close after it.
     setMenu((shown) => (open ? name : shown === name ? null : shown));
   };

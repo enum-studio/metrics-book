@@ -334,6 +334,23 @@ it("lists a yes or no dimension's values", async () => {
   ]);
 });
 
+it("keeps a filter put away when another entity is chosen", async () => {
+  const country = { name: "country", kind: "dimension", show: "always" };
+  const page = {
+    filters: ["country"],
+    filter_definitions: [{ ...country, dimension: "orders.country" }],
+  } as Partial<Page>;
+  await openAt(
+    "/pages/sales/P-1?country=",
+    seed({ ...SEEDS, "sales/P-1": partner("P-1", page) }),
+  );
+  act(() => switcher()?.click());
+  const other = [...document.querySelectorAll(".pop a")].find((each) =>
+    each.getAttribute("href")?.includes("P-2"),
+  );
+  expect(other?.getAttribute("href")).toContain("country=");
+});
+
 it("offers no entity whose key has no address", async () => {
   await openAt(
     "/pages/sales/[partner]",

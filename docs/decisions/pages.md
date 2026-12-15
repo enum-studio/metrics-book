@@ -270,7 +270,9 @@ whole subject of another.
   chip's does: off the bar, value and all, to wait under "+ Filter". The
   address holds that as the filter's name with no value (`country=`), so Back,
   a copied link and a saved view keep it, and the Default tab, whose address
-  names nothing, brings the page's own bar back. Other pages are not told.
+  names nothing, brings the page's own bar back. Other pages are not told,
+  except where the filter has a default: an empty value already means that
+  default is cleared, which they share.
 - **A filter's default fills a needed filter too.** A page opens on it.
 
 Revisit when a page needs two filters that depend on each other, such as a
