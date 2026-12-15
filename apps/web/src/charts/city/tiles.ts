@@ -60,14 +60,19 @@ export const loadTile =
       .split("/");
     if (!covered(areas(version), Number(z), Number(x), Number(y)))
       throw new Error("No streets here.");
-    const { data, response } = await api.GET(
-      "/api/v1/map-tiles/{version}/{z}/{x}/{y}",
-      {
+    const { data, response } = await api
+      .GET("/api/v1/map-tiles/{version}/{z}/{x}/{y}", {
         params: { path: { version, z, x, y } },
         parseAs: "arrayBuffer",
         signal: abort.signal,
-      },
-    );
+      })
+      .catch((cause: unknown) => {
+        throw abort.signal.aborted
+          ? cause
+          : Object.assign(new Error("The streets did not answer.", { cause }), {
+              name: "StreetsUnread",
+            });
+      });
     // A tile the extract lacks is open sea; anything else is a failure to say.
     if (data === undefined)
       throw Object.assign(

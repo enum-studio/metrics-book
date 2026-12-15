@@ -57,4 +57,8 @@ it("tells a tile that does not exist from streets that could not be read", async
   await expect(ask(11, 971, 785)).rejects.toMatchObject({
     name: "StreetsUnread",
   });
+  vi.spyOn(api, "GET").mockRejectedValue(new TypeError("Failed to fetch"));
+  await expect(ask(11, 971, 785)).rejects.toMatchObject({
+    name: "StreetsUnread",
+  });
 });

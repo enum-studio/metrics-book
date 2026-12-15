@@ -21,6 +21,10 @@ export type Bounds = {
   north: number;
 };
 
+/** A point's id: two points can share a key where a row splits by place or category. */
+export const pointId = ({ key, latitude, longitude, category }: MapPoint) =>
+  JSON.stringify([key, latitude, longitude, category]);
+
 export const numeric = (value: MapPoint["value"]): value is number =>
   typeof value === "number" && Number.isFinite(value);
 

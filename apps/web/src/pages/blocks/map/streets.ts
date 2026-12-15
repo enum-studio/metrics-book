@@ -9,15 +9,20 @@ const NONE: MapTiles = {
   credit: { label: "", url: "" },
 };
 
+/** The api names the credit even with no streets stored, so one without it was never read. */
+const unread = (streets: MapTiles | undefined) => streets?.credit.url === "";
+
 /**
  * The streets this deployment holds. A refusal reads as none: the block then
  * draws its plain map, and an export is not failed for want of streets.
  */
-export const streetsQuery = queryOptions({
+export const streetsQuery = queryOptions<MapTiles>({
   queryKey: ["map-tiles"],
-  staleTime: 60 * 60_000,
+  staleTime: ({ state }) => (unread(state.data) ? 0 : 60 * 60_000),
+  // A deploy or a lost connection must not leave the plain map up.
+  refetchInterval: ({ state }) => (unread(state.data) ? 30_000 : false),
   retry: false,
-  queryFn: async ({ signal }): Promise<MapTiles> => {
+  queryFn: async ({ signal }) => {
     try {
       const { areas, ...streets } = await read(
         api.GET("/api/v1/map-tiles", { signal }),

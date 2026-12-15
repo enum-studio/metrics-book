@@ -4,7 +4,7 @@ import type {
   GeoJSONSourceSpecification,
   LayerSpecification,
 } from "maplibre-gl";
-import { numeric, type MapPoint } from "../map-layout";
+import { numeric, pointId, type Bounds, type MapPoint } from "../map-layout";
 import { textFont } from "./basemap";
 import { faded, mix, type CityColours, type CityRoles } from "./colours";
 import { imageId, PILL_RISE, pillWidth } from "./images";
@@ -23,7 +23,7 @@ export type PointData = {
   features: {
     type: "Feature";
     id: number;
-    properties: Record<string, string | number>;
+    properties: Record<string, string | number | boolean>;
     geometry: { type: "Point"; coordinates: [number, number] };
   }[];
 };
@@ -55,25 +55,72 @@ const colourOf = (point: MapPoint, looks: Looks) =>
     ? undefined
     : looks.categories.get(point.category)) ?? looks.roles.accent;
 
+/** The points in the list's order: highest first, or lowest. */
+const ranked = (points: readonly MapPoint[], lowest: boolean) => {
+  const value = ({ value: each }: MapPoint) =>
+    numeric(each) ? (lowest ? -each : each) : -Infinity;
+  return [...points].sort((left, right) => value(right) - value(left) || 0);
+};
+
+/**
+ * The most points that carry their number at once. Each number is an image of
+ * its own, which the map holds for every tile it is on, drawn or not.
+ */
+export const MOST_PILLS = 300;
+
+/** The least room a pill takes on the map, in px. */
+const ROOM = { width: 44, height: 24 } as const;
+
+/**
+ * The points that may carry their number in a view: the first of each patch of
+ * land a pill would cover, since a second one there has no room. Null when all
+ * may, as there are few.
+ */
+export function pilledPoints(
+  points: readonly MapPoint[],
+  lowest: boolean,
+  { west, south, east, north }: Bounds,
+  size: { width: number; height: number },
+): ReadonlySet<string> | null {
+  if (points.length <= MOST_PILLS) return null;
+  const across = (ROOM.width / Math.max(1, size.width)) * (east - west);
+  const down = (ROOM.height / Math.max(1, size.height)) * (north - south);
+  const taken = new Set<string>();
+  const found = new Set<string>();
+  for (const point of ranked(points, lowest)) {
+    const { longitude, latitude } = point;
+    if (
+      longitude < west ||
+      longitude > east ||
+      latitude < south ||
+      latitude > north
+    )
+      continue;
+    const patch = `${String(Math.floor((longitude - west) / across))} ${String(Math.floor((latitude - south) / down))}`;
+    if (taken.has(patch)) continue;
+    taken.add(patch);
+    found.add(pointId(point));
+    if (found.size === MOST_PILLS) break;
+  }
+  return found;
+}
+
 /** The points as the map reads them: the list's first comes first, so it gets its pill when two collide. */
 export function pointFeatures(
   points: readonly MapPoint[],
   looks: Looks,
   lowest = false,
+  pilled: ReadonlySet<string> | null = null,
 ): PointData {
   const { roles } = looks;
-  const value = ({ value: each }: MapPoint) =>
-    numeric(each) ? (lowest ? -each : each) : -Infinity;
-  const ranked = points
-    .map((point, index) => ({ point, index }))
-    .sort((left, right) => value(right.point) - value(left.point) || 0);
   const largest = Math.max(
     0,
     ...points.map(({ value: each }) => (numeric(each) ? each : 0)),
   );
   return {
     type: "FeatureCollection",
-    features: ranked.map(({ point, index }, rank) => {
+    features: ranked(points, lowest).map((point, rank) => {
+      const id = pointId(point);
       const colour = colourOf(point, looks);
       const icon = categoryIcon(point.category);
       const ink = inkOn(colour);
@@ -83,9 +130,10 @@ export function pointFeatures(
         : mix(roles.raised, "#000000", 0.08);
       return {
         type: "Feature",
-        id: index,
+        id: rank,
         properties: {
-          index,
+          id,
+          pilled: pilled === null || pilled.has(id),
           rank,
           name: point.label,
           colour,
@@ -179,7 +227,7 @@ const PILL_LAYOUT = {
 export function pointLayers(
   view: CityView,
   looks: Looks,
-  selected: number | null,
+  selected: string | null,
 ): LayerSpecification[] {
   const { roles, colours } = looks;
   if (view === "heatmap") {
@@ -246,7 +294,7 @@ export function pointLayers(
   const single: FilterSpecification = [
     "all",
     ["!", ["has", "point_count"]],
-    ["!=", ["get", "index"], selected ?? -1],
+    ["!=", ["get", "id"], selected ?? ""],
   ];
   const clusterRadius: ExpressionSpecification = [
     "step",
@@ -359,7 +407,10 @@ export function pointLayers(
       id: "point-pill",
       type: "symbol",
       source: POINTS,
-      filter: single,
+      filter: [
+        ...single,
+        ["==", ["get", "pilled"], true],
+      ] as unknown as FilterSpecification,
       layout: {
         ...name,
         ...PILL_LAYOUT,
@@ -372,17 +423,31 @@ export function pointLayers(
   ];
 }
 
+/** Every image of a number or a pin the map draws now; the others can go. */
+export function imagesInUse(
+  ...drawn: readonly PointData[]
+): ReadonlySet<unknown> {
+  return new Set(
+    drawn.flatMap(({ features }) =>
+      features.flatMap(({ properties: { pill, hot, pin, pilled, role } }) => [
+        ...(pilled === true ? [pill] : []),
+        ...(role === undefined ? [] : [hot, pin]),
+      ]),
+    ),
+  );
+}
+
 /** The open point and the one under the pointer, over everything, whatever the view gathers them into. */
 export const FOCUS = "focus";
 
 export function focusData(
   features: PointData,
-  open: number | null,
-  hot: number | null,
+  open: string | null,
+  hot: string | null,
 ): PointData {
-  const at = (index: number | null, role: string) =>
+  const at = (id: string | null, role: string) =>
     features.features
-      .filter((feature) => index !== null && feature.id === index)
+      .filter((feature) => id !== null && feature.properties.id === id)
       .map((feature) => ({
         ...feature,
         properties: { ...feature.properties, role },

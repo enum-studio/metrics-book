@@ -327,6 +327,81 @@ it("filters by any metric's range", async () => {
   expect(named("Filters, 1 on")).toBeDefined();
 });
 
+it("keeps an end without a limit open when the numbers change, and clears every filter", async () => {
+  const { client } = await show();
+  await press("Filters");
+  await set("Highest Number of store visits", "1");
+  expect(cards().map((card) => card.slice(0, 5))).toEqual(["Birch"]);
+  await act(async () => {
+    client.setQueryData(
+      mapQuery(VISITS, INPUTS, FILTERS, null, "current").queryKey,
+      answer([store("1", "Amber Gym", 5), store("3", "Cedar Gym", 9000)]),
+    );
+    await Promise.resolve();
+  });
+  await settle();
+  // 5 is under the old lowest value, which the reader never set as a limit.
+  expect(cards().map((card) => card.slice(0, 5))).toEqual(["Amber"]);
+  await press("Clear filters");
+  expect(cards()).toHaveLength(2);
+});
+
+it("keeps a limit in sight when one value is left, so it can be cleared", async () => {
+  const { client } = await show();
+  await press("Filters");
+  await set("Highest Number of store visits", "1");
+  await act(async () => {
+    client.setQueryData(
+      mapQuery(VISITS, INPUTS, FILTERS, null, "current").queryKey,
+      answer([store("1", "Amber Gym", 700)]),
+    );
+    await Promise.resolve();
+  });
+  await settle();
+  expect(cards()).toHaveLength(0);
+  expect(named("Highest Number of store visits")).toBeDefined();
+  await press("Clear filters");
+  expect(cards()).toHaveLength(1);
+});
+
+it("counts a point left out of a cut answer as low, not as missing", async () => {
+  await show(VISITED, {
+    seed: (client) => {
+      client.setQueryData(
+        mapQuery(RATING, INPUTS, FILTERS, null, "current").queryKey,
+        answer([store("1", "Amber Gym", 5), store("2", "Birch Hotel", 4)], {
+          label: "Store rating",
+          format: "0.0",
+          capped: true,
+        }),
+      );
+    },
+  });
+  await press("Filters");
+  await set("Highest Store rating", "0");
+  expect(cards().map((card) => card.slice(0, 5))).toEqual(["Cedar", "Birch"]);
+  await press("Clear filters");
+  await set("Lowest Store rating", "1");
+  expect(cards().map((card) => card.slice(0, 5))).toEqual(["Amber"]);
+});
+
+it("does not reopen by itself a point the filters closed", async () => {
+  await show();
+  await act(async () => {
+    document
+      .querySelector<HTMLButtonElement>("[data-map-list] button")
+      ?.click();
+    await Promise.resolve();
+  });
+  await settle();
+  expect(map.last?.open?.label).toBe("Amber Gym");
+  await press("Hotel");
+  expect(map.last?.open).toBeNull();
+  await press("Hotel");
+  expect(map.last?.open).toBeNull();
+  expect(cards()).toHaveLength(3);
+});
+
 it("opens a point beside the map with a way to its own page, and goes back", async () => {
   await show(VISITED, {
     seed: (client) => {

@@ -123,6 +123,17 @@
   font-size: var(--mb-type-meta, 13px);
 }
 
+/* The sheet lies over the map's last 20 px. */
+.city[data-layout="stacked"] .city-credit {
+  bottom: 20px;
+}
+.city[data-layout="stacked"] :is(.city-zoom, .city-missing) {
+  bottom: 50px;
+}
+.city[data-layout="stacked"] .city-views {
+  bottom: 142px;
+}
+
 /* The city, then the types, in one row over the map. */
 .city-bar {
   position: absolute;
@@ -395,6 +406,10 @@
   cursor: pointer;
   pointer-events: auto;
 }
+/* Where both thumbs stand far right, the lowest one lies on top: it is the one that can move. */
+.city-range input[data-top] {
+  z-index: 1;
+}
 .city-range input:focus-visible {
   outline: 0;
 }
@@ -410,6 +425,10 @@
   color: var(--mb-ink-muted);
   font-size: var(--mb-type-meta, 13px);
   font-variant-numeric: tabular-nums;
+}
+.city-problem {
+  color: var(--mb-ink-secondary);
+  font-size: var(--mb-type-meta, 13px);
 }
 .city-list {
   flex: none;

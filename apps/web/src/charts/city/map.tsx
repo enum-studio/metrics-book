@@ -17,15 +17,18 @@ import {
   type Ref,
 } from "react";
 import { useShownTheme } from "../../shell/theme";
-import type { Bounds, MapPoint } from "../map-layout";
+import { pointId, type Bounds, type MapPoint } from "../map-layout";
 import { basemapLayers, DISTRICTS, LONGEST_DISTRICT, STREETS } from "./basemap";
 import { cityColours, readCityRoles, type CityRoles } from "./colours";
-import { drawImage } from "./images";
+import { drawImage, passing } from "./images";
 import {
   CLUSTER_LAYER,
   FOCUS,
   focusData,
   focusLayers,
+  imagesInUse,
+  MOST_PILLS,
+  pilledPoints,
   POINT_LAYERS,
   pointFeatures,
   pointLayers,
@@ -81,8 +84,8 @@ export type CityMapProps = {
   onBounds: (bounds: Bounds) => void;
   onHover: (point: MapPoint | null) => void;
   onOpen: (point: MapPoint) => void;
-  /** Streets the extract holds could not be read. */
-  onMissing: () => void;
+  /** Whether streets the extract holds could not be read. */
+  onMissing: (missing: boolean) => void;
   /** Drawn for a print or a preview: the picture is kept for the printer. */
   still: boolean;
   /** This browser cannot draw the map. */
@@ -100,13 +103,42 @@ function shownBounds(map: StreetMap, padding: Padding): Bounds {
   return { west: low.lng, south: low.lat, east: high.lng, north: high.lat };
 }
 
+/** What numbers are chosen for: the view and as much again around it. */
+type Seen = { view: Bounds; zoom: number; width: number; height: number };
+
+function seenFrom(map: StreetMap): Seen {
+  const { clientWidth: width, clientHeight: height } = map.getContainer();
+  const low = map.unproject([-width / 2, height * 1.5]);
+  const high = map.unproject([width * 1.5, -height / 2]);
+  return {
+    view: { west: low.lng, south: low.lat, east: high.lng, north: high.lat },
+    zoom: map.getZoom(),
+    width: width * 2,
+    height: height * 2,
+  };
+}
+
+/** Whether a view still lies in what was seen, at about the same scale, so its numbers can stay. */
+function stillSeen(map: StreetMap, { view, zoom }: Seen): boolean {
+  if (Math.abs(map.getZoom() - zoom) > 0.2) return false;
+  const bounds = map.getBounds();
+  return (
+    bounds.getWest() >= view.west &&
+    bounds.getEast() <= view.east &&
+    bounds.getSouth() >= view.south &&
+    bounds.getNorth() <= view.north
+  );
+}
+
+const NO_PILLS: ReadonlySet<string> = new Set();
+
 function cityStyle(
   roles: CityRoles,
   tiles: CityMapProps["tiles"],
   looks: Looks,
   view: CityView,
   features: PointData,
-  open: number | null,
+  open: string | null,
 ): StyleSpecification {
   const base = basemapLayers(roles, looks.colours);
   const points = pointLayers(view, looks, open);
@@ -171,8 +203,15 @@ export default function CityMap({
   const shown = useShownTheme();
   const [map, setMap] = useState<StreetMap | null>(null);
   const [drawn, setDrawn] = useState(false);
-  const openAt = open === null ? -1 : points.indexOf(open);
-  const hotAt = hot === null ? -1 : points.indexOf(hot);
+  const openId = open === null ? null : pointId(open);
+  const hotId = hot === null ? null : pointId(hot);
+  const [seen, setSeen] = useState<Seen | null>(null);
+  const pilled = useMemo(() => {
+    if (points.length <= MOST_PILLS) return null;
+    return seen === null
+      ? NO_PILLS
+      : pilledPoints(points, lowest, seen.view, seen);
+  }, [points, lowest, seen]);
 
   const { roles, looks } = useMemo(() => {
     const read = readCityRoles(shown === "dark");
@@ -188,27 +227,28 @@ export default function CityMap({
     };
   }, [shown, categories, text]);
   const features = useMemo(
-    () => pointFeatures(points, looks, lowest),
-    [points, looks, lowest],
+    () => pointFeatures(points, looks, lowest, pilled),
+    [points, looks, lowest, pilled],
   );
   const style = useMemo(
-    () =>
-      cityStyle(
-        roles,
-        tiles,
-        looks,
-        view,
-        features,
-        openAt < 0 ? null : openAt,
-      ),
-    [roles, tiles, looks, view, features, openAt],
+    () => cityStyle(roles, tiles, looks, view, features, openId),
+    [roles, tiles, looks, view, features, openId],
   );
 
   // The map outlives renders, so its handlers read the last render's values.
+  const inUse = useMemo(
+    () => imagesInUse(features, focusData(features, openId, hotId)),
+    [features, openId, hotId],
+  );
+  const byId = useMemo(
+    () => new Map(points.map((point) => [pointId(point), point])),
+    [points],
+  );
   const now = useRef({
     style,
     padding,
-    points,
+    inUse,
+    byId,
     start,
     onBounds,
     onHover,
@@ -220,7 +260,8 @@ export default function CityMap({
     now.current = {
       style,
       padding,
-      points,
+      inUse,
+      byId,
       start,
       onBounds,
       onHover,
@@ -270,13 +311,29 @@ export default function CityMap({
     });
     made.on("error", ({ error }) => {
       // Outside the extract the map keeps its coarser tile: nothing is wrong.
-      if (error instanceof Error && error.name === "StreetsUnread")
-        now.current.onMissing();
+      if (error instanceof Error && error.name === "StreetsUnread") {
+        unread = true;
+        now.current.onMissing(true);
+      }
     });
+    let unread = false;
     const tell = () => {
       now.current.onBounds(shownBounds(made, now.current.padding));
+      setSeen((before) =>
+        before !== null && stillSeen(made, before) ? before : seenFrom(made),
+      );
+      if (!unread) return;
+      // The next move asks again for the streets that did not come.
+      unread = false;
+      now.current.onMissing(false);
+      made.refreshTiles(STREETS);
     };
     made.on("moveend", tell);
+    // A number no longer shown gives its image back.
+    made.on("idle", () => {
+      for (const id of made.listImages())
+        if (passing(id) && !now.current.inUse.has(id)) made.removeImage(id);
+    });
     made.once("idle", () => {
       setDrawn(true);
     });
@@ -288,19 +345,19 @@ export default function CityMap({
         ],
         { layers: layers.filter((id) => made.getLayer(id) !== undefined) },
       )[0];
-    let over: number | null = null;
-    const hover = (index: number | null) => {
-      if (index === over) return;
-      over = index;
+    let over: string | null = null;
+    const hover = (id: string | null) => {
+      if (id === over) return;
+      over = id;
       now.current.onHover(
-        index === null ? null : (now.current.points[index] ?? null),
+        id === null ? null : (now.current.byId.get(id) ?? null),
       );
     };
     made.on("mousemove", ({ point }) => {
       const found = at(point, [CLUSTER_LAYER, ...POINT_LAYERS]);
       made.getCanvas().style.cursor = found === undefined ? "" : "pointer";
-      const index: unknown = found?.properties.index;
-      hover(typeof index === "number" ? index : null);
+      const id: unknown = found?.properties.id;
+      hover(typeof id === "string" ? id : null);
     });
     made.on("mouseout", () => {
       hover(null);
@@ -325,7 +382,7 @@ export default function CityMap({
           });
         return;
       }
-      const chosen = now.current.points[found.properties.index as number];
+      const chosen = now.current.byId.get(String(found.properties.id));
       if (chosen !== undefined) now.current.onOpen(chosen);
     });
     tell();
@@ -343,10 +400,8 @@ export default function CityMap({
   }, [map, style]);
   useEffect(() => {
     const source = map?.getSource<GeoJSONSource>(FOCUS);
-    void source?.setData(
-      focusData(features, openAt < 0 ? null : openAt, hotAt < 0 ? null : hotAt),
-    );
-  }, [map, style, features, openAt, hotAt]);
+    void source?.setData(focusData(features, openId, hotId));
+  }, [map, style, features, openId, hotId]);
   useEffect(() => {
     map?.getCanvas().setAttribute("aria-label", label);
   }, [map, label]);

@@ -1,6 +1,9 @@
 import { useMemo } from "react";
 import { numeric, type MapPoint } from "../../../charts/map-layout";
 
+/** The lowest and highest value a place may have; null where the reader set no limit. */
+export type Limit = readonly [number | null, number | null];
+
 /**
  * A metric's lowest and highest value as two thumbs on one line. The line runs
  * over the values the places have, not over the numbers between them, so one
@@ -9,16 +12,19 @@ import { numeric, type MapPoint } from "../../../charts/map-layout";
 export function Range({
   name,
   values,
+  failed,
   text,
   chosen,
   onChoose,
 }: {
   name: string;
   values: ReadonlyMap<string, MapPoint["value"]> | undefined;
+  /** The metric could not be read, so it leaves nothing out. */
+  failed: boolean;
   text: (value: MapPoint["value"]) => string;
-  chosen: readonly [number, number] | undefined;
-  /** The new limits, or null once they leave nothing out. */
-  onChoose: (range: readonly [number, number] | null) => void;
+  chosen: Limit | undefined;
+  /** The new limits, or null once neither end has one. */
+  onChoose: (range: Limit | null) => void;
 }) {
   const steps = useMemo(
     () =>
@@ -28,20 +34,17 @@ export function Range({
     [values],
   );
   const last = steps.length - 1;
-  // A metric of text or of one value has nothing to choose between.
-  if (values !== undefined && last < 1) return null;
-  const above = chosen && steps.findIndex((step) => step >= chosen[0]);
-  const below = chosen && steps.findLastIndex((step) => step <= chosen[1]);
-  const low = above === undefined ? 0 : above < 0 ? last : above;
-  const high = below === undefined ? last : Math.max(0, below);
-  const choose = (from: number, to: number) => {
-    const least = steps[from];
-    const most = steps[to];
-    onChoose(
-      (from === 0 && to === last) || least === undefined || most === undefined
-        ? null
-        : [least, most],
-    );
+  const [least = null, most = null] = chosen ?? [];
+  // A metric of text or of one value has nothing to choose between, but a
+  // limit set on other numbers stays in sight.
+  if (values !== undefined && last < 1 && chosen === undefined) return null;
+  const above = least === null ? 0 : steps.findIndex((step) => step >= least);
+  const below =
+    most === null ? last : steps.findLastIndex((step) => step <= most);
+  const low = above < 0 ? Math.max(0, last) : above;
+  const high = Math.max(0, below);
+  const choose = (range: Limit) => {
+    onChoose(range[0] === null && range[1] === null ? null : range);
   };
   const thumb = (
     which: "Lowest" | "Highest",
@@ -54,8 +57,9 @@ export function Range({
       aria-valuetext={text(steps[at] ?? null)}
       min={0}
       max={Math.max(1, last)}
-      value={Math.max(0, at)}
-      disabled={values === undefined}
+      value={at}
+      disabled={values === undefined || failed || last < 1}
+      data-top={which === "Lowest" && low > last / 2 ? "" : undefined}
       onChange={(event) => {
         move(Number(event.target.value));
       }}
@@ -65,9 +69,11 @@ export function Range({
     <div className="city-limit" data-on={chosen ? "" : undefined}>
       <span>{name}</span>
       <output>
-        {values === undefined
-          ? ""
-          : `${text(steps[low] ?? null)} to ${text(steps[high] ?? null)}`}
+        {failed
+          ? "Did not load"
+          : values === undefined
+            ? ""
+            : `${text(least ?? steps[0] ?? null)} to ${text(most ?? steps[last] ?? null)}`}
       </output>
       <div
         className="city-range"
@@ -79,10 +85,12 @@ export function Range({
         }}
       >
         {thumb("Lowest", low, (to) => {
-          choose(Math.min(to, high), high);
+          const at = Math.min(to, high);
+          choose([at === 0 ? null : (steps[at] ?? null), most]);
         })}
         {thumb("Highest", high, (to) => {
-          choose(low, Math.max(to, low));
+          const at = Math.max(to, low);
+          choose([least, at === last ? null : (steps[at] ?? null)]);
         })}
       </div>
     </div>

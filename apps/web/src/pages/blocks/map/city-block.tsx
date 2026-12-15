@@ -20,6 +20,7 @@ import {
   categoryColours,
   categoryNames,
   numeric,
+  pointId,
   type MapPoint,
 } from "../../../charts/map-layout";
 import { useChartTheme } from "../../../charts/theme";
@@ -41,7 +42,7 @@ import { metricRefs, type BlockProps } from "../types";
 import { City, type CityProps, type PointChange } from "./city";
 import { mapPhotos, mapQuery, type MapAnswer } from "./data";
 import { mapNotes, pointPage, valueText } from "./point";
-import { MAP_PLACE, pointId, type Place } from "./place";
+import { MAP_PLACE, type Place } from "./place";
 import type { Photos } from "./photo";
 import { PointPages } from "./point-pages";
 
@@ -84,8 +85,11 @@ function useListPhotos(
             if (!signal.aborted)
               setPhotos((before) => new Map([...before, ...found]));
           },
-          // A card without its photo shows its type's icon.
-          () => undefined,
+          // A card without its photo shows its type's icon, and asks again
+          // when the list next changes.
+          () => {
+            for (const key of keys) asked.current.delete(key);
+          },
         );
       }, REST);
     },
@@ -172,6 +176,12 @@ export default function CityBlock({
   )
     setHeld({ index, now: current.data, ...(before && { before }) });
 
+  // Each metric's last answer stays until its next one, so a filter on it
+  // holds while the page's own filters change.
+  const [kept, setKept] = useState<readonly (MapAnswer | undefined)[]>([]);
+  if (answers.some(({ data }, at) => data !== undefined && kept[at] !== data))
+    setKept(answers.map(({ data }, at) => data ?? kept[at]));
+
   const metric = metrics[0];
   const photosOf = useCallback(
     (keys: readonly string[], signal: AbortSignal) =>
@@ -222,7 +232,8 @@ export default function CityBlock({
     }
     return found;
   }, [held, brand]);
-  const values = answers.map(({ data }) => data);
+  const values = answers.map(({ data }, at) => data ?? kept[at]);
+  const failed = answers.map(({ error }) => error != null);
   const said = useMemo(
     () =>
       metrics.map((ref, at) => {
@@ -237,16 +248,24 @@ export default function CityBlock({
           values:
             data &&
             new Map(data.points.map((point) => [pointId(point), point.value])),
+          capped: data?.capped ?? false,
+          failed: failed[at] ?? false,
         };
       }),
     // Each answer is its own object until it is read again.
-    [metrics, brand, ...values],
+    [metrics, brand, ...values, ...failed],
   );
 
   if (scope === null && viewerFailure !== null)
     return <BlockFailure error={viewerFailure} />;
   const error = current?.error ?? comparison.error;
-  if (error != null) return <BlockFailure error={error} />;
+  // A metric that fails leaves the one before it up, as long as that one
+  // still answers the page's filters.
+  const standing =
+    held !== undefined &&
+    held.index !== index &&
+    answers[held.index]?.data === held.now;
+  if (error != null && !standing) return <BlockFailure error={error} />;
   if (held === undefined || brand === undefined)
     return <Loading what="the map" />;
   const csv =
@@ -261,6 +280,7 @@ export default function CityBlock({
         void navigate({
           to: ".",
           replace: true,
+          resetScroll: false,
           search: (previous: Record<string, unknown>) => ({
             ...previous,
             [MAP_PLACE]: name,
@@ -273,7 +293,7 @@ export default function CityBlock({
       metrics={said}
       chosen={String(index)}
       drawn={String(held.index)}
-      busy={!ready}
+      busy={!ready && error == null}
       onMetric={(value) => {
         setIndex(Number(value));
       }}

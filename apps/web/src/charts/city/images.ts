@@ -197,6 +197,10 @@ export const imageId = (kind: Kind, ...parts: readonly string[]) =>
 const known = (icon: string): IconName =>
   Object.hasOwn(ICON_PATHS, icon) ? (icon as IconName) : "map-pin";
 
+/** Whether an id names a number's or a pin's image, of which a map sees ever new ones. */
+export const passing = (id: string) =>
+  id.startsWith('["pill",') || id.startsWith('["pin",');
+
 /** The image an id names, drawn when the map first asks for it. */
 export function drawImage(id: string): Drawn | null {
   let parts: unknown;

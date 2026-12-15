@@ -29,6 +29,7 @@ import type { MapTiles } from "../../../charts/city/tiles";
 import {
   fitBounds,
   numeric,
+  pointId,
   pointsInView,
   topPoints,
   type Bounds,
@@ -39,8 +40,8 @@ import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { Photo, type Photos } from "./photo";
-import { Range } from "./range";
-import { placeCounts, pointId, shownPlace, type Place } from "./place";
+import { Range, type Limit } from "./range";
+import { placeCounts, shownPlace, type Place } from "./place";
 import "./city.css";
 
 const CityMap = lazy(() => import("../../../charts/city/map"));
@@ -65,7 +66,7 @@ function rankPoints(points: readonly MapPoint[], lowest: boolean) {
   return [...ranked.slice(0, numbers).reverse(), ...ranked.slice(numbers)];
 }
 
-/** How many points the list draws before the reader asks for the rest. */
+/** How many points the list draws at first, and again each time the reader asks for more. */
 const LISTED = 40;
 /** A print holds one panel of them. */
 const PRINTED = 7;
@@ -127,10 +128,13 @@ export type CityMetric = {
   text: (value: MapPoint["value"]) => string;
   /** Each point's value by its id; undefined until it is read. */
   values: ReadonlyMap<string, MapPoint["value"]> | undefined;
+  /** Only its highest values were read, so a point without one has a lower one. */
+  capped: boolean;
+  failed: boolean;
 };
 
-/** The lowest and highest value a place may have to stay on the map. */
-type Limits = Readonly<Record<string, readonly [number, number]>>;
+/** The limits the reader set, by metric. */
+type Limits = Readonly<Record<string, Limit>>;
 
 export type CityProps = {
   tiles: MapTiles & { version: string };
@@ -207,7 +211,7 @@ export function City({
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const [hot, setHot] = useState<string | null>(null);
-  const [all, setAll] = useState(false);
+  const [most, setMost] = useState(LISTED);
   const [missing, setMissing] = useState(false);
 
   useLayoutEffect(() => {
@@ -257,22 +261,32 @@ export function City({
   const shown = useMemo(() => {
     const wanted = only.filter((name) => kinds.includes(name));
     const ranges = Object.entries(limits).flatMap(([value, range]) => {
-      const values = metrics.find((each) => each.value === value)?.values;
-      return values === undefined ? [] : [{ values, range }];
+      const read = metrics.find((each) => each.value === value);
+      return read?.values === undefined || read.failed
+        ? []
+        : [{ values: read.values, capped: read.capped, range }];
     });
     return points.filter(
       (point) =>
         (wanted.length === 0 || wanted.includes(point.category ?? "")) &&
         (words === "" || point.label.toLowerCase().includes(words)) &&
-        ranges.every(({ values, range: [low, high] }) => {
-          const value = values.get(pointId(point)) ?? null;
-          return numeric(value) && value >= low && value <= high;
+        ranges.every(({ values, capped: cut, range: [low, high] }) => {
+          const value = values.get(pointId(point));
+          if (value === undefined && cut) return low === null;
+          return (
+            value !== undefined &&
+            numeric(value) &&
+            (low === null || value >= low) &&
+            (high === null || value <= high)
+          );
         }),
     );
   }, [points, only, kinds, words, limits, metrics]);
   const find = (id: string | null) =>
     id === null ? null : (shown.find((point) => pointId(point) === id) ?? null);
   const open = find(opened);
+  // A point that left the map is closed, so it does not open by itself later.
+  if (opened !== null && open === null) setOpened(null);
   // A search looks everywhere; otherwise the list is what the map shows.
   const found = useMemo(
     () => (words === "" ? pointsInView(shown, bounds) : shown),
@@ -280,12 +294,19 @@ export function City({
   );
   const listed = useMemo(() => {
     const ranked = rankPoints(found, lowest);
-    return all ? ranked : ranked.slice(0, still ? PRINTED : LISTED);
-  }, [found, lowest, all, still]);
+    return ranked.slice(0, still ? PRINTED : most);
+  }, [found, lowest, most, still]);
   useEffect(() => {
     onListed(listed);
   }, [onListed, listed]);
   const limited = Object.keys(limits).length;
+  const problem = metrics
+    .filter(
+      ({ value, failed }) =>
+        failed && (value === chosen || limits[value] !== undefined),
+    )
+    .map(({ name }) => `${name} did not load.`)
+    .join(" ");
 
   const padding = useMemo<Padding>(
     () =>
@@ -320,9 +341,6 @@ export function City({
   };
   const onHover = useCallback((point: MapPoint | null) => {
     setHot(point === null ? null : pointId(point));
-  }, []);
-  const onMissing = useCallback(() => {
-    setMissing(true);
   }, []);
 
   const bar = (
@@ -418,7 +436,7 @@ export function City({
             onBounds={setBounds}
             onHover={onHover}
             onOpen={openPoint}
-            onMissing={onMissing}
+            onMissing={setMissing}
             still={still}
             onUnable={onUnable}
           />
@@ -548,11 +566,12 @@ export function City({
               </div>
               {filtering && (
                 <div className="city-limits">
-                  {metrics.map(({ value, name, values, text: say }) => (
+                  {metrics.map(({ value, name, values, failed, text: say }) => (
                     <Range
                       key={value}
                       name={name}
                       values={values}
+                      failed={failed}
                       text={say}
                       chosen={limits[value]}
                       onChoose={(range) => {
@@ -567,7 +586,23 @@ export function City({
                       }}
                     />
                   ))}
+                  {limited > 0 && (
+                    <button
+                      type="button"
+                      className="mb-button justify-self-start"
+                      onClick={() => {
+                        setLimits({});
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  )}
                 </div>
+              )}
+              {problem !== "" && (
+                <p className="city-problem" role="status">
+                  {problem}
+                </p>
               )}
               <p className="city-count">
                 {count}
@@ -638,15 +673,15 @@ export function City({
               </p>
             )}
             <footer className="city-foot">
-              {found.length > LISTED && !all && !still && (
+              {found.length > listed.length && !still && (
                 <button
                   type="button"
                   className="mb-button"
                   onClick={() => {
-                    setAll(true);
+                    setMost(most + LISTED);
                   }}
                 >
-                  Show all {found.length.toLocaleString()}
+                  Show more
                 </button>
               )}
               {actions}

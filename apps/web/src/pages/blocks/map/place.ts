@@ -52,7 +52,3 @@ export function shownPlace(
   const most = Math.max(0, ...counts);
   return places[most === 0 ? wanted : counts.indexOf(most)];
 }
-
-/** A point's id: two points can share a key where a row splits by place or category. */
-export const pointId = ({ key, latitude, longitude, category }: MapPoint) =>
-  JSON.stringify([key, latitude, longitude, category]);
