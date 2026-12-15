@@ -16,26 +16,20 @@ anchors:
 models:
   - name: dim_products_base__products
     description: |
-      ### Description
-      One row per product in the catalogue, with its title, category, subcategory and brand. The one place a product is described.
+      One row per product in the catalogue, discontinued ones included, with its title, category, subcategory and brand.
 
-      ### Business purpose and context
-      - **Primary domain**: Sales
-      - **Key stakeholders**: Buying for category and brand performance; the commercial team for sales by product
-      - **Business need addressed**: Break any number down by product category, subcategory or brand
+      **Purpose:** Breaks sales, returns and stock down by product category, subcategory or brand, for buying and range reviews.
 
-      ### Data overview
-      - **Data grain**: One row per product
-      - **Coverage and scope**: Every product ever added to the catalogue, discontinued ones included
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: None; the product's details are passed on as the shop holds them
-      - **Edge cases**: Exactly one product is the gift card, which is a way to pay later and not a sale
+      1. Each product is passed on as the shop holds it today. Nothing is calculated.
+      2. `is_gift_card` marks the gift card, which is paid for now and spent later. Selling one is not counted as a sale of goods.
 
-      ### Usage
-      - **Primary use cases**: Sales, returns and stock by product category or brand
-      - **Join to**: dim_products_base__variants on product_id
-      - **Caveats**: Categories describe the product today, not when an old order was placed
+      **Leaves out:** Nothing.
+
+      **Known limits:**
+
+      - Category and brand are today's, not those when an old order was placed.
     config:
       <<: *layer
       tags: ["template:ecommerce", "no_logic"]
@@ -71,26 +65,24 @@ models:
 
   - name: dim_products_base__variants
     description: |
-      ### Description
-      One row per variant, a size and colour of a product, with its product's title, category and brand, its list price and unit cost today, and whether it is on offer.
+      One row per variant, a size and colour of a product, with its product's title, category and brand, today's list price and unit cost, and whether it is for sale.
 
-      ### Business purpose and context
-      - **Primary domain**: Sales and inventory
-      - **Key stakeholders**: Buying for assortment and stock; the commercial team for the share of variants out of stock
-      - **Business need addressed**: Which variants exist, which are for sale, and what they cost to buy
+      **Purpose:** Shows which variants exist, which are for sale and what they cost to buy, to break sales and stock down by size, colour or brand.
 
-      ### Data overview
-      - **Data grain**: One row per variant
-      - **Coverage and scope**: Every variant ever added, discontinued ones included, so old orders and stock counts still find theirs
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: A variant is for sale when it is still active and is not the gift card
-      - **Edge cases**: Size is empty for home products, accessories and the gift card. List price and unit cost are today's; an order keeps the price it was sold at, and stock counts keep their own unit cost
+      1. A variant is for sale when it is still active and its product is not the gift card.
+      2. Title, category and brand come from the variant's product.
+      3. The list price is incl VAT and the unit cost excl VAT, both in EUR and both as of today.
 
-      ### Usage
-      - **Primary use cases**: Sales and stock by size, colour or brand; the share of variants out of stock
-      - **Join to**: dim_products_base__products on product_id
-      - **Caveats**: Do not use the unit cost here for cost of goods sold; it is today's, not the cost at the time of the order
+      **Leaves out:** Nothing. Discontinued variants stay, so old orders and stock counts still find theirs.
+
+      **Known limits:**
+
+      - The unit cost is today's. Do not use it for the cost of goods sold, which needs the cost at the time.
+      - The list price is today's. An order keeps the price it was sold at.
+      - A variant whose product is missing has empty product details and no for-sale answer.
+      - Size is empty for products with no sizes.
     config:
       <<: *layer
       contract:

@@ -59,7 +59,7 @@ points in proportion, such as the share of columns described.
   | Type | Sections |
   |---|---|
   | Metric | `docs/standards/naming.md`: Definition, When to use and Formula (required); Why it matters, Not for, Not the same as, Caveats, Decisions, When it moves, Moves with, Read it by, Also called |
-  | dbt model | `docs/standards/modeling.md`: a description that says the grain first (required); columns described (share); the primary key named |
+  | dbt model | `docs/standards/sql.md`: a description that says the grain first (required); Purpose and How it is worked out, for a mart or an intermediate model; Leaves out and Known limits, for a mart; columns described (share); the primary key named |
   | Source | `docs/standards/pipelines.md`: description (required); columns described (share); loader and schedule named |
   | Dataset | description (required); dimensions described (share); who it is for |
   | Page | `docs/standards/naming.md`: Question, Decision, Action. Each row of the page's `about:` answers all three; a section the project adds is answered once per page |

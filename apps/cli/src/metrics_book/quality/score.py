@@ -239,6 +239,14 @@ FIXES = {
 DOCUMENTATION_FIXES = {
     "description": "Write a description",
     "grain": "Start the description with 'One row per ...'",
+    "purpose": "Write **Purpose:** in the description: the questions this model "
+    "helps answer and the decisions they serve",
+    "how_it_is_worked_out": "Write **How it is worked out:** in the description: "
+    "the rules behind its numbers, in plain steps",
+    "leaves_out": "Write **Leaves out:** in the description: the rows and cases "
+    "that are not in it, or 'Nothing.'",
+    "known_limits": "Write **Known limits:** in the description: what a reader can "
+    "get wrong, or 'None known.'",
     "columns_described": "Describe every column in the model's yml",
     "primary_key_named": "Declare primary_key: true on the key in the model's AML, "
     "a primary_key constraint, or test the key: unique and not_null on one column, "

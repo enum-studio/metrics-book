@@ -51,6 +51,7 @@ FILE_CHECKS = (
     "assignments_retired access_admin_guard anonymous_access declared_apps "
     "preview_attributes "
     "agent_readonly_access labels domains_groups model_folder_readmes "
+    "model_descriptions "
     "monitoring_config perf_rules sync_definitions python_packages "
     "gitleaks_tree gitleaks_history osv_scanner osv_python_packages "
     "trivy_config trivy_image zizmor semgrep semgrep_core_rules "

@@ -286,6 +286,10 @@ def command(
     in a folder whose name the catalog cannot show.
     Both are warnings and never fail the check.
 
+    A mart or intermediate model's description that says only what one row is
+    gets the warning model_description.only_grain. `mb quality --local` lists
+    every section of the template a description lacks.
+
     The design kit's file checks of reports, blocks and pages (kit.literal.*,
     kit.role.property, kit.compose.*, and kit.file.encoding for a file that is
     not UTF-8) refuse, and so do the palette rules input at 3:1 on surface and

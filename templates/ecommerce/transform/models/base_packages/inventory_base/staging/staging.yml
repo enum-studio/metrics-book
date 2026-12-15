@@ -11,22 +11,7 @@ anchors:
 models:
   - name: stg_inventory_base__inventory_snapshots
     description: |
-      ### Description
-      One row per stock count for a variant, warehouse and date, with the units on hand
-      and the recorded unit cost.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_inventory_base__stock_snapshots` for point-in-time stock levels.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. Sum warehouses for an individual date if you need total stock. Adding counts across dates adds the same stock repeatedly.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per stock count of one variant in one warehouse on one count day, with the units on hand and the unit cost. Rows from every registered data source are stacked as they come, and with none registered it is empty.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -79,22 +64,7 @@ models:
 
   - name: stg_inventory_base__stock_receipts
     description: |
-      ### Description
-      One row per stock receipt, with the units and unit cost for one variant arriving
-      at one warehouse.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_inventory_base__stock_receipts` for inbound stock movements.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. A receipt measures what arrived. Use the stock snapshots to find the units held at a point in time.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per delivery of one variant into one warehouse, with the units, unit cost, supplier and purchase order. Rows from every registered data source are stacked as they come, and with none registered it is empty.
     config:
       <<: *layer
       contract: { enforced: true }

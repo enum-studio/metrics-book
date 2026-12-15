@@ -11,21 +11,18 @@ anchors:
 models:
   - name: int_orders_base__calculate_order_line_amounts
     description: |
-      ### Description
-      One row per order line of an order that is not a test order, with gross sales, discounts and net sales worked out excl VAT at the line's own VAT rate, and the order's own columns the order line mart carries. Sits between the staged order lines and orders and the order line mart.
+      One row per order line of an order that is not a test order, with its sales and discounts without VAT.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Turn the source's prices incl VAT into the amounts excl VAT that every sales metric uses
-      - **Pipeline position**: stg_orders_base__order_lines and the staged orders, then this model, then fct_orders_base__order_lines
+      **Purpose:** Turns the shop's prices, which include VAT, into the amounts every sales metric adds up.
 
-      ### Key business logic
-      - **Main transformations**: Gross sales from the list price, net sales from the price paid less the line's discounts, discounts as gross sales less net sales, each with VAT removed. The order's customer, time, channel, country and cancellation come onto each line unchanged
-      - **Business rules implemented**: VAT is removed at the rate the source records on each line, which follows the country the order ships to. Test orders never enter
-      - **Edge cases**: A line with both a sale price and a discount code counts the sale price as markdown and the code as promotional discount. Gross sales, sales at the sale price and net sales are rounded to 4 decimals before they are subtracted, so the amounts always add up
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: The order line mart, and through it every sales metric
+      1. VAT comes off at the line's own rate.
+      2. Gross sales is the list price of the units. Net sales is the price paid less the line's discount.
+      3. Discounts are gross sales less net sales. The part from a sale price is a markdown; the rest is a promotional discount.
+      4. Each amount is kept to four decimals before it is subtracted, so markdowns and promotional discounts always add up to discounts.
+
+      **Leaves out:** Test orders.
     config:
       <<: *layer
       meta:
@@ -73,21 +70,16 @@ models:
 
   - name: int_orders_base__find_first_orders
     description: |
-      ### Description
-      One row per customer with at least one order that went ahead, with their first order and the day of their second. Sits between the staged orders and the order mart.
+      One row per customer with at least one order that went ahead, with their first order and the day of their second.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Find each customer's first and second order once, for every model that needs to know who is new
-      - **Pipeline position**: stg_orders_base__orders, then this model, then fct_orders_base__orders and fct_orders_base__customer_months
+      **Purpose:** Tells every model who is a new customer and who has come back, so new-customer and repeat figures agree.
 
-      ### Key business logic
-      - **Main transformations**: Orders ranked per customer by time, the first and second picked out
-      - **Business rules implemented**: Test and cancelled orders are not purchases, so they are skipped. Orders placed at the same moment go to the lower order number
-      - **Edge cases**: A customer whose only orders were cancelled has no row, and an order with no customer is never ranked. The second order's day is null until the customer orders again
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: The order mart, for new and repeat customers, and the customer month mart
+      1. A customer's orders are ranked by time; orders placed at the same moment go in order number.
+      2. The first gives the first order. The second gives only its day, empty until the customer orders again.
+
+      **Leaves out:** Test orders, cancelled orders and orders with no customer. A customer whose orders were all cancelled has no row.
     config:
       <<: *layer
       meta:
@@ -109,21 +101,16 @@ models:
 
   - name: int_orders_base__calculate_refund_line_amounts
     description: |
-      ### Description
-      One row per order line paid back in a refund, for orders that are not test orders, with the money excl VAT. Sits between the staged refunds and the refund line mart.
+      One row per order line paid back in a refund, with the money without VAT.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Join each refunded line to its refund for the reason and time, and take VAT off the amount
-      - **Pipeline position**: stg_orders_base__refunds, its refund lines and the staged orders, then this model, then fct_orders_base__refund_lines and the order line refunds and returns model
+      **Purpose:** Gives the refund and order line tables one amount for money paid back, with the reason and day of the refund.
 
-      ### Key business logic
-      - **Main transformations**: Refund lines joined to their refund, VAT taken off the refunded amount
-      - **Business rules implemented**: VAT is removed as the source states it, not recalculated. Refunds of test orders never enter
-      - **Edge cases**: A refund with several lines gives one row per line, each with the refund's reason and time
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: The refund line mart and the order line mart, for refunds in net sales
+      1. Each refunded line takes the reason and day of the refund it belongs to.
+      2. The amount is what was paid back less the VAT the source states for it.
+
+      **Leaves out:** Refunds of test orders.
     config:
       <<: *layer
       meta:
@@ -153,21 +140,22 @@ models:
 
   - name: int_orders_base__calculate_line_refunds_and_returns
     description: |
-      ### Description
-      One row per order line that has a refund or a return, with the units and money paid back and the units that came back. Sits between the refund lines, the returns and the order line mart.
+      One row per order line that has a refund or a return, with the units and money paid back and the units that came back.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Total refunds and returns per line, so the order line mart can carry them without repeating its rows
-      - **Pipeline position**: int_orders_base__calculate_refund_line_amounts and stg_orders_base__returns, then this model, then fct_orders_base__order_lines
+      **Purpose:** Lets sales be set against what was paid back and what came back, line by line, without repeating a line.
 
-      ### Key business logic
-      - **Main transformations**: Refunds and returns are each totalled per line before they are joined
-      - **Business rules implemented**: Only a received return counts as a unit that came back. A refund because a line could not be sent counts as unsent units. A refund of any reason counts in the money paid back
-      - **Edge cases**: A goodwill refund counts in the money but in neither the unsent nor the returned units. A line with only a return, or only a refund, still gets a row, with zeros on the other side
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: The order line mart, and through it the refund and return metrics
+      1. Units and money paid back add up every refund of the line, whatever its reason.
+      2. Units paid back with the reason `cancellation` count as unsent.
+      3. Only a received return counts as units that came back; one on its way or rejected counts as none.
+      4. A line with only a refund or only a return gets zeros for the other side.
+
+      **Leaves out:** Refunds and returns of test orders.
+
+      **Known limits:**
+
+      - A refund's reason only decides the unsent units. Units that came back are counted from returns, not refunds.
     config:
       <<: *layer
       meta:
@@ -189,21 +177,19 @@ models:
 
   - name: int_orders_base__calculate_order_deliveries
     description: |
-      ### Description
-      One row per order that has at least one parcel, with how long it took to ship, whether it was delivered and on time, and what its parcels cost. Sits between the staged parcels and the order mart.
+      One row per order that has at least one parcel, with how fast it shipped and arrived and what its parcels cost.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Judge delivery per order and not per parcel, since the customer waits for the whole order
-      - **Pipeline position**: stg_orders_base__fulfillments and the staged orders, then this model, then fct_orders_base__orders and fct_orders_base__order_costs
+      **Purpose:** Judges delivery for the whole order, since the customer waits for the last parcel, so speed and reliability are measured as customers feel them.
 
-      ### Key business logic
-      - **Main transformations**: Parcels totalled per order, hours counted from the order to the first parcel, days from the order to the last parcel's delivery
-      - **Business rules implemented**: An order is delivered when every parcel is, and on time when every parcel arrived on or before its promised day
-      - **Edge cases**: One late parcel makes the order not on time. A parcel still in transit, or a failed one, makes it not delivered. Store orders have no parcel and no row
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: The order mart, and the order cost mart for shipping and packaging
+      1. Time to ship is the hours from the order to the first parcel created.
+      2. An order is delivered when every parcel is, and on time when every parcel arrived on or before its promised day.
+      3. Time to deliver is the days from the order to the last parcel's delivery, counted only for a delivered order.
+      4. An order is a failed delivery when any parcel failed.
+      5. Shipping and packaging costs add up over the parcels.
+
+      **Leaves out:** Test orders and orders with no parcel.
     config:
       <<: *layer
       meta:

@@ -709,7 +709,7 @@ it("leaves the File cell empty for a check with no file", async () => {
 });
 
 it("names every check id the score defines", () => {
-  expect(CHECK_IDS).toHaveLength(31);
+  expect(CHECK_IDS).toHaveLength(35);
   for (const id of CHECK_IDS) {
     expect(checkName(id)).not.toBe(id);
     expect(checkName(id)).toMatch(/^[A-Z][A-Za-z ]+$/);

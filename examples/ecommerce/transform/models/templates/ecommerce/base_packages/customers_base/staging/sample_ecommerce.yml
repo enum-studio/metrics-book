@@ -11,23 +11,7 @@ anchors:
 models:
   - name: stg_customers_base__sample_ecommerce_customers
     description: |
-      ### Description
-      One row per customer from the sample_ecommerce source, cleaned and named in
-      business words. The first stop for customer data, before any business rule
-      is applied.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names for every column, timestamps in UTC with the day taken from the UTC time, country codes in one case
-      - **Pipeline position**: raw_sample_ecommerce.customers, then this model, then dim_customers_base__customers
-
-      ### Key business logic
-      - **Main transformations**: Renaming, timestamps kept in UTC, the creation day taken from the UTC time, country codes put in upper case
-      - **Business rules implemented**: None. No customer is left out here
-      - **Edge cases**: A customer record is created at the first order or earlier, at a newsletter sign-up, so a customer may have no order. The only personal column is the invented email, which is tagged pii on every column along its path
-
-      ### Context
-      - **Key stakeholders**: dim_customers_base__customers, and through it every customer breakdown
+      One row per customer in the sample shop's data. The creation day is the UTC day of the creation time, and country codes are put in upper case.
     config:
       <<: *layer
       contract: { enforced: true }

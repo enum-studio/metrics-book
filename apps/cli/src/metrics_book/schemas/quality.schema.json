@@ -82,7 +82,10 @@
               "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
               "name": { "type": "string", "minLength": 1 },
               "required": { "type": "boolean" },
-              "applies_to": { "type": ["string", "null"] },
+              "applies_to": {
+                "type": ["string", "array", "null"],
+                "items": { "type": "string" }
+              },
               "share": { "enum": ["columns", "dimensions", null] },
               "origin": { "enum": ["core", "project"] }
             }

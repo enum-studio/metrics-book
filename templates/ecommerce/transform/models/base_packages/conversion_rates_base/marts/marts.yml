@@ -14,26 +14,24 @@ anchors:
 models:
   - name: dim_conversion_rates_base__exchange_rates
     description: |
-      ### Description
-      One row per day and currency, with the rate in force that day against the base currency. It is the one place money is converted from, through the conversion macros, so every converted amount in the project uses the same rate for the same day.
+      One row per day and currency, with the rate in force that day against the base currency. The base currency is a row too, at a rate of 1.
 
-      ### Business purpose and context
-      - **Primary domain**: Finance
-      - **Key stakeholders**: Finance, for which rates the numbers were converted at; every base package that holds money in more than one currency
-      - **Business need addressed**: Add up money earned in different currencies, each amount at the rate of its own day, once, in dbt
+      **Purpose:** Converts money to one currency at the rate of each amount's own day, so sales, costs and spend in different currencies add up for finance.
 
-      ### Data overview
-      - **Data grain**: One row per day and currency
-      - **Coverage and scope**: The currencies in the dbt var accepted_currencies, from each currency's first published rate to 180 days past the last. The base currency is here at a rate of 1
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: A day takes the last rate published on or before it; is_carried_forward_exchange_rate says when that was an earlier day. A later rate never fills an earlier day
-      - **Edge cases**: A currency has no row before its first published rate, so an amount from then converts to null and its model's test fails. Days after the last published rate carry it forward and are not a forecast. A corrected rate moves the converted amounts of its days on the next build
+      1. A day takes the last rate published on or before it. A later rate never fills an earlier day.
+      2. `is_carried_forward_exchange_rate` is true when that rate is from an earlier day, such as over a weekend. `exchange_rate_published_date` then says which day.
+      3. A rate is the units of the currency that one unit of the base currency buys, such as 7.46 DKK for 1 EUR.
 
-      ### Usage
-      - **Primary use cases**: Read only through the four conversion macros in macros/currency_conversion/, in one int_<package>__<objects>_convert_to_<currency> model per money entity. Reports and the semantic layer never convert with it
-      - **Join to**: Any amount, on its currency code and its own date
-      - **Caveats**: An amount converts through the base currency: times the target's rate, divided by the source's rate
+      **Leaves out:** Days before a currency's first published rate, and currencies the project does not accept.
+
+      **Known limits:**
+
+      - An amount dated before its currency's first rate has no rate to convert with.
+      - Days after the last published rate repeat it, for up to 180 days. They are not a forecast.
+      - A currency whose rates stop keeps its last rate while another currency still publishes.
+      - A corrected rate changes the converted amounts of its days on the next build.
     config:
       <<: *layer
       tags: ["template:ecommerce", "no_logic"]
