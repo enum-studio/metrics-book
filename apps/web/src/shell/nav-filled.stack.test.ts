@@ -209,7 +209,17 @@ const page = (path: string, title: string) => ({
   icon: null,
 });
 const GROUPS: Shell["groups"] = [
-  { name: "Management", pages: [page("sales/overview", "Sales overview")] },
+  {
+    name: "Management",
+    pages: [
+      {
+        ...page("sales/overview", "Sales overview"),
+        subpages: [
+          { path: "sales/overview/mix", title: "Sales mix", tab: "Mix" },
+        ],
+      },
+    ],
+  },
   {
     name: "Finance",
     teams: ["finance"],
@@ -226,6 +236,15 @@ it.each([false, true])(
     await rail.getByRole("link", { name: "Sales overview" }).waitFor();
     const menu = rail.getByRole("combobox", { name: "Team" });
     await menu.waitFor();
+
+    // The team decides what Home and the pages show, so it comes first.
+    await expect
+      .poll(() =>
+        rail
+          .locator('select[aria-label="Team"], .nav-item[href="/"]')
+          .evaluateAll((found) => found.map((each) => each.tagName)),
+      )
+      .toEqual(["SELECT", "A"]);
 
     // Collapsed, a page's row is no .nav-item and the team menu is an icon.
     const icons = await rail
@@ -252,6 +271,13 @@ it.each([false, true])(
         row: select.getBoundingClientRect().height,
       })),
     ).toEqual(item);
+    // A sub page is one pixel smaller. The collapsed rail leaves it out.
+    const mix = rail.getByRole("link", { name: "Mix" });
+    expect(await mix.count()).toBe(collapsed ? 0 : 1);
+    if (!collapsed)
+      expect(await mix.evaluate((row) => getComputedStyle(row).fontSize)).toBe(
+        `${String(parseFloat(item.font) - 1)}px`,
+      );
     // A closed picker's choices have no box, only their least height.
     expect(
       await menu
