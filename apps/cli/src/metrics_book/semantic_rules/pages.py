@@ -1464,6 +1464,15 @@ def check_pages(
                             codes.PAGES_UNKNOWN_PAGE,
                             "A custom block's link is an entity page of the project",
                         )
+                    for k, other in enumerate(inputs.get("links", [])):
+                        reference(
+                            document,
+                            (*where, "links", k),
+                            other,
+                            [name for name in pages if page_parameter(name, pages)],
+                            codes.PAGES_UNKNOWN_PAGE,
+                            "A custom block's links are entity pages of the project",
+                        )
                 references = {
                     "metric": (metrics, codes.PAGES_UNKNOWN_METRIC),
                     "metrics": (metrics, codes.PAGES_UNKNOWN_METRIC),
