@@ -409,12 +409,11 @@ it("a run's steps include publishing and lineage, longest first", async () => {
   const report = await work.run(reader, id);
   expect(
     report.items
-      .filter((item) => item.values.wall_ms !== undefined)
-      .filter((item) =>
-        ["publish", "lineage", "dbt_model", "dbt_build"].includes(item.kind),
-      )
-      .map((item) => item.kind),
-  ).toEqual(["publish", "dbt_model", "lineage"]);
+      .map((item) => item.name)
+      .filter((name) =>
+        ["publish", "lineage", "model.shop.orders", "dbt build"].includes(name),
+      ),
+  ).toEqual(["publish", "model.shop.orders", "lineage"]);
 });
 it("real Cerbos denial prevents evidence reads", async () => {
   const viewer = await person(["viewer"]);
