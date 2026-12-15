@@ -38,6 +38,17 @@ refuses a domain `access/domains.yml` does not declare and names the nearest. A
 term's folder never decides access. `get_term`, `mb term` and the catalog tree
 return it as `domain`.
 
+In the catalog, the panel under the sidebar's main list shows only the section
+you are in: the metric folders on Metrics, the term folders on Terms, the
+datasets on Datasets. It no longer repeats the other sections under Reference.
+That list also said `dbt models 0` until its folder was opened, because the
+models had not been read yet. dbt models keeps its own folder panel.
+
+With `rail.items: large`, the team menu and its choices have the rail's text
+size and row height, and icon-only buttons draw their icon at its full 20 px.
+The bell, the collapse arrow, help and the collapsed rail's icons had shrunk to
+8 px.
+
 ## 0.5.13 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.13`.
