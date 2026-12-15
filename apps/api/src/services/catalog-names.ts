@@ -43,6 +43,8 @@ const localName = (id: string) =>
     .replace(/^template:[^/]*\//u, "")
     .replace(/^[a-z_]+:/u, "")
     .toLowerCase();
+/** A name as a text holds it: any case, and inside Markdown's underscores. */
+const bare = (name: string) => name.toLowerCase().replace(/^_+|_+$/gu, "");
 /**
  * dbt names a raw column by its source, `shop.customers.email`, and the
  * catalog by its schema, `raw_shop.customers.email`.
@@ -72,8 +74,10 @@ function namesOf(graph: CatalogGraph, allowed: CatalogVisibility) {
     const visible = seen.has(node.id);
     if (REFERABLE.has(node.kind))
       (visible ? shown : unseen).add(asReference(localName(node.id)));
-    if (visible) shownNames.add(node.name.toLowerCase());
-    else if (NAMED.has(node.kind)) hiddenNames.add(node.name.toLowerCase());
+    const names = visible ? shownNames : hiddenNames;
+    if (visible || NAMED.has(node.kind)) names.add(bare(node.name));
+    // A source's tables sit in a schema of its name.
+    if (node.kind === "source") names.add(`raw_${bare(node.name)}`);
   }
   // A name two nodes share says nothing about which of them is meant, so a
   // reference both could be is not shown, and a bare name the reader already
@@ -87,7 +91,7 @@ function namesOf(graph: CatalogGraph, allowed: CatalogVisibility) {
     namesHidden: (text: string) => {
       const lower = text.toLowerCase();
       return (
-        (lower.match(WORD) ?? []).some((word) => hiddenNames.has(word)) ||
+        (lower.match(WORD) ?? []).some((word) => hiddenNames.has(bare(word))) ||
         phrases.some((phrase) => lower.includes(phrase))
       );
     },

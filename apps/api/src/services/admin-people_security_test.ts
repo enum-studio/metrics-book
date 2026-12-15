@@ -17,6 +17,8 @@ let auditPool: pg.Pool;
 let people: ReturnType<typeof createAdminPeople>;
 /** The same service where a tag's readers cannot be decided. */
 let undecided: ReturnType<typeof createAdminPeople>;
+/** The same service where a project's policy grants a tag by an attribute. */
+let byAttribute: ReturnType<typeof createAdminPeople>;
 const admin: Principal = {
   kind: "person",
   id: "admin",
@@ -82,6 +84,25 @@ beforeAll(async () => {
     authorizer: {
       hasAdminPermission: cerbos.hasAdminPermission,
       authorize: () => Promise.reject(new Error("cerbos unreachable")),
+    },
+  });
+  byAttribute = createAdminPeople({
+    ...deps,
+    authorizer: {
+      hasAdminPermission: cerbos.hasAdminPermission,
+      // Stands in for a policy rule on the person's department.
+      authorize: (principal, action, resources, options) =>
+        cerbos.authorize(
+          {
+            ...principal,
+            roles: principal.attributes.department?.includes("hr")
+              ? ["admin"]
+              : ["viewer"],
+          },
+          action,
+          resources,
+          options,
+        ),
     },
   });
 });
@@ -179,6 +200,13 @@ it("lists who sees a policy tag's real values by Cerbos's decision on each grant
     "select reason from audit_event where action = 'list_policy_tag_people' order by at, id",
   );
   expect(rows.map(({ reason }) => reason)).toContain("policy_tag:pii");
+  // A grant by an attribute of the account counts, for the one who has it.
+  await owner.query(
+    `update access_assignment set attributes = '{"department":["hr"]}' where accepted_user_id = 'looker'`,
+  );
+  const granted = await byAttribute.policyTagPeople(admin, randomUUID(), "pii");
+  expect(granted.people.map(({ id }) => id)).toEqual(["looker"]);
+  expect(granted.service_accounts).toEqual([]);
   // A grant that cannot be decided refuses the whole list.
   await expect(
     undecided.policyTagPeople(admin, randomUUID(), "pii"),

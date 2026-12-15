@@ -438,84 +438,89 @@ export function createAdminPeople(deps: {
      * attribute rule counts here as it does when they read data.
      */
     policyTagPeople: (principal: Principal, requestId: string, tag: string) =>
-      run(principal, requestId, "list_policy_tag_people", async () => {
-        if (!validPolicyTag(tag)) throw notFound("policy_tag_not_found");
-        const declared = await pool.query(
-          "select 1 from catalog_node where kind = 'policy_tag' and name = $1",
-          [tag],
-        );
-        if (declared.rowCount === 0) throw notFound("policy_tag_not_found");
-        const { rows } = await pool.query<{
-          id: string;
-          email: string;
-          title: string | null;
-          grant: unknown;
-        }>(
-          `select u.id, u.email, t.title, access_person(u.id) - 'assignments' as grant
+      run(
+        principal,
+        requestId,
+        "list_policy_tag_people",
+        async () => {
+          if (!validPolicyTag(tag)) throw notFound("policy_tag_not_found");
+          const declared = await pool.query(
+            "select 1 from catalog_node where kind = 'policy_tag' and name = $1",
+            [tag],
+          );
+          if (declared.rowCount === 0) throw notFound("policy_tag_not_found");
+          const { rows } = await pool.query<{
+            id: string;
+            email: string;
+            title: string | null;
+            grant: unknown;
+          }>(
+            `select u.id, u.email, t.title, access_person(u.id) - 'assignments' as grant
              from "user" u left join person_title t on t.email = access_fold(u.email)
             where u.banned is distinct from true
             order by u.email`,
-        );
-        const holders = [
-          ...rows.map((row) => ({
-            kind: "person" as const,
-            row,
-            grant: grantShape.parse(row.grant),
-          })),
-          ...[...access.serviceAccounts.values()].map((row) => ({
-            kind: "service_account" as const,
-            row,
-            grant: { roles: [...row.roles], attributes: row.attributes },
-          })),
-        ].filter(({ grant }) => grant.roles.length > 0);
-        const keyOf = ({ kind, grant }: (typeof holders)[number]) =>
-          `${kind}:${shapeKey(grant)}`;
-        const grants = new Map(holders.map((each) => [keyOf(each), each]));
-        const asked = [...grants].slice(0, TAG_GRANT_LIMIT);
-        const unmasked = new Set<string>();
-        for (let start = 0; start < asked.length; start += TAG_GRANT_BATCH)
-          await Promise.all(
-            asked.slice(start, start + TAG_GRANT_BATCH).map(
-              async ([key, { kind, grant }]) => {
-                if (await unmasks(deps.authorizer, tag, { kind, ...grant }))
-                  unmasked.add(key);
-              },
-              validPolicyTag(tag) ? `policy_tag:${tag}` : undefined,
-            ),
           );
-        const seeing = holders.filter((each) => unmasked.has(keyOf(each)));
-        const people = seeing.flatMap((each) =>
-          each.kind === "person"
-            ? [
-                {
-                  id: each.row.id,
-                  email: each.row.email,
-                  title: each.row.title,
-                  roles: each.grant.roles,
-                },
-              ]
-            : [],
-        );
-        const accounts = seeing.flatMap((each) =>
-          each.kind === "service_account"
-            ? [
-                {
-                  name: each.row.name,
-                  owner: each.row.owner,
-                  roles: each.grant.roles,
-                },
-              ]
-            : [],
-        );
-        return {
-          people: people.slice(0, TAG_READER_LIMIT),
-          service_accounts: accounts.slice(0, TAG_READER_LIMIT),
-          truncated:
-            grants.size > TAG_GRANT_LIMIT ||
-            people.length > TAG_READER_LIMIT ||
-            accounts.length > TAG_READER_LIMIT,
-        };
-      }),
+          const holders = [
+            ...rows.map((row) => ({
+              kind: "person" as const,
+              row,
+              grant: grantShape.parse(row.grant),
+            })),
+            ...[...access.serviceAccounts.values()].map((row) => ({
+              kind: "service_account" as const,
+              row,
+              grant: { roles: [...row.roles], attributes: row.attributes },
+            })),
+          ].filter(({ grant }) => grant.roles.length > 0);
+          const keyOf = ({ kind, grant }: (typeof holders)[number]) =>
+            `${kind}:${shapeKey(grant)}`;
+          const grants = new Map(holders.map((each) => [keyOf(each), each]));
+          const asked = [...grants].slice(0, TAG_GRANT_LIMIT);
+          const unmasked = new Set<string>();
+          for (let start = 0; start < asked.length; start += TAG_GRANT_BATCH)
+            await Promise.all(
+              asked
+                .slice(start, start + TAG_GRANT_BATCH)
+                .map(async ([key, { kind, grant }]) => {
+                  if (await unmasks(deps.authorizer, tag, { kind, ...grant }))
+                    unmasked.add(key);
+                }),
+            );
+          const seeing = holders.filter((each) => unmasked.has(keyOf(each)));
+          const people = seeing.flatMap((each) =>
+            each.kind === "person"
+              ? [
+                  {
+                    id: each.row.id,
+                    email: each.row.email,
+                    title: each.row.title,
+                    roles: each.grant.roles,
+                  },
+                ]
+              : [],
+          );
+          const accounts = seeing.flatMap((each) =>
+            each.kind === "service_account"
+              ? [
+                  {
+                    name: each.row.name,
+                    owner: each.row.owner,
+                    roles: each.grant.roles,
+                  },
+                ]
+              : [],
+          );
+          return {
+            people: people.slice(0, TAG_READER_LIMIT),
+            service_accounts: accounts.slice(0, TAG_READER_LIMIT),
+            truncated:
+              grants.size > TAG_GRANT_LIMIT ||
+              people.length > TAG_READER_LIMIT ||
+              accounts.length > TAG_READER_LIMIT,
+          };
+        },
+        validPolicyTag(tag) ? `policy_tag:${tag}` : undefined,
+      ),
     own: (principal: Principal) =>
       createConnections({
         pool,

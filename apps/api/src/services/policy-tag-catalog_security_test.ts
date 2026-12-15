@@ -361,10 +361,19 @@ describe("what the catalog flagged", () => {
   it("leaves out a declassified column's reason that names something hidden, and shows any other", async () => {
     const { id, prefix } = fixture;
     await give([id.martFinanceNet], { declassified: { [tag]: "Hidden." } });
+    // A source only finance reaches; its schema is raw_ and its name.
+    await fixture.db.query(
+      `insert into catalog_node (id, kind, layer, name, datasets)
+       values ($1, 'source', 'source', $2, array[$3])`,
+      [`source:${prefix}_payroll`, `${prefix}_payroll`, fixture.finance],
+    );
     for (const reason of [
       `Summed by day, as in metric:${fixture.finance}.${prefix}_margin.`,
       `Hashed in ${prefix}_fct_finance with the project salt.`,
       `Hashed in ${prefix}_FCT_FINANCE.`,
+      `Hashed in _${prefix}_fct_finance_, then summed.`,
+      `Loaded from ${prefix}_payroll.`,
+      `Loaded from raw_${prefix}_payroll.`,
     ]) {
       await give([id.martSalesNet], { declassified: { [tag]: reason } });
       for (const principal of [who(["viewer"]), visitor()]) {
@@ -379,6 +388,7 @@ describe("what the catalog flagged", () => {
         ]);
         expect(text).not.toContain(fixture.finance);
         expect(text.toLowerCase()).not.toContain("fct_finance");
+        expect(text).not.toContain("payroll");
         expect(shown.carriers).toEqual([]);
       }
       const admin = await read(who(["admin"]));
