@@ -431,8 +431,8 @@ export function LineView({
         brand,
       })
     : label;
-  // A full chart says what it shows in one visible line under its title,
-  // as the kit's chart rule asks; a sparkline's tile says it already.
+  // A full chart says what it shows in one line for a screen reader; the
+  // drawing says it to everyone else, and a sparkline's tile says it already.
   const shown = lines.find((line) => line.previous !== true);
   const caption =
     sparkline || shown === undefined
@@ -485,7 +485,7 @@ export function LineView({
   );
   const summaryLine =
     caption === null ? null : (
-      <p data-mb-summary className="mb-1 text-meta text-ink-secondary">
+      <p data-mb-summary className="sr-only">
         {caption}
       </p>
     );

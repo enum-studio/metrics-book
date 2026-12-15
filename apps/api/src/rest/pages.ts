@@ -192,7 +192,21 @@ const pageAnswer = z.object({
   kind: z.enum(["dashboard", "guide"]),
   /** Computed by mb build for a guide. */
   reading_minutes: z.number().optional(),
-  filter_definitions: shellAnswer.shape.filters.optional(),
+  /**
+   * The page's filters, each as the page offers it. `show: always` keeps a
+   * dimension on the bar with no value. `needed` is one the page reads nothing
+   * without: pass one value, or one or more for `several`; query its
+   * `dimension` on `choices.dataset` for the values.
+   */
+  filter_definitions: z
+    .array(
+      shellAnswer.shape.filters.element.extend({
+        show: z.literal("always").optional(),
+        needed: z.enum(["one", "several"]).optional(),
+        choices: z.object({ dataset: z.string() }).optional(),
+      }),
+    )
+    .optional(),
   areas: z.array(catalogArea).optional(),
   /**
    * What an entity page is read for. `value` is the open entity's key, or

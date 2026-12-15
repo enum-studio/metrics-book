@@ -55,6 +55,7 @@ from metrics_book.report_catalog import report_catalog
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.report_previews import (
     ACCOUNT,
+    NOTHING_TO_DRAW,
     PNG_MAX_BYTES,
     BlockedRequestError,
     checked_output,
@@ -64,7 +65,7 @@ from metrics_book_runner.jobs.report_previews import (
     failure_code,
     frame_result,
     guide_reads,
-    page_entity,
+    page_sample,
     page_targets,
     render_page,
     safe_url,
@@ -389,13 +390,11 @@ def run(context: JobContext) -> None:
         confirm_api_sha(api, context.git_sha, wait_seconds=SHA_WAIT_SECONDS)
         token = token_for(api, public, key, role)
         kind = str(entry.get("kind", "report"))
-        path = (
-            page_entity(api, token, entry, deadline=deadline)
+        path, filters = (
+            page_sample(api, token, entry, deadline=deadline)
             if kind == "page"
-            else target
+            else (target, {})
         )
-        if path is None:
-            raise ValueError("preview_entity_empty")
         # The specimen (K7) shoots the kit sheet and the sign-in page; a page
         # or report is shot alone. Each shot: its page's kind, path and prefix.
         pages = (
@@ -425,6 +424,7 @@ def run(context: JobContext) -> None:
                 targets=[
                     {
                         "path": shown,
+                        "filters": filters,
                         "kind": page,
                         "datasets": list(entry.get("datasets", [])),
                         "alert_rules": list(entry.get("alert_rules", [])),
@@ -571,7 +571,9 @@ def run(context: JobContext) -> None:
         status = "passed"
     except Exception as error:
         code = str(error)
-        detail["code"] = code if code in REFUSALS else failure_code(error)
+        detail["code"] = (
+            code if code in REFUSALS | NOTHING_TO_DRAW else failure_code(error)
+        )
         raise ValueError(detail["code"]) from None
     finally:
         context.record_step(
@@ -910,6 +912,7 @@ def shoot(
             Path(data["assets"]),
             tuple(target["datasets"]),
             target["kind"],
+            filters=target.get("filters"),
             alert_rules=tuple(target["alert_rules"]),
             public=str(target.get("public", "")),
             viewport=size,

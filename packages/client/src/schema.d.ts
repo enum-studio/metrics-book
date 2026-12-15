@@ -3921,6 +3921,7 @@ export interface components {
         | "ops_write_uncertain"
         | "pages.export_off"
         | "pages.export_not_yet"
+        | "pages.filter_needed"
         | "policy_tags.lineage_untagged"
         | "private_key_refused"
         | "query_sql_too_large"
@@ -22040,11 +22041,18 @@ export interface operations {
               title: string;
             } | null;
             filter_definitions?: {
+              choices?: {
+                dataset: string;
+              };
               default?: components["schemas"]["__schema0"];
               dimension?: string;
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              /** @enum {string} */
+              needed?: "one" | "several";
+              /** @constant */
+              show?: "always";
             }[];
             filters: string[];
             /** @enum {string} */

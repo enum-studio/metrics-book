@@ -998,6 +998,12 @@ A dimension filter in `shell.yml` may set `default: DK`, one value: each page th
 lists the filter opens on it, in the web app, page reads, exports and `get_page`.
 A page that leaves the filter out of its `filters` is not narrowed. To read every
 value, clear it: `--filter country=`, or `filters: {"country": []}` in a call.
+A page's `filters` entry may be a name or `{name: market, show: always}`, which
+keeps that dimension on the bar without a value, or `{name: customer, needed: one}`
+(or `several`), which the page reads nothing without. Show the one to three
+filters people use most; mark one needed only when the page means nothing
+without it. `mb page list --json` gives `needed_filters`: pass one on every
+read and export, such as `--filter customer=Acme`, or get `pages.filter_needed`.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`

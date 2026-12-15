@@ -33,7 +33,7 @@ All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
 | `my_metrics` | optional `compare`, `limit`, `cursor` | `GET /me/metrics` |
 | `ask_question` | `resource_kind`, `resource_key`, `title`, optional `body` | `POST /questions` |
 
-`get_page` without a path lists visible Pages, each entity page with the dataset and dimensions that hold its keys and names under `parameter`; with a path it reads authorized Markdown under the page's export permissions. `my_metrics` reads the signed-in person's owned and followed metrics, with at most 25 metrics per page. Neither tool writes records or runs actions.
+`get_page` without a path lists visible Pages, each entity page with the dataset and dimensions that hold its keys and names under `parameter`, and each page that reads nothing without a filter with that filter, its dimension and dataset under `needed_filters`; with a path it reads authorized Markdown under the page's export permissions. `my_metrics` reads the signed-in person's owned and followed metrics, with at most 25 metrics per page. Neither tool writes records or runs actions.
 
 Personal alerts become active when you create them. Pass a qualified metric,
 a condition using `change`, `above` or `below`, and a metric period of

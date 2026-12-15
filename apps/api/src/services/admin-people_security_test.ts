@@ -28,6 +28,14 @@ const admin: Principal = {
   client_id: null,
 };
 
+const token = (id: string) => ({
+  kind: "oauth" as const,
+  id,
+  sessionId: "session",
+  issuedAt: Date.now(),
+  expiresAt: Date.now() + 600_000,
+});
+
 beforeAll(async () => {
   isolated = await createCliDatabase();
   owner = new pg.Pool({ connectionString: isolated.url("migrator") });
@@ -216,7 +224,20 @@ it("lists who sees a policy tag's real values by Cerbos's decision on each grant
     { ...admin, roles: ["pii_reader"] },
     { ...admin, kind: "service_account" as const, via: "api" as const },
     { ...admin, kind: "anonymous" as const, id: "anonymous" },
-    { ...admin, via: "mcp" as const, client_id: "mb-mcp" },
+    // A token's caller carries its connection (authenticate.ts): a connector's
+    // and a declared app's are refused, whatever roles the person holds.
+    {
+      ...admin,
+      via: "mcp" as const,
+      client_id: "connector",
+      connection: token("connector"),
+    },
+    {
+      ...admin,
+      via: "api" as const,
+      client_id: "app:orders",
+      connection: token("app:orders"),
+    },
   ])
     await expect(
       people.policyTagPeople(refused, randomUUID(), "pii"),

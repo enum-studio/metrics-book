@@ -23,6 +23,7 @@ type Catalog = Parameters<typeof boundPlan>[0];
 /** A catalog whose served run recorded `columns` for each relation. */
 const recording = (columns: Record<string, string[]>): Catalog =>
   ({
+    lineage: new Map(),
     recorded: {
       run: "run_1",
       relations: new Set(Object.keys(columns)),

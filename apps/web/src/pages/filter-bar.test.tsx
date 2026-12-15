@@ -220,13 +220,20 @@ it("moves focus to + Filter after removing a dimension's chip", async () => {
   expect(document.activeElement).toBe(addButton());
 });
 
-it("says so when every declared dimension is already set", async () => {
+it("leaves + Filter out when every declared dimension is already set", async () => {
   await openAt("/pages/sales/overview?country=DK");
+  expect(bar().querySelector("[data-filter-add]")).toBeNull();
+  // The shortcut then opens the chip there is.
   act(() => {
-    addButton().click();
+    window.dispatchEvent(
+      new CustomEvent("mb:filter-command", {
+        detail: { action: "add-filter" },
+      }),
+    );
   });
-  expect(popover()?.querySelectorAll(".opt-row")).toHaveLength(0);
-  expect(popover()?.textContent).toContain("Every filter is already in use");
+  expect(
+    chip("country").querySelector(".dim-open")?.getAttribute("aria-expanded"),
+  ).toBe("true");
 });
 
 it("removes a set dimension with its chip's remove button", async () => {

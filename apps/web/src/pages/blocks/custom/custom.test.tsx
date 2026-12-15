@@ -323,6 +323,11 @@ it("switches the mounted component's theme without remounting its frame", async 
   await act(() => frame.dispatchEvent(new Event("load")));
   const drawing = frame.contentDocument?.querySelector("iframe");
   expect(drawing).not.toBeNull();
+  // Named for a screen reader, with no title for the browser to show on hover.
+  for (const each of [frame, drawing]) {
+    expect(each?.getAttribute("aria-label")).toBe("Drawing");
+    expect(each?.hasAttribute("title")).toBe(false);
+  }
   const message = new Promise<unknown>((resolve) =>
     drawing?.contentWindow?.addEventListener(
       "message",

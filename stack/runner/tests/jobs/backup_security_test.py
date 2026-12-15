@@ -24,7 +24,7 @@ import testkit
 import yaml
 from docker_test_support import record_resource
 from restore_server_support import PROXY_PORT, capped_sandbox, worker_network
-from runner_support import REPOSITORY, local_operator_endpoint
+from runner_support import REPOSITORY, local_operator_endpoint, wait_until
 from testkit.cerbos import Cerbos
 from testkit.postgres import (
     INIT_SCRIPTS,
@@ -1610,6 +1610,105 @@ def recovery_network(
                 original_error.add_note(f"recovery cleanup also failed: {failure}")
 
 
+def assert_only_the_apis_own_start_rows_pass(
+    block: str, environment: dict[str, str], recovery: Database, tmp_path: Path
+) -> None:
+    """Runs the runbook's own comparison again beside rows it must refuse, and
+    beside the rows the api writes about its own passes, which it must leave out."""
+    probe = "set -euo pipefail\n" + block[block.index("RECOVERY_API_STARTED=") :]
+
+    sidecar = Path(environment["BACKUP_SIDECAR"])
+    metadata = json.loads(sidecar.read_text())
+    metadata["sentinels"]["public.audit_event"] += 1
+    one_lost = tmp_path / "one-audit-row-lost.json"
+    one_lost.write_text(json.dumps(metadata))
+
+    def compare(backup: Path = sidecar) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["/bin/bash", "-c", probe],
+            env={**environment, "BACKUP_SIDECAR": str(backup)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    request = "00000000-0000-4000-8000-000000000001"
+    own: dict[str, str | None] = {
+        "at": "now",
+        "principal_kind": "service_account",
+        "principal_id": "compile_ahead",
+        "via": "api",
+        "client_id": None,
+        "session_id": None,
+        "action": "compile_ahead",
+        "resource_kind": "compiled_sql",
+        "resource_id": "pages:boot",
+        "decision": "allow",
+        "roles": "{}",
+    }
+    insert = (
+        f"insert into audit_event (request_id, {', '.join(own)}) values "
+        f"('{request}', {', '.join(f'%({name})s' for name in own)})"
+    )
+    with psycopg.connect(recovery.url("migrator"), autocommit=True) as connection:
+
+        def passes(*rows: dict[str, str | None], backup: Path = sidecar) -> bool:
+            connection.execute(
+                "delete from audit_event where principal_id = 'compile_ahead' "
+                "or request_id = %s",
+                (request,),
+            )
+            for row in rows:
+                connection.execute(insert.encode(), {**own, **row})
+            compared = compare(backup)
+            refused = "API connection sentinel counts differ" in compared.stderr
+            assert refused == (compared.returncode != 0), compared.stderr
+            return not refused
+
+        def start_recorded() -> bool:
+            # The boot pass is recorded only when the api reaches anfra, which the
+            # recovery network does not have.
+            found = connection.execute(
+                "select 1 from audit_event where principal_id = 'compile_ahead' "
+                "and resource_id = 'pages:closed_trends'"
+            )
+            return found.fetchone() is not None
+
+        # The api's own real row, before made-up ones take its place.
+        wait_until(start_recorded, timeout_seconds=60)
+        assert compare().returncode == 0
+        closed: dict[str, str | None] = {"resource_id": "pages:closed_trends"}
+        midnight: dict[str, str | None] = {"resource_id": "pages:midnight"}
+        assert passes()
+        assert passes({})
+        assert passes({}, closed, midnight)
+        # Its own row never stands in for one the restore lost.
+        assert not passes(backup=one_lost)
+        assert not passes({}, backup=one_lost)
+        assert not passes({}, closed, midnight, backup=one_lost)
+        refused_rows: list[list[dict[str, str | None]]] = [
+            [{}, {}],
+            [closed, closed],
+            [midnight, midnight],
+            [{"at": "2026-01-01T00:00:00Z"}],
+            [{"principal_kind": "person"}],
+            [{"principal_id": "answer_warm_up"}],
+            [{"via": "browser"}],
+            [{"client_id": "mb-cli"}],
+            [{"session_id": "made-up"}],
+            [{"action": "query"}],
+            [{"resource_kind": "dataset"}],
+            [{"resource_id": "pages:catalog"}],
+            [{"resource_id": "pages:publish"}],
+            [{"resource_id": "recheck"}],
+            [{"decision": "deny"}],
+            [{"roles": "{admin}"}],
+        ]
+        for unexpected in refused_rows:
+            assert not passes(*unexpected), unexpected
+        assert passes()
+
+
 def test_encrypted_backup_round_trips_without_plaintext_files(
     backup_case: tuple[list[str], bytes],
     backup_image: str,
@@ -1831,6 +1930,9 @@ def test_encrypted_backup_round_trips_without_plaintext_files(
         assert_recovery_ownership("container", recovered_id, ".Config.Labels")
         running = docker("inspect", "--format", "{{.State.Running}}", recovered_id)
         assert running == "true"
+        assert_only_the_apis_own_start_rows_pass(
+            blocks["start-api"], recovery_environment, recovery_target, tmp_path
+        )
         # Restore errors must not put SQL literals into Postgres logs.
         with (
             psycopg.connect(

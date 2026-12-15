@@ -578,7 +578,11 @@ def test_expired_page_entity_budget_refuses_before_opening_the_api() -> None:
         page_entity(
             "http://api.invalid",
             "test-token",
-            {"parameter": "customer", "dimension": "customers.customer"},
+            {
+                "parameter": "customer",
+                "dimension": "customers.customer",
+                "datasets": ["orders"],
+            },
             deadline=0,
         )
 
@@ -671,6 +675,111 @@ def test_page_entity_uses_declared_dataset_and_requests_first_value_ascending(
         server.shutdown()
         thread.join()
         server.server_close()
+
+
+def test_page_targets_name_the_filters_a_page_reads_nothing_without() -> None:
+    from metrics_book_runner.jobs.report_previews import page_targets
+
+    needed = {"needed": "one", "datasets": ["orders", "visits"]}
+    page = {
+        "path": "customers",
+        "parent": None,
+        "audience": "everyone",
+        "sections": [],
+        "filters": ["market", "customer", "country"],
+        "filter_options": {
+            "market": {"show": "always"},
+            "customer": needed,
+            "country": needed,
+        },
+    }
+    catalog = {
+        "shell": {
+            "filters": [
+                {"name": "period", "kind": "period"},
+                {"name": "market", "kind": "dimension", "dimension": "o.market"},
+                {"name": "customer", "kind": "dimension", "dimension": "o.customer"},
+                # It opens on its default, so no value is looked up.
+                {
+                    "name": "country",
+                    "kind": "dimension",
+                    "dimension": "o.country",
+                    "default": "DK",
+                },
+            ]
+        },
+        "pages": [page, {**page, "path": "plain", "filter_options": {}}],
+    }
+    assert [p["needed_filters"] for p in page_targets(catalog, ["viewer"])] == [
+        [
+            {
+                "name": "customer",
+                "dimension": "o.customer",
+                "datasets": ["orders", "visits"],
+            }
+        ],
+        [],
+    ]
+
+
+def test_page_sample_chooses_a_needed_filters_first_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from metrics_book_runner.jobs import report_previews
+
+    records: list[list[object]] = []
+    masked: list[dict[str, str]] = []
+    asked: list[tuple[list[str], str, int]] = []
+
+    def answers(api, token, datasets, dimension, *, limit, deadline):  # type: ignore[no-untyped-def]
+        asked.append((list(datasets), dimension, limit))
+        yield {"result": {"records": records}, "masked_fields": masked}
+
+    monkeypatch.setattr(report_previews, "dimension_answers", answers)
+    entry = {
+        "path": "customers",
+        "parameter": None,
+        "datasets": ["orders", "refunds"],
+        "needed_filters": [
+            {
+                "name": "customer",
+                "dimension": "o.customer",
+                "datasets": ["orders", "visits"],
+            }
+        ],
+    }
+
+    def sample(page: dict[str, object]) -> tuple[str, dict[str, object]]:
+        return report_previews.page_sample("http://api", "t", page, deadline=1)
+
+    records[:] = [[None], [""], ["Acme"], ["Globex"]]
+    assert sample(entry) == ("customers", {"customer": ["Acme"]})
+    # Only a dataset the page reads itself is asked, never the other that
+    # holds the dimension.
+    assert asked == [(["orders"], "o.customer", 5)]
+    records[:] = [[True]]
+    assert sample(entry)[1] == {"customer": ["true"]}
+    # One the preview's address has no room for is passed over.
+    records[:] = [["\u00e6" * 200], ["\u00c6ble"]]
+    assert sample(entry)[1] == {"customer": ["\u00c6ble"]}
+    # Several share that room.
+    records[:] = [['"' * 100], ["Acme"]]
+    one = {"name": "a", "dimension": "o.customer", "datasets": ["orders"]}
+    assert sample(entry)[1] == {"customer": ['"' * 100]}
+    assert sample({**entry, "needed_filters": [one, {**one, "name": "b"}]})[1] == {
+        "a": ["Acme"],
+        "b": ["Acme"],
+    }
+    records[:] = [[None]]
+    with pytest.raises(ValueError, match="preview_filter_empty"):
+        sample(entry)
+    # A role that sees the values masked gets no picture: the api refuses a
+    # filter on a masked field.
+    records[:] = [["h_0123456789abcdef"]]
+    masked[:] = [{"field": "value", "tag": "pii", "mask": "sha256"}]
+    with pytest.raises(ValueError, match="preview_filter_empty"):
+        sample(entry)
+    assert sample({**entry, "needed_filters": []}) == ("customers", {})
 
 
 def test_template_funnel_renders_through_the_preview_renderer(

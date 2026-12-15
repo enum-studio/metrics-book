@@ -179,6 +179,36 @@ it("reads no data for an entity page with no entity chosen, and does for one ent
   ]);
 });
 
+it("reads no data for a page whose needed filter nothing fills, and does once the link names it", async () => {
+  const customer = {
+    name: "customer",
+    kind: "dimension",
+    dimension: "orders.customer",
+    needed: "one",
+  };
+  const { answer } = served;
+  served.answer = async (request) => {
+    const response = await answer?.(request);
+    if (response === undefined) throw new Error("no answer set");
+    if (request.url.endsWith("/read")) return response;
+    return Response.json({
+      ...((await response.json()) as object),
+      filters: ["customer"],
+      filter_definitions: [customer],
+    });
+  };
+  pointer("pointerover", "a");
+  await rest();
+  expect(asked.map(({ path }) => path)).toEqual(["/api/v1/pages/sales/a"]);
+  at("b").setAttribute("href", "/pages/sales/b?customer=Acme");
+  pointer("pointerout", "a", "b");
+  pointer("pointerover", "b");
+  await rest();
+  expect(reads().map(({ path }) => path)).toEqual([
+    "/api/v1/pages/sales/b/read",
+  ]);
+});
+
 it("asks for nothing when the pointer only crosses a link, or a finger touches it", async () => {
   pointer("pointerover", "a");
   await rest(REST_MS / 2);
