@@ -6,6 +6,8 @@ from functools import partial
 from pathlib import Path
 
 BASE_BRANCH = "main"
+# The checkout's own main and the last one it fetched: either can be behind.
+BASE_REFS = (f"refs/heads/{BASE_BRANCH}", f"refs/remotes/origin/{BASE_BRANCH}")
 
 
 class ChangesError(Exception):
@@ -32,13 +34,16 @@ def change_base(git: Callable[..., str]) -> str:
     merge gate points it at the last main SHA whose gate run passed, because
     one push can land several merges. Being per worktree, it never reaches the
     temporary repositories tests make. Otherwise, on a branch, main included,
-    the base is the merge base with main. A detached HEAD that main or
-    origin/main already holds is a run at a main SHA, so the base is where that
-    commit landed from: the merge base of its parents. Git does not record
-    which parent was main, and a phase that merged main before main
-    fast-forwarded to it has main second, so both sides count. A squash
-    merge's base is its one parent; a root commit's is the empty tree. A
-    shallow checkout fails, since its missing history would select nothing.
+    the base is the merge base with main or origin/main, whichever is closer to
+    HEAD: worktrees are cut from origin/main while the local main they share
+    stays behind, and measuring from that one counts what others merged since.
+    Nothing is fetched. A detached HEAD that main or origin/main already holds
+    is a run at a main SHA, so the base is where that commit landed from: the
+    merge base of its parents. Git does not record which parent was main, and a
+    phase that merged main before main fast-forwarded to it has main second, so
+    both sides count. A squash merge's base is its one parent; a root commit's
+    is the empty tree. A shallow checkout fails, since its missing history would
+    select nothing.
     """
     if git("for-each-ref", "--format=%(refname)", NAMED_BASE).strip():
         return git("rev-parse", "--verify", f"{NAMED_BASE}^{{commit}}").strip()
@@ -48,12 +53,14 @@ def change_base(git: Callable[..., str]) -> str:
             "for-each-ref",
             "--contains=HEAD",
             "--format=%(refname)",
-            f"refs/heads/{BASE_BRANCH}",
-            f"refs/remotes/origin/{BASE_BRANCH}",
+            *BASE_REFS,
         ).strip()
     )
     if not on_main:
-        return git("merge-base", "HEAD", BASE_BRANCH).strip()
+        known = git("for-each-ref", "--format=%(refname)", *BASE_REFS).split()
+        # Given several commits, git answers the best ancestor HEAD shares with
+        # any of them. With neither ref, it fails naming main.
+        return git("merge-base", "HEAD", *(known or [BASE_BRANCH])).strip()
     parents = git("rev-list", "--parents", "--max-count=1", "HEAD").split()[1:]
     if parents:
         return git("merge-base", "--octopus", *parents).strip()

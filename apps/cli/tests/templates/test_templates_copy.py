@@ -18,6 +18,7 @@ from templates_support import (
 )
 
 from metrics_book.conventions.model import DEFAULTS
+from metrics_book.project.domain_uses import Use, term_uses
 from metrics_book.templates.copy import suggested_name
 
 ORDERS_MODEL = """\
@@ -379,6 +380,61 @@ def test_a_term_file_is_copied_as_it_is_and_never_overwritten(project: Path) -> 
     assert code == 1, output
     assert "terms/cohort.md already exists" in output
     assert (project / "terms/cohort.md").read_text() == mine
+
+
+def _file_the_terms(project: Path, tmp_path: Path) -> None:
+    """Names a folder for each of the template's terms, and has the project declare
+    sales alone."""
+    template = tmp_path / "library/ecommerce"
+    (template / "terms/cohort.md").write_text(
+        TERM.replace("template:", "domain: customers.retention\ntemplate:")
+    )
+    (template / "terms/order.md").write_text(
+        TERM.replace("template:", "domain: sales.orders\ntemplate:")
+    )
+    (template / "semantic/models/orders/fct_orders.model.aml").write_text(
+        ORDERS_MODEL.replace(
+            "  @tag('term')\n", "  @tag('term')\n  @tag('domain:operations.delivery')\n"
+        )
+    )
+    (project / "access/domains.yml").write_text(
+        "domains:\n  sales:\n    owner: me@example.com\n"
+    )
+
+
+def test_a_term_is_copied_without_a_domain_the_project_does_not_declare(
+    project: Path, tmp_path: Path
+) -> None:
+    _file_the_terms(project, tmp_path)
+
+    items = copy_json(project, "cohort", "order", "is_cancelled_order")["items"]
+
+    assert [each["left_out_domains"] for each in items] == [
+        ["customers.retention"],
+        [],
+        ["operations.delivery"],
+    ]
+    # Nothing else of the file moves, and a declared domain stays.
+    assert (project / "terms/cohort.md").read_text() == TERM
+    assert "\ndomain: sales.orders\n" in (project / "terms/order.md").read_text()
+    assert items[2]["block"].startswith(
+        "  @tag('term')\n  @tag('template:ecommerce@1')\n  dimension "
+    )
+    assert term_uses(project, ()) == [
+        Use("term", "order", "sales.orders", "terms/order.md", "domain")
+    ]
+
+
+def test_a_copy_says_which_domain_it_left_out(project: Path, tmp_path: Path) -> None:
+    _file_the_terms(project, tmp_path)
+
+    code, output = copy(project, "cohort")
+
+    assert code == 0, output
+    assert (
+        "Left out the domain customers.retention, which access/domains.yml does "
+        "not declare." in output
+    )
 
 
 def test_a_report_is_copied_with_its_entry_into_a_new_meta_file(project: Path) -> None:
