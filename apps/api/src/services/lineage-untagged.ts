@@ -54,9 +54,10 @@ export type LineageFlag = {
   carried: boolean;
 };
 
+const MOST_TEXT = 1024;
 const text = (value: unknown, fallback: string) =>
   typeof value === "string" && value.length > 0
-    ? value.slice(0, 1024)
+    ? value.slice(0, MOST_TEXT)
     : fallback;
 
 /** The relations of a stored flag; null for any other shape than a list of names. */
@@ -153,8 +154,10 @@ export function flagShownTo(
   const shown = names.shows(flag.origin);
   const hidden =
     (column !== undefined && !names.shows(column)) ||
+    // One cut at the limit may end inside the origin's name.
     (!shown &&
-      flag.suggestion.toLowerCase().includes(flag.origin.toLowerCase())) ||
+      (flag.suggestion.length >= MOST_TEXT ||
+        flag.suggestion.toLowerCase().includes(flag.origin.toLowerCase()))) ||
     flag.relations === null ||
     !flag.relations.every((relation) => names.shows(relation)) ||
     names.namesHidden(flag.suggestion);

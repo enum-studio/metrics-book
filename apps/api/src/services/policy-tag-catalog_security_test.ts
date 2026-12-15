@@ -526,6 +526,39 @@ describe("a flag outside the tag pages", () => {
         expect(flag, name).toMatchObject({ origin, suggestion });
   });
 
+  it("does not take a relation the catalog does not know for the visible model its name ends in", async () => {
+    const { id, prefix } = fixture;
+    // A seed `raw_stg_orders` beside the model `stg_orders`: only a raw
+    // table's schema has that prefix in the catalog and not in dbt.
+    const seed = `raw_${prefix}_stg_orders`;
+    for (const [origin, relations] of [
+      [`${seed}.net`, [`${prefix}_fct_sales`]],
+      [seed, [`${prefix}_fct_sales`]],
+      [`${prefix}_fct_sales.net`, [`${prefix}_fct_sales`, seed]],
+    ] as const) {
+      await give([id.martSalesNet, id.customerKey, id.netSales], {
+        policy_tags_lineage_untagged: [tag],
+        policy_tags_lineage: {
+          [tag]: {
+            code: "policy_tags.lineage_untagged",
+            origin,
+            suggestion: `mb tags apply ${tag} ${seed}.net --downstream`,
+            relations,
+          },
+        },
+      });
+      for (const principal of [who(["viewer"]), visitor(), who(["admin"])])
+        for (const [name, answer] of Object.entries({
+          ...(await reads(principal)),
+          "the tag's page": (await read(principal)).shown,
+        }))
+          expect(
+            JSON.stringify(answer),
+            `${principal.kind}, ${name}, ${origin}`,
+          ).not.toContain(seed);
+    }
+  });
+
   it("names no upstream the catalog holds no node for, such as a snapshot, in a suggestion that lists it", async () => {
     const { id, prefix } = fixture;
     // The column and the origin are visible. The check could not trace the

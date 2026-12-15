@@ -99,6 +99,17 @@ describe("flagShownTo", () => {
     }
   });
 
+  it("shows no part of a hidden origin that the length limit cut", () => {
+    const origin = `payroll_${"x".repeat(1010)}`;
+    expect(
+      shownOf({
+        origin,
+        suggestion: `mb tags apply pii ${origin} --downstream`,
+        relations: ["orders"],
+      }).suggestion,
+    ).not.toContain("payroll");
+  });
+
   it("keeps the standing advice of a flag that stores no suggestion", () => {
     expect(shownOf({}).suggestion).toContain("Run mb check in the project");
   });

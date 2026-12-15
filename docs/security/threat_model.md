@@ -2514,8 +2514,9 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   and gets its names where the reader is known, so a path that forgets that
   step withholds names instead of leaking them. An upstream the catalog does
   not know is never shown as the origin, admins included. The lineage check
-  writes beside each suggestion the relations it names (`relations`), and the
-  suggestion is shown only to a reader who sees every one of them. A relation
+  writes beside each suggestion the relations it names (`relations`), other
+  than the origin, which is decided by itself as above. The suggestion is shown
+  only to a reader who sees every one of them. A relation
   without a catalog node, such as a snapshot or a seed, is listed by an id no
   reader sees, so nobody gets that suggestion from the API; `mb check` still
   gives it. A flag an older core wrote has no list: its suggestion is withheld
