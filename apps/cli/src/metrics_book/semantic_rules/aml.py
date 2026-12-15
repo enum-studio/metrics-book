@@ -22,8 +22,8 @@ BRACKETS = {"{": "}", "[": "]", "(": ")"}
 # The only escapes a string may hold. anfra reads any other `\X` its own way, and a
 # reader that read it as X would call a tag restricted in anfra open (`\s`).
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'", '"': '"', "$": "$"}
-# A comment ends at each line end JavaScript knows, as anfra's own reader may end
-# it, so nothing written after one is taken for part of the comment.
+# A comment ends at each line end JavaScript knows. anfra may end it there or
+# only at \n, so tokenize refuses one that another line end follows.
 # Every character matches something, so an unclosed string or heredoc is a lone
 # quote or @ and the parser refuses it at its line.
 TOKEN = re.compile(
@@ -304,6 +304,14 @@ def tokenize(text: str, path: Path = Path("<text>")) -> list[Token]:
             value = match["body"].strip()
         elif kind == "punct":
             kind = value
+        elif kind == "skip" and value.startswith("//"):
+            after = text[match.end() : match.end() + 2]
+            if after[:1] in ("\r", "\u2028", "\u2029") and after != "\r\n":
+                raise AmlReadError(
+                    f"{path}:{line_of(match.start())}: a // comment is followed by a "
+                    "line end other than \\n or \\r\\n, and anfra may read the next "
+                    "line as part of it; write a plain line end"
+                )
         if match.lastgroup != "skip":
             tokens.append(Token(kind, value, line_of(match.start()), match.start()))
     tokens.append(
@@ -476,6 +484,9 @@ class Parser:
                 raise self.fail(first, "tags go before a model, dataset or field only")
             elif self.peek().kind == ":":
                 self.next()
+                # Which of two anfra reads is unknown, so the block is not plain.
+                if word.text in properties:
+                    properties[SKIPPED] = []
                 properties[word.text] = self.value()
             else:
                 while self.peek().kind == "word":

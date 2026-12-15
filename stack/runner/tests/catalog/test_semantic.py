@@ -197,9 +197,10 @@ def test_a_dimension_without_a_definition_reads_the_column_of_its_name(
         ("type: 'table'", "sql: @sql {{ #SOURCE.email }} ;;"),
         ("type: 'table'", "dimension other { type: 'text' }"),
         ("type: 'table'", "definition: @sql ;;"),
-        # A comment ends at any line end anfra may end it at.
-        ("type: 'table'", "// note\r definition: @sql {{ #SOURCE.email }} ;;"),
-        ("type: 'table'", "// note\u2028 definition: @sql {{ #SOURCE.email }} ;;"),
+        # Which of two values anfra reads is unknown.
+        ("type: 'query' type: 'table'", ""),
+        ("type: 'table' table_name: 'marts.other'", ""),
+        ("type: 'table'", "label: 'A' label: 'B'"),
     ],
 )
 def test_a_dimension_is_bare_only_where_nothing_else_says_what_it_reads(
