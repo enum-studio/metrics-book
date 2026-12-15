@@ -105,7 +105,7 @@ it("lets the jobs replace the map tile set, the api read it and no one change a 
   });
 });
 
-it("holds one map tile set, its tiles in range, gzip and under 4 MiB", async () => {
+it("holds one map tile set, its tiles in range, gzip and at most 1 MiB", async () => {
   await asRole("jobs_rw", async (session) => {
     const run = await session.query<{ id: string }>(INSERT_RUN, [
       "map_tiles",
@@ -159,8 +159,7 @@ it("holds one map tile set, its tiles in range, gzip and under 4 MiB", async () 
       () => insertTile(3, 0, -1),
       () => insertTile(3, 0, 0, Buffer.alloc(0)),
       () => insertTile(3, 0, 0, Buffer.from("<html>")),
-      () =>
-        insertTile(3, 0, 0, Buffer.concat([gzip, Buffer.alloc(4 * 1024 ** 2)])),
+      () => insertTile(3, 0, 0, Buffer.concat([gzip, Buffer.alloc(1024 ** 2)])),
     ])
       expect(await refusal(refused)).toMatchObject({ code });
     await session.query("delete from map_tile_set");

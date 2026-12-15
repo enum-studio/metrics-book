@@ -7,6 +7,7 @@ import {
 } from "../access/map-tile-path.js";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { bufferedQueryResponse } from "../http/query-response.js";
 import { mapTileIndex, type MapTiles } from "../services/map-tiles.js";
 import {
   callers,
@@ -108,7 +109,8 @@ export function mapTileRoutes(
             c.req.valid("param"),
             c.get("principal"),
           );
-          return c.body(tile, 200, {
+          // In pieces, so a client that stops reading is seen to.
+          return bufferedQueryResponse(Buffer.from(tile.buffer), {
             "Content-Type": TILE_TYPE,
             // HTTP lets a server ignore Accept-Encoding, and every browser
             // takes gzip: opening a tile here would cost the api its memory.

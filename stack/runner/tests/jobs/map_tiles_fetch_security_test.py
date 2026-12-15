@@ -208,6 +208,7 @@ def test_the_deadline_and_a_stop_kill_the_child_and_what_it_started(
         "sys.stdin.readline(); send_json(out, NAMES, [])",
         "build(); totals(0)",
         "build(); totals(10**7)",
+        "build(); totals(size=2**63)",
         "build(); send_json(out, TOTALS, {'tiles': True})",
         "build(); totals(); tile(FIRST - 1)",
         "build(); totals(); tile(2**63)",

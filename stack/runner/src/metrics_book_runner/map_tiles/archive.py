@@ -37,7 +37,8 @@ BUILDS_TRIED = 14
 PARALLEL = 8
 REQUEST_BYTES = 8 * 1024**2
 GAP_BYTES = 256 * 1024
-TILE_BYTES = 4 * 1024**2
+# The largest tile of a real build is under 400 KB; the table refuses more than this.
+TILE_BYTES = 1024**2
 DIRECTORY_BYTES = 1024**2
 DIRECTORIES_BYTES = 128 * 1024**2
 DIRECTORY_PLAIN_BYTES = 16 * 1024**2

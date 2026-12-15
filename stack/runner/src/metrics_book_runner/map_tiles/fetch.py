@@ -49,6 +49,8 @@ REFUSALS = {
     codes.MAP_TILES_FETCH_REFUSED: archive.fetch_refused,
     codes.MAP_TILES_ARCHIVE_INVALID: archive.archive_invalid,
 }
+# The step that records a refused total keeps it in a bigint.
+LARGEST = 2**63 - 1
 PLAIN_TEXT = re.compile(r"[ -~]{1,200}")
 
 
@@ -139,7 +141,10 @@ class Reader:
         if (
             not isinstance(said, dict)
             or said.keys() != Totals.__dataclass_fields__.keys()
-            or any(type(size) is not int or size < 1 for size in said.values())
+            or any(
+                type(size) is not int or not 1 <= size <= LARGEST
+                for size in said.values()
+            )
         ):
             _broken("totals")
         found = Totals(**said)
