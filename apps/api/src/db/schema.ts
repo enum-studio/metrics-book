@@ -2274,11 +2274,11 @@ export const mapTile = pgTable(
     primaryKey({ columns: [table.version, table.z, table.x, table.y] }),
     check(
       "map_tile_place_check",
-      sql`${table.z} between 0 and 15 and ${table.x} between 0 and (1 << ${table.z}) - 1 and ${table.y} between 0 and (1 << ${table.z}) - 1`,
+      sql`${table.z} >= 0 and ${table.z} <= 15 and ${table.x} >= 0 and ${table.x} <= (1 << ${table.z}) - 1 and ${table.y} >= 0 and ${table.y} <= (1 << ${table.z}) - 1`,
     ),
     check(
       "map_tile_data_check",
-      sql`octet_length(${table.data}) between 1 and 4194304 and substring(${table.data} from 1 for 2) = decode('1f8b', 'hex')`,
+      sql`octet_length(${table.data}) >= 1 and octet_length(${table.data}) <= 4194304 and substring(${table.data} from 1 for 2) = decode('1f8b', 'hex')`,
     ),
   ],
 );

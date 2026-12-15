@@ -947,7 +947,9 @@ describe("every REST endpoint", () => {
     // 138: /api/v1/pages/*/opened, a page read ahead and then opened. The walk
     // above proves it refuses without a credential, and
     // rest/page-read_security_test.ts whose read it takes.
-    expect(paths.size).toBe(138);
+    // 139 and 140: /api/v1/map-tiles and one of its tiles, the street map of the
+    // places the pages name; rest/map-tiles_security_test.ts proves who reads them.
+    expect(paths.size).toBe(140);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",

@@ -124,9 +124,10 @@ it("answers a service account's key, and refuses it once revoked", async () => {
   const headers = { authorization: `Bearer ${key}` };
   for (const path of [INDEX, TILE_PATH])
     expect((await from(app, path, { headers })).status, path).toBe(200);
-  await migrator.query("update api_key set revoked_at = now() where id = $1", [
-    id,
-  ]);
+  await migrator.query(
+    "update service_account_api_key set revoked_at = now() where id = $1",
+    [id],
+  );
   for (const path of [INDEX, TILE_PATH])
     expect((await from(app, path, { headers })).status, path).toBe(401);
 });

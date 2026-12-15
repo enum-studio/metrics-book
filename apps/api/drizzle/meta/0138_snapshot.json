@@ -3754,11 +3754,11 @@
       "checkConstraints": {
         "map_tile_place_check": {
           "name": "map_tile_place_check",
-          "value": "\"map_tile\".\"z\" between 0 and 15 and \"map_tile\".\"x\" between 0 and (1 << \"map_tile\".\"z\") - 1 and \"map_tile\".\"y\" between 0 and (1 << \"map_tile\".\"z\") - 1"
+          "value": "\"map_tile\".\"z\" >= 0 and \"map_tile\".\"z\" <= 15 and \"map_tile\".\"x\" >= 0 and \"map_tile\".\"x\" <= (1 << \"map_tile\".\"z\") - 1 and \"map_tile\".\"y\" >= 0 and \"map_tile\".\"y\" <= (1 << \"map_tile\".\"z\") - 1"
         },
         "map_tile_data_check": {
           "name": "map_tile_data_check",
-          "value": "octet_length(\"map_tile\".\"data\") between 1 and 4194304 and substring(\"map_tile\".\"data\" from 1 for 2) = decode('1f8b', 'hex')"
+          "value": "octet_length(\"map_tile\".\"data\") >= 1 and octet_length(\"map_tile\".\"data\") <= 4194304 and substring(\"map_tile\".\"data\" from 1 for 2) = decode('1f8b', 'hex')"
         }
       },
       "isRLSEnabled": false
