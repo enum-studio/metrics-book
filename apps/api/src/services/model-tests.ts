@@ -10,6 +10,7 @@ import { CURRENT_CATALOG } from "./alert-source.js";
 import { servedRun, type Queryable } from "./freshness.js";
 import { VISIBLE } from "./lineage.js";
 import { servedLineageFlags } from "./lineage-flags.js";
+import { catalogNames } from "./catalog-names.js";
 import { type WithheldField, withheldEntries } from "./lineage-untagged.js";
 import {
   authorizeModelPreviewDatasets,
@@ -1048,17 +1049,26 @@ export function createModelTestsService(deps: {
               ),
             ),
           );
-          const withheld = withheldEntries(
-            new Map(
-              lineage
-                .filter(
-                  (flag) =>
-                    flag.nodeId.startsWith("dbt_column:") &&
-                    named.has(flag.column),
-                )
-                .map((flag) => [flag.column.slice(prefix.length), flag.flags]),
-            ),
+          const flagged = lineage.filter(
+            (flag) =>
+              flag.nodeId.startsWith("dbt_column:") && named.has(flag.column),
           );
+          let withheld: WithheldField[] = [];
+          if (flagged.length > 0) {
+            // A reader may see the model and not each of its columns.
+            const names = await catalogNames(db, [allowed, []]);
+            withheld = withheldEntries(
+              new Map(
+                flagged
+                  .filter((flag) => names.shows(flag.column))
+                  .map((flag) => [
+                    flag.column.slice(prefix.length),
+                    flag.flags,
+                  ]),
+              ),
+              names,
+            );
+          }
           const reportUrl = (run: string) =>
             mayReport ? `/api/v1/ops/runs/${run}` : null;
 

@@ -10,21 +10,17 @@ import {
 } from "../../shell/states";
 import { utcDateTime } from "../../shell/dates";
 import { DataRow, DataTable } from "../../shell/data-table";
+import { usePhone } from "../../shell/phone";
 import {
+  LockFix,
+  lockOrigin,
   MASKED_VALUE,
   maskedValueTitle,
   PolicyTags,
   type PolicyTagNote,
 } from "../../shell/policy-tags";
 import type { LineageNode } from "../lineage/graph";
-
-export function retryModelMaterial(attempt: number, error: Error) {
-  return (
-    attempt < 2 &&
-    error instanceof ApiError &&
-    error.kind === "model_material_busy"
-  );
-}
+import { retryModelMaterial } from "./retry";
 
 export function ModelSql({ name }: { name: string }) {
   const [mode, setMode] = useState<"raw_code" | "compiled_code">("raw_code");
@@ -83,6 +79,9 @@ export function ModelSql({ name }: { name: string }) {
 
 /** A column the catalog lists for a model, with the tags it shows the reader. */
 type CatalogColumn = NonNullable<LineageNode["columns"]>[number];
+
+/** How many rows a preview shows before "Show all". */
+const ROWS_SHOWN = 10;
 
 export function ModelPreview({
   name,
@@ -164,17 +163,9 @@ export function WithheldNote({
         {fields.map((field) => (
           <li key={`${field.field}:${field.tag}`} className="wrap-anywhere">
             <span className="font-medium text-ink">{field.field}</span> is
-            derived from {field.origin}, which carries {field.tag}, without
-            declaring it.
-            <details className="mt-0.5">
-              <summary className="cursor-pointer text-ink">How to fix</summary>
-              <span className="mt-1 block">
-                The lineage check refuses it ({field.code}). Run:
-              </span>
-              <code className="mt-1 block whitespace-pre-wrap">
-                {field.suggestion}
-              </code>
-            </details>
+            derived from {lockOrigin(field.origin)}, which carries {field.tag},
+            without declaring it.
+            <LockFix lock={field} />
           </li>
         ))}
       </ul>
@@ -193,6 +184,10 @@ function PreviewRows({
   subject: "model" | "raw table";
   catalog?: readonly CatalogColumn[];
 }) {
+  const [away, setAway] = useState(0);
+  const [every, setEvery] = useState(false);
+  const [all, setAll] = useState(false);
+  const cards = usePhone() || every;
   if (preview.isPending) return <Loading what={subject + " preview"} />;
   if (preview.isError) {
     if (preview.error instanceof ApiError) {
@@ -229,6 +224,7 @@ function PreviewRows({
       mask,
     }));
   };
+  const shown = all ? rows : rows.slice(0, ROWS_SHOWN);
   return (
     <section
       aria-label={
@@ -249,63 +245,110 @@ function PreviewRows({
       )}
       {columns.length > 0 && (
         <div className="mt-2">
+          {(away > 0 || every) && (
+            <button
+              type="button"
+              className="mb-button mb-3"
+              aria-pressed={every}
+              onClick={() => {
+                setEvery(!every);
+              }}
+            >
+              {every
+                ? "Show as a table"
+                : `Show ${String(away)} more ${away === 1 ? "column" : "columns"}`}
+            </button>
+          )}
           <DataTable
+            key={String(every)}
             label="Preview rows"
-            head={columns.map((name) => ({
-              label: name,
-              className: "whitespace-nowrap",
-              heading: (
-                <>
-                  {name}
-                  <PolicyTags tags={tagsOf(name)} className="ml-1" />
-                </>
-              ),
-              // A phone card shows the chips beside each value, without hover,
-              // on their own line under the name. The heading already
-              // announces them, so they stay out of the tab order.
-              card: (
-                <>
-                  {name}
-                  {tagsOf(name).length > 0 && (
-                    <div className="data-card-tags">
-                      <PolicyTags tags={tagsOf(name)} focusable={false} />
-                    </div>
-                  )}
-                </>
-              ),
-            }))}
+            matrix
+            give={columns
+              .map((_, index) => index)
+              .slice(1)
+              .reverse()}
+            keep={every}
+            onAway={setAway}
+            head={[
+              // A card needs a title, and no column is sure to name its row.
+              ...(cards ? ["Row"] : []),
+              ...columns.map((name) => ({
+                label: name,
+                className: "whitespace-nowrap",
+                heading: (
+                  <>
+                    {name}
+                    <PolicyTags tags={tagsOf(name)} className="ml-1" />
+                  </>
+                ),
+                // A phone card shows the chips beside each value, without hover,
+                // on their own line under the name. The heading already
+                // announces them, so they stay out of the tab order.
+                card: (
+                  <>
+                    {name}
+                    {tagsOf(name).length > 0 && (
+                      <div className="data-card-tags">
+                        <PolicyTags tags={tagsOf(name)} focusable={false} />
+                      </div>
+                    )}
+                  </>
+                ),
+              })),
+            ]}
           >
-            {rows.map((row, i) => (
+            {shown.map((row, i) => (
               <DataRow
                 key={i}
-                cells={row.map((value, j) => {
-                  const masked = masks.get(columns[j] ?? "");
-                  return (
-                    <div
-                      key={columns[j]}
-                      className="max-w-80 whitespace-normal wrap-anywhere"
-                    >
-                      {value === null ? (
-                        <span className="text-ink-muted italic">NULL</span>
-                      ) : masked ? (
-                        <span
-                          className={MASKED_VALUE}
-                          title={maskedValueTitle(masked)}
-                          data-masked-value={masked
-                            .map((entry) => entry.tag)
-                            .join(" ")}
-                        >
-                          {String(value)}
-                        </span>
-                      ) : (
-                        String(value)
-                      )}
-                    </div>
-                  );
-                })}
+                cells={[
+                  ...(cards ? [`Row ${String(i + 1)}`] : []),
+                  ...row.map((value, j) => {
+                    const masked = masks.get(columns[j] ?? "");
+                    return (
+                      <div
+                        key={columns[j]}
+                        className={
+                          cards ? "wrap-anywhere" : "max-w-80 truncate"
+                        }
+                        title={
+                          cards || value === null || masked
+                            ? undefined
+                            : String(value)
+                        }
+                      >
+                        {value === null ? (
+                          <span className="text-ink-muted italic">NULL</span>
+                        ) : masked ? (
+                          <span
+                            className={MASKED_VALUE}
+                            title={maskedValueTitle(masked)}
+                            data-masked-value={masked
+                              .map((entry) => entry.tag)
+                              .join(" ")}
+                          >
+                            {String(value)}
+                          </span>
+                        ) : (
+                          String(value)
+                        )}
+                      </div>
+                    );
+                  }),
+                ]}
               />
             ))}
           </DataTable>
+          {rows.length > shown.length && (
+            <button
+              type="button"
+              className="mb-button mt-3"
+              onClick={() => {
+                setAll(true);
+              }}
+            >
+              Show all {rows.length} rows
+            </button>
+          )}
         </div>
       )}
     </section>

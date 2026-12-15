@@ -7,7 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   changeCuration,
@@ -17,6 +17,7 @@ import {
   type TeamHome,
 } from "../api/curation";
 import { ApiError } from "../api/client";
+import { shellQuery } from "../pages/data";
 import { reportsQuery } from "../reports/data";
 import { DataRow, DataTable } from "../shell/data-table";
 import { Breadcrumbs, Select } from "../shell/page";
@@ -30,7 +31,7 @@ import {
 import { sentence } from "../shell/text";
 import { findArea, findMetric } from "../catalog/home/page";
 import { treeQuery } from "../api/catalog";
-import { assignmentsQuery, fieldOf } from "./access";
+import { fieldOf } from "./access";
 import { Page, Refused } from "./ui";
 
 type Item = Extract<CurationChange, { kind: "replace" }>["items"][number];
@@ -67,6 +68,8 @@ function Editor({ initial }: { initial: TeamHome }) {
     mutationFn: changeCuration,
     onSuccess: async (result) => {
       load(result.diff.after);
+      // The team switcher goes by the heading.
+      void client.invalidateQueries({ queryKey: shellQuery.queryKey });
       await client.invalidateQueries({ queryKey: ["curation"] });
     },
   });
@@ -332,121 +335,200 @@ function Editor({ initial }: { initial: TeamHome }) {
   );
 }
 
+/** A home saved for a role that is no team: what it holds, and Clear. */
+function Leftover({ home }: { home: TeamHome }) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const clear = useMutation({
+    mutationFn: () =>
+      changeCuration({
+        kind: "clear",
+        role: home.role,
+        revision: home.revision,
+      }),
+    onSuccess: () => navigate({ to: "/admin/curation" }),
+    onSettled: () => client.invalidateQueries({ queryKey: ["curation"] }),
+  });
+  return (
+    <section
+      aria-label={`Clear ${sentence(home.role)}`}
+      className="flex flex-col items-start gap-3"
+    >
+      <h2 className="section-title" title={home.role}>
+        Home page
+      </h2>
+      <p className="max-w-(--measure) text-ink-secondary">
+        {sentence(home.role)} is an access role, not a team. People who hold it
+        see this until you clear it.
+      </p>
+      {home.items.length > 0 && (
+        <ul aria-label="Home items">
+          {home.items.map((item) => (
+            <li key={item.id}>{item.label}</li>
+          ))}
+        </ul>
+      )}
+      <button
+        className="mb-button"
+        type="button"
+        disabled={clear.isPending}
+        onClick={() => {
+          clear.mutate();
+        }}
+      >
+        Clear home
+      </button>
+      <Refused error={clear.error} />
+    </section>
+  );
+}
+
+const nameOf = (home: TeamHome) => home.heading ?? sentence(home.role);
+
 export default function Curation() {
   const { team } = getRouteApi(
     "/shell/notree/administration/admin/curation",
   ).useSearch();
   const teams = useQuery(teamsQuery);
   const editors = useQuery(alertEditorsQuery);
-  const rules = useQuery(assignmentsQuery);
   const detail = useQuery({
     queryKey: ["curation", "team", team],
     queryFn: team === undefined ? skipToken : () => readTeam(team),
     enabled: team !== undefined,
   });
-  const error = teams.error ?? rules.error ?? detail.error;
+  // A role that is no team and has no home may still have alert editors.
+  const noHome =
+    detail.error instanceof ApiError &&
+    detail.error.kind === "curation.unknown_team";
+  const editorsOnly =
+    noHome && editors.data?.teams.some((each) => each.role === team) === true;
+  const error =
+    teams.error ??
+    (noHome && !editors.isSuccess ? editors.error : null) ??
+    (editorsOnly || (noHome && editors.isPending) ? null : detail.error);
+  const selected = detail.data?.sections[0];
+  const title =
+    team === undefined
+      ? "Teams"
+      : selected === undefined
+        ? sentence(team)
+        : nameOf(selected);
+  const table = (label: string, homes: TeamHome[]) => (
+    <DataTable
+      label={label}
+      head={[
+        "Team",
+        "Items",
+        "Alert editors",
+        { label: "Team alerts", className: "text-right" },
+      ]}
+    >
+      {homes.map((home) => {
+        const editorSet = editors.data?.teams.find(
+          (each) => each.role === home.role,
+        );
+        // Say "Not available" only once the editors read has failed, not while loading.
+        const missing = editors.isError ? "Not available" : "";
+        return (
+          <DataRow
+            key={home.role}
+            cells={[
+              <Link
+                key="role"
+                title={home.role}
+                to="/admin/curation"
+                search={{ team: home.role }}
+                className="link"
+              >
+                {nameOf(home)}
+              </Link>,
+              home.item_count,
+              editorSet ? (
+                editorSet.editors.length ? (
+                  editorNames(editorSet.editors)
+                ) : (
+                  <span className="text-meta text-ink-muted">None yet</span>
+                )
+              ) : (
+                missing
+              ),
+              editorSet ? (
+                <Link className="link" to="/settings/alerts">
+                  {editorSet.team_alert_count}
+                </Link>
+              ) : (
+                missing
+              ),
+            ]}
+          />
+        );
+      })}
+    </DataTable>
+  );
   const body = () => {
     if (isRefusal(error)) return <Refused error={error} />;
     if (error !== null) return <ErrorState error={error} />;
-    if (!teams.isSuccess || !rules.isSuccess)
-      return <Loading what="team homes" />;
-    // Say "Not available" only once the editors read has failed, not while loading.
-    const unavailable = editors.isError ? "Not available" : "";
-    const roles = [
-      ...new Set([
-        ...rules.data.assignments.flatMap((rule) => rule.roles),
-        ...teams.data.map((home) => home.role),
-      ]),
-    ].sort();
-    const homes = teams.data;
-    const assignments = rules.data.assignments;
-    const selected = detail.data?.sections[0];
-    return team !== undefined ? (
-      detail.isPending || selected === undefined ? (
+    if (!teams.isSuccess) return <Loading what="team homes" />;
+    if (team !== undefined && editorsOnly) return <AlertEditors role={team} />;
+    if (team !== undefined)
+      return detail.isPending || selected === undefined ? (
         <Loading what="the team" />
       ) : (
         <>
-          <Editor key={team} initial={selected} />
-          <AlertEditors role={team} />
+          {selected.declared ? (
+            <Editor key={team} initial={selected} />
+          ) : (
+            <Leftover home={selected} />
+          )}
+          {(selected.declared ||
+            editors.data?.teams.some((each) => each.role === team)) && (
+            <AlertEditors role={team} />
+          )}
         </>
-      )
-    ) : (
+      );
+    const declared = teams.data.filter((home) => home.declared);
+    // What was saved for a role that is no team, until an admin removes it.
+    const homes = teams.data.filter((home) => !home.declared);
+    const left = [
+      ...homes,
+      ...(editors.data?.teams ?? [])
+        .filter(
+          (each) =>
+            !each.declared && !homes.some((home) => home.role === each.role),
+        )
+        .map(({ role }): TeamHome => ({
+          role,
+          heading: null,
+          revision: "0",
+          items: [],
+          item_count: 0,
+          declared: false,
+        })),
+    ];
+    return (
       <>
-        {roles.length > 0 && (
-          <DataTable
-            label="Teams"
-            head={[
-              "Team",
-              "Heading",
-              "Items",
-              "Alert editors",
-              { label: "Team alerts", className: "text-right" },
-            ]}
-          >
-            {roles.map((role) => {
-              const home = homes.find((each) => each.role === role);
-              const editorSet = editors.data?.teams.find(
-                (each) => each.role === role,
-              );
-              return (
-                <DataRow
-                  key={role}
-                  cells={[
-                    <Link
-                      key="role"
-                      title={role}
-                      to="/admin/curation"
-                      search={{ team: role }}
-                      className="link"
-                      aria-label={`Edit ${sentence(role)}`}
-                    >
-                      {sentence(role)}
-                    </Link>,
-                    home?.heading ?? "No heading set",
-                    home?.item_count ?? 0,
-                    editorSet ? (
-                      editorSet.editors.length ? (
-                        editorNames(editorSet.editors)
-                      ) : (
-                        <span className="text-meta text-ink-muted">
-                          None yet
-                        </span>
-                      )
-                    ) : (
-                      unavailable
-                    ),
-                    editorSet ? (
-                      <Link className="link" to="/settings/alerts">
-                        {editorSet.team_alert_count}
-                      </Link>
-                    ) : (
-                      unavailable
-                    ),
-                  ]}
-                />
-              );
-            })}
-          </DataTable>
+        {declared.length > 0 ? (
+          table("Teams", declared)
+        ) : (
+          <EmptyState title="No teams yet">
+            This project declares its teams in shell.yml, as teams: on a group
+            of pages.
+          </EmptyState>
         )}
         {editors.isPending && <Loading what="alert editors" />}
         <RequestFailure error={editors.error} />
-        {!rules.data.complete && (
-          <p className="page-note">
-            Only the first {assignments.length} access rules supplied role
-            suggestions.
-          </p>
-        )}
-        {roles.length === 0 && (
-          <EmptyState title="No teams yet">
-            Give a person a role in People first.
-          </EmptyState>
+        {left.length > 0 && (
+          <section className="flex flex-col gap-3" aria-label="Not a team">
+            <h2 className="section-title">Not a team</h2>
+            {table("Not a team", left)}
+          </section>
         )}
       </>
     );
   };
   return (
     <Page
-      title={team === undefined ? "Teams" : sentence(team)}
+      title={title}
       note={
         team === undefined
           ? "Choose what each team sees first. Curation grants no access."
@@ -461,7 +543,7 @@ export default function Curation() {
             ? []
             : [
                 {
-                  label: sentence(team),
+                  label: title,
                   link: { to: "/admin/curation" as const, search: { team } },
                 },
               ]),

@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { byTier } from "@metrics-book/charts";
 import type { Authorizer } from "../access/authorize.js";
+import { teamSuggestion } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { ReportCatalog } from "../access/report-catalog.js";
 import { createPersonAccess } from "./access-management.js";
@@ -77,7 +78,15 @@ const slot = z
   ])
   .meta({ id: "CurationSlot" });
 export const teamHome = storedHome
-  .extend({ items: z.array(slot), item_count: z.number() })
+  .extend({
+    items: z.array(slot),
+    item_count: z.number(),
+    declared: z
+      .boolean()
+      .describe(
+        "False for a role that shell.yml does not declare as a team. Its saved home still shows to the people who hold the role, and an admin can only clear it.",
+      ),
+  })
   .meta({ id: "TeamHome" });
 export const curationRead = z
   .object({
@@ -120,8 +129,30 @@ export function createTeamCuration(deps: {
   ) => Promise<readonly { path: string; title: string }[]>;
   /** What the project serves; links follow it. */
   ui: Ui;
+  /** The teams the project declares, in its order (declaredTeams). */
+  teams: readonly string[];
 }) {
-  const { ui } = deps;
+  const { ui, teams } = deps;
+  const unknownTeam = (role: string) =>
+    new ServiceError(
+      400,
+      "curation.unknown_team",
+      "Only a team the project declares has a home.",
+      undefined,
+      {
+        field: "role",
+        value: role,
+        rule: "a team named in teams: of a shell.yml group",
+        suggestion: teamSuggestion(teams),
+      },
+    );
+  /** The project's order; a home left for another role comes after, by name. */
+  const place = (role: string) => {
+    const at = teams.indexOf(role);
+    return at < 0 ? teams.length : at;
+  };
+  const inOrder = (left: string, right: string) =>
+    place(left) - place(right) || (left < right ? -1 : left > right ? 1 : 0);
   const run = createPersonAccess(deps);
   const limiter = createRateLimiter(deps.pool);
   async function visibility(principal: Principal) {
@@ -264,6 +295,7 @@ export function createTeamCuration(deps: {
         ? items
         : items.map((item, position) => ({ ...item, position })),
       item_count: items.length,
+      declared: teams.includes(home.role),
     };
   }
   return {
@@ -280,6 +312,12 @@ export function createTeamCuration(deps: {
               "invalid_body",
               "Send a typed replace or clear at an explicit revision.",
             );
+          // Clearing stays open, so a home left from before can be removed.
+          if (
+            parsed.data.kind === "replace" &&
+            !teams.includes(parsed.data.role)
+          )
+            throw unknownTeam(parsed.data.role);
           return { ...parsed.data, visibility: await visibility(person) };
         },
         async (
@@ -396,18 +434,41 @@ export function createTeamCuration(deps: {
           const resolve = await resolver(client, query.visibility);
           const { rows } = await client.query<{ home: unknown }>(
             `select curation_snapshot(role) as home from team_home where ($1::boolean or role=any($2::text[]))
-           and ($3::text is null or role collate "C">$3) and ($4::text is null or role=$4) order by role collate "C"`,
-            [manage, person.roles, query.cursor ?? null, role ?? null],
+           and ($3::text is null or role=$3)`,
+            [manage, person.roles, role ?? null],
           );
-          let sections = rows
-            .map(({ home }) => redact(storedHome.parse(home), resolve, manage))
+          const homes = rows
+            .map(({ home }) => storedHome.parse(home))
+            // A cleared home of a role that is no team has nothing to show or remove.
+            .filter(
+              (home) =>
+                teams.includes(home.role) ||
+                home.heading !== null ||
+                home.items.length > 0,
+            );
+          // An admin sees every team, the ones nobody has curated included.
+          if (manage)
+            for (const team of teams)
+              if (
+                (role == null || role === team) &&
+                !homes.some((home) => home.role === team)
+              )
+                homes.push({
+                  role: team,
+                  heading: null,
+                  revision: "0",
+                  items: [],
+                });
+          const { cursor } = query;
+          const sections = homes
+            .filter(
+              (home) => cursor === undefined || inOrder(home.role, cursor) > 0,
+            )
+            .sort((left, right) => inOrder(left.role, right.role))
+            .map((home) => redact(home, resolve, manage))
             .filter((home) => manage || home.items.length > 0);
-          if (typeof role === "string" && sections.length === 0) {
-            if (!manage) throw unavailableTarget();
-            sections = [
-              { role, heading: null, revision: "0", items: [], item_count: 0 },
-            ];
-          }
+          if (typeof role === "string" && sections.length === 0)
+            throw manage ? unknownTeam(role) : unavailableTarget();
           const limit = role === undefined ? sections.length : query.limit;
           await client.query("select curation_read($1,$2,$3,$4,$5,$6)", [
             person.id,

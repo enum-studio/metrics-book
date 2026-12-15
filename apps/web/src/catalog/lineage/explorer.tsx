@@ -281,14 +281,11 @@ export function Explorer({
         </EmptyState>
       );
     return (
-      <>
-        <DataFreshnessDetails freshness={query.data.root.data_freshness} />
-        <InspectNode
-          key={query.data.root.id}
-          node={query.data.root}
-          view={modelView}
-        />
-      </>
+      <InspectNode
+        key={query.data.root.id}
+        node={query.data.root}
+        view={modelView}
+      />
     );
   }
   return (
@@ -296,7 +293,8 @@ export function Explorer({
       className={`lineage ${compact ? "lineage-compact" : ""}`}
       aria-label="Lineage"
     >
-      {!compact && (
+      {/* A model's overview says how fresh it is, and each card here too. */}
+      {!compact && query.data?.root?.node_kind !== "dbt_model" && (
         <DataFreshnessDetails
           freshness={query.data?.root?.data_freshness}
           currentNode={query.data?.root?.id}

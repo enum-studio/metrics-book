@@ -6,7 +6,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { sourcesQuery } from "../pipelines/queries";
 import { utcDateTime } from "../../shell/dates";
 
-afterEach(close);
+afterEach(() => {
+  close();
+  vi.unstubAllGlobals();
+});
 const name = "int_orders";
 const id = "dbt_model:" + name;
 const measured = "2026-11-24T10:15:30Z";
@@ -74,25 +77,30 @@ it("shows published preview rows including zero and null and the capture time", 
   expect(
     Array.from(
       document.querySelectorAll(
-        "main tbody tr.data-row > th, main tbody tr.data-row .data-value",
+        '[aria-label="Model data preview"] tbody tr.data-row > th, [aria-label="Model data preview"] tbody tr.data-row .data-value',
       ),
       (c) => c.textContent,
     ),
   ).toEqual(["0", "NULL"]);
-  expect(document.querySelector<HTMLTimeElement>("main time")?.dateTime).toBe(
-    measured,
-  );
+  expect(
+    document.querySelector<HTMLTimeElement>(
+      '[aria-label="Model data preview"] time',
+    )?.dateTime,
+  ).toBe(measured);
 });
 it("marks a masked preview column with its tag and the mask the reader gets", async () => {
-  await openView("preview", (client) => {
+  const seed = (client: QueryClient) => {
     client.setQueryData(["catalog", "model-preview", name], {
       columns: ["quantity", "order_key"],
       rows: [[1, "h_3f9a1c27e0b4d855"]],
       captured_at: measured,
       masked_fields: [{ field: "order_key", tag: "pii", mask: "sha256" }],
     });
-  });
-  const headers = Array.from(document.querySelectorAll("main thead th"));
+  };
+  await openView("preview", seed);
+  const headers = Array.from(
+    document.querySelectorAll('[aria-label="Model data preview"] thead th'),
+  );
   expect(headers[0]?.querySelector("[data-policy-tag]")).toBeNull();
   const chip = headers[1]?.querySelector("[data-policy-tag]");
   expect(chip?.getAttribute("data-policy-tag")).toBe("pii");
@@ -101,8 +109,15 @@ it("marks a masked preview column with its tag and the mask the reader gets", as
       ?.querySelector("[data-policy-tag-mask]")
       ?.getAttribute("data-policy-tag-mask"),
   ).toBe("sha256");
+  close();
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(width < 640px)",
+  }));
+  await openView("preview", seed);
   // A phone card writes the chips beside the value, not only in the heading.
-  const cell = document.querySelectorAll("main tr.data-row td")[0];
+  const cell = document.querySelectorAll(
+    '[aria-label="Model data preview"] tr.data-row td',
+  )[1];
   const card = cell?.querySelector(".data-card-label [data-policy-tag]");
   expect(card?.getAttribute("data-policy-tag")).toBe("pii");
   expect(cell?.querySelector(".data-card-label")?.textContent).toContain(
@@ -110,7 +125,7 @@ it("marks a masked preview column with its tag and the mask the reader gets", as
   );
 });
 it("retains the latest measured profile and date when a later request fails", async () => {
-  await openView("columns", (client) => {
+  await openView("preview", (client) => {
     client.setQueryData(["catalog", "model-profile", name], {
       can_request: true,
       pending: false,
@@ -131,9 +146,10 @@ it("retains the latest measured profile and date when a later request fails", as
       },
     });
   });
-  expect(document.querySelector<HTMLTimeElement>("main time")?.dateTime).toBe(
-    measured,
-  );
+  expect(
+    document.querySelector<HTMLTimeElement>('[aria-label="Model columns"] time')
+      ?.dateTime,
+  ).toBe(measured);
   expect(document.querySelector("main")?.textContent).toContain(
     "50 sampled rows",
   );
@@ -144,14 +160,14 @@ it("retains the latest measured profile and date when a later request fails", as
   // dialog keeps the counts.
   expect(
     Array.from(
-      document.querySelectorAll("main thead th"),
+      document.querySelectorAll('[aria-label="Model columns"] thead th'),
       (c) => c.textContent,
     ),
   ).toEqual(["Column", "Type", "Description", "Distinct", "Distribution"]);
   expect(
     Array.from(
       document.querySelectorAll(
-        "main tbody tr.data-row > th, main tbody tr.data-row .data-value",
+        '[aria-label="Model columns"] tbody tr.data-row > th, [aria-label="Model columns"] tbody tr.data-row .data-value',
       ),
       (c) => c.textContent,
     ).slice(-2),
@@ -188,7 +204,7 @@ it("retains the latest measured profile and date when a later request fails", as
 });
 
 it("shows the declared column role and excludes an incompatible baseline", async () => {
-  await openView("columns", (client) => {
+  await openView("preview", (client) => {
     client.setQueryData(["catalog", "model-profile", name], {
       can_request: true,
       pending: false,
@@ -216,9 +232,10 @@ it("shows the declared column role and excludes an incompatible baseline", async
       comparison: { status: "incomparable", previous: null },
     });
   });
-  expect(document.querySelector("main tbody td")?.textContent).toBe(
-    "varcharIdentifier",
-  );
+  expect(
+    document.querySelector('[aria-label="Model columns"] tbody td')
+      ?.textContent,
+  ).toBe("varcharIdentifier");
   expect(document.querySelector("main")?.textContent).toContain(
     "previous profile used a different",
   );
@@ -408,7 +425,7 @@ it("opens ordinary raw columns without starting a demo profile request", async (
 });
 
 it("shows each category's measured count and share of the entire sample", async () => {
-  await openView("columns", (client) => {
+  await openView("preview", (client) => {
     client.setQueryData(["catalog", "model-profile", name], {
       can_request: false,
       pending: false,
@@ -667,7 +684,7 @@ it.each([
     text: ["Some statistics are withheld to protect small groups."],
   },
 ])("shows the right statistics and denominator for $role", async (fixture) => {
-  await openView("columns", (client) => {
+  await openView("preview", (client) => {
     client.setQueryData(["catalog", "model-profile", name], {
       can_request: false,
       pending: false,
@@ -827,7 +844,9 @@ it("states a lock every column shares once above the table, with each column's f
   ]);
   // Each row says only which tag locks it.
   const rows = Array.from(
-    document.querySelectorAll('main tbody [data-policy-tag-lock="pii"]'),
+    document.querySelectorAll(
+      '[aria-label="Model columns"] tbody [data-policy-tag-lock="pii"]',
+    ),
     (chip) => chip.textContent,
   );
   expect(rows).toEqual(["Locked: pii", "Locked: pii"]);
@@ -861,9 +880,43 @@ it("shows every column's tags to a reader who may unmask them", async () => {
       captured_at: measured,
     });
   });
-  const headers = Array.from(document.querySelectorAll("main thead th"));
+  const headers = Array.from(
+    document.querySelectorAll('[aria-label="Model data preview"] thead th'),
+  );
   expect(headers[1]?.querySelector("[data-policy-tag]")?.textContent).toBe(
     "pii",
   );
   expect(document.querySelector("main [data-masked-value]")).toBeNull();
+});
+
+it("shows ten preview rows until asked for all, and numbers a phone's cards", async () => {
+  const seed = (client: QueryClient) => {
+    client.setQueryData(["catalog", "model-preview", name], {
+      columns: ["is_paid"],
+      rows: Array.from({ length: 12 }, () => [true]),
+      captured_at: measured,
+    });
+  };
+  const rows = () =>
+    Array.from(
+      document.querySelectorAll(
+        '[aria-label="Model data preview"] tr.data-row',
+      ),
+      (row) => row.textContent,
+    );
+  await openView("preview", seed);
+  expect(rows()).toEqual(Array(10).fill("true"));
+  const button = Array.from(document.querySelectorAll("main button")).find(
+    (each) => each.textContent === "Show all 12 rows",
+  ) as HTMLButtonElement | undefined;
+  act(() => {
+    button?.click();
+  });
+  expect(rows()).toHaveLength(12);
+  close();
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(width < 640px)",
+  }));
+  await openView("preview", seed);
+  expect(rows()[0]).toContain("Row 1");
 });

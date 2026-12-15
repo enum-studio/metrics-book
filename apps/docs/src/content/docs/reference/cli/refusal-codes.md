@@ -234,6 +234,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.narrow_by_tagged` | current |
 | `policy_tags.new_locks_held` | current |
 | `policy_tags.package_hook` | current |
+| `policy_tags.query_name_capital` | current |
 | `policy_tags.rollback_unrecorded` | current |
 | `policy_tags.split_by_tagged` | current |
 | `policy_tags.target_untagged` | current |
@@ -355,6 +356,7 @@ and add a line under Changes. Do not delete the row.
 | `curation.invalid_home` | current |
 | `curation.item_replaced` | current |
 | `curation.target_unavailable` | current |
+| `curation.unknown_team` | current |
 | `currency_unknown` | current |
 | `data_source_environment_reference` | current |
 | `dev.chain_running` | current |
@@ -890,6 +892,15 @@ target the run ledger no longer holds is refused in every project, because
 the switch cannot record its intent against it.
 Publish a new run with `mb run chain` instead.
 
+`policy_tags.query_name_capital`: field `<file>:<name>`, value the name. A
+query in a block, report or page gives a field a name with a capital letter, as
+in `hasAccess: dim_members.has_access`. In a project that declares a policy tag
+the api refuses that query for everyone, with `invalid_query`, because Postgres
+and DuckDB read a capital differently. Write the suggested name, such as
+`has_access`, wherever the query and its script use it. The check reads only AQL
+that is written out: a name a script puts together when it runs is refused by the
+api alone.
+
 `policy_tags.split_by_tagged`, a warning that never fails the check: field
 `records/<type>.yml:split_by.<metric>`, value the split key. A budget splits
 a metric by a breakdown that `metric_values.yml` binds to a dimension carrying
@@ -1070,6 +1081,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   page's `hint:`: at most 400 characters, and on a section only beside a title.
   `pages.prose_block` added. `mb check` refuses a `prose` block on a page that is
   not a guide when `conventions.yml` sets `pages: {prose_blocks: guides_only}`.
+- 2026-12-15: `curation.unknown_team` added. A home belongs to a team
+  `shell.yml` declares under `teams:` on a group. Use one of the names in
+  `suggestion`, or declare the team. `alert_editors.unknown_team` now follows
+  the same list.
 - 2026-12-15: `policy_tags.new_locks_held` added. A chain that would lock columns
   readers use today stops before publish, and the served run keeps serving.
 - 2026-12-15: `policy_tags.later_run_unread` added, a warning. `mb check`

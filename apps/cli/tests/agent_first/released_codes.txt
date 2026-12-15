@@ -206,6 +206,7 @@ conventions.unknown
 curation.invalid_home
 curation.item_replaced
 curation.target_unavailable
+curation.unknown_team
 currency_unknown
 data_source_environment_reference
 dbt_child_timeout
@@ -460,6 +461,7 @@ policy_tags.mask_type
 policy_tags.narrow_by_tagged
 policy_tags.new_locks_held
 policy_tags.package_hook
+policy_tags.query_name_capital
 policy_tags.rollback_unrecorded
 policy_tags.split_by_tagged
 policy_tags.target_untagged

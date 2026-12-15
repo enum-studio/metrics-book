@@ -717,6 +717,8 @@ an access change too: an agent runs it only when a person tells them to, and
 gives the link to that person alone.
 
 Read team homes with `mb curation home --json` or `mb curation teams view ROLE`.
+A team is a role named under `teams:` on a group in `shell.yml`; only those have
+a home, alert editors and team alerts. Access roles such as viewer are no teams.
 Agents do not run curation-changing commands unless a person tells them to.
 Curation writes use the same explicit access:write grant and local dry-run.
 Restore requires fresh sign-in and resolves curation against served definitions.
@@ -1211,9 +1213,11 @@ report that prints on one A4 page, draw it as one `custom` block with
 `Download PDF` button instead of the Export menu.
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
 from a click, `Anfra.block.open(key)` opens the page for the key at its own
-address with the page's filters. The block names only the key. `mb check`
-refuses a link that is not an entity page of the project
-(`pages.unknown_page`).
+address with the page's filters. The block names only the key. To open
+more than one kind of page, list the others in `links:` and call
+`Anfra.block.open(key, "people/[member]")` with the page written exactly as
+declared; any other page is refused. `mb check` refuses a link or a link in
+`links` that is not an entity page of the project (`pages.unknown_page`).
 
 ### The Metrics Book
 

@@ -1036,8 +1036,12 @@ file and grants no read or write operation.
   The host posts to the existing authenticated actions endpoint, which decides
   and audits as usual.
   `block.open` crosses the same way and changes only the address. The host
-  builds the path from the block's `link` in the page file and one key of at
-  most 512 characters, written as one path segment; a control character and a
+  builds the path from the block's `link`, or from one of its `links`, in the
+  page file and one key of at most 512 characters, written as one path segment.
+  A script may name which declared page a key opens, as text compared whole
+  against the declared pages: a page that is not declared, or any type but
+  text, is refused, and the host never builds a page from what it names. A
+  control character and a
   key of one or two dots are refused. So a script chooses no other folder, host
   or query, but a key that spells the name of a page in that folder opens it.
   It requires the same transient activation, and a block refuses a second call
@@ -2503,9 +2507,19 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   or metric. A declassify reason that names one is left out the same way. A
   reason can still describe a hidden thing in other words, so authors are told
   that reasons are readable by whoever sees the column, the anonymous demo
-  included. Whether a tag is masked for the caller is Cerbos's decision for
-  that caller. The roles that see the real values are asked of Cerbos one role
-  at a time, as for a principal holding only that role, so the answer says what
+  included. The same rule (`flagShownTo` in `services/lineage-untagged.ts`)
+  covers every other answer that says why a column is locked: the lineage
+  walks, the dataset and metric reads, `withheld_fields`, and the refusal of a
+  query, a stored result or a page export. A refusal is thrown naming nothing
+  and gets its names where the reader is known, so a path that forgets that
+  step withholds names instead of leaking them. An upstream the catalog does
+  not know is never shown as the origin, admins included. A suggestion that
+  lists several upstreams can still name a relation the catalog holds no node
+  for, such as a snapshot. The ops health read is not covered: it gives
+  `ops_reader` and administrators the lineage check's own message. Whether a
+  tag is masked for the caller is Cerbos's decision for that caller. The roles
+  that see the real values are asked of Cerbos one role at a time, as for a
+  principal holding only that role, so the answer says what
   each role's policy allows and not what an account attribute adds. Signed-in
   callers see the names of those roles and never who holds them: a role's name
   must hold no private detail. The tag's owner follows the rule of a metric's
@@ -3725,7 +3739,8 @@ from runtime resolution to the merge.
   before anfra runs; a stored answer, CSV or page export file read after a
   flag appears is refused, since the placement digest covers flags; previews
   and profiles withhold the column, at capture and at read, and list it under
-  `withheld_fields` with its code, origin and suggestion; test details stay
+  `withheld_fields` with its code, origin and suggestion, the last two only
+  as far as the reader may see what they name; test details stay
   at status; a sync over it is refused with the same code, which migration
   0094 lets `sync_decide` record. A column only the warehouse reports that the
   check cannot trace takes every project tag, not only those above its model.
@@ -6835,9 +6850,16 @@ guard in Phase 7.
     DuckDB's 1.5 format, and a test refuses a format newer than the version
     anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the
-    worker wrote. Start and rollback hash the whole file against it before the
-    manifest names it, outside the serving lock, then check under the lock that
-    the path still is the inode that was hashed, unchanged, worker-owned with
+    worker wrote, and the file's device, inode, size, mtime and ctime, read
+    right after the copy and before anything opened it. Start and rollback take a
+    file with exactly that inode state as the bytes that were hashed, without
+    reading it: the kernel moves the ctime on every write, chmod, link and
+    rename of the file, and setting it back takes the host's clock or its raw
+    disk. (Linux before 6.13 takes the ctime from a clock tick of a few
+    milliseconds, so a write in the same tick as that read would not show. Only
+    uid 1001 and root could make it.) They hash any other file whole before the manifest names it. Both
+    happen outside the serving lock; then they check under the lock that
+    the path still is the inode that was checked, unchanged, worker-owned with
     one link and closed to writes, and the only entry of a real folder that is
     too. DuckDB replays a `serve.duckdb.wal` beside the file even when it opens
     it read-only, so a log there would run as SQL without changing the digest. A
@@ -6847,12 +6869,14 @@ guard in Phase 7.
     empty marts, as any lost catalog does, and raises the
     `serving_catalog_missing` alert. A publish retried on an installed run
     refuses with `export_changed` instead.
-  - The digest catches damage and a restore that mixed two volumes. It is no
-    signature: the record is on the same volume, and whoever can rewrite both,
-    uid 1001 or root, can serve other tables.
+  - The digest catches a changed file and a restore that mixed two volumes. A
+    disk that returns other bytes with no write goes unnoticed at a start or a
+    rollback. It is no signature: the record is on the same volume, and whoever
+    can rewrite both, uid 1001 or root, can serve other tables.
   - Between two checks, nothing but uid 1001 and root can change the file, as
     with the Parquet. A disk that corrupts served bytes in place is not noticed
-    until the next start, rollback or publish. The serving observer checks only
+    by a start or a rollback while the inode state is unchanged. Only a retried
+    publish of that run reads the file again. The serving observer checks only
     that the file is there and not empty.
   - Memory and scratch disk. The manifest's path also carries a memory limit, a
     scratch folder and that folder's largest size
@@ -9513,6 +9537,18 @@ Cerbos and Postgres (B2), the maintaining agent (B9), and VM recovery (B10).
 - **Asset.** `team_home` and `team_home_item` hold headings, order and stable
   references. They hold no numbers, definitions or permissions. Forged entries
   could steer a reader or leak a restricted name if resolution skipped access.
+- **Declared teams, 15 December 2026.** Only a role `shell.yml` names as a team
+  gets a home, alert editors or new team alerts, and only such a team receives
+  a question by its owner tag. The service checks it after the Cerbos decision,
+  so a caller without the permission learns no team names from the refusal, and
+  an alert editor, who is no admin, only those of their own teams. The shell
+  gives the heading of a team's home to the people in the team, whichever client
+  they read through and also when the home has nothing they may see, and to an
+  admin for every team the shell shows. Service accounts and anonymous visitors
+  get none. An admin may appoint an alert editor for a role that is no team while
+  it has alerts, since only an editor can delete one. It
+  narrows what could be written before and opens nothing. Removing what another
+  role has left stays allowed, with the same checks and audit.
 - **B1/B2.** Browser and CLI call one service with current database roles.
   Each route checks its own credential. Membership permits filtered team reads;
   management requires the access design's `admin/read_access` or

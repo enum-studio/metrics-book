@@ -640,6 +640,25 @@ export type PageCatalog = z.infer<typeof catalog>;
 export function catalogUi(catalog: PageCatalog | undefined): Ui {
   return catalog?.shell.ui ?? DEFAULT_UI;
 }
+/**
+ * The teams the project declares: the role names on `teams:` of the groups in
+ * shell.yml, in the order their first group stands there. Every other role
+ * gives access and is never a team. Services take this list as a required
+ * `teams`, so the screens, the CLI and the checks mean the same teams.
+ */
+export const declaredTeams = (catalog: {
+  shell: { groups: readonly { teams?: readonly string[] | undefined }[] };
+}): readonly string[] => [
+  ...new Set(catalog.shell.groups.flatMap(({ teams }) => teams ?? [])),
+];
+/** What a refusal of a role that is no team suggests. */
+export const teamSuggestion = (
+  teams: readonly string[],
+  none = "Declare the project's teams first, as teams: [name] on a group in shell.yml.",
+) =>
+  teams.length === 0
+    ? none
+    : `Use one of the project's teams: ${teams.join(", ")}. Declare another as teams: [name] on a group in shell.yml.`;
 export type CatalogPage = z.infer<typeof page>;
 export type CatalogBlock = z.infer<typeof block>;
 export type CatalogAction = z.infer<typeof action>;

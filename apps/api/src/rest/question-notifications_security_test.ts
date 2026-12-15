@@ -82,6 +82,7 @@ const pageSeenBy = (principal: { roles: readonly string[] }) =>
 const pageCalls = { link: [] as string[], view: [] as string[] };
 const questions = createQuestions({
   ui: DEFAULT_UI,
+  teams: [TEAM, BLIND_TEAM, BIG_TEAM, "qnrep"],
   pool,
   audit,
   authorizer,

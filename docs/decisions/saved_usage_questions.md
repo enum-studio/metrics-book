@@ -148,11 +148,12 @@ A question is routed once, when it is asked, and the route is stored in
 1. A metric with a business owner (`metric_owner`) whose person has signed
    in and is not banned goes to that person, by user id. An owner who never
    signed in cannot answer, so the question falls through.
-2. Otherwise a resource with exactly one `owner:` tag naming a role someone
-   can hold goes to that team: a curated team home, or a role of an active
-   assignment. The tag is a metric's or a dataset's catalog tag, or a
-   report's. Every member of the role is an assignee. A tag naming no such
-   role would reach nobody, so it falls through.
+2. Otherwise a resource with exactly one `owner:` tag naming a team the
+   project declares in `shell.yml` goes to that team, if it has a home or
+   somebody holds its role. The tag is a metric's or a dataset's catalog tag, or a
+   report's. Every member of the role is an assignee. A tag naming
+   no such team would reach nobody, and an access role is no team, so it falls
+   through.
 3. Otherwise, and always for pages, which carry no tags, it goes to the
    admins.
 
@@ -345,6 +346,10 @@ the user id.
 
 The team is the reader's team at read time: of the roles in
 `audit_event.roles`, the first by name (C collation) that has a `team_home`,
-since a team is a curated role (`docs/decisions/team_curation.md`), or null.
+or null. Since 15 December 2026 a team is a role `shell.yml` declares
+(`docs/decisions/team_curation.md`), and the usage figures name only those. The
+rollup does not know that list yet: a read by someone who also holds an access
+role with an old home can be stored under that role, and is then counted in no
+team, and a declared team without a home has no readers of its own.
 Within one day, resource, principal and door, the team of the latest rolled-up
 read wins.

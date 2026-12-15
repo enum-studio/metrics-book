@@ -414,6 +414,7 @@ DOMAINS_UNKNOWN: Final = "domains.unknown"
 CURATION_TARGET_UNAVAILABLE: Final = "curation.target_unavailable"
 CURATION_INVALID_HOME: Final = "curation.invalid_home"
 CURATION_ITEM_REPLACED: Final = "curation.item_replaced"
+CURATION_UNKNOWN_TEAM: Final = "curation.unknown_team"
 ACCESS_STALE_REVISION: Final = "access.stale_revision"
 ACCESS_ASSIGNMENT_EXISTS: Final = "access.assignment_exists"
 ACCESS_LAST_ADMIN: Final = "access.last_admin"
@@ -448,6 +449,7 @@ CURATION_CODES: Final = (
     CURATION_TARGET_UNAVAILABLE,
     CURATION_INVALID_HOME,
     CURATION_ITEM_REPLACED,
+    CURATION_UNKNOWN_TEAM,
     ACCESS_PERSON_REQUIRED,
     ACCESS_ADMIN_REQUIRED,
     ACCESS_SCOPE_REQUIRED,
@@ -1080,6 +1082,7 @@ POLICY_TAGS_LINEAGE_UNTAGGED: Final = "policy_tags.lineage_untagged"
 POLICY_TAGS_COLUMN_UNKNOWN: Final = "policy_tags.column_unknown"
 POLICY_TAGS_EDIT_REFUSED: Final = "policy_tags.edit_refused"
 POLICY_TAGS_PACKAGE_HOOK: Final = "policy_tags.package_hook"
+POLICY_TAGS_QUERY_NAME_CAPITAL: Final = "policy_tags.query_name_capital"
 POLICY_TAGS_NEW_LOCKS_HELD: Final = "policy_tags.new_locks_held"
 POLICY_TAGS_ROLLBACK_UNRECORDED: Final = "policy_tags.rollback_unrecorded"
 

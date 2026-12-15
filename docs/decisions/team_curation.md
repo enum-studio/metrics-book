@@ -1,6 +1,6 @@
 # Team curation belongs in Postgres
 
-Use a home per existing access role, curated by an admin through the UI
+Use a home per team the project declares, each an existing access role, curated by an admin through the UI
 or `mb`. Martin asked on 7 November 2026 for a custom team experience at sign-in
 and said it should live in the UI and CLI rather than a git file.
 Martin approved this design on 7 November 2026: teams are existing roles,
@@ -17,8 +17,13 @@ landed [design](../specs/2026-11-07-people-access.md) and
 come from `access_assignment.roles text[]`; attributes are `jsonb` on that
 assignment. No second membership system or access-management flow.
 
-- A team is one existing role with curation. Someone in two teams sees both
-  sections, sorted by role name, each retaining its own order.
+- A team is a role the project names in `teams:` of a `shell.yml` group, and the
+  teams stand in that order (amended 15 December 2026: every role somebody held
+  used to count, so Admin and Viewer were listed as teams). Someone in two teams
+  sees both sections, each retaining its own order. Saving a home, appointing an
+  alert editor or adding a team alert for another role is refused. What was saved
+  for one before stays until an admin removes it. A role that is no team gets a
+  new alert editor only while it has alerts, since only an editor removes one.
 - Store only an optional short heading and up to 50 ordered references to
   areas, qualified metric names, page paths and report paths in two app tables. Resolve
   every leaf against current governed definitions for the reader.
