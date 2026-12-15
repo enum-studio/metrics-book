@@ -5,109 +5,120 @@ import { FOLD } from "./model-tests.js";
 const SHOWN = `not (attrs @> '{"hidden": true}'::jsonb)`;
 
 /**
- * Whether a test on model `model` counts for the caller ($1 the allowed
- * datasets). Only a test whose visibility the catalog row alone decides
- * counts: a generic test with no arguments, on the model or on a column
- * every catalog node of that name (folded as model-tests.ts folds it) is one
- * the caller sees and AML does not hide. model-tests.ts shows every such test,
- * so a count here is never higher than the model's own tests answer, only
- * lower where a test names more than its column. The `shown_columns` CTE
- * holds the folded id of each such column, computed once per statement.
+ * $1 allowed datasets. Every dbt model of the project the caller sees, as the
+ * catalog tree lists them, with whether the caller may describe every dataset
+ * it feeds (which the tree requires before it shows a model's file). Like
+ * SHOWN_COLUMNS_STATEMENT it reads catalog_node alone, so its rows are kept
+ * with the catalog graph (KEPT_STATEMENTS in catalog.ts).
  */
-const COUNTED_TEST = (test: string, model: string) => `${test}.kind = 'generic'
-       and ${test}.arguments = '{}'::jsonb
-       and (${test}.column_name is null or
-            ${FOLD(`'dbt_column:' || ${model}.name || '.' || ${test}.column_name`)}
-              in (select folded from shown_columns))`;
+export const MODELS_STATEMENT = `select id, name, label, layer, description, template,
+            attrs->>'path' as path,
+            attrs->>'materialization' as materialization,
+            attrs->>'unique_id' as unique_id,
+            not exists (
+              select 1 from unnest(datasets) as membership(name)
+               where name is null or name <> all($1::text[])
+            ) as can_describe_all
+       from catalog_node
+      where ${VISIBLE}
+        and kind = 'dbt_model' and id not like 'template:%'
+        and ${SHOWN}
+      order by name collate "C", id collate "C"`;
 
 /**
- * $1 allowed datasets, $2 whether the caller may see build and test results
- * (model-preview-access.ts mayReadModelData, as model-tests.ts decides it).
- * Every dbt model of the project the caller sees, as the catalog tree lists
- * them, with whether the caller may describe every dataset it feeds (which
- * the tree requires before it shows a model's file). The last run is the
- * newest non-bench run with a dbt build step. A model's last build and its
- * counted tests' results in that build are read as model-tests.ts reads them
- * (LATEST_BUILD, IN_BUILDS).
+ * $1 allowed datasets. The folded id of each column whose tests count for the
+ * caller: every catalog node of that name (folded as model-tests.ts folds it)
+ * is one the caller sees and AML does not hide.
  */
-export const MODELS_STATEMENT = `with shown_columns as materialized (
-       select ${FOLD("id")} as folded
-         from catalog_node
-        where kind = 'dbt_column'
-        group by 1
-       having not coalesce(bool_or(not (${VISIBLE} and ${SHOWN})), false)
-     ), models as materialized (
-       select id, name, label, layer, description, template, attrs,
-              not exists (
-                select 1 from unnest(datasets) as membership(name)
-                 where name is null or name <> all($1::text[])
-              ) as can_describe_all
-         from catalog_node
-        where ${VISIBLE}
-          and kind = 'dbt_model' and id not like 'template:%'
-          and ${SHOWN}
-     ), last_run as materialized (
+export const SHOWN_COLUMNS_STATEMENT = `select ${FOLD("id")} as folded
+       from catalog_node
+      where kind = 'dbt_column'
+      group by 1
+     having not coalesce(bool_or(not (${VISIBLE} and ${SHOWN})), false)`;
+
+/**
+ * $1 model ids, $2 their names and $3 their dbt unique ids, in one order, of
+ * models the caller sees; $4 the folded ids SHOWN_COLUMNS_STATEMENT gives that
+ * caller. Asked only for a caller who may see build and test results
+ * (model-preview-access.ts mayReadModelData, as model-tests.ts decides it).
+ *
+ * The last run is the newest non-bench run with a dbt build step. A model's
+ * last build and its tests' results in that build are read as model-tests.ts
+ * reads them (LATEST_BUILD, IN_BUILDS). The builds are ranked newest first
+ * once, and each model stops at the first that built it: runs are never
+ * pruned, so reading every build of every model grows without end.
+ *
+ * Only a test whose visibility the catalog row alone decides counts: a generic
+ * test with no arguments, on the model or on a column in $4. model-tests.ts
+ * shows every such test, so a count here is never higher than the model's own
+ * tests answer, only lower where a test names more than its column.
+ *
+ * A run builds only what it must, so a model the last run left out is not a
+ * failure: stopped_in_last_run says the run tried it and it failed, or dbt
+ * skipped it because something it reads failed.
+ *
+ * `offset 0` keeps each lookup on its own index: the planner guesses far too
+ * few rows and would otherwise read every result ever recorded.
+ */
+export const MODEL_BUILDS_STATEMENT = `with builds as materialized (
        select run.id,
               build.started_at + build.wall_ms * interval '1 millisecond' as finished_at
          from run
          join run_step build on build.run_id = run.id and build.kind = 'dbt_build'
-        where $2::boolean and run.trigger <> 'bench'
+        where run.trigger <> 'bench'
         order by finished_at desc, run.id desc
-        limit 1
+     ), ranked as materialized (
+       select id, finished_at,
+              row_number() over (order by finished_at desc, id desc) as place
+         from builds
+        order by place
+     ), built as materialized (
+       select m.id, m.name, m.unique_id, found.place, found.run_id, found.finished_at
+         from unnest($1::text[], $2::text[], $3::text[]) as m(id, name, unique_id)
+         left join lateral (
+           select ranked.place, ranked.id as run_id, ranked.finished_at
+             from ranked
+            where exists (
+              select 1 from run_step step
+               where step.kind = 'dbt_model' and step.name = m.unique_id
+                 and step.status = 'passed' and step.run_id = ranked.id
+              offset 0)
+            order by ranked.place
+            limit 1
+         ) found on true
+     ), counted as materialized (
+       select built.id, built.run_id, test.id as test_id
+         from built
+         join catalog_dbt_test test on test.model_id = built.id
+        where built.run_id is not null
+          and test.kind = 'generic' and test.arguments = '{}'::jsonb
+          and (test.column_name is null or
+               ${FOLD("'dbt_column:' || built.name || '.' || test.column_name")} = any($4::text[]))
+     ), results as (
+       select counted.id,
+              count(*) filter (where result.status = 'pass')::int as passed,
+              count(*) filter (where result.status in ('fail', 'error'))::int as failed
+         from counted
+         cross join lateral (
+           select status from dbt_test_result
+            where run_id = counted.run_id and test_id = counted.test_id
+              and model_id = counted.id
+           offset 0
+         ) result
+        group by counted.id
      )
-     select m.id, m.name, m.label, m.layer, m.description, m.template,
-            m.attrs->>'path' as path,
-            m.attrs->>'materialization' as materialization,
-            m.can_describe_all,
-            (select finished_at from last_run) as last_run_at,
+     select built.id,
+            (select finished_at from ranked where place = 1) as last_run_at,
             built.finished_at as last_built_at,
-            case when exists (select 1 from last_run) then exists (
-              select 1 from run_step step, last_run
-               where step.run_id = last_run.id and step.kind = 'dbt_model'
-                 and step.name = m.attrs->>'unique_id' and step.status = 'passed'
-            ) end as built_in_last_run,
-            tests.passed, tests.failed
-       from models m
-       left join lateral (
-         select run.id as run_id,
-                build.started_at + build.wall_ms * interval '1 millisecond' as finished_at
-           from run_step step
-           join run on run.id = step.run_id and run.trigger <> 'bench'
-           join run_step build on build.run_id = run.id and build.kind = 'dbt_build'
-          where $2::boolean and step.kind = 'dbt_model'
-            and step.name = m.attrs->>'unique_id' and step.status = 'passed'
-          order by finished_at desc, run.id desc
-          limit 1
-       ) built on true
-       left join lateral (
-         select count(*) filter (where result.status = 'pass')::int as passed,
-                count(*) filter (where result.status in ('fail', 'error'))::int as failed
-           from catalog_dbt_test test
-           join dbt_test_result result
-             on result.test_id = test.id and result.model_id = m.id
-            and result.run_id = built.run_id
-          where test.model_id = m.id and ${COUNTED_TEST("test", "m")}
-       ) tests on built.run_id is not null
-      order by m.name collate "C", m.id collate "C"`;
-
-/**
- * $1 allowed datasets, $2 dbt model ids. How many metrics the caller sees
- * read each model: through a semantic model that reads it, by the model or
- * one of its fields.
- */
-export const MODEL_METRICS_STATEMENT = `select reads.parent_id as model_id,
-            count(distinct metric.id)::int as metrics
-       from catalog_edge reads
-       join catalog_edge uses
-         on uses.edge_type = 'uses'
-        and (uses.parent_id = reads.child_id
-             or uses.parent_id in (select field.child_id from catalog_edge field
-                                    where field.parent_id = reads.child_id
-                                      and field.edge_type = 'contains'))
-       join (select id from catalog_node
-              where ${VISIBLE} and kind = 'metric'
-                and id not like 'template:%' and ${SHOWN}) metric
-         on metric.id = uses.child_id
-      where reads.parent_id = any($2::text[])
-        and reads.edge_type = 'reads' and reads.level = 'table'
-      group by reads.parent_id`;
+            case when exists (select 1 from ranked)
+                 then built.place is not distinct from 1 end as built_in_last_run,
+            exists (
+              select 1 from run_step step, ranked
+               where ranked.place = 1 and step.run_id = ranked.id
+                 and step.kind = 'dbt_model' and step.name = built.unique_id
+                 and (step.status = 'failed' or step.detail->>'dbt_status' = 'skipped')
+            ) as stopped_in_last_run,
+            case when built.run_id is not null then coalesce(results.passed, 0) end as passed,
+            case when built.run_id is not null then coalesce(results.failed, 0) end as failed
+       from built
+       left join results on results.id = built.id`;
