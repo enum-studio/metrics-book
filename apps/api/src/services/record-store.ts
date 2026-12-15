@@ -244,7 +244,7 @@ export type RecordCatalog = Pick<PageCatalog, "actions" | "record_types">;
  * rule and the roles of every action that writes it. A type the catalog does
  * not declare has no writers, so only admin passes, and Postgres refuses it.
  */
-function writeRecordTypeResource(
+export function writeRecordTypeResource(
   catalog: RecordCatalog,
   type: string,
   explains?: string,

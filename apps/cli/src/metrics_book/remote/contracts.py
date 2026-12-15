@@ -77,6 +77,7 @@ _ALLOWED = {
     "access_test",
     "list_access_assignments",
     "list_access_invitations",
+    "list_access_roles",
     "change_access",
     "issue_password_link",
     "change_team_curation",

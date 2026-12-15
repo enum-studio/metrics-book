@@ -11,6 +11,7 @@ from metrics_book.remote.access import (
     apply_change,
     change_file,
     issue_password_link,
+    list_roles,
     read_access,
     test_address,
 )
@@ -379,6 +380,16 @@ def revoke_invitation(
         dry_run,
         json_output,
     )
+
+
+@app.command("roles")
+@refusing("access roles", ACCESS_CODES)
+def roles(url: UrlOption = None, json_output: JsonOption = False) -> None:
+    """List the roles access can be given with, and what each opens by itself.
+
+    Example: mb access roles --json
+    """
+    answer("access roles", list_roles(url=url), json_output)
 
 
 @app.command("test")

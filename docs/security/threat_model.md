@@ -1558,6 +1558,14 @@ file and grants no read or write operation.
     registration still takes public clients only, and refuses the grant and
     any key.
 
+- The roles list. `GET /admin/access/roles` names the project's roles, the
+  roles of active assignments and of invitations included, and what Cerbos lets a person open who
+  holds that role alone and no attribute. It needs an admin person through
+  Cerbos `read_access` like the assignments, is audited, grants nothing, and
+  names no person. It asks about at most 100 roles, four at a time, answers
+  one person at most 20 times a minute, and shares one run between calls that
+  overlap, since the answer never depends on who asked. A Cerbos failure
+  refuses the answer.
 - People, access tests and own connections. The people and service-account
   reads and address-only access test require an admin person through Cerbos
   `read_audit`; service accounts are refused before lookup. Sign-in events

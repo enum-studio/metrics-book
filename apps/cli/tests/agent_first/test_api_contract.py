@@ -54,6 +54,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "issue_password_link",
         "list_access_assignments",
         "list_access_invitations",
+        "list_access_roles",
         "access_test",
         "list_people",
     }

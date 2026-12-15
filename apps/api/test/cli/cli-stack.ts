@@ -7,6 +7,7 @@ import {
 } from "./shared-access.js";
 import { createAccessManagement } from "../../src/services/access-management.js";
 import { createAdminPeople } from "../../src/services/admin-people.js";
+import { noAccessRoles } from "../no-access-roles.js";
 import { signInAudit } from "../sign-in-audit.js";
 import {
   createMonitoringClient,
@@ -1177,6 +1178,7 @@ export async function startCliStack(
               password: options.password === true,
             }),
             adminPeople: createAdminPeople({
+              accessRoles: noAccessRoles,
               authorizer,
               metricOwners,
               pool: api,

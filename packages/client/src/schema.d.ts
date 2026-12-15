@@ -201,6 +201,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/access/roles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the roles access can be given with
+     * @description Every role the project names or somebody holds, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.
+     */
+    get: operations["list_access_roles"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/audit": {
     parameters: {
       query?: never;
@@ -2763,6 +2783,39 @@ export interface components {
         id: string;
       };
       sign_in_url?: string;
+    };
+    AccessRoles: {
+      datasets: number;
+      restricted_datasets: number;
+      roles: {
+        actions: string[];
+        /** @description What it may do as an admin. */
+        admin_actions: (
+          | "manage_access"
+          | "impersonate"
+          | "manage_credentials"
+          | "revoke_connection"
+          | "read_access"
+          | "read_audit"
+          | "test_alerts"
+        )[];
+        datasets: number;
+        /** @description The name a team's home gives it. */
+        heading: string | null;
+        /** @description Read runs and health, queue a run, roll back, discard deliveries. */
+        ops_actions: ("read" | "queue" | "rollback" | "discard")[];
+        pages: string[];
+        policy_tags: string[];
+        /** @description The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone. */
+        record_types: string[];
+        reports: string[];
+        restricted_datasets: number;
+        restricted_domains: string[];
+        role: string;
+        /** @description True for a role shell.yml declares as a team. */
+        team: boolean;
+      }[];
+      truncated: boolean;
     };
     ActionFields: {
       [key: string]: unknown;
@@ -5653,6 +5706,98 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_access_roles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccessRoles"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
         };
       };
       /** @description The request limit was reached. */
