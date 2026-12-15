@@ -122,6 +122,7 @@ it.each([false, true])(
           id: "owner",
           verified: true,
           suspended: false,
+          impersonate: "allowed",
           access_now: "allow",
           roles: ["viewer"],
           rules: [],

@@ -96,6 +96,26 @@ it("names what it explains and gives its words to a screen reader while closed",
   );
 });
 
+it("stands in for a button that cannot be used, by that button's own name", () => {
+  act(() =>
+    root?.render(
+      <Hint about="Delete the report" action="Delete">
+        Only its owner can delete it.
+      </Hint>,
+    ),
+  );
+  const target = document.querySelector<HTMLButtonElement>(
+    '[aria-label="Delete the report"]',
+  );
+  if (target === null) throw new Error("no stand-in");
+  expect(target.textContent).toBe("Delete");
+  expect(target.getAttribute("aria-disabled")).toBe("true");
+  // Not `disabled`: the keyboard and a finger still reach the reason.
+  expect(target.disabled).toBe(false);
+  press(target, "touch");
+  expect(shown()).toBe("Only its owner can delete it.");
+});
+
 it("opens while the mouse is on it or on its text, and closes soon after it leaves", () => {
   const target = button("Returns");
   pointer(target, "pointerover");

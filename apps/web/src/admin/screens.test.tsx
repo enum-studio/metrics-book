@@ -323,6 +323,7 @@ const person = (email: string, over: Record<string, unknown> = {}) => ({
   title: null,
   verified: true,
   suspended: false,
+  impersonate: "allowed",
   roles: ["viewer"],
   rules: [],
   rule_matches: [],
@@ -651,6 +652,8 @@ const TESTED: Awaited<ReturnType<typeof testAccess>> = {
     },
   ],
 };
+/** An address that is not in the list is tested beside the rules that would let it in. */
+const RULES_TAB = "/admin/people?view=automatic";
 const askAddress = (address: string) => {
   press("Test an address");
   const input = type(front().querySelector("input"), address);
@@ -670,6 +673,13 @@ it("asks nothing about an address until it is sent", async () => {
   // Opening a person spends no access test either: each writes an audit row.
   press("new@example.test");
   press("Close", front());
+  expect(button("Test an address")).toBeUndefined();
+  act(() => {
+    document
+      .querySelector<HTMLElement>('nav a[href*="view=automatic"]')
+      ?.click();
+  });
+  await until(() => button("Test an address") !== undefined);
   press("Test an address");
   type(front().querySelector("input"), "new@example.test");
   expect(live()?.childNodes).toHaveLength(0);
@@ -678,13 +688,13 @@ it("asks nothing about an address until it is sent", async () => {
 });
 
 it("refuses an invalid address in the field and does not ask the api", async () => {
-  await openPeople([]);
+  await openPeople([], [], RULES_TAB);
   expect(askAddress("not-an-address").validity.valid).toBe(false);
   expect(testedKeys()).toEqual([]);
 });
 
 it("shows what any address would get, announced politely and asked once", async () => {
-  await openPeople([], [], "/admin/people", [
+  await openPeople([], [], RULES_TAB, [
     [["access", "test", "new@example.test"], TESTED],
   ]);
   askAddress("new@example.test");
@@ -707,23 +717,46 @@ it("shows what any address would get, announced politely and asked once", async 
 });
 
 it("checks a person's access from their panel as the typed address does", async () => {
-  await openPeople([person("new@example.test")], [], "/admin/people", [
-    [["access", "test", "new@example.test"], TESTED],
-  ]);
+  await openPeople(
+    [
+      person("new@example.test", {
+        access_now: "deny",
+        roles: [],
+        impersonate: "no_access",
+      }),
+    ],
+    [],
+    "/admin/people?view=no-access",
+    [[["access", "test", "new@example.test"], TESTED]],
+  );
   press("new@example.test");
   press("Check access", front());
+  expect(front().textContent).toContain("Check access");
   expect(live()?.textContent).toContain("possible roles: viewer.");
   expect(testedKeys()).toEqual([["access", "test", "new@example.test"]]);
 });
 
+it("offers Check access only where the panel cannot explain the person's access", async () => {
+  await openPeople(
+    [person("shown@example.com"), person("other@example.com")],
+    [rule({ id: ID(1), email: "shown@example.com" })],
+  );
+  press("shown@example.com");
+  expect(button("Check access", front())).toBeUndefined();
+  press("Close", front());
+  // A role no rule on screen gives them: the test says where it comes from.
+  press("other@example.com");
+  expect(button("Check access", front())).toBeDefined();
+});
+
 it("says checking while the api has not answered", async () => {
-  await openPeople([]);
+  await openPeople([], [], RULES_TAB);
   askAddress("slow@example.test");
   expect(live()?.textContent).toBe("Checking access.");
 });
 
 it("shows the api's refusal of an address as other refusals are shown", async () => {
-  await openPeople([]);
+  await openPeople([], [], RULES_TAB);
   client
     .getQueryCache()
     .build(client, { queryKey: ["access", "test", "bad@example.test"] })
@@ -1053,8 +1086,6 @@ it("shows a suspended person as suspended and unsuspends them only when asked", 
       ?.textContent;
   expect(status()).toBe("Suspended");
   press("sus@example.com");
-  // The api refuses viewing as a suspended person, so the screen offers none.
-  expect(button("View as", front())).toBeUndefined();
   press("Unsuspend", front());
   expect(sent()).toEqual([]);
   expect(front().textContent).toContain("Unsuspend sus@example.com?");
@@ -1107,7 +1138,6 @@ it("suspends a person only with a reason and when asked, and never offers it to 
   ]);
   press("dev@metrics-book.test");
   expect(button("Suspend", front())).toBeUndefined();
-  expect(button("View as", front())).toBeUndefined();
   press("Close", front());
   press("act@example.com");
   press("Suspend", front());
@@ -1124,6 +1154,80 @@ it("suspends a person only with a reason and when asked, and never offers it to 
   expect(sent()).toEqual([
     { kind: "suspend", person_id: "act", reason: "Left the company" },
   ]);
+});
+
+it("impersonates from the row in one click, without opening the person", async () => {
+  const started: unknown[] = [];
+  const answer = {
+    async onRequest({ request }: { request: Request }) {
+      if (!request.url.endsWith("/api/auth/impersonation/start")) return;
+      started.push(await request.json());
+      return Response.json(
+        { error: "not_found", message: "Person not found." },
+        { status: 404 },
+      );
+    },
+  };
+  api.use(answer);
+  try {
+    await openPeople([person("act@example.com", { id: "act" })]);
+    press("Impersonate act@example.com");
+    const refusal = () => document.querySelector("main [role=alert]");
+    await until(() => refusal() !== null);
+    expect(started).toEqual([{ person_id: "act" }]);
+    // The list is as old as its read: a refusal of the start is shown.
+    expect(refusal()?.textContent).toContain("Person not found.");
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  } finally {
+    api.eject(answer);
+  }
+});
+
+it("greys out Impersonate with the api's reason, and starts nothing", async () => {
+  await openPeople(
+    [
+      person("dev@metrics-book.test", { impersonate: "yourself" }),
+      person("boss@example.com", { impersonate: "admin" }),
+      person("sus@example.com", { impersonate: "suspended", suspended: true }),
+    ],
+    [
+      rule({
+        id: ID(1),
+        email: "new@example.com",
+        state: "pending",
+        expires_at: "2099-01-01T00:00:00Z",
+      }),
+    ],
+  );
+  for (const [email, reason] of [
+    ["dev@metrics-book.test", "This is you."],
+    ["boss@example.com", "An admin cannot be impersonated."],
+    ["sus@example.com", "A suspended person cannot be impersonated."],
+    ["new@example.com", "They have no account until they sign in."],
+  ] as const) {
+    const greyed = button(`Impersonate ${email}`, rowOf(email));
+    expect(greyed?.getAttribute("aria-disabled")).toBe("true");
+    expect(greyed?.textContent).toBe("Impersonate");
+    const words = greyed?.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(words)?.textContent).toBe(reason);
+    press(`Impersonate ${email}`);
+    expect(document.querySelector("[data-hint-text]")?.textContent).toBe(
+      reason,
+    );
+  }
+  expect(sent()).toEqual([]);
+  expect(document.querySelector("dialog[open]")).toBeNull();
+});
+
+it("shows no Impersonate to a reader who may impersonate nobody", async () => {
+  await openPeople([
+    person("act@example.com", { impersonate: "not_permitted" }),
+  ]);
+  expect(document.querySelector("main")?.textContent).not.toContain(
+    "Impersonate",
+  );
+  press("act@example.com");
+  expect(front().textContent).not.toContain("Impersonate");
 });
 
 it("shows where each role comes from and what it opens, by the rules that hold now", async () => {
@@ -1393,7 +1497,7 @@ it("shows a refused change with the api's code and the suggestion that would pas
   );
 });
 
-it("names whom an admin views as, that it is read only, the time left and the way back", async () => {
+it("names whom an admin impersonates, that it is read only, the time left and the way back", async () => {
   await open("/catalog", viewingQuery.queryKey, {
     actor: { id: "dev-person", email: "dev@metrics-book.test" },
     target: { id: "guest", email: "guest@example.com" },
@@ -1401,13 +1505,11 @@ it("names whom an admin views as, that it is read only, the time left and the wa
   });
   const banner = document.querySelector('[role="status"]');
   expect(banner?.textContent).toContain(
-    "Viewing as guest@example.com. Read only.",
+    "Impersonating guest@example.com. Read only.",
   );
   expect(banner?.textContent).toContain("10 minutes left");
   expect(banner?.textContent).toContain("signed in as dev@metrics-book.test");
-  expect(banner?.querySelector("button")?.textContent).toBe(
-    "Return to your account",
-  );
+  expect(banner?.querySelector("button")?.textContent).toBe("Exit");
   expect(document.documentElement.classList.contains("viewing-as")).toBe(true);
   // Settings is refused while viewing, so the account is no link to it.
   expect(document.querySelector('a[href="/settings/connections"]')).toBeNull();
@@ -1421,22 +1523,20 @@ it("names whom an admin views as, that it is read only, the time left and the wa
   expect(document.documentElement.classList.contains("viewing-as")).toBe(false);
   await open("/catalog", viewingQuery.queryKey, "ended");
   expect(document.querySelector('[role="status"]')?.textContent).toContain(
-    "Your view as another person has ended.",
+    "Impersonation has ended.",
   );
   close();
   await open("/catalog", viewingQuery.queryKey, null);
-  expect(document.body.textContent).not.toContain("Return to your account");
+  expect(button("Exit impersonation")).toBeUndefined();
   expect(document.documentElement.classList.contains("viewing-as")).toBe(false);
   close();
   // The server may still hold a view the browser could not ask about.
   await open("/catalog", viewingQuery.queryKey, null, "503");
   const unchecked = document.querySelector('[role="status"]');
   expect(unchecked?.textContent).toContain(
-    "Your view as another person could not be checked. Return if you started one.",
+    "Impersonation could not be checked. Exit if you started it.",
   );
-  expect(unchecked?.querySelector("button")?.textContent).toBe(
-    "Return to your account",
-  );
+  expect(unchecked?.querySelector("button")?.textContent).toBe("Exit");
   expect(document.documentElement.classList.contains("viewing-as")).toBe(true);
 });
 
@@ -1457,7 +1557,7 @@ it("asks whether the browser views as someone even when reading the person faile
     await act(() => new Promise((settle) => setTimeout(settle, 50)));
     expect(asked).toContain("/api/auth/impersonation/context");
     expect(document.querySelector('[role="status"]')?.textContent).toContain(
-      "Your view as another person has ended.",
+      "Impersonation has ended.",
     );
   } finally {
     api.eject(answer);

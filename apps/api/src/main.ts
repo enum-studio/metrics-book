@@ -631,9 +631,10 @@ const checked =
         loopbackHttp: config.developing,
       }).catch(refuseToStart);
 
+const adminActions = () => loadAdminActions(config.projectRoot);
 const auth = createAuth({
   authorizer,
-  adminActions: () => loadAdminActions(config.projectRoot),
+  adminActions,
   audit,
   pool,
   deadlinePool: limiterPool,
@@ -1062,6 +1063,7 @@ const app = createApp({
       reports,
     }),
     authorizer,
+    adminActions,
     metricOwners,
     pool: limiterPool,
     access: config.access,

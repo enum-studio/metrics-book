@@ -17,11 +17,12 @@ import {
   TestAddress,
 } from "./access-forms";
 import { PEOPLE_READ, peopleQuery } from "./data";
+import { ImpersonateButton, impersonates, useImpersonate } from "./impersonate";
 import { shortDate } from "./ops/format";
 import { entriesOf, hasAccess, STATUS_WORDS, type Entry } from "./people-list";
 import { PersonPanel, StatusText, type Act } from "./person-panel";
 import { useRoles } from "./roles";
-import { AdminSearch, BUTTON, PRIMARY, Result, stamp } from "./ui";
+import { AdminSearch, BUTTON, PRIMARY, Refused, Result, stamp } from "./ui";
 import type { PeopleView } from "./url-state";
 
 const route = getRouteApi("/shell/notree/administration/admin/people");
@@ -137,70 +138,93 @@ type Open = (email: string, opener: HTMLElement | null) => void;
 function People({
   label,
   entries,
+  impersonate,
   onOpen,
 }: {
   label: string;
   entries: readonly Entry[];
+  /** Each row ends in Impersonate. Nobody without access can be impersonated. */
+  impersonate: boolean;
   onOpen: Open;
 }) {
   const { isTeam, hasTeams } = useRoles();
+  const start = useImpersonate();
   return (
-    <DataTable
-      label={label}
-      columnWidths={WIDTHS}
-      head={[
-        "Person",
-        "Access",
-        ...(hasTeams ? ["Team"] : []),
-        { label: "Status", className: "whitespace-nowrap" },
-        { label: "Last sign-in", className: "whitespace-nowrap" },
-      ]}
-    >
-      {entries.map((entry) => (
-        <DataRow
-          key={entry.email}
-          className="cursor-pointer"
-          onSelect={() => {
-            const row = document.getElementById(`person-${entry.email}`);
-            onOpen(entry.email, row);
-          }}
-          cells={[
-            <span
-              key="person"
-              className="flex flex-wrap items-baseline gap-x-2"
-            >
-              <button
-                type="button"
-                id={`person-${entry.email}`}
-                className="row-link min-w-0 text-left [overflow-wrap:anywhere]"
+    <>
+      <Refused error={start.error} />
+      <DataTable
+        label={label}
+        columnWidths={WIDTHS}
+        head={[
+          "Person",
+          "Access",
+          ...(hasTeams ? ["Team"] : []),
+          { label: "Status", className: "whitespace-nowrap" },
+          { label: "Last sign-in", className: "whitespace-nowrap" },
+          ...(impersonate
+            ? [
+                {
+                  label: "Impersonate",
+                  // The buttons under it say it already.
+                  heading: <span className="sr-only">Impersonate</span>,
+                },
+              ]
+            : []),
+        ]}
+      >
+        {entries.map((entry) => (
+          <DataRow
+            key={entry.email}
+            className="cursor-pointer"
+            onSelect={() => {
+              const row = document.getElementById(`person-${entry.email}`);
+              onOpen(entry.email, row);
+            }}
+            cells={[
+              <span
+                key="person"
+                className="flex flex-wrap items-baseline gap-x-2"
               >
-                {entry.email}
-              </button>
-              {entry.person?.title != null && (
-                <span className="font-normal text-ink-secondary">
-                  {entry.person.title}
+                <button
+                  type="button"
+                  id={`person-${entry.email}`}
+                  className="row-link min-w-0 text-left [overflow-wrap:anywhere]"
+                >
+                  {entry.email}
+                </button>
+                {entry.person?.title != null && (
+                  <span className="font-normal text-ink-secondary">
+                    {entry.person.title}
+                  </span>
+                )}
+              </span>,
+              <span key="access" className="flex flex-col items-start gap-1">
+                <Roles roles={entry.roles.filter((role) => !isTeam(role))} />
+                <Offered roles={entry.offered} />
+              </span>,
+              ...(hasTeams
+                ? [<Roles key="team" roles={entry.roles.filter(isTeam)} />]
+                : []),
+              <StatusText key="status" status={entry.status} />,
+              entry.status === "unread" ? (
+                <span key="last" className="text-ink-muted">
+                  Not read
                 </span>
-              )}
-            </span>,
-            <span key="access" className="flex flex-col items-start gap-1">
-              <Roles roles={entry.roles.filter((role) => !isTeam(role))} />
-              <Offered roles={entry.offered} />
-            </span>,
-            ...(hasTeams
-              ? [<Roles key="team" roles={entry.roles.filter(isTeam)} />]
-              : []),
-            <StatusText key="status" status={entry.status} />,
-            entry.status === "unread" ? (
-              <span key="last" className="text-ink-muted">
-                Not read
-              </span>
-            ) : (
-              <Day key="last" at={entry.person?.last_sign_in} />
-            ),
-          ]}
-        />
-      ))}
-    </DataTable>
+              ) : (
+                <Day key="last" at={entry.person?.last_sign_in} />
+              ),
+            ]}
+            {...(impersonate && {
+              actions: (
+                <span className="row-action">
+                  <ImpersonateButton entry={entry} start={start} />
+                </span>
+              ),
+            })}
+          />
+        ))}
+      </DataTable>
+    </>
   );
 }
 
@@ -325,27 +349,16 @@ export default function PeoplePage() {
             Changes apply at once and go to the audit log. All times are UTC.
           </Hint>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={BUTTON}
-            onClick={() => {
-              setDoing({ kind: "test-any" });
-            }}
-          >
-            Test an address
-          </button>
-          <button
-            type="button"
-            className={PRIMARY}
-            disabled={rules.isPending}
-            onClick={() => {
-              setDoing({ kind: view === "automatic" ? "add-rule" : "add" });
-            }}
-          >
-            {adding}
-          </button>
-        </div>
+        <button
+          type="button"
+          className={PRIMARY}
+          disabled={rules.isPending}
+          onClick={() => {
+            setDoing({ kind: view === "automatic" ? "add-rule" : "add" });
+          }}
+        >
+          {adding}
+        </button>
       </header>
       <Result query={people} what="people">
         {({ complete }) => (
@@ -379,21 +392,36 @@ export default function PeoplePage() {
                       </Link>
                     ))}
                   </nav>
-                  <div className="w-full sm:w-72">
-                    <AdminSearch
-                      label="Search people"
-                      placeholder="Search"
-                      value={q}
-                      onChange={(value) => {
-                        void navigate({
-                          search: (previous) => ({
-                            ...previous,
-                            q: value || undefined,
-                          }),
-                          replace: true,
-                        });
-                      }}
-                    />
+                  <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                    {/* Where an address not in the list is answered: would a
+                      rule for its domain or group let it in? */}
+                    {view === "automatic" && (
+                      <button
+                        type="button"
+                        className={BUTTON}
+                        onClick={() => {
+                          setDoing({ kind: "test-any" });
+                        }}
+                      >
+                        Test an address
+                      </button>
+                    )}
+                    <div className="min-w-0 flex-1 sm:w-72 sm:flex-none">
+                      <AdminSearch
+                        label="Search people"
+                        placeholder="Search"
+                        value={q}
+                        onChange={(value) => {
+                          void navigate({
+                            search: (previous) => ({
+                              ...previous,
+                              q: value || undefined,
+                            }),
+                            replace: true,
+                          });
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
                 {view === "automatic" && automatic.length > 0 ? (
@@ -407,6 +435,10 @@ export default function PeoplePage() {
                   <People
                     label={view === undefined ? "People" : "No access"}
                     entries={listed}
+                    impersonate={
+                      view === undefined &&
+                      impersonates(people.data?.people ?? [])
+                    }
                     onOpen={(email, opener) => {
                       setOpen({ email, opener });
                     }}

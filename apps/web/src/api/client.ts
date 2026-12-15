@@ -16,7 +16,7 @@ export * from "@metrics-book/client";
 
 /** The sentence for the one refusal the api sends with a code and no message. */
 export const READ_ONLY_VIEW =
-  "You are viewing as another person, which is read only, or that view has ended. Return to your account to do this.";
+  "You are impersonating someone, which is read only, or the impersonation has ended. Exit impersonation to do this.";
 
 /** What the web app says when an answer carries no sentence of the api's. */
 export const WEB_WORDING: Wording = {

@@ -96,8 +96,8 @@ The tab checks `GET /api/v1/cache` every minute and when it comes back into
 view. Its `version` changes on a publish, a catalog sync, a deploy or a change
 to the reader's own roles or row rule values, and every kept answer is then
 asked again, inside the window or not. An answer read more than an hour ago
-is never put back. Sign-out, the end of a session and the start or end of a
-view as someone else clear what the tab kept.
+is never put back. Sign-out, the end of a session and the start or end of an
+impersonation clear what the tab kept.
 
 Lower the window for numbers people watch move during the day. Some screens
 keep windows of their own, such as the inbox and the home's tiles; their

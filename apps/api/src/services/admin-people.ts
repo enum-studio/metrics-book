@@ -20,6 +20,11 @@ import { createConnections } from "./connections.js";
 import { notFound, ServiceError } from "./query.js";
 import type { Authorizer } from "../access/authorize.js";
 import { shapeKey } from "../access/reader-shape.js";
+import {
+  adminTarget,
+  mayImpersonate,
+  type ImpersonationRules,
+} from "../auth/impersonation-target.js";
 import { unmasks, validPolicyTag } from "./policy-tag-catalog.js";
 
 // Old audit rows include plain reasons. Unknown evidence must remain visibly unproven.
@@ -71,6 +76,17 @@ export const peopleQuery = z.strictObject({
     )
     .optional(),
 });
+/** Why the reader can or cannot impersonate someone in the people list. */
+const IMPERSONATE = [
+  "allowed",
+  "yourself",
+  "admin",
+  "suspended",
+  "no_account",
+  "no_access",
+  "not_permitted",
+] as const;
+type Impersonate = (typeof IMPERSONATE)[number];
 export const peoplePage = z.object({
   people: z.array(
     z.object({
@@ -79,6 +95,11 @@ export const peoplePage = z.object({
       title: z.string().nullable(),
       verified: z.boolean().nullable(),
       suspended: z.boolean(),
+      impersonate: z
+        .enum(IMPERSONATE)
+        .describe(
+          "Whether the reader can impersonate this person now, or why not: yourself, admin (holds any admin action), suspended, no_account (never let in), no_access (no role now), not_permitted (the reader may impersonate nobody, or is not signed in through the browser). The start decides again.",
+        ),
       access_now: z.enum(["allow", "deny"]).nullable(),
       roles: z.array(z.string()),
       rules: z.array(z.number()),
@@ -143,7 +164,7 @@ export const serviceAccountsResult = z.object({
 export const TAG_READER_LIMIT = 200;
 /** Most different grants one answer asks Cerbos about, a few at a time. */
 const TAG_GRANT_LIMIT = 400;
-const TAG_GRANT_BATCH = 4;
+const GRANT_BATCH = 4;
 export const policyTagPeople = z.object({
   /** People who can sign in and see the tag's real values. */
   people: z.array(
@@ -187,8 +208,70 @@ export const heldRoles =
     ];
   };
 
+/**
+ * Whether the reader can impersonate each person, by the rules the start
+ * itself asks (auth/impersonation-target.ts). People who hold the same roles
+ * and attributes are asked about once, a few grants at a time, so a policy
+ * that names one person by id shows only at the start, which asks about that
+ * person alone. An answer Cerbos cannot give fails the read, as it would fail
+ * the start.
+ */
+async function impersonateAnswers(
+  rules: ImpersonationRules,
+  reader: Principal,
+  people: readonly {
+    id: string | null;
+    suspended: boolean;
+    grant: z.infer<typeof grantShape>;
+  }[],
+): Promise<Impersonate[]> {
+  if (
+    reader.kind !== "person" ||
+    reader.via !== "browser" ||
+    !(await mayImpersonate(rules, reader))
+  )
+    return people.map(() => "not_permitted");
+  const known = people.map(({ id, suspended, grant }): Impersonate | null =>
+    id === null
+      ? "no_account"
+      : id === reader.id
+        ? "yourself"
+        : suspended
+          ? "suspended"
+          : grant.roles.length === 0
+            ? "no_access"
+            : null,
+  );
+  const asked = new Map<string, Principal>();
+  people.forEach(({ id, grant }, position) => {
+    if (id !== null && known[position] === null)
+      asked.set(shapeKey(grant), {
+        kind: "person",
+        id,
+        ...grant,
+        via: "browser",
+        client_id: null,
+      });
+  });
+  const admins = new Set<string>();
+  const isAdmin = adminTarget(rules);
+  const grants = [...asked];
+  for (let start = 0; start < grants.length; start += GRANT_BATCH)
+    await Promise.all(
+      grants.slice(start, start + GRANT_BATCH).map(async ([key, target]) => {
+        if (await isAdmin(target)) admins.add(key);
+      }),
+    );
+  return people.map(
+    ({ grant }, position) =>
+      known[position] ?? (admins.has(shapeKey(grant)) ? "admin" : "allowed"),
+  );
+}
+
 export function createAdminPeople(deps: {
   authorizer: Authorizer;
+  /** Admin actions the project's policies add; the start reads them too. */
+  adminActions?: () => readonly string[];
   pool: Pool;
   access: ProjectAccess;
   act: AdminActions;
@@ -283,8 +366,18 @@ export function createAdminPeople(deps: {
             )
           ).rows,
         );
+        const listed = rows.slice(0, limit);
+        const impersonate = await impersonateAnswers(
+          deps,
+          principal,
+          listed.map((row) => ({
+            id: row.id,
+            suspended: row.facts?.banned === true,
+            grant: grantShape.parse(row.current_access),
+          })),
+        );
         return {
-          people: rows.slice(0, limit).map((row) => {
+          people: listed.map((row, position) => {
             const evidence = signInEvidence(row.reason);
             const current = z
               .object({ assignments: z.array(assignmentEvidence) })
@@ -295,6 +388,7 @@ export function createAdminPeople(deps: {
               email: row.email,
               title: row.title,
               suspended: row.facts?.banned === true,
+              impersonate: impersonate[position] ?? "not_permitted",
               access_now:
                 row.id === null ? null : roles.length > 0 ? "allow" : "deny",
               assignments: evidence?.assignments ?? [],
@@ -505,10 +599,10 @@ export function createAdminPeople(deps: {
           const grants = new Map(holders.map((each) => [keyOf(each), each]));
           const asked = [...grants].slice(0, TAG_GRANT_LIMIT);
           const unmasked = new Set<string>();
-          for (let start = 0; start < asked.length; start += TAG_GRANT_BATCH)
+          for (let start = 0; start < asked.length; start += GRANT_BATCH)
             await Promise.all(
               asked
-                .slice(start, start + TAG_GRANT_BATCH)
+                .slice(start, start + GRANT_BATCH)
                 .map(async ([key, { kind, grant }]) => {
                   if (await unmasks(deps.authorizer, tag, { kind, ...grant }))
                     unmasked.add(key);

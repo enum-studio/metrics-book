@@ -318,6 +318,20 @@
     color: currentColor;
   }
 
+  /* A button every row of a list ends in: the row keeps the height its text
+     gives it, and a button that cannot be used is words alone. */
+  .row-action > * {
+    margin-block: calc(var(--mb-space-1) * -1);
+  }
+
+  .row-action .mb-button {
+    height: var(--mb-space-7);
+  }
+
+  .row-action .mb-button[aria-disabled="true"] {
+    background: none;
+  }
+
   .icon-button {
     @apply inline-grid size-6 shrink-0 cursor-pointer place-items-center rounded text-ink-muted hover:bg-state-hover hover:text-ink pointer-coarse:size-(--tap);
   }
@@ -721,6 +735,15 @@
 
     .data-table tr.data-row > .data-actions {
       @apply mt-3;
+    }
+
+    .data-table .row-action > * {
+      margin-block: 0;
+    }
+
+    .data-table .row-action .mb-button[aria-disabled="true"] {
+      padding-inline-start: 0;
+      justify-content: start;
     }
 
     .data-table tr.data-row > .data-cell.data-empty {

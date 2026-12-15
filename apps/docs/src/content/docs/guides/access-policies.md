@@ -28,6 +28,21 @@ For an address without an existing person, creating an assignment stages an invi
 
 `access/assignments.yml` is retired. A leftover file is refused with `project.assignments_retired`; remove it and manage people's access through People or `mb access`.
 
+To see whether a domain or group rule would let an address in before you add it, open **Domains and groups** in People and select **Test an address**. It shows each rule that could match, its roles and what the sign-in must prove.
+
+## Impersonate a person
+
+Select **Impersonate** beside a person in People to open the app as they see it. Use it to check what a role, a team or a row rule gives someone. A bar at the top of every screen names the person, says how many minutes are left and has **Exit**, which returns you to your own account.
+
+Impersonation reads only, works only in the browser and ends after 15 minutes at the latest. The [audit log](/docs/features/audit-log/) names both people for everything read meanwhile. It needs the `impersonate` action, which the shipped policy gives to admins.
+
+The button is greyed out, with the reason on hover, focus or tap, for:
+
+- yourself;
+- an admin: anyone whose roles allow any action on the `admin` resource;
+- a suspended person;
+- someone who was invited and has not signed in yet, since they have no account.
+
 ## Decide what roles may do
 
 Policies live in `access/policies/`. The defaults from `mb init` cover these resource kinds:

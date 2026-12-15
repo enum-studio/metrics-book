@@ -77,7 +77,7 @@ of the latest completed chain whose steps all passed. Dates are shown in UTC.
   saw.
 - Every datum comes from `/api/v1` through TanStack Query, typed from the
   OpenAPI file. The SPA keeps no data of its own and decides no permission.
-  The one exception is viewing as another person: Better Auth serves its
+  The one exception is impersonating a person: Better Auth serves its
   start, context and stop under `/api/auth/impersonation/`, typed in the
   same OpenAPI file and called only from `src/shell/viewing.tsx`.
 - The tab keeps the api's answers across a reload (`src/api/kept-answers.ts`),

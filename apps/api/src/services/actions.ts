@@ -665,7 +665,7 @@ export function createActionService({
           throw new ServiceError(
             403,
             "access.impersonation_read_only",
-            "Return to your account to run an action.",
+            "Exit impersonation to run an action.",
           );
         const client = await pool.connect().catch((cause: unknown) => {
           throw unavailable(cause);

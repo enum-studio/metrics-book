@@ -6218,6 +6218,18 @@ export interface operations {
               decision: string | null;
               email: string;
               id: string | null;
+              /**
+               * @description Whether the reader can impersonate this person now, or why not: yourself, admin (holds any admin action), suspended, no_account (never let in), no_access (no role now), not_permitted (the reader may impersonate nobody, or is not signed in through the browser). The start decides again.
+               * @enum {string}
+               */
+              impersonate:
+                | "allowed"
+                | "yourself"
+                | "admin"
+                | "suspended"
+                | "no_account"
+                | "no_access"
+                | "not_permitted";
               last_sign_in: string | null;
               roles: string[];
               rule_matches: {

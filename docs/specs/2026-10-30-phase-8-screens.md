@@ -277,14 +277,16 @@ belong to the accounts.
   panel that shows each rule that gives them a role, what each role opens,
   and what can be done; every change opens a modal. Two tabs beside it hold
   the people no rule lets in, refusals included, and the rules for a domain or
-  a group. "Test an address" takes an address and shows the rules and roles it
-  would get. Roles come from
+  a group, where "Test an address" takes an address and shows the rules and
+  roles it would get. Roles come from
   Postgres and change through People or `mb access`, with the person's own
   sign-in, Cerbos and transactional audit. Admins invite with manual delivery,
   create/edit/revoke provider-bound assignments and suspend/unsuspend people.
   CLI changes need an explicit one-hour `access:write` grant with no refresh.
-  Browser-only "View as" permits reads as a non-admin target for at most
-  15 minutes, with a fixed banner and Return control on every screen.
+  Each person's row ends in Impersonate. It is browser only and permits reads
+  as a non-admin target for at most 15 minutes, with a fixed bar and Exit on
+  every screen. Someone who cannot be impersonated has the button greyed out
+  with the reason, which the api decides by the rules the start asks.
   The [threat model](../security/threat_model.md#approved-access-boundary-7-november-2026) records the access boundary these screens use.
 - **Service accounts**: each account from `access/service_accounts.yml`
   with its owner and roles, its keys (fingerprint, age against the maximum,

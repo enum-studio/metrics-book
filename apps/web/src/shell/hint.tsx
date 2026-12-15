@@ -23,14 +23,21 @@ let closeShown: (() => void) | null = null;
  * closes on Escape, on a second click and on a press anywhere else. A click
  * keeps it open when the pointer leaves. Put it after the heading or the
  * toggle it explains, never inside, so its text joins neither's name.
+ *
+ * With `action` it stands where a button the reader cannot use would: the
+ * button's words, drawn disabled, and the text says why. It stays in the tab
+ * order, so the reason reaches the keyboard and a finger too.
  */
 export function Hint({
   about,
+  action,
   children,
   description,
 }: {
   /** What it explains, such as the title it stands beside: the button is "About <about>". */
   about: string;
+  /** The words of the button this stands in for; `about` is then its whole name. */
+  action?: string;
   /** One to three sentences. Links are fine: the keyboard reaches them after the button. */
   children: ReactNode;
   /** The same words as plain text for screen readers; needed when `children` is not a string. */
@@ -162,8 +169,9 @@ export function Hint({
         ref={button}
         type="button"
         data-hint
-        className="hint-button"
-        aria-label={`About ${about}`}
+        className={action === undefined ? "hint-button" : "mb-button"}
+        aria-label={action === undefined ? `About ${about}` : about}
+        aria-disabled={action !== undefined || undefined}
         aria-expanded={open}
         aria-controls={open ? `${id}-text` : undefined}
         aria-describedby={words === undefined ? undefined : `${id}-words`}
@@ -190,7 +198,9 @@ export function Hint({
           show();
         }}
       >
-        <CircleHelp size={15} strokeWidth={1.75} aria-hidden="true" />
+        {action ?? (
+          <CircleHelp size={15} strokeWidth={1.75} aria-hidden="true" />
+        )}
       </button>
       {words !== undefined && (
         <span id={`${id}-words`} hidden>
