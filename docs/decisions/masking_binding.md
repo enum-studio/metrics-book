@@ -150,7 +150,10 @@ enclosing select outward, the way SQL resolves it.
   exactly and DuckDB without case. So a quoted name with a capital refuses,
   as does a name whose letters case folding changes, such as `ſ`, a name
   not in Unicode NFC, and two names that fold alike. Every name left reads
-  the same on both, and the binder compares names exactly. libpg-query and
+  the same on both, and the binder compares names exactly. The api answers
+  these with 400 `invalid_query` and the name, since a retry never helps, and
+  `mb check` refuses a capital in a name a block's, page's or report's own AQL
+  gives (`policy_tags.query_name_capital`). libpg-query and
   Postgres truncate a name over 63 bytes, and DuckDB reads it whole, so a
   name over 63 bytes refuses, measured on the plan's own tokens. One
   exception: a label of an output of the outermost select, as a metric

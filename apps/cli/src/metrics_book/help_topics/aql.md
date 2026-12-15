@@ -20,6 +20,11 @@ A metric or field names its own column. A metric piped through a function, or
 a constant, needs a name before it, such as
 `last_year: total_net_sales_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))`;
 without one anfra refuses the query with "Cannot infer a name for this field".
+Write a name you give in lower case with underscores, such as `last_year`: in a
+project that declares a policy tag, the api refuses a name with a capital letter
+for everyone. `mb check` refuses one too (`policy_tags.query_name_capital`) in
+`blocks/`, `pages/` and reports. It cannot see a name a script puts together when
+it runs, anything inside `${...}`, or an explore with text before it in its string.
 These run in the ecommerce template.
 
 One number for one month. `@2026-09-01` is a date literal, and `| month()`
@@ -167,6 +172,8 @@ A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
 - `invalid_query`, or an anfra compile error in `detail`: the AQL is wrong.
   `detail.message` shows anfra's words with paths, hosts and stored values
   removed. Fix what it names, such as a missing field or a stray `}`.
+  `The query names a column tenureMonths` means a capital letter: write the
+  lower case name it suggests.
 - `engine_query_failed`: the AQL compiled but the warehouse failed. Read
   `detail`; if the query is sound, run `mb ops doctor --json`.
 - `unrelated_dimensions`: the dimensions share no relationship, such as
