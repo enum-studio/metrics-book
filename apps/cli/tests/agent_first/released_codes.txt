@@ -79,8 +79,10 @@ blocks.draw_unsupported
 blocks.integrity_missing
 blocks.invalid_encoding
 blocks.invalid_file
+blocks.setting_value
 blocks.too_large
 blocks.unknown_dataset
+blocks.unknown_field
 blocks.unknown_script
 blocks.unused_script
 brand.component

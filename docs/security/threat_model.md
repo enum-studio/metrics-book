@@ -1051,6 +1051,10 @@ file and grants no read or write operation.
   access decision. The key, which a script may take from a row it read, then
   stands in the reader's browser history and in the page request
   (`pages/blocks/custom/open_security_test.ts`).
+  A block's `settings` are plain text, numbers and booleans from the page file.
+  They enter the frame as JSON with `<` escaped, so no value can end the script
+  it stands in. The host reads none of them: they widen neither `datasets`,
+  `link` nor `actions` (`pages/blocks/custom/settings_security_test.ts`).
   The frame never gets a
   credential or an open connect-src. Page previews admit only the existing
   constant bearer-authenticated preview frame, and no action POST.

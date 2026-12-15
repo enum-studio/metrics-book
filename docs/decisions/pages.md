@@ -455,6 +455,15 @@ never built, trimmed or matched in part, and without one the key opens `link`.
 This stops being right when a drawing must open a page the file cannot name
 ahead of time.
 
+`settings` gives a script up to 16 plain values, so one script draws many
+blocks: scripts cannot import each other, and a copy per page is a bug to fix
+once per page. They travel as the rest of the block's inputs do, as JSON in
+`Anfra.block.inputs`, under a key of their own so that none can stand in for
+`link`, `height` or `datasets`. They grant nothing: the host reads no setting,
+and a dataset named only there is still refused. Nesting is refused, because a
+tree of options is a language of its own. This stops being right when a block
+needs a setting the host must act on; that is an input with a name in the schema.
+
 The catalog embeds each used script's text and SHA-256 in its block. Page and
 dataset decisions run before that block can enter an answer. The build stages
 only checked JavaScript files, never the raw blocks directory or links.

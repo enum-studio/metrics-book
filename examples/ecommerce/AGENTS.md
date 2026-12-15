@@ -1238,6 +1238,13 @@ more than one kind of page, list the others in `links:` and call
 `Anfra.block.open(key, "people/[member]")` with the page written exactly as
 declared; any other page is refused. `mb check` refuses a link or a link in
 `links` that is not an entity page of the project (`pages.unknown_page`).
+Draw many `custom` blocks with one script instead of a copy per page: give each
+block `settings: {rows: dim_stores.region, metric: number_of_orders, floor: 30}`
+and read them in the script as `Anfra.block.inputs.settings`. A value is text, a
+number, true, false or a short list of them. `mb check` refuses a name such as
+`dim_stores.regoin` that a model or dataset does not have
+(`blocks.unknown_field`); it cannot check a bare name. Write no secret there:
+everyone who may see the block can read them.
 
 ### The Metrics Book
 

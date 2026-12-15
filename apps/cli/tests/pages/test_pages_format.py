@@ -813,6 +813,84 @@ def test_a_custom_blocks_links_name_entity_pages(page_project: Path) -> None:
         assert problem.suggestion == "partners/[partner]"
 
 
+def write_settings(root: Path, settings: str) -> None:
+    (root / "blocks").mkdir(exist_ok=True)
+    (root / "blocks/split_change.js").write_text("document.body.textContent = 1;")
+    (root / "pages/partners/overview.yml").write_text(
+        "page: Partners overview\nfilters: [period]\nsections:\n  - blocks:\n"
+        "      - custom:\n          script: split_change\n"
+        f"          datasets: [sales]\n          settings: {settings}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        "{rows: partners.country, metric: sales.number_of_partners, floor: 30}",
+        "{columns: [partners.partner, partners.country], share: true, top: 2.5}",
+        # A dot alone makes no reference: no model or dataset has these names.
+        "{title: 'v1.5 of the plan.', file: logo.svg, plain: country}",
+    ],
+)
+def test_a_custom_block_takes_settings(page_project: Path, settings: str) -> None:
+    write_settings(page_project, settings)
+    load_pages(page_project)
+    assert findings(page_project) == []
+
+
+@pytest.mark.parametrize(
+    ("settings", "field", "value", "nearest"),
+    [
+        ("{rows: partners.contry}", "rows", "partners.contry", "partners.country"),
+        (
+            "{show: [partners.partner, sales.number_of_partner]}",
+            "show.1",
+            "sales.number_of_partner",
+            "sales.number_of_partners",
+        ),
+    ],
+)
+def test_a_setting_that_names_a_field_names_one_that_exists(
+    page_project: Path, settings: str, field: str, value: str, nearest: str
+) -> None:
+    write_settings(page_project, settings)
+    [problem] = findings(page_project)
+    assert problem.code == "blocks.unknown_field"
+    assert problem.field.endswith(f".custom.settings.{field}")
+    assert (problem.value, problem.suggestion) == (value, nearest)
+
+
+def test_a_setting_is_a_number_json_can_hold(page_project: Path) -> None:
+    write_settings(page_project, "{floors: [30, .nan]}")
+    [problem] = findings(page_project)
+    assert (problem.code, problem.value) == ("blocks.setting_value", "nan")
+    assert problem.field.endswith(".custom.settings.floors.1")
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        "{}",
+        "[partners.country]",
+        "{rows: {model: partners}}",
+        "{rows: [[partners.country]]}",
+        "{rows: []}",
+        "{rows: null}",
+        "{Rows: partners.country}",
+        "{__proto__: partners.country}",
+        "{floor: .inf}",
+        "{floor: 1e16}",
+        f"{{text: {'a' * 201}}}",
+        f"{{list: [{', '.join('1' * 13)}]}}",
+        f"{{{', '.join(f'key_{n}: 1' for n in range(17))}}}",
+    ],
+)
+def test_settings_are_a_few_plain_values(page_project: Path, settings: str) -> None:
+    write_settings(page_project, settings)
+    with pytest.raises(ProjectError, match="settings"):
+        load_pages(page_project)
+
+
 def test_blocks_refuse_unshipped_file_types_without_reading(page_project: Path) -> None:
     (page_project / "blocks").mkdir(exist_ok=True)
     (page_project / "blocks/private.txt").write_text("not executable")
