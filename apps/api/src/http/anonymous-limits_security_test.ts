@@ -765,6 +765,53 @@ it("answers a whole map view's tiles at once while data admission is full", asyn
     await Promise.all(running);
   }
 });
+it("holds one address to 32 map tiles it has not read, and leaves another its own", async () => {
+  // More than the kernel takes for a client that reads nothing.
+  const unread = new Uint8Array(32 * 1024 * 1024);
+  let answered = 0;
+  const app = start(ANONYMOUS_LIMITS, anfra.engine, apiKeyRuntime(pool), {
+    mapTiles: {
+      index: () => Promise.reject(new Error("Not asked for")),
+      tile: () => {
+        answered += 1;
+        return Promise.resolve(unread);
+      },
+    },
+  });
+  const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
+  if (!(server instanceof Server)) throw new Error("Expected an HTTP/1 server");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No listener");
+  const sockets: Socket[] = [];
+  try {
+    for (let index = 0; index < 33; index++) {
+      const socket = connect(address.port, "127.0.0.1");
+      socket.on("error", () => undefined);
+      socket.pause();
+      socket.write(
+        `GET ${TILE_PATH} HTTP/1.1\r\nHost: localhost:3000\r\nX-Forwarded-For: 203.0.113.39\r\n\r\n`,
+      );
+      sockets.push(socket);
+    }
+    await waitFor(() => {
+      expect(answered).toBe(32);
+    });
+    const refused = await send(TILE_PATH, {}, "203.0.113.39", app);
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toMatchObject({ error: "unavailable" });
+    expect(answered).toBe(32);
+    expect((await send(TILE_PATH, {}, "203.0.113.40", app)).status).toBe(200);
+    for (const socket of sockets) socket.destroy();
+    await waitFor(async () => {
+      expect((await send(TILE_PATH, {}, "203.0.113.39", app)).status).toBe(200);
+    });
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    server.closeAllConnections();
+    server.close();
+  }
+});
 it("searches without an outbound request or a spend row", async () => {
   expect(() =>
     loadConfig({

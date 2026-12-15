@@ -1,8 +1,10 @@
 """A small Protomaps build and the host that serves it, with no network."""
 
 import gzip
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 import httpx
 from pmtiles.tile import (
@@ -36,7 +38,10 @@ def field(key: int, value: int | bytes) -> bytes:
 
 
 def places_tile(
-    *places: Mapping[str, str | int], layer: bytes = b"places", at: int = 2048
+    *places: Mapping[str, str | int],
+    layer: bytes = b"places",
+    at: int = 2048,
+    across: int | None = None,
 ) -> bytes:
     """A vector tile whose features are points with these tags."""
     keys: list[str] = []
@@ -51,7 +56,8 @@ def places_tile(
                 field(1, value.encode()) if isinstance(value, str) else field(4, value)
             )
             packed += number(keys.index(key)) + number(len(values) - 1)
-        point = number(9) + number(2 * (at + index)) + number(2 * at)
+        x = at + index if across is None else across
+        point = number(9) + number((x << 1) ^ (x >> 63)) + number(2 * at)
         features += field(2, field(2, packed) + field(3, 1) + field(4, point))
     body = field(1, layer) + features
     body += b"".join(field(3, key.encode()) for key in keys)
@@ -74,7 +80,7 @@ def tiles_of(place: Bounds = LISBON) -> dict[int, bytes]:
         for start, end in areas.tile_ranges(areas.areas_of((place,)))
         for tile_id in range(start, end)
     }
-    west, north = areas._tile_x(place.west, 12), areas._tile_y(place.north, 12)
+    west, north = areas.tile_x(place.west, 12), areas.tile_y(place.north, 12)
     found[zxy_to_tileid(12, west, north)] = zipped(
         places_tile(
             {"kind": "neighbourhood", "kind_detail": "suburb", "name": "Alfama"}
@@ -170,3 +176,27 @@ class Host:
             headers=answer.headers,
             stream=httpx.ByteStream(answer.body),
         )
+
+
+PROBE = Path(__file__).with_name("map_tiles_child_probe.py")
+
+
+class Served:
+    """A build in a folder, and the child that reads it from there."""
+
+    def __init__(self, folder: Path, build: bytes, day: str) -> None:
+        self.folder = folder
+        self.command = (sys.executable, "-I", str(PROBE), str(folder), day)
+        self.change("")
+        self.hold(build)
+
+    def hold(self, build: bytes) -> None:
+        (self.folder / "build").write_bytes(build)
+
+    def change(self, name: str) -> None:
+        (self.folder / "change").write_text(name)
+
+    def asked(self) -> int:
+        """How many ranges were read, over every run."""
+        log = self.folder / "asked"
+        return len(log.read_text().splitlines()) if log.exists() else 0

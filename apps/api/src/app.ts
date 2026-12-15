@@ -213,6 +213,7 @@ import type { OpsMetrics } from "./services/ops-metrics.js";
 import { mapTileRoutes } from "./rest/map-tiles.js";
 import type { MapTiles } from "./services/map-tiles.js";
 import { isMapTileRequest } from "./access/map-tile-path.js";
+import { createTileAnswers } from "./http/anonymous-tiles.js";
 import { modelPreviewRoutes } from "./rest/model-previews.js";
 import { bookRoutes, metricExplainRoutes } from "./rest/book.js";
 import type { BookService } from "./services/book.js";
@@ -631,6 +632,7 @@ export function createApp(
       });
     });
   app.use(MCP_PATH, refuseForeignOrigin(new URL(resources.mcp.url).origin));
+  const tileAnswers = createTileAnswers();
   app.use(async (c, next) => {
     const variables: Partial<AppEnv["Variables"]> = c.var;
     const principal = variables.principal;
@@ -646,12 +648,16 @@ export function createApp(
       const address = failureBucket(
         clientAddress(c, (await deps.auth.$context).options),
       );
+      // A map view's burst of tiles would fill the admission queue. Each is
+      // one key read, held to two at once by its own service, and its answer
+      // is held by tileAnswers until it has been sent.
+      const tile =
+        principal?.kind === "anonymous" &&
+        isMapTileRequest(c.req.method, c.req.path);
       const data =
         (principal?.kind === "anonymous" &&
           c.req.path.startsWith("/api/") &&
-          // A map view's burst of tiles would fill the admission queue. Each
-          // is one key read, held to two at once by its own service.
-          !isMapTileRequest(c.req.method, c.req.path)) ||
+          !tile) ||
         c.req.path.startsWith(`${AUTH_BASE_PATH}/`);
       const query =
         c.req.path === "/api/v1/query" ||
@@ -672,6 +678,7 @@ export function createApp(
         await next();
         return c.res;
       };
+      if (tile) return tileAnswers.send(c.env, address, c.req.raw.signal, work);
       return data ? limits.run(address, query, c.req.raw.signal, work) : work();
     });
   });

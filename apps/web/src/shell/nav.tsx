@@ -448,8 +448,9 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
 }
 
 /**
- * The navigation of the section the reader is in, and of no other. The catalog's
- * own page lists every area itself, so it has none.
+ * The navigation of the section the reader is in, and of no other. What belongs
+ * to the catalog as a whole has none: its own page, which lists every area
+ * itself, a metric's or a dataset's lineage, and a report's page in the catalog.
  */
 function SectionNav() {
   const path = useLocation({ select: ({ pathname }) => pathname });

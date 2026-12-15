@@ -115,7 +115,7 @@ class Stopped(KeyboardInterrupt):
     """
 
     def __init__(self, signum: int) -> None:
-        super().__init__(f"stopped by {signal.Signals(signum).name}")
+        super().__init__(records.STOPPED_BY + signal.Signals(signum).name)
         self.signum = signum
 
 

@@ -32,8 +32,22 @@ several degrees take far more, which is why `MAP_TILES_MAX_BYTES` (1 GiB) and
 1,000,000 tiles bound a set. Both are checked from the archive's directories
 before a tile is downloaded.
 
+Replacing a set needs room for about three times its size while the job runs:
+the old set, the new one and the write-ahead log of the new one. Postgres gives
+the old set's room back for reuse once its next vacuum has run.
+
 Backups leave both tables out. After a restore they are empty, and the job
 fetches the tiles again.
+
+## Who reads the build
+
+A child process of the job reads it, and the worker keeps the database. The
+build comes from outside, and the worker runs every other job too, so a host
+that answers slowly or a file made to be costly must not hold it. A deadline
+inside the same process is checked only when that process gets to it; killing
+another process always works. The child streams what it reads over a pipe, so no
+tile is written to a disk on the way. `docs/security/threat_model.md` lists what
+the worker checks.
 
 ## What reading one needs
 
@@ -47,13 +61,17 @@ each would bury the rows that matter.
   names of the places it shows. Do not name a place whose location is secret.
 - On the public demo a tile counts against the asset allowance (1,200 a
   minute for each address) and stays out of data admission, whose queue of 20
-  is smaller than one map view. The service reads two tiles at once, so a
-  burst leaves the connection pool to data requests.
+  is smaller than one map view. The service reads two tiles at once for
+  anonymous readers and two for signed-in ones, so a burst leaves the
+  connection pool to data requests and no visitor makes a signed-in reader wait.
+- A tile that is read from Postgres waits in memory until its client takes it.
+  So at most 32 unsent answers are held for one anonymous address, which lets a
+  map view through over one HTTP/2 connection, and 128 over all of them.
 - While an admin views as another person, the index leaves a record and an
   allowed tile does not. A refused request still does.
-- Tiles are stored as gzip and sent as they are. A client that says it does
-  not take gzip gets the tile opened, so no client is refused for it. A
-  request without `Accept-Encoding` gets gzip, which HTTP allows.
+- Tiles are stored as gzip and always sent as they are. HTTP lets a server
+  ignore `Accept-Encoding`, and every browser takes gzip. Opening a tile for a
+  client that says otherwise would cost memory for no reader we know of.
 
 ## What makes this stop being right
 

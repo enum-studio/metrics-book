@@ -264,3 +264,31 @@ def test_the_format_refuses_places_outside_it(
     write_map(page_project, {**MAP, "places": places})
     with pytest.raises(ProjectError, match="places"):
         load_pages(page_project)
+
+
+def place(name: str, west: float, south: float, side: float) -> dict[str, Any]:
+    bounds = {"west": west, "south": south, "east": west + side, "north": south + side}
+    return {"name": name, "bounds": bounds}
+
+
+def test_map_refuses_one_place_whose_tiles_pass_the_jobs_cap(
+    page_project: Path,
+) -> None:
+    write_map(page_project, {**MAP, "places": [place("North", 10, 57.5, 5)]})
+    [problem] = findings(page_project, "pages.map_places")
+    assert problem.field.endswith(".map.places")
+    assert problem.value == 1_254_957
+    assert "at most 1000000 map tiles; these need 1254957" in problem.rule
+    assert "at most 2.5 degrees" in problem.suggestion
+    write_map(page_project, {**MAP, "places": [place("North", 10, 58.75, 2.5)]})
+    assert findings(page_project, "pages.map_places") == []
+
+
+def test_map_refuses_places_that_pass_the_cap_together(page_project: Path) -> None:
+    places = [place(f"Place {n}", n * 10, 43.5, 3) for n in range(4)]
+    write_map(page_project, {**MAP, "places": places})
+    [problem] = findings(page_project, "pages.map_places")
+    assert problem.value == 1_278_626
+    assert "Name at most 3 of these places" in problem.suggestion
+    write_map(page_project, {**MAP, "places": places[:3]})
+    assert findings(page_project, "pages.map_places") == []
