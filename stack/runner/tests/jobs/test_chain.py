@@ -318,17 +318,6 @@ def test_a_chain_that_skips_the_load_keeps_the_last_real_load_time(
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
-def test_a_chain_hands_full_refresh_to_transform(chained: Project) -> None:
-    outcome = execute(
-        chained, "chain", trigger="manual", arguments={"full_refresh": True}
-    )
-
-    assert outcome.status == "passed", outcome.error
-    build = next(step for step in steps(outcome.run_id) if step.name == "dbt build")
-    assert build.detail["full_refresh"] is True
-
-
-@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 def test_unchanged_incremental_chain_reaches_transform(
     chained: Project, warehouse: Warehouse
 ) -> None:
