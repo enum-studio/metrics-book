@@ -169,7 +169,7 @@ text, never CSS. Left out, each is today's look.
 |---|---|---|
 | `rail.style` | `light`, `dark` | the rail in the palette's light or dark roles |
 | `rail.active` | `tint`, `pill` | `pill` fills the current row with `accent`, its text in `accent-ink`, as `nav_item.style: filled` does |
-| `rail.items` | `regular`, `large` | `large`: 16 px text in 44 px rows, 20 px icons |
+| `rail.items` | `regular`, `large` | `large`: 15 px text in 44 px rows, 20 px icons, the team menu and the collapsed rail included |
 | `rail.logo_height` | 24, or 12 to 32 | the logo's height in px, in the menu and in the sign-in corner; a wordmark keeps its proportions. A stacked logo (your product name under your wordmark) works best at 28 to 32 |
 | `page.inset` | `normal`, `none` | `none`: no sheet; the page, home included, sits on the page colour |
 | `kpi_tiles.layout` | `cards`, `joined` | separate cards or one joined strip |

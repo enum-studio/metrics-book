@@ -10,9 +10,20 @@ Each release gets an entry here, newest first, with what it adds, what it change
 `mb templates copy` leaves out a term's domain when the project does not declare
 it, and says so in `left_out_domains`. The copied term used to fail `mb check`.
 
-A linked folder or a broken link in `terms/` no longer ends the domains check with
-a traceback, nor does a linked folder end `mb templates remove` with one. The
-semantic check refuses the link, and every other term is still read.
+A linked folder in `terms/` is refused by the domains check and by
+`mb templates remove`, with what to do about it. Both ended with a traceback, as
+the domains check did on a broken link there.
+
+In the catalog, the panel under the sidebar's main list shows only the section
+you are in: the metric folders on Metrics, the term folders on Terms, the
+datasets on Datasets. It no longer repeats the other sections under Reference.
+That list also said `dbt models 0` until its folder was opened, because the
+models had not been read yet. dbt models keeps its own folder panel.
+
+With `rail.items: large`, the team menu and its choices have the rail's text
+size and row height, and every item's icon is 20 px. Icon-only buttons such as the bell,
+the collapse arrow and help had shrunk theirs to as little as 8 px, and the
+collapsed rail drew its page and team icons at 16 or 17 px.
 
 ## 0.5.14 (2026-12-15)
 

@@ -253,13 +253,24 @@ def test_a_term_is_listed_under_a_declared_domain(tmp_path: Path) -> None:
     assert check_root(root) == []
 
 
-def test_a_link_in_the_terms_folder_hides_no_other_term(tmp_path: Path) -> None:
-    root = project(tmp_path, {"terms/cohort.md": term("peple.hiring")})
-    (root / "elsewhere").mkdir()
+def test_a_linked_folder_of_terms_is_refused(tmp_path: Path) -> None:
+    root = project(tmp_path, {"elsewhere/cohort.md": term("peple.hiring")})
+    (root / "terms").mkdir(exist_ok=True)
     (root / "terms/linked").symlink_to(root / "elsewhere")
+
+    found = only(check_root(root))
+
+    assert found["code"] == codes.SEMANTIC_FILE_LINKED
+    assert str(root / "terms/linked") in str(found["value"])
+    # The link alone, as a commit adds it, selects this check.
+    assert is_domain_input(root / "terms/linked")
+
+
+def test_a_broken_link_hides_no_other_term(tmp_path: Path) -> None:
+    root = project(tmp_path, {"terms/cohort.md": term("peple.hiring")})
     (root / "terms/broken.md").symlink_to(root / "gone.md")
 
-    # The semantic check refuses the links; this one still reads the rest.
+    # The semantic check refuses the link; this one still reads the rest.
     assert only(check_root(root))["field"] == "terms/cohort.md:domain"
 
 
