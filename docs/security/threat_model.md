@@ -3813,6 +3813,29 @@ from runtime resolution to the merge.
   that each limit holds. The snapshot test proves on Postgres that a
   committed catalog write makes a new catalog with no proofs, even when
   the policy is unchanged.
+- **A page leaves out a figure limited by a masked field or over a row-ruled
+  dataset, 14 December 2026.**
+  A tile, trend line or table column may carry `where`: a field and its values,
+  written in git. `getPage` (`services/page-figures.ts`) decides the tags of
+  those fields for the reader through Cerbos, as a records read does, and drops
+  each figure whose field is masked, flagged by lineage or unplaceable, with
+  its label and a sort that names it, so the answer names no field or value the
+  reader may not see. It also drops every limited figure of a metric that reads
+  a dataset a row rule protects, for each reader of it, by the published row
+  policies that keep the metric's descriptor and a breakdown's order of values
+  back (`publishedRowPolicies`). This happens before the page is planned, so the
+  planner still emits no filtered measure on a ruled dataset. `linkPages` drops
+  the same figures, so a block saved by its place is the block the reader saw.
+  It never sends the whole metric instead, and a failed
+  Cerbos call refuses the page and the save. When only links to pages are
+  asked for and the decision cannot be read, every limited figure is left out
+  and the cause is logged. This hides text; it guards no number. The
+  figure's query goes through the query service, which refuses a filter on a
+  masked field whoever sends it. Residual: a figure on a field with no tag, over a
+  dataset with no row rule, shows its values to every reader of the page, as a
+  page's prose does. `rest/page-read_security_test.ts`,
+  `rest/pages_security_test.ts` and `services/query-masking_security_test.ts`
+  prove these.
 - **A plan's binding to the recorded columns is kept with its tag catalog,
   14 December 2026.** Every query also bound each column reference of its
   plan to the columns the served run's lineage step recorded
@@ -4856,14 +4879,17 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   anfra reads as AQL, never in a filter's values. It counts at the end of a
   longer word too, unless that word is itself a listed field joined by an
   underscore (`plan_x` is no `x`); a field of another model with the same name
-  counts, which masks more. One ad hoc
-  measure takes neither: a listed metric limited to dates,
-  `m0: metric | where(f >= @a, f <= @b)`, is the number the metric answers
-  under those filters, so it takes the metric's tags and those of each field
-  in the `where` and in the query's own `filters`. The api reads that only
-  from the exact text the page planner and goals write
-  (`filtered-metrics.ts`). Beside it the
-  query's structured input may hold only what a page and its export write:
+  counts, which masks more. One ad hoc measure takes neither: a listed metric
+  limited to dates, `m0: metric | where(f >= @a, f <= @b)`, to values of a
+  field, `value: metric | where(g == 'x')`, or to both, is the number the
+  metric answers under those filters, so it takes the metric's tags and those
+  of each field in a `where` and in the query's own date filter. The api reads
+  that only from the exact text pages and goals write (`filtered-metrics.ts`):
+  a tile, a trend, a breakdown, a table and its Total row, alone or merged,
+  beside whole metrics, which keep their own tags. A value counts only as the
+  literal a page writes, so an interpolation, an expression, `is`, `and` or
+  `or` keeps the wider rule, as does any other measure in the query. Beside it
+  the query's structured input may hold only what a page and its export write:
   `is` filters on a plain `model.field`, with a value and no modifier or
   aggregation, and an export's pinned periods of one date field as a
   condition. Each of their fields adds its tags as a field of the `where`

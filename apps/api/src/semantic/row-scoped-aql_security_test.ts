@@ -1,3 +1,4 @@
+import { figureAql } from "@metrics-book/charts/page-queries";
 import { describe, expect, it } from "vitest";
 import { planFunctionOffList } from "./masked-plan.js";
 import { passthroughOffList } from "./passthrough.js";
@@ -280,6 +281,16 @@ describe("caller AQL under row rules", () => {
       `explore {\n  dimensions {\n    period: d.date | week(),\n    member: c.country\n  }\n  measures {\n    value: net_sales,\n    comparison: net_sales | of_all(c.country, keep_filters: true) | relative_period(d.date, interval(-1 year)),\n    p: net_sales | relative_period(d.date, interval(-30 day))\n  }\n  filters { d.date >= @2026-01-01, d.date <= @2026-03-31, c.country == 'it\\'s' }\n  sorts { period asc }\n}`,
       "explore { measures { through: max(o.freshness), since: min(o.freshness), n: count(*) } }",
       "explore { measures { a: net_sales | where(d.date >= @2026-01-01, d.date <= @2026-01-31) } filters { d.date >= @2026-01-01 } }",
+      // A page figure limited by where, whole, beside the metric and in a period.
+      ...[
+        { field: "o.channel", label: "Channel", values: ["it's"] },
+        { field: "o.channel", label: "Channel", values: ["web", "a\\b"] },
+        { field: "o.is_gift", label: "Gift", values: [true] },
+        { field: "o.shelf", label: "Shelf", values: [1, -2.5] },
+      ].map(
+        (filter) =>
+          `explore { measures { a: net_sales, b: ${figureAql({ metric: "net_sales", where: [filter] })} | where(d.date >= @2026-01-01) } }`,
+      ),
       "explore { dimensions { c: o.country } filters { o.country in ('DK', 'SE'), not (o.amount > -5), o.flag is null, o.n between -3 and 5 } }",
       "explore { dimensions { c: case(when: o.country == 'DK', then: 'home', else: 'away') } }",
       "explore { dimensions { c: o.country } filters { o.country like 'D%', o.name not ilike '%ltd', o.flag is not null, o.ok is true } sorts { c desc nulls last } }",

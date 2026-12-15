@@ -40,9 +40,9 @@ const PENDING_WRITES = 32;
 
 /**
  * The version of the rules that mask a row. Kept rows are masked once and
- * outlive the process, so add one whenever query-masking.ts or masked-plan.ts
- * masks or refuses more than before: rows masked by older rules are then
- * never found.
+ * outlive the process, so add one whenever code that decides or applies a mask
+ * (query-masking.ts, masked-plan.ts, filtered-metrics.ts) masks more than
+ * before: rows masked by older rules are then never found.
  */
 export const MASKING_RULES = 2;
 

@@ -562,7 +562,7 @@ function placementCacheBytes(catalog: TagCatalog): number | undefined {
  * validated after the read began, instead of each validating its own.
  */
 export function createPlacementReader(
-  pool: Pool,
+  pool: Pick<Pool, "query" | "connect">,
   catalogs = PLACEMENT_CACHE_CATALOGS,
 ) {
   const validate = createValidatedPlacementReader(pool, catalogs);
@@ -600,7 +600,10 @@ export function createPlacementReader(
  * in the writer's own transaction. A miss marks the snapshot it reads the catalog
  * in, so a kept catalog never pairs one catalog state with another's mark.
  */
-function createValidatedPlacementReader(pool: Pool, catalogs: number) {
+function createValidatedPlacementReader(
+  pool: Pick<Pool, "query" | "connect">,
+  catalogs: number,
+) {
   type Entry =
     | { mark: ChangeMark; catalog: Promise<TagCatalog>; bytes: number }
     | { skipUntil: number };
@@ -1449,13 +1452,15 @@ const SEMANTIC_TYPES: ReadonlySet<string> = new Set([
  * column the served run's lineage step flags is denied for everyone, as a
  * plan reading that column is refused. Null when the catalog carries no tag
  * and flags nothing. It reads in several statements, so a caller gives it
- * one snapshot (readSnapshot), as narrowMasking does.
+ * one snapshot (readSnapshot), as narrowMasking does. `kept` is a catalog a
+ * placement reader (createPlacementReader) validated for this same read.
  */
 export async function dimensionTags(
   db: Queryable,
   fields: readonly string[],
+  kept?: TagCatalog,
 ): Promise<Map<string, DimensionTags> | null> {
-  const catalog = await tagCatalog(db, "");
+  const catalog = kept ?? (await tagCatalog(db, ""));
   if (catalog.all.size === 0 && catalog.lineage.size === 0) return null;
   const ids = fields.map((field) => `dimension:${field}`);
   // One after the other: a snapshot is one client, which runs one query at a time.

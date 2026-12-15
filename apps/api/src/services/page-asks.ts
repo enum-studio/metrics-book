@@ -6,6 +6,9 @@ import type {
 import { trendRanges } from "@metrics-book/charts/page-filters";
 import {
   drawnByScript,
+  figureAql,
+  figureMetric,
+  figureOf,
   mapDataset,
   mapMetricPlanned,
   mapQuery,
@@ -27,6 +30,7 @@ import {
   tableRecordKey,
   tableTotalQuery,
   trendTabPlanned,
+  type FigureFilter,
   type PartPeriod,
   type TableSchema,
 } from "@metrics-book/charts/page-queries";
@@ -46,7 +50,12 @@ import { ServiceError } from "./service-error.js";
 // (docs/specs/2026-12-02-page-query-planner.md, D1 and D2): each block asks
 // for what it reads today, through the same builders the browser uses.
 
-export type MetricRef = { dataset: string; metric: string };
+export type MetricRef = {
+  dataset: string;
+  metric: string;
+  /** What a page limits the metric to; absent for the whole metric. */
+  where?: readonly FigureFilter[];
+};
 
 /** A catalog metric a guide block may list, with the tags it selects by. */
 export type ListedMetric = MetricRef & {
@@ -106,12 +115,16 @@ export type RefusedPart = {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const refOf = (value: unknown): MetricRef | undefined =>
-  isRecord(value) &&
-  typeof value.metric === "string" &&
-  typeof value.dataset === "string"
-    ? { metric: value.metric, dataset: value.dataset }
+const refOf = (value: unknown): MetricRef | undefined => {
+  const figure = figureOf(value);
+  return figure !== null && isRecord(value) && typeof value.dataset === "string"
+    ? {
+        metric: figure.metric,
+        dataset: value.dataset,
+        ...(figure.where && { where: figure.where }),
+      }
     : undefined;
+};
 const refsOf = (value: unknown): MetricRef[] =>
   Array.isArray(value) ? value.flatMap((each) => refOf(each) ?? []) : [];
 const tag = (metric: ListedMetric, family: string) =>
@@ -276,7 +289,7 @@ export async function pageAsks(
       part,
       dataset: ref.dataset,
       date,
-      metric: ref.metric,
+      metric: figureAql(ref),
       range: over,
       input,
     });
@@ -303,8 +316,8 @@ export async function pageAsks(
     ) =>
       own(part, {
         dataset: ref.dataset,
-        aql: seriesAql(ref.metric, date, over, grain),
-        series: { metric: ref.metric, date, range: over, grain },
+        aql: seriesAql(figureAql(ref), date, over, grain),
+        series: { metric: figureAql(ref), date, range: over, grain },
         limit: 1000,
         page_size: 1000,
       });
@@ -636,7 +649,7 @@ export async function pageAsks(
         parts.map(({ dataset, metrics: [metric] }) =>
           metric === undefined
             ? Promise.resolve(null)
-            : dateOf({ dataset, metric }),
+            : dateOf({ dataset, metric: figureMetric(metric) }),
         ),
       );
       const date = dates[0] ?? null;

@@ -1,4 +1,11 @@
-import { segmentDimension } from "@metrics-book/charts/page-queries";
+import {
+  breakdownAql,
+  figureAql,
+  scalarAql,
+  segmentDimension,
+  seriesAql,
+  tableColumnsQuery,
+} from "@metrics-book/charts/page-queries";
 import { describe, expect, it } from "vitest";
 import {
   COMPILED_SQL_ENTRIES,
@@ -210,6 +217,152 @@ it("recognizes the planner's grouped KPI dates only when every measure has fixed
     page.replace("filters {", "sorts { bucket asc } unexpected {"),
   ])
     expect(fixedPageDates(other, undefined)).toBe(false);
+});
+
+describe("a figure limited by where", () => {
+  const range = { start: "2026-01-01", end: "2026-12-11" };
+  const day = "orders.day";
+  const dates = `${day} >= @2026-01-01, ${day} <= @2026-12-11`;
+  type Values = (string | number | boolean)[];
+  const figure = (values: Values, field = "orders.channel") =>
+    figureAql({ metric: "sales", where: [{ field, label: "", values }] });
+  const web = figure(["web"]);
+
+  it("is recognized beside whole metrics in every shape a page sends", () => {
+    for (const aql of [
+      scalarAql(web, day, range),
+      seriesAql(web, day, range, "week"),
+      // page-plan's merged scalars and merged series.
+      `explore { measures { m0: sales | where(${dates}), m1: ${web} | where(${dates}) } filters { ${dates} } }`,
+      `explore { dimensions { bucket: ${day} | month() } measures { m0: ${web} | where(${dates}), m1: ${web} | where(${dates}) } filters { (${day} >= @2025-01-01 and ${day} <= @2025-12-11) or (${day} >= @2026-01-01 and ${day} <= @2026-12-11) } sorts { bucket asc } }`,
+      breakdownAql(
+        {
+          dataset: "shop",
+          date: day,
+          by: "orders.country",
+          tiles: [
+            { index: 0, metric: "sales" },
+            {
+              index: 1,
+              metric: "sales",
+              where: [{ field: "orders.channel", label: "", values: ["web"] }],
+            },
+          ],
+        },
+        range,
+      ),
+      tableColumnsQuery("orders.country", ["sales", web], {
+        anonymous: true,
+        date: day,
+        range,
+      }).aql,
+    ])
+      for (const horizon of ["any_day", "one_day"] as const)
+        expect(fixedPageDates(aql, undefined, horizon), aql).toBe(true);
+  });
+
+  it("is recognized with each kind of value figureAql writes", () => {
+    for (const values of [
+      ["web", "app", "store"],
+      [true],
+      [false, true],
+      ["O'Brien & Sons, (Ltd) \\ | where(x == y)"],
+      ["a $b", "two\nlines"],
+      ["2026-01-15"],
+      [""],
+    ] satisfies Values[])
+      expect(
+        fixedPageDates(scalarAql(figure(values), day, range), undefined),
+        figure(values),
+      ).toBe(true);
+    const both = figureAql({
+      metric: "sales",
+      where: [
+        { field: "orders.channel", label: "", values: ["web", "app"] },
+        { field: "orders.is_new", label: "", values: [true] },
+      ],
+    });
+    expect(fixedPageDates(scalarAql(both, day, range), undefined)).toBe(true);
+  });
+
+  it("is refused when a text value could name a time, as a page filter's is", () => {
+    for (const value of ["now", "in 2 hrs", "2hours", "15", "@now"])
+      for (const values of [[value], ["web", value]])
+        for (const horizon of ["any_day", "one_day"] as const)
+          expect(
+            fixedPageDates(
+              scalarAql(figure(values, day), day, range),
+              undefined,
+              horizon,
+            ),
+            value,
+          ).toBe(false);
+    // A day's word moves from day to day, and holds through one.
+    for (const value of ["today", "last month", "Monday"]) {
+      const aql = scalarAql(figure([value], day), day, range);
+      expect(fixedPageDates(aql, undefined)).toBe(false);
+      expect(fixedPageDates(aql, undefined, "one_day")).toBe(true);
+    }
+    // What a number means on a date field is anfra's to say.
+    for (const values of [[5], [-1.5, 20], ["web", 5]])
+      for (const horizon of ["any_day", "one_day"] as const)
+        expect(
+          fixedPageDates(
+            scalarAql(figure(values), day, range),
+            undefined,
+            horizon,
+          ),
+        ).toBe(false);
+    // One moving figure is enough to refuse a merged query.
+    const merged = `explore { measures { m0: ${web} | where(${dates}), m1: ${figure(["today"], day)} | where(${dates}) } filters { ${dates} } }`;
+    expect(fixedPageDates(merged, undefined)).toBe(false);
+  });
+
+  it("is refused when its text is not exactly what figureAql writes", () => {
+    const page = scalarAql(web, day, range);
+    expect(page).toContain("sales | where(orders.channel == 'web')");
+    for (const [from, to] of [
+      ["== 'web'", '== "web"'],
+      ["== 'web'", "!= 'web'"],
+      ["== 'web'", "is 'web'"],
+      ["== 'web'", "=='web'"],
+      ["== 'web'", "== 'w\\eb'"],
+      ["== 'web'", "== 'w$eb'"],
+      ["== 'web'", "== 'w\neb'"],
+      ["== 'web'", "== 'w\u001beb'"],
+      ["== 'web'", "== 'w\\\u001beb'"],
+      ["== 'web'", "== 'w{e}b'"],
+      ["== 'web'", "== web"],
+      ["== 'web'", "== @today"],
+      ["== 'web'", "== now()"],
+      ["== 'web'", "== 1.0"],
+      ["== 'web'", "== 1e5"],
+      ["== 'web'", "in ['web']"],
+      ["== 'web'", "in ['web','app']"],
+      ["== 'web'", "== 'web' or orders.day == 'web'"],
+      ["== 'web'", "== 'web', orders.day matches @(last 2 hours)"],
+      ["== 'web')", "== 'web') | where(orders.channel == 'app')"],
+      ["== 'web')", "== 'web') | last_hour()"],
+      ["== 'web')", "== 'web') + now()"],
+      ["orders.channel", "channel"],
+      ["orders.channel", "orders.today"],
+      ["value: sales", "value: today"],
+      ["value: sales", "value: count(orders.id)"],
+      ["sales | where(", "sales |where("],
+    ] as const) {
+      const other = page.replace(from, () => to);
+      expect(other).not.toBe(page);
+      for (const horizon of ["any_day", "one_day"] as const)
+        expect(fixedPageDates(other, undefined, horizon), other).toBe(false);
+    }
+    // Only as a measure: the same text anywhere else is refused.
+    expect(
+      fixedPageDates(
+        `explore { dimensions { ${web} } measures { value: sales } }`,
+        undefined,
+      ),
+    ).toBe(false);
+  });
 });
 
 it("recognizes the planner's merged series windows only when every bound is a fixed date", () => {

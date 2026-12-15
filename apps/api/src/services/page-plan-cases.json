@@ -43,6 +43,65 @@
       "queries": 2
     },
     {
+      "name": "a figure limited by where runs in the query of the whole metric",
+      "compare": true,
+      "entity": false,
+      "sections": [
+        {
+          "blocks": [
+            {
+              "kpi_tiles": {
+                "metrics": [
+                  {
+                    "metric": "orders",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "orders",
+                    "dataset": "sales",
+                    "label": "Web orders",
+                    "where": [
+                      {
+                        "field": "orders.channel",
+                        "label": "Channel",
+                        "values": ["web"]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "table": {
+                "rows": "orders.channel",
+                "dataset": "sales",
+                "totals": true,
+                "columns": [
+                  {
+                    "metric": "orders",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "orders",
+                    "dataset": "sales",
+                    "label": "Web orders",
+                    "where": [
+                      {
+                        "field": "orders.channel",
+                        "label": "Channel",
+                        "values": ["web"]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 3
+    },
+    {
       "name": "sparklines and trend lines are one query each, their comparison window merged in",
       "compare": true,
       "entity": false,

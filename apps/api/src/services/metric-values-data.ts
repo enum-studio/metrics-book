@@ -1,4 +1,5 @@
 import type { ValuesAnswer } from "@metrics-book/charts";
+import { aqlLiteral } from "@metrics-book/charts/page-queries";
 type Grain = ValuesAnswer["grain"];
 
 const NUMBER = /^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$/u;
@@ -42,31 +43,6 @@ export function compared(
         ? ("better" as const)
         : ("worse" as const),
   };
-}
-
-// What a terminal acts on when a shown query is pasted: every C0 control but
-// tab, newline and carriage return, which are written as escapes, then DEL and
-// C1 (ESC [201~ ends a bracketed paste, Ctrl-C interrupts).
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
-// AML's string escapes (semantic_rules/aml.py ESCAPES), written in one pass.
-const ESCAPED: Record<string, string> = {
-  "\\": "\\\\",
-  "'": "\\'",
-  $: "\\$",
-  "\n": "\\n",
-  "\r": "\\r",
-  "\t": "\\t",
-};
-
-/**
- * A value as an AQL literal: text in single quotes with AML's escapes, so it
- * reads back as exactly the value. Text holding any other control character
- * cannot be shown safely, and is null.
- */
-export function aqlLiteral(value: string | number | boolean): string | null {
-  if (typeof value !== "string") return String(value);
-  if (CONTROL.test(value)) return null;
-  return `'${value.replace(/[\\'$\n\r\t]/gu, (character) => ESCAPED[character] ?? character)}'`;
 }
 
 /**

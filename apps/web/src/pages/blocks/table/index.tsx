@@ -11,10 +11,13 @@ import {
 } from "@metrics-book/charts";
 import {
   compareTableKeys,
+  figureMetric,
   partNames,
   tableLabel,
   tableRecordKey,
+  tableSortColumn,
   tableSortKey,
+  tableSortName,
   tableText as text,
   type TableColumn,
 } from "@metrics-book/charts/page-queries";
@@ -24,6 +27,7 @@ import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
 import { StatusChip } from "../../../shell/status-chip";
 import { sentence, readable } from "../../../shell/text";
+import { figureAbout } from "../data";
 import { accountQueryReference } from "../../../api/account-reference";
 import { pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
@@ -110,15 +114,28 @@ export default function Table(props: BlockProps) {
   // The first column shows the label when there is one, and sorts by it; a
   // declared sort on the rows key still orders by the key.
   const sortName = (column: (typeof declared)[number], index: number) =>
-    index === 0 && shownLabel !== undefined ? shownLabel : column.name;
+    index === 0 && shownLabel !== undefined
+      ? shownLabel
+      : tableSortName(column);
   // A column's heading: the page's own words when it gives them, else the
   // name in words. Display only: sorting, CSV and the catalog keep the name.
   const heading = (column: (typeof declared)[number], index: number) =>
     column.label ?? label(sortName(column, index));
+  // What a limited column measures, for its heading's description.
+  const about = (column: TableColumn) => {
+    if (column.where === undefined) return undefined;
+    const metric = figureMetric(column.name);
+    return figureAbout(
+      descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label ??
+        readable(metric),
+      column,
+    );
+  };
   const sortable = declared.map(sortName);
   const requested = text(state[`${prefix}sort`]);
   const requestedSort =
     privateViewer === null && requested.startsWith("record:") ? "" : requested;
+  const firstMetric = declared.find((column) => column.kind === "metric");
   const declaredSort =
     typeof inputs.sort === "string" &&
     (sortable.includes(inputs.sort) || inputs.sort === inputs.rows)
@@ -129,13 +146,12 @@ export default function Table(props: BlockProps) {
     declaredSort ||
     // Printed with no sort of its own, a table keeps its rows in their own
     // order, the dates first to last, not the biggest metric first.
-    (print === null
-      ? declared.find((column) => column.kind === "metric")?.name
+    (print === null && firstMetric !== undefined
+      ? tableSortName(firstMetric)
       : undefined) ||
     text(inputs.rows);
-  const sortsMetric = declared.some(
-    (column) => column.kind === "metric" && column.name === sort,
-  );
+  const sortColumn = tableSortColumn(declared, sort);
+  const sortsMetric = sortColumn?.kind === "metric";
   const descending =
     state[`${prefix}direction`] !== undefined
       ? state[`${prefix}direction`] === "desc"
@@ -245,7 +261,7 @@ export default function Table(props: BlockProps) {
       )
       .map((entry) => entry.row);
   const key = answer.data?.key ?? text(inputs.rows);
-  const sorted = ordered(selected, (row) => row[sort]);
+  const sorted = ordered(selected, (row) => row[sortColumn?.name ?? sort]);
   const size = typeof inputs.page_size === "number" ? inputs.page_size : 50;
   const last = Math.max(0, Math.ceil(sorted.length / size) - 1);
   const current = Math.min(pageNumber, last);
@@ -381,7 +397,7 @@ export default function Table(props: BlockProps) {
           <svg
             data-bar
             role="img"
-            aria-label={`${label(column.name)}: ${formatted}`}
+            aria-label={`${column.where === undefined ? label(column.name) : heading(column, index)}: ${formatted}`}
             className={`h-2 w-20 min-w-6 shrink ${matrix ? "@max-[56rem]/data-table:w-10" : ""}`}
           >
             <rect width="100%" height="100%" className="fill-(--mb-border)" />
@@ -575,6 +591,7 @@ export default function Table(props: BlockProps) {
                   : undefined,
               heading: (
                 <button
+                  title={about(column)}
                   onClick={() => {
                     set({
                       sort: name,

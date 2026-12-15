@@ -5,6 +5,8 @@ import { metricQuery, readMetric } from "../catalog/values/queries";
 import { accountQueryReference } from "../api/account-reference";
 import {
   badgeRequest,
+  type Figure,
+  figureAql,
   scalarAql,
   scalarsAql,
   screenQuery,
@@ -165,8 +167,16 @@ export const runQuery = (
 export const numberCell = (cell: unknown) =>
   typeof cell === "string" || typeof cell === "number" ? Number(cell) : null;
 
-/** A metric as pages name it: its own name and the dataset that holds it. */
-export type MetricRef = { metric: string; dataset: string };
+/**
+ * A metric as pages name it: its own name and the dataset that holds it, with
+ * what the figure is limited by when it is. The name finds the metric's
+ * definition; `figureAql` is the number to read.
+ */
+export type MetricRef = Figure & {
+  dataset: string;
+  /** The page's own label for the figure, in place of the metric's name. */
+  heading?: string;
+};
 
 export const metricDefinition = (
   client: QueryClient,
@@ -282,8 +292,8 @@ export async function metricRows(
   if (date === null) return null;
   const aql =
     grain === undefined
-      ? scalarAql(ref.metric, date, range)
-      : seriesAql(ref.metric, date, range, grain);
+      ? scalarAql(figureAql(ref), date, range)
+      : seriesAql(figureAql(ref), date, range, grain);
   return runQuery(client, signal, ref.dataset, aql, input);
 }
 

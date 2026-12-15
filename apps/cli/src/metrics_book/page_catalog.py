@@ -26,9 +26,11 @@ from metrics_book.semantic_rules.pages import (
     check_pages,
     datasets_holding,
     map_datasets,
+    name_in_words,
     read_block_script,
     table_main,
     table_metrics,
+    where_values,
 )
 from metrics_book.semantic_rules.rules import metric_links
 
@@ -75,6 +77,12 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_TABLE_DATASET,
             codes.PAGES_TABLE_TOTALS,
             codes.PAGES_BREAKDOWN_NOT_OFFERED,
+            codes.PAGES_WHERE_VALUE,
+            codes.PAGES_WHERE_IS_BREAKDOWN,
+            codes.PAGES_FIGURE_REPEATED,
+            codes.PAGES_FIGURE_LABEL,
+            codes.PAGES_COLUMN_LABEL_EMPTY,
+            codes.PAGES_COLUMN_LABEL_LONG,
             codes.PAGES_MAP_DATASET,
             codes.PAGES_PIVOT_DATASET,
             codes.PAGES_PIVOT_SAME_DIMENSION,
@@ -109,6 +117,7 @@ def page_catalog_json(project_root: Path) -> str:
         )
     metrics: dict[str, list[str]] = {}
     dimensions: dict[str, list[str]] = {}
+    field_labels: dict[str, str] = {}
     for block in blocks:
         for field in block.fields:
             if block.kind == "dataset" and field.kind == "metric":
@@ -116,6 +125,9 @@ def page_catalog_json(project_root: Path) -> str:
             if field.kind == "dimension":
                 dimensions.setdefault(field.name, []).append(
                     f"{block.name}.{field.name}"
+                )
+                field_labels[f"{block.name}.{field.name}"] = (
+                    field.label or name_in_words(field.name)
                 )
 
     def metric(name: str) -> dict[str, str]:
@@ -133,11 +145,36 @@ def page_catalog_json(project_root: Path) -> str:
 
     values = read_metric_values(semantic)
 
+    def limits(entry: dict[str, Any], named: dict[str, str]) -> dict[str, Any]:
+        """A figure's `where` with each breakdown name as the field
+        metric_values.yml gives it, the field's label and its values."""
+        found = []
+        for name, value in entry.get("where", {}).items():
+            field = breakdown_field(values, named["dataset"], named["metric"], name)
+            if field not in field_labels:
+                raise ProjectError(
+                    f"{named['metric']}: where needs a breakdown of a declared "
+                    f"dimension, and {name} is not one"
+                )
+            found.append(
+                {
+                    "field": field,
+                    "label": field_labels[field],
+                    "values": where_values(value),
+                }
+            )
+        return {"where": found} if found else {}
+
     def tile(entry: Any, block: dict[str, Any]) -> dict[str, Any]:
-        """A block's metric, with the field and the value order of the
-        breakdown its tile unfolds into, as metric_values.yml names them."""
+        """A block's metric, with its own label, what limits it, and the field
+        and the value order of the breakdown its tile unfolds into, as
+        metric_values.yml names them."""
         own = isinstance(entry, dict)
-        named = metric(entry["metric"] if own else entry)
+        named: dict[str, Any] = metric(entry["metric"] if own else entry)
+        if own:
+            named |= limits(entry, named)
+            if "label" in entry:
+                named["label"] = entry["label"]
         name = entry.get("breakdown") if own else None
         name = name or block.get("breakdown")
         field = (
@@ -182,6 +219,7 @@ def page_catalog_json(project_root: Path) -> str:
                     else {
                         **metric(column["metric"]),
                         **{k: v for k, v in column.items() if k != "metric"},
+                        **limits(column, metric(column["metric"])),
                     }
                     if isinstance(column, dict) and "metric" in column
                     else column

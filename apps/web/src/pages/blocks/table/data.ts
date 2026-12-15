@@ -16,6 +16,7 @@ import {
 import {
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
+  figureMetric,
   joinTableRows,
   partNames,
   readableAliases,
@@ -269,13 +270,10 @@ export const tableQuery = (
         Promise.all(
           metrics.map(async (column) => {
             const dataset = column.dataset ?? main;
+            const metric = figureMetric(column.name);
             return (
-              descriptors?.[`${dataset}.${column.name}`] ??
-              (await metricDefinition(
-                client,
-                { metric: column.name, dataset },
-                viewer,
-              ))
+              descriptors?.[`${dataset}.${metric}`] ??
+              (await metricDefinition(client, { metric, dataset }, viewer))
             );
           }),
         );

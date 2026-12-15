@@ -6,6 +6,10 @@ import {
   type PivotPart,
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
+  figureAql,
+  figureFilter,
+  figureMetric,
+  figureOf,
   figureRanges,
   MAP_POINTS,
   mapDataset,
@@ -51,6 +55,7 @@ import {
   tableLabel,
   tableQuery,
   tableRecordKey,
+  tableSortColumn,
   trendTabPlanned,
   type TableSchema,
 } from "./page-queries.js";
@@ -926,14 +931,14 @@ describe("tile breakdowns", () => {
     expect(
       breakdownUnsplit(
         [{ code: "breakdown_not_applied", metric: "shop.net_sales" }],
-        "net_sales",
+        { metric: "net_sales" },
       ),
     ).toBe(true);
     // Checked and split: two countries may well hold the same number.
-    expect(breakdownUnsplit([repeated], "net_sales")).toBe(false);
+    expect(breakdownUnsplit([repeated], { metric: "net_sales" })).toBe(false);
     const unchecked = [repeated, { code: "warnings_not_checked" }];
-    expect(breakdownUnsplit(unchecked, "net_sales")).toBe(true);
-    expect(breakdownUnsplit(unchecked, "orders")).toBe(false);
+    expect(breakdownUnsplit(unchecked, { metric: "net_sales" })).toBe(true);
+    expect(breakdownUnsplit(unchecked, { metric: "orders" })).toBe(false);
   });
 
   it("stacks only parts that make up the tile's value, and puts a rate on a meter", () => {
@@ -955,5 +960,248 @@ describe("tile breakdowns", () => {
     );
     // A return rate of 6% would draw as an empty bar.
     expect(breakdownForm(["unit:rate"], [0.06, 0.07], 0.06)).toBe("dot");
+  });
+});
+
+describe("a figure limited by where", () => {
+  const COVERAGE = "fct_visits.coverage";
+  const limited = (
+    values: (string | number | boolean)[],
+    field = COVERAGE,
+    label = "Coverage",
+  ) => [{ field, label, values }];
+  const period = { start: "2026-11-01", end: "2026-11-30" };
+
+  it("is the bare metric when it is whole", () => {
+    expect(figureAql({ metric: "visits" })).toBe("visits");
+    expect(figureMetric("visits")).toBe("visits");
+    expect(figureFilter({})).toBeNull();
+  });
+
+  it("writes one value, any of several, and several fields joined by and", () => {
+    const figure = (values: (string | number | boolean)[]) =>
+      figureAql({ metric: "visits", where: limited(values) });
+    expect(figure([true])).toBe("visits | where(fct_visits.coverage == true)");
+    expect(figure([3])).toBe("visits | where(fct_visits.coverage == 3)");
+    expect(figure(["a", "b"])).toBe(
+      "visits | where(fct_visits.coverage in ['a', 'b'])",
+    );
+    const both = {
+      metric: "visits",
+      where: [
+        ...limited(["no_terms"]),
+        ...limited([true], "dim_partners.active", "Active"),
+      ],
+    };
+    expect(figureAql(both)).toBe(
+      "visits | where(fct_visits.coverage == 'no_terms', dim_partners.active == true)",
+    );
+    expect(figureMetric(figureAql(both))).toBe("visits");
+    expect(figureFilter(both)).toBe(
+      "Only where Coverage is no_terms and Active is true",
+    );
+    expect(figureFilter({ where: limited(["a", "b", "c"]) })).toBe(
+      "Only where Coverage is a, b or c",
+    );
+  });
+
+  it("escapes a value so it can never end its own quotes", () => {
+    const value = String.raw`x' | where(1 == 1) \ $1`;
+    expect(figureAql({ metric: "visits", where: limited([value]) })).toBe(
+      String.raw`visits | where(fct_visits.coverage == 'x\' | where(1 == 1) \\ \$1')`,
+    );
+    expect(
+      figureMetric(figureAql({ metric: "visits", where: limited([value]) })),
+    ).toBe("visits");
+  });
+
+  it("never reads an entry whose filter it cannot read as the whole metric", () => {
+    for (const where of [
+      [],
+      "coverage",
+      null,
+      [{ field: COVERAGE, label: "Coverage", values: [] }],
+      [{ field: COVERAGE, label: "Coverage" }],
+      [{ field: COVERAGE, label: "Coverage", values: ["a", null] }],
+      [{ field: COVERAGE, label: "Coverage", values: ["a\u0000"] }],
+      [{ field: "coverage) | x(", label: "Coverage", values: ["a"] }],
+    ]) {
+      expect(figureOf({ metric: "visits", where })).toBeNull();
+      expect(
+        columnsOf({
+          rows: "dim_partners.partner_id",
+          columns: [{ metric: "visits", dataset: "usage", where }],
+        }),
+      ).toHaveLength(1);
+    }
+  });
+
+  const inputs = {
+    rows: "dim_partners.partner_id",
+    totals: true,
+    columns: [
+      { metric: "visits", dataset: "usage" },
+      {
+        metric: "visits",
+        dataset: "usage",
+        label: "Uncovered visits",
+        where: limited(["no_terms"]),
+      },
+      {
+        metric: "visits",
+        dataset: "usage",
+        label: "Covered visits",
+        where: limited(["terms"]),
+      },
+    ],
+  };
+  const schema = {
+    models: [
+      {
+        name: "dim_partners",
+        fields: [{ name: "partner_id", primary_key: true }],
+      },
+    ],
+    dimensions: [],
+    metrics: [{ name: "visits" }],
+    truncated: false,
+  };
+
+  it("gives each column of one metric its own key, alias and cell", () => {
+    const uncovered = "visits | where(fct_visits.coverage == 'no_terms')";
+    const covered = "visits | where(fct_visits.coverage == 'terms')";
+    expect(tableHolds(inputs, schema)).toBe(true);
+    expect(tableParts(inputs, "usage")).toEqual([
+      { dataset: "usage", metrics: ["visits", uncovered, covered] },
+    ]);
+    const query = tableQuery(inputs, schema, {
+      entity: false,
+      anonymous: false,
+      date: "fct_visits.visit_date",
+      range: period,
+    });
+    expect(query?.aql).toBe(
+      "explore { dimensions { partner_id: dim_partners.partner_id } " +
+        `measures { visits: visits, visits_coverage_no_terms: ${uncovered}, visits_coverage_terms: ${covered} } ` +
+        "filters { fct_visits.visit_date >= @2026-11-01, fct_visits.visit_date <= @2026-11-30 } }",
+    );
+    expect(query?.measures.map(({ name }) => name)).toEqual([
+      "visits",
+      uncovered,
+      covered,
+    ]);
+    const total = tableTotalQuery(["visits", uncovered], {
+      date: null,
+      range: period,
+    });
+    expect(total.aql).toBe(
+      `explore { measures { visits: visits, visits_coverage_no_terms: ${uncovered} } }`,
+    );
+    const columns = tableColumnsQuery(
+      "dim_partners.partner_id",
+      [uncovered, covered],
+      { anonymous: false, date: null, range: period },
+    );
+    expect(columns.fields.map(({ alias }) => alias)).toEqual([
+      "partner_id",
+      "visits_coverage_no_terms",
+      "visits_coverage_terms",
+    ]);
+    expect(
+      joinTableRows(
+        "dim_partners.partner_id",
+        [{ "dim_partners.partner_id": 1 }],
+        [
+          {
+            dataset: "usage",
+            metrics: [uncovered, covered],
+            rows: [
+              {
+                "dim_partners.partner_id": 1,
+                [uncovered]: 2,
+                [covered]: 5,
+              },
+            ],
+            limit: 10,
+          },
+        ],
+      ),
+    ).toEqual([{ "dim_partners.partner_id": 1, [uncovered]: 2, [covered]: 5 }]);
+  });
+
+  it("names a limited column by its label in a sort", () => {
+    const columns = columnsOf(inputs);
+    expect(tableSortColumn(columns, "visits")?.where).toBeUndefined();
+    expect(tableSortColumn(columns, "Uncovered visits")?.name).toContain(
+      "'no_terms'",
+    );
+    expect(tableSortColumn(columns, "nothing")).toBeUndefined();
+  });
+
+  it("never gives a limited metric the name of a field the query reads", () => {
+    const figure = figureAql({
+      metric: "orders",
+      where: limited(["open"], "fct.status"),
+    });
+    expect(readableAliases([figure, "orders_status_open", figure])).toEqual([
+      "orders_status_open_2",
+      "orders_status_open",
+      "orders_status_open_3",
+    ]);
+    // Postgres cuts a name at 63 bytes, so two long ones must differ before it.
+    const long = (end: string) =>
+      figureAql({
+        metric: "orders",
+        where: limited(["a".repeat(80) + end], "fct.status"),
+      });
+    const [one = "", two = ""] = readableAliases([long("x"), long("y")]);
+    expect(one).not.toBe(two);
+    expect(Math.max(one.length, two.length)).toBeLessThanOrEqual(63);
+  });
+
+  it("breaks limited tiles down in a query of their own, so the api still checks the whole tiles beside them", () => {
+    const breakdown = { by: "dim_partners.city", order: [] };
+    const groups = breakdownGroups(
+      {
+        metrics: [
+          { metric: "visits", dataset: "usage", breakdown },
+          {
+            metric: "visits",
+            dataset: "usage",
+            breakdown,
+            label: "Uncovered visits",
+            where: limited(["no_terms"]),
+          },
+          {
+            metric: "visits",
+            dataset: "usage",
+            breakdown,
+            label: "Covered visits",
+            where: limited(["covered"]),
+          },
+        ],
+      },
+      ({ metric }) => (metric === "visits" ? "fct_visits.visit_date" : null),
+    );
+    expect(
+      groups.map(
+        (group) =>
+          / measures \{ (.*?) \}/u.exec(breakdownAql(group, period))?.[1],
+      ),
+    ).toEqual([
+      "value_0: visits",
+      "value_1: visits | where(fct_visits.coverage == 'no_terms'), value_2: visits | where(fct_visits.coverage == 'covered')",
+    ]);
+    // The api checks no query with a where. One number in every category may
+    // then be the limited metric's own, and means nothing said of the whole.
+    const answered = [
+      { code: "repeated_total", field: "visits" },
+      { code: "warnings_not_checked" },
+    ];
+    expect(
+      groups.map((group) =>
+        group.tiles.map((tile) => breakdownUnsplit(answered, tile)),
+      ),
+    ).toEqual([[true], [false, false]]);
   });
 });

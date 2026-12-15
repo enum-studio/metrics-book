@@ -12,6 +12,7 @@ import {
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import type { Logger } from "../log.js";
 import type { CatalogService } from "./catalog.js";
 import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { PageDataFreshness } from "./page-freshness.js";
@@ -22,7 +23,10 @@ import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { inOrder } from "./priority-gate.js";
 import { recordDatasets } from "./records.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
+import { readableFigures, wholeFigures } from "./page-figures.js";
+import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
+import { ServiceError } from "./service-error.js";
 import {
   authorizeEach,
   authorizeInChunks,
@@ -70,7 +74,7 @@ export type GuideJob = {
 };
 
 export type PageDeps = {
-  pool: Pick<Pool, "query">;
+  pool: Pick<Pool, "query" | "connect">;
   pages: PageCatalog;
   authorizer: Authorizer;
   /** Pages name datasets; a person sees only what they may describe. */
@@ -81,6 +85,7 @@ export type PageDeps = {
   >;
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
+  logger?: Logger;
 };
 
 /** A page's family as the person sees it: the parent first, then the sub pages they may view. */
@@ -195,6 +200,7 @@ export function createPageService({
   catalog,
   catalogService,
   audit,
+  logger,
 }: PageDeps) {
   const byPath = new Map(pages.pages.map((page) => [page.path, page]));
   const groupOf = new Map<string, string>();
@@ -205,6 +211,8 @@ export function createPageService({
       if (!groupOf.has(path)) groupOf.set(path, group.name);
     }
   const resourcesOf = pageResourcesOf(pages);
+  // Tags are read across datasets here, so one kept catalog is enough.
+  const placements = createPlacementReader(pool, 1);
 
   /**
    * One decision per group, in batches of CHUNK; Cerbos failing answers 503.
@@ -444,7 +452,13 @@ export function createPageService({
       const [allowed] = await decide(principal, [page]);
       return allowed === true;
     },
-    linkPages: (principal: Principal, requestId?: string) =>
+    /**
+     * The pages the person may open, with the blocks they see. When what they
+     * may have of the limited figures cannot be read, those are left out so
+     * every other link still answers; `exact` refuses instead, for a caller
+     * that takes a block by its place.
+     */
+    linkPages: (principal: Principal, requestId?: string, exact = false) =>
       auditedRead(
         audit,
         "page",
@@ -458,18 +472,37 @@ export function createPageService({
             visibleDatasets(authorizer, catalog, principal, "query"),
           ]);
           const allowed = new Set(datasets);
-          const visible = listed
-            .filter((_, index) => decisions[index])
-            .map((page) => ({
-              path: page.path,
-              title: page.title,
-              sections: visibleSections(
-                page.sections,
-                allowed,
-                new Set(queryable),
-              ),
-            }));
-          return { answer: visible, rows: visible.length };
+          const visible = listed.filter((_, index) => decisions[index]);
+          // The same blocks at the same places as getPage answers.
+          const readable = visible.map((page) =>
+            visibleSections(page.sections, allowed, new Set(queryable)),
+          );
+          // One limited figure never takes the links of every page with it.
+          const { pages: shown, masking } = await readableFigures(
+            { pool, authorizer, catalog, placements },
+            principal,
+            readable,
+          ).catch((error: unknown) => {
+            if (
+              exact ||
+              !(error instanceof ServiceError && error.status === 503)
+            )
+              throw error;
+            logger?.warn("limited figures left out of the page links", {
+              error:
+                error.cause instanceof Error ? error.cause.message : error.code,
+            });
+            return { pages: wholeFigures(readable), masking: undefined };
+          });
+          return {
+            answer: visible.map(({ path, title }, index) => ({
+              path,
+              title,
+              sections: shown[index] ?? [],
+            })),
+            rows: visible.length,
+            ...(masking && { masking }),
+          };
         },
         requestId,
       ),
@@ -729,7 +762,14 @@ export function createPageService({
               )
               .map(({ entity }) => entity),
           );
-          const sections = visibleSections(page.sections, datasets, queryable);
+          const {
+            pages: [sections = []],
+            masking,
+          } = await readableFigures(
+            { pool, authorizer, catalog, placements },
+            principal,
+            [visibleSections(page.sections, datasets, queryable)],
+          );
           const needsAreas = sections.some((section) =>
             section.blocks.some((block) =>
               ["areas", "metrics", "metric_list"].some((name) => name in block),
@@ -887,7 +927,12 @@ export function createPageService({
               entity === null || value === null ? null : { ...entity, value },
           };
           // Audit the page served: when two paths collide, it may not be the first candidate.
-          return { answer, rows: 1, resourceId: `page:${page.path}` };
+          return {
+            answer,
+            rows: 1,
+            resourceId: `page:${page.path}`,
+            ...(masking && { masking }),
+          };
         },
         requestId,
       );

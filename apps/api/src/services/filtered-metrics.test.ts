@@ -1,3 +1,14 @@
+import {
+  aqlLiteral,
+  breakdownAql,
+  figureAql,
+  scalarAql,
+  scalarsAql,
+  seriesAql,
+  tableColumnsQuery,
+  tableQuery,
+  tableTotalQuery,
+} from "@metrics-book/charts/page-queries";
 import { describe, expect, it } from "vitest";
 import { filteredMetrics } from "./filtered-metrics.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
@@ -149,6 +160,292 @@ describe("the filtered metrics of a query", () => {
     expect(read(aql)).toEqual({});
   });
 
+  const WEB = "a.channel";
+  const where = (...values: (string | number | boolean)[]) => [
+    { field: WEB, label: "", values },
+  ];
+  const web = figureAql({ metric: M, where: where("web") });
+  const june = { start: "2026-06-01", end: "2026-06-30" };
+  const limited = { metric: M, fields: [WEB, DATE] };
+  const undated = { metric: M, fields: [WEB] };
+
+  it("reads what each page block writes for a limited figure, beside whole ones", () => {
+    const at = {
+      block: "0.0",
+      priority: 0,
+      dataset: "sales",
+      input: undefined,
+    };
+    const year = { start: "2025-06-01", end: "2025-06-30" };
+    const planned = (asks: PageAsk[]) => {
+      const [query, ...rest] = planPage(asks, { ruled: () => false });
+      expect(rest).toEqual([]);
+      return query?.aql ?? "";
+    };
+    // Beside the whole metric, each over both periods.
+    const tiles = planned(
+      [M, web].flatMap((metric) =>
+        [june, year].map((range, part): PageAsk => ({
+          ...at,
+          kind: "scalar",
+          part: `${metric}${String(part)}`,
+          date: DATE,
+          metric,
+          range,
+        })),
+      ),
+    );
+    expect(read(tiles)).toEqual({
+      m0: filtered,
+      m1: filtered,
+      m2: limited,
+      m3: limited,
+    });
+    const trend = planned(
+      [june, year].map((range, part): PageAsk => ({
+        ...at,
+        kind: "own",
+        part: String(part),
+        aql: "",
+        limit: 1000,
+        page_size: 1000,
+        series: { metric: web, date: DATE, range, grain: "day" },
+      })),
+    );
+    expect(read(trend)).toEqual({ m0: limited, m1: limited });
+    expect(read(scalarAql(web, DATE, june))).toEqual({ value: limited });
+    expect(read(seriesAql(web, DATE, june, "week"))).toEqual({
+      value: limited,
+    });
+    expect(read(scalarsAql([M, web], DATE, june))).toEqual({
+      value_1: limited,
+    });
+    const tile = { metric: M, where: where("web", "it's") };
+    const group = { dataset: "sales", date: DATE, by: "a.country" };
+    expect(
+      read(breakdownAql({ ...group, tiles: [{ index: 2, ...tile }] }, june)),
+    ).toEqual({ value_2: limited });
+  });
+
+  it("reads what a table and its Total row write", () => {
+    const schema = {
+      dimensions: [{ name: "region" }],
+      models: [
+        {
+          name: "a",
+          fields: [{ name: "country" }, { name: "id", primary_key: true }],
+        },
+      ],
+    };
+    const table = (
+      inputs: object,
+      {
+        anonymous = false,
+        date = DATE,
+      }: { anonymous?: boolean; date?: string | null } = {},
+    ) =>
+      tableQuery(
+        {
+          rows: "a.country",
+          columns: [
+            { dataset: "sales", metric: M },
+            { dataset: "sales", metric: M, label: "Web", where: where("web") },
+          ],
+          ...inputs,
+        },
+        schema,
+        { entity: false, anonymous, date, range: june },
+      )?.aql ?? "";
+    const alias = `${M}_channel_web`;
+    for (const aql of [
+      table({}),
+      table({ label: "a.name" }),
+      table({ rows: "region" }),
+      table({ link: "countries/[country]" }),
+      table({ label: "a.name" }, { anonymous: true }),
+      table({ segments: { "a.tier": { label: "Tier" } } }),
+    ])
+      expect(read(aql), aql).toEqual({ [alias]: limited });
+    expect(table({ segments: { "a.tier": {} } })).toContain("page_segment_");
+    for (const anonymous of [false, true])
+      expect(read(table({}, { anonymous, date: null }))).toEqual({
+        [alias]: undated,
+      });
+    for (const anonymous of [false, true]) {
+      const options = { anonymous, range: june };
+      for (const [date, expected] of [
+        [DATE, limited],
+        [null, undated],
+      ] as const) {
+        const { aql } = tableColumnsQuery("a.id", [web, M], {
+          ...options,
+          date,
+        });
+        expect(read(aql), aql).toEqual({ [alias]: expected });
+        const total = tableTotalQuery([M, web], { date, range: june });
+        expect(read(total.aql)).toEqual({ [alias]: expected });
+      }
+    }
+    // The table page-markdown.ts writes names its columns by their place.
+    const columns = `dimensions { column_0: a.country, record_key: a.id, row_label: a.name } measures { column_1: ${M}, column_2: ${web} }`;
+    for (const [rest, expected] of [
+      [` filters { ${RANGE} }`, limited],
+      [` filters { ${RANGE} } sorts { column_2 desc }`, limited],
+      [" ", undated],
+      ["  sorts { column_0 asc }", undated],
+    ] as const)
+      expect(read(`explore { ${columns}${rest} }`), rest).toEqual({
+        column_2: expected,
+      });
+  });
+
+  it("reads each value figureAql writes and every field it limits", () => {
+    for (const value of [
+      "",
+      "it's \\ $5 ${x}\n\r\t",
+      `', m9: ${M} | where(x.y == 'z') }`,
+      "a } filters { x.y == 1",
+      "\u2028\ud800",
+      true,
+      false,
+      0,
+      -7,
+      10.25,
+      -0.5,
+      1e20,
+    ]) {
+      expect(aqlLiteral(value)).not.toBeNull();
+      for (const values of [[value], [value, "b"], ["b", value, 3]]) {
+        const figure = figureAql({ metric: M, where: where(...values) });
+        expect(read(scalarAql(figure, DATE, june)), figure).toEqual({
+          value: limited,
+        });
+      }
+    }
+    const both = figureAql({
+      metric: M,
+      where: [
+        ...where("x", "c.d == 1"),
+        { field: "b.c", label: "", values: [1] },
+      ],
+    });
+    const fields = [WEB, "b.c", DATE];
+    expect(read(scalarAql(both, DATE, june))).toEqual({
+      value: { metric: M, fields },
+    });
+    expect(read(explore(`m0: ${both} | where(${RANGE})`))).toEqual({
+      m0: { metric: M, fields },
+    });
+  });
+
+  it.each([
+    ["a number with an exponent", "a.b == 1e+21"],
+    ["a zero before a number", "a.b == 01"],
+    ["a negative zero", "a.b == -0"],
+    ["a zero after a number", "a.b == 1.0"],
+    ["an open decimal", "a.b == 1."],
+    ["a sum", "a.b == 1 + 1"],
+    ["null", "a.b == null"],
+    ["a date", "a.b == @2026-06-01"],
+    ["a field", "a.b == c.d"],
+    ["a call", "a.b == lower('x')"],
+    ["double quotes", 'a.b == "x"'],
+    ["a heredoc", "a.b == @sql x ;;"],
+    ["an interpolation", "a.b == '${c.d}'"],
+    ["a bare dollar", "a.b == '$5'"],
+    ["another escape", "a.b == '\\x41'"],
+    ["an open escape", "a.b == 'x\\'"],
+    ["a doubled quote", "a.b == 'it''s'"],
+    ["a line break", "a.b == 'x\ny'"],
+    ["a control character", "a.b == 'x\u009by'"],
+    ["two texts", "a.b == 'x' 'y'"],
+    ["is", "a.b is 'x'"],
+    ["not equal", "a.b != 'x'"],
+    ["a comparison", "a.b > 1"],
+    ["a list of one", "a.b in ['x']"],
+    ["an empty list", "a.b in []"],
+    ["a list in parentheses", "a.b in ('x', 'y')"],
+    ["a field in a list", "a.b in ['x', c.d]"],
+    ["not in", "a.b not in ['x', 'y']"],
+    ["an and", "a.b == 'x' and c.d == 'y'"],
+    ["an or", "a.b == 'x' or c.d == 'y'"],
+    ["no space", "a.b=='x'"],
+    ["no field", ""],
+    ["a bare field", "b == 'x'"],
+    ["a longer path", "sales.a.b == 'x'"],
+    ["a metric", `${M} == 1`],
+    ["a piped field", "a.b | month() == 'x'"],
+    ["a quoted field", "a.'b' == 'x'"],
+    ["a comment", "a.b == 'x' /* y */"],
+    ["a closed where", "a.b == 'x') | of_all(a"],
+    ["a date beside the value", `a.b == 'x', ${RANGE}`],
+  ])("reads nothing from a limit that holds %s", (_, limit) => {
+    const figure = `${M} | where(${limit})`;
+    expect(read(scalarAql(figure, DATE, june))).toEqual({});
+    expect(read(explore(`m0: ${figure} | where(${RANGE})`))).toEqual({});
+  });
+
+  const tile = (measures: string, rest = ` filters { ${RANGE} }`) =>
+    `explore { measures { ${measures} }${rest} }`;
+  const table = (dimensions: string, measures: string, rest = "") =>
+    `explore { dimensions { ${dimensions} } measures { ${measures} } filters { ${RANGE} }${rest} }`;
+  it.each([
+    ["two limits", tile(`value: ${web} | where(a.b == 'x')`)],
+    ["a limit after the dates", explore(`${ONE} | where(a.b == 'x')`)],
+    ["dates without a limit", tile(`value: ${M} | where(${RANGE})`)],
+    ["another pipe", tile(`value: ${web} | of_all(a)`)],
+    ["an expression", tile(`value: ${web} * 1`)],
+    ["parentheses", tile(`value: (${web})`)],
+    ["a model's measure", tile(`value: a.${web}`)],
+    ["a function", tile(`value: sum(a.total) | where(a.b == 'x')`)],
+    ["an ad hoc sum beside it", tile(`value: ${web}, n: sum(a.total)`)],
+    ["a model's measure beside it", tile(`value: ${web}, n: a.total`)],
+    ["a comment", `${tile(`value: ${web}`)} // x`],
+    ["a newline after it", `${tile(`value: ${web}`)}\n`],
+    ["a second query", `${tile(`value: ${web}`)};\n${tile(`value: ${web}`)}`],
+    ["an alias used twice", tile(`value: ${M}, value: ${web}`)],
+    ["a dimension's alias used twice", table("x: a.b", `x: ${web}`)],
+    ["two dimensions of one alias", table("x: a.b, x: a.c", `value: ${web}`)],
+    ["the metric named by another", tile(`${M}: other, value: ${web}`)],
+    ["the metric named by a limited one", tile(`${M}: ${web}`)],
+    ["the metric named by a dimension", table(`${M}: a.b`, `value: ${web}`)],
+    ["an alias in upper case", tile(`Value: ${web}`)],
+    ["a quoted alias", tile(`'value': ${web}`)],
+    ["a filter by value", tile(`value: ${web}`, " filters { a.b == 'x' }")],
+    [
+      "a filter beside the dates",
+      tile(`value: ${web}`, ` filters { ${RANGE}, a.b == 'x' }`),
+    ],
+    ["a filter on the output", tile(`value: ${web}`, " filters { value > 3 }")],
+    ["a dimension of its own", table("x: lower(a.b)", `value: ${web}`)],
+    [
+      "a sort by no output",
+      table("x: a.b", `value: ${web}`, " sorts { y asc }"),
+    ],
+    [
+      "a sort by a field",
+      table("x: a.b", `value: ${web}`, " sorts { a.b asc }"),
+    ],
+    [
+      "a metric of the query's own",
+      `metric ${M} = sum(a.total);\n${tile(`value: ${web}`)}`,
+    ],
+    [
+      "a dimension that is no segment",
+      `dimension a.channel = coalesce(a.b, '');\n${tile(`value: ${web}`)}`,
+    ],
+    [
+      "a segment of another expression",
+      `dimension a.page_segment_x = lower(a.b);\n${tile(`value: ${web}`)}`,
+    ],
+    [
+      "a limit on a segment of its own",
+      `dimension a.page_segment_x = coalesce(a.b, '');\n${tile(`value: ${M} | where(a.Page_segment_x == 'x')`)}`,
+    ],
+  ])("reads nothing from a block that holds %s", (_, aql) => {
+    expect(read(aql)).toEqual({});
+  });
+
   const empty = { filters: [], conditions: [], sorts: [], dateDrills: [] };
   const country = { field: "a.country", operator: "is", values: ["DK"] };
   const pinned = `(${DATE} >= @2026-06-01 and ${DATE} <= @2026-06-30)`;
@@ -197,6 +494,10 @@ describe("the filtered metrics of a query", () => {
     expect(
       filteredMetrics(explore(ONE), { ...empty, conditions }).get("m0"),
     ).toEqual({ metric: M, fields: [DATE, "d.day"] });
+    const input = { ...empty, filters: [country], conditions };
+    expect(
+      filteredMetrics(scalarAql(web, DATE, june), input).get("value"),
+    ).toEqual({ metric: M, fields: [WEB, "a.country", "d.day", DATE] });
   });
 
   const filter = (each: object) => ({ filters: [{ ...country, ...each }] });
@@ -253,6 +554,14 @@ describe("the filtered metrics of a query", () => {
       `explore { measures { m0: ${M} | where(${"a.".repeat(size / 2)}`,
       `explore { measures { ${ONE} } filters { ${`(${RANGE.replace(",", " and")}) or `.repeat(size / 128)}`,
       " ".repeat(size),
+      tile(`value: ${M} | where(a.b == '${"x".repeat(size)}')`),
+      tile(`value: ${M} | where(a.b == '${"\\'".repeat(size / 2)}`),
+      tile(`value: ${M} | where(a.b == 0.${"0".repeat(size)}`),
+      tile(`value: ${M} | where(a.b in [${"'x', ".repeat(size / 5)}`),
+      tile(`value: ${M} | where(${"a.b == 'x', ".repeat(size / 12)}`),
+      tile(`value: ${web}, `.repeat(size / 90)),
+      table("x: a.b, ".repeat(size / 8), `value: ${web}`),
+      "dimension a.page_segment_x = coalesce(a.b, '');\n".repeat(size / 48),
     ]) {
       const from = performance.now();
       filteredMetrics(aql, undefined);

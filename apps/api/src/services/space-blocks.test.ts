@@ -1,0 +1,38 @@
+import { createHash } from "node:crypto";
+import { expect, it } from "vitest";
+import { blockKey, findBlock, type PageSections } from "./space-blocks.js";
+
+// Finding a saved block again by what it reads. Over the API, on Postgres:
+// rest/space_security_test.ts.
+
+const whole = { dataset: "shop", metric: "orders" };
+const from = (country: string, label = "Orders") => ({
+  ...whole,
+  label,
+  where: [{ field: "orders.country", label: "Country", values: [country] }],
+});
+const tiles = (...metrics: (typeof whole)[]) => ({ kpi_tiles: { metrics } });
+const page = (...blocks: ReturnType<typeof tiles>[]): PageSections => [
+  { blocks },
+];
+
+it("tells two blocks apart that differ only in the value they are limited to", () => {
+  const danish = blockKey(tiles(from("DK")));
+  const sections = page(tiles(whole), tiles(from("SE")), tiles(from("DK")));
+  expect(findBlock(sections, "0.1", danish)).toBe("0.2");
+  expect(findBlock(sections, "0.0", blockKey(tiles(whole)))).toBe("0.0");
+  // A renamed figure is the same number.
+  expect(blockKey(tiles(from("DK", "Danish orders")))).toBe(danish);
+});
+
+it("finds a block no more once its value changed in place", () => {
+  const danish = blockKey(tiles(from("DK")));
+  expect(findBlock(page(tiles(from("DK"))), "0.0", danish)).toBe("0.0");
+  expect(findBlock(page(tiles(from("SE"))), "0.0", danish)).toBeNull();
+});
+
+it("keeps the key stored for a block without a limited figure", () => {
+  expect(blockKey(tiles(whole))).toBe(
+    createHash("sha256").update('["kpi_tiles",["shop.orders"]]').digest("hex"),
+  );
+});

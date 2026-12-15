@@ -6,8 +6,9 @@ import type { CatalogPage } from "../access/page-catalog.js";
  * (docs/specs/2026-12-10-your-space.md, Y3). A block is named by its place on
  * the page as the reader sees it, `<section>.<block>`, which moves when the
  * page is edited and differs between readers. Its key is what the block is:
- * its kind and the metrics, datasets and columns it reads. Titles, widths and
- * draw options are left out, so a renamed tile is still the same tile.
+ * its kind and the metrics, what each is limited to, datasets and columns it
+ * reads. Titles, widths and draw options are left out, so a renamed tile is
+ * still the same tile.
  */
 
 export type PageSections = CatalogPage["sections"];
@@ -23,8 +24,17 @@ const refOf = (entry: unknown): string | null => {
   if (typeof entry === "string") return entry;
   if (typeof entry !== "object" || entry === null) return null;
   const value = entry as Record<string, unknown>;
-  if (typeof value.metric === "string")
-    return `${typeof value.dataset === "string" ? value.dataset : ""}.${value.metric}`;
+  if (typeof value.metric === "string") {
+    const metric = `${typeof value.dataset === "string" ? value.dataset : ""}.${value.metric}`;
+    // Limited to other values it is another number, whatever its label.
+    return Array.isArray(value.where)
+      ? `${metric}:${canonical(
+          (value.where as { field: string; values: unknown[] }[]).map(
+            ({ field, values }) => [field, values],
+          ),
+        )}`
+      : metric;
+  }
   if (typeof value.dimension === "string")
     return `dimension:${value.dimension}`;
   if (typeof value.record === "string") return `record:${value.record}`;
