@@ -83,7 +83,10 @@ export default function PivotBlock(props: BlockProps) {
   const [cells, ...totals] = answers.map((answer) => answer.data);
   const { data: numbers } = brand;
   const ready =
-    cells !== undefined && numbers !== undefined && !totals.includes(undefined);
+    error === null &&
+    cells !== undefined &&
+    numbers !== undefined &&
+    !totals.includes(undefined);
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const picker = (

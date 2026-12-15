@@ -35,11 +35,6 @@
   white-space: nowrap;
 }
 
-/* A presentation is the page at its largest already, and Escape leaves it. */
-[data-present] .large-view-button {
-  display: none;
-}
-
 .large-view-button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;

@@ -608,6 +608,11 @@
     container: data-table / inline-size;
   }
 
+  /* Cards at any width: narrower than where a card list turns into a table. */
+  .data-table[data-cards] {
+    max-inline-size: 55rem;
+  }
+
   /* A column's card label, written out because it holds more than words. */
   .data-table .data-card-label {
     display: none;

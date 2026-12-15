@@ -2,7 +2,7 @@ import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import {
   formatResultCell,
   formatStatus,
@@ -183,17 +183,6 @@ export default function Table(props: BlockProps) {
   };
   const large = useLargeView();
   const [away, setAway] = useState(0);
-  // A picture of the page has no View large, so a table that would give up a
-  // column there draws the list every value fits in.
-  const [cut, setCut] = useState(false);
-  const { offered } = large;
-  const gaveWay = useCallback(
-    (count: number) => {
-      setAway(count);
-      if (count > 0 && !offered) setCut(true);
-    },
-    [offered],
-  );
   const [action, setAction] = useState<{
     definition: Action;
     key: string;
@@ -639,9 +628,10 @@ export default function Table(props: BlockProps) {
       )}
       <DataTable
         label="Rows"
-        matrix={!cut}
-        give={whole || cut ? undefined : give}
-        onAway={whole ? undefined : gaveWay}
+        matrix
+        give={whole ? undefined : give}
+        keep={!large.offered}
+        onAway={whole ? undefined : setAway}
         head={[
           ...declared.map((column, index): Column => {
             const name = sortName(column, index);

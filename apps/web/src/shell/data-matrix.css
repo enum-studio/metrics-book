@@ -153,6 +153,15 @@
     background: inherit;
   }
 
+  /* A row's name keeps one line too, up to a readable width, so columns leave
+     before names break at every word. */
+  @container data-table (width >= 56rem) {
+    .data-matrix[data-fits] .data-title-text {
+      width: max-content;
+      max-width: 16rem;
+    }
+  }
+
   /* Short of room, values keep one line and the rows' names wrap in less
      than half the frame, so there is always a column of values beside them. */
   @container data-table (width < 56rem) {

@@ -1,22 +1,26 @@
 import { Maximize2 } from "lucide-react";
 import { useContext, useState, type ReactNode } from "react";
 import { SideSheet } from "../../shell/side-sheet";
-import { PreviewIdentity } from "../preview-context";
+import { PageFailures } from "../failures";
+import { Presenting, PreviewIdentity } from "../preview-context";
 import "./large-view.css";
 
 /**
  * A block's large view: the button that opens it, and the dialog that draws
  * what the block has already read at the window's size. A picture of the page
- * offers none.
+ * offers none, nor does a presentation: that is the page at its largest
+ * already, and Escape leaves it.
  */
 export function useLargeView() {
-  const offered = useContext(PreviewIdentity) === undefined;
+  const preview = useContext(PreviewIdentity);
+  const offered = !useContext(Presenting) && preview === undefined;
   const [open, setOpen] = useState(false);
   // The button as it stands now: a block that fails and recovers draws a new
   // one, and focus goes back to that.
   const [button, setButton] = useState<HTMLElement | null>(null);
   return { offered, open, setOpen, button, setButton };
 }
+const unreported = () => undefined;
 type Large = ReturnType<typeof useLargeView>;
 
 /** Stands last in a block's row of controls. */
@@ -87,7 +91,10 @@ export function LargeBlock({
             </div>
           }
         >
-          <div className="large-view">{children(true)}</div>
+          {/* The block in the page reports its failure; its copy does not. */}
+          <PageFailures value={unreported}>
+            <div className="large-view">{children(true)}</div>
+          </PageFailures>
         </SideSheet>
       )}
     </>

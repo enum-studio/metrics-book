@@ -17,6 +17,7 @@ import { viewingQuery } from "../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../data";
 import { pageFilters } from "../filters";
 import { trendQuery } from "./data";
+import { presentQuery } from "../present";
 import { pivotPartQuery } from "./pivot/data";
 import { statementQuery } from "./profit-and-loss/data";
 import { tableQuery } from "./table/data";
@@ -97,10 +98,14 @@ const TEXTS: Inputs = {
   width: "half",
 };
 const THIRD: Inputs = { ...FIGURES, width: "third" };
-// More rows than a window holds.
+// More rows than a window holds, and more columns than its block.
 const WIDE: Inputs = {
   ...FIGURES,
-  columns: [...COLUMNS, { dimension: "shop.opened" }],
+  columns: [
+    ...COLUMNS,
+    { dimension: "shop.opened" },
+    { dimension: "shop.about" },
+  ],
   width: "full",
 };
 const PIVOT: Inputs = {
@@ -154,7 +159,7 @@ const PAGE: Page = {
       blocks: [trend(SALES, "third"), { table: THIRD }],
     },
   ],
-  exports: [],
+  exports: ["present"],
   csv: true,
 };
 
@@ -198,6 +203,10 @@ const weeks = (from: string, scale: number) =>
 function seed(client: QueryClient) {
   client.setQueryData(shellQuery.queryKey, SHELL);
   client.setQueryData(pageQuery(PAGE.path).queryKey, PAGE);
+  client.setQueryData(presentQuery(PAGE, {}, "light").queryKey, {
+    format: "present",
+    page: PAGE.path,
+  });
   client.setQueryData(
     brandQuery.queryKey,
     parseBrand({

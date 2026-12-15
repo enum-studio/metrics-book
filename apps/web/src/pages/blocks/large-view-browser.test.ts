@@ -56,8 +56,9 @@ async function open(width: number, search = "", dark = false) {
     if (pathname.startsWith("/api/")) reads.push(pathname);
   });
   await page.goto(`${vite.origin}${path}?${search}`);
-  await page.locator("[data-block=profit_and_loss] table").waitFor();
-  await page.locator("[data-block=pivot] table").waitFor();
+  if (!search.includes("export="))
+    await page.locator("[data-block=profit_and_loss] table").waitFor();
+  await page.locator("[data-block] table").last().waitFor();
   if (dark)
     await page.evaluate(() => {
       document.documentElement.classList.add("dark");
@@ -160,6 +161,33 @@ describe.each(WIDTHS)("a block's large view at %i px", (width) => {
     }
   }, 60_000);
 });
+
+it("presents every value of a table that has no room, without View large", async () => {
+  // Wider than a card list turns into a table, narrower than its columns.
+  const { page } = await open(1040, "export=present&step=3");
+  try {
+    const found = await page
+      .locator("[data-block=table] [data-cards]")
+      .evaluate((list) => {
+        const room = list.getBoundingClientRect();
+        const cells = [
+          ...list.querySelectorAll("tbody tr:first-child > *"),
+        ].map((cell) => cell.getBoundingClientRect());
+        return {
+          cells: cells.filter((cell) => cell.width > 0).length,
+          over: Math.max(...cells.map((cell) => cell.right)) - room.right,
+        };
+      });
+    expect(found.cells).toBe(10);
+    expect(found.over).toBeLessThanOrEqual(0);
+    expect(await page.getByRole("button", { name: "View large" }).count()).toBe(
+      0,
+    );
+    if (SHOTS) await shoot(page, "present-1040");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 if (SHOTS !== undefined)
   it("shoots every width, in light and dark", async () => {

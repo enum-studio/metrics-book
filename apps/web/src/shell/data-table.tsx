@@ -1,4 +1,11 @@
-import { createContext, use, useEffect, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useColumnsAway } from "./fit-columns";
 import { usePhone } from "./phone";
 import "./data-matrix.css";
@@ -62,6 +69,7 @@ export function DataTable({
   fixed = false,
   matrix: compared = false,
   give,
+  keep = false,
   onAway,
   columnWidths,
   children,
@@ -83,6 +91,11 @@ export function DataTable({
    * phone each row is then a card that holds every value.
    */
   give?: readonly number[];
+  /**
+   * Nothing else shows what a column that left held, as on a picture of the
+   * page: once one would leave, every row is a card, at any width.
+   */
+  keep?: boolean;
   /** Hears how many columns have no room. */
   onAway?: (count: number) => void;
   /** Width utilities apply to columns, so phone card cells retain their full width. */
@@ -90,11 +103,15 @@ export function DataTable({
   children: ReactNode;
 }) {
   const phone = usePhone();
-  const matrix = compared && !(give !== undefined && phone);
+  // Once set it stays, or the table would come back and lose the column again.
+  const [short, setShort] = useState(false);
+  const carded = keep && short;
+  const matrix = compared && !carded && !(give !== undefined && phone);
   const frame = useRef<HTMLDivElement>(null);
   const away = useColumnsAway(frame, matrix ? give : undefined);
   const count = away.length;
   useEffect(() => {
+    if (count > 0) setShort(true);
     onAway?.(count);
   }, [onAway, count]);
   return (
@@ -103,6 +120,7 @@ export function DataTable({
         <Away value={away}>
           <div
             className={matrix ? "data-matrix" : "data-table"}
+            data-cards={carded ? "" : undefined}
             data-fits={matrix && give !== undefined ? "" : undefined}
           >
             <div

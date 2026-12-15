@@ -118,6 +118,7 @@ export function TrendTable({
   brand,
   better,
   whole = false,
+  keep = false,
 }: {
   label: string;
   grain: Grain;
@@ -129,6 +130,8 @@ export function TrendTable({
   better: Direction;
   /** Every column at every width, as in the large view. */
   whole?: boolean;
+  /** No large view holds the columns a narrow block gives up. */
+  keep?: boolean;
 }) {
   const compared = previous.length > 0;
   return (
@@ -136,6 +139,7 @@ export function TrendTable({
       label={`${label} by ${grain}`}
       matrix
       give={whole ? undefined : compared ? TREND_GIVE : []}
+      keep={keep}
       head={[
         "Date",
         { label, className: "mb-table-num" },
@@ -361,6 +365,7 @@ function TrendLine({
             brand={brand}
             better={better}
             whole={whole}
+            keep={!large.offered}
           />
         ) : (
           <ReportLine
