@@ -290,7 +290,7 @@ def _undeclared(root: Path, use: Use, names: list[str]) -> dict[str, object]:
 
 
 def _linked_terms(root: Path, error: AmlReadError) -> dict[str, object]:
-    return _finding(
+    found = _finding(
         root,
         TERMS_FOLDER,
         codes.SEMANTIC_FILE_LINKED,
@@ -300,6 +300,8 @@ def _linked_terms(root: Path, error: AmlReadError) -> dict[str, object]:
         "behind a link",
         "Replace the linked folder with a real one that holds its term files.",
     )
+    # The text output shows `what` and no value, so `what` names the folder.
+    return found | {"what": str(error)}
 
 
 def _misplaced(root: Path, use: Use) -> dict[str, object]:

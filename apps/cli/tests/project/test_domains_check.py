@@ -261,7 +261,7 @@ def test_a_linked_folder_of_terms_is_refused(tmp_path: Path) -> None:
     found = only(check_root(root))
 
     assert found["code"] == codes.SEMANTIC_FILE_LINKED
-    assert str(root / "terms/linked") in str(found["value"])
+    assert str(root / "terms/linked") in str(found["what"])
     # The link alone, as a commit adds it, selects this check.
     assert is_domain_input(root / "terms/linked")
 
