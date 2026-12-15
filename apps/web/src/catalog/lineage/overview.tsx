@@ -21,7 +21,7 @@ import { testCounts } from "../models/tests";
 import type { LineageNode } from "./graph";
 import { ModelManifest } from "./manifest";
 import { modelDocumentation } from "./model-documentation";
-import { lineageQuery, nextTo, rootOnly } from "./queries";
+import { lineageQuery, nextTo, nodeId, rootOnly } from "./queries";
 
 /** How many columns the page shows before "Show all". */
 const COLUMNS_SHOWN = 8;
@@ -148,8 +148,17 @@ function ByLayer({ models }: { models: readonly LineageNode[] }) {
 }
 
 /** What the model reads and what reads it, one step each way. */
-function Flow({ node, state }: { node: LineageNode; state: LineageState }) {
-  const graph = useQuery(lineageQuery(node.id, nextTo(state)));
+function Flow({
+  address,
+  node,
+  state,
+}: {
+  /** The page's own address, which its reads are kept under. */
+  address: string;
+  node: LineageNode;
+  state: LineageState;
+}) {
+  const graph = useQuery(lineageQuery(address, nextTo(state)));
   const ids = (up: boolean) =>
     new Set(
       (graph.data?.edges ?? []).flatMap((edge) =>
@@ -181,7 +190,12 @@ function Flow({ node, state }: { node: LineageNode; state: LineageState }) {
   const raw = of(above, "raw_table");
   const models = of(above, "dbt_model");
   return (
-    <div className="grid min-w-0 gap-6 md:grid-cols-2" data-model-flow>
+    <div
+      // Below the two-column page the facts stand under this, so it keeps
+      // about its own height while it loads and they do not move far.
+      className={`grid min-w-0 content-start gap-6 md:grid-cols-2 ${graph.isPending ? "max-md:min-h-160 md:max-lg:min-h-72" : ""}`}
+      data-model-flow
+    >
       <Section title="Comes from">
         {body(
           raw.length + models.length > 0,
@@ -305,6 +319,12 @@ export function ModelOverview({
     ...lineageQuery(node, rootOnly(state)),
     placeholderData: keepPreviousData,
   });
+  // The parts below share these answers; asked for here, they do not wait for
+  // the model's own.
+  const name = nodeId(node).slice("dbt_model:".length);
+  useQuery(lineageQuery(node, nextTo(state)));
+  useQuery(modelTestsQuery(name));
+  useQuery(modelProfileQuery(name));
   const [all, setAll] = useState(false);
   if (read.isError) return <ErrorState error={read.error} />;
   if (read.isPending) return <Loading what="model details" />;
@@ -343,7 +363,7 @@ export function ModelOverview({
                 </Section>
               )}
             </div>
-            <Flow key={root.id} node={root} state={state} />
+            <Flow key={root.id} address={node} node={root} state={state} />
           </>
         }
         side={
