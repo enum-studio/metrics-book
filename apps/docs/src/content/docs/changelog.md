@@ -7,6 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.14 (2026-12-15)
+
+Project format 4. To upgrade: `mb upgrade 0.5.14`.
+
 An incremental model that reads its own table is no longer locked. In a project
 with policy tags, a chain without `full_refresh` refused every column of such a
 model that did not name every tag in the project, because the model's own table
@@ -75,6 +81,22 @@ last, under Other, and a project that uses none keeps a single table. `mb check`
 refuses a domain `access/domains.yml` does not declare and names the nearest. A
 term's folder never decides access. `get_term`, `mb term` and the catalog tree
 return it as `domain`.
+
+The Ops page says what is wrong, whether it matters and what to do next. Real
+problems are under Needs attention; what a server never had, such as monitoring
+nobody turned on, is under Not set up, and one row names every check that could
+not run because of it. A missing outside check no longer counts as a pass. The
+slowest steps and queries cover the latest passed run, not the last 7 days.
+
+- Say on the Ops page what is wrong, not what was never turned on ([#585](https://github.com/enum-studio/metrics-book/pull/585))
+- Let mb pages plan read a page whose reply can be empty ([#584](https://github.com/enum-studio/metrics-book/pull/584))
+- Judge an incremental model's own table by what its rows may hold ([#583](https://github.com/enum-studio/metrics-book/pull/583))
+- List the catalog's terms by folder, as its metrics are ([#582](https://github.com/enum-studio/metrics-book/pull/582))
+- Line up a table's bars and their amounts on the left ([#581](https://github.com/enum-studio/metrics-book/pull/581))
+- Let a table total the rows it shows ([#579](https://github.com/enum-studio/metrics-book/pull/579))
+- Propose a Secrets page in Settings with three permission levels ([#578](https://github.com/enum-studio/metrics-book/pull/578))
+- Read select names, date literals and grain functions in a metric's tags ([#577](https://github.com/enum-studio/metrics-book/pull/577))
+- Release 0.5.13 ([#575](https://github.com/enum-studio/metrics-book/pull/575))
 
 ## 0.5.13 (2026-12-15)
 
