@@ -81,10 +81,12 @@ export const MODEL_BUILDS_STATEMENT = `with builds as materialized (
             where (
               -- Asked once per model: one that no run ever built, as every
               -- ephemeral model, must not look through every run.
-              select exists (
-                select 1 from run_step step
-                 where step.kind = 'dbt_model' and step.name = m.unique_id
-                   and step.status = 'passed')
+              -- The order makes Postgres use the (kind, name, run) index, where
+              -- an exists could read every step.
+              select (select step.run_id from run_step step
+                       where step.kind = 'dbt_model' and step.name = m.unique_id
+                         and step.status = 'passed'
+                       order by step.run_id limit 1) is not null
               ) and exists (
               select 1 from run_step step
                where step.kind = 'dbt_model' and step.name = m.unique_id
