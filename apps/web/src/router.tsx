@@ -41,9 +41,8 @@ import {
   type DatasetTab,
   lineageSearch,
   bookAreaSearch,
+  listSearch,
   metricSearch,
-  metricsSearch,
-  termsSearch,
   homeSearch,
   modelsSearch,
   pagesSearch,
@@ -167,7 +166,7 @@ const treeScreens = [
   createRoute({
     getParentRoute: () => treeRoute,
     path: "catalog/metrics",
-    validateSearch: metricsSearch,
+    validateSearch: listSearch,
     component: lazyRouteComponent(() => import("./catalog/metrics-list")),
   }),
   createRoute({
@@ -261,7 +260,7 @@ const treeScreens = [
   createRoute({
     getParentRoute: () => treeRoute,
     path: "catalog/terms",
-    validateSearch: termsSearch,
+    validateSearch: listSearch,
     component: lazyRouteComponent(() => import("./catalog/terms/list")),
   }),
   createRoute({

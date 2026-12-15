@@ -51,6 +51,7 @@ Model fct_inventory_base__stock_snapshots {
     definition: @sql {{ #SOURCE.stock_value_at_cost_excl_vat_eur }};;
   }
   @tag('term')
+  @tag('domain:inventory.availability')
   @tag('template:ecommerce@1')
   dimension is_out_of_stock {
     label: 'Is out of stock'

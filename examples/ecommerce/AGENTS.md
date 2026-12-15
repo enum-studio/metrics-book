@@ -296,7 +296,7 @@ encrypted file; `--dry-run` previews names only.
 | models | `transform/` (dbt) |
 | metrics, dimensions, datasets | `semantic/` (AML) |
 | a report | `semantic/apps/`, listed in `semantic/apps/_meta.yaml` with its `audience` and `owner`, with a description in its HTML head |
-| a term with no field behind it | `terms/<term_name>.md` |
+| a term with no field behind it | `terms/<term_name>.md`, with `domain: <name>.<folder>` for its place on the Terms page |
 | who may sign in, and what they see | `access/` |
 | a job of the project's own | `jobs/`, scheduled in `stack.yml` |
 
@@ -819,6 +819,13 @@ Phase 9 owns the laptop VictoriaMetrics ops/read proxy.
 
 ### After a deploy
 
+A first deploy is not finished until monitoring runs. The stack starts without
+it, because a person installs its collector as root. Give that person the
+commands of step 9 in `/docs/deploy/vm/`, then run `mb ops doctor` and
+`mb verify --url URL --sha SHA --first-deploy`. Report every check that fails
+or did not run, and never leave monitoring out of the handover because the
+pages already work.
+
 Before merging, run `mb verify-baseline --url URL`. It writes private numbers to
 `.metrics_book/state/verify_baseline.json`, which git ignores.
 After deploying, run `mb verify --url URL --sha SHA --baseline .metrics_book/state/verify_baseline.json --pr-body FILE`.
@@ -1042,8 +1049,12 @@ from several datasets: the main one (`dataset`, else the first in column order
 that answers a metric and holds the rows, label, dimension columns and segments)
 decides the rows, and each other dataset is one more query joined on the row
 key, with an empty cell where nothing matches. `totals: true` adds a Total row:
-each metric over every row by its own query, one per dataset, never a sum of
-the rows; search does not change it. `mb check` refuses a dataset that lacks
+each metric over every row the page's filters select, by its own query, one
+per dataset, never a sum of the rows. `totals: rows` adds a Total of the rows
+the table shows instead, headed `Total of N rows`: each dataset's query is
+narrowed to those rows' keys, so a rate over the rows stays right. It covers at
+most 1,000 rows; past that, or when the row key is masked, empty or a date, the
+table says why it has no total. A `percent_of_total` metric reads 100% there. Search changes neither. `mb check` refuses a dataset that lacks
 the rows, a filter the page shows or the entity parameter
 (`pages.table_dataset`, naming the metric, dataset and field), `totals` with
 `segments` (`pages.table_totals`), a label outside the rows' model
@@ -1338,6 +1349,10 @@ The file holds no secret; every caller can read it.
 - A dataset: exactly one `@tag('domain:<name>')`. A metric: exactly one
   `@tag('domain:<name>[.<more>]')`, whose first part is its dataset's domain.
   The part after the dot is a topic, not a domain, and declares nothing.
+- A term: optional. `domain: sales.orders` in a term file, or
+  `@tag('domain:sales.orders')` on a dimension tagged `term`, lists it on the
+  Terms page under the folder of the metrics with that path. It never decides
+  access: everyone signed in reads every term file, whatever domain it names.
 - A dbt model, seed or snapshot: optional. Its dbt `group`, set on a folder with
   `+group: <name>` in `dbt_project.yml` or on one model, names a declared domain.
 - A raw table: optional. `config: {meta: {domain: <name>}}` on its dbt source

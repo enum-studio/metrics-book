@@ -79,6 +79,8 @@ class Api:
     metrics: dict[str, Metric] = field(default_factory=dict)
     failing_doctor: set[str] = field(default_factory=set)
     missing_doctor: set[str] = field(default_factory=set)
+    # Evidence of a doctor check whose collector did not measure it.
+    doctor_evidence: dict[str, str] = field(default_factory=dict)
     budgets: list[dict[str, object]] = field(default_factory=list)
     truncated: bool = False
     diff: tuple[int, str] = (404, "not_found")
@@ -219,7 +221,7 @@ class Api:
                 "rule": "healthy",
                 "passed": name not in self.failing_doctor,
                 "suggestion": "mb ops doctor",
-                "evidence": "measured",
+                "evidence": self.doctor_evidence.get(name, "measured"),
             }
             for name in OPS_CHECKS
             if name not in self.missing_doctor

@@ -233,6 +233,8 @@ def term_text(data: JsonValue) -> str:
             ("summary", "Summary"),
             ("definition", "Definition"),
             ("aliases", "Aliases"),
+            # An api older than 0.5.14 does not send it.
+            *((("domain", "Domain"),) if "domain" in answer else ()),
         ),
     )
     return "\n".join(

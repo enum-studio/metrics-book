@@ -222,6 +222,37 @@ def test_a_metric_domain_is_declared_by_its_first_segment(tmp_path: Path) -> Non
     ]
 
 
+def term(domain: str) -> str:
+    return f"---\nname: Cohort\ndomain: {domain}\n---\nOne group.\n"
+
+
+def test_a_term_is_listed_under_a_declared_domain(tmp_path: Path) -> None:
+    tagged = model("fct_orders").replace(
+        "  dimension", "  @tag('term')\n  @tag('domain:sale.orders')\n  dimension", 1
+    )
+    root = project(
+        tmp_path,
+        {
+            "terms/cohort.md": term("peple.hiring"),
+            "terms/season.md": "---\nname: Season\n---\nA part of the year.\n",
+            "semantic/models/fct_orders.model.aml": tagged,
+        },
+    )
+
+    dimension, file = check_root(root)
+
+    assert [dimension["code"], file["code"]] == [codes.DOMAINS_UNDECLARED] * 2
+    assert dimension["suggestion"] == "Use sales, the nearest declared domain."
+    assert file["field"] == "terms/cohort.md:domain"
+    assert file["value"] == "peple.hiring"
+    assert file["suggestion"] == "Use people, the nearest declared domain."
+    # The suggestions, applied: the folder after the dot declares nothing.
+    (root / "terms/cohort.md").write_text(term("people.hiring"))
+    path = root / "semantic/models/fct_orders.model.aml"
+    path.write_text(tagged.replace("domain:sale.", "domain:sales."))
+    assert check_root(root) == []
+
+
 def test_a_dbt_group_and_a_source_domain_must_be_declared(tmp_path: Path) -> None:
     root = project(
         tmp_path,
@@ -706,6 +737,7 @@ def test_changes_that_cannot_be_listed_say_so_instead_of_vanishing(
         ("access/domains.yml", True),
         ("semantic/datasets/x.dataset.aml", True),
         ("transform/models/x.sql", True),
+        ("terms/cohort.md", True),
         ("README.md", False),
     ],
 )
