@@ -107,6 +107,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "node_not_found",
     "report_not_found",
     "label_not_found",
+    "policy_tag_not_found",
     "page_not_found",
     "action_not_found",
     "record_type_not_found",

@@ -29,6 +29,7 @@ const routes = [
   ["GET", "/admin/people"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
+  ["GET", "/admin/policy-tags/matrix_tag/people"],
   ["GET", "/me/connections"],
   ["DELETE", "/me/connections/consent_missing"],
   ["POST", "/me/sign-out-everywhere"],
@@ -67,7 +68,10 @@ it("checks every route for absent, viewer, non-admin, service account and admin 
             ? 404
             : 200
           : roles.includes("admin")
-            ? 200
+            ? // No project declares this tag: an admin gets past the decision.
+              path.includes("matrix_tag")
+              ? 404
+              : 200
             : 403,
       );
     }

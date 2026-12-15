@@ -69,6 +69,8 @@ function catalogStub(call: () => Promise<never>): CatalogService {
     getTerm: call,
     listLabels: call,
     getLabel: call,
+    listPolicyTags: call,
+    getPolicyTag: call,
     traceLineage: call,
     catalogTree: call,
     modelFolder: call,
@@ -255,6 +257,7 @@ export const openApiApp = createApp({
     people: notCalled,
     accessTest: notCalled,
     serviceAccounts: notCalled,
+    policyTagPeople: notCalled,
     own: () => ({ list: notCalled, revoke: notCalled, signOut: notCalled }),
   },
   preferences: Object.assign(notCalled, {
@@ -464,6 +467,7 @@ export const contractDependencies = {
     people: invalidInput,
     accessTest: invalidInput,
     serviceAccounts: invalidInput,
+    policyTagPeople: invalidInput,
     own: () => ({
       list: invalidInput,
       revoke: invalidInput,

@@ -107,6 +107,8 @@ const TOOLS = [
   "get_goals",
   "list_labels",
   "get_label",
+  "list_policy_tags",
+  "get_policy_tag",
 ];
 const SALES = "explore { measures { total_net_sales_excl_vat } }";
 const PROFIT = "explore { measures { total_cost_of_goods_sold_excl_vat } }";
@@ -241,6 +243,12 @@ beforeEach(async () => {
   await fixture.db.query(
     "insert into catalog_label (name, description, applies_when, color) values ($1, 'Work.', 'Label work.', null)",
     [labelName()],
+  );
+  await fixture.db.query(
+    `insert into catalog_node (id, kind, layer, name, description, attrs, datasets)
+     values ('policy_tag:' || $1, 'policy_tag', 'semantic', $1, 'Test tag.',
+             '{"mask":"sha256","aggregates":"count_only"}', '{}')`,
+    [tagName()],
   );
   await fixture.db.query(
     "update catalog_node set attrs = attrs || '{\"term\":true}'::jsonb where id = $1",
@@ -1326,9 +1334,14 @@ const draftOptions = {
 };
 
 const labelName = () => `l${fixture.prefix}`;
+const tagName = () => `t${fixture.prefix}`;
 /** The arguments of the tools that have no row in cases(). */
 const labelArgs = (name: string) =>
-  name === "get_label" ? { name: labelName() } : {};
+  name === "get_label"
+    ? { name: labelName() }
+    : name === "get_policy_tag"
+      ? { name: tagName() }
+      : {};
 
 function cases(finance = false) {
   const name = finance ? fixture.finance : fixture.sales;
@@ -1752,6 +1765,8 @@ it("bounds deeply nested malformed echoes on every tool before service work", as
     { name: "get_report", field: "path" },
     { name: "list_labels", field: "unexpected" },
     { name: "get_label", field: "name" },
+    { name: "list_policy_tags", field: "unexpected" },
+    { name: "get_policy_tag", field: "name" },
   ]) {
     const extra =
       name === "trace_lineage"
@@ -2030,6 +2045,44 @@ it("lists labels and filters search by them without naming a hidden resource", a
   expect(other.structuredContent.anchors).toEqual([]);
   const refused = await call("admin", "get_label", { name: "no_such_label" });
   expect(refused.isError).toBe(true);
+});
+
+it("lists policy tags without naming or counting a hidden carrier", async () => {
+  const tag = tagName();
+  await fixture.db.query(
+    `update catalog_node set attrs = attrs || jsonb_build_object('policy_tags', jsonb_build_array($2::text))
+      where id = any($1::text[])`,
+    [[fixture.id.netSales, fixture.id.margin], tag],
+  );
+  const read = async (role: string) => {
+    const listed = await call(role, "list_policy_tags");
+    const shown = await call(role, "get_policy_tag", { name: tag });
+    return {
+      listed: z
+        .array(
+          z.object({
+            name: z.string(),
+            masked: z.boolean(),
+            counts: z.object({ metrics: z.number() }),
+          }),
+        )
+        .parse(listed.structuredContent.policy_tags)
+        .find((each) => each.name === tag),
+      shown: JSON.stringify(shown.structuredContent),
+    };
+  };
+  const sales = await read("sales_viewer");
+  expect(sales.listed).toMatchObject({ masked: true, counts: { metrics: 1 } });
+  expect(sales.shown).toContain(fixture.id.netSales);
+  expect(sales.shown).not.toContain(fixture.id.margin);
+  const admin = await read("admin");
+  expect(admin.listed).toMatchObject({ masked: false, counts: { metrics: 2 } });
+  expect(admin.shown).toContain(fixture.id.margin);
+  expect((await read("none")).listed?.counts.metrics).toBe(0);
+  const refused = await call("admin", "get_policy_tag", {
+    name: "no_such_tag",
+  });
+  expect(refused.structuredContent.code).toBe("policy_tag_not_found");
 });
 
 it("refuses catalog tools when report decisions fail despite visible datasets", async () => {

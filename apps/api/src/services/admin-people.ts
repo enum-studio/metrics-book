@@ -16,7 +16,10 @@ import {
   type AdminActions,
 } from "./admin-action.js";
 import { createConnections } from "./connections.js";
-import { ServiceError } from "./query.js";
+import { notFound, ServiceError } from "./query.js";
+import type { Authorizer } from "../access/authorize.js";
+import { shapeKey } from "../access/reader-shape.js";
+import { unmasks, validPolicyTag } from "./policy-tag-catalog.js";
 
 // Old audit rows include plain reasons. Unknown evidence must remain visibly unproven.
 function signInEvidence(reason: string | null) {
@@ -135,7 +138,55 @@ export const serviceAccountsResult = z.object({
   ),
 });
 
+/** Most people and service accounts one policy tag's answer lists, each. */
+export const TAG_READER_LIMIT = 200;
+/** Most different grants one answer asks Cerbos about, a few at a time. */
+const TAG_GRANT_LIMIT = 400;
+const TAG_GRANT_BATCH = 8;
+export const policyTagPeople = z.object({
+  /** People who can sign in and see the tag's real values. */
+  people: z.array(
+    z.object({
+      id: z.string(),
+      email: z.string(),
+      title: z.string().nullable(),
+      roles: z.array(z.string()),
+    }),
+  ),
+  service_accounts: z.array(
+    z.object({
+      name: z.string(),
+      owner: z.string(),
+      roles: z.array(z.string()),
+    }),
+  ),
+  /** True when someone who sees the real values may be missing from the lists. */
+  truncated: z.boolean(),
+});
+
+/**
+ * The roles people and service accounts hold now: every active, unexpired
+ * access assignment's and every declared service account's. Role names alone,
+ * with nobody's name beside them.
+ */
+export const heldRoles =
+  (pool: Pick<Pool, "query">, access: Pick<ProjectAccess, "serviceAccounts">) =>
+  async (): Promise<string[]> => {
+    const { rows } = await pool.query<{ role: string }>(
+      `select distinct role from access_assignment, unnest(roles) as role
+        where state = 'active' and (expires_at is null or expires_at > now())
+        order by role`,
+    );
+    return [
+      ...new Set([
+        ...rows.map(({ role }) => role),
+        ...[...access.serviceAccounts.values()].flatMap(({ roles }) => roles),
+      ]),
+    ];
+  };
+
 export function createAdminPeople(deps: {
+  authorizer: Authorizer;
   pool: Pool;
   access: ProjectAccess;
   act: AdminActions;
@@ -377,6 +428,90 @@ export function createAdminPeople(deps: {
                 })),
             }),
           ),
+        };
+      }),
+    /**
+     * The people and service accounts who see a policy tag's real values now.
+     * Each person's roles and attributes are what access_person gives their
+     * next request, and Cerbos decides every different grant once, so an
+     * attribute rule counts here as it does when they read data.
+     */
+    policyTagPeople: (principal: Principal, requestId: string, tag: string) =>
+      run(principal, requestId, "list_policy_tag_people", async () => {
+        if (!validPolicyTag(tag)) throw notFound("policy_tag_not_found");
+        const declared = await pool.query(
+          "select 1 from catalog_node where kind = 'policy_tag' and name = $1",
+          [tag],
+        );
+        if (declared.rowCount === 0) throw notFound("policy_tag_not_found");
+        const { rows } = await pool.query<{
+          id: string;
+          email: string;
+          title: string | null;
+          grant: unknown;
+        }>(
+          `select u.id, u.email, t.title, access_person(u.id) - 'assignments' as grant
+             from "user" u left join person_title t on t.email = access_fold(u.email)
+            where u.banned is distinct from true
+            order by u.email`,
+        );
+        const holders = [
+          ...rows.map((row) => ({
+            kind: "person" as const,
+            row,
+            grant: grantShape.parse(row.grant),
+          })),
+          ...[...access.serviceAccounts.values()].map((row) => ({
+            kind: "service_account" as const,
+            row,
+            grant: { roles: [...row.roles], attributes: row.attributes },
+          })),
+        ].filter(({ grant }) => grant.roles.length > 0);
+        const keyOf = ({ kind, grant }: (typeof holders)[number]) =>
+          `${kind}:${shapeKey(grant)}`;
+        const grants = new Map(holders.map((each) => [keyOf(each), each]));
+        const asked = [...grants].slice(0, TAG_GRANT_LIMIT);
+        const unmasked = new Set<string>();
+        for (let start = 0; start < asked.length; start += TAG_GRANT_BATCH)
+          await Promise.all(
+            asked
+              .slice(start, start + TAG_GRANT_BATCH)
+              .map(async ([key, { kind, grant }]) => {
+                if (await unmasks(deps.authorizer, tag, { kind, ...grant }))
+                  unmasked.add(key);
+              }),
+          );
+        const seeing = holders.filter((each) => unmasked.has(keyOf(each)));
+        const people = seeing.flatMap((each) =>
+          each.kind === "person"
+            ? [
+                {
+                  id: each.row.id,
+                  email: each.row.email,
+                  title: each.row.title,
+                  roles: each.grant.roles,
+                },
+              ]
+            : [],
+        );
+        const accounts = seeing.flatMap((each) =>
+          each.kind === "service_account"
+            ? [
+                {
+                  name: each.row.name,
+                  owner: each.row.owner,
+                  roles: each.grant.roles,
+                },
+              ]
+            : [],
+        );
+        return {
+          people: people.slice(0, TAG_READER_LIMIT),
+          service_accounts: accounts.slice(0, TAG_READER_LIMIT),
+          truncated:
+            grants.size > TAG_GRANT_LIMIT ||
+            people.length > TAG_READER_LIMIT ||
+            accounts.length > TAG_READER_LIMIT,
         };
       }),
     own: (principal: Principal) =>

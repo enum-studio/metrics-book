@@ -109,6 +109,12 @@ beforeEach(async () => {
     "insert into catalog_label (name, description, applies_when) values ($1, 'Sales work.', 'Label sales work.')",
     [`l${fixture.prefix}`],
   );
+  await fixture.db.query(
+    `insert into catalog_node (id, kind, layer, name, description, attrs, datasets)
+     values ('policy_tag:' || $1, 'policy_tag', 'semantic', $1, 'Test tag.',
+             '{"mask":"sha256","aggregates":"count_only"}', '{}')`,
+    [`t${fixture.prefix}`],
+  );
   mkdirSync(join(root, "catalog"), { recursive: true });
   mkdirSync(join(root, "brand"), { recursive: true });
   writeFileSync(
@@ -590,6 +596,17 @@ function routes(): ({
     {
       path: `/labels/l${fixture.prefix}`,
       missing: "/labels/missing_label",
+      allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
+    },
+    // Policy tags are declared for everyone; what each counts and names is the
+    // caller's (policy-tag-catalog_security_test.ts).
+    {
+      path: "/catalog/policy-tags",
+      allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
+    },
+    {
+      path: `/catalog/policy-tags/t${fixture.prefix}`,
+      missing: "/catalog/policy-tags/missing_tag",
       allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
     },
     // Everyone signed in gets the model folders and list; which models they

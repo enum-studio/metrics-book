@@ -4622,6 +4622,7 @@
               "node_not_found",
               "report_not_found",
               "label_not_found",
+              "policy_tag_not_found",
               "page_not_found",
               "action_not_found",
               "record_type_not_found",
@@ -9426,6 +9427,218 @@
           }
         ],
         "summary": "Set a person's title",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/policy-tags/{tag}/people": {
+      "get": {
+        "operationId": "list_policy_tag_people",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tag",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "people": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "email": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "roles": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "title": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["id", "email", "title", "roles"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "service_accounts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "owner": {
+                            "type": "string"
+                          },
+                          "roles": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": ["name", "owner", "roles"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["people", "service_accounts", "truncated"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List who sees a policy tag's real values",
         "tags": ["Administration"]
       }
     },
@@ -15799,6 +16012,953 @@
           }
         ],
         "summary": "Get a model's tests and their results",
+        "tags": ["Catalog"]
+      }
+    },
+    "/api/v1/catalog/policy-tags": {
+      "get": {
+        "operationId": "list_policy_tags",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "catalog": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "git_sha": {
+                          "type": "string"
+                        },
+                        "synced_at": {
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["git_sha", "synced_at"],
+                      "type": "object"
+                    },
+                    "policy_tags": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "aggregates": {
+                            "enum": ["allowed", "count_only", "deny"],
+                            "type": "string"
+                          },
+                          "counts": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "columns": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "fields": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "metrics": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": ["columns", "fields", "metrics"],
+                            "type": "object"
+                          },
+                          "declassified_count": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "type": ["string", "null"]
+                          },
+                          "mask": {
+                            "enum": [
+                              "sha256",
+                              "sha256_number",
+                              "round",
+                              "null",
+                              "constant",
+                              "deny",
+                              "last4",
+                              "year"
+                            ],
+                            "type": "string"
+                          },
+                          "masked": {
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                            "type": "string"
+                          },
+                          "problem_count": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "round_step": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "description",
+                          "mask",
+                          "round_step",
+                          "aggregates",
+                          "masked",
+                          "counts",
+                          "declassified_count",
+                          "problem_count"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "problems": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "policy_tags.lineage_untagged",
+                              "policy_tags_fallback",
+                              "policy_tags_unfit"
+                            ],
+                            "type": "string"
+                          },
+                          "datasets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": ["string", "null"]
+                          },
+                          "kind": {
+                            "enum": [
+                              "raw_column",
+                              "dbt_column",
+                              "dimension",
+                              "measure",
+                              "metric"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": ["string", "null"]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "origin": {
+                            "type": ["string", "null"]
+                          },
+                          "parent": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "source",
+                                  "resource",
+                                  "raw_table",
+                                  "raw_column",
+                                  "dbt_model",
+                                  "dbt_column",
+                                  "model",
+                                  "dimension",
+                                  "metric",
+                                  "dataset",
+                                  "relationship",
+                                  "term",
+                                  "report"
+                                ],
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "layer": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "layer",
+                              "name",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "suggestion": {
+                            "type": "string"
+                          },
+                          "tags": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "name",
+                          "label",
+                          "parent",
+                          "datasets",
+                          "code",
+                          "tags",
+                          "origin",
+                          "suggestion"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "policy_tags",
+                    "problems",
+                    "truncated",
+                    "catalog"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "oauth2": ["metrics:read"]
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List policy tags",
+        "tags": ["Catalog"]
+      }
+    },
+    "/api/v1/catalog/policy-tags/{name}": {
+      "get": {
+        "operationId": "get_policy_tag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "aggregates": {
+                      "enum": ["allowed", "count_only", "deny"],
+                      "type": "string"
+                    },
+                    "applies_when": {
+                      "type": ["string", "null"]
+                    },
+                    "carriers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "datasets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": ["string", "null"]
+                          },
+                          "kind": {
+                            "enum": [
+                              "raw_column",
+                              "dbt_column",
+                              "dimension",
+                              "measure",
+                              "metric"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": ["string", "null"]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "parent": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "source",
+                                  "resource",
+                                  "raw_table",
+                                  "raw_column",
+                                  "dbt_model",
+                                  "dbt_column",
+                                  "model",
+                                  "dimension",
+                                  "metric",
+                                  "dataset",
+                                  "relationship",
+                                  "term",
+                                  "report"
+                                ],
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "layer": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "layer",
+                              "name",
+                              "label"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "name",
+                          "label",
+                          "parent",
+                          "datasets"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "catalog": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "git_sha": {
+                          "type": "string"
+                        },
+                        "synced_at": {
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["git_sha", "synced_at"],
+                      "type": "object"
+                    },
+                    "counts": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "columns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "fields": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "metrics": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["columns", "fields", "metrics"],
+                      "type": "object"
+                    },
+                    "declassified": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "datasets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": ["string", "null"]
+                          },
+                          "kind": {
+                            "enum": [
+                              "raw_column",
+                              "dbt_column",
+                              "dimension",
+                              "measure",
+                              "metric"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": ["string", "null"]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "parent": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "source",
+                                  "resource",
+                                  "raw_table",
+                                  "raw_column",
+                                  "dbt_model",
+                                  "dbt_column",
+                                  "model",
+                                  "dimension",
+                                  "metric",
+                                  "dataset",
+                                  "relationship",
+                                  "term",
+                                  "report"
+                                ],
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "layer": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "layer",
+                              "name",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "name",
+                          "label",
+                          "parent",
+                          "datasets",
+                          "reason"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "declassified_count": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": ["string", "null"]
+                    },
+                    "examples": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "mask": {
+                      "enum": [
+                        "sha256",
+                        "sha256_number",
+                        "round",
+                        "null",
+                        "constant",
+                        "deny",
+                        "last4",
+                        "year"
+                      ],
+                      "type": "string"
+                    },
+                    "masked": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                      "type": "string"
+                    },
+                    "not_examples": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "owner": {
+                      "type": ["string", "null"]
+                    },
+                    "problem_count": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "problems": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "policy_tags.lineage_untagged",
+                              "policy_tags_fallback",
+                              "policy_tags_unfit"
+                            ],
+                            "type": "string"
+                          },
+                          "datasets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": ["string", "null"]
+                          },
+                          "kind": {
+                            "enum": [
+                              "raw_column",
+                              "dbt_column",
+                              "dimension",
+                              "measure",
+                              "metric"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": ["string", "null"]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "origin": {
+                            "type": ["string", "null"]
+                          },
+                          "parent": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "source",
+                                  "resource",
+                                  "raw_table",
+                                  "raw_column",
+                                  "dbt_model",
+                                  "dbt_column",
+                                  "model",
+                                  "dimension",
+                                  "metric",
+                                  "dataset",
+                                  "relationship",
+                                  "term",
+                                  "report"
+                                ],
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "layer": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "layer",
+                              "name",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "suggestion": {
+                            "type": "string"
+                          },
+                          "tags": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "name",
+                          "label",
+                          "parent",
+                          "datasets",
+                          "code",
+                          "tags",
+                          "origin",
+                          "suggestion"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "readers": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "roles": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "truncated": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["roles", "truncated"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "round_step": {
+                      "type": ["string", "null"]
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "description",
+                    "mask",
+                    "round_step",
+                    "aggregates",
+                    "masked",
+                    "counts",
+                    "declassified_count",
+                    "problem_count",
+                    "applies_when",
+                    "examples",
+                    "not_examples",
+                    "owner",
+                    "carriers",
+                    "declassified",
+                    "problems",
+                    "readers",
+                    "truncated",
+                    "catalog"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "oauth2": ["metrics:read"]
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get a policy tag",
         "tags": ["Catalog"]
       }
     },

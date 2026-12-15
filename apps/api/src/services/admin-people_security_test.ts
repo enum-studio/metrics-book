@@ -40,6 +40,7 @@ beforeAll(async () => {
     ('person','missing@example.com','browser',gen_random_uuid(),'sign_in','person','sign_in','deny')`);
   const audit = createAuditLog(auditPool, pool);
   people = createAdminPeople({
+    authorizer: createAuthorizer(cerbosUrl()),
     metricOwners: createMetricOwners({
       pool,
       logger,
@@ -113,4 +114,50 @@ it("returns null for an audit-only person and refuses a non-admin before listing
     status: 403,
     code: "forbidden",
   });
+});
+
+it("lists who sees a policy tag's real values by Cerbos's decision on each grant, for an admin alone", async () => {
+  await owner.query(
+    `insert into catalog_node (id, kind, layer, name, description, attrs)
+     values ('policy_tag:pii', 'policy_tag', 'semantic', 'pii', 'Identifies a person.',
+             '{"mask":"sha256","aggregates":"count_only"}')`,
+  );
+  await owner.query(`insert into "user"(id,name,email,provider,email_verified_at_sign_in,banned) values
+    ('reader','Reader','reader@example.com','dev',true,false),
+    ('looker','Looker','looker@example.com','dev',true,false),
+    ('lapsed','Lapsed','lapsed@example.com','dev',true,false),
+    ('suspended','Suspended','suspended@example.com','dev',true,true)`);
+  await owner.query(`insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at,expires_at) values
+    ('reader@example.com','dev','{pii_reader,viewer}','test','reader',now(),null),
+    ('looker@example.com','dev','{viewer}','test','looker',now(),null),
+    ('lapsed@example.com','dev','{pii_reader}','test','lapsed',now() - interval '2 days',now() - interval '1 day'),
+    ('suspended@example.com','dev','{pii_reader}','test','suspended',now(),null)`);
+  const found = await people.policyTagPeople(admin, randomUUID(), "pii");
+  expect(found).toEqual({
+    people: [
+      expect.objectContaining({ email: "admin@example.com", roles: ["admin"] }),
+      {
+        id: "reader",
+        email: "reader@example.com",
+        title: null,
+        roles: ["pii_reader", "viewer"],
+      },
+    ],
+    service_accounts: [],
+    truncated: false,
+  });
+  for (const refused of [
+    { ...admin, roles: ["viewer"] },
+    { ...admin, roles: ["pii_reader"] },
+    { ...admin, kind: "service_account" as const, via: "api" as const },
+    { ...admin, kind: "anonymous" as const, id: "anonymous" },
+    { ...admin, via: "mcp" as const, client_id: "mb-mcp" },
+  ])
+    await expect(
+      people.policyTagPeople(refused, randomUUID(), "pii"),
+    ).rejects.toMatchObject({ status: 403 });
+  for (const tag of ["no_such_tag", "Not A Tag"])
+    await expect(
+      people.policyTagPeople(admin, randomUUID(), tag),
+    ).rejects.toMatchObject({ status: 404, code: "policy_tag_not_found" });
 });
