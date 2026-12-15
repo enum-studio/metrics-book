@@ -384,7 +384,8 @@ describe("visibility", () => {
           kind: "page",
           key: "sales/overview",
         }),
-      ).toMatchObject({ rank: 2, of: 3 });
+        // Both finance pages score higher, and this reader sees them.
+      ).toMatchObject({ rank: 3, of: 3 });
     });
 
     it("names no page to a print, and answers 503 when Cerbos cannot decide", async () => {

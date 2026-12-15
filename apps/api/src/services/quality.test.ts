@@ -166,7 +166,7 @@ describe("the tables' checks", () => {
     const insertDay = `insert into quality_score_day (day, resource_kind, resource_key, score, documentation_score, weight)
       values (current_date, $1, $2, $3, 0, $4)`;
     for (const [values, constraint] of [
-      [["page", "a", 1, 1], "quality_score_day_resource_kind_check"],
+      [["report", "a", 1, 1], "quality_score_day_resource_kind_check"],
       [["metric", "a/b", 1, 1], "quality_score_day_resource_key_check"],
       [["metric", "a", 101, 1], "quality_score_day_score_check"],
       [["metric", "a", 1, -1], "quality_score_day_weight_check"],
