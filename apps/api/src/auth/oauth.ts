@@ -388,14 +388,7 @@ function deviceGuards(pool: Pool, apiResource: string): BetterAuthPlugin {
           matcher: (context) => context.path === "/device/code",
           handler: createAuthMiddleware(async (context) => {
             await makeCliClient();
-            // The checks below read the last value of a repeated field, the
-            // provider the one that is not empty: both must read the same.
-            for (const name of ["scope", "client_id", "user_id"])
-              if ((await formValues(context, name)).length > 1)
-                throw refusal(
-                  "invalid_request",
-                  `${name} must not be repeated.`,
-                );
+            await requireOneReading(context, ["scope", "client_id", "user_id"]);
             const scopes = requestedScope(context.body).split(" ");
             const mcpWrite = MCP_WRITE_SCOPES.find((scope) =>
               scopes.includes(scope),
@@ -689,18 +682,43 @@ async function resourcesNamed(context: {
   return [...named, ...(await formValues(context, "resource"))];
 }
 
+/** Whether the provider reads this request's raw text as a form: its own test. */
+function isForm(request: Request | undefined): boolean {
+  const type = request?.headers.get("content-type") ?? "";
+  return type.toLowerCase().includes("x-www-form-urlencoded");
+}
+
 /** Each value a form request gives a field, read from a copy of the raw form; none for any other body. */
 async function formValues(
   context: { request?: Request | undefined },
   name: string,
 ): Promise<string[]> {
-  const type = context.request?.headers.get("content-type") ?? "";
-  if (
-    context.request === undefined ||
-    !type.toLowerCase().includes("x-www-form-urlencoded")
-  )
-    return [];
+  if (context.request === undefined || !isForm(context.request)) return [];
   return new URLSearchParams(await context.request.clone().text()).getAll(name);
+}
+
+/**
+ * Refuses a request whose fields our checks and the provider would read
+ * differently. Our checks read the parsed body. The provider reads the raw text
+ * again as a form whenever the content type names one, skipping empty values. So
+ * the two differ on a repeated field, on JSON sent under a content type that also
+ * names a form, and on a byte order mark before the first field.
+ */
+async function requireOneReading(
+  context: { body?: unknown; request?: Request | undefined },
+  names: readonly string[],
+): Promise<void> {
+  if (!isForm(context.request)) return;
+  for (const name of names) {
+    const raw = await formValues(context, name);
+    if (raw.length > 1)
+      throw refusal("invalid_request", `${name} must not be repeated.`);
+    if (raw[0] !== field(context.body, name))
+      throw refusal(
+        "invalid_request",
+        `${name} must read the same in the body and its content type.`,
+      );
+  }
 }
 
 /** Every `resource` must be one of the allowed audiences: no other URL is a token's audience. */
@@ -1023,20 +1041,17 @@ function oauthGuards(
                 `${restricted} is available only through the CLI device flow.`,
               );
             // The rate limit and the endpoint must read the same grant.
-            if ((await formValues(context, "grant_type")).length > 1)
-              throw refusal(
-                "invalid_request",
-                "grant_type must not be repeated.",
-              );
-            if ((await formValues(context, "scope")).length > 1)
-              throw refusal("invalid_request", "scope must not be repeated.");
-            // The app guard below and the provider must read the same client:
-            // the parsed form keeps the last value, the provider the first
-            // that is not empty.
-            if (
-              Array.isArray(field(context.body, "client_id")) ||
-              (await formValues(context, "client_id")).length > 1
-            )
+            // The app guard below, the service account guard and the provider
+            // must read the same client and the same signed assertion.
+            await requireOneReading(context, [
+              "grant_type",
+              "scope",
+              "client_id",
+              "client_secret",
+              "client_assertion",
+              "client_assertion_type",
+            ]);
+            if (Array.isArray(field(context.body, "client_id")))
               throw refusal(
                 "invalid_request",
                 "client_id must not be repeated.",

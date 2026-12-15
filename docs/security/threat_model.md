@@ -1820,6 +1820,12 @@ names and states, and `GET /api/v1/admin/secrets/hints` the last four characters
   `metrics:read` and nothing else: `access:write` does not include it. A grant
   without it, expired or longer than an hour is refused as `scope_required`,
   `grant_expired` or `grant_too_long`.
+- **The checks read what the provider reads.** Better Auth reads some fields
+  again from the raw text when the content type names a form, so a repeated empty
+  field, JSON under such a content type or a byte order mark could show the
+  guards one scope, client or signed assertion and the provider another.
+  `requireOneReading` (`apps/api/src/auth/oauth.ts`) refuses those fields at the
+  device code and token endpoints unless both read the same.
 - **Three levels, each after the one before.** Cerbos decides `open` for the
   section, then `list` and `hint` for each secret. The shipped policies allow
   admins alone, as people. A policy that grants `hint` alone shows nothing.

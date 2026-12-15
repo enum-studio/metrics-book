@@ -22,6 +22,7 @@ import {
   signIn,
 } from "../../test/mcp-harness.js";
 import { roleUrl } from "../../test/database.js";
+import { twoReadings } from "../../test/two-readings.js";
 import { createApp } from "../app.js";
 import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
 import { createLogger } from "../log.js";
@@ -735,6 +736,58 @@ it.each([
       expect(await json(refused)).toMatchObject({
         error: "invalid_request",
         error_description: `${name} must not be repeated.`,
+      });
+    }
+  },
+);
+
+it.each([
+  ["scope", "metrics:read access:write secrets:read offline_access"],
+  ["client_id", "another-client"],
+  ["user_id", "someone-else"],
+])(
+  "gives no code when the provider would read another %s than the checks",
+  async (name, hidden) => {
+    const shown = { client_id: CLI_CLIENT_ID, scope: SCOPE, resource: API };
+    for (const { type, body } of twoReadings(shown, name, hidden)) {
+      const refused = await send("/api/auth/device/code", {
+        method: "POST",
+        headers: { "content-type": type },
+        body,
+      });
+      expect(refused.status).toBe(400);
+      expect(await json(refused)).toMatchObject({
+        error: "invalid_request",
+        error_description: `${name} must read the same in the body and its content type.`,
+      });
+    }
+  },
+);
+
+it.each([
+  ["grant_type", "refresh_token"],
+  ["scope", "metrics:read"],
+  ["client_id", "another-client"],
+])(
+  "gives no token when the provider would read another %s than the checks",
+  async (name, hidden) => {
+    const shown = {
+      client_id: CLI_CLIENT_ID,
+      resource: API,
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      device_code: "no-such-code",
+    };
+    // This endpoint takes no plain JSON.
+    for (const { type, body } of twoReadings(shown, name, hidden).slice(0, 2)) {
+      const refused = await send("/api/auth/oauth2/token", {
+        method: "POST",
+        headers: { "content-type": type },
+        body,
+      });
+      expect(refused.status).toBe(400);
+      expect(await json(refused)).toMatchObject({
+        error: "invalid_request",
+        error_description: `${name} must read the same in the body and its content type.`,
       });
     }
   },
