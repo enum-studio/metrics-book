@@ -275,6 +275,26 @@ def test_pages_plan_measure_refuses_a_read_that_stopped_early() -> None:
     assert refusal["value"] == "demo_result_too_large"
 
 
+def test_pages_plan_refuses_a_reply_without_content() -> None:
+    """204 answers a browser's read ahead of a click, which mb never asks for."""
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        request.rfile.read(int(request.headers["Content-Length"]))
+        assert "X-Page-Prefetch" not in request.headers
+        request.send_response(204)
+        request.end_headers()
+
+    with listener(respond) as origin:
+        login(origin)
+        result = CliRunner().invoke(
+            app, ["pages", "plan", "sales", "--url", origin, "--json"]
+        )
+    assert result.exit_code == 1, result.stdout
+    answer = json.loads(result.stdout)
+    assert answer["refusals"][0]["code"] == "remote.protocol"
+    assert answer["http_status"] == 204
+
+
 def test_pages_plan_passes_the_apis_refusal_through() -> None:
     refusal = {
         "error": "page.too_many_queries",

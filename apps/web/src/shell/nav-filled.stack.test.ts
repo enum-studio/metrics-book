@@ -1,5 +1,6 @@
 // @vitest-environment node
-// The look's nav_item `filled` fills one row, the current page's, in the real shell.
+// A brand's choices for the rail, in the real shell: nav_item `filled` fills one row,
+// the current page's, and rail.items `large` sizes every row and icon alike.
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { brandJson } from "../../../api/test/brand";
@@ -17,12 +18,22 @@ afterAll(async () => {
   await api.close();
 });
 
-const components = {
-  ...brandJson().components,
-  nav_item: { style: "filled" },
+const regular = brandJson().components;
+/** What a brand changes, and the mark it leaves on the page once drawn. */
+const FILLED = {
+  components: { ...regular, nav_item: { style: "filled" } },
+  mark: '[data-nav-item="filled"]',
+};
+const LARGE = {
+  components: { ...regular, rail: { ...regular.rail, items: "large" } },
+  mark: '[data-rail-items="large"]',
 };
 
-async function open(path: string): Promise<Page> {
+async function open(
+  path: string,
+  look: typeof FILLED | typeof LARGE = FILLED,
+  collapsed = false,
+): Promise<Page> {
   const cookie = await (
     await fetch(`${api.origin}/__test/person`, {
       method: "POST",
@@ -36,17 +47,18 @@ async function open(path: string): Promise<Page> {
   await context.route("**/brand/brand.json", (route) =>
     route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify(brandJson({ components })),
+      body: JSON.stringify(brandJson({ components: look.components })),
     }),
   );
   const page = await context.newPage();
+  if (collapsed)
+    await page.addInitScript(() => {
+      localStorage.setItem("mb-nav-collapsed", "1");
+    });
   await page.goto(`${api.origin}${path}`);
-  await page.waitForSelector(
-    ':root[data-nav-item="filled"] .navigation-sidebar',
-    {
-      state: "attached",
-    },
-  );
+  await page.waitForSelector(`:root${look.mark} .navigation-sidebar`, {
+    state: "attached",
+  });
   return page;
 }
 
@@ -165,3 +177,52 @@ it("leaves the search field unfilled on the search page", async () => {
   expect(await filled(page)).toEqual([]);
   await page.context().close();
 });
+
+it.each([false, true])(
+  "draws large items' icons at 20 px, collapsed: %s",
+  async (collapsed) => {
+    const page = await open("/catalog/metrics", LARGE, collapsed);
+    await page.waitForSelector(CURRENT_ITEM);
+    const icons = await page.evaluate(() =>
+      [
+        ...document.querySelectorAll<SVGElement>(
+          "aside.navigation-sidebar .nav-item > svg",
+        ),
+      ].map((icon) => {
+        const { width, height } = icon.getBoundingClientRect();
+        return `${String(width)}x${String(height)}`;
+      }),
+    );
+    expect(icons.length).toBeGreaterThan(8);
+    expect([...new Set(icons)]).toEqual(["20x20"]);
+
+    // The team menu, as the Pages rail draws it, is a row like Home.
+    const row = await page.evaluate(() => {
+      const rail = document.querySelector("aside.navigation-sidebar nav");
+      const menu = document.createElement("span");
+      menu.className = "team-switcher select-control";
+      menu.innerHTML =
+        '<select class="field select-input"><option>All teams</option></select>';
+      rail?.append(menu);
+      const size = (selector: string) => {
+        const element = document.querySelector(selector);
+        if (element === null) throw new Error(`no ${selector}`);
+        const style = getComputedStyle(element);
+        return { font: style.fontSize, row: parseFloat(style.minBlockSize) };
+      };
+      const item = document.querySelector("aside .nav-item[aria-current]");
+      if (item === null) throw new Error("no current item");
+      return {
+        item: {
+          font: getComputedStyle(item).fontSize,
+          row: item.getBoundingClientRect().height,
+        },
+        menu: size(".team-switcher select"),
+        choice: size(".team-switcher option"),
+      };
+    });
+    expect(row.menu).toEqual(row.item);
+    expect(row.choice).toEqual(row.item);
+    await page.context().close();
+  },
+);
