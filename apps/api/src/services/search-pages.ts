@@ -1,7 +1,7 @@
 import type { CatalogPage } from "../access/page-catalog.js";
 import type { Queryable } from "./freshness.js";
 import { firstSentence } from "./metric-text.js";
-import { ownAbout } from "./page-about.js";
+import { ownAbout, questionsOf } from "./page-about.js";
 import type { SearchAnchor } from "./search-shapes.js";
 
 /**
@@ -12,22 +12,26 @@ import type { SearchAnchor } from "./search-shapes.js";
  *
  * Words are matched by their stem and without filler words, so "which area
  * should we recruit in next" looks for area, recruit and next. A page counts
- * when it holds at least half of them, and both when there are only two.
+ * when it holds at least half of them, and both when there are only two. At most
+ * 64 words count, and each page is read into words once, so a query of the
+ * longest length stays far from the statement timeout.
  */
 export const PAGE_SEARCH_SQL = `with asked as (
-  select tsvector_to_array(to_tsvector('english', $2)) as words
-), wanted as (
+  select (tsvector_to_array(to_tsvector('english', $2)))[1:64] as words
+), wanted as materialized (
   select words, cardinality(words) as total,
          (select string_agg('''' || replace(replace(word, '\\', '\\\\'), '''', '''''') || '''', ' | ')
             from unnest(words) as word)::tsquery as query
     from asked
-), pages as (
+), pages as materialized (
+  select *, tsvector_to_array(words) as held from (
   select path, lower(title) = lower($2) or lower(path) = lower($2) or 'page:' || lower(path) = lower($2) as exact,
          setweight(to_tsvector('english', title), 'A') || setweight(to_tsvector('english', purpose), 'B') as words
     from jsonb_to_recordset($1::jsonb) as page(path text, title text, purpose text)
-), matched as (
+  ) as read
+), matched as materialized (
   select path, exact, coalesce(ts_rank(pages.words, query), 0) as weight, total,
-         (select count(*) from unnest(wanted.words) as word where word = any(tsvector_to_array(pages.words))) as found
+         (select count(*) from unnest(wanted.words) as word where word = any(pages.held)) as found
     from pages cross join wanted
 )
 select path, exact from matched
@@ -94,7 +98,7 @@ export async function searchPages(
           kind: "page" as const,
           id: `page:${path}`,
           name: page.title,
-          summary: firstSentence(textsOf(page.about)[0] ?? page.subtitle),
+          summary: firstSentence(questionsOf(page.about)[0] ?? page.subtitle),
           aliases: [],
           labels: page.labels ?? [],
           score: rank(index + 1) + (exact ? 1 : 0),

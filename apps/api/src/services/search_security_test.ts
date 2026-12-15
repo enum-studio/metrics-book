@@ -1,11 +1,20 @@
 import { DEFAULT_UI } from "./ui.js";
 import { createReportService } from "./reports.js";
 import pg from "pg";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createAuthorizer } from "../access/authorize.js";
 import type { CatalogPage } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
+import type { QueryEmbedder } from "../embedding/embedder.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import {
   person,
@@ -458,6 +467,19 @@ describe("reports in search", () => {
     ],
     ...family,
   });
+  const print: NonNullable<Principal["page_export"]> = {
+    id: "00000000-0000-4000-8000-000000000001",
+    format: "pdf",
+    catalog_datasets: [],
+    query_datasets: [],
+    row_scopes: {},
+    alert_sources: {},
+    record_sources: {},
+    alert_rules: [],
+    reference_date: "2026-11-28",
+    conditions: [],
+    filters: [],
+  };
   const OPEN = page("sales/overview", "everyone");
   const HIDDEN = [
     page("finance/costs", ["finance_viewer"], {
@@ -469,6 +491,7 @@ describe("reports in search", () => {
   const service = (
     pages: CatalogPage[],
     authorizer = createAuthorizer(cerbosUrl()),
+    embedder: QueryEmbedder | null = null,
   ) =>
     createSearchService({
       pool: {
@@ -484,7 +507,7 @@ describe("reports in search", () => {
       },
       audit: createAuditLog(auditPool, api),
       limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
-      embedder: null,
+      embedder,
     });
   const reader = (roles: string[]) => {
     const principal = person(roles, "search-security-");
@@ -555,14 +578,42 @@ describe("reports in search", () => {
     ).rejects.toMatchObject({ status: 503 });
   });
 
-  it("finds no report for a print of one page", async () => {
+  it("does not call missing embeddings a fault when only reports are asked for", async () => {
+    const embedder = fakeEmbedder();
+    const embed = vi.spyOn(embedder, "embed");
+    const answer = await service([OPEN], undefined, embedder).search(
+      reader(["viewer"]),
+      { query: "partner drop", kinds: ["page"] },
+    );
+    expect(answer.anchors.map(({ id }) => id)).toEqual([`page:${OPEN.path}`]);
+    expect(answer).toMatchObject({ mode: "words" });
+    expect(answer.notice).toBeUndefined();
+    expect(embed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a preview", { observePreviewCatalog: () => Promise.resolve() }],
+    ["a print", { page_export: print }],
+  ] as const)("finds no report for %s of one page", async (_, session) => {
     const answer = await service([OPEN]).search(
-      {
-        ...reader(["viewer"]),
-        observePreviewCatalog: () => Promise.resolve(),
-      },
+      { ...reader(["viewer"]), ...session },
       { query: "partner drop", kinds: ["page"] },
     );
     expect(answer.anchors).toEqual([]);
+  });
+
+  it("answers the longest query over many reports within the api's statement timeout", async () => {
+    const many = Array.from({ length: 150 }, (_, index) =>
+      page(`sales/page-${String(index)}`, "everyone"),
+    );
+    // Every word is its own stem: the most a query of 8192 characters can hold.
+    const query = Array.from({ length: 2000 }, (_, index) =>
+      (index + 46656).toString(36),
+    )
+      .join(" ")
+      .slice(0, 8192);
+    const started = performance.now();
+    await service(many).search(reader(["viewer"]), { query, kinds: ["page"] });
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });

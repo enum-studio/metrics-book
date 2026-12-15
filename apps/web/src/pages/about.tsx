@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { CircleHelp } from "lucide-react";
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import { treeQuery } from "../api/catalog";
 import { words } from "../catalog/formula/formula";
 import { MetricLink } from "../catalog/metric/sheet-link";
@@ -143,7 +143,15 @@ function Numbers({ sections }: Pick<Page, "sections">) {
   );
 }
 
-function AboutSheet({ page, close }: { page: Told; close: () => void }) {
+function AboutSheet({
+  page,
+  opener,
+  close,
+}: {
+  page: Told;
+  opener: HTMLElement | null;
+  close: () => void;
+}) {
   const through =
     page.data_freshness === undefined
       ? null
@@ -152,7 +160,7 @@ function AboutSheet({ page, close }: { page: Told; close: () => void }) {
     <SideSheet
       label={`About ${page.title}`}
       heading="About this report"
-      opener={null}
+      opener={opener}
       onClose={close}
     >
       <div data-about>
@@ -191,6 +199,8 @@ export function PageTitle({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  // Safari leaves a clicked button without focus, so the sheet is told where to return.
+  const button = useRef<HTMLButtonElement>(null);
   const drawn = useContext(HintsDrawn);
   const previewed = useContext(PreviewIdentity) !== undefined;
   const { about } = page;
@@ -206,6 +216,7 @@ export function PageTitle({
       {children}
       <span className="hint">
         <button
+          ref={button}
           type="button"
           data-hint
           className="hint-button"
@@ -223,6 +234,7 @@ export function PageTitle({
       {open && (
         <AboutSheet
           page={{ ...page, about }}
+          opener={button.current}
           close={() => {
             setOpen(false);
           }}

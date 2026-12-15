@@ -1,7 +1,10 @@
 import { act } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it } from "vitest";
 import { treeQuery } from "../api/catalog";
+import { PageTitle } from "./about";
 import { pageQuery, type Page } from "./data";
+import { PreviewIdentity } from "./preview-context";
 import { close, openAt, PAGE } from "./test-open";
 
 // jsdom draws no top layer.
@@ -91,7 +94,6 @@ it("puts nothing on the page, and one (?) at the title that opens the answers", 
     document.querySelectorAll(".page-title-line [data-hint]"),
   ).toHaveLength(1);
   expect(document.querySelector("h1")?.textContent).toBe("Sales overview");
-  button()?.focus();
   await press(button());
   const rows = [...document.querySelectorAll("[data-about-row]")];
   expect(rows[0]?.querySelector("h3")?.textContent).toBe("Which orders wait?");
@@ -128,6 +130,41 @@ it("keeps the hint on a page that does not say what it is for", async () => {
   await press(button());
   expect(panel()).toBeNull();
   expect(document.querySelector("[data-hint-text]")).not.toBeNull();
+});
+
+it("says how far the data runs", async () => {
+  await openReport({
+    ...REPORT,
+    data_freshness: {
+      complete: true,
+      inputs: [
+        {
+          node_id: "source:shop.orders",
+          label: "Orders",
+          behind: false,
+          loaded_at: "2026-08-13T04:00:00Z",
+          source_updated_at: "2026-08-12T22:00:00Z",
+        },
+      ],
+      transformed_at: "2026-08-13T05:00:00Z",
+    },
+  });
+  await press(button());
+  expect(panel()?.textContent).toContain("Data through 12 August 2026");
+});
+
+it("draws no (?) in a stored preview, where nobody can open it", () => {
+  const title = (
+    <PageTitle page={REPORT}>
+      <h1>Sales overview</h1>
+    </PageTitle>
+  );
+  expect(renderToStaticMarkup(title)).toContain("data-hint");
+  expect(
+    renderToStaticMarkup(
+      <PreviewIdentity value="person">{title}</PreviewIdentity>,
+    ),
+  ).toBe("<h1>Sales overview</h1>");
 });
 
 it("draws no (?) on an export", async () => {

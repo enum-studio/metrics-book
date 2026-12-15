@@ -98,6 +98,15 @@ const aboutOf = (name: string) => [
       text: `${name} decides.`,
     },
   ],
+  // A section the project added stands in a row of its own, and asks nothing.
+  [
+    {
+      section: "agenda_item",
+      name: "Agenda item",
+      origin: "project" as const,
+      text: "Monday meeting",
+    },
+  ],
 ];
 const ROLES = [
   "viewer",
@@ -3023,7 +3032,10 @@ it("returns the REST export's Markdown and lists only visible pages without a pa
     markdown: await exported.text(),
     link: `/pages/${path}`,
     link_target: { kind: "page", key: { path } },
-    about: [{ Question: "What of sales?", Decision: "sales decides." }],
+    about: [
+      { Question: "What of sales?", Decision: "sales decides." },
+      { "Agenda item": "Monday meeting" },
+    ],
   });
   // Beside the Markdown, never in the exported file.
   expect(read.structuredContent.markdown).not.toContain("What of sales?");

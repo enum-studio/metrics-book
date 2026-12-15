@@ -14,3 +14,11 @@ export function ownAbout(
     ? undefined
     : page.about;
 }
+
+/** The questions a page answers; a row of the project's own sections asks none. */
+export const questionsOf = (about: CatalogPage["about"]): string[] =>
+  (about ?? [])
+    .flat()
+    .flatMap(({ section, origin, text }) =>
+      section === "question" && origin === "core" ? [text] : [],
+    );

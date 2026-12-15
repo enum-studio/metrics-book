@@ -10,7 +10,7 @@ import {
   type PageCatalog,
   validPagePath,
 } from "../access/page-catalog.js";
-import { ownAbout } from "./page-about.js";
+import { ownAbout, questionsOf } from "./page-about.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
@@ -527,15 +527,15 @@ export function createPageService({
       return page === undefined ? null : entityParameter(page, queryable);
     },
     /**
-     * What a page is for, the first answer of each row: for a list of pages
-     * the caller was already allowed. Null for a sub page that only carries
-     * its parent's answers.
+     * The questions a page answers, for a list of pages the caller was already
+     * allowed. Null where it asks none of its own, as for a sub page that only
+     * carries its parent's answers.
      */
     purposeOf: (path: string) => {
       const page = byPath.get(path);
-      const about =
-        page === undefined ? undefined : ownAbout(page, pages.pages);
-      return about?.flatMap(([first]) => (first ? [first.text] : [])) ?? null;
+      const asked =
+        page === undefined ? [] : questionsOf(ownAbout(page, pages.pages));
+      return asked.length === 0 ? null : asked;
     },
     /** Whether Cerbos allows the action on the page and, for a sub page, its parent. */
     allows: async (principal: Principal, action: string, page: CatalogPage) =>
@@ -987,9 +987,11 @@ export function createPageService({
             family,
             subtitle: page.subtitle,
             ...visibleHint(page, datasets),
-            // Who may open the page sees what it is for; a print draws none.
+            // Who may open the page sees what it is for; a print and a
+            // preview draw none.
             ...(page.about !== undefined &&
-              !principal.page_export && { about: page.about }),
+              !principal.page_export &&
+              !principal.observePreviewCatalog && { about: page.about }),
             labels: page.labels ?? [],
             kind: page.kind,
             ...(page.reading_minutes !== undefined && {

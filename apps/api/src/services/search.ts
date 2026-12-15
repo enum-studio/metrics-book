@@ -217,11 +217,6 @@ export function createSearchService(deps: SearchDeps): SearchService {
         "visibleReportIds" in reports
           ? await reports.visibleReportIds(principal)
           : await visibleReportIds(authorizer, reports, principal);
-      const openPages =
-        deps.pages !== undefined &&
-        (input.kinds === undefined || input.kinds.includes("page"))
-          ? await visiblePages(authorizer, deps.pages, principal)
-          : [];
       const limit = input.limit ?? 10;
       if (!Number.isInteger(limit) || limit < 1 || limit > 50)
         throw new ServiceError(
@@ -284,6 +279,12 @@ export function createSearchService(deps: SearchDeps): SearchService {
           `Rate limited. Retry after ${String(taken.retryAfter)} s.`,
           taken.retryAfter,
         );
+      // After the limits: a refused search costs no decision per page.
+      const openPages =
+        deps.pages !== undefined &&
+        (input.kinds === undefined || input.kinds.includes("page"))
+          ? await visiblePages(authorizer, deps.pages, principal)
+          : [];
       const kinds = [
         ...new Set(
           input.kinds === undefined
@@ -329,7 +330,9 @@ export function createSearchService(deps: SearchDeps): SearchService {
         let result = await execute(null);
         let mode: "words" | "hybrid" = "words";
         let notice: string | undefined;
-        if (embedder === null) {
+        if (kinds.length === 0) {
+          // Reports alone are matched by words: nothing is missing to tell.
+        } else if (embedder === null) {
           reason = "no_key";
           notice = "No embedding key is set; search used words only.";
         } else if (!result.has_embeddings) {
