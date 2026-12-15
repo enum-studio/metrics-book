@@ -7,20 +7,17 @@ model's Jinja and the SQL it compiled to, so it holds on every warehouse.
 """
 
 from collections.abc import Mapping
-from typing import Any, Final
+from typing import Any
 
 from jinja2 import Environment, TemplateSyntaxError, nodes
 
-# The packages whose macros decide how dbt builds a model.
-DBT_PACKAGES: Final = frozenset(
-    {"dbt", "dbt_bigquery", "dbt_duckdb", "dbt_postgres", "dbt_snowflake"}
-)
+from metrics_book.dbt_profile import ADAPTER_PACKAGES
 
 
 def replaces_dbt(manifest: Mapping[str, Any]) -> bool:
     """Whether a macro outside dbt's own packages decides how a model builds."""
     return any(
-        macro.get("package_name") not in DBT_PACKAGES
+        macro.get("package_name") not in ADAPTER_PACKAGES
         and str(macro.get("name")).startswith(
             ("materialization_", "is_incremental", "should_full_refresh")
         )
