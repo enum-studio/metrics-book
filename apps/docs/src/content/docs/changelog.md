@@ -21,6 +21,15 @@ meaning. On every page "+ Filter" now goes away once it has nothing left to add.
 A drawn block no longer shows the browser's "Custom block" tooltip. Screen
 readers hear the block's title, or the page's.
 
+A number you may not see no longer takes the rest of its block with it. When a
+policy tag with `aggregates: deny` is masked for a reader, an open Page leaves
+that metric out of its queries and answers everything else. A tile, a trend tab,
+a guide figure and a statement line show as not visible on their own. A table
+keeps the column with empty, marked cells, and a pivot opens on its next
+metric. Readers who may see the number notice no change, and the check that
+refuses masked numbers is the same. The Markdown export (`get_page`) still
+leaves such a block out whole.
+
 ## 0.5.15 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.15`.

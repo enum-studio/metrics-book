@@ -4497,6 +4497,24 @@ the route in `apps/api/src/rest/pages.ts`.
   whatever the query service keeps for any query (the kept compile of a
   governed query, the stored result). A part refused by its query carries
   that refusal; the rest of the page still reads.
+- **A withheld metric is left out before planning, and the proof still
+  decides.** Since 15 December 2026 the read looks up which metrics carry a tag
+  that is masked for this reader and denies every aggregate (`withheldMetric`),
+  asks for none of them, and refuses their parts alone. The lookup takes the
+  catalog's tags and the read's one Cerbos decision for each tag, and can only
+  remove a metric from a query. A wrong or failed lookup asks for the metric as
+  before, and the masking plan check refuses that whole query. A table
+  keeps the period of a withheld first metric: its date field still filters the
+  table's queries, and the proof refuses that filter when the date itself is
+  masked. The withheld metrics of a dataset write one audit row per tag, on the
+  read's request id and after Cerbos allowed the dataset, before any line is
+  sent; a failed audit stops the read. The line and a
+  table's layout name the metric, its tag and the refusal, which the metric's
+  own query already gave this reader. Every number that now shows is one the
+  reader could already read in a query of its own, so a block's remaining
+  numbers give away nothing new: a total that reads the withheld column carries
+  its tag and is withheld too. Tests: `page-read_security_test.ts`, "a metric no
+  aggregate of may reach the reader".
 - **Its audit rows go out together, and nothing leaves before them.** The
   read's queries write their rows through one batched log
   (`batchedAuditLog`, keyed by the read's prepaid receipt): the rows

@@ -97,7 +97,7 @@ The answer is NDJSON, one line per block part as its query lands:
 
 ```json
 {"block":"0.0","part":"tile:0:current","answer":{"result":{"fields":["value"],"records":[["30899.3359"]]},"columns":[{"name":"value"}]}}
-{"block":"0.0","part":"tile:0:comparison","error":{"status":403,"code":"masked_field_use","message":"..."}}
+{"block":"0.0","part":"tile:1:current","withheld":true,"error":{"status":403,"code":"masked_field_use","message":"..."}}
 {"done":true,"queries":1,"timings":[{"query":0,"dataset":"ecommerce_sales","priority":0,"timings":{"steps":[],"end_ms":212}}]}
 ```
 
@@ -107,8 +107,12 @@ what the block reads: `tile:<n>:current`, `tile:<n>:comparison`,
 `trend:<n>:comparison`, `notice:current`, `table`, `statement` and, for
 equations and area blocks, `figure:<dataset>.<metric>:current` and
 `:comparison`. Each `answer` has the shape the block's own `POST /query` answer
-has. A refused part carries its refusal; the rest of the Page still reads. The
-last line counts the queries run and gives anfra's timings for each. Lines
+has. A refused part carries its refusal; the rest of the Page still reads.
+`withheld: true` says a policy tag denies you every aggregate of that part's
+metric: the read asked for none of it, and the metric's other parts (a tile's
+comparison, a pivot's totals) do not follow. A table still answers without such
+a column, and its `table_layout.withheld` lists each one's `dataset`, `name` and
+refusal. The last line counts the queries run and gives anfra's timings for each. Lines
 arrive as their queries land, top of the Page first, for every caller. An
 anonymous visitor's read carries at most 1 MiB: once the next line would pass
 that, it stops with one line, `{"error":{"code":"demo_result_too_large",...}}`,

@@ -271,6 +271,8 @@ A table shows one row per entity, with metric columns from more than one dataset
 
 `totals: rows` adds a Total of the rows the table shows instead. Use it when the table's rows are fewer than its filters select, such as the partners that signed this month: the total then covers those partners, not every partner. Each metric is worked out again over the rows, by one query per dataset narrowed to the rows' keys, so a rate or a distinct count over the rows is right. A share of the grand total (`percent_of_total`) reads 100% there, since its whole is narrowed to the same rows. The row is headed `Total of 16 rows`, and the CSV and the Markdown export head it the same way. The queries go out once the rows are read, so they do not count toward the Page's limit of 40. It covers at most 1,000 rows. Past that, or when the row key is masked for the reader, is a date or is missing on a row, or when the keys are too long or too large to send exactly, the table shows no Total row and says why. A total the server refuses does the same, and the rows stay. Search does not change it, and `mb check` refuses it with `segments` as it does `totals: true`.
 
+When a policy tag denies a reader every aggregate of a column's metric, the table keeps its other columns and shows that column with empty, marked cells. The same holds for the Page's other blocks: only the withheld tile, trend tab or statement line is not visible, and a pivot opens on its next metric.
+
 The CSV, the Markdown export, `get_page`, PDF and PowerPoint hold the joined columns and the Total row. The Page's CSV is one file, written from the rows on the screen. Markdown links the stored CSV of each dataset instead, since the server stores one result per query.
 
 ## Show places on a map
