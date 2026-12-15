@@ -175,6 +175,48 @@ so the action's file lists its role itself.
 Stops being right when reading follows folders too. Then one role on a folder
 should be able to name both.
 
+## A target follows its metric's value
+
+**A person sees and sets a metric's targets only where they may see the
+metric's own value.** A target says about as much as the value it is set for,
+so a policy tag that withholds the value withholds the target with the same
+code. Being the target's owner does not open it: setting a number blind is
+refused too, and the answer of a write would show the value it replaces.
+
+`metricReading` in `apps/api/src/services/query-masking.ts` is the one
+decision. It is the proof a query of the metric passes, on the SQL anfra
+compiles for it, which never runs. The metric's published tags are not enough:
+they leave out a tagged key the metric only joins on, and a definition newer
+than the last catalog sync. So the target of a count of a masked key is shown
+and the target of a sum is not, as their values are. A published tag that
+denies every aggregate refuses without the proof. It fails closed when the
+catalog, Cerbos or anfra cannot answer. A project without policy tags pays
+nothing.
+
+Records ask through `target-access.ts`. A query that names `plan_<metric>` or
+`plan_variance_of_<metric>` asks too, before anfra compiles it, since no column
+of the plan carries the metric's tag. The names come from the metrics targets
+are set for, so a plan metric the catalog does not list yet is covered. A
+record named by its id alone answers like a missing one, so the refusal
+confirms no id. `can_set` is only a preview: when the value cannot be decided
+it offers nothing, and the write decides again.
+
+The published targets of every metric share one value column. The tag on that
+column alone decides who reads it any other way: in a query written against the
+plan mart, which any reader of the dataset can write, in a metric that reads
+the column or a plan metric under another name, in a sync, and in the mart's
+preview. A project that tags a metric it sets targets for gives those targets a
+column of their own in the plan and tags it.
+
+Two more limits. A metric added by a publish is known only from the next catalog
+sync, so until then its `plan_` metrics follow their own columns. And a plan
+metric published in another dataset than its metric is open to that dataset's
+readers, unless a policy tag withholds the metric: keep the pair together.
+
+Stops being right when a target may be shown to people who may not see the
+value, such as a public goal on a private number. That is then a setting of the
+record type.
+
 ## The template budgets five metrics
 
 **`records/budget.yml` lists the five metrics that have `plan_<metric>`:

@@ -9836,6 +9836,45 @@ Extends "Period records and budget owners". The design is
   `semantic/`, not to `access/`, so a project with target owners needs code
   owners on `semantic/` and `actions/` too.
 
+### Targets follow the metric's value, 15 December 2026
+
+Extends "Period records and budget owners". The decision is in
+`docs/decisions/budgets.md`, "A target follows its metric's value".
+
+- **The gap.** A read of a metric's targets asked for dataset access alone. A
+  person a policy tag hides the metric from could read its target, and an owner
+  of its targets could set one blind and read the value it replaced.
+- **One decision (rule 5).** `metricReading` decides a metric's value as a
+  query of it is decided: the same tag catalog, the same Cerbos decision on each
+  tag and the same plan proof, on SQL anfra compiled and never ran. It never
+  trusts the metric's published tags to say nothing is masked, since they leave
+  out join keys and a definition newer than the last sync. A publish or rollback
+  in between refuses, and the kept SQL is keyed by the runs in force.
+- **Every way out.** The records list and history, `set_budget` by metric, in a
+  batch and by record id, and `can_set` ask it through `target-access.ts`, so
+  the Targets tab, REST, `mb budgets` and MCP do too. Every query that names
+  `plan_<metric>` or `plan_variance_of_<metric>` asks it before anfra compiles,
+  which covers pages, goals, exports and stored answers. A stored answer keeps
+  the tags and is decided again when it is read.
+- **No oracle.** A write is refused before its body is read. A record named by
+  id alone answers like a missing one. The refusal names the metric and the tag,
+  as a query of the metric does, never a target.
+- **Fails closed.** A tag Cerbos cannot decide and SQL anfra cannot compile
+  refuse, never allow. So does a record read or a write for a metric the catalog
+  does not hold; for a query of its plan, see the residual. `can_set` is a
+  preview: undecided, it is false, and the write decides again.
+- **Residual.** The published targets of all metrics share one value column, so
+  no tag of one metric sits on it. Any reader of the dataset can write a query
+  against that column and filter it to one metric. That query, a metric that
+  reads the column or a plan metric under another name, a sync and the mart's
+  preview follow the column's tag alone. A project that restricts a metric with
+  targets puts its targets in a column of their own and tags it. A metric
+  added by a publish is covered from the next catalog sync. A plan metric in
+  another dataset than its metric is open to that dataset's readers, unless a
+  policy tag withholds the metric.
+- **Tests.** `target-access_security_test.ts` on real Postgres and Cerbos, and
+  "a metric that shows targets" in `query-masking_security_test.ts` with anfra.
+
 ### Approved access boundary, 7 November 2026
 
 A security review of this boundary (person credentials, CLI scope and
