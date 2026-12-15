@@ -22,6 +22,11 @@ PUBLISH_SERVED_TABLES: Final = "publish.served_tables"
 LAKE_SETTING_OUT_OF_RANGE: Final = "lake.setting_out_of_range"
 LAKE_LOCATION_REFUSED: Final = "lake.location_refused"
 LAKE_OPTION_REFUSED: Final = "lake.option_refused"
+MAP_TILES_ARCHIVE_INVALID: Final = "map_tiles.archive_invalid"
+MAP_TILES_FETCH_REFUSED: Final = "map_tiles.fetch_refused"
+MAP_TILES_PLACES_INVALID: Final = "map_tiles.places_invalid"
+MAP_TILES_SETTING_INVALID: Final = "map_tiles.setting_invalid"
+MAP_TILES_TOO_LARGE: Final = "map_tiles.too_large"
 TRANSACTION_ROLLBACK_FAILED: Final = "transaction.rollback_failed"
 
 PERF_RULES_STALE: Final = "perf_rules_stale"
@@ -410,6 +415,7 @@ DOMAINS_UNKNOWN: Final = "domains.unknown"
 CURATION_TARGET_UNAVAILABLE: Final = "curation.target_unavailable"
 CURATION_INVALID_HOME: Final = "curation.invalid_home"
 CURATION_ITEM_REPLACED: Final = "curation.item_replaced"
+CURATION_UNKNOWN_TEAM: Final = "curation.unknown_team"
 ACCESS_STALE_REVISION: Final = "access.stale_revision"
 ACCESS_ASSIGNMENT_EXISTS: Final = "access.assignment_exists"
 ACCESS_LAST_ADMIN: Final = "access.last_admin"
@@ -444,6 +450,7 @@ CURATION_CODES: Final = (
     CURATION_TARGET_UNAVAILABLE,
     CURATION_INVALID_HOME,
     CURATION_ITEM_REPLACED,
+    CURATION_UNKNOWN_TEAM,
     ACCESS_PERSON_REQUIRED,
     ACCESS_ADMIN_REQUIRED,
     ACCESS_SCOPE_REQUIRED,
@@ -908,6 +915,7 @@ PAGES_WHERE_IS_BREAKDOWN: Final = "pages.where_is_breakdown"
 PAGES_FIGURE_REPEATED: Final = "pages.figure_repeated"
 PAGES_FIGURE_LABEL: Final = "pages.figure_label"
 PAGES_MAP_DATASET: Final = "pages.map_dataset"
+PAGES_MAP_PLACES: Final = "pages.map_places"
 PAGES_PIVOT_DATASET: Final = "pages.pivot_dataset"
 PAGES_PIVOT_SAME_DIMENSION: Final = "pages.pivot_same_dimension"
 PAGES_TABLE_SORT: Final = "pages.table_sort"
@@ -1075,6 +1083,7 @@ POLICY_TAGS_LINEAGE_UNTAGGED: Final = "policy_tags.lineage_untagged"
 POLICY_TAGS_COLUMN_UNKNOWN: Final = "policy_tags.column_unknown"
 POLICY_TAGS_EDIT_REFUSED: Final = "policy_tags.edit_refused"
 POLICY_TAGS_PACKAGE_HOOK: Final = "policy_tags.package_hook"
+POLICY_TAGS_QUERY_NAME_CAPITAL: Final = "policy_tags.query_name_capital"
 POLICY_TAGS_NEW_LOCKS_HELD: Final = "policy_tags.new_locks_held"
 POLICY_TAGS_ROLLBACK_UNRECORDED: Final = "policy_tags.rollback_unrecorded"
 

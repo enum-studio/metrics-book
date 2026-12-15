@@ -5,6 +5,7 @@ import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
 import {
+  catalogColumn,
   serveFlaggedRun,
   switchDuringQuery,
 } from "../../test/lineage-flags.js";
@@ -34,6 +35,7 @@ import { createRateLimiter } from "./rate-limit.js";
 import { createRecordService } from "./records.js";
 import { createRecordStore } from "./record-store.js";
 import type { RowJoin, RowRule } from "./row-scope.js";
+import type { ServiceError } from "./service-error.js";
 
 // Spec decision 5, page exports, on real Postgres, Cerbos and anfra: one page
 // exported by a person who may not unmask `pii` shows keyed hashes, and by a
@@ -657,6 +659,12 @@ describe("a page export", () => {
         },
       },
     });
+    const upstream = await catalogColumn(
+      migrator,
+      "raw",
+      "finance.ledger.amount",
+      [dataset],
+    );
     try {
       const denied = {
         status: 403,
@@ -667,12 +675,27 @@ describe("a page export", () => {
       expect(
         await pageExports.get(admin, exportId).catch((error: unknown) => error),
       ).toMatchObject({ ...denied, field: "id" });
+      // Someone who may not see the upstream is not told its name.
+      await upstream.show(["another_dataset"]);
+      const unnamed: unknown = await pageExports
+        .get(admin, exportId)
+        .catch((error: unknown) => error);
+      expect(unnamed).toMatchObject({
+        status: 403,
+        code: denied.code,
+        field: "id",
+      });
+      const { message, rule, suggestion } = unnamed as ServiceError;
+      expect(JSON.stringify([message, rule, suggestion])).not.toContain(
+        "ledger",
+      );
       // A live export leaves the refused block out, as it does every refused
       // block: none of the table's rows leaves.
       const flagged = await markdownOf(admin);
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) expect(flagged).not.toContain(row);
     } finally {
+      await upstream.drop();
       await served.drop();
     }
   });

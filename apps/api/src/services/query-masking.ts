@@ -24,6 +24,7 @@ import {
   bindPlan,
   planNames,
   type PlanRelation,
+  refusedName,
   type PlanTags,
 } from "../semantic/masked-plan.js";
 import {
@@ -889,6 +890,8 @@ function refuseUnrecorded(
   if ("output" in bound) return bound;
   const { reason, relation, column, construct } = bound.unbound;
   if (reason === "function") throw functionUnchecked(column);
+  const misread = refusedName(construct);
+  if (misread !== undefined) throw nameUnreadable(misread);
   const field = relation ? `${relation}.${column}` : column;
   throw columnUnrecorded(
     recorded.run,
@@ -926,6 +929,42 @@ const functionUnchecked = (name: string) =>
         "Use AQL's typed functions, or a passthrough to a function on the list; a maintainer adds a native function only after checking it reads nothing but its arguments.",
     },
   );
+
+/** `tenureMonths` as `tenure_months`; undefined when that is not a plain name. */
+const lowerName = (name: string): string | undefined => {
+  const lower = name
+    .replace(/([a-z0-9])([A-Z])|([A-Z])(?=[A-Z][a-z])/gu, (_, a, b, c) =>
+      c === undefined ? `${String(a)}_${String(b)}` : `${String(c)}_`,
+    )
+    .toLowerCase();
+  return lower !== name && /^[a-z_][a-z0-9_]*$/u.test(lower)
+    ? lower
+    : undefined;
+};
+
+/**
+ * A plan holds a name the two warehouses may bind differently (exactNames in
+ * masked-plan.ts), in a project that declares a policy tag. The query gave it
+ * or a definition did, so a retry never helps: refused for every caller.
+ */
+const nameUnreadable = (name: string) => {
+  // A definition may give the name, and exports print it: one line, whole characters.
+  const shown = name.slice(0, 64).toWellFormed().replace(/\p{C}/gu, " ");
+  const lower = lowerName(name)?.slice(0, 64);
+  const written = `in lower case with underscores${lower === undefined ? "" : `: ${lower}`}`;
+  return new ServiceError(
+    400,
+    "invalid_query",
+    `The query names a column ${shown}. Write it ${written}.`,
+    undefined,
+    {
+      field: shown,
+      value: shown,
+      rule: "In a project that declares a policy tag, every name in a query's compiled plan is lower case and no two differ only in how they are written: Postgres and DuckDB read a capital differently, so the policy tag check could not tell which column is read (docs/decisions/masking_binding.md).",
+      suggestion: `Write ${shown} ${written}, wherever the query gives or uses that name. If the query does not name it, a model or table it reads does: rename it there.`,
+    },
+  );
+};
 
 /**
  * Refuses an answer whose plan returns a star over a relation that may hold

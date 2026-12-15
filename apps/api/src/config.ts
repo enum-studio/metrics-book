@@ -460,6 +460,13 @@ export const ANONYMOUS_LIMITS = {
   // page's two page reads and one quick catalog read fit, and one slot is
   // always left for another address. Requests beyond it wait like any other.
   slotsPerAddress: 3,
+  // Map tile answers not yet sent. One map view asks for up to 40 over one
+  // HTTP/2 connection; the rest of it waits. See http/anonymous-tiles.ts.
+  tileAnswers: 128,
+  tileAnswersPerAddress: 32,
+  // An answer still unsent after this long is cut below this speed.
+  tileSendMs: 30_000,
+  tileSendBytesPerSecond: 16 * 1024,
   bodies: 16,
   bodiesPerAddress: 2,
   mcpBatch: 4,

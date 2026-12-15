@@ -57,6 +57,11 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   credentials; hidden syncs look missing with identical counts and errors.
   Postgres uses `warehouse_export_reader`, never an owner-login fallback.
   DuckDB uses read-only published-input ACLs for uid 1003, never build-group access.
+- **Map tiles come only through `map_tiles/archive.py`**: ranged GETs to one
+  fixed host, with every size checked before the download
+  (`docs/decisions/map_tiles.md`). The host's bytes are read only in the child
+  `map_tiles/child.py`, which holds no credential; `map_tiles/fetch.py` checks
+  its every message and kills it at the job's deadline.
 - **Sync HTTP uses only `sync_sender.py`.** Reviewed core descriptors fix
   idempotent PUT/PATCH, origin and paths. Declared connection actions additionally
   bind their deployed allow entry for one POST/PUT/PATCH send under a single-use

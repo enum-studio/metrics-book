@@ -574,7 +574,10 @@ function launch(
   return { child, done };
 }
 
-import type { PageCatalog } from "../../src/access/page-catalog.js";
+import {
+  declaredTeams,
+  type PageCatalog,
+} from "../../src/access/page-catalog.js";
 import { createPageService } from "../../src/services/pages.js";
 import {
   createReportPreviews,
@@ -1158,6 +1161,8 @@ export async function startCliStack(
             metricOwners,
             teamCuration: createTeamCuration({
               ui: DEFAULT_UI,
+              teams:
+                options.pages === undefined ? [] : declaredTeams(options.pages),
               pool: api,
               authorizer,
               baseUrl: new URL(baseUrl),

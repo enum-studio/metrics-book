@@ -1177,6 +1177,61 @@
           "minLength": 1,
           "description": "The dataset holding the points and every metric; required when several datasets hold them."
         },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
+                "patternErrorMessage": "must hold no control characters",
+                "description": "The place as a reader knows it."
+              },
+              "bounds": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "west": { "type": "number", "minimum": -180, "maximum": 180 },
+                  "south": { "type": "number", "minimum": -85, "maximum": 85 },
+                  "east": { "type": "number", "minimum": -180, "maximum": 180 },
+                  "north": { "type": "number", "minimum": -85, "maximum": 85 }
+                },
+                "required": ["west", "south", "east", "north"],
+                "description": "The place's edges in degrees, west less than east and south less than north, each side 0.01 to 5 degrees."
+              }
+            },
+            "required": ["name", "bounds"]
+          },
+          "minItems": 1,
+          "maxItems": 30,
+          "description": "The places this map shows in street detail, each name once; the map opens on the first. The map_tiles job fetches their OpenStreetMap tiles and the app serves them.",
+          "examples": [
+            [
+              {
+                "name": "Lisbon",
+                "bounds": {
+                  "west": -9.25,
+                  "south": 38.68,
+                  "east": -9.08,
+                  "north": 38.8
+                }
+              },
+              {
+                "name": "Porto",
+                "bounds": {
+                  "west": -8.7,
+                  "south": 41.12,
+                  "east": -8.55,
+                  "north": 41.19
+                }
+              }
+            ]
+          ]
+        },
         "link": {
           "type": "string",
           "minLength": 1,
@@ -1620,6 +1675,18 @@
           "minLength": 1,
           "description": "The entity page the block may open, such as stores/[store]. From a click, the script calls Anfra.block.open(key) and the app opens that page for the key, keeping the page's filters.",
           "examples": ["stores/[store]"]
+        },
+        "links": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "More entity pages the block may open, beside link. The script names one of them with Anfra.block.open(key, page), page being the declared page exactly as written here, such as people/[member]; any other page is refused. Anfra.block.open(key) opens link.",
+          "examples": [["people/[member]", "venues/[venue]"]]
         },
         "width": {
           "enum": ["full", "half", "third"],

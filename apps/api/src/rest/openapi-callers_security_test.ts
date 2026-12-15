@@ -328,6 +328,8 @@ const UNMOUNTED: string[] = [
   "get_curated_team",
   "get_dataset",
   "get_label",
+  "get_map_tile",
+  "get_map_tiles",
   "get_metric",
   "get_metric_bridge",
   "get_metric_drivers",

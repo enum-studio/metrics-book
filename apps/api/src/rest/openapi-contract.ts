@@ -101,13 +101,14 @@ export const TAGS: readonly {
   {
     name: "Pages and reports",
     description:
-      "Pages, reports and their exports, the navigation shell and the cache version.",
+      "Pages, reports and their exports, the navigation shell, the street map and the cache version.",
     prefixes: [
       "/pages",
       "/reports",
       "/page-exports",
       "/page-export-render",
       "/shell",
+      "/map-tiles",
       "/cache",
     ],
   },

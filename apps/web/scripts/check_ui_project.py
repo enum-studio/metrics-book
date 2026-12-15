@@ -526,16 +526,16 @@ def seed(project_root: Path, cache: Path, client: str) -> None:
         owner.execute("delete from rate_limit")
         owner.execute("delete from oauth_client where name = %s", (client,))
         owner.execute("truncate run, catalog_node, catalog_sync cascade")
-        # One curated team with one metric, the dev admin's own role,
-        # so the switcher shows.
+        # One curated team with one metric.
         owner.execute("delete from team_home")
         owner.execute(
             "insert into team_home (role, heading, updated_by) "
-            "values ('admin', 'Admins', 'check:ui')"
+            "values ('finance', 'Finance', 'check:ui')"
         )
         owner.execute(
             "insert into team_home_item (home_role, position, kind, target_name) "
-            "values ('admin', 0, 'metric', 'ecommerce_sales.total_net_sales_excl_vat')"
+            "values ('finance', 0, 'metric', "
+            "'ecommerce_sales.total_net_sales_excl_vat')"
         )
         if saved.exists():
             for table in SEEDED:

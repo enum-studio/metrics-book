@@ -407,6 +407,106 @@ describe("what the catalog flagged", () => {
   });
 });
 
+describe("a flag outside the tag pages", () => {
+  const reads = async (principal: Principal) => {
+    const { id, sales } = fixture;
+    const catalog = service();
+    const trace = (
+      node: string,
+      level: "table" | "column",
+      expanded: boolean,
+    ) =>
+      catalog.traceLineage(principal, {
+        node,
+        direction: "both",
+        level,
+        depth: 1,
+        expanded,
+        ...(expanded && { up_depth: 1, down_depth: 1 }),
+      });
+    return {
+      "the model's columns": await trace(id.martSales, "table", false),
+      "the expanded model": await trace(id.martSales, "table", true),
+      "the column's own walk": await trace(id.martSalesNet, "column", false),
+      "the column's expanded walk": await trace(
+        id.martSalesNet,
+        "column",
+        true,
+      ),
+      "the dataset": await catalog.getDataset(principal, { name: sales }),
+      "the metric": await catalog.getMetric(principal, {
+        name: id.netSales.slice("metric:".length),
+      }),
+    };
+  };
+  /** Every flag an answer carries, wherever it sits. */
+  const flagsIn = (value: unknown): Record<string, unknown>[] =>
+    value === null || typeof value !== "object"
+      ? []
+      : Object.entries(value).flatMap(([key, each]) =>
+          key === "policy_tags_lineage_untagged"
+            ? (each as Record<string, unknown>[])
+            : flagsIn(each),
+        );
+
+  it("names no model, table or column the reader may not see, and all of it to an admin", async () => {
+    const { id, prefix } = fixture;
+    for (const [origin, hidden] of [
+      // A column of a model only finance reads, and that model as a whole.
+      [`${prefix}_fct_finance.cost`, "fct_finance"],
+      [`${prefix}_fct_finance`, "fct_finance"],
+      // A finance column of a model and of a raw table everyone sees.
+      [`${prefix}_stg_orders.cost`, "stg_orders.cost"],
+      [`${prefix}_shop.orders.cost`, "shop.orders.cost"],
+    ] as const) {
+      const suggestion = `mb tags apply ${tag} ${origin} --downstream`;
+      await give([id.martSalesNet, id.customerKey, id.netSales], {
+        policy_tags_lineage_untagged: [tag],
+        policy_tags_lineage: {
+          [tag]: { code: "policy_tags.lineage_untagged", origin, suggestion },
+        },
+      });
+      for (const principal of [who(["viewer"]), visitor()])
+        for (const [name, answer] of Object.entries(await reads(principal))) {
+          const at = `${principal.kind}, ${name}, ${origin}`;
+          const flags = flagsIn(answer);
+          expect(flags.length, at).toBeGreaterThan(0);
+          for (const flag of flags)
+            expect(flag, at).toMatchObject({
+              tag,
+              code: "policy_tags.lineage_untagged",
+              origin: null,
+            });
+          expect(JSON.stringify(answer), at).not.toContain(hidden);
+        }
+      for (const [name, answer] of Object.entries(
+        await reads(who(["admin"])),
+      )) {
+        const at = `admin, ${name}, ${origin}`;
+        const flags = flagsIn(answer);
+        expect(flags.length, at).toBeGreaterThan(0);
+        for (const flag of flags)
+          expect(flag, at).toMatchObject({ tag, origin, suggestion });
+      }
+    }
+  });
+
+  it("keeps an upstream the reader sees, with its fix", async () => {
+    const { id, prefix } = fixture;
+    const origin = `${prefix}_stg_orders.net`;
+    const suggestion = `mb tags apply ${tag} ${origin} --downstream`;
+    await give([id.martSalesNet, id.customerKey, id.netSales], {
+      policy_tags_lineage_untagged: [tag],
+      policy_tags_lineage: {
+        [tag]: { code: "policy_tags.lineage_untagged", origin, suggestion },
+      },
+    });
+    for (const [name, answer] of Object.entries(await reads(who(["viewer"]))))
+      for (const flag of flagsIn(answer))
+        expect(flag, name).toMatchObject({ origin, suggestion });
+  });
+});
+
 describe("who sees the real values", () => {
   it("is Cerbos's answer for the reader and for each role, never worked out from a name", async () => {
     const viewer = await read(who(["viewer"]));

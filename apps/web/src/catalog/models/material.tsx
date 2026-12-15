@@ -12,6 +12,8 @@ import { utcDateTime } from "../../shell/dates";
 import { DataRow, DataTable } from "../../shell/data-table";
 import { usePhone } from "../../shell/phone";
 import {
+  LockFix,
+  lockOrigin,
   MASKED_VALUE,
   maskedValueTitle,
   PolicyTags,
@@ -161,17 +163,9 @@ export function WithheldNote({
         {fields.map((field) => (
           <li key={`${field.field}:${field.tag}`} className="wrap-anywhere">
             <span className="font-medium text-ink">{field.field}</span> is
-            derived from {field.origin}, which carries {field.tag}, without
-            declaring it.
-            <details className="mt-0.5">
-              <summary className="cursor-pointer text-ink">How to fix</summary>
-              <span className="mt-1 block">
-                The lineage check refuses it ({field.code}). Run:
-              </span>
-              <code className="mt-1 block whitespace-pre-wrap">
-                {field.suggestion}
-              </code>
-            </details>
+            derived from {lockOrigin(field.origin)}, which carries {field.tag},
+            without declaring it.
+            <LockFix lock={field} />
           </li>
         ))}
       </ul>

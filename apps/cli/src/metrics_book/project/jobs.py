@@ -20,6 +20,7 @@ JOB_NAMES = frozenset(
         "rollback",
         "catalog",
         "model_profiles",
+        "map_tiles",
         "noop",
         "ops_explain",
         "ops_disk",

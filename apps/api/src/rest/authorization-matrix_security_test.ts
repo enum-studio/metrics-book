@@ -430,6 +430,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
       audit,
     }),
     teamAlerts: createTeamAlerts({
+      teams: [],
       pool: teamPool,
       audit,
       authorizer,
@@ -442,6 +443,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
       }),
     }),
     alertEditors: createAlertEditors({
+      teams: [],
       pool: teamPool,
       authorizer,
       baseUrl: new URL(BASE),

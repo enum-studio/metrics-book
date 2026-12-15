@@ -179,7 +179,7 @@ export function AlertRuleBuilder({
   const shared = who === PROJECT;
   const scope = shared ? "" : who;
   const team = teams.find((each) => each.role === scope);
-  const editable = teams.filter((each) => each.can_edit);
+  const editable = teams.filter((each) => each.can_edit && each.declared);
   const [label, setLabel] = useState(
     initial?.label ?? (demo ? (template?.title ?? "Weekly sales drop") : ""),
   );
