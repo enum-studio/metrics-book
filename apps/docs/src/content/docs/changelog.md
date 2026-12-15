@@ -28,6 +28,15 @@ take every tag of its models, so a reader who sees any of them masked was
 refused the metric. Masked readers can now read such metrics after the next
 catalog sync.
 
+The api and jobs containers now report which of their own secrets are set to the
+app database, and when each value was first seen. No screen or command shows
+this yet. No value leaves its container, and backups leave the reports out.
+`secrets.yml` takes a new setting, `hint: last4`, which lets the report hold a
+secret's last four characters. Add it only for a token a vendor generated;
+`mb check` refuses it on a name that says password, login or address. An
+existing project changes nothing: its own secrets report no characters until it
+adds the line.
+
 ## 0.5.13 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.13`.

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 from runner_support import GIT_SHA, wait_until, write_project
-from testkit.planted import planted, traces
+from testkit.planted import leaks, planted
 
 from metrics_book.project import Project, load_project
 from metrics_book.secrets import load_manifest
@@ -45,13 +45,9 @@ def environment(project: Project) -> dict[str, str]:
     }
 
 
-def assert_no_piece(environ: Mapping[str, str], text: str) -> None:
-    found = [
-        name
-        for name, value in environ.items()
-        if value and name != "GIT_SHA" and any(trace in text for trace in traces(value))
-    ]
-    assert found == []
+def pieces_in(environ: Mapping[str, str], text: str) -> list[str]:
+    secrets = {k: v for k, v in environ.items() if v and k != "GIT_SHA"}
+    return leaks(secrets, {"the text": text})
 
 
 def test_the_report_says_what_is_set_and_hints_only_at_marked_tokens(
@@ -77,7 +73,7 @@ def test_the_report_says_what_is_set_and_hints_only_at_marked_tokens(
     }
     assert report.commit == GIT_SHA
     assert report.key_mark == items["DATABASE_URL"]["change_mark"]
-    assert_no_piece(environ, repr(report))
+    assert pieces_in(environ, repr(report)) == []
 
 
 @pytest.fixture
@@ -128,7 +124,7 @@ def test_the_thread_holds_the_report_and_its_login_and_no_other_value(
     wait_until(sending)
     others = {name: value for name, value in environ.items() if name != "DATABASE_URL"}
     assert silent_server in held
-    assert_no_piece(others, held)
+    assert pieces_in(others, held) == []
     thread.join(timeout=20)
     assert waits == [reporter.RETRY_SECONDS]
     assert capsys.readouterr().err == (

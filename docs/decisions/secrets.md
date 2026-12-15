@@ -273,3 +273,38 @@ destination entries from `secrets.yml`.
 Stops being right when an approved adapter
 takes a credential other than one header value: then the suffixes move onto
 `AdapterDescriptor`, per adapter, and both readers take them from there.
+
+## What a container reports of its own secrets
+
+api and jobs each write a report on the secrets in their own environment to the
+app database. A later step shows it to people. The design is
+`docs/specs/2026-12-15-secrets-screen.md`; these are the choices behind the
+code.
+
+- **Each container reports on itself.** No container reads another's secrets
+  and no provider is asked, so the boundary between api and jobs stays. The
+  other containers have no login to the app database, so they do not report.
+- **A hint is opt in.** `hint: last4` lets a report hold a value's last four
+  characters. It is separate from the hint `mb secrets` prints, which reaches
+  someone who holds the provider's credential. Without the line, or when a name
+  or value fails a rule in `secrets/screen_hint.py`, there is none, and nothing
+  says which rule failed.
+- **Two implementations, one table of cases.** jobs runs Python and the api
+  TypeScript. `secrets/screen_hint_cases.json` holds both to the same answers.
+  A new rule gets its cases there first.
+- **The api reads `catalog/secrets.json`.** `mb build` writes it from the
+  manifest, with each secret's position, area and users. There is no list of
+  names in TypeScript. jobs reads the manifest itself, which its image holds.
+- **A position is part of the format.** It counts from 1 over the core's names
+  that apply, then the project's, each in file order. The commit fixes it, so a
+  later audit row can name a secret without its name.
+- **A change mark, not a digest.** 16 bits of an HMAC under a key derived from
+  a secret the container already has. It shows that a value changed and is
+  useless without that key. When the key itself changes every mark does, so a
+  date then says "may have been replaced" and not "was".
+- **The database decides dates and shape.** `secret_report_write` is the only
+  way in. Its constraints refuse a longer hint or a wrong name.
+
+Stops being right when api and jobs no longer share one Postgres, when a project
+runs several jobs containers, since a report is keyed by container, or when a
+provider gives a set date the entrypoint can read.
