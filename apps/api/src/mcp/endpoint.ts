@@ -40,6 +40,7 @@ import { askQuestion } from "./tools/ask-question.js";
 import { getDataset } from "./tools/get-dataset.js";
 import { getTerm } from "./tools/get-term.js";
 import { labelTools } from "./tools/labels.js";
+import { policyTagTools } from "./tools/policy-tags.js";
 import { traceLineage } from "./tools/trace-lineage.js";
 import { query, queryToolInput } from "./tools/query.js";
 import { getQueryPage, queryPageInput } from "./tools/get-query-page.js";
@@ -195,6 +196,7 @@ export function mcpEndpoint(
         getDataset,
         getTerm,
         labelTools,
+        policyTagTools,
         traceLineage,
         query,
         getQueryPage,
