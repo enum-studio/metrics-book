@@ -4,8 +4,10 @@
 # and remove what the run left. stack/dev/README.md says how to set a VM up.
 #
 #   stack/dev/test-vm.sh install [--yes]      build the test image, start it
-#   stack/dev/test-vm.sh proof [--exclusive] SHA -- CMD...
-#                                             run CMD in a clone of SHA
+#   stack/dev/test-vm.sh proof [--exclusive] [--minutes N] SHA -- CMD...
+#                                             run CMD in a clone of SHA, stopped
+#                                             after N minutes (1 to 60, default 10)
+#                                             counted from when it gets its slot
 #   stack/dev/test-vm.sh full [--exclusive] SHA
 #                                             mb check --all --e2e --json
 #   stack/dev/test-vm.sh release [--exclusive] SHA
@@ -33,8 +35,8 @@
 # runs already going finish and new ones wait in order until it resumes.
 #
 # Every run keeps results/<sha>/<kind>-<time>/ under the checkouts folder:
-# summary.json and summary.txt (exit code, duration, free disk before and
-# after), log.txt, check.json for a full or release run, and the reaper's
+# summary.json and summary.txt (exit code, duration, whether a proof hit its
+# time limit, free disk before and after), log.txt, check.json for a full or release run, and the reaper's
 # clean-*.json.
 # The clone goes once the run ends, however it ends, with every Docker object
 # labelled with it. Before a run, when Docker's disk has less than
@@ -114,7 +116,7 @@ die() {
 }
 
 usage() {
-  sed -n '6,22p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '6,24p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -891,6 +893,8 @@ run() {
   # From here on, however the run ends (an error, Ctrl-C, a lost ssh
   # session), finish writes the summary and the reaper removes the clone.
   trap finish EXIT
+  timed_out=0
+  trap 'timed_out=1; stop_run; run_status=124; say "stopped: the proof ran past its limit of $run_limit_minutes minutes; set another with --minutes N (1 to 60)"; exit 124' USR1
   trap 'stop_run; exit 130' INT
   trap 'stop_run; exit 143' TERM
   trap 'stop_run; exit 129' HUP
@@ -931,6 +935,14 @@ run() {
     run "$pid_file" "$@" > "$stdout_file" 2>> "$results/log.txt" &
   exec_pid=$!
   run_status=0
+  # A proof has a limit, counted from here: the slot is held and the command
+  # started. The watchdog signals this script, which stops the run as a kill does.
+  watchdog=
+  if [ "$run_kind" = proof ]; then
+    local self=$$
+    { sleep "${MB_TEST_LIMIT_SECONDS:-$((run_limit_minutes * 60))}" && kill -USR1 "$self"; } 2> /dev/null &
+    watchdog=$!
+  fi
   wait "$exec_pid" || run_status=$?
   exec_pid=
 }
@@ -974,6 +986,10 @@ finish() {
   # A run that stopped before the command started counts as failed.
   [ "$run_status" = 0 ] && [ "$exit_code" != 0 ] && run_status=$exit_code
   rm -f "$pid_file"
+  if [ -n "${watchdog:-}" ]; then
+    pkill -P "$watchdog" 2> /dev/null
+    kill "$watchdog" 2> /dev/null
+  fi
   run_finished=$(date +%s)
   run_jobs_cpus=$(jobs_cpus_during)
   # The lock goes first: the reaper removes only clones no run holds.
@@ -1018,6 +1034,8 @@ write_summary() {
     printf '  "exit_code": %d,\n  "started": "%s",\n  "finished": "%s",\n' \
       "$run_status" "$(utc "$run_started")" "$(utc "$run_finished")"
     printf '  "duration_seconds": %d,\n  "results": "%s",\n' "$seconds" "$results"
+    printf '  "timed_out": %s,\n  "limit_minutes": %s,\n' \
+      "$([ "${timed_out:-0}" = 1 ] && echo true || echo false)" "${run_limit_minutes:-null}"
     printf '  "exclusive": %s,\n  "jobs_running_at_start": %s,\n  "jobs_cpus_during": %s,\n' \
       "$([ "$run_exclusive" = 1 ] && echo true || echo false)" "$run_jobs_busy" "${run_jobs_cpus:-null}"
     printf '  "free_disk_before": {"total_bytes": %d, "free_bytes": %d, "free_percent": %d},\n' \
@@ -1030,6 +1048,8 @@ write_summary() {
     printf '%s %s: exit %d after %ds\n' "$run_kind" "$run_sha" "$run_status" "$seconds"
     printf 'free disk: %d%% before, %d%% after (%d GB free of %d GB)\n' \
       "$percent_before" "$percent_after" $((free_after / 1000000000)) $((total_after / 1000000000))
+    [ "${timed_out:-0}" != 1 ] ||
+      printf 'timed out: the proof ran past its limit of %s minutes (--minutes N sets another, 1 to 60)\n' "$run_limit_minutes"
     printf 'results: %s\n' "$results"
   } > "$results/summary.txt"
 }
@@ -1092,10 +1112,29 @@ if [ "$(id -u)" = 0 ] && [ -n "$owner" ] && [ "$owner" != 0 ]; then
 fi
 
 exclusive=0
-if [[ ${1:-} =~ ^(proof|full|release)$ && ${2:-} = --exclusive ]]; then
-  exclusive=1
-  set -- "$1" "${@:3}"
+run_limit_minutes=''
+if [[ ${1:-} =~ ^(proof|full|release)$ ]]; then
+  kind=$1
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --exclusive)
+        exclusive=1
+        shift
+        ;;
+      --minutes)
+        [ "$kind" = proof ] || die "--minutes limits a proof; $kind runs have no limit"
+        [[ ${2:-} =~ ^[1-9][0-9]?$ ]] && [ "$2" -le 60 ] ||
+          die "--minutes takes a whole number from 1 to 60, not ${2:-nothing}"
+        run_limit_minutes=$2
+        shift 2
+        ;;
+      *) break ;;
+    esac
+  done
+  set -- "$kind" "$@"
 fi
+[ "${1:-}" != proof ] || run_limit_minutes=${run_limit_minutes:-10}
 
 case "${1:-}" in
   pause)

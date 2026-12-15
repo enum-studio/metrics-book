@@ -13,6 +13,8 @@ export type BudgetObservation = OpsCheck & {
   evidence_count: number;
   window_start: string;
   window_end: string;
+  /** It judges the last transform of the deployed version. */
+  of_transform?: boolean;
 };
 export type OpsBudgets = {
   check(context: OpsContext): Promise<OpsReport>;
@@ -168,15 +170,18 @@ export function createOpsBudgets({
         break;
     }
     if (!measurement) throw new Error("budget aggregate returned no row");
-    return observation(
-      budget.name,
-      budget.maximum,
-      UNITS[budget.measure],
-      measurement,
-      evidence,
-      start,
-      now,
-    );
+    return {
+      ...observation(
+        budget.name,
+        budget.maximum,
+        UNITS[budget.measure],
+        measurement,
+        evidence,
+        start,
+        now,
+      ),
+      of_transform: budget.measure === "transform_wall_ms",
+    };
   };
   const measure = async (now: Date): Promise<BudgetObservation[]> => {
     const db = await pool.connect();
@@ -214,6 +219,7 @@ export function createOpsBudgets({
         now,
       );
       freshness.code = "transform_freshness";
+      freshness.of_transform = true;
       freshness.suggestion =
         "Run a chain that loads the sources, on the current Git SHA, within 24 hours.";
       observations.push(freshness);

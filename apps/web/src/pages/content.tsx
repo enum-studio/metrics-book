@@ -374,6 +374,7 @@ function PageBody({
   actions: headerActions,
   controls,
   tabs,
+  waiting,
   exportFormat,
   only,
   eyebrow,
@@ -396,6 +397,8 @@ function PageBody({
   controls?: ReactNode;
   /** The family's tabs: the header then names the family, the lede stays the page's own. */
   tabs?: ReactNode;
+  /** Drawn in place of the sections while a filter the page needs is open. */
+  waiting?: ReactNode;
   exportFormat?: ExportFormat;
   metricSearch?: BlockProps["metricSearch"];
   filters: PageFilters;
@@ -578,12 +581,13 @@ function PageBody({
           </header>
           {tabs}
           {controls}
-          {selectedSections.length === 0 && (
+          {waiting}
+          {waiting === undefined && selectedSections.length === 0 && (
             <EmptyState title="This page has no sections">
               Add a section to the page's file to show something here.
             </EmptyState>
           )}
-          {sections.length > 0 && (
+          {waiting === undefined && sections.length > 0 && (
             <PageFailureNotices>
               <div
                 className={

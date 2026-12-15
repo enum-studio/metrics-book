@@ -176,8 +176,11 @@ enclosing select outward, the way SQL resolves it.
   refuses: both warehouses read it as schema, relation and column before an
   alias and a field, and anfra emits two. DuckDB reads `q.name` as a field of
   a column `q` before an enclosing source called `q`, so a select passed on
-  the way whose source may hold a column `q` refuses. A first part that names
-  no source is read as a column and checked as an unqualified name.
+  the way whose source may hold a column `q` refuses. A `q` among the FROM
+  items only DuckDB reads there (Scopes, below) refuses too where an enclosing
+  select has a source called `q`, which Postgres reads instead; where none has,
+  Postgres refuses the plan. A first part that names no source is read as a
+  column and checked as an unqualified name.
 - **Scopes.** ON reads the join's own inputs, then the enclosing selects.
   A table function's arguments and a LATERAL subquery read the FROM items
   before them. DuckDB also gives a subquery that is not LATERAL, and ON, the

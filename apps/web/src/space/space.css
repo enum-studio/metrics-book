@@ -99,9 +99,10 @@
   position: relative;
 }
 
+/* Above the block, clear of the buttons in its own top row. */
 .space-add {
   position: absolute;
-  inset-block-start: calc(-1 * var(--space-3));
+  inset-block-start: calc(-1 * var(--space-7));
   inset-inline-end: var(--space-2);
   z-index: 2;
   display: grid;
@@ -115,6 +116,7 @@
   box-shadow: var(--shadow);
   cursor: pointer;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 120ms ease;
 }
 
@@ -126,6 +128,7 @@
 .block-host:focus-within > .space-add,
 .space-add[aria-expanded="true"] {
   opacity: 1;
+  pointer-events: auto;
 }
 
 @media (pointer: coarse) {
@@ -133,7 +136,19 @@
     inline-size: var(--tap);
     block-size: var(--tap);
     opacity: 1;
+    pointer-events: auto;
     box-shadow: var(--shadow-none);
+    inset-block-start: calc(-1 * var(--space-3));
+  }
+
+  /* Always shown on touch, so it ends the block's own row of buttons. */
+  .block-host:has(.large-view-button) > .space-add {
+    inset-block-start: 0;
+    inset-inline-end: 0;
+  }
+
+  .block-host:has(> .space-add) :has(> .large-view-button) {
+    padding-inline-end: calc(var(--tap) + var(--space-2));
   }
 }
 
