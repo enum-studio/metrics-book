@@ -769,7 +769,9 @@ it("a scheduled run stopped before publish says which column and the fix", async
     "insert into run_step(run_id,name,kind,started_at,wall_ms,status,detail) values($1,'new_locks','lineage',now(),1,'failed',$2)",
     [id, { message }],
   );
-  expect(field(await health().doctor(reader), "schedule.chain")).toMatchObject({
+  // A reader of its own: the file's shared one is near its requests a minute.
+  const own = await person(["ops_reader"]);
+  expect(field(await health().doctor(own), "schedule.chain")).toMatchObject({
     passed: false,
     suggestion: message,
   });
