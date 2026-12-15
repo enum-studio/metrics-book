@@ -1,11 +1,13 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type AnfraFixture,
   startAnfraFixtureWithSemantics,
+  startPostgresWarehouseAnfraFixture,
 } from "../../test/anfra-fixture.js";
+import { superuserUrl } from "../../test/database.js";
 
 // The catalog gives a dimension written without a `definition` the policy
 // tags of the column of its own name (stack/runner catalog/policy_tags.py).
@@ -51,36 +53,33 @@ function changeOrders(root: string) {
   );
 }
 
-// Compiling reads no table, so the Postgres source needs no server behind it.
-const POSTGRES = `data_sources:
-  serve:
-    type: postgresql
-    connection:
-      host: 127.0.0.1
-      port: 5432
-      user: nobody
-      password: nothing
-      dbname: none
-`;
+/** The worker's database, which anfra connects to as it starts; it reads no table. */
+async function onPostgres(semanticRoot: string) {
+  const owner = new pg.Pool({ connectionString: superuserUrl(), max: 1 });
+  try {
+    const { rows } = await owner.query<{ name: string }>(
+      "select current_database() as name",
+    );
+    const name = rows[0]?.name ?? "";
+    await owner.query(
+      "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
+    );
+    return await startPostgresWarehouseAnfraFixture(name, semanticRoot);
+  } finally {
+    await owner.end();
+  }
+}
 
 describe.each(["duckdb", "postgres"])("on %s", (warehouse) => {
   let anfra: AnfraFixture;
-  let folder: string;
   beforeAll(async () => {
-    folder = mkdtempSync(join(tmpdir(), "bare-dimension-"));
-    const sources = join(folder, "data_sources.yml");
-    writeFileSync(sources, POSTGRES);
     anfra = await startAnfraFixtureWithSemantics(
       changeOrders,
-      warehouse === "postgres" ? sources : undefined,
+      warehouse === "postgres" ? onPostgres : undefined,
     );
   }, 240_000);
   afterAll(() => {
-    try {
-      anfra.close();
-    } finally {
-      rmSync(folder, { recursive: true, force: true });
-    }
+    anfra.close();
   });
 
   /** The SQL of a query without its comments, which name the field asked for. */

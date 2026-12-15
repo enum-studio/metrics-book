@@ -407,11 +407,12 @@ export const startAnfraFixtureWithDefinitions = (
 
 /**
  * The same over the template's semantic files as `change` leaves them in their
- * folder, on the template's DuckDB marts or the data sources file given.
+ * folder, on the template's DuckDB marts or as `start` serves that folder.
  */
 export async function startAnfraFixtureWithSemantics(
   change: (root: string) => void,
-  dataSources?: string,
+  start = (semanticRoot: string): Promise<AnfraFixture> =>
+    startAnfraFixture("engine", undefined, false, { semanticRoot }),
 ): Promise<AnfraFixture> {
   const root = mkdtempSync(
     join(CHECKOUT, ".metrics_book/state/anfra-definitions-"),
@@ -420,9 +421,7 @@ export async function startAnfraFixtureWithSemantics(
     for (const part of ["models", "datasets"])
       cpSync(join(SEMANTIC, part), join(root, part), { recursive: true });
     change(root);
-    const fixture = await startAnfraFixture("engine", dataSources, false, {
-      semanticRoot: root,
-    });
+    const fixture = await start(root);
     return {
       ...fixture,
       close() {
@@ -442,6 +441,7 @@ export async function startAnfraFixtureWithSemantics(
 /** Serve tables created in the caller's isolated Postgres test database. */
 export async function startPostgresWarehouseAnfraFixture(
   databaseName: string,
+  semanticRoot?: string,
 ): Promise<AnfraFixture> {
   if (!/^api_[a-f0-9]{32}_worker_\d+$/u.test(databaseName))
     throw new Error("Requires the isolated API worker database");
@@ -474,6 +474,7 @@ export async function startPostgresWarehouseAnfraFixture(
     );
     const fixture = await startAnfraFixture("engine", dataSources, false, {
       network: databaseNetwork(),
+      ...(semanticRoot !== undefined && { semanticRoot }),
     });
     return {
       ...fixture,
