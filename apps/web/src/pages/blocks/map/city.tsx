@@ -335,14 +335,15 @@ export function City({
         ? { top: 68, right: 28, bottom: 36, left: folded ? 40 : 424 }
         : {
             top: 60,
-            right: 20,
+            // Clear of the view and zoom buttons.
+            right: still ? 20 : 64,
             // A full sheet hides the map, so the map stays as it was.
             bottom: sheet
               ? sheetHeight(stand === "peek" ? "peek" : "half", height) + 24
               : 40,
             left: 20,
           },
-    [beside, folded, sheet, stand, height],
+    [beside, folded, sheet, stand, height, still],
   );
   // Back from a point, the list stands where the reader left it.
   const left = useRef<{ top: number; id: string } | null>(null);

@@ -168,7 +168,6 @@
   padding: var(--space-3);
   overflow-x: auto;
   scrollbar-width: none;
-  mask-image: linear-gradient(to left, transparent, #000 24px);
 }
 .city[data-layout="beside"] .city-bar {
   left: 408px;
@@ -416,7 +415,7 @@
   border-radius: 0;
   overscroll-behavior: auto;
 }
-.city[data-sheet] .city-head {
+.city[data-sheet] :is(.city-head, .city-back) {
   padding-block-start: 0;
 }
 .city-sort {
