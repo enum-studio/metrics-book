@@ -119,6 +119,8 @@ def refuse_new_locks(
         f"{POLICY_TAGS_NEW_LOCKS_HELD}: this run was not published, and run {run} "
         f"still serves. Publishing would lock {len(readers)} "
         f"{'column' if len(readers) == 1 else 'columns'} that readers use now. "
+        # One new tag releases the run, with the locks that are left.
+        + ("Fix them all in one change. " if len(readers) > 1 else "")
         + " ".join(
             f"{each.field}: {each.rule} {each.suggestion}" for each in refusals[:NAMED]
         )
@@ -126,9 +128,7 @@ def refuse_new_locks(
             f" And {more} more, in policy_tag_lineage_flag for run {context.run_id}."
             if more > 0
             else ""
-        )
-        # One new tag releases the run, with the locks that are left.
-        + (" Fix them all in one change." if len(readers) > 1 else ""),
+        ),
     )
 
 
@@ -187,11 +187,12 @@ select served.run_id, l.detail->>'core', l.detail->'declared'
   join run_step l on l.run_id = p.run_id and l.kind = 'lineage'
    and l.name = %(step)s and l.status = 'passed'
  where not exists (
-         -- A mart column this run no longer builds: the served run still shows it.
+         -- A column this run builds in no mart: the served run still shows it.
          select from policy_tag_lineage_column c
           where c.run_id = p.run_id and c.relation is not null
             and not exists (select from policy_tag_lineage_column now
-                             where now.run_id = %(run)s and now.node_id = c.node_id))
+                             where now.run_id = %(run)s and now.node_id = c.node_id
+                               and now.relation is not null))
    and not exists (select from publish_intent i join run r on r.id = i.run_id
                     where r.trigger <> 'bench' and i.requested_at > served.at)
    and not exists (select from run where id = %(run)s and trigger = 'bench')

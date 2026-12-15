@@ -178,6 +178,9 @@ def test_a_run_that_drops_a_served_mart_column_publishes_with_its_locks(
     stack.start()
     stack.record((VISITS, staged), marts)
     stack.judge(flags)
+    stack.start()
+    stack.record((VISITS, email, staged), ())  # the model is no mart any more
+    stack.judge(flags)
 
 
 def test_a_lock_not_carried_down_stops_readers_of_its_name(stack: Stack) -> None:
