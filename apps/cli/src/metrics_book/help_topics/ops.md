@@ -101,5 +101,12 @@ verified or fetched. Never use a ping or heartbeat URL: those carry a credential
 in the path. Without it `mb ops doctor` warns with a `no_evidence` row, exits 0,
 and `mb ops doctor --strict` exits 1. Strict also refuses a missing row with
 `ops.external_check_missing`; upgrade the api.
+After a deploy, `catalog`, `deployment`, `first_job` and `transform_freshness`
+fail until the version's first jobs have passed. The `version_setup` item then
+says why: `status` is `queued`, `running` or `starting` while they are on their
+way, `overdue` after 6 hours in one job, `failed` with `step` and `error`, or
+`not_started` after 5 minutes without a job. `checks` names the checks that
+wait. They fail in the report either way. Read it with `--json`: text output
+stops at a page of rows.
 Phase 9 owns the laptop VictoriaMetrics proxy guarded by `ops/read`.
 Phase 10 owns off-VM backups, deployment, `agent_readonly` and full `mb verify`.

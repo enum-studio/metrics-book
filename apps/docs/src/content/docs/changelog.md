@@ -13,6 +13,17 @@ of its model, so one tagged column hid every count and share built on the
 model's other columns from readers who see the tag masked. This applies after
 the next catalog sync.
 
+While the first jobs of a new version run, the Ops page shows one calm row, "A
+new version is being set up", with the job that is queued or running and since
+when. Catalog, Deployment, First job and Transform freshness used to stand
+under "Needs attention" until the first chain had passed, though nothing was
+wrong. If a job fails, runs for 6 hours, or none starts within 5 minutes, the
+row becomes a warning. It names a failed step and the kind of error. `mb ops doctor`,
+with `--strict` too, and `mb verify` still report those checks as failing until
+they pass. The doctor's answer has a new item, `version_setup`, that says where
+the version stands. Transform freshness past its limit now says how old the
+last load is, not that it has not finished.
+
 A number you may not see no longer takes the rest of its block with it. When a
 policy tag with `aggregates: deny` is masked for a reader, an open Page leaves
 that metric out of its queries and answers everything else. A tile, a trend tab,
@@ -33,6 +44,13 @@ A PowerPoint export holds its page again. Since 0.5.0 every one came out as a
 single title slide without a title, because the exporter no longer found the
 page's sections. An export that cannot read the page now fails instead of
 giving an empty file.
+
+A column the policy tag check locks no longer takes other models down with it. A
+query is refused only when it reads the locked column of that model, and not when
+it reads another model's column of the same name. Where the api cannot tell which
+model a query reads, or the check cannot say that it locked every column below
+the one at fault, the query is still refused by the name. The lineage step
+records which is which, so this starts with the first chain after the upgrade.
 
 ## 0.5.15 (2026-12-15)
 
