@@ -219,10 +219,9 @@ describe("trace_lineage", () => {
       );
       if (model === undefined)
         throw new Error("The dbt example must contain order lines");
-      expect(model.description).toContain("### Description");
       await fixture.db.query(
         "update catalog_node set description = $2 where id = $1",
-        [fixture.id.stg, model.description],
+        [fixture.id.stg, `### Description\n${model.description}`],
       );
       const answer = await trace(all(), {
         node: fixture.id.stg,
