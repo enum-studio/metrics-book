@@ -15,6 +15,7 @@ import {
 } from "../../test/budget-batches.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
+import { provenValues } from "../../test/metric-values-proof.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import {
   type Authorizer,
@@ -26,8 +27,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { createActionService } from "./actions.js";
 import { tagPolicy, type TagPolicy } from "./masking.js";
 import { createMetricBudget, openBudget } from "./metric-owners.js";
-import { type QueryService, ServiceError } from "./query.js";
-import { metricReading } from "./query-masking.js";
+import type { QueryService } from "./query.js";
 import { createRecordService } from "./records.js";
 import { createRecordStore } from "./record-store.js";
 import { createTargetAccess } from "./target-access.js";
@@ -51,32 +51,14 @@ const catalog = {
   attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
 };
 const nodeOf = (metric: string) => `metric:orders.${metric}`;
-/**
- * The query service's decision on this catalog, Cerbos and proof. Only anfra's
- * part is fixed: what it compiles the metric to (query-masking_security_test.ts
- * runs it whole).
- */
-const proving = (
-  policy: TagPolicy,
-  authorizer: Authorizer,
-  sql = "select sum(t.amount) as value from marts.fct_targets_fixture as t",
-): Pick<QueryService, "queryDataset" | "metricReading"> => ({
-  queryDataset: () => Promise.reject(new Error("No query runs")),
-  metricReading: (principal, dataset, metric) =>
-    metricReading(
-      {
-        db: fixture.api,
-        authorizer,
-        policies: () => Promise.resolve(new Map([[policy.tag, policy]])),
-        principal,
-        key: undefined,
-        unavailable: () => new ServiceError(503, "unavailable", "Try again."),
-        compile: () => Promise.resolve(sql),
-      },
-      dataset,
-      metric,
-    ),
-});
+/** The query service's decision under one policy, on this catalog and Cerbos. */
+const proving = (policy: TagPolicy, authorizer: Authorizer, sql?: string) =>
+  provenValues({
+    pool: fixture.api,
+    authorizer,
+    policies: () => Promise.resolve(new Map([[policy.tag, policy]])),
+    ...(sql !== undefined && { sql }),
+  });
 
 function services(
   options: {
@@ -251,6 +233,8 @@ describe("a read of targets", () => {
        values ($1,'dbt_column','mart','partner_cost','{"policy_tags":["cost"]}'::jsonb)`,
       [column],
     );
+    // The code its own query is refused with: the column itself is denied.
+    const denied = { ...WITHHELD, code: "masked_field_denied" };
     try {
       const { records, actions } = services({
         queries: proving(
@@ -261,14 +245,14 @@ describe("a read of targets", () => {
       });
       expect(
         await budgetRefusal(read(records, person(), fixture.spend)),
-      ).toMatchObject(WITHHELD);
+      ).toMatchObject(denied);
       expect(
         await budgetRefusal(
           set(actions, person(), {
             items: [fixture.item("3", "02", fixture.spend)],
           }),
         ),
-      ).toMatchObject(WITHHELD);
+      ).toMatchObject(denied);
       expect(
         (await read(records, person("cost_reader"), fixture.spend)).records,
       ).not.toHaveLength(0);
@@ -410,7 +394,8 @@ describe("a write of a target", () => {
   });
 
   it("is refused blind to a project's own role that may set every target", async () => {
-    // Cerbos answers this role as it answers the owners of both budgets.
+    // Cerbos answers this role as it answers the owners of both budgets, and
+    // names it as the role that allowed the write, as a project's rule does.
     const WRITER = "target_writer";
     const decideAs = (principal: Principal) =>
       principal.roles.includes(WRITER) ? person(WRITER) : principal;
@@ -422,9 +407,16 @@ describe("a write of a target", () => {
           action,
           resources,
         ),
-      decide: (principal, action, resource) => {
+      decide: async (principal, action, resource) => {
         if (real.decide === undefined) throw new Error("Missing decide");
-        return real.decide(decideAs(principal), action, resource);
+        const decided = await real.decide(
+          decideAs(principal),
+          action,
+          resource,
+        );
+        return principal.roles.includes(WRITER)
+          ? { ...decided, outputs: [{ matched_roles: [WRITER] }] }
+          : decided;
       },
     };
     const { actions, budget } = services({ authorizer });

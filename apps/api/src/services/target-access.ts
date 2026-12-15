@@ -57,7 +57,7 @@ export function createTargetAccess(deps: {
   const { pool, authorizer, tagPolicies, queries } = deps;
   return async (principal, metric) => {
     const { rows } = await pool.query<{ dataset: string | null }>(
-      "select dataset from catalog_node where kind='metric' and id='metric:' || dataset || '.' || name and name=$1",
+      "select dataset from catalog_node where kind='metric' and id not like 'template:%' and name=$1",
       [metric],
     );
     const dataset = rows[0]?.dataset;
