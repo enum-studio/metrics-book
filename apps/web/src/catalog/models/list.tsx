@@ -77,13 +77,7 @@ export default function ModelDirectory() {
       {folderPage ? (
         <FolderHeading path={path} index={root.data} />
       ) : (
-        <>
-          <h1 className="page-title">dbt models</h1>
-          <p className="page-note">
-            The dbt project as it is in git: the folders of models/, each model
-            with its build, its tests and the metrics that read it.
-          </p>
-        </>
+        <h1 className="page-title">dbt models</h1>
       )}
       {root.isError ? (
         <div className="mt-4">
@@ -321,11 +315,6 @@ function Overview({ root }: { root: FolderAnswer }) {
                 <code className="font-mono">{start.path || "Folders"}</code>
               )}
             </h2>
-            {layered.length === 0 && (
-              <span className="text-meta text-ink-muted">
-                Folders mix layers here, so they are shown as git has them.
-              </span>
-            )}
           </div>
           <FolderCards folders={other} />
         </section>
