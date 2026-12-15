@@ -29,6 +29,25 @@ const overview = {
   subpages: [],
   audience: "everyone",
   sections: [],
+  about: [
+    [
+      {
+        section: "question",
+        name: "Question",
+        origin: "core",
+        text: "Who buys again?",
+      },
+    ],
+    // A section the project added stands in a row of its own.
+    [
+      {
+        section: "agenda_item",
+        name: "Agenda item",
+        origin: "project",
+        text: "Monday meeting",
+      },
+    ],
+  ],
 };
 
 const product = {
@@ -368,4 +387,33 @@ it("says which of a page's filters are shown or needed, and where a needed one's
   expect(opening.neededFiltersOf("customers", queryable)).toEqual([]);
   expect(pageService.neededFiltersOf("overview", queryable)).toEqual([]);
   expect(pageService.neededFiltersOf("missing", queryable)).toEqual([]);
+});
+
+it("says what a page is for to its reader, and to no print or preview of it", async () => {
+  const { pageService } = service();
+  const print = {
+    catalog_datasets: [],
+    query_datasets: [],
+    row_scopes: {},
+    alert_sources: {},
+    record_sources: {},
+    alert_rules: [],
+    conditions: [],
+    filters: [],
+    format: "pdf",
+  };
+  const read = async (session: object) =>
+    (await pageService.getPage({ ...person, ...session }, "overview")).about;
+  expect(await read({})).toEqual(overview.about);
+  expect(await read({ page_export: print })).toBeUndefined();
+  expect(
+    await read({ observePreviewCatalog: () => Promise.resolve() }),
+  ).toBeUndefined();
+});
+
+it("lists the questions a page answers, not a project's own rows", () => {
+  const { pageService } = service();
+  expect(pageService.purposeOf("overview")).toEqual(["Who buys again?"]);
+  expect(pageService.purposeOf("customers")).toEqual(["Who buys again?"]);
+  expect(pageService.purposeOf("missing")).toBeNull();
 });

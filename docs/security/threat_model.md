@@ -3131,6 +3131,22 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   MCP and REST call these same services, with no adapter SQL, access decisions
   or audit writes. Test: `apps/api/src/services/search_security_test.ts`;
   the REST authorization matrix and MCP tools security tests cover the adapters.
+- Search over reports reads the page catalog in the image, not the graph. The
+  service asks Cerbos to `view` every page, and the parent of each sub page, and
+  passes only the allowed ones to the ranking statement as one JSON parameter,
+  so a hidden report changes no result, count, score or `has_more`. At most 64
+  distinct words of a query are matched, so a long one cannot hold the pool. A failed
+  decision answers 503. A print and a preview session find no report. A report's
+  title, question, decision and action go to Postgres alone, never to an
+  embedding provider. The snippet is the page's first question, the parent's for a
+  sub page without any, or else its subtitle.
+- A page's answers (`about`) leave the api only after the page's own decision:
+  in the page read, in `get_page`, and as `purpose` in `get_page`'s list, which
+  holds only pages the caller may open. The exported Markdown file, a print, a
+  preview and `GET /shell` carry none. `mb check` cannot know that a sentence holds a
+  restricted figure, so the docs tell authors to keep those out. Tests:
+  `apps/api/src/rest/pages_security_test.ts` and
+  `apps/api/src/mcp/tools_security_test.ts`.
 - SQL takes parameters. semgrep refuses SQL built by concatenation.
 
 **Reports on secrets.** api and jobs each tell Postgres about the secrets in

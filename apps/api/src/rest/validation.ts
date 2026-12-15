@@ -47,6 +47,7 @@ export const searchInput = z.strictObject({
           "dataset",
           "term",
           "report",
+          "page",
           "model",
           "column",
           "source",

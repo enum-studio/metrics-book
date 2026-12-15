@@ -33,7 +33,7 @@ export function plainHint(
 }
 
 /** The hint's Markdown, read by the same renderer as a prose block. */
-function HintText({ text, plain }: { text: string; plain: string }) {
+export function HintText({ text, plain }: { text: string; plain: string }) {
   const linked = /[[`<]/.test(text);
   const tree = useQuery(linked ? treeQuery : { ...treeQuery, enabled: false });
   // Until the catalog's names are in, and without them, the words stand alone.
