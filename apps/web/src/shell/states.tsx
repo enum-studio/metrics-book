@@ -64,6 +64,8 @@ export function EngineSaid({ text }: { text: string }) {
 
 /** A column's data reaches a policy tag it does not declare: locked for everyone. */
 const LOCKED = "policy_tags.lineage_untagged";
+export const LOCKED_TEXT =
+  "Locked until your data team confirms who may see this data.";
 export const isLocked = (error: unknown) =>
   error instanceof ApiError && error.kind === LOCKED;
 
@@ -84,7 +86,7 @@ function LockedState({ error }: { error: ApiError }) {
       data-locked
       className="max-w-(--measure) min-w-0 py-2 text-meta text-ink-muted"
     >
-      <p>Locked until your data team confirms who may see this data.</p>
+      <p>{LOCKED_TEXT}</p>
       {account?.may_admin === true && (
         <details className="mt-1">
           <summary className="cursor-pointer">Details</summary>

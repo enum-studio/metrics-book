@@ -558,8 +558,9 @@ export function createPageMarkdown(deps: Deps) {
     }
     /**
      * Each entry's read: side by side for a signed-in reader, where every
-     * read ends before the first failure, in entry order, is raised, so none
-     * is left running after its block is given up.
+     * read ends before a failure is raised, so none is left running after its
+     * block is given up: the first in entry order that is no refusal, else
+     * the first refusal.
      */
     async function mapReads<T, Result>(
       entries: readonly T[],
@@ -1759,7 +1760,11 @@ export function createPageMarkdown(deps: Deps) {
               // The rows stand without their total, which says why. A failed
               // audit, a limit or an unavailable service still ends the block.
               if (!refusal(error)) throw error;
-              totalMissing = tableRowsRefused(error.message);
+              totalMissing = tableRowsRefused(
+                locked(error)
+                  ? `A column it reads is locked for everyone (\`${LINEAGE_UNTAGGED}\`) until the project declares who may see it.`
+                  : error.message,
+              );
             }
           if (totals !== undefined) {
             const answered = totals;

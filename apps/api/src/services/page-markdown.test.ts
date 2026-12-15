@@ -1421,17 +1421,26 @@ describe("a table of several datasets", () => {
   });
 
   it("keeps the shown rows when the query of their total is refused, and fails when it could not be audited", async () => {
-    const refusing = (status: ServiceError["status"]) => {
+    const refusing = (
+      status: ServiceError["status"],
+      code: ServiceError["code"] = "unavailable",
+    ) => {
       const result = joinedReader(answers);
       const ask = result.dependencies.queries.queryDataset;
       result.dependencies.queries.queryDataset = (as, input) =>
         input.aql.includes("dimensions")
           ? ask(as, input)
           : Promise.reject(
-              new ServiceError(status, "unavailable", "The plan was refused."),
+              new ServiceError(status, code, "The plan was refused."),
             );
       return result.markdown(principal, joinedPage({ totals: "rows" }));
     };
+    // A locked column's refusal names the column, so it is not printed.
+    const unproved = await refusing(403, "policy_tags.lineage_untagged");
+    expect(unproved).toContain(
+      "No total of these rows: A column it reads is locked for everyone",
+    );
+    expect(unproved).not.toContain("The plan was refused.");
     for (const status of [400, 403] as const) {
       const text = await refusing(status);
       expect(text).toContain("| d1 | 10 | 1000 |");
