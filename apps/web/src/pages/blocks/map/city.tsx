@@ -542,8 +542,13 @@ export function City({
         aria-label="Places on the map"
         inert={beside && folded}
         onFocus={({ target }) => {
-          // Whoever goes into a lowered list, with a finger or the keyboard, needs it.
-          if (!sheet || target.matches(".city-grip")) return;
+          // Whoever types or tabs into a lowered list needs it. The buttons of
+          // its first row are in sight, and must not move while pressed.
+          if (
+            !sheet ||
+            target.matches(".city-grip, .city-search button, .city-back button")
+          )
+            return;
           if (target.matches("input[role=searchbox]")) standAt("full");
           else if (stand === "peek") standAt("half");
         }}
