@@ -303,6 +303,7 @@ and add a line under Changes. Do not delete the row.
 | `check.deadline` | current |
 | `check.duration_exceeded` | current |
 | `check.cpu_ledger_invalid` | current |
+| `check.cpu_ledger_low` | current |
 | `check.duration_ledger_invalid` | current |
 | `check.unknown_name` | current |
 | `check.duration_missing` | current |

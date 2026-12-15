@@ -2,7 +2,7 @@
 
 A sharded package's whole-package test run becomes one invocation per shard,
 named `<check> <package>: <shard>`, such as `pytest apps/cli: check`. Each
-shard has its own deadline, ledger entries and container admission
+shard has its own deadline, ledger entries and admission
 (architecture D13). A shard names the paths it runs, relative to the package:
 pytest gets them as arguments, Vitest as file filters, a folder ending in `/`.
 A Vitest shard can also name its project. A path inside another shard's

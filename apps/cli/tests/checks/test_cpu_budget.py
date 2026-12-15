@@ -16,6 +16,7 @@ from cli_support import Repository
 from typer.testing import CliRunner
 
 from metrics_book.checks import report, runner
+from metrics_book.checks.durations import cpu_ledger_warnings
 from metrics_book.checks.registry import Check, Invocation, Outcome, register
 from metrics_book.checks.report import run_planned
 from metrics_book.cli import app
@@ -131,6 +132,61 @@ def test_run_cpu_details(
     assert details["budget_basis"]["cpu_source"] == "host"
     assert details["load"] == [4.5]
     assert details["busy_cpus"] == 1.62
+
+
+@pytest.mark.parametrize(
+    ("used_ms", "warned"),
+    [
+        # 2 suites of 8 workers the ledger counts at 4 CPUs each, over 100 s.
+        (800_000, False),
+        (950_000, False),
+        (1_400_000, True),
+        (None, False),
+    ],
+)
+def test_a_run_that_outgrew_the_cpu_ledger_warns(
+    used_ms: int | None, warned: bool
+) -> None:
+    results = [
+        runner.CheckResult(name, "test", True, 100_000, "", 0, workers=8)
+        for name in ("a", "b")
+    ]
+    replayed = runner.CheckResult(
+        "c", "test", True, 100_000, "", 0, workers=8, cache={"status": "hit"}
+    )
+    warnings = cpu_ledger_warnings(
+        [*results, replayed], {"a": 0.5, "b": 0.5, "c": 0.5}, used_ms, 100_000
+    )
+    assert [
+        (each["code"], each["used_cpus"], each["recorded_cpus"]) for each in warnings
+    ] == ([("check.cpu_ledger_low", 14.0, 8.0)] if warned else [])
+
+
+@pytest.mark.parametrize(
+    ("load", "warned"), [([90, 14, 20], False), ([3, 40, 50], True), ([90], False)]
+)
+def test_an_overloaded_machine_warns_though_it_can_use_no_more(
+    load: list[float], warned: bool
+) -> None:
+    """A starved check runs longer, which hides its cost from the CPU used."""
+    result = runner.CheckResult("a", "test", True, 100_000, "", 0, workers=8)
+    warnings = cpu_ledger_warnings(
+        [result], {"a": 13 / 8}, 1_600_000, 100_000, load=load, cpus=16
+    )
+    assert [each["average_load"] for each in warnings] == ([45.0] if warned else [])
+
+
+def test_a_check_without_an_entry_is_named_when_the_ledger_is_low() -> None:
+    result = runner.CheckResult("new suite", "test", True, 100_000, "", 0, workers=8)
+    [warning] = cpu_ledger_warnings([result], {}, 500_000, 100_000)
+    assert warning["missing"] == ["new suite"]
+    # It counts as the slots it held, so a run that kept to its budget is fine.
+    held = runner.CheckResult(
+        "new suite", "test", True, 100_000, "", 0, workers=8, cost_slots=8
+    )
+    assert cpu_ledger_warnings([held], {}, 800_000, 100_000) == []
+    # A quiet check beside the machine's own background work says nothing.
+    assert cpu_ledger_warnings([result], {}, 90_000, 100_000) == []
 
 
 def test_load_samples_each_minute(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -326,6 +382,23 @@ def test_bad_cpu_ledger_refuses_before_planning(
     )
 
 
+def test_machine_cpu_reads_the_cgroup_total(tmp_path: Path) -> None:
+    assert runner.machine_cpu_ms(tmp_path) is None
+    (tmp_path / "cpu.stat").write_text("usage_usec 5000000\nuser_usec 4000000\n")
+    assert runner.machine_cpu_ms(tmp_path) == 5000
+
+
+def test_a_check_records_what_the_machine_used_while_it_ran(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    used = iter([1000, 4500])
+    monkeypatch.setattr(runner, "machine_cpu_ms", lambda: next(used))
+    [(_, result)] = runner.completed_checks(
+        [Invocation("builds", "test", ("true",))], lambda *_: Outcome(0, ""), tmp_path
+    )
+    assert result.machine_cpu_ms == 3500
+
+
 def test_the_help_ledger_script_writes_what_the_loader_reads(tmp_path: Path) -> None:
     from metrics_book.checks.durations import load_cpu_ledger
 
@@ -341,17 +414,33 @@ def test_the_help_ledger_script_writes_what_the_loader_reads(tmp_path: Path) -> 
             {
                 "checks": [
                     {
-                        "name": "pytest apps/cli",
-                        "cpu_ms": 3000,
-                        "container_cpu_ms": 1000,
+                        "name": name,
+                        "started_ms": started,
                         "duration_ms": 2000,
+                        "cpu_ms": 1000,
+                        "machine_cpu_ms": machine,
                         "workers": 8,
+                        "passed": True,
+                        **extra,
                     }
-                ]
+                    for name, started, machine, extra in (
+                        ("alone", 0, 4000, {}),
+                        ("off_linux", 2000, None, {}),
+                        ("killed", 4000, 9000, {"passed": False}),
+                        ("beside", 6000, 9000, {}),
+                        ("other", 7000, 9000, {}),
+                        ("replayed", 0, 9000, {"cache": {"status": "hit"}}),
+                        ("not_started", 9000, 9000, {"cpu_ms": None}),
+                        # Its images were built already, so it did nothing.
+                        ("test_images", 11000, 20, {}),
+                    )
+                ],
+                "added_for_dependencies": ["test_images"],
             }
         )
     )
     subprocess.run(
         [sys.executable, "-c", textwrap.dedent(script)], cwd=tmp_path, check=True
     )
-    assert load_cpu_ledger(tmp_path) == {"pytest apps/cli": 2 / 8}
+    # Only a check nothing overlapped has the machine's CPU to itself.
+    assert load_cpu_ledger(tmp_path) == {"alone": 2 / 8}
