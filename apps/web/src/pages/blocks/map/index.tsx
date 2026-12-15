@@ -1,5 +1,4 @@
 import { DownloadCsv } from "../download-csv";
-import { formatValue } from "@metrics-book/charts";
 import {
   mapMetricPlanned,
   mapViews,
@@ -13,7 +12,6 @@ import type { MapRoam } from "../../../charts/map";
 import {
   categoryNames,
   fitBounds,
-  numeric,
   pointsInView,
   topPoints,
   valueRange,
@@ -25,7 +23,6 @@ import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { pagesSearch } from "../../../url-state";
-import { linkedPage } from "../../entity";
 import { trendComparisonName } from "../../filters";
 import { partSource, useBlockRead } from "../../page-read";
 import {
@@ -37,9 +34,13 @@ import { usePageDefinition } from "../records/data";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
 import { mapQuery, type MapAnswer } from "./data";
+import { mapPlaces } from "./place";
+import { mapNotes, pointPage, valueText } from "./point";
+import { drawsStreets, streetsQuery } from "./streets";
 
 // The chart, its chart types and the basemap load only when a map draws.
 const MapChart = lazy(() => import("../../../charts/map"));
+const CityBlock = lazy(() => import("./city-block"));
 
 /** How many points the list beside the map names. */
 export const LIST_POINTS = 10;
@@ -49,20 +50,6 @@ const VIEW_NAMES: Readonly<Record<MapView, string>> = {
   heatmap: "Heatmap",
   clusters: "Clusters",
 };
-
-/** A point's value as text: the metric's format for a number, the text itself otherwise. */
-function valueText(
-  value: MapPoint["value"],
-  format: string | null,
-  brand: Parameters<typeof formatValue>[2],
-) {
-  if (value === null) return "No value";
-  return numeric(value) ? formatValue(value, format, brand) : value;
-}
-
-/** The entity page a point opens, when the map links its points. */
-const pointPage = (link: unknown, point: MapPoint) =>
-  typeof link === "string" ? linkedPage(link, point.key) : null;
 
 function PointName({ link, point }: { link: unknown; point: MapPoint }) {
   const page = pointPage(link, point);
@@ -159,12 +146,56 @@ function PointList({
 }
 
 /**
+ * Points on a map. A block that names its places stands on streets, where this
+ * deployment holds them and the browser can draw them; any other map keeps the
+ * plain basemap.
+ */
+export default function MapBlock(props: BlockProps) {
+  const { inputs } = props;
+  const places = useMemo(() => mapPlaces(inputs), [inputs]);
+  const [able, setAble] = useState(() => places.length > 0 && drawsStreets());
+  const streets = useQuery({ ...streetsQuery, enabled: able });
+  // One object per extract: the map is made again for another.
+  const tiles = useMemo(() => {
+    const { data } = streets;
+    return data?.version == null
+      ? undefined
+      : { ...data, version: data.version };
+  }, [streets.data]);
+  const views = useMemo(() => mapViews(inputs), [inputs]);
+  if (!able || (streets.data !== undefined && tiles === undefined))
+    return <PlainMap {...props} />;
+  const waiting = (
+    // A page is not settled, so not exported, while its map's code loads.
+    <div data-custom-settled="pending">
+      <Loading what="the map" />
+    </div>
+  );
+  if (tiles === undefined) return waiting;
+  return (
+    <Suspense fallback={waiting}>
+      <CityBlock
+        inputs={inputs}
+        filters={props.filters}
+        parameter={props.parameter}
+        places={places}
+        tiles={tiles}
+        views={views}
+        onUnable={() => {
+          setAble(false);
+        }}
+      />
+    </Suspense>
+  );
+}
+
+/**
  * Points on a map, sized and coloured by a governed metric under the page's
  * filters, with the points in view listed beside it. The reader picks the
  * metric, or the category, and the view; a map that compares draws the
  * comparison period beside the current one.
  */
-export default function MapBlock(props: BlockProps) {
+function PlainMap(props: BlockProps) {
   const { inputs, filters, parameter } = props;
   const metrics = metricRefs(inputs.metrics);
   const views = mapViews(inputs);
@@ -301,7 +332,11 @@ export default function MapBlock(props: BlockProps) {
       ? [{ name: comparisonName, data: comparison.data, onBounds: undefined }]
       : []),
   ];
-  const missing = answer.missing;
+  const notes = mapNotes(answer, {
+    anonymous,
+    undated:
+      inputs.compare === true && filters.comparison !== null && !answer.dated,
+  });
   const wide = props.width === "full";
   return (
     <div className="flex min-w-0 flex-col gap-3" data-map>
@@ -432,27 +467,9 @@ export default function MapBlock(props: BlockProps) {
           />
         </div>
       )}
-      {(missing > 0 ||
-        answer.capped ||
-        (inputs.compare === true &&
-          filters.comparison !== null &&
-          !answer.dated)) && (
+      {notes !== "" && (
         <p className="text-meta text-ink-secondary" data-map-note>
-          {[
-            missing > 0
-              ? `${missing.toLocaleString()} ${missing === 1 ? "point has" : "points have"} no usable latitude or longitude and ${missing === 1 ? "is" : "are"} not on the map.`
-              : "",
-            answer.capped
-              ? `${anonymous ? "The public demo shows" : "The map shows"} the ${answer.points.length.toLocaleString()} points with the highest ${answer.label}.${anonymous ? " Narrow the period or a filter to see the rest." : ""}`
-              : "",
-            inputs.compare === true &&
-            filters.comparison !== null &&
-            !answer.dated
-              ? `${answer.label} has no date, so the map shows no comparison.`
-              : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
+          {notes}
         </p>
       )}
     </div>

@@ -646,6 +646,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/catalog/models/{name}/pages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the pages that show a model's metrics */
+    get: operations["list_model_pages"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/catalog/models/{name}/preview": {
     parameters: {
       query?: never;
@@ -1029,7 +1046,7 @@ export interface paths {
     };
     /**
      * Get the stored street map: its version, areas and districts
-     * @description The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show credit on every map drawn from them.
+     * @description The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show every entry of credits on each map drawn from them.
      */
     get: operations["get_map_tiles"];
     put?: never;
@@ -9132,6 +9149,125 @@ export interface operations {
       };
     };
   };
+  list_model_pages: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            pages: {
+              /** @enum {string} */
+              kind: "dashboard" | "guide";
+              path: string;
+              title: string;
+            }[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   get_model_preview: {
     parameters: {
       query?: never;
@@ -13483,12 +13619,12 @@ export interface operations {
               maxzoom: number;
               minzoom: number;
             }[];
-            /** @description The credit a map drawn from these tiles must show. */
-            credit: {
+            /** @description Who made the map. A map drawn from these tiles must show all of them, in this order, each linked to its url. */
+            credits: {
               label: string;
               /** Format: uri */
               url: string;
-            };
+            }[];
             /** @description Districts of the places the pages name, the largest first. Rank 1 is a district, rank 2 a smaller neighbourhood. */
             names: {
               lat: number;
@@ -22691,6 +22827,13 @@ export interface operations {
         };
         content: {
           "application/json": {
+            about?: {
+              name: string;
+              /** @enum {string} */
+              origin: "core" | "project";
+              section: string;
+              text: string;
+            }[][];
             actions?: {
               confirm?: boolean;
               entity: string;
@@ -26721,7 +26864,8 @@ export interface operations {
                 | "dataset"
                 | "relationship"
                 | "term"
-                | "report";
+                | "report"
+                | "page";
               labels?: string[];
               name: string;
               score: number;

@@ -75,6 +75,7 @@ it("keeps a page unsettled while its map's chunk loads, so an export never print
         capped: false,
         label: "Number of store visits",
         format: "#,##0",
+        direction: null,
         dated: true,
         csv: "/api/v1/query-results/map.csv",
         data: { columns: [], rows: [] },

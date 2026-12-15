@@ -1,10 +1,20 @@
 import { DEFAULT_UI } from "./ui.js";
 import { createReportService } from "./reports.js";
 import pg from "pg";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createAuthorizer } from "../access/authorize.js";
+import type { CatalogPage } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
+import type { QueryEmbedder } from "../embedding/embedder.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import {
   person,
@@ -13,6 +23,7 @@ import {
 } from "../../test/catalog-fixture.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createSearchService } from "./search.js";
+import { searchPages } from "./search-pages.js";
 import { SEARCH_SQL } from "./search.js";
 import { VISIBLE } from "./lineage.js";
 import { fakeEmbedder } from "../../test/fake-embedder.js";
@@ -422,4 +433,219 @@ it("fails closed when report Cerbos is unavailable despite visible datasets", as
   await expect(
     service.search(principal, { query: fixture.id.salesReport }),
   ).rejects.toMatchObject({ status: 503, code: "unavailable" });
+});
+
+describe("reports in search", () => {
+  const secret = "Which partner do we drop?";
+  const page = (
+    path: string,
+    audience: CatalogPage["audience"],
+    family: Partial<CatalogPage> = {},
+  ): CatalogPage => ({
+    path,
+    title: path,
+    parent: null,
+    subpages: [],
+    tab: path,
+    subtitle: "",
+    kind: "dashboard",
+    parameter: null,
+    dimension: null,
+    filters: [],
+    exports: [],
+    csv: false,
+    audience,
+    sections: [],
+    about: [
+      [
+        {
+          section: "question",
+          name: "Question",
+          origin: "core",
+          text: `${path}: ${secret}`,
+        },
+      ],
+    ],
+    ...family,
+  });
+  const print: NonNullable<Principal["page_export"]> = {
+    id: "00000000-0000-4000-8000-000000000001",
+    format: "pdf",
+    catalog_datasets: [],
+    query_datasets: [],
+    row_scopes: {},
+    alert_sources: {},
+    record_sources: {},
+    alert_rules: [],
+    reference_date: "2026-11-28",
+    conditions: [],
+    filters: [],
+  };
+  const OPEN = page("sales/overview", "everyone");
+  const HIDDEN = [
+    page("finance/costs", ["finance_viewer"], {
+      subpages: ["finance/costs/by-market"],
+    }),
+    // Open itself, and closed by its parent.
+    page("finance/costs/by-market", "everyone", { parent: "finance/costs" }),
+  ];
+  const service = (
+    pages: CatalogPage[],
+    authorizer = createAuthorizer(cerbosUrl()),
+    embedder: QueryEmbedder | null = null,
+    limit = 1000,
+  ) =>
+    createSearchService({
+      pool: {
+        connect: () => fixture.pool.connect(),
+        query: api.query.bind(api),
+      },
+      authorizer,
+      catalog: fixture.datasetCatalog,
+      reports: { names: () => [], attributes: () => Promise.resolve(null) },
+      pages: {
+        shell: { groups: [], filters: [], exports: [], csv: true },
+        pages,
+      },
+      audit: createAuditLog(auditPool, api),
+      limiter: createRateLimiter(api, { limit, windowSeconds: 86400 }),
+      embedder,
+    });
+  const reader = (roles: string[]) => {
+    const principal = person(roles, "search-security-");
+    principals.push(principal.id);
+    return principal;
+  };
+
+  it.each([["viewer"], ["sales_viewer"]])(
+    "answers %s as if a report they may not open did not exist",
+    async (role) => {
+      const principal = reader([role]);
+      const all = service([OPEN, ...HIDDEN]);
+      const without = service([OPEN]);
+      for (const query of [
+        "partner drop",
+        "finance/costs",
+        "page:finance/costs/by-market",
+        "finance costs market partner",
+      ])
+        for (const limit of [1, 50]) {
+          const answer = await all.search(principal, { query, limit });
+          expect(answer).toEqual(
+            await without.search(principal, { query, limit }),
+          );
+          expect(JSON.stringify(answer)).not.toContain("finance/costs:");
+        }
+      expect(
+        (
+          await all.search(principal, {
+            query: "partner drop",
+            kinds: ["page"],
+          })
+        ).anchors.map(({ id }) => id),
+      ).toEqual(["page:sales/overview"]);
+    },
+  );
+
+  it("gives a reader of the parent both, and a person without a role none", async () => {
+    const search = service([OPEN, ...HIDDEN]);
+    const ids = async (roles: string[]) =>
+      (
+        await search.search(reader(roles), {
+          query: "partner drop",
+          kinds: ["page"],
+        })
+      ).anchors.map(({ id }) => id);
+    expect((await ids(["viewer", "finance_viewer"])).sort()).toEqual([
+      "page:finance/costs",
+      "page:finance/costs/by-market",
+      "page:sales/overview",
+    ]);
+    expect(await ids([])).toEqual([]);
+  });
+
+  it("refuses when the page decision cannot be made", async () => {
+    const real = createAuthorizer(cerbosUrl());
+    const failing = {
+      ...real,
+      authorize: (...asked: Parameters<typeof real.authorize>) =>
+        asked[2].some(({ kind }) => kind === "page")
+          ? Promise.reject(new Error("cerbos is down"))
+          : real.authorize(...asked),
+    };
+    await expect(
+      service([OPEN], failing).search(reader(["admin"]), {
+        query: "partner drop",
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("does not call missing embeddings a fault when only reports are asked for", async () => {
+    const embedder = fakeEmbedder();
+    const embed = vi.spyOn(embedder, "embed");
+    const answer = await service([OPEN], undefined, embedder).search(
+      reader(["viewer"]),
+      { query: "partner drop", kinds: ["page"] },
+    );
+    expect(answer.anchors.map(({ id }) => id)).toEqual([`page:${OPEN.path}`]);
+    expect(answer).toMatchObject({ mode: "words" });
+    expect(answer.notice).toBeUndefined();
+    expect(embed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a preview", { observePreviewCatalog: () => Promise.resolve() }],
+    ["a print", { page_export: print }],
+  ] as const)("finds no report for %s of one page", async (_, session) => {
+    const answer = await service([OPEN]).search(
+      { ...reader(["viewer"]), ...session },
+      { query: "partner drop", kinds: ["page"] },
+    );
+    expect(answer.anchors).toEqual([]);
+  });
+
+  it("reads many long reports for the longest query within the api's statement timeout", async () => {
+    // Every word is its own stem: the most a query of 8192 characters can hold.
+    const words = (count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        (index + 46656).toString(36),
+      ).join(" ");
+    const many = Array.from({ length: 150 }, (_, index) =>
+      page(`sales/page-${String(index)} ${words(900)}`, "everyone"),
+    );
+    const client = await api.connect();
+    try {
+      await client.query("begin read only");
+      await client.query("set local statement_timeout = 2000");
+      const found = await searchPages(client, many, {
+        query: words(2000).slice(0, 8192),
+        labels: undefined,
+        limit: 10,
+        rank: (position) => 1 / position,
+      });
+      expect(found.anchors).toHaveLength(10);
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
+  });
+
+  it("asks about no report for a refused query or a caller past the limit", async () => {
+    const authorizer = createAuthorizer(cerbosUrl());
+    const asked = vi.spyOn(authorizer, "authorize");
+    const pagesAsked = () =>
+      asked.mock.calls.filter(([, , resources]) =>
+        resources.some(({ kind }) => kind === "page"),
+      ).length;
+    const principal = reader(["viewer"]);
+    const limited = service([OPEN], authorizer, null, 1);
+    const ask = (query: string) =>
+      limited.search(principal, { query, kinds: ["page"] });
+    await expect(ask(" ")).rejects.toMatchObject({ status: 400 });
+    expect(pagesAsked()).toBe(0);
+    await ask("partner drop");
+    expect(pagesAsked()).toBe(1);
+    await expect(ask("partner drop")).rejects.toMatchObject({ status: 429 });
+    expect(pagesAsked()).toBe(1);
+  });
 });

@@ -65,7 +65,7 @@ export function mapTileRoutes(
           summary:
             "Get the stored street map: its version, areas and districts",
           description:
-            "The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show credit on every map drawn from them.",
+            "The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show every entry of credits on each map drawn from them.",
         },
         mapTileIndex,
       ),

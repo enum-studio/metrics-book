@@ -149,8 +149,8 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "request_model_profile",
     }
     assert model_operations <= operations
-    # The web's dbt model folder tree reads these; the CLI packages neither.
-    model_tree_operations = {"list_models", "list_model_folder"}
+    # The web's dbt model pages read these; the CLI packages none.
+    model_tree_operations = {"list_models", "list_model_folder", "list_model_pages"}
     assert model_tree_operations <= operations
     assert not model_tree_operations & wire._ALLOWED
     # The web's home records recents and saves its layout; the CLI packages neither.
