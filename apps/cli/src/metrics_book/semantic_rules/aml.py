@@ -22,10 +22,12 @@ BRACKETS = {"{": "}", "[": "]", "(": ")"}
 # The only escapes a string may hold. anfra reads any other `\X` its own way, and a
 # reader that read it as X would call a tag restricted in anfra open (`\s`).
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'", '"': '"', "$": "$"}
+# A comment ends at each line end JavaScript knows. anfra may end it there or
+# only at \n, so tokenize refuses one that another line end follows.
 # Every character matches something, so an unclosed string or heredoc is a lone
 # quote or @ and the parser refuses it at its line.
 TOKEN = re.compile(
-    r"""(?P<skip>\s+|//[^\n]*|/\*.*?\*/)
+    r"""(?P<skip>\s+|//[^\n\r\u2028\u2029]*|/\*.*?\*/)
     |(?P<triple>'''(?:\\.|[^\\])*?''')
     |(?P<string>'(?:\\.|[^\\'])*'|"(?:\\.|[^\\"])*")
     |(?P<heredoc>@(?:aql|sql|md)\b(?P<body>.*?);;)
@@ -34,6 +36,18 @@ TOKEN = re.compile(
     |(?P<punct>.)""",
     re.DOTALL | re.VERBOSE,
 )
+
+
+# The properties of a field that say nothing of what it reads, and those of a
+# model over one table. With any other, or a block the parser skips (SKIPPED),
+# a field without a `definition` may read something the parser did not see.
+PLAIN_FIELD = frozenset(
+    {"label", "type", "description", "hidden", "primary_key", "format"}
+)
+TABLE_MODEL = frozenset(
+    {"type", "label", "description", "data_source_name", "table_name"}
+)
+SKIPPED = "{"
 
 
 @dataclass(frozen=True)
@@ -53,6 +67,9 @@ class AmlField:
     start_line: int  # 1-based: its first @tag line, or its keyword line
     end_line: int  # 1-based: its closing brace
     model: str | None = None  # a dimension declared by a dataset
+    # A dimension of a `type: 'table'` model that writes no `definition`, nor
+    # anything this parser does not know; an empty one is None above, not bare.
+    bare: bool = False
 
 
 # The type: values of a standalone Relationship block, and the `relationship` entry
@@ -287,6 +304,14 @@ def tokenize(text: str, path: Path = Path("<text>")) -> list[Token]:
             value = match["body"].strip()
         elif kind == "punct":
             kind = value
+        elif kind == "skip" and value.startswith("//"):
+            after = text[match.end() : match.end() + 2]
+            if after[:1] in ("\r", "\u2028", "\u2029") and after != "\r\n":
+                raise AmlReadError(
+                    f"{path}:{line_of(match.start())}: a // comment is followed by a "
+                    "line end other than \\n or \\r\\n, and anfra may read the next "
+                    "line as part of it; write a plain line end"
+                )
         if match.lastgroup != "skip":
             tokens.append(Token(kind, value, line_of(match.start()), match.start()))
     tokens.append(
@@ -459,18 +484,22 @@ class Parser:
                 raise self.fail(first, "tags go before a model, dataset or field only")
             elif self.peek().kind == ":":
                 self.next()
+                # Which of two anfra reads is unknown, so the block is not plain.
+                if word.text in properties:
+                    properties[SKIPPED] = []
                 properties[word.text] = self.value()
             else:
                 while self.peek().kind == "word":
                     self.next()
                 self.balanced(self.expect("{"))
+                properties[SKIPPED] = []
 
     def field(
         self, kind: FieldKind, owner: str, tags: list[str], first: Token
     ) -> AmlField:
         name = self.next().text
         self.expect("{")
-        properties, _, close = self.body(name)
+        properties, nested, close = self.body(name)
         return AmlField(
             kind=kind,
             name=name,
@@ -487,6 +516,7 @@ class Parser:
             start_line=first.line,
             end_line=close.line,
             model=self.scalar(properties, "model", "word"),
+            bare=kind == "dimension" and not nested and set(properties) <= PLAIN_FIELD,
         )
 
     def end(self, properties: dict[str, list[Token]], key: str) -> tuple[str, str]:
@@ -606,6 +636,13 @@ class Parser:
                     raise AmlFormUnsupportedError(
                         self.path, token.line, "models", token.text
                     )
+            # A query model's fields read its query, whatever table it names too.
+            plain = (
+                keyword.text == "Model"
+                and set(properties) <= TABLE_MODEL
+                and [(token.kind, token.text) for token in properties.get("type", [])]
+                == [("string", "table")]
+            )
             block = AmlBlock(
                 kind=kind,
                 name=name,
@@ -616,7 +653,7 @@ class Parser:
                 table_name=self.scalar(properties, "table_name", "string"),
                 data_source_name=self.scalar(properties, "data_source_name", "string"),
                 relationships=(),
-                fields=tuple(fields),
+                fields=tuple(replace(f, bare=f.bare and plain) for f in fields),
                 path=self.path,
                 start_line=first.line,
                 end_line=close.line,

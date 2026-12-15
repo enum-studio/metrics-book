@@ -72,7 +72,8 @@ def aml_uses(root: Path, blocks: tuple[AmlBlock, ...]) -> list[Use]:
 
 def term_uses(root: Path, blocks: tuple[AmlBlock, ...]) -> list[Use]:
     """The domain each term file and each term-tagged dimension names. A file that
-    does not read is left to the semantic check."""
+    does not read is left to the semantic check. A symlinked folder raises
+    AmlReadError: no check reads the terms behind it, so nothing may pass over it."""
     found = [
         Use(
             "term",
@@ -90,7 +91,11 @@ def term_uses(root: Path, blocks: tuple[AmlBlock, ...]) -> list[Use]:
     for path in files_under(folder, missing_ok=True):
         if path.suffix != TERM_SUFFIX:
             continue
-        head = path.read_text(errors="replace").split("\n---\n", 1)[0]
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        head = text.split("\n---\n", 1)[0]
         relative = path.relative_to(root).as_posix()
         entry = _load(relative, head.removeprefix("---\n"))
         domain = entry.get("domain") if isinstance(entry, dict) else None

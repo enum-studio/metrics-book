@@ -44,23 +44,23 @@ export function rotationCases(
   return selected.map((value) => [`${value}-${label}`, value]);
 }
 
+const baseRefs = ["refs/heads/main", "refs/remotes/origin/main"];
+
 // The same base as change_base in apps/cli/src/metrics_book/checks/changes.py:
 // the checkout's refs/worktree/changes-base when the merge gate sets it, else
-// the merge base with main on a branch, and at a detached HEAD that main or
-// origin/main already holds, the merge base of its parents.
+// the merge base with main or origin/main, whichever is closer, on a branch,
+// and at a detached HEAD that either already holds, the merge base of its
+// parents.
 export function changeBase(git: (...args: string[]) => string): string {
   if (git("for-each-ref", "--format=%(refname)", "refs/worktree/changes-base"))
     return git("rev-parse", "--verify", "refs/worktree/changes-base^{commit}");
   const onMain =
     !git("branch", "--show-current") &&
-    git(
-      "for-each-ref",
-      "--contains=HEAD",
-      "--format=%(refname)",
-      "refs/heads/main",
-      "refs/remotes/origin/main",
-    );
-  if (!onMain) return git("merge-base", "HEAD", "main");
+    git("for-each-ref", "--contains=HEAD", "--format=%(refname)", ...baseRefs);
+  if (!onMain) {
+    const known = git("for-each-ref", "--format=%(refname)", ...baseRefs);
+    return git("merge-base", "HEAD", ...(known || "main").split("\n"));
+  }
   const parents = git("rev-list", "--parents", "--max-count=1", "HEAD")
     .split(" ")
     .slice(1);
