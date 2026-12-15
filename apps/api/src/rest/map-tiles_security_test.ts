@@ -83,6 +83,7 @@ it("answers a signed-in person with the index and the tile as stored", async () 
   expect(Object.fromEntries(tile.headers)).toMatchObject({
     "content-type": "application/vnd.mapbox-vector-tile",
     "content-encoding": "gzip",
+    "content-length": String(TILE_GZIP.length),
     "x-content-type-options": "nosniff",
     "cache-control": "private, max-age=31536000, immutable",
   });

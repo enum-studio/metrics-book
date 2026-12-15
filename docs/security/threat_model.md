@@ -11980,8 +11980,12 @@ anonymous door only where it is open.
   keeps no place for long. A stored tile is at most 1 MiB, so all of them
   together hold at most 128 MiB.
 - Accepted: four addresses that each hold 32 unread answers keep other
-  anonymous visitors from the tiles while they go on. Signed-in readers and
-  every data request have places of their own.
+  anonymous visitors from the tiles while they go on. Signed-in readers are
+  not counted here, and every data request has places of its own.
+- Accepted: a signed-in reader's tile answers have no cap and no send deadline,
+  so one who opens many connections and reads nothing holds up to 1 MiB of the
+  api's memory for each. It takes a valid credential, and the sign-in names who
+  did it.
 - `isMapTileRequest` (`apps/api/src/access/map-tile-path.ts`) matches only a
   GET or HEAD of a tile that can exist. On the public demo such a request
   takes from the asset allowance and skips data admission; a look-alike is an

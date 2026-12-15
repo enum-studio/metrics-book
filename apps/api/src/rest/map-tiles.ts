@@ -110,14 +110,17 @@ export function mapTileRoutes(
             c.get("principal"),
           );
           // In pieces, so a client that stops reading is seen to.
-          return bufferedQueryResponse(Buffer.from(tile.buffer), {
-            "Content-Type": TILE_TYPE,
-            // HTTP lets a server ignore Accept-Encoding, and every browser
-            // takes gzip: opening a tile here would cost the api its memory.
-            "Content-Encoding": "gzip",
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, max-age=31536000, immutable",
-          });
+          return bufferedQueryResponse(
+            Buffer.from(tile.buffer, tile.byteOffset, tile.byteLength),
+            {
+              "Content-Type": TILE_TYPE,
+              // HTTP lets a server ignore Accept-Encoding, and every browser
+              // takes gzip: opening a tile here would cost the api its memory.
+              "Content-Encoding": "gzip",
+              "X-Content-Type-Options": "nosniff",
+              "Cache-Control": "private, max-age=31536000, immutable",
+            },
+          );
         }),
     );
 }

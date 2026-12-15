@@ -17,8 +17,11 @@ const SETTINGS = {
   tileSendMs: 60_000,
   tileSendBytesPerSecond: 1024,
 };
-/** More than the kernel's buffers take for a client that reads nothing. */
-const UNREAD = Buffer.alloc(32 * 1024 * 1024);
+/**
+ * More than the kernel's buffers take for a client that reads nothing, and
+ * enough that a body sent as one piece would still hold its place at the end.
+ */
+const UNREAD = Buffer.alloc(256 * 1024 * 1024);
 
 const servers: Server[] = [];
 const sockets: Socket[] = [];
