@@ -231,12 +231,13 @@ def command(
 ) -> None:
     """Run the format checks, linters, types and tests a change calls for.
 
-    The change is every file that differs from the merge base with main, the
-    staged files with --staged, or all files with --all. During a merge, such
-    as main merged into a branch, --staged takes the staged files that differ
-    from MERGE_HEAD: the branch's own work and any conflict resolution, not
-    what main changed, which was checked on main. One line per check
-    shows pass or fail and how long it took; the exit code is 1 if any failed.
+    The change is every file that differs from the merge base with main or
+    origin/main, whichever is closer, the staged files with --staged, or all
+    files with --all. Nothing is fetched. During a merge, such as main merged
+    into a branch, --staged takes the staged files that differ from MERGE_HEAD:
+    the branch's own work and any conflict resolution, not what main changed,
+    which was checked on main. One line per check shows pass or fail and how
+    long it took; the exit code is 1 if any failed.
 
     Three modes. In the core, plain mb check runs the light set: format, lint
     and types for the changed files, the changed test files, the test beside

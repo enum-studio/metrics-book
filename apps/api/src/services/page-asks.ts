@@ -29,6 +29,7 @@ import {
   tableQuery,
   tableRecordKey,
   tableTotalQuery,
+  tableWithout,
   trendTabPlanned,
   type FigureFilter,
   type PartPeriod,
@@ -76,6 +77,12 @@ export type PageLookups = {
   schema(dataset: string): Promise<TableSchema>;
   /** The catalog's metrics the reader may see, for the guide blocks that list them. */
   metrics(): Promise<ListedMetric[]>;
+  /**
+   * The refusal of a metric no aggregate of which may reach the reader
+   * (`withheldMetric`), or null. The read leaves such a metric out of its
+   * queries; absent, nothing is withheld.
+   */
+  withheld?: (ref: MetricRef) => Promise<ServiceError | null>;
 };
 
 export type PageReadContext = {
@@ -111,7 +118,22 @@ export type RefusedPart = {
   part: string;
   priority: number;
   error: ServiceError;
+  /** The part's metric is withheld from this reader: the read asked for none of it. */
+  withheld?: true;
 };
+
+/** A refusal as a part's line carries it: its status, code and why. */
+export const partRefusal = (error: ServiceError) => ({
+  status: error.status,
+  code: error.code,
+  message: error.message,
+  ...(error.field !== null && { field: error.field }),
+  ...(error.value !== null && { value: error.value }),
+  ...(error.rule !== null && { rule: error.rule }),
+  ...(error.suggestion !== null && { suggestion: error.suggestion }),
+  // Redacted when the query service built it (semantic/engine-errors.ts).
+  ...(error.detail !== undefined && { detail: error.detail }),
+});
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -201,6 +223,36 @@ export async function pageAsks(
     }
     return schema;
   };
+  // Whether each metric is withheld from this reader, asked once a metric.
+  const refusals = new Map<string, Promise<ServiceError | null>>();
+  const withheld = new WeakSet<ServiceError>();
+  const withheldOf = (ref: MetricRef) => {
+    const key = `${ref.dataset}.${ref.metric}`;
+    let refusal = refusals.get(key);
+    if (refusal === undefined) {
+      const ask = lookups.withheld;
+      refusal =
+        ask === undefined
+          ? Promise.resolve(null)
+          : lookup(asked++)(() => ask(ref)).then((error) => {
+              if (error !== null) withheld.add(error);
+              return error;
+            });
+      refusals.set(key, refusal);
+    }
+    return refusal;
+  };
+  /**
+   * The metric's date, as `dateOf`, or its refusal when the metric is
+   * withheld from this reader: each block's per-metric gate, so a withheld
+   * metric's parts are refused alone and no query asks for it. The catalog's
+   * own refusal comes first.
+   */
+  const metricDate = async (ref: MetricRef) => {
+    const [date, refusal] = await Promise.all([dateOf(ref), withheldOf(ref)]);
+    if (refusal !== null) throw refusal;
+    return date;
+  };
   let listed: Promise<ListedMetric[]> | undefined;
   const listedMetrics = () => (listed ??= lookups.metrics());
   /**
@@ -209,7 +261,7 @@ export async function pageAsks(
    * failed lookup is the loop's to refuse, in its order.
    */
   const lookAhead = async (refs: readonly MetricRef[]) => {
-    await Promise.allSettled(refs.map(dateOf));
+    await Promise.allSettled(refs.map(metricDate));
   };
 
   const blocks = context.sections
@@ -265,7 +317,11 @@ export async function pageAsks(
   for (const block of settled) {
     if (block.status === "rejected") throw block.reason;
     result.asks.push(...block.value.asks);
-    result.refused.push(...block.value.refused);
+    result.refused.push(
+      ...block.value.refused.map((part) =>
+        withheld.has(part.error) ? { ...part, withheld: true as const } : part,
+      ),
+    );
     result.closed.push(...block.value.closed);
   }
   return result;
@@ -321,11 +377,26 @@ export async function pageAsks(
         limit: 1000,
         page_size: 1000,
       });
+    /**
+     * The metric's date, or null with its part refused alone when the metric
+     * is withheld: the block's other metrics still read. Any other refusal
+     * ends the block, as before.
+     */
+    const shownDate = async (part: string, ref: MetricRef) => {
+      try {
+        return await refusing(part, metricDate(ref));
+      } catch (error) {
+        if (!(error instanceof RefusedAsk) || !withheld.has(error.cause))
+          throw error;
+        refused.push({ ...at, part: error.part, error: error.cause });
+        return null;
+      }
+    };
     /** A guide figure: the metric over the figure period and its comparison. */
     async function figure(ref: MetricRef) {
       const name = partNames.figure(ref);
       const current = partNames.period(name, "current");
-      const date = await refusing(current, dateOf(ref));
+      const date = await shownDate(current, ref);
       if (date === null) return;
       asks.push(scalar(current, ref, date, context.figures.range));
       if (context.figures.comparison !== null)
@@ -356,7 +427,7 @@ export async function pageAsks(
         if (line.ref === null) continue;
         const current = statementParts.total(line.index, "current");
         try {
-          dates[line.index] = await refusing(current, dateOf(line.ref));
+          dates[line.index] = await refusing(current, metricDate(line.ref));
         } catch (error) {
           if (!(error instanceof RefusedAsk)) throw error;
           refused.push({ ...at, part: error.part, error: error.cause });
@@ -398,7 +469,7 @@ export async function pageAsks(
       for (const [index, ref] of refsOf(inputs.metrics).entries()) {
         const name = partNames.tile(index);
         const part = (period: PartPeriod) => partNames.period(name, period);
-        const date = await refusing(part("current"), dateOf(ref));
+        const date = await shownDate(part("current"), ref);
         if (date === null) continue;
         asks.push(scalar(part("current"), ref, date, range));
         if (comparison !== null)
@@ -420,7 +491,10 @@ export async function pageAsks(
         // A tab's refusal is its own; the trend's other tabs still read.
         let date: string | null;
         try {
-          date = await refusing(partNames.period(name, "current"), dateOf(ref));
+          date = await refusing(
+            partNames.period(name, "current"),
+            metricDate(ref),
+          );
         } catch (error) {
           if (!(error instanceof RefusedAsk)) throw error;
           if (open)
@@ -471,7 +545,7 @@ export async function pageAsks(
       const ref = refOf(inputs.metric);
       if (ref === undefined) return;
       const part = partNames.period(partNames.notice, "current");
-      const date = await refusing(part, dateOf(ref));
+      const date = await shownDate(part, ref);
       if (date !== null) asks.push(scalar(part, ref, date, range));
     } else if (kind === "table") {
       const planned = await refusing(partNames.table, tableAsks(inputs));
@@ -492,7 +566,9 @@ export async function pageAsks(
           refused.push({ ...at, part: partNames.pivot(0, part), error });
         return;
       }
-      for (const { part, ask } of planned) asks.push(own(part, ask));
+      for (const { part, error } of planned.refused)
+        refused.push({ ...at, part, error });
+      for (const { part, ask } of planned.parts) asks.push(own(part, ask));
     } else if (kind === "profit_and_loss") {
       await statementAsks();
     } else if (kind === "statement") {
@@ -647,23 +723,50 @@ export async function pageAsks(
       };
       if (tableQuery(inputs, schema, { ...options, date: null }) === null)
         continue;
-      const parts = tableParts(inputs, dataset);
+      // A metric column withheld from this reader is left out of every query
+      // the table sends, and its layout names it, so its cells show empty.
+      const left = (
+        await Promise.all(
+          tableParts(inputs, dataset).flatMap(({ dataset, metrics }) =>
+            metrics.map(async (name) => {
+              const error = await withheldOf({
+                dataset,
+                metric: figureMetric(name),
+              });
+              return error === null
+                ? []
+                : [{ dataset, name, error: partRefusal(error) }];
+            }),
+          ),
+        )
+      ).flat();
+      const open = tableWithout(inputs, left, dataset);
+      const parts = tableParts(open, dataset);
+      // A dataset's period is its first metric's date, withheld or not, so
+      // every reader's rows and columns cover the same days.
+      const dated = new Map(
+        tableParts(inputs, dataset).map(({ dataset, metrics: [metric] }) => [
+          dataset,
+          metric,
+        ]),
+      );
       const dates = await Promise.all(
-        parts.map(({ dataset, metrics: [metric] }) =>
-          metric === undefined
+        parts.map(({ dataset }) => {
+          const metric = dated.get(dataset);
+          return metric === undefined
             ? Promise.resolve(null)
-            : dateOf({ dataset, metric: figureMetric(metric) }),
-        ),
+            : dateOf({ dataset, metric: figureMetric(metric) });
+        }),
       );
       const date = dates[0] ?? null;
-      const built = tableQuery(inputs, schema, { ...options, date });
+      const built = tableQuery(open, schema, { ...options, date });
       if (built === null) continue;
       const recordKey = tableRecordKey(
-        inputs,
+        open,
         context.recordTypes,
         context.anonymous,
       );
-      if (!readPlansTable(inputs, schema, { ...options, date, recordKey }))
+      if (!readPlansTable(open, schema, { ...options, date, recordKey }))
         return [];
       const main = {
         part: partNames.table as string,
@@ -675,6 +778,7 @@ export async function pageAsks(
           fields: [...built.aliases, ...built.measures].map(
             ({ name, alias }) => ({ name, alias }),
           ),
+          ...(left.length > 0 && { withheld: left }),
         },
         limit: built.limit,
         page_size: built.page_size,
@@ -726,9 +830,11 @@ export async function pageAsks(
   }
 
   /**
-   * A pivot's first metric, the one it opens on: its cells and, with totals
-   * on, each total, all on the pivot's one dataset. Its other metrics read in
-   * the browser once picked (`pivotMetricPlanned`).
+   * A pivot's first metric the reader is not withheld from, the one it opens
+   * on: its cells and, with totals on, each total, all on the pivot's one
+   * dataset. Its other metrics read in the browser once picked
+   * (`pivotMetricPlanned`). Each part of a withheld metric is refused, so
+   * the browser opens on the same metric and leaves those out of its picker.
    */
   async function pivotAsks(inputs: Readonly<Record<string, unknown>>) {
     const pivot = pivotOf(inputs);
@@ -746,16 +852,56 @@ export async function pageAsks(
           suggestion: "Run mb check and set the pivot's dataset.",
         },
       );
-    const date = await dateOf({ dataset, metric: first.metric });
-    return pivotParts(pivot).map((part) => ({
-      part: partNames.pivot(0, part),
-      ask: {
-        dataset,
-        ...pivotQuery(pivot, first.metric, date, context.filters.range, part, {
-          anonymous: context.anonymous,
-        }),
-      },
-    }));
+    const errors = await Promise.all(
+      pivot.metrics.map(({ metric }) => withheldOf({ dataset, metric })),
+    );
+    const refused = errors.flatMap((error, index) =>
+      error === null
+        ? []
+        : pivotParts(pivot).map((part) => ({
+            part: partNames.pivot(index, part),
+            error,
+          })),
+    );
+    const index = errors.indexOf(null);
+    const opens = pivot.metrics[index];
+    if (opens === undefined) return { parts: [], refused };
+    let date;
+    try {
+      date = await dateOf({ dataset, metric: opens.metric });
+    } catch (error) {
+      if (!(error instanceof ServiceError)) throw error;
+      // The catalog's refusal of the metric it opens on refuses its parts.
+      return {
+        parts: [],
+        refused: [
+          ...refused,
+          ...pivotParts(pivot).map((part) => ({
+            part: partNames.pivot(index, part),
+            error,
+          })),
+        ],
+      };
+    }
+    return {
+      refused,
+      parts: pivotParts(pivot).map((part) => ({
+        part: partNames.pivot(index, part),
+        ask: {
+          dataset,
+          ...pivotQuery(
+            pivot,
+            opens.metric,
+            date,
+            context.filters.range,
+            part,
+            {
+              anonymous: context.anonymous,
+            },
+          ),
+        },
+      })),
+    };
   }
 }
 

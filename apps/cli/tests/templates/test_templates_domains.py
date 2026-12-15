@@ -106,6 +106,23 @@ def test_removal_keeps_a_template_domain_a_project_resource_still_names(
     assert check_root(project) == []
 
 
+def test_removal_refuses_a_linked_folder_of_terms(
+    project: Path, tmp_path: Path
+) -> None:
+    """A term behind the link may still name a domain removal would take away."""
+    (tmp_path / "elsewhere").mkdir()
+    (project / "terms/linked").symlink_to(tmp_path / "elsewhere")
+    before = (project / "access/domains.yml").read_text()
+
+    removed = run_templates("remove", project, "--keep-data", "--json")
+
+    assert removed.exit_code == 1, removed.output
+    [refusal] = json.loads(removed.stdout)["refusals"]
+    assert refusal["code"] == "template.refused"
+    assert "replace the symlinked folder with a real folder" in removed.stdout
+    assert (project / "access/domains.yml").read_text() == before
+
+
 def test_removal_names_each_kept_domain_in_its_text(project: Path) -> None:
     (project / "transform/models/mine.yml").write_text(
         "models:\n  - name: mine\n    config:\n      group: sales\n"
