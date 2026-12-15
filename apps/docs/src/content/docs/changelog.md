@@ -25,10 +25,6 @@ leaves such a block out whole.
 `mb templates copy` leaves out a term's domain when the project does not declare
 it, and says so in `left_out_domains`. The copied term used to fail `mb check`.
 
-A linked folder in `terms/` is refused by the domains check and by
-`mb templates remove`, with what to do about it. Both ended with a traceback, as
-the domains check did on a broken link there.
-
 A page can show its important filters on the bar. `{name: country, show: always}`
 in a page's `filters` keeps a dimension there at "All", one click from its
 values, instead of under "+ Filter". A reader can put it away with its cross,
@@ -42,6 +38,17 @@ meaning. On every page "+ Filter" now goes away once it has nothing left to add.
 
 A drawn block no longer shows the browser's "Custom block" tooltip. Screen
 readers hear the block's title, or the page's.
+
+A linked folder in `terms/` is refused by the domains check and by
+`mb templates remove`, with what to do about it. Both ended with a traceback, as
+the domains check did on a broken link there.
+
+A column the policy tag check locks no longer takes other models down with it. A
+query is refused only when it reads the locked column of that model, and not when
+it reads another model's column of the same name. Where the api cannot tell which
+model a query reads, or the check cannot say that it locked every column below
+the one at fault, the query is still refused by the name. The lineage step
+records which is which, so this starts with the first chain after the upgrade.
 
 ## 0.5.15 (2026-12-15)
 
