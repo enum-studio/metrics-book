@@ -5,9 +5,8 @@ import { createMapTiles } from "../src/services/map-tiles.js";
 export const TILE_VERSION = "0123456789abcdef0123456789abcdef";
 export const TILE = { z: 10, x: 487, y: 391 };
 export const TILE_PATH = `/api/v1/map-tiles/${TILE_VERSION}/10/487/391`;
-/** What the tile opens to: a layer with nothing in it. */
-export const TILE_BYTES = Buffer.from([0x1a, 0x02, 0x78, 0x02]);
-export const TILE_GZIP = gzipSync(TILE_BYTES);
+/** A layer with nothing in it. */
+export const TILE_GZIP = gzipSync(Buffer.from([0x1a, 0x02, 0x78, 0x02]));
 export const AREAS = [
   { minzoom: 0, maxzoom: 5, bounds: [-180, -85, 180, 85] },
   { minzoom: 6, maxzoom: 15, bounds: [-9.25, 38.65, -9.05, 38.85] },

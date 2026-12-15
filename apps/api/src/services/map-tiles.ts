@@ -1,18 +1,20 @@
-import { gunzip } from "node:zlib";
 import type { Pool } from "pg";
 import { z } from "zod";
 import {
   MAP_TILE_MAX_ZOOM,
   MAP_TILE_VERSION,
 } from "../access/map-tile-path.js";
+import type { Principal } from "../access/principal.js";
 import { notFound, unavailable } from "./service-error.js";
 import { SlotWaitExpired, slots } from "./slots.js";
 
-/** Tiles read at once, so a burst of them leaves the pool to data requests. */
+/**
+ * Tiles read at once, so a burst of them leaves the pool to data requests.
+ * Anonymous and signed-in readers have this many each, so that visitors of a
+ * public demo never make a signed-in reader wait.
+ */
 const TILE_READS = 2;
 const TILE_WAIT_MS = 2_000;
-/** What one tile may open to; the runner refuses a larger one (jobs/map_tiles.py). */
-const TILE_OPENED_BYTES = 16 * 1024 * 1024;
 
 const longitude = z.number().min(-180).max(180);
 const latitude = z.number().min(-90).max(90);
@@ -73,7 +75,8 @@ export type MapTiles = ReturnType<typeof createMapTiles>;
  * (docs/decisions/map_tiles.md).
  */
 export function createMapTiles({ pool }: { pool: Pick<Pool, "query"> }) {
-  const reads = slots(TILE_READS, TILE_WAIT_MS);
+  const anonymousReads = slots(TILE_READS, TILE_WAIT_MS);
+  const signedInReads = slots(TILE_READS, TILE_WAIT_MS);
   return {
     async index(): Promise<MapTileIndex> {
       const { rows } = await pool
@@ -87,7 +90,12 @@ export function createMapTiles({ pool }: { pool: Pick<Pool, "query"> }) {
       return { ...stored.parse(row), credit: CREDIT };
     },
     /** One tile as stored: a gzip of a Mapbox vector tile. */
-    async tile(key: MapTileKey): Promise<Uint8Array<ArrayBuffer>> {
+    async tile(
+      key: MapTileKey,
+      principal: Pick<Principal, "kind">,
+    ): Promise<Uint8Array<ArrayBuffer>> {
+      const reads =
+        principal.kind === "anonymous" ? anonymousReads : signedInReads;
       const release = await reads.hold().catch((cause: unknown) => {
         throw cause instanceof SlotWaitExpired ? unavailable(cause) : cause;
       });
@@ -108,16 +116,4 @@ export function createMapTiles({ pool }: { pool: Pick<Pool, "query"> }) {
       }
     },
   };
-}
-
-/** The tile itself, for a client that says it does not take gzip. */
-export function openedTile(
-  tile: Uint8Array<ArrayBuffer>,
-): Promise<Uint8Array<ArrayBuffer>> {
-  return new Promise((resolve, reject) => {
-    gunzip(tile, { maxOutputLength: TILE_OPENED_BYTES }, (error, opened) => {
-      if (error) reject(error);
-      else resolve(new Uint8Array(opened));
-    });
-  });
 }

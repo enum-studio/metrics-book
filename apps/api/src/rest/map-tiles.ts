@@ -7,12 +7,7 @@ import {
 } from "../access/map-tile-path.js";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
-import { acceptedCodings } from "../http/compression.js";
-import {
-  mapTileIndex,
-  type MapTiles,
-  openedTile,
-} from "../services/map-tiles.js";
+import { mapTileIndex, type MapTiles } from "../services/map-tiles.js";
 import {
   callers,
   describe,
@@ -91,7 +86,7 @@ export function mapTileRoutes(
         {
           summary: "Get one tile of the stored street map",
           description:
-            "A Mapbox vector tile, sent as gzip. A client whose Accept-Encoding leaves gzip out gets the same tile uncompressed. A version's tiles never change, so a browser keeps them for a year.",
+            "A Mapbox vector tile, always sent as gzip, whatever Accept-Encoding says. A version's tiles never change, so a browser keeps them for a year.",
         },
         z.string(),
       ),
@@ -109,17 +104,15 @@ export function mapTileRoutes(
       validate("query", emptyQuery),
       (c) =>
         answer(c, async () => {
-          const tile = await tiles.tile(c.req.valid("param"));
-          const accept = c.req.header("accept-encoding");
-          const accepted = acceptedCodings(accept);
-          const gzip =
-            accept === undefined ||
-            accepted.has("gzip") ||
-            accepted.has("x-gzip");
-          return c.body(gzip ? tile : await openedTile(tile), 200, {
+          const tile = await tiles.tile(
+            c.req.valid("param"),
+            c.get("principal"),
+          );
+          return c.body(tile, 200, {
             "Content-Type": TILE_TYPE,
-            ...(gzip && { "Content-Encoding": "gzip" }),
-            Vary: "Accept-Encoding",
+            // HTTP lets a server ignore Accept-Encoding, and every browser
+            // takes gzip: opening a tile here would cost the api its memory.
+            "Content-Encoding": "gzip",
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, max-age=31536000, immutable",
           });

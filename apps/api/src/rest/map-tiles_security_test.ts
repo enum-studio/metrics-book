@@ -4,7 +4,6 @@ import {
   mapTiles,
   NAMES,
   storeTile,
-  TILE_BYTES,
   TILE_GZIP,
   TILE_PATH,
   TILE_VERSION,
@@ -86,7 +85,6 @@ it("answers a signed-in person with the index and the tile as stored", async () 
     "content-encoding": "gzip",
     "x-content-type-options": "nosniff",
     "cache-control": "private, max-age=31536000, immutable",
-    vary: "Accept-Encoding",
   });
   expect(await bytes(tile)).toEqual(TILE_GZIP);
   expect(
@@ -95,18 +93,18 @@ it("answers a signed-in person with the index and the tile as stored", async () 
   ).toEqual(before.rows);
 });
 
-it("opens the tile only for a client that says it does not take gzip", async () => {
+it("sends the stored gzip whatever codings the client says it takes", async () => {
   const built = build([]);
   const app = appFor(built.auth);
   const cookie = await signIn(built, ["viewer"]);
-  for (const [accept, gzip] of [
-    [undefined, true],
-    ["x-gzip", true],
-    ["identity", false],
-    ["gzip;q=0", false],
-    ["br", false],
-    ["", false],
-  ] as const) {
+  for (const accept of [
+    undefined,
+    "x-gzip",
+    "identity",
+    "gzip;q=0",
+    "br",
+    "",
+  ]) {
     const response = await from(app, TILE_PATH, {
       headers: {
         cookie,
@@ -114,12 +112,8 @@ it("opens the tile only for a client that says it does not take gzip", async () 
       },
     });
     expect(response.status, accept).toBe(200);
-    expect(response.headers.get("content-encoding"), accept).toBe(
-      gzip ? "gzip" : null,
-    );
-    expect(await bytes(response), accept).toEqual(
-      gzip ? TILE_GZIP : TILE_BYTES,
-    );
+    expect(response.headers.get("content-encoding"), accept).toBe("gzip");
+    expect(await bytes(response), accept).toEqual(TILE_GZIP);
   }
 });
 

@@ -938,7 +938,7 @@ export interface paths {
     };
     /**
      * Get one tile of the stored street map
-     * @description A Mapbox vector tile, sent as gzip. A client whose Accept-Encoding leaves gzip out gets the same tile uncompressed. A version's tiles never change, so a browser keeps them for a year.
+     * @description A Mapbox vector tile, always sent as gzip, whatever Accept-Encoding says. A version's tiles never change, so a browser keeps them for a year.
      */
     get: operations["get_map_tile"];
     put?: never;
