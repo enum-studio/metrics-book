@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 import yaml
 from secrets_support import stack_yml
+from typer.testing import CliRunner
 
+from metrics_book.cli import app
 from metrics_book.project import load_project
 from metrics_book.secret_catalog import secret_catalog, secret_catalog_json
 from metrics_book.secrets import load_manifest
@@ -116,6 +118,23 @@ def test_a_position_is_the_place_in_the_manifest_that_applies(root: Path) -> Non
         enumerate((secret.name for secret in applying.secrets), start=1)
     )
     assert "WAREHOUSE_DATABASE_URL" not in {each["name"] for each in catalog}
+
+
+def test_the_list_prints_the_position_an_audit_row_names_a_secret_by(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (root / "stack.yml").write_text(stack_yml("env") + "notifications: {slack: true}\n")
+    monkeypatch.chdir(root)
+    listed = CliRunner().invoke(app, ["secrets", "list", "--json"])
+    assert listed.exit_code == 0, listed.output
+    printed = {
+        (entry["position"], entry["name"])
+        for entries in json.loads(listed.stdout)["containers"].values()
+        for entry in entries
+    }
+    assert printed == {
+        (each["position"], each["name"]) for each in secret_catalog(load_project(root))
+    }
 
 
 def test_the_api_reads_the_same_names_as_its_entrypoint_and_the_same_hints(

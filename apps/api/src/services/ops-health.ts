@@ -22,7 +22,9 @@ import type {
 } from "./ops-contracts.js";
 import { readSetup, setupItem } from "./ops-version-setup.js";
 import { auditTarget } from "./ops-action.js";
+import { secretObservations } from "./ops-secrets.js";
 import { ServiceError, notFound } from "./query.js";
+import type { Secrets } from "./secrets.js";
 
 export type OpsHealth = {
   doctor(context: OpsContext): Promise<OpsReport>;
@@ -318,6 +320,8 @@ export function createOpsHealth(deps: {
   projectRoot: string;
   budgets: OpsBudgets;
   externalCheckUrl: string | null;
+  /** The Secrets page's own counts; without them both checks say nothing was reported. */
+  secrets?: Pick<Secrets, "counts">;
   /** The kernel's core_pattern, or null where it cannot be read. */
   corePattern?: () => Promise<string | null>;
   /** When this api started: a version no job has run for is at least as old. */
@@ -960,48 +964,12 @@ export function createOpsHealth(deps: {
             "failed",
           );
         }
-        try {
-          const manifest = z
-            .array(
-              z.object({
-                name: z.string(),
-                rotate_days: z.number().optional(),
-              }),
-            )
-            .parse(
-              parse(await readFile(join(projectRoot, "secrets.yml"), "utf8")),
-            );
-          for (const secret of manifest)
-            result.items.push({
-              kind: "secret_rotation",
-              name: secret.name,
-              values: {
-                rotate_days: secret.rotate_days ?? null,
-                set_at: null,
-                status: "unknown",
-              },
-            });
-        } catch {
-          check(
-            result,
-            "secret_manifest",
-            null,
-            false,
-            "The api must be able to read which secrets the project declares.",
-            "mb secrets check",
-            "missing",
-          );
-        }
-        result.checks.push(externalCheck(externalCheckUrl));
-        check(
-          result,
-          "secret_rotation",
-          null,
-          false,
-          "The date each secret was last changed must be recorded.",
-          "mb secrets check",
-          "missing",
+        const secrets = await secretObservations(
+          context.principal,
+          deps.secrets,
         );
+        result.items.push(...secrets.items);
+        result.checks.push(externalCheck(externalCheckUrl), ...secrets.checks);
         const item = setupItem(setup, result.checks, transformChecks, gitSha);
         if (item && result.items.length < 100) result.items.push(item);
         return finish(result);

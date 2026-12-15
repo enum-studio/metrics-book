@@ -70,6 +70,7 @@ export function meRoutes(
                 name: "Public demo",
                 theme: "system" as const,
                 may_admin: false,
+                may_open_secrets: false,
                 access_version: accessVersion(c.get("principal")),
                 ...(pageReads !== 2 && { page_read_concurrency: pageReads }),
               }

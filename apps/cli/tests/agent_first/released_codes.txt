@@ -460,6 +460,7 @@ policy_tags.new_locks_held
 policy_tags.package_hook
 policy_tags.rollback_unrecorded
 policy_tags.split_by_tagged
+policy_tags.target_untagged
 policy_tags.undeclared
 policy_tags.upstream_untagged
 policy_tags.value_order_tagged
