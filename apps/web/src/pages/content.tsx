@@ -24,6 +24,7 @@ import { readingTime } from "../book/data";
 import { useSectionInView } from "../guides/scroll-spy";
 import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
+import { PageTitle } from "./about";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
 import { ReportRenderer } from "./blocks/deferred";
 import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
@@ -556,13 +557,13 @@ function PageBody({
     <>
       {print !== null && <PrintLogo theme={theme} />}
       <div className="page-title-line flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <Hinted about={page.title} hint={page.hint}>
+        <PageTitle page={page}>
           <h1 className="page-title">
             {tabs !== undefined && page.family !== null
               ? page.family.title
               : page.title}
           </h1>
-        </Hinted>
+        </PageTitle>
         {entity}
       </div>
       {parameter !== null && entity === undefined && (

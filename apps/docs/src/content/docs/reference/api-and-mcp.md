@@ -33,7 +33,7 @@ All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
 | `my_metrics` | optional `compare`, `limit`, `cursor` | `GET /me/metrics` |
 | `ask_question` | `resource_kind`, `resource_key`, `title`, optional `body` | `POST /questions` |
 
-`get_page` without a path lists visible Pages, each entity page with the dataset and dimensions that hold its keys and names under `parameter`, and each page that reads nothing without a filter with that filter, its dimension and dataset under `needed_filters`; with a path it reads authorized Markdown under the page's export permissions. `my_metrics` reads the signed-in person's owned and followed metrics, with at most 25 metrics per page. Neither tool writes records or runs actions.
+`get_page` without a path lists visible Pages, each with the questions it answers under `purpose`, each entity page with the dataset and dimensions that hold its keys and names under `parameter`, and each page that reads nothing without a filter with that filter, its dimension and dataset under `needed_filters`; with a path it reads authorized Markdown under the page's export permissions, and the page's question, decision and action under `about`. `my_metrics` reads the signed-in person's owned and followed metrics, with at most 25 metrics per page. Neither tool writes records or runs actions.
 
 Personal alerts become active when you create them. Pass a qualified metric,
 a condition using `change`, `above` or `below`, and a metric period of
@@ -55,7 +55,7 @@ as an administrator to preview the deployed rule. In the web app, open
 declaration. Choose **Metric business owner** to notify the person currently
 assigned on the metric. Reassigning the metric updates who receives future alerts.
 
-Search returns small anchors with names, summaries, aliases, scores and template provenance. It defaults to 10 hits, with a maximum of 50. REST takes comma-separated `kinds` and textual booleans; MCP uses arrays and booleans.
+Search returns small anchors with names, summaries, aliases, scores and template provenance. It defaults to 10 hits, with a maximum of 50. REST takes comma-separated `kinds` and textual booleans; MCP uses arrays and booleans. The kind `page` finds reports by title and by the question, decision and action of their `about:`; only Pages you may open are searched, by words alone.
 
 Labels organize resources and never decide access. `list_labels` returns each label the project declares in `labels.yml`, with when to use it and how many resources you may see carry it, by kind. `get_label` lists those resources: catalog nodes, and the pages, syncs, alerts, actions and record types, each decided by the rule that already shows it to you. A resource you may not see is neither counted nor named, and an undeclared label answers like a missing one. Pass `labels` to `search` (REST: `labels=shopify,sales`) to keep hits carrying any of the given labels; each anchor returns its `labels`. Catalog, page, sync, alert, action and record type answers carry `labels` too.
 

@@ -215,6 +215,7 @@ definitions and data. Start with `search` (`query`, optional `kinds`,
 `include_templates`, `limit`: 10 by default, at most 50). It returns small
 anchors with ids. Read `mode` and `notice`: words-only search may miss a
 match by meaning. Include templates when looking for something to reuse.
+The kind `page` finds reports by title and by the question they answer.
 
 Read details with `get_metric` and `get_term` by search name, alias or id,
 and `get_dataset` by dataset name. Use dataset-qualified metric names to
@@ -1138,7 +1139,7 @@ change in points; it adds to nothing and is never a total or the base. `{section
 top level opens a part with a bold heading (`section: ""` for a plain gap). Totals merge with
 the page's other numbers of their dataset; the columns are one query per dataset. `get_page` gives
 the statement as one table.
-The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view. A listed
+The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view, each with the questions it answers under `purpose`; with a path, `about` holds the decision and action behind each. A listed
 entity page carries `parameter`: query `dimension`, with `choices.label` for the
 names, on `choices.dataset`, then pass a key as `parameter`.
 Run `mb check` to validate shell filters, pages and every block reference.

@@ -313,10 +313,12 @@ export function createPageExports(deps: {
           path,
           new Set(queryable),
         );
+        const purpose = deps.pageService.purposeOf(path);
         return {
           path,
           title,
           parent,
+          ...(purpose !== null && { purpose }),
           // An entity page is read for one key: where to find them.
           ...(parameter !== null && { parameter }),
           // A page that needs a filter is read with it: what to pass, and
@@ -727,6 +729,12 @@ export function createPageExports(deps: {
           input.parameter,
           { requestId, responseSignal },
         ),
+        // Beside the text, for an agent: the exported file holds the page alone.
+        ...(answer.about !== undefined && {
+          about: answer.about.map((row) =>
+            Object.fromEntries(row.map(({ name, text }) => [name, text])),
+          ),
+        }),
         ...linked(ui, "page", {
           path:
             input.parameter && page.parameter

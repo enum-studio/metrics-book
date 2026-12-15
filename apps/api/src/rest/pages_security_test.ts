@@ -2093,3 +2093,33 @@ it("lists a project guide in the Guides tree and in get_page(guides) only to the
   );
   expect(audited.rows).toEqual([{ decision: "allow" }, { decision: "allow" }]);
 });
+
+it("says what a report is for only to a reader who may open it", async () => {
+  const built = build([]);
+  const secret = "Which partner do we drop?";
+  const about = [
+    [
+      {
+        section: "question",
+        name: "Question",
+        origin: "core" as const,
+        text: secret,
+      },
+    ],
+  ];
+  const app = application(built.auth, real, {
+    ...catalog,
+    pages: catalog.pages.map((each) =>
+      each.path === "finance/margins" ? { ...each, about } : each,
+    ),
+  });
+  const viewer = await signIn(built, ["viewer"]);
+  for (const path of ["/pages/finance/margins", "/shell", "/pages/overview"])
+    expect(await (await get(app, path, viewer)).text(), path).not.toContain(
+      secret,
+    );
+  const finance = await signIn(built, ["finance_viewer"]);
+  expect(
+    (await body(await get(app, "/pages/finance/margins", finance))).about,
+  ).toEqual(about);
+});

@@ -189,6 +189,19 @@ const pageAnswer = z.object({
   subtitle: z.string(),
   /** What the page's (?) says, as Markdown with `[[metric]]` links; left out when it links a metric you may not see. */
   hint: z.string().optional(),
+  /** What the report is for, one row per question: each answer under its section of the page documentation template. */
+  about: z
+    .array(
+      z.array(
+        z.object({
+          section: z.string(),
+          name: z.string(),
+          origin: z.enum(["core", "project"]),
+          text: z.string(),
+        }),
+      ),
+    )
+    .optional(),
   /** The page's labels (labels.yml): they organize, never decide access. */
   labels: z.array(z.string()).optional(),
   kind: z.enum(["dashboard", "guide"]),

@@ -82,6 +82,23 @@ const authorizer = createAuthorizer(cerbosUrl());
 const limiter = createRateLimiter(api, { limit: 1000, windowSeconds: 86400 });
 const logs: string[] = [];
 const identities = new Map<string, Connection>();
+/** A page's answers, as mb build writes them. */
+const aboutOf = (name: string) => [
+  [
+    {
+      section: "question",
+      name: "Question",
+      origin: "core" as const,
+      text: `What of ${name}?`,
+    },
+    {
+      section: "decision",
+      name: "Decision",
+      origin: "core" as const,
+      text: `${name} decides.`,
+    },
+  ],
+];
 const ROLES = [
   "viewer",
   "sales_viewer",
@@ -407,6 +424,8 @@ function appWith(
       exports: ["markdown"],
       csv: true,
       sections: [{ blocks: [{ prose: { text: "Page documentation." } }] }],
+      // The sub page has no answers of its own: mb build gives it its parent's.
+      about: aboutOf(name.split("/")[0] ?? name),
     })),
     actions: [],
     record_types: [],
@@ -3004,13 +3023,17 @@ it("returns the REST export's Markdown and lists only visible pages without a pa
     markdown: await exported.text(),
     link: `/pages/${path}`,
     link_target: { kind: "page", key: { path } },
+    about: [{ Question: "What of sales?", Decision: "sales decides." }],
   });
+  // Beside the Markdown, never in the exported file.
+  expect(read.structuredContent.markdown).not.toContain("What of sales?");
   const listed = await call("viewer", "get_page");
   expect(listed.structuredContent.pages).toEqual([
     {
       path,
       title: "sales",
       parent: null,
+      purpose: ["What of sales?"],
       link: `/pages/${path}`,
       link_target: { kind: "page", key: { path } },
     },
@@ -3021,12 +3044,14 @@ it("returns the REST export's Markdown and lists only visible pages without a pa
   const missing = await call("viewer", "get_page", { path: "missing" });
   expect(hidden.isError).toBe(true);
   expect(JSON.stringify(hidden.content)).toBe(JSON.stringify(missing.content));
+  expect(JSON.stringify([listed, hidden])).not.toContain("What of finance?");
   const financeListed = await call("finance_viewer", "get_page");
   expect(financeListed.structuredContent.pages).toEqual([
     {
       path: finance,
       title: "finance",
       parent: null,
+      purpose: ["What of finance?"],
       link: `/pages/${finance}`,
       link_target: { kind: "page", key: { path: finance } },
     },

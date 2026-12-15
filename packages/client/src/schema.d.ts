@@ -21989,6 +21989,13 @@ export interface operations {
         };
         content: {
           "application/json": {
+            about?: {
+              name: string;
+              /** @enum {string} */
+              origin: "core" | "project";
+              section: string;
+              text: string;
+            }[][];
             actions?: {
               confirm?: boolean;
               entity: string;

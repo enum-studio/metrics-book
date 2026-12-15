@@ -1,6 +1,7 @@
 import type { CatalogPage } from "../access/page-catalog.js";
 import type { Queryable } from "./freshness.js";
 import { firstSentence } from "./metric-text.js";
+import { ownAbout } from "./page-about.js";
 import type { SearchAnchor } from "./search-shapes.js";
 
 /**
@@ -34,22 +35,8 @@ select path, exact from matched
  order by exact desc, found desc, weight desc, path
  limit $3`;
 
-/** The answers as one text, in the page's order. */
-const purposeOf = (page: CatalogPage) =>
-  (page.about ?? []).flat().map(({ text }) => text);
-
-/**
- * What finds a page: its title, and what it is for. A sub page without answers
- * of its own carries its parent's in the catalog, so it is found by its title
- * and the parent by the answers, not both by one sentence.
- */
-function searchedText(page: CatalogPage, pages: readonly CatalogPage[]) {
-  const parent = pages.find(({ path }) => path === page.parent);
-  return parent !== undefined &&
-    JSON.stringify(parent.about) === JSON.stringify(page.about)
-    ? ""
-    : purposeOf(page).join("\n");
-}
+const textsOf = (about: CatalogPage["about"]) =>
+  (about ?? []).flat().map(({ text }) => text);
 
 export type PageHits = { anchors: SearchAnchor[]; truncated: boolean };
 
@@ -88,7 +75,8 @@ export async function searchPages(
         searched.map((page) => ({
           path: page.path,
           title: page.title,
-          purpose: searchedText(page, visible),
+          // A sub page with its parent's answers is found by its title.
+          purpose: textsOf(ownAbout(page, visible)).join("\n"),
         })),
       ),
       query,
@@ -106,7 +94,7 @@ export async function searchPages(
           kind: "page" as const,
           id: `page:${path}`,
           name: page.title,
-          summary: firstSentence(purposeOf(page)[0] ?? page.subtitle),
+          summary: firstSentence(textsOf(page.about)[0] ?? page.subtitle),
           aliases: [],
           labels: page.labels ?? [],
           score: rank(index + 1) + (exact ? 1 : 0),
