@@ -1,3 +1,4 @@
+import { KEY_NUMBERS_MAX } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, Folder, FolderPlus, Pin, X } from "lucide-react";
@@ -21,6 +22,7 @@ import {
   savedStateQuery,
   useSavedActions,
 } from "./queries";
+import { usePinMetric } from "./pin-metric";
 import { useUndoNotice } from "./undo";
 import "./saved.css";
 import { SPACE_TITLE } from "../space/title";
@@ -48,6 +50,7 @@ function PersonSaveButton({ kind, target, label }: ResourceRef) {
   const state = useQuery(savedStateQuery(kind, target));
   const listing = useQuery({ ...savedQuery, enabled: open });
   const actions = useSavedActions();
+  const metric = usePinMetric();
   const notice = useUndoNotice();
   const pinned = state.data?.pinned === true;
   const saved = state.data?.saved === true;
@@ -67,9 +70,24 @@ function PersonSaveButton({ kind, target, label }: ResourceRef) {
   };
   const togglePin = () =>
     attempt(async () => {
-      if (pinned) {
+      // A first pin takes several writes, so a second press waits for it.
+      if (metric.pin.isPending || metric.unpin.isPending) return;
+      if (kind === "metric" && pinned) {
+        const removed = await metric.unpin.mutateAsync(target);
+        notice.show(`Unpinned ${label}`, () =>
+          metric.restore.mutateAsync(removed),
+        );
+      } else if (pinned) {
         await actions.unpin.mutateAsync(ref);
         notice.show(`Unpinned ${label}`, () => actions.pin.mutateAsync(ref));
+      } else if (kind === "metric") {
+        const { added, drawn } = await metric.pin.mutateAsync(target);
+        notice.show(
+          drawn
+            ? `Pinned ${label} to your home`
+            : `Pinned ${label} to your home. Home shows ${String(KEY_NUMBERS_MAX)} numbers, so this one shows its name only.`,
+          () => metric.remove.mutateAsync(added),
+        );
       } else {
         await actions.pin.mutateAsync(ref);
         notice.show(`Pinned ${label} to your home`, () =>
