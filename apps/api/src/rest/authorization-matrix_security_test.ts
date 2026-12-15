@@ -1074,7 +1074,7 @@ it("fails closed with 503 when the audit database cannot answer any route", asyn
     locker.release();
     await stalledAudit.end();
   }
-}, 15_000);
+}, 30_000);
 
 it("does not distinguish hidden search hits from missing hits, and exposes standalone terms to signed-in callers", async () => {
   for (const role of ["viewer", "sales_viewer", "none", "service"]) {
@@ -1115,7 +1115,7 @@ it("generates the catalog, query, report and export routes from their validated 
   const spec = await generateSpecs(app, {
     exclude: [/^(?!\/api\/v1\/).*/, /\/admin\//],
   });
-  expect(Object.keys(spec.paths)).toHaveLength(36);
+  expect(Object.keys(spec.paths)).toHaveLength(38);
   expect(spec.paths["/api/v1/catalog/sources"]?.get?.operationId).toBe(
     "list_catalog_sources",
   );

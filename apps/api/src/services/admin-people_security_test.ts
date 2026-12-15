@@ -172,13 +172,13 @@ it("lists who sees a policy tag's real values by Cerbos's decision on each grant
   await owner.query(`insert into "user"(id,name,email,provider,email_verified_at_sign_in,banned) values
     ('reader','Reader','reader@example.com','dev',true,false),
     ('looker','Looker','looker@example.com','dev',true,false),
-    ('lapsed','Lapsed','lapsed@example.com','dev',true,false),
+    ('former','Former','former@example.com','dev',true,false),
     ('suspended','Suspended','suspended@example.com','dev',true,true)`);
-  await owner.query(`insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at,expires_at) values
-    ('reader@example.com','dev','{pii_reader,viewer}','test','reader',now(),null),
-    ('looker@example.com','dev','{viewer}','test','looker',now(),null),
-    ('lapsed@example.com','dev','{pii_reader}','test','lapsed',now() - interval '2 days',now() - interval '1 day'),
-    ('suspended@example.com','dev','{pii_reader}','test','suspended',now(),null)`);
+  await owner.query(`insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at,state,revoked_at) values
+    ('reader@example.com','dev','{pii_reader,viewer}','test','reader',now(),'active',null),
+    ('looker@example.com','dev','{viewer}','test','looker',now(),'active',null),
+    ('former@example.com','dev','{pii_reader}','test','former',now(),'revoked',now()),
+    ('suspended@example.com','dev','{pii_reader}','test','suspended',now(),'active',null)`);
   const found = await people.policyTagPeople(admin, randomUUID(), "pii");
   expect(found).toEqual({
     people: [
