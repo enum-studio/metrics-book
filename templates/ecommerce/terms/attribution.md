@@ -7,6 +7,7 @@ related:
   - ecommerce_marketing.platform_over_attribution_ratio
   - ecommerce_marketing.marketing_efficiency_ratio
   - ecommerce_marketing.landing_utm_source
+domain: marketing.efficiency
 group: marketing
 owner: data@example.com
 template: ecommerce@1

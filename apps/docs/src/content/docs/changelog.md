@@ -31,6 +31,16 @@ take every tag of its models, so a reader who sees any of them masked was
 refused the metric. Masked readers can now read such metrics after the next
 catalog sync.
 
+The catalog's Terms page is built like the Metrics page: a switch with counts
+per domain, a section per domain and a table per folder, with a search across
+all of them. A term names its folder with the path a metric's `domain:` tag has:
+`domain: sales.orders` in a term file, or `@tag('domain:sales.orders')` beside
+`@tag('term')` on a dimension. The key is optional. A term without one is listed
+last, under Other, and a project that uses none keeps a single table. `mb check`
+refuses a domain `access/domains.yml` does not declare and names the nearest. A
+term's folder never decides access. `get_term`, `mb term` and the catalog tree
+return it as `domain`.
+
 ## 0.5.13 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.13`.

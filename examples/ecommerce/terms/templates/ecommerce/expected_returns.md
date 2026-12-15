@@ -7,6 +7,7 @@ related:
   - ecommerce_profit.is_return_window_open
   - ecommerce_sales.total_refunds_excl_vat
   - ecommerce_returns.expected_return_rate_value
+domain: returns.return_rates
 group: returns
 owner: data@example.com
 template: ecommerce@1

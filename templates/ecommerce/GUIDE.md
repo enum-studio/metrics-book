@@ -365,7 +365,10 @@ tags as terms include `channel`, `is_full_price_item`, `is_active_customer`,
 A concept with no field is a term file in `terms/`. The template has five:
 `cohort`, `contribution_margin_ladder`, `expected_returns`, `attribution` and
 `metric_naming_pattern`. The frontmatter includes `name`, `aliases`, `related`,
-`owner` and `group`; the guide groups terms by that last field. The file name
+`owner`, `domain` and `group`. `domain: customers.retention` lists Cohort on the
+Terms page under the folder of the retention metrics; a term dimension says the
+same with `@tag('domain:customers.retention')`. The guide pages group terms by
+`group`. The file name
 is the name in snake_case, the body starts with a sentence that ends in a full
 stop, and every `related` entry is `dataset.field` and must exist. `mb check`
 refuses a term file whose name or alias matches a dimension: define it on the

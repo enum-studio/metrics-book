@@ -101,6 +101,7 @@ Model fct_ecommerce_high_level__variant_days {
     definition: @sql {{ #SOURCE.units_sold_in_last_28_days }};;
   }
   @tag('term')
+  @tag('domain:inventory.stock')
   @tag('template:ecommerce@1')
   dimension is_dead_stock {
     label: 'Is dead stock'

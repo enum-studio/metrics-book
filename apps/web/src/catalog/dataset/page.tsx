@@ -112,12 +112,12 @@ function metricGroups(tree: Tree, dataset: Dataset) {
     domain: ReturnType<typeof nestedDomains>[number],
     prefix: string[],
   ): { label: string; names: string[] }[] => [
-    ...(domain.metrics.length === 0
+    ...(domain.items.length === 0
       ? []
       : [
           {
             label: [...prefix, domain.label].join(" · "),
-            names: byTier(domain.metrics).map((metric) => metric.name),
+            names: byTier(domain.items).map((metric) => metric.name),
           },
         ]),
     ...domain.domains.flatMap((inner) =>
@@ -138,12 +138,12 @@ function metricGroups(tree: Tree, dataset: Dataset) {
   const named =
     top.length === 1 && only !== undefined
       ? [
-          ...(only.metrics.length === 0
+          ...(only.items.length === 0
             ? []
             : [
                 {
                   label: only.label,
-                  names: byTier(only.metrics).map((metric) => metric.name),
+                  names: byTier(only.items).map((metric) => metric.name),
                 },
               ]),
           ...only.domains.flatMap((inner) => walk(inner, [])),

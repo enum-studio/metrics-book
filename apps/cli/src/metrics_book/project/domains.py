@@ -61,6 +61,13 @@ def tag_domains(tags: Iterable[str]) -> list[str]:
     return [tag.removeprefix(PREFIX) for tag in tags if tag.startswith(PREFIX)]
 
 
+def term_domain(tags: Iterable[str]) -> str | None:
+    """The catalog folder of a dimension tagged `term`: its one `domain:` tag, or
+    None. It places the term beside the metrics and never decides access."""
+    found = tag_domains(tags)
+    return found[0] if len(found) == 1 else None
+
+
 def model_path(root: Path) -> str:
     """The first of the dbt project's `model-paths`, relative to the project root
     (`transform/models` by default)."""
