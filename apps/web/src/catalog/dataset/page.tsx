@@ -10,7 +10,8 @@ import {
 import { ErrorState, EmptyState, Loading } from "../../shell/states";
 import { useRecordVisit } from "../../home/record-visit";
 import { fieldType, readable, sentence } from "../../shell/text";
-import { byTier, nestedDomains } from "../../shell/tree";
+import { byTier } from "../../shell/tree";
+import { nestedDomains } from "../folders";
 import { treeQuery, type Tree } from "../../api/catalog";
 import { DataFreshnessDetails } from "../data-freshness";
 import { words } from "../formula/formula";

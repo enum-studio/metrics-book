@@ -3,7 +3,7 @@ import type { LinkOptions } from "@tanstack/react-router";
 import { api, read } from "../../api/client";
 import type { operations } from "../../api/schema";
 import { sentence } from "../../shell/text";
-import { nested } from "../../shell/tree";
+import { nested } from "../folders";
 import type { Tree } from "../../api/catalog";
 
 export type Term =

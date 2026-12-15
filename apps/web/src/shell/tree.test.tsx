@@ -20,7 +20,6 @@ import {
 import { brandQuery, parseBrand } from "./brand";
 import { DEFAULT_LOOK } from "./brand-look.fixture";
 import { type Tree, treeQuery } from "../api/catalog";
-import { directoryQuery, type Model } from "../catalog/models/directory";
 import {
   sourcesQuery,
   syncsQuery,
@@ -256,29 +255,6 @@ it.each([undefined, "light", "dark"])(
   },
 );
 
-const MODELS: Model[] = [
-  {
-    id: "dbt_model:stg_orders",
-    name: "stg_orders",
-    label: "Orders staging",
-    layer: "staging",
-    materialization: "view",
-    from_template: false,
-    description: null,
-    project_path: "transform/models/orders/stg_orders.sql",
-  },
-  {
-    id: "dbt_model:int_merge",
-    name: "int_merge",
-    label: "Merge orders",
-    layer: "intermediate",
-    materialization: "table",
-    from_template: false,
-    description: null,
-    project_path: "transform/models/int_merge.sql",
-  },
-];
-
 describe("the catalog tree", () => {
   it.each([
     ["/catalog/metrics/shop/net_sales/values", "Metrics"],
@@ -429,7 +405,7 @@ describe("the catalog tree", () => {
   });
 
   it("moves with the arrow keys and opens and closes a group with Enter", async () => {
-    await open("/catalog");
+    await open("/catalog/metrics");
     act(() => {
       item("Profit").focus();
     });
@@ -448,16 +424,11 @@ describe("the catalog tree", () => {
     press("Enter");
     expect(item("Profit").getAttribute("aria-expanded")).toBe("false");
     press("ArrowDown");
-    press("ArrowDown");
-    press("Enter");
-    press("ArrowRight");
-    expect(document.activeElement?.getAttribute("href")).toBe(
-      "/catalog/datasets/shop",
-    );
+    expect(document.activeElement).toBe(item("Sales"));
   });
 
   it("follows a leaf's link with Enter", async () => {
-    const { router } = await open("/catalog");
+    const { router } = await open("/catalog/metrics");
     act(() => {
       item("Profit").focus();
     });
@@ -503,46 +474,6 @@ describe("the catalog tree", () => {
     expect(document.activeElement).toBe(item("Price"));
   });
 
-  it("fetches dbt folders only when expanded and follows the nested model by keyboard", async () => {
-    const fetchModels = vi
-      .spyOn(directoryQuery, "queryFn")
-      .mockResolvedValue(MODELS);
-    const { router } = await open("/catalog");
-    expect(fetchModels).not.toHaveBeenCalled();
-    expect(item("dbt models").getAttribute("aria-expanded")).toBe("false");
-    act(() => {
-      item("dbt models").focus();
-    });
-    press("ArrowRight");
-    await vi.waitFor(() => {
-      expect(item("models").getAttribute("aria-expanded")).toBe("false");
-    });
-    expect(fetchModels).toHaveBeenCalledTimes(1);
-    expect(item("All dbt models").getAttribute("href")).toBe("/catalog/models");
-    press("ArrowRight");
-    expect(document.activeElement).toBe(item("models"));
-    for (const name of ["orders", "stg_orders.sql"]) {
-      press("ArrowRight");
-      press("ArrowRight");
-      expect(document.activeElement).toBe(item(name));
-    }
-    expect(
-      decodeURIComponent(item("stg_orders.sql").getAttribute("href") ?? ""),
-    ).toBe("/catalog/lineage/dbt_model:stg_orders");
-    await act(async () => {
-      press("Enter");
-      await router.load();
-    });
-    // A model's own page belongs to dbt models, whose sidebar is its folders.
-    expect(decodeURIComponent(router.state.location.pathname)).toBe(
-      "/catalog/lineage/dbt_model:stg_orders",
-    );
-    expect(
-      document.querySelector("nav[aria-label='dbt model folders']"),
-    ).not.toBeNull();
-    expect(fetchModels).toHaveBeenCalledTimes(1);
-  });
-
   it("lists the metrics without a domain last, as Other", async () => {
     await open("/catalog/metrics/shop/orders", {
       ...TREE,
@@ -559,19 +490,12 @@ describe("the catalog tree", () => {
     const labels = [...document.querySelectorAll("[role=tree] > li")].map(
       (group) => group.getAttribute("aria-label"),
     );
-    expect(labels).toEqual([
-      "Profit",
-      "Sales",
-      "Other",
-      "Datasets",
-      "Terms",
-      "dbt models",
-    ]);
+    expect(labels).toEqual(["Profit", "Sales", "Other"]);
     expect(item("Orders").getAttribute("aria-current")).toBe("page");
   });
 
   it("keeps a loaded tree when a background refetch fails", async () => {
-    const { queryClient } = await open("/catalog");
+    const { queryClient } = await open("/catalog/metrics");
     await act(async () => {
       await expect(
         queryClient.query({
@@ -589,14 +513,57 @@ describe("the catalog tree", () => {
     expect(document.querySelector("aside [role=alert]")).toBeNull();
   });
 
-  it("is shown in the catalog and nowhere else", async () => {
+  it.each([
+    ["/catalog/metrics", "Metrics", ["Profit", "Sales"]],
+    ["/catalog/datasets", "Datasets", ["Shop"]],
+    ["/catalog/terms", "Terms", ["Customers", "Other"]],
+  ])("lists only the open section on %s", async (path, label, rows) => {
+    const terms = [
+      ...TREE.terms,
+      ...TREE.terms.map((term) => ({
+        ...term,
+        id: "term:churn",
+        name: "churn",
+        domain: "customers.retention",
+      })),
+    ];
+    await open(path, { ...TREE, terms });
+    const tree = document.querySelector("aside [role=tree]");
+    expect(tree?.getAttribute("aria-label")).toBe(label);
+    expect(
+      Array.from(
+        tree?.querySelectorAll("[role=treeitem]") ?? [],
+        (each) => each.getAttribute("aria-label") ?? each.textContent,
+      ),
+    ).toEqual(rows);
+    // The main list is the only place that links to the other sections.
+    expect(document.querySelector("aside")?.textContent).not.toContain(
+      "Reference",
+    );
+  });
+
+  it("opens a term's folder on the term's page", async () => {
+    await open("/catalog/terms/term:cohort", {
+      ...TREE,
+      terms: TREE.terms.map((term) => ({
+        ...term,
+        domain: "customers.retention",
+      })),
+    });
+    expect(item("Customers").getAttribute("aria-expanded")).toBe("true");
+    expect(item("Retention").getAttribute("aria-expanded")).toBe("true");
+    expect(item("Cohort").getAttribute("aria-current")).toBe("page");
+  });
+
+  it("is shown in the sections it lists and nowhere else", async () => {
+    // No term names a folder, so the terms stand alone.
     await open("/catalog/terms/term:cohort");
-    expect(item("Terms").getAttribute("aria-expanded")).toBe("true");
-    expect(item("cohort").getAttribute("aria-current")).toBe("page");
-    expect(item("Terms").querySelector("[data-row]")?.textContent).toBe(
-      "Terms1",
+    expect(item("Cohort").getAttribute("aria-current")).toBe("page");
+    expect(document.querySelector("aside [aria-expanded] [role=group]")).toBe(
+      null,
     );
     for (const path of [
+      "/catalog",
       "/admin/people",
       "/reports",
       "/reports/executive/flash.html",
@@ -604,8 +571,9 @@ describe("the catalog tree", () => {
     ]) {
       act(() => root?.unmount());
       await open(path);
+      // The one tree there may be is the reports' own.
       expect(
-        document.querySelector('nav[aria-label="Catalog"]'),
+        document.querySelector("aside [role=tree]:not([aria-label=Reports])"),
         path,
       ).toBeNull();
     }
