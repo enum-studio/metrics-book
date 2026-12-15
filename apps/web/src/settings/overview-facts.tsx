@@ -7,6 +7,7 @@ import {
   peopleQuery,
 } from "../admin/data";
 import { api, read } from "../api/client";
+import { settingUp, setupOf } from "../admin/ops/setup";
 import { teamsQuery } from "../api/curation";
 import { followsQuery } from "../catalog/metric/ownership";
 import { inboxQuery } from "../inbox/data";
@@ -180,9 +181,14 @@ function useOps(): Fact {
     queryFn: () => read(api.GET("/api/v1/ops/doctor")),
   });
   if (data === undefined) return null;
-  const failing = data.checks.filter(({ passed }) => !passed).length;
+  const setup = setupOf(data.items);
+  const waiting = settingUp(setup) ? setup?.checks : undefined;
+  const failing = data.checks.filter(
+    ({ passed, field }) => !passed && !waiting?.has(field),
+  ).length;
   if (failing > 0)
     return { text: `${count(failing, "check")} failing.`, warn: true };
+  if (waiting) return { text: "A new version is being set up." };
   return {
     text:
       data.checks.length === 1
