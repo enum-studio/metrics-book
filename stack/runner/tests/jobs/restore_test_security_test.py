@@ -151,7 +151,8 @@ def database(
             "policy_tag_lineage_column,publish_intent,\n"
             "catalog_dbt_test,catalog_dbt_test_sql,catalog_model_test_scope,\n"
             "job_request,report_preview,\n"
-            "page_preview,catalog_model_preview,catalog_demo_profile_binding,\n"
+            "page_preview,map_tile,map_tile_set,\n"
+            "catalog_model_preview,catalog_demo_profile_binding,\n"
             "catalog_sync, embedding_usage,team_home_item,team_home"
         )
     monkeypatch.setenv("DATABASE_URL", isolated_restore_server.url("jobs_rw"))

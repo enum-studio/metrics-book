@@ -902,6 +902,10 @@ EXPLAIN_PATH = (
 )
 
 
+# The api takes the same path and no query (apps/api/src/access/map-tile-path.ts).
+MAP_TILE_PATH = r"/api/v1/map-tiles/[0-9a-f]{16,64}/[0-9]{1,2}/[0-9]{1,5}/[0-9]{1,5}"
+
+
 EXPLAIN_KEYS = frozenset(
     {
         "dataset",
@@ -1142,6 +1146,8 @@ class BrowserRequests:
                 "/brand/logo-dark.png",
                 "/api/v1/catalog/tree",
                 "/api/v1/alerts",
+                # A map block's streets: public OpenStreetMap data, read only.
+                "/api/v1/map-tiles",
             } or any(
                 re.fullmatch(pattern, path)
                 for pattern in (
@@ -1151,6 +1157,7 @@ class BrowserRequests:
                     # Equation and metric card blocks read the same metric by id.
                     r"/api/v1/metrics/metric:[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*",
                     r"/api/v1/records/[a-z][a-z0-9_]*(?:/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/history)?",
+                    MAP_TILE_PATH,
                     # A guide's bridge and drivers blocks; handle binds both
                     # the asked metric and every line to declared datasets.
                     EXPLAIN_PATH,

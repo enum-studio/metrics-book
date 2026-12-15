@@ -517,6 +517,7 @@ it("gives a drawn map its first metric's points and, when it compares, the compa
     capped: false,
     label: "Sales",
     format: null,
+    direction: null,
     dated: true,
     csv: null,
     data: { columns: [], rows: [] },

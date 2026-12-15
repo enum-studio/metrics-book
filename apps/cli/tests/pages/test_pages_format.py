@@ -573,7 +573,9 @@ def test_blocks_list_and_page_commands(page_project: Path, path: str) -> None:
     trend = next(block for block in listed if block["name"] == "trend")
     assert trend["inputs"]["properties"]["window"]["examples"] == [13]
     assert trend["example"]["window"] == 13
-    argv = ["page", "add", path, "--title", "Overview", "--json"]
+    answers = {"question": "How are we?", "decision": "Which.", "action": "Ask."}
+    given = [word for name, text in answers.items() for word in (f"--{name}", text)]
+    argv = ["page", "add", path, "--title", "Overview", *given, "--json"]
     result = runner.invoke(app, [*argv, "--dry-run"])
     assert result.exit_code == 0, result.output
     assert "+page: Overview" in json.loads(result.output)["diff"]
@@ -581,7 +583,11 @@ def test_blocks_list_and_page_commands(page_project: Path, path: str) -> None:
     result = runner.invoke(app, argv)
     assert result.exit_code == 0, result.output
     document = yaml.safe_load((page_project / "pages/guides/overview.yml").read_text())
-    assert document == {"page": "Overview", "sections": [{"blocks": []}]}
+    assert document == {
+        "page": "Overview",
+        "about": [answers],
+        "sections": [{"blocks": []}],
+    }
     result = runner.invoke(app, ["page", "list", "--json"])
     assert result.exit_code == 0, result.output
     listed = json.loads(result.output)["pages"]
@@ -781,6 +787,30 @@ def test_a_custom_blocks_link_names_an_entity_page(
     assert problem.code == "pages.unknown_page"
     assert problem.field.endswith(".custom.link") and problem.value == link
     assert problem.suggestion == "partners/[partner]"
+
+
+def test_a_custom_blocks_links_name_entity_pages(page_project: Path) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_text("document.body.textContent = 1;")
+
+    def linked(*to: str) -> list[dict[str, object]]:
+        custom = {
+            "script": "step_chart",
+            "datasets": ["sales"],
+            "link": "partners/[partner]",
+            "links": list(to),
+        }
+        return [{"custom": custom}]
+
+    write_page(page_project, linked("partners/[partner]"))
+    assert findings(page_project) == []
+    # Each page is checked as `link` is: a typo and a page with no key both refuse.
+    for wrong in ("partners/[partnr]", "partners/overview"):
+        write_page(page_project, linked("partners/[partner]", wrong))
+        [problem] = findings(page_project)
+        assert problem.code == "pages.unknown_page"
+        assert problem.field.endswith(".custom.links.1") and problem.value == wrong
+        assert problem.suggestion == "partners/[partner]"
 
 
 def test_blocks_refuse_unshipped_file_types_without_reading(page_project: Path) -> None:

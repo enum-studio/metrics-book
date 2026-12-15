@@ -65,6 +65,7 @@ FILE = serve_tables_child.FILE
 # columns, so this file's own do not matter.
 EMPTY = "empty.parquet"
 RECORD_KEY = "served_tables"
+STATE_KEY = "served_tables_state"
 CHILD_SCRIPT = Path(serve_tables_child.__file__)
 # A table file measured 0.93 to 1.8 times its marts' Parquet; twice leaves room.
 ROOM_PER_PARQUET_BYTE = 2
@@ -132,6 +133,15 @@ def inode_state(path: Path) -> tuple[int, int, int, int, int]:
         info.st_mtime_ns,
         info.st_ctime_ns,
     )
+
+
+def sealed_state(record: Mapping[str, Any]) -> tuple[int, ...] | None:
+    """The table file's inode state as publish sealed it. None for a run published
+    before the record held one."""
+    state = record.get(STATE_KEY)
+    if not isinstance(state, list) or [type(item) for item in state] != [int] * 5:
+        return None
+    return tuple(state)
 
 
 def alone(path: Path) -> bool:

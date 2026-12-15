@@ -460,6 +460,9 @@ services:
       # Unset, one pipeline's ceiling is half the scratch disk's free space
       # above the floor when it starts, at least 8 GiB (mb sizing show).
       LOAD_SCRATCH_CEILING_BYTES: ${LOAD_SCRATCH_CEILING_BYTES:-}
+      # The most the map_tiles job downloads and keeps in Postgres for the
+      # places the pages' maps name (docs/decisions/map_tiles.md).
+      MAP_TILES_MAX_BYTES: ${MAP_TILES_MAX_BYTES:-1073741824}
       # The lake's folder on the build volume, and the most bytes publish reads
       # from its catalog (docs/specs/2026-12-09-ducklake-marts.md, D14).
       LAKE_URI: ${LAKE_URI:-file:///data/build/lake}

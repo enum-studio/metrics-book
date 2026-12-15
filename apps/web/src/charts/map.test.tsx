@@ -4,13 +4,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScatterSeriesOption } from "echarts/charts";
 import type { GeoOption } from "./geo";
-import MapChart, {
-  basemapColours,
-  categoryColours,
-  mapOption,
-  NO_LAYOUT,
-} from "./map";
+import MapChart, { basemapColours, mapOption, NO_LAYOUT } from "./map";
 import {
+  categoryColours,
   clusterPoints,
   fitBounds,
   HEAT,

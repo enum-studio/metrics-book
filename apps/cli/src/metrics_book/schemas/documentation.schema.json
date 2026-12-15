@@ -8,7 +8,8 @@
     "metric": { "$ref": "#/$defs/template" },
     "dataset": { "$ref": "#/$defs/template" },
     "model": { "$ref": "#/$defs/template" },
-    "source": { "$ref": "#/$defs/template" }
+    "source": { "$ref": "#/$defs/template" },
+    "page": { "$ref": "#/$defs/template" }
   },
   "$defs": {
     "template": {
@@ -38,7 +39,7 @@
               },
               "required": { "type": "boolean" },
               "applies_to": {
-                "description": "A tag the resource carries, such as unit:money.",
+                "description": "A tag the resource carries, such as unit:money, or a label of a page, such as label:sales.",
                 "type": "string",
                 "pattern": "^[a-z][a-z_]*:[a-z0-9_.]{1,60}$"
               }

@@ -1,3 +1,4 @@
+import { accessRolesQuery } from "../admin/access";
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it } from "vitest";
 import { finishSignOut } from "../settings/connections";
@@ -214,6 +215,12 @@ it("never keeps the admin screens or a query read as static", async () => {
   client.setQueryData(["me"], ada);
   for (const head of ["audit", "people", "access", "service-accounts"])
     client.setQueryData([head], { rows: [] });
+  client.setQueryData(accessRolesQuery.queryKey, {
+    datasets: 0,
+    restricted_datasets: 0,
+    truncated: false,
+    roles: [],
+  });
   await client.query({
     queryKey: ["catalog", "metric", "net_sales"],
     queryFn: () => ({ name: "net_sales" }),

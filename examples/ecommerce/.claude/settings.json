@@ -18,6 +18,8 @@
       "Bash(uv run mb secrets start*)",
       "Bash(mb secrets provision*)",
       "Bash(uv run mb secrets provision*)",
+      "Bash(mb secrets status*)",
+      "Bash(uv run mb secrets status*)",
       "Bash(*mb *access *suspend*)",
       "Bash(*mb *access *create*)",
       "Bash(*mb *access *edit*)",
@@ -44,6 +46,7 @@
       "Bash(*mb *secrets*provision*)",
       "Bash(*mb *secrets*start*)",
       "Bash(*mb *secrets*remove*)",
+      "Bash(*mb *secrets*status*)",
       "Bash(*metrics_book *secrets *)"
     ],
     "deny": [

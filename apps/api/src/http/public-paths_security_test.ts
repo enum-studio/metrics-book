@@ -83,6 +83,7 @@ const deps = {
   adminPeople: {
     title: unreachable,
     people: unreachable,
+    accessRoles: unreachable,
     accessTest: unreachable,
     serviceAccounts: unreachable,
     policyTagPeople: unreachable,
@@ -221,6 +222,7 @@ const deps = {
     failingTests: unreachable,
     resource: unreachable,
   },
+  mapTiles: { index: unreachable, tile: unreachable },
   modelPreviews: { get: unreachable },
   modelProfiles: { get: unreachable, request: unreachable },
   search: createSearchService({
@@ -772,6 +774,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/access/changes",
   "/api/v1/admin/access/invitations",
   "/api/v1/admin/access/password-links",
+  "/api/v1/admin/access/roles",
   "/api/v1/admin/audit",
   "/api/v1/admin/connections",
   "/api/v1/admin/connections/:id",
@@ -795,6 +798,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/brand.schema.json",
   "/api/v1/cache",
   "/api/v1/catalog/models",
+  "/api/v1/catalog/models/:name/pages",
   "/api/v1/catalog/models/:name/preview",
   "/api/v1/catalog/models/:name/profile",
   "/api/v1/catalog/models/:name/sql",
@@ -817,6 +821,8 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/labels",
   "/api/v1/labels/:name",
   "/api/v1/lineage/:node",
+  "/api/v1/map-tiles",
+  "/api/v1/map-tiles/:version/:z/:x/:y",
   "/api/v1/me",
   "/api/v1/me/alert-recipients",
   "/api/v1/me/alerts",
@@ -876,7 +882,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/pages/:path{.+}/preview",
   "/api/v1/pages/:path{.+}/read",
   "/api/v1/quality",
-  "/api/v1/quality/:kind/:key",
+  "/api/v1/quality/:kind/:key{.+}",
   "/api/v1/query",
   "/api/v1/query-results/:csv_id{[^\\x2f]+\\.csv}",
   "/api/v1/query-results/:id",
@@ -959,7 +965,15 @@ describe("every REST endpoint", () => {
     // 143: /api/v1/admin/secrets and its hints. The walk above proves they
     // refuse without a credential, and services/secrets_security_test.ts who
     // gets what of either.
-    expect(paths.size).toBe(143);
+    // 144 and 145: /api/v1/map-tiles and one of its tiles, the street map of the
+    // places the pages name; rest/map-tiles_security_test.ts proves who reads them.
+    // 146: /api/v1/admin/access/roles, the project's roles and what each opens.
+    // The walk above proves it refuses without a credential, and
+    // services/admin-people_security_test.ts that only an admin reads it.
+    // 147: /api/v1/catalog/models/:name/pages, the pages that use a model. The
+    // walk above proves it refuses without a credential, and
+    // services/catalog-facts_security_test.ts which pages it names to whom.
+    expect(paths.size).toBe(147);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1016,7 +1030,7 @@ describe("every REST endpoint", () => {
     expect(paths.has("/api/v1/book")).toBe(true);
     expect(paths.has("/api/v1/book/areas/:area")).toBe(true);
     expect(paths.has("/api/v1/quality")).toBe(true);
-    expect(paths.has("/api/v1/quality/:kind/:key")).toBe(true);
+    expect(paths.has("/api/v1/quality/:kind/:key{.+}")).toBe(true);
 
     for (const path of [
       "top",
@@ -1086,7 +1100,8 @@ it("walks every route group mounted by app.ts", () => {
     catalogRoutes: "/api/v1/catalog/tree",
     modelSqlRoutes: "/api/v1/catalog/models/:name/sql",
     modelTestsRoutes: "/api/v1/catalog/models/:name/tests",
-    qualityRoutes: "/api/v1/quality/:kind/:key",
+    qualityRoutes: "/api/v1/quality/:kind/:key{.+}",
+    mapTileRoutes: "/api/v1/map-tiles/:version/:z/:x/:y",
     modelPreviewRoutes: "/api/v1/catalog/models/:name/preview",
     modelProfileRoutes: "/api/v1/catalog/models/:name/profile",
     metricValuesRoutes: "/api/v1/metrics/:name/values",

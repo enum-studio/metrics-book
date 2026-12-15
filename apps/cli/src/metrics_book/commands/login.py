@@ -25,8 +25,8 @@ def command(
             "--scopes",
             "--scope",
             help=(
-                "Request ops:write or access:write separately, "
-                "with fresh device approval."
+                "Request ops:write, access:write or secrets:read separately, "
+                "with fresh device approval. Each lasts at most one hour."
             ),
         ),
     ] = None,

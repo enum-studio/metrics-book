@@ -316,6 +316,60 @@ it("lists only the pages a person may view and drops an emptied group", async ()
   ]);
 });
 
+it("names a team by its home's heading, to its members and admins only", async () => {
+  const names = async (roles: string[]) => {
+    const built = build([]);
+    const app = application(built.auth, real);
+    return (await body(await get(app, "/shell", await signIn(built, roles))))
+      .team_names;
+  };
+  await migrator.query(
+    `insert into team_home (role, heading, updated_by) values
+      ('finance_viewer', 'Money team', 'test'), ('other_lens', 'Other lens', 'test'),
+      ('viewer', 'Everyone', 'test')`,
+  );
+  try {
+    expect(await names(["admin"])).toEqual({
+      finance_viewer: "Money team",
+      other_lens: "Other lens",
+    });
+    expect(await names(["finance_viewer", "viewer"])).toEqual({
+      finance_viewer: "Money team",
+    });
+    expect(await names(["viewer"])).toBeUndefined();
+    // Only people have a home, so nobody else learns its heading.
+    const service = createPageService({
+      pages: catalog,
+      pool,
+      authorizer: real,
+      catalog: datasets,
+      catalogService: createCatalogService({
+        commit: "0000000000000000000000000000000000000000",
+        catalog: datasets,
+        pool,
+        authorizer: real,
+        audit,
+      }),
+      audit,
+    });
+    for (const kind of ["service_account", "anonymous"] as const)
+      expect(
+        await service.getShell({
+          kind,
+          id: kind,
+          roles: ["admin", "finance_viewer"],
+          attributes: {},
+          via: "api",
+          client_id: null,
+        }),
+      ).not.toHaveProperty("team_names");
+  } finally {
+    await migrator.query(
+      "delete from team_home where role in ('finance_viewer','other_lens','viewer')",
+    );
+  }
+});
+
 it("lists only the key numbers whose dataset the reader may describe, the demo's visitor included", async () => {
   const built = build([]);
   // One sales metric (orders) and one finance metric (margins, restricted).
@@ -2092,4 +2146,34 @@ it("lists a project guide in the Guides tree and in get_page(guides) only to the
     [`guides\\_${tag}%`],
   );
   expect(audited.rows).toEqual([{ decision: "allow" }, { decision: "allow" }]);
+});
+
+it("says what a report is for only to a reader who may open it", async () => {
+  const built = build([]);
+  const secret = "Which partner do we drop?";
+  const about = [
+    [
+      {
+        section: "question",
+        name: "Question",
+        origin: "core" as const,
+        text: secret,
+      },
+    ],
+  ];
+  const app = application(built.auth, real, {
+    ...catalog,
+    pages: catalog.pages.map((each) =>
+      each.path === "finance/margins" ? { ...each, about } : each,
+    ),
+  });
+  const viewer = await signIn(built, ["viewer"]);
+  for (const path of ["/pages/finance/margins", "/shell", "/pages/overview"])
+    expect(await (await get(app, path, viewer)).text(), path).not.toContain(
+      secret,
+    );
+  const finance = await signIn(built, ["finance_viewer"]);
+  expect(
+    (await body(await get(app, "/pages/finance/margins", finance))).about,
+  ).toEqual(about);
 });

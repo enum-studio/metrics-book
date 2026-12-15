@@ -1,16 +1,17 @@
 """Only reviewed fields on a current physical model can be sampled."""
 
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 from uuid import UUID
 
 import duckdb
 import pytest
 
+from metrics_book_runner.catalog import model_preview as preview_module
 from metrics_book_runner.catalog.graph import (
     Edge,
     Graph,
@@ -27,9 +28,10 @@ from metrics_book_runner.catalog.model_preview import (
     raw_preview_relations,
     reviewed_preview_scope,
 )
-from metrics_book_runner.jobs.catalog import encoded_previews
+from metrics_book_runner.context import JobContext, LockLost
+from metrics_book_runner.jobs.catalog import Stretches, encoded_previews
+from metrics_book_runner.warehouses import WarehouseError, native
 from metrics_book_runner.warehouses import duckdb as warehouse_module
-from metrics_book_runner.warehouses import native
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation
 
@@ -327,23 +329,31 @@ def test_every_model_takes_the_first_twelve_fields_no_flag_keeps_out() -> None:
     assert every_model(manifest, catalog, graph) == {}
 
 
+class Child:
+    """A child whose reader times out on orders_1."""
+
+    def call(self, _: str, descriptor: dict[str, Any], __: str) -> object:
+        if descriptor["alias"] == "orders_1":
+            raise native.WarehouseRefusalError("warehouse_child_timeout", 30_000)
+        return [["paid"]]
+
+
 def test_a_failed_batch_keeps_the_previews_of_the_others(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     opened: list[int] = []
 
-    class Child:
-        def call(self, _: str, descriptor: dict[str, Any], __: str) -> object:
-            if descriptor["alias"] == "orders_1":
-                raise native.WarehouseRefusalError("warehouse_child_timeout", 30_000)
-            return [["paid"]]
+    def side_by_side(_: list[str], count: int, work: Callable[[Child], None]) -> int:
+        refused = 0
+        for _session in range(count):
+            opened.append(count)
+            try:
+                work(Child())
+            except native.WarehouseRefusalError:
+                refused += 1
+        return refused
 
-    @contextmanager
-    def session(_: list[str]) -> Iterator[Child]:
-        opened.append(1)
-        yield Child()
-
-    monkeypatch.setattr(native, "session", session)
+    monkeypatch.setattr(native, "side_by_side", side_by_side)
     monkeypatch.setattr(warehouse_module, "PREVIEW_BATCH", 2)
     warehouse = DuckdbWarehouse(
         build_path=tmp_path / "build.duckdb", marts=tmp_path / "marts"
@@ -357,7 +367,263 @@ def test_a_failed_batch_keeps_the_previews_of_the_others(
     assert warehouse.read_model_previews(relations) == {
         f"orders_{n}": [["paid"]] for n in (0, 2, 3, 4)
     }
-    assert len(opened) == 3
+    assert opened == [1, 1, 1]
+
+    # Two at once share their batches: only the sample the refused one was
+    # reading is lost, and the time it took is still known.
+    opened.clear()
+    monkeypatch.setattr(warehouse_module, "preview_sessions", lambda _: 2)
+    monkeypatch.setattr(warehouse_module, "PREVIEW_SHARE", 1)
+    took: dict[str, int] = {}
+    assert set(warehouse.read_model_previews(relations, took)) == {
+        f"orders_{n}" for n in (0, 2, 3, 4)
+    }
+    assert opened == [2, 2, 1]
+    assert set(took) == set(relations)
+    assert all(type(each) is int for each in took.values())
+
+    # The rest of the round's sessions read on, and the limit ends the read there.
+    opened.clear()
+    monkeypatch.setattr(warehouse_module, "PREVIEW_REFUSALS", 1)
+    assert set(warehouse.read_model_previews(relations)) == {
+        "orders_0",
+        "orders_2",
+        "orders_3",
+    }
+
+
+def test_a_refused_round_costs_one_refusal_and_its_unread_models_come_last(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slow = {"orders_0", "orders_1", "orders_2"}
+    opened: list[int] = []
+    asked: list[str] = []
+
+    class Reader:
+        def call(self, _: str, descriptor: dict[str, Any], __: str) -> object:
+            asked.append(descriptor["alias"])
+            if descriptor["alias"] in slow:
+                raise native.WarehouseRefusalError("warehouse_child_timeout", 30_000)
+            return [["paid"]]
+
+    def side_by_side(_: list[str], count: int, work: Callable[[Reader], None]) -> int:
+        opened.append(count)
+        refused = 0
+        for _session in range(count):
+            try:
+                work(Reader())
+            except native.WarehouseRefusalError:
+                refused += 1
+        return refused
+
+    monkeypatch.setattr(native, "side_by_side", side_by_side)
+    monkeypatch.setattr(warehouse_module, "preview_sessions", lambda _: 3)
+    monkeypatch.setattr(warehouse_module, "PREVIEW_BATCH", 2)
+    monkeypatch.setattr(warehouse_module, "PREVIEW_SHARE", 1)
+    monkeypatch.setattr(warehouse_module, "PREVIEW_REFUSALS", 2)
+    warehouse = DuckdbWarehouse(
+        build_path=tmp_path / "build.duckdb", marts=tmp_path / "marts"
+    )
+    names = [f"orders_{n}" for n in range(12)]
+    relations = {
+        name: ModelPreviewRelation(
+            name, "staging", name, ("status",), RUN, False, False
+        )
+        for name in names
+    }
+    assert set(warehouse.read_model_previews(relations)) == set(names) - slow
+    assert opened == [3, 3, 3]
+    # Every model was asked for once, the first round's unread ones at the end.
+    assert asked == [*names[:3], *names[6:], *names[3:6]]
+
+    # Rounds that are refused still end the read.
+    slow.update(names)
+    asked.clear()
+    assert warehouse.read_model_previews(relations) == {}
+    assert asked == [*names[:3], *names[6:9]]
+
+
+def test_a_preview_that_needs_to_spill_gives_no_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = tmp_path / "build.duckdb"
+    (tmp_path / "marts").mkdir()
+    with duckdb.connect(str(build)) as connection:
+        connection.execute("create schema staging")
+        connection.execute(
+            "create view staging.orders as select * from ("
+            "select repeat(md5(i::varchar), 8) as status, i as place "
+            "from range(600000) t(i) order by status offset 500000)"
+        )
+    warehouse = DuckdbWarehouse(build_path=build, marts=tmp_path / "marts")
+    relation = ModelPreviewRelation(
+        "orders", "staging", "orders", ("status", "place"), RUN, False, False
+    )
+    # A working directory DuckDB could spill to, unlike the container's.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(warehouse_module, "DUCKDB_MEMORY_LIMIT", "64MiB")
+    assert warehouse._read_model_preview(relation.descriptor, RUN) is None
+
+
+def test_previews_read_side_by_side_are_the_ones_read_one_by_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = tmp_path / "build.duckdb"
+    (tmp_path / "marts").mkdir()
+    with duckdb.connect(str(build)) as connection:
+        connection.execute("create schema staging")
+        for n in range(6):
+            connection.execute(
+                f"create view staging.orders_{n} as select i % {n + 2} as status, "
+                "row_number() over (order by i desc) as place from range(5000) t(i)"
+            )
+        # It fails in the child, which answers without saying why.
+        connection.execute(
+            "create view staging.orders_6 as "
+            "select cast('private' as integer) as status, 1 as place"
+        )
+    warehouse = DuckdbWarehouse(build_path=build, marts=tmp_path / "marts")
+    relations = {
+        f"orders_{n}": ModelPreviewRelation(
+            f"orders_{n}",
+            "staging",
+            f"orders_{n}",
+            ("status", "place"),
+            RUN,
+            False,
+            False,
+        )
+        for n in range(7)
+    }
+    monkeypatch.setattr(warehouse_module, "PREVIEW_SHARE", 1)
+    alone = warehouse.read_model_previews(relations)
+    assert set(alone) == set(relations) - {"orders_6"}
+    assert all(len(rows) == 50 for rows in alone.values())
+    monkeypatch.setattr(warehouse_module, "preview_sessions", lambda _: 3)
+    assert warehouse.read_model_previews(relations) == alone
+
+
+def test_preview_sessions_fit_the_containers_cpus_and_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DUCKDB_HEADROOM_BYTES", raising=False)
+    with duckdb.connect() as connection:
+        ((cpus,),) = connection.execute("select current_setting('threads')").fetchall()
+
+    def sessions(memory_mib: int) -> int:
+        (tmp_path / "memory.max").write_text(str(memory_mib * 2**20))
+        return warehouse_module.preview_sessions(tmp_path)
+
+    # The container's default gives a build 1,536 MiB, which one session takes.
+    assert sessions(2560) == 1
+    assert sessions(12 * 1024) == min(cpus, 6)
+    assert sessions(1024 * 1024) == cpus
+    # No readable limit, and a headroom a build would refuse: one at a time.
+    assert warehouse_module.preview_sessions(tmp_path / "absent") == 1
+    monkeypatch.setenv("DUCKDB_HEADROOM_BYTES", "none")
+    assert sessions(12 * 1024) == 1
+
+
+@pytest.mark.parametrize("refusal", [None, WarehouseError("holds 'private'")])
+def test_the_samples_step_records_counts_and_times_and_no_value(
+    monkeypatch: pytest.MonkeyPatch, refusal: Exception | None
+) -> None:
+    names = [f"orders_{n}" for n in range(7)]
+    relations = {
+        f"dbt_model:{name}": ModelPreviewRelation(
+            name, "staging", name, ("status",), RUN, False, False
+        )
+        for name in names
+    }
+
+    def read(
+        asked: dict[str, ModelPreviewRelation], milliseconds: dict[str, int]
+    ) -> dict[str, list[list[str]]]:
+        for number, model in enumerate(list(asked)[:6]):
+            milliseconds[model] = number
+        if refusal is not None:
+            raise refusal
+        return {model: [["private"]] for model in list(asked)[:5]}
+
+    monkeypatch.setattr(preview_module, "configured_models", lambda *_, **__: {"a": ()})
+    monkeypatch.setattr(
+        preview_module,
+        "replay_publications",
+        lambda _: [SimpleNamespace(run_id=RUN, marts=())],
+    )
+    monkeypatch.setattr(preview_module, "stable_model_build", lambda *_: True)
+    monkeypatch.setattr(preview_module, "stable_raw_packages", lambda *_: {"sample"})
+    monkeypatch.setattr(
+        preview_module, "model_preview_relations", lambda *_, **__: relations
+    )
+    monkeypatch.setattr(preview_module, "raw_preview_relations", lambda *_, **__: {})
+    context = SimpleNamespace(
+        project=SimpleNamespace(
+            root=Path(),
+            stack=SimpleNamespace(
+                model_previews={}, raw_previews={}, publish_model_previews=False
+            ),
+        ),
+        git_sha="sha",
+        connection=SimpleNamespace(
+            execute=lambda *_: SimpleNamespace(fetchone=lambda: ("sha",))
+        ),
+        warehouse=SimpleNamespace(
+            current_run=lambda: RUN,
+            read_model_previews=read,
+        ),
+    )
+    detail: dict[str, object] = {}
+    samples = preview_module.collect_model_previews(
+        cast(JobContext, context),
+        {},
+        {},
+        Graph(),
+        {model: () for model in relations},
+        synthetic=True,
+        detail=detail,
+    )
+    assert len(samples) == (5 if refusal is None else 0)
+    assert detail == {
+        "models": 7,
+        "read": 6,
+        **({"without_sample": 2} if refusal is None else {"cause": "WarehouseError"}),
+        "slowest": [
+            {"model": f"dbt_model:orders_{n}", "ms": n} for n in (5, 4, 3, 2, 1)
+        ],
+    }
+
+
+def test_each_stretch_of_the_catalog_job_is_one_step(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    recorded: list[tuple[str, str, object]] = []
+
+    def record_step(name: str, kind: str, **step: Any) -> None:
+        assert kind == "lineage" and type(step["wall_ms"]) is int
+        if name == "lost":
+            raise LockLost(name)
+        recorded.append((name, step["status"], step["detail"]))
+
+    stretches = Stretches(cast(JobContext, SimpleNamespace(record_step=record_step)))
+    stretches.start("first")
+    stretches.detail["models"] = 2
+    stretches.start("second")
+    stretches.finish("skipped")
+    stretches.start("third")
+    stretches.fail(ValueError("holds 'private'"))
+    # Nothing runs now, so nothing is recorded twice.
+    stretches.fail(ValueError())
+    stretches.finish()
+    assert recorded == [
+        ("first", "passed", {"models": 2}),
+        ("second", "skipped", {}),
+        ("third", "failed", {"cause": "ValueError"}),
+    ]
+    # An error is never replaced by the failure to record it.
+    stretches.start("lost")
+    stretches.fail(ValueError())
+    assert "catalog_step_not_recorded" in capsys.readouterr().err
 
 
 def test_the_versions_of_one_model_get_no_preview_scope() -> None:

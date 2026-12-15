@@ -182,13 +182,15 @@ Each decision says when it stops being right.
   username is not shown. Stops being right if a vendor's last 4 are not shown
   in its dashboard, or a credential gets short enough that 4 characters
   narrow a search.
-- **The person's approval is the control for `set`, `copy`, `generate`, `run`
-  and `remove`.** `Bash(mb *)` is allowed in a project, so each of these has an
+- **The person's approval is the control for `set`, `copy`, `generate`, `run`,
+  `remove` and `status`.** `Bash(mb *)` is allowed in a project, so each of these has an
   ask rule in the Claude Code settings (`Bash(mb secrets run*)` and the `uv run mb`
   form), a `prompt` rule in Codex's, and no allow rule in Cursor's, whose CLI
   asks for any shell command its allow list does not name. `remove` rewrites an
   encrypted file, and its `--dry-run` asks too, because the rules match the
-  command's opening words. `run` can run any command, as the user, with the
+  command's opening words. `status` changes nothing, and asks because it puts a
+  deployment's secret names in front of the agent; `mb login --scopes` asks too.
+  `run` can run any command, as the user, with the
   user's files readable: the exclusion of the
   core's names and the redaction catch a slip, not an attack. It runs with a
   fresh empty `HOME`, so it finds no age key under `~/.config` and no Infisical
@@ -313,13 +315,26 @@ code.
 
 ### Who reads the reports
 
-`apps/api/src/services/secrets.ts` serves two routes and two Ops checks. No
-screen uses the routes yet.
+`apps/api/src/services/secrets.ts` serves two routes and two Ops checks. The
+Secrets page in Settings uses both routes, and `mb secrets status` the names
+alone.
 
 - **The floor is in code, the levels in policy.** `secretsRefusal` refuses every
-  caller but a person in their own browser session, whatever a policy says. It is
-  the one place that a later scope for `mb` joins. Cerbos then decides the three
-  levels (`docs/decisions/access.md`, "Who sees the stack's secrets").
+  caller but a person in their own browser session, and for the names that
+  person's `mb` with `secrets:read`, whatever a policy says. Cerbos then decides
+  the three levels (`docs/decisions/access.md`, "Who sees the stack's secrets").
+- **`mb` gets a scope of its own, for an hour.** `mb login --scopes secrets:read`
+  asks the person in the browser. The data login does not include it, so an agent
+  with that login reads no secret name. Nor does `access:write`: changing who has
+  access and reading which vendors a project uses are two decisions. The rules
+  are in [Sign-in and sessions](auth.md#restricted-scopes).
+- **`mb` never gets a hint.** `mb secrets show` gives the CLI's own to whoever
+  holds the provider's credential. A hint from the deployment stays in the
+  browser, where no agent reads it by default.
+- **`mb secrets status` exits 0 whatever it finds**, and 1 only when refused. A
+  report can be forged, so an exit code that followed it would let one stop or
+  pass a script. `mb secrets check` reads the provider and fails on a missing
+  secret.
 - **The api's own catalog is the list.** A report adds state to a name in git and
   nothing else, so a forged one cannot add a name, and removing `hint: last4`
   hides the hint when the api is deployed.

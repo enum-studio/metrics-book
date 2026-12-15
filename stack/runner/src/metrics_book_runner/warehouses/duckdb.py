@@ -23,10 +23,12 @@ import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
@@ -43,6 +45,7 @@ from metrics_book.dbt_profile import (
     DUCKDB_HEADROOM_SETTING,
     DUCKDB_LOCK,
     DUCKDB_MEMORY_LIMIT,
+    container_memory_limit,
     duckdb_memory_limit,
 )
 from metrics_book.output.codes import (
@@ -52,6 +55,7 @@ from metrics_book.output.codes import (
     SERVING_MANIFEST_UNSUPPORTED,
     SERVING_RETIREMENT_UNREADABLE,
 )
+from metrics_book.output.refusal import RefusalError
 from metrics_book.project import WarehouseConfig
 from metrics_book_runner import identity
 from metrics_book_runner.artifacts import (
@@ -183,11 +187,17 @@ MARKER_MODE = 0o644
 # Metadata refresh and the final commit share one transaction. Give large prunes
 # ten minutes while still bounding a native wait on step-written bytes.
 PRUNE_TIMEOUT_SECONDS = 600
-# Row previews one child session of at most 30 seconds reads, and how many
-# sessions may fail before the rest are left out. Failures hold the build lock
-# for at most two minutes; sessions that answer hold it as long as they read.
+# Row previews one child session of at most 30 seconds reads, and how many rounds
+# of sessions side by side may hold a refused one before the rest are left out.
+# Refused rounds hold the build lock for at most two minutes; rounds that answer
+# hold it as long as they read.
 PREVIEW_BATCH = 32
 PREVIEW_REFUSALS = 4
+# What one of the sessions read side by side can take of the container: DuckDB's
+# DUCKDB_MEMORY_LIMIT and 256 MiB for the Python process around it.
+PREVIEW_SESSION_MIB = int(DUCKDB_MEMORY_LIMIT.removesuffix("MiB")) + 256
+# The fewest previews worth starting another child for.
+PREVIEW_SHARE = 8
 
 
 @dataclass
@@ -205,6 +215,8 @@ class Built:
     folders: dict[str, int] = field(default_factory=dict)
     # The size and digest of the marts as tables, as the record carries them.
     tables: dict[str, object] | None = None
+    # Their file's inode state, taken when that digest was.
+    tables_state: tuple[int, ...] | None = None
 
 
 @contextmanager
@@ -944,6 +956,47 @@ def _decode_profile_batches(
     return result
 
 
+def preview_sessions(cgroup: Path) -> int:
+    """How many preview sessions run side by side: one for each CPU, as DuckDB
+    counts them, as long as together they stay inside the memory a build's DuckDB
+    may use. One where the container has no readable memory limit."""
+    try:
+        if container_memory_limit(cgroup) is None:
+            return 1
+        memory = int(duckdb_memory_limit(cgroup).removesuffix("MiB"))
+    except RefusalError:
+        # A build refuses this setting; a preview must not fail the catalog.
+        return 1
+    with duckdb.connect() as connection:
+        row = connection.execute("select current_setting('threads')").fetchone()
+    assert row is not None
+    return max(1, min(int(row[0]), memory // PREVIEW_SESSION_MIB))
+
+
+def read_waiting_previews(
+    waiting: deque[tuple[str, ModelPreviewRelation]],
+    result: dict[str, PreviewRows],
+    milliseconds: dict[str, int],
+    child: native.NativeSession,
+) -> None:
+    while True:
+        try:
+            model_id, relation = waiting.popleft()
+        except IndexError:
+            return
+        started = time.monotonic()
+        try:
+            value = child.call(
+                "model_preview", relation.descriptor, relation.publication_run
+            )
+        finally:
+            # Timed here, so the child has no number of its own to send.
+            milliseconds[model_id] = round((time.monotonic() - started) * 1000)
+        rows = preview_rows(value, len(relation.columns))
+        if rows is not None:
+            result[model_id] = rows
+
+
 class DuckdbWarehouse(PruningWarehouse):
     type = "duckdb"
     sql_dialect = "duckdb"
@@ -985,28 +1038,32 @@ class DuckdbWarehouse(PruningWarehouse):
             return child.call("sources", packages)
 
     def read_model_previews(
-        self, relations: Mapping[str, ModelPreviewRelation]
+        self,
+        relations: Mapping[str, ModelPreviewRelation],
+        milliseconds: dict[str, int] | None = None,
     ) -> dict[str, PreviewRows]:
         # One child session has one deadline, so a project that previews every
         # model reads in batches, and a slow sample costs only its own batch.
+        # Sessions side by side share the batches of one round: a session that
+        # is refused loses the sample it was reading, and the others read on.
+        # What a round leaves unread is read after everything else. A round's
+        # sessions end within the same 30 seconds, so it counts as one refusal.
         result: dict[str, PreviewRows] = {}
+        took = {} if milliseconds is None else milliseconds
         pending = list(relations.items())
+        at_once = preview_sessions(CGROUP_ROOT)
         refused = 0
         while pending and refused < PREVIEW_REFUSALS:
-            batch, pending = pending[:PREVIEW_BATCH], pending[PREVIEW_BATCH:]
-            try:
-                with native.session(self.native_configuration()) as child:
-                    for model_id, relation in batch:
-                        value = child.call(
-                            "model_preview",
-                            relation.descriptor,
-                            relation.publication_run,
-                        )
-                        rows = preview_rows(value, len(relation.columns))
-                        if rows is not None:
-                            result[model_id] = rows
-            except (native.WarehouseRefusalError, WarehouseError):
+            sessions = min(at_once, math.ceil(len(pending) / PREVIEW_SHARE))
+            size = sessions * PREVIEW_BATCH
+            waiting, pending = deque(pending[:size]), pending[size:]
+            if native.side_by_side(
+                self.native_configuration(),
+                sessions,
+                partial(read_waiting_previews, waiting, result, took),
+            ):
                 refused += 1
+                pending.extend(waiting)
         return result
 
     def defined_functions(self) -> frozenset[str] | None:
@@ -1097,13 +1154,15 @@ class DuckdbWarehouse(PruningWarehouse):
         config: dict[str, str | bool | int | float | list[str]] = {
             "threads": 1,
             "memory_limit": DUCKDB_MEMORY_LIMIT,
+            # An in-memory DuckDB spills to .tmp in the working directory, where
+            # two children side by side break each other's files. The jobs
+            # container's root is read-only, so there a spill fails anyway.
+            "max_temp_directory_size": "0B",
+            "temp_directory": "",
         }
         if profile:
             config.update(
-                threads=profile.threads,
-                memory_limit=f"{profile.memory_mib}MiB",
-                max_temp_directory_size="0B",
-                temp_directory="",
+                threads=profile.threads, memory_limit=f"{profile.memory_mib}MiB"
             )
         timeout_ms = profile.timeout_seconds * 1000 if profile else None
         try:
@@ -1491,9 +1550,8 @@ class DuckdbWarehouse(PruningWarehouse):
         pass
 
     def prepare_serving(self, manifest_path: Path, out_dir: Path) -> None:
-        # A volume can come back from a restore with other bytes, so a start reads
-        # the whole file against its record. Serving waits 5 seconds for the lock,
-        # so this runs before it; the manifest is replaced whole and read whole.
+        # Can read a file of several GB, and serving waits 5 seconds for the lock, so
+        # this runs before it; the manifest is replaced whole and read whole.
         self.check_serving()
         tables = self._checked_tables(self._current())
         with self.serving_lock():
@@ -1579,7 +1637,7 @@ class DuckdbWarehouse(PruningWarehouse):
         path = selected[1]
         if path == self._tables_path(selected[0]):
             # The observer asks every 30 seconds, and no uid 1001 process opens a
-            # file made from step-written Parquet. A start compares its digest.
+            # file made from step-written Parquet. A start checks it against its record.
             return not os.path.lexists(path) or path.lstat().st_size == 0
         try:
             return not os.path.lexists(path) or self._unpublished_catalog(path)
@@ -1743,7 +1801,11 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def _checked_tables(self, run: str) -> serve_tables.ServedTables | None:
         """The run's table file when its bytes are the ones its record names. None
-        serves the run's views over the same sealed Parquet instead."""
+        serves the run's views over the same sealed Parquet instead.
+
+        A file whose inode is as publish sealed it has the bytes publish hashed: any
+        write, restore or copy since gives it another change time, which no process
+        in these containers can set. Any other file is read whole."""
         if run == UNPUBLISHED:
             return None
         root = self.marts.resolve()
@@ -1751,11 +1813,16 @@ class DuckdbWarehouse(PruningWarehouse):
             refuse_unless_run_id(run)
             path = self._tables_path(run)
             with directory((root / run).absolute()) as parent:
-                known = serve_tables.recorded(read_publication(parent))
+                record = read_publication(parent)
+            known = serve_tables.recorded(record)
             if known is None:
                 return None
             size, digest = known
             before = serve_tables.inode_state(path)
+            checked = serve_tables.ServedTables(run, path, before)
+            if before == serve_tables.sealed_state(record) and checked.unchanged():
+                self._trusted_file(path)
+                return checked
             with directory(root.absolute()) as folder:
                 found = self._copy(
                     "hash",
@@ -1772,7 +1839,6 @@ class DuckdbWarehouse(PruningWarehouse):
                     ],
                     identity.current_uid(),
                 )
-            checked = serve_tables.ServedTables(run, path, before)
             (measured,) = found.values()
             if measured["sha256"] != digest:
                 reason = "digest"
@@ -2347,8 +2413,9 @@ class DuckdbWarehouse(PruningWarehouse):
         staging_name: str,
         folders: dict[str, int],
         marts: Mapping[str, lake.LakeMart],
-    ) -> dict[str, object]:
+    ) -> tuple[dict[str, object], tuple[int, ...]]:
         """Writes the staged marts again as one file of DuckDB tables, beside them.
+        Answers its size and digest, and its inode state from before anything read it.
 
         A uid 1000 child parses the Parquet and writes the file; the supervisor
         copies it, as it copies a lake file, and a second child lists the copy."""
@@ -2384,14 +2451,12 @@ class DuckdbWarehouse(PruningWarehouse):
                     # what a publish captures from the lake.
                     max_bytes=size,
                 )
-        serve_tables.refuse_other_contents(
-            marts,
-            generation / serve_tables.FOLDER / serve_tables.FILE,
-            resources,
-        )
+        path = generation / serve_tables.FOLDER / serve_tables.FILE
+        state = serve_tables.inode_state(path)
+        serve_tables.refuse_other_contents(marts, path, resources)
         refuse_live_builders()
         (found,) = copied.values()
-        return {"size": found["size"], "sha256": found["sha256"]}
+        return {"size": found["size"], "sha256": found["sha256"]}, state
 
     @contextmanager
     def _generation(
@@ -2490,6 +2555,7 @@ class DuckdbWarehouse(PruningWarehouse):
             folders: dict[str, int] = {}
             digests: dict[str, list[str]] = {}
             served_tables: dict[str, object] | None = None
+            tables_state: tuple[int, ...] | None = None
             try:
                 if names:
                     refuse_live_builders()
@@ -2509,7 +2575,7 @@ class DuckdbWarehouse(PruningWarehouse):
                     digests = self._place_files(staged, folders, marts, exports, run_id)
                     if manifest is not None:
                         # Without a manifest there is no record to hold a digest.
-                        served_tables = self._place_tables(
+                        served_tables, tables_state = self._place_tables(
                             staged, staging_name, folders, marts
                         )
                 yield Built(
@@ -2521,6 +2587,7 @@ class DuckdbWarehouse(PruningWarehouse):
                     staging_name,
                     folders,
                     served_tables,
+                    tables_state,
                 )
             finally:
                 lake_generation.close_all(folders)
@@ -2673,6 +2740,7 @@ class DuckdbWarehouse(PruningWarehouse):
                     }
                     if built.tables is not None:
                         record[serve_tables.RECORD_KEY] = built.tables
+                        record[serve_tables.STATE_KEY] = built.tables_state
                 try:
                     self._install_generation(run_id, names, built, record)
                 except OSError as error:
@@ -3088,7 +3156,7 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def rollback(self, *, expected: tuple[str, str] | None = None) -> str:
         _, target = self.rollback_target() if expected is None else expected
-        # Outside the lock: the file is read whole, and serving waits 5 seconds.
+        # Outside the lock: the file can be read whole, and serving waits 5 seconds.
         tables = self._checked_tables(target)
         with self.serving_lock():
             retired = self._retired()

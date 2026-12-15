@@ -7,6 +7,7 @@ import {
   withStaticSessionLookup,
 } from "./impersonation-session.js";
 import type { AppEnv } from "../app.js";
+import { isMapTileRequest } from "../access/map-tile-path.js";
 import { isScreenPath } from "../spa/spa.js";
 import type { Ui } from "../services/ui.js";
 import { signInLanding } from "./sign-in-page.js";
@@ -58,10 +59,13 @@ function readOperation(method: string, path: string, ui: Ui) {
       "/api/v1/catalog/tree",
       "/api/v1/catalog/models",
       "/api/v1/catalog/models/folders",
+      // The street map's areas and districts: public OpenStreetMap data.
+      "/api/v1/map-tiles",
       "/api/v1/search",
       "/api/v1/reports",
     ].includes(path) ||
-    /^\/api\/v1\/(?:metrics\/[^/]+(?:\/values)?|datasets\/[^/]+|terms\/[^/]+|lineage\/[^/]+|curation\/teams\/[^/]+|reports\/.+\.html(?:\/(?:definition|preview))?|query-results\/[^/]+)$/.test(
+    isMapTileRequest(method, path) ||
+    /^\/api\/v1\/(?:metrics\/[^/]+(?:\/values)?|datasets\/[^/]+|terms\/[^/]+|lineage\/[^/]+|catalog\/models\/[^/]+\/pages|curation\/teams\/[^/]+|reports\/.+\.html(?:\/(?:definition|preview))?|query-results\/[^/]+)$/.test(
       path,
     ) ||
     // The usage chips and questions the person would see; the usage report,
@@ -99,6 +103,7 @@ function operationName(method: string, path: string) {
     "questions",
     "me",
     "shell",
+    "map-tiles",
     "admin",
     "ops",
   ].find(
@@ -187,17 +192,20 @@ export function impersonationGuard(
     const allowed =
       !c.req.header("authorization") &&
       readOperation(c.req.method, c.req.path, ui);
-    await auth.pool.query("select impersonation_record($1,$2,$3)", [
-      context.principal.connection?.id,
-      c.get("requestId"),
-      JSON.stringify({
-        action: "browser_operation",
-        resource_kind: "operation",
-        resource_id: operationName(c.req.method, c.req.path),
-        decision: allowed ? "allow" : "deny",
-        status: allowed ? "ok" : "access.impersonation_read_only",
-      }),
-    ]);
+    // A map view reads up to 40 tiles of public data: an allowed one leaves no
+    // record of its own. The index, read once per map, does.
+    if (!allowed || !isMapTileRequest(c.req.method, c.req.path))
+      await auth.pool.query("select impersonation_record($1,$2,$3)", [
+        context.principal.connection?.id,
+        c.get("requestId"),
+        JSON.stringify({
+          action: "browser_operation",
+          resource_kind: "operation",
+          resource_id: operationName(c.req.method, c.req.path),
+          decision: allowed ? "allow" : "deny",
+          status: allowed ? "ok" : "access.impersonation_read_only",
+        }),
+      ]);
     if (!allowed)
       return c.json(
         { error: "forbidden", code: "access.impersonation_read_only" },

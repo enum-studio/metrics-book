@@ -17,8 +17,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from metrics_book import __version__
+from metrics_book import __version__, page_about
 from metrics_book.conventions.load import load_conventions
+from metrics_book.dbt_rules.rules import model_layer
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 from metrics_book.project.domains import (
@@ -35,6 +36,7 @@ from metrics_book.project.model_domains import (
     own_domains,
     raw_table_node_id,
 )
+from metrics_book.project.pages import load_pages
 from metrics_book.quality.templates import (
     Documentation,
     Section,
@@ -49,7 +51,8 @@ FORMAT = 1
 FILE = "quality.json"
 DBT_PROJECT = "transform"
 # Q4: what each type adds to the project score.
-SHARES = {"metric": 0.4, "model": 0.25, "dataset": 0.2, "source": 0.15}
+# The project score divides by the shares of the types the project has.
+SHARES = {"metric": 0.4, "model": 0.25, "dataset": 0.2, "source": 0.15, "page": 0.15}
 BANDS = {"good": 80, "fair": 50}
 # Q1: points of each dimension, by type.
 POINTS: Mapping[str, Mapping[str, int]] = {
@@ -57,6 +60,7 @@ POINTS: Mapping[str, Mapping[str, int]] = {
     "dataset": {"documentation": 50, "ownership": 10, "tests": 20, "freshness": 20},
     "model": {"documentation": 45, "ownership": 10, "tests": 35, "freshness": 10},
     "source": {"documentation": 35, "ownership": 10, "tests": 20, "freshness": 35},
+    "page": {"documentation": 100},
 }
 GRAIN = re.compile(r"one row (?:per|for each|of)\b", re.IGNORECASE)
 HEADING = re.compile(r"\s*#{1,6}\s")
@@ -246,7 +250,10 @@ def _tests(
 
 
 def _key(tests: Sequence[tuple[str, str | None, Mapping[str, Any]]]) -> list[str]:
-    """Columns tested unique and not null, or a combination of them."""
+    """Columns tested unique and not null, or a combination tested unique.
+
+    The combination test groups by its columns, so it also finds two rows that
+    agree on an empty one: it proves the grain without a not_null on each."""
     unique = {c for n, c, _ in tests if n == "unique" and c}
     not_null = {c for n, c, _ in tests if n == "not_null" and c}
     keys = sorted(unique & not_null)
@@ -256,7 +263,6 @@ def _key(tests: Sequence[tuple[str, str | None, Mapping[str, Any]]]) -> list[str
             name == "unique_combination_of_columns"
             and isinstance(columns, list)
             and columns
-            and set(map(str, columns)) <= not_null
         ):
             keys.append("+".join(map(str, columns)))
     return keys
@@ -268,7 +274,7 @@ def _primary_key_named(
     declared: Sequence[str] = (),
 ) -> tuple[float, str]:
     """The key is named by an AML `primary_key: true` (`declared`), a dbt
-    primary_key constraint, or one column tested unique and not null."""
+    primary_key constraint, or the tested key of one or several columns."""
     if declared:
         return 1.0, f"primary_key: true on {declared[0]}"
     for constraint in node.get("constraints") or []:
@@ -277,10 +283,20 @@ def _primary_key_named(
     for name, column in (node.get("columns") or {}).items():
         if any(c.get("type") == "primary_key" for c in column.get("constraints") or []):
             return 1.0, f"primary_key constraint on {name}"
-    single = [k for k in keys if "+" not in k]
-    if single:
-        return 1.0, f"{single[0]} is tested unique and not null"
-    return 0.0, "no primary_key, constraint or unique and not_null test on one column"
+    if keys:
+        return 1.0, _key_detail(keys)
+    return 0.0, "no primary_key, constraint or tested key"
+
+
+def _key_detail(keys: Sequence[str]) -> str:
+    if not keys:
+        return "no column is tested unique and not null, and no combination unique"
+    columns = keys[0].split("+")
+    return (
+        f"{columns[0]} is tested unique and not null"
+        if len(columns) == 1
+        else f"{', '.join(columns)} are tested unique together"
+    )
 
 
 def _columns(node: Mapping[str, Any]) -> tuple[float, str]:
@@ -289,23 +305,67 @@ def _columns(node: Mapping[str, Any]) -> tuple[float, str]:
     return _share(done, len(columns), "columns")
 
 
-def _foreign_keys(
-    node: Mapping[str, Any],
-    tests: Sequence[tuple[str, str | None, Mapping[str, Any]]],
-    keys: Sequence[str],
-) -> tuple[float, str]:
-    foreign = [
-        name
-        for name in (node.get("columns") or {})
-        if name.endswith("_id") and name not in keys
-    ]
-    if not foreign:
-        return 1.0, "no foreign keys"
-    related = {c for n, c, _ in tests if n == "relationships"}
-    done = sum(1 for name in foreign if name in related)
-    return done / len(
-        foreign
-    ), f"{done} of {len(foreign)} foreign keys have a relationship test"
+class _ForeignKeys:
+    """Which foreign keys a model is asked to have tested, and which are.
+
+    A mart is asked; a staging or intermediate model only passes a key on, so it
+    is not (a project without those folders is asked of every model). A foreign
+    key is a `*_id` column that ends in the tested key of a mart: an id no mart
+    is keyed by has nothing to be tested against. It counts when the mart tests
+    it, or when a model the mart takes the column from does, because the mart's
+    values are then among the tested ones."""
+
+    def __init__(
+        self,
+        models: Mapping[str, Mapping[str, Any]],
+        tests: Mapping[str, Sequence[tuple[str, str | None, Mapping[str, Any]]]],
+    ) -> None:
+        self.models = models
+        self.keys = {u: _key(tests.get(u, [])) for u in models}
+        self.tested = {
+            u: {c for n, c, _ in tests.get(u, []) if n == "relationships"}
+            for u in models
+        }
+        layers = {u: model_layer(m.get("fqn") or []) for u, m in models.items()}
+        self.asked = {u for u, layer in layers.items() if layer in (None, "marts")}
+        self.targets = {
+            key for u in self.asked for key in self.keys[u] if "+" not in key
+        }
+
+    def score(self, unique_id: str) -> tuple[float, str]:
+        if unique_id not in self.asked:
+            return 1.0, "the marts test the keys this model passes on"
+        foreign = [
+            name
+            for name in (self.models[unique_id].get("columns") or {})
+            if name.endswith("_id")
+            and name not in self.keys[unique_id]
+            and any(name == t or name.endswith(f"_{t}") for t in self.targets)
+        ]
+        if not foreign:
+            return 1.0, "no column points at a mart's key"
+        missing = [name for name in foreign if not self._covered(unique_id, name)]
+        return (
+            1 - len(missing) / len(foreign),
+            f"{len(foreign) - len(missing)} of {len(foreign)} foreign keys are "
+            "tested here or where they come from"
+            + (f"; not {', '.join(missing)}" if missing else ""),
+        )
+
+    def _covered(self, unique_id: str, column: str) -> bool:
+        seen: set[str] = set()
+        queue = [unique_id]
+        while queue:
+            current = queue.pop()
+            if current in seen or column not in (
+                self.models.get(current, {}).get("columns") or {}
+            ):
+                continue
+            seen.add(current)
+            if column in self.tested[current]:
+                return True
+            queue += (self.models[current].get("depends_on") or {}).get("nodes") or []
+        return False
 
 
 def _grain(node: Mapping[str, Any]) -> tuple[float, str]:
@@ -514,12 +574,15 @@ def _model_resources(
             )
     tests = _tests(manifest)
     project = (manifest.get("metadata") or {}).get("project_name")
+    models = {
+        unique_id: node
+        for unique_id, node in sorted(manifest.get("nodes", {}).items())
+        if node.get("resource_type") == "model"
+        and (not project or node.get("package_name") == project)
+    }
+    foreign_keys = _ForeignKeys(models, tests)
     resources = []
-    for unique_id, node in sorted(manifest.get("nodes", {}).items()):
-        if node.get("resource_type") != "model" or (
-            project and node.get("package_name") != project
-        ):
-            continue
+    for unique_id, node in models.items():
         file = _node_file(node)
         attached = tests.get(unique_id, [])
         keys = _key(attached)
@@ -543,7 +606,7 @@ def _model_resources(
 
         points = POINTS["model"]
         team, detail = _model_team(manifest, node)
-        foreign, foreign_detail = _foreign_keys(node, attached, keys)
+        foreign, foreign_detail = foreign_keys.score(unique_id)
         checks = _documentation("model", template, _node_tags(node), file, evaluate)
         checks += [
             _check(
@@ -562,9 +625,7 @@ def _model_resources(
                 1.0 if keys else 0.0,
                 "git",
                 file,
-                f"{keys[0]} is tested unique and not null"
-                if keys
-                else "no column is tested unique and not null",
+                _key_detail(keys),
             ),
             _check(
                 "tests", "foreign_keys_tested", 5, foreign, "git", file, foreign_detail
@@ -677,9 +738,7 @@ def _source_resources(
                 1.0 if keys else 0.0,
                 "git",
                 file,
-                f"{keys[0]} is tested unique and not null"
-                if keys
-                else "no column is tested unique and not null",
+                _key_detail(keys),
             ),
             _check(
                 "tests",
@@ -729,6 +788,43 @@ def _source_resources(
     return resources
 
 
+def _page_resources(root: Path, documentation: Documentation) -> list[dict[str, Any]]:
+    """The reports: every page that answers for itself (metrics_book.page_about).
+    A page the template asks nothing of is not scored."""
+    template = documentation.template("page")
+    resources = []
+    for page in load_pages(root):
+        if not page_about.answers_for_itself(page):
+            continue
+        file = f"pages/{page.path}.yml"
+        tags = page_about.page_tags(page)
+        rows = page_about.rows_of(page)
+
+        def evaluate(
+            section: Section,
+            rows: list[dict[str, str]] = rows,
+            tags: list[str] = tags,
+        ) -> tuple[float, str]:
+            return page_about.answered(section, template, tags, rows)
+
+        checks = _documentation("page", template, tags, file, evaluate)
+        if not checks:
+            continue
+        resources.append(
+            {
+                "kind": "page",
+                "key": f"page:{page.path}",
+                "name": page.path,
+                "label": page.title,
+                "area": None,
+                "weight": 1,
+                "template_file": template.file,
+                "checks": checks,
+            }
+        )
+    return resources
+
+
 def quality_document(
     root: Path, manifest: Manifest | None = None, *, build_sha: str | None = None
 ) -> dict[str, Any]:
@@ -766,6 +862,7 @@ def quality_document(
     datasets = _dataset_resources(root, blocks, documentation, feeds, domains)
     models = _model_resources(manifest, blocks, documentation, feeds)
     sources = _source_resources(root, manifest, documentation, feeds, domains)
+    pages = _page_resources(root, documentation)
     for metric in metrics:
         metric.pop("_critical")
         metric.pop("_dataset")
@@ -793,7 +890,7 @@ def quality_document(
             for type_ in SHARES
             for template in [documentation.template(type_)]
         },
-        "resources": [*metrics, *datasets, *models, *sources],
+        "resources": [*metrics, *datasets, *models, *sources, *pages],
     }
 
 

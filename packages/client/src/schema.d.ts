@@ -201,6 +201,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/access/roles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the roles access can be given with
+     * @description Every role the project names or somebody holds, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.
+     */
+    get: operations["list_access_roles"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/audit": {
     parameters: {
       query?: never;
@@ -312,7 +332,7 @@ export interface paths {
     };
     /**
      * List the stack's secrets by name and state
-     * @description A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it.
+     * @description A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it. Takes the person's own browser session, or the CLI with secrets:read, which the device flow grants for at most one hour with no refresh. A report can be forged by a process that holds the jobs database login, so show the states to people and let nothing act on them.
      */
     get: operations["list_secrets"];
     put?: never;
@@ -332,7 +352,7 @@ export interface paths {
     };
     /**
      * Get the last four characters of secrets
-     * @description For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ.
+     * @description For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ. Takes the person's own browser session alone: no token reads a hint.
      */
     get: operations["read_secret_hints"];
     put?: never;
@@ -618,6 +638,23 @@ export interface paths {
     };
     /** List the folders and models of one model folder */
     get: operations["list_model_folder"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/catalog/models/{name}/pages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the pages that show a model's metrics */
+    get: operations["list_model_pages"];
     put?: never;
     post?: never;
     delete?: never;
@@ -992,6 +1029,46 @@ export interface paths {
     };
     /** Trace lineage from a node */
     get: operations["trace_lineage"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/map-tiles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the stored street map: its version, areas and districts
+     * @description The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show every entry of credits on each map drawn from them.
+     */
+    get: operations["get_map_tiles"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/map-tiles/{version}/{z}/{x}/{y}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get one tile of the stored street map
+     * @description A Mapbox vector tile, always sent as gzip, whatever Accept-Encoding says. A version's tiles never change, so a browser keeps them for a year.
+     */
+    get: operations["get_map_tile"];
     put?: never;
     post?: never;
     delete?: never;
@@ -2724,6 +2801,39 @@ export interface components {
       };
       sign_in_url?: string;
     };
+    AccessRoles: {
+      datasets: number;
+      restricted_datasets: number;
+      roles: {
+        actions: string[];
+        /** @description What it may do as an admin. */
+        admin_actions: (
+          | "manage_access"
+          | "impersonate"
+          | "manage_credentials"
+          | "revoke_connection"
+          | "read_access"
+          | "read_audit"
+          | "test_alerts"
+        )[];
+        datasets: number;
+        /** @description The name a team's home gives it. */
+        heading: string | null;
+        /** @description Read runs and health, queue a run, roll back, discard deliveries. */
+        ops_actions: ("read" | "queue" | "rollback" | "discard")[];
+        pages: string[];
+        policy_tags: string[];
+        /** @description The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone. */
+        record_types: string[];
+        reports: string[];
+        restricted_datasets: number;
+        restricted_domains: string[];
+        role: string;
+        /** @description True for a role shell.yml declares as a team. */
+        team: boolean;
+      }[];
+      truncated: boolean;
+    };
     ActionFields: {
       [key: string]: unknown;
     };
@@ -3831,6 +3941,7 @@ export interface components {
         | "sync.quota_exceeded"
         | "curation.invalid_home"
         | "curation.item_replaced"
+        | "curation.unknown_team"
         | "views.person_required"
         | "views.name_exists"
         | "views.limit_reached"
@@ -3858,6 +3969,7 @@ export interface components {
         | "access.admin_required"
         | "access.owner_cannot_query"
         | "access.scope_required"
+        | "secrets.scope_required"
         | "access.assignment_exists"
         | "access.stale_revision"
         | "access.last_admin"
@@ -3890,6 +4002,7 @@ export interface components {
         | "model_profile_not_found"
         | "ops_not_found"
         | "question_not_found"
+        | "map_tile_not_found"
         | "ambiguous_name"
         | "answer_too_large"
         | "answer_budget_full"
@@ -4162,6 +4275,8 @@ export interface components {
       source_run_id?: string;
     };
     TeamHome: {
+      /** @description False for a role that shell.yml does not declare as a team. Its saved home still shows to the people who hold the role, and an admin can only clear it. */
+      declared: boolean;
       heading: string | null;
       item_count: number;
       items: components["schemas"]["CurationSlot"][];
@@ -5608,6 +5723,98 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_access_roles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccessRoles"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -8942,6 +9149,125 @@ export interface operations {
       };
     };
   };
+  list_model_pages: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            pages: {
+              /** @enum {string} */
+              kind: "dashboard" | "guide";
+              path: string;
+              title: string;
+            }[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   get_model_preview: {
     parameters: {
       query?: never;
@@ -8978,11 +9304,11 @@ export interface operations {
               tag: string;
             }[];
             rows: (string | number | boolean | null)[][];
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -9331,11 +9657,11 @@ export interface operations {
             } | null;
             /** @enum {string} */
             status: "never" | "pending" | "passed" | "failed";
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -9779,11 +10105,11 @@ export interface operations {
                 model: string;
               } | null;
             }[];
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -10345,11 +10671,11 @@ export interface operations {
               tag: string;
             }[];
             rows: (string | number | boolean | null)[][];
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -10698,11 +11024,11 @@ export interface operations {
             } | null;
             /** @enum {string} */
             status: "never" | "pending" | "passed" | "failed";
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -11289,6 +11615,8 @@ export interface operations {
         content: {
           "application/json": {
             teams: {
+              /** @description False for a role that shell.yml does not declare as a team. It is listed while it has editors or alerts, and gets new editors only while it has alerts, which only an editor can remove. */
+              declared: boolean;
               editors: {
                 email: string;
                 id: string;
@@ -12002,7 +12330,7 @@ export interface operations {
                 policy_tags_fallback?: true;
                 policy_tags_lineage_untagged?: {
                   code: string;
-                  origin: string;
+                  origin: string | null;
                   suggestion: string;
                   tag: string;
                 }[];
@@ -12761,7 +13089,7 @@ export interface operations {
                     policy_tags_fallback?: true;
                     policy_tags_lineage_untagged?: {
                       code: string;
-                      origin: string;
+                      origin: string | null;
                       suggestion: string;
                       tag: string;
                     }[];
@@ -12850,7 +13178,7 @@ export interface operations {
                   policy_tags_fallback?: true;
                   policy_tags_lineage_untagged?: {
                     code: string;
-                    origin: string;
+                    origin: string | null;
                     suggestion: string;
                     tag: string;
                   }[];
@@ -12918,7 +13246,7 @@ export interface operations {
                       policy_tags_fallback?: true;
                       policy_tags_lineage_untagged?: {
                         code: string;
-                        origin: string;
+                        origin: string | null;
                         suggestion: string;
                         tag: string;
                       }[];
@@ -13007,7 +13335,7 @@ export interface operations {
                     policy_tags_fallback?: true;
                     policy_tags_lineage_untagged?: {
                       code: string;
-                      origin: string;
+                      origin: string | null;
                       suggestion: string;
                       tag: string;
                     }[];
@@ -13071,7 +13399,7 @@ export interface operations {
                 policy_tags_fallback?: true;
                 policy_tags_lineage_untagged?: {
                   code: string;
-                  origin: string;
+                  origin: string | null;
                   suggestion: string;
                   tag: string;
                 }[];
@@ -13160,7 +13488,7 @@ export interface operations {
               policy_tags_fallback?: true;
               policy_tags_lineage_untagged?: {
                 code: string;
-                origin: string;
+                origin: string | null;
                 suggestion: string;
                 tag: string;
               }[];
@@ -13174,6 +13502,236 @@ export interface operations {
             };
             truncated: boolean;
           };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_map_tiles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Where the set has tiles, and for which zooms. */
+            areas: {
+              /** @description West, south, east, north, in degrees. */
+              bounds: [number, number, number, number];
+              maxzoom: number;
+              minzoom: number;
+            }[];
+            /** @description Who made the map. A map drawn from these tiles must show all of them, in this order, each linked to its url. */
+            credits: {
+              label: string;
+              /** Format: uri */
+              url: string;
+            }[];
+            /** @description Districts of the places the pages name, the largest first. Rank 1 is a district, rank 2 a smaller neighbourhood. */
+            names: {
+              lat: number;
+              lon: number;
+              name: string;
+              rank: number;
+            }[];
+            /** @description The stored set, for the path of its tiles. Null until the map_tiles job has stored one. */
+            version: string | null;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_map_tile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        version: string;
+        z: string;
+        x: string;
+        y: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The vector tile. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/vnd.mapbox-vector-tile": string;
         };
       };
       /** @description Invalid input. */
@@ -13654,6 +14212,8 @@ export interface operations {
             }[];
             teams: {
               can_edit: boolean;
+              /** @description False for a role that shell.yml does not declare as a team. It is listed while it has alerts, and gets no new ones. */
+              declared: boolean;
               editors: {
                 id: string;
                 name: string | null;
@@ -19357,7 +19917,7 @@ export interface operations {
             policy_tags_fallback?: true;
             policy_tags_lineage_untagged?: {
               code: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -22267,6 +22827,13 @@ export interface operations {
         };
         content: {
           "application/json": {
+            about?: {
+              name: string;
+              /** @enum {string} */
+              origin: "core" | "project";
+              section: string;
+              text: string;
+            }[][];
             actions?: {
               confirm?: boolean;
               entity: string;
@@ -23122,7 +23689,7 @@ export interface operations {
     parameters: {
       query?: {
         who?: "git" | "app" | "measured";
-        type?: "metric" | "model" | "dataset" | "source";
+        type?: "metric" | "model" | "dataset" | "source" | "page";
         area?: string;
         limit?: string;
         cursor?: string;
@@ -23162,7 +23729,7 @@ export interface operations {
                 area: string | null;
                 key: string;
                 /** @enum {string} */
-                kind: "metric" | "model" | "dataset" | "source";
+                kind: "metric" | "model" | "dataset" | "source" | "page";
                 label: string;
               };
               score: number;
@@ -23208,6 +23775,19 @@ export interface operations {
                 score: number | null;
               };
               model: {
+                count: number;
+                documentation_score: number | null;
+                history: {
+                  documentation_score: number;
+                  merged: boolean;
+                  score: number;
+                  /** Format: date */
+                  week: string;
+                }[];
+                poor: number;
+                score: number | null;
+              };
+              page: {
                 count: number;
                 documentation_score: number | null;
                 history: {
@@ -23334,7 +23914,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        kind: "metric" | "model" | "dataset" | "source";
+        kind: "metric" | "model" | "dataset" | "source" | "page";
         key: string;
       };
       cookie?: never;
@@ -23382,7 +23962,7 @@ export interface operations {
               area: string | null;
               key: string;
               /** @enum {string} */
-              kind: "metric" | "model" | "dataset" | "source";
+              kind: "metric" | "model" | "dataset" | "source" | "page";
               label: string;
             };
             score: number;
@@ -26284,7 +26864,8 @@ export interface operations {
                 | "dataset"
                 | "relationship"
                 | "term"
-                | "report";
+                | "report"
+                | "page";
               labels?: string[];
               name: string;
               score: number;
@@ -26814,6 +27395,9 @@ export interface operations {
                 dataset: string;
                 metric: string;
               }[];
+            };
+            team_names?: {
+              [key: string]: string;
             };
             ui: {
               enabled: boolean;

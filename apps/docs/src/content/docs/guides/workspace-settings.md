@@ -8,7 +8,7 @@ description: Find settings for a running workspace and set DuckDB profiling limi
 | To change | Where to go |
 | --- | --- |
 | Product name, colours, logo, fonts and available themes | Edit the project's brand settings and rebuild the images. [Brand your workspace](/docs/guides/appearance/) |
-| Sidebar groups and team shortcuts | Edit `shell.yml` for sidebar groups. Use **Settings > Access > Team homes** for a team's saved links. [Build Pages and team navigation](/docs/guides/pages/) |
+| Sidebar groups and team shortcuts | Edit `shell.yml` for sidebar groups. Use **Settings > Access > Teams** for a team's saved links. [Build Pages and team navigation](/docs/guides/pages/) |
 | Who can sign in and what they can read | Use **Settings > Access > People** for assignments. Review changes to the Cerbos policies in `access/policies/` in git. [Access policies](/docs/guides/access-policies/) |
 | What readers can see in the catalog | Set the SQL publishing switches and preview column lists in `stack.yml`. [Document metrics and models](/docs/guides/catalog/) |
 | Where alerts go | Operators enable delivery providers for the deployment. Each person chooses their channels, quiet hours and digest in **Settings > Notifications**. [Alerts and notifications](/docs/guides/notifications/) |
@@ -55,6 +55,29 @@ The dates come from the reports. "Set" is the day a report first carried the
 value. "First seen" means the first report already had it, so it may be older.
 "May have been replaced on" means a key that the marks are made with changed,
 and the page cannot tell whether this value did.
+
+### Read the same list with mb
+
+`mb secrets status` prints what the Names level shows: each name you may list,
+its state, dates and uses, grouped by area. It needs a grant of its own, which
+you approve in the browser after an ordinary `mb login`:
+
+```bash
+mb login --scopes secrets:read --url https://metrics.example.com
+mb secrets status --url https://metrics.example.com
+```
+
+The grant lasts at most one hour and cannot be refreshed. Your data login and an
+`access:write` grant do not include it. Each read is in the audit log, as on the
+page. An agent that runs either command asks you first, and then reads the names
+too.
+
+The command prints no last four characters. They are on the page, and
+`mb secrets show` gives `mb`'s own hint to whoever holds the provider's
+credential. It exits 0 even when a secret is missing, because a report can be
+forged by a process that holds the jobs database login. Read it, and let no
+script or alert act on it. To fail a script on a missing secret, use
+`mb secrets check`, which asks the provider.
 
 ## Keep answers between page loads
 

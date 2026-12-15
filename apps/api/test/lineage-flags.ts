@@ -11,7 +11,12 @@ import type { SemanticEngine } from "../src/semantic/engine.js";
 /** A lineage flag as the runner's policy_tag_lineage step writes it. */
 export type FlagDetail = Record<
   string,
-  { code: string; origin: string; suggestion: string }
+  {
+    code: string;
+    origin: string;
+    suggestion: string;
+    relations?: string[];
+  }
 >;
 
 /**
@@ -181,6 +186,66 @@ export async function serveFlaggedRun(
     run,
     drop: async () => {
       await db.query("delete from run where id = $1", [run]);
+    },
+  };
+}
+
+/**
+ * Puts a column a flag names into the catalog, read by `datasets`: a refusal
+ * names its upstream only to a reader who sees that column there. `raw` and
+ * `dbt` say which kind of column; `show` moves it to other datasets.
+ */
+export async function catalogColumn(
+  db: Queryable,
+  kind: "raw" | "dbt",
+  column: string,
+  datasets: string[],
+): Promise<{
+  show: (to: string[]) => Promise<void>;
+  drop: () => Promise<void>;
+}> {
+  const id =
+    kind === "raw" ? `raw_column:raw_${column}` : `dbt_column:${column}`;
+  await db.query(
+    "insert into catalog_node (id, kind, layer, name, datasets) values ($1, $2, $3, $4, $5)",
+    [
+      id,
+      `${kind}_column`,
+      kind === "raw" ? "raw" : "mart",
+      column.slice(column.lastIndexOf(".") + 1),
+      datasets,
+    ],
+  );
+  return {
+    show: async (to) => {
+      await db.query("update catalog_node set datasets = $2 where id = $1", [
+        id,
+        to,
+      ]);
+    },
+    drop: async () => {
+      await db.query("delete from catalog_node where id = $1", [id]);
+    },
+  };
+}
+
+/**
+ * Puts a model into the catalog, read by `datasets`: a flag's suggestion is
+ * shown only to a reader who sees every relation it lists.
+ */
+export async function catalogModel(
+  db: Queryable,
+  name: string,
+  datasets: string[],
+): Promise<{ drop: () => Promise<void> }> {
+  const id = `dbt_model:${name}`;
+  await db.query(
+    "insert into catalog_node (id, kind, layer, name, datasets) values ($1, 'dbt_model', 'mart', $2, $3)",
+    [id, name, datasets],
+  );
+  return {
+    drop: async () => {
+      await db.query("delete from catalog_node where id = $1", [id]);
     },
   };
 }

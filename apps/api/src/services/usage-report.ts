@@ -190,8 +190,10 @@ export function createUsageReport(deps: {
   act: AdminActions;
   audit: AuditLog;
   visibility: UsageVisibility;
+  /** The teams the project declares (declaredTeams); no other role is listed as one. */
+  teams: readonly string[];
 }): UsageReportService {
-  const { pool, act, audit, visibility } = deps;
+  const { pool, act, audit, visibility, teams: declared } = deps;
 
   function range(query: Map<string, string[]>) {
     const unknown = [...query.keys()].find((field) => field !== "range");
@@ -462,10 +464,9 @@ export function createUsageReport(deps: {
       )
         bestMetric.set(row.team, { key: row.key, reads: reads2 });
     }
-    const readersOf = teamReaders.rows.map((row) => ({
-      team: row.team,
-      people: Number(row.n),
-    }));
+    const readersOf = teamReaders.rows
+      .filter((row) => declared.includes(row.team))
+      .map((row) => ({ team: row.team, people: Number(row.n) }));
     const shown = foldTeams(readersOf, heading);
     const folded = readersOf.filter((row) => row.people < MIN_TEAM_READERS);
     const otherMembers = folded.reduce(

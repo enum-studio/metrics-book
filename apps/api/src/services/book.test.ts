@@ -377,6 +377,7 @@ function service(
             {
               role: String(role),
               heading: "Commercial",
+              declared: true,
               revision: "1",
               item_count: 3,
               items: [

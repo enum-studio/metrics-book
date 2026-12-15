@@ -38,6 +38,10 @@ def test_each_catalog_id_maps_to_the_kind_and_key_the_api_stores() -> None:
         "source",
         "raw.orders",
     )
+    assert quality.resource_identity("page:partners/[partner]", "page") == (
+        "page",
+        "partners/[partner]",
+    )
     assert quality.resource_identity("model:fct_orders", "model") is None
     assert quality.resource_identity("dbt_model:", "model") is None
 

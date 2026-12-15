@@ -446,8 +446,14 @@ folder opens that page, as it does from a table's row. It needs a recent click,
 and a block opens one page at a time. It does not use up the click as `block.action` does: a browser counts a
 click as recent for some seconds and each new click extends that, so a person
 going quickly from one row to the next would be refused, and opening a declared
-page writes nothing. This stops being right when one drawing must open several
-kinds of page.
+page writes nothing.
+`links` declares more entity pages, and `Anfra.block.open(key, page)` names one
+of them, written exactly as declared: the frame sends the key and that text, and
+the host opens only a page the file declares, so a drawing of venues and the
+people who visit them opens each kind's own page. A page is compared whole,
+never built, trimmed or matched in part, and without one the key opens `link`.
+This stops being right when a drawing must open a page the file cannot name
+ahead of time.
 
 The catalog embeds each used script's text and SHA-256 in its block. Page and
 dataset decisions run before that block can enter an answer. The build stages
@@ -765,7 +771,8 @@ never shows one.
 
 Queries outside the read are as before: a metric picked in the browser, a map, a
 tile's breakdown and a table the read leaves to the browser refuse as one
-query. A block a script draws still fails when one of its metrics is withheld:
+query. A map over streets then drops that metric from its picker and filters and
+shows the next one the reader may see. A block a script draws still fails when one of its metrics is withheld:
 its script knows nothing of a missing number and would draw the rest as the
 whole. The
 Markdown export (`get_page`) sends each block's own queries and leaves a refused
@@ -773,3 +780,36 @@ block out, as before.
 
 This stops being right if the proof learns to drop one output of a query
 instead of refusing it; then the read needs no decision of its own.
+
+## A report says what it is for, in its own file
+
+A page file may hold `about:`: one row per question, each with the decision the
+answer helps with and the action that follows. The sections come from the `page`
+template in `conventions.yml`, the same mechanism the other types use, so a
+project adds the questions its own meetings need or turns a core one off.
+
+- **In the page file, beside its blocks.** Whoever changes the page sees what it
+  is for, and the reason goes through the same review. The alternative, a screen
+  in the app, would let the two drift apart.
+- **Rows, not three fixed keys.** A page often answers two or three questions,
+  each with a decision of its own. Past four the page does too much, and
+  `mb check` refuses a fifth.
+- **A missing answer warns, and lowers the score.** A refusal would fail every
+  existing project on upgrade. A project that wants it stricter sets
+  `required: true`. `mb page add` does refuse, since a new page has no such past.
+- **Access follows the page.** The answers are readable by whoever may open the
+  page, and a sub page needs its parent too. A page's score, its gaps and its
+  rank are read through the same decision (`pageResourcesOf`).
+- **Guides are exempt, and a sub page takes its parent's** unless it has its own.
+- **On screen the answers sit behind the (?) at the title.** A reader who knows
+  the report never scrolls past them, and a new one finds them where a hint
+  already is. There is one control: with answers it opens a side sheet that holds
+  the page's hint too, without them it is the hint.
+- **Search reads the page catalog, not the catalog graph.** A page's access is
+  its own Cerbos decision, which a catalog node cannot carry. The search asks
+  Cerbos for the caller's pages first and ranks only those, in Postgres for its
+  English word stems. The answers are matched by words, never by meaning, so no
+  report text goes to an embedding provider.
+
+This stops being right if reports are built by people who never touch a page
+file; then the answers need an editor in the app.

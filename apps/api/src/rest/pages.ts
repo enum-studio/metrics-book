@@ -83,6 +83,11 @@ const shellAnswer = z.object({
     }),
   ),
   /**
+   * The headings admins gave these teams' homes, by team: those the reader is
+   * in, or every one shown for an admin. A team without one goes by its name.
+   */
+  team_names: z.record(z.string(), z.string()).optional(),
+  /**
    * The Guides tree: the sections in a fixed order (start, book, read, plan,
    * follow), each with the guides the reader may open, the project's own
    * first. A section with no guide is left out. The book section holds only
@@ -189,6 +194,19 @@ const pageAnswer = z.object({
   subtitle: z.string(),
   /** What the page's (?) says, as Markdown with `[[metric]]` links; left out when it links a metric you may not see. */
   hint: z.string().optional(),
+  /** What the report is for, one row per question: each answer under its section of the page documentation template. */
+  about: z
+    .array(
+      z.array(
+        z.object({
+          section: z.string(),
+          name: z.string(),
+          origin: z.enum(["core", "project"]),
+          text: z.string(),
+        }),
+      ),
+    )
+    .optional(),
   /** The page's labels (labels.yml): they organize, never decide access. */
   labels: z.array(z.string()).optional(),
   kind: z.enum(["dashboard", "guide"]),

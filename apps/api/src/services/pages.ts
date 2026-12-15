@@ -10,6 +10,7 @@ import {
   type PageCatalog,
   validPagePath,
 } from "../access/page-catalog.js";
+import { ownAbout, questionsOf } from "./page-about.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
@@ -525,6 +526,17 @@ export function createPageService({
       const page = byPath.get(path);
       return page === undefined ? null : entityParameter(page, queryable);
     },
+    /**
+     * The questions a page answers, for a list of pages the caller was already
+     * allowed. Null where it asks none of its own, as for a sub page that only
+     * carries its parent's answers.
+     */
+    purposeOf: (path: string) => {
+      const page = byPath.get(path);
+      const asked =
+        page === undefined ? [] : questionsOf(ownAbout(page, pages.pages));
+      return asked.length === 0 ? null : asked;
+    },
     /** Whether Cerbos allows the action on the page and, for a sub page, its parent. */
     allows: async (principal: Principal, action: string, page: CatalogPage) =>
       (await decide(principal, [page], action))[0] === true,
@@ -690,6 +702,29 @@ export function createPageService({
                       principal.roles.includes(team),
                     ))),
             );
+          // The name a team's home gives it, for the teams shown here that the
+          // reader is in, or all of them for an admin. Like a home, for
+          // people only.
+          const teams = [
+            ...new Set(groups.flatMap((group) => group.teams ?? [])),
+          ].filter(
+            (team) =>
+              principal.kind === "person" &&
+              (admin || principal.roles.includes(team)),
+          );
+          const named =
+            teams.length === 0
+              ? []
+              : (
+                  await pool
+                    .query<{ role: string; heading: string }>(
+                      "select role, heading from team_home where role=any($1::text[]) and heading is not null",
+                      [teams],
+                    )
+                    .catch((cause: unknown) => {
+                      throw unavailable(cause);
+                    })
+                ).rows;
           const guides = guidesOf(visible, groups);
           const guide_jobs = guideJobsOf(guides);
           const { filters, exports, csv } = pages.shell;
@@ -713,6 +748,11 @@ export function createPageService({
             // ui says what the stack serves, so it does not vary by principal.
             answer: {
               groups,
+              ...(named.length > 0 && {
+                team_names: Object.fromEntries(
+                  named.map(({ role, heading }) => [role, heading]),
+                ),
+              }),
               guides,
               guide_jobs,
               filters,
@@ -975,6 +1015,11 @@ export function createPageService({
             family,
             subtitle: page.subtitle,
             ...visibleHint(page, datasets),
+            // Who may open the page sees what it is for; a print and a
+            // preview draw none.
+            ...(page.about !== undefined &&
+              !principal.page_export &&
+              !principal.observePreviewCatalog && { about: page.about }),
             labels: page.labels ?? [],
             kind: page.kind,
             ...(page.reading_minutes !== undefined && {

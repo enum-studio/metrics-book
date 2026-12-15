@@ -1,6 +1,7 @@
 import { createMetricOwners } from "../src/services/metric-owners.js";
 import { grantAccess, resetAccessFixtures } from "./database-grants.js";
 import { createAdminPeople } from "../src/services/admin-people.js";
+import { noAccessRoles } from "./no-access-roles.js";
 import { signInAudit } from "./sign-in-audit.js";
 import { createPreferences } from "../src/services/preferences.js";
 import { randomInt, randomUUID } from "node:crypto";
@@ -157,6 +158,7 @@ export function build(
     connections: createConnections({ pool, access, act }),
     auditRead: createAuditRead({ pool, act }),
     adminPeople: createAdminPeople({
+      accessRoles: noAccessRoles,
       authorizer: createAuthorizer(cerbosUrl()),
       metricOwners: createMetricOwners({
         pool,

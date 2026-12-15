@@ -427,9 +427,11 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
       pool: fixture.pool,
       authorizer,
       catalog: common.catalog,
+      pages: bookPages,
       audit,
     }),
     teamAlerts: createTeamAlerts({
+      teams: [],
       pool: teamPool,
       audit,
       authorizer,
@@ -442,6 +444,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
       }),
     }),
     alertEditors: createAlertEditors({
+      teams: [],
       pool: teamPool,
       authorizer,
       baseUrl: new URL(BASE),
@@ -454,6 +457,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
       audit,
       projectRoot: root,
       gitSha: "a".repeat(40),
+      baseUrl: new URL(BASE),
     }),
     auth,
     apiKeys: apiKeyRuntime(api),
@@ -652,6 +656,12 @@ function routes(): ({
     {
       path: "/catalog/models?q=orders&only=failing",
       allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
+    },
+    {
+      path: `/catalog/models/${fixture.prefix}_fct_sales/pages`,
+      hidden: `/catalog/models/${fixture.prefix}_fct_finance/pages`,
+      missing: "/catalog/models/missing/pages",
+      allowed: ["viewer", "sales_viewer", "admin", "service"],
     },
     {
       path: "/catalog/sources",
@@ -1168,7 +1178,7 @@ it("generates the catalog, query, report and export routes from their validated 
   const spec = await generateSpecs(app, {
     exclude: [/^(?!\/api\/v1\/).*/, /\/admin\//],
   });
-  expect(Object.keys(spec.paths)).toHaveLength(38);
+  expect(Object.keys(spec.paths)).toHaveLength(39);
   expect(spec.paths["/api/v1/catalog/sources"]?.get?.operationId).toBe(
     "list_catalog_sources",
   );
@@ -1273,6 +1283,7 @@ it.each(["viewer", "sales_viewer", "admin", "none", "service"])(
 
 it.each([
   ["GET", "/admin/people"],
+  ["GET", "/admin/access/roles"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
   ["GET", "/me/connections"],

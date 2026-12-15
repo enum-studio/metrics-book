@@ -34,6 +34,7 @@ import {
   DATA_SCOPE,
   needsConsent,
   oauthResources,
+  RESTRICTED_SCOPES,
 } from "./oauth.js";
 import { clientAddress } from "./client-address.js";
 import { CLOCK_TOLERANCE_SECONDS, connectionEnded } from "./revocation.js";
@@ -388,9 +389,7 @@ export function createAuthenticate(
     )
       throw invalid();
     if (
-      scope
-        .split(" ")
-        .some((value) => ["ops:write", "access:write"].includes(value)) &&
+      scope.split(" ").some((value) => RESTRICTED_SCOPES.includes(value)) &&
       azp !== "mb-cli"
     )
       throw invalid();

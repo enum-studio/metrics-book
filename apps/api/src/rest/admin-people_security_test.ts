@@ -27,6 +27,7 @@ import {
 
 const routes = [
   ["GET", "/admin/people"],
+  ["GET", "/admin/access/roles"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
   ["GET", "/admin/policy-tags/matrix_tag/people"],

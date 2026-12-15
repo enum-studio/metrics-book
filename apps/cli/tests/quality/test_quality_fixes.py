@@ -301,7 +301,7 @@ def test_local_and_remote_rank_the_same_gaps_in_the_same_order(
 def test_a_gain_does_not_divide_by_the_shares_of_the_types_present(
     tmp_path: Path,
 ) -> None:
-    # Only a metric and a dataset exist; the API still multiplies by the share.
+    # Only a metric and a dataset exist; the API still divides by all five shares.
     document = quality_document(project(tmp_path))
     scored = score.resource_scores(document)
     metric = next(
@@ -309,7 +309,7 @@ def test_a_gain_does_not_divide_by_the_shares_of_the_types_present(
     )
     # One metric holds the whole type weight, so a missing point is worth its share.
     assert metric["checks"][0]["gain"] == pytest.approx(
-        metric["checks"][0]["missing_points"] * 0.4, abs=0.01
+        metric["checks"][0]["missing_points"] * 0.4 / 1.15, abs=0.01
     )
 
 

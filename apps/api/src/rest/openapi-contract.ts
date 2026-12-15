@@ -1,5 +1,5 @@
 import type { Resource } from "../auth/authenticate.js";
-import { APP_SCOPE_CEILING } from "../auth/client-ids.js";
+import { APP_SCOPE_CEILING, SECRETS_READ_SCOPE } from "../auth/client-ids.js";
 import {
   ACCESS_WRITE_SCOPE,
   DATA_SCOPE,
@@ -101,13 +101,14 @@ export const TAGS: readonly {
   {
     name: "Pages and reports",
     description:
-      "Pages, reports and their exports, the navigation shell and the cache version.",
+      "Pages, reports and their exports, the navigation shell, the street map and the cache version.",
     prefixes: [
       "/pages",
       "/reports",
       "/page-exports",
       "/page-export-render",
       "/shell",
+      "/map-tiles",
       "/cache",
     ],
   },
@@ -165,9 +166,9 @@ export function tagFor(path: string): string | undefined {
 
 /**
  * What each scope lets a client do. A declared app holds only the first
- * three (APP_SCOPE_CEILING), from the authorization code flow; the write
- * scopes come from the device flow, for the CLI alone, at most one hour,
- * never with a refresh token.
+ * three (APP_SCOPE_CEILING), from the authorization code flow; the restricted
+ * ones (RESTRICTED_SCOPES) come from the device flow, for the CLI alone, at
+ * most one hour, never with a refresh token.
  */
 export const SCOPE_DESCRIPTIONS: Record<string, string> = {
   profile: "Read the signed-in person's name and profile (GET /api/v1/me).",
@@ -179,6 +180,8 @@ export const SCOPE_DESCRIPTIONS: Record<string, string> = {
     "Queue operational jobs, including rolling back what the stack serves. Never granted to a declared app or a service account.",
   [ACCESS_WRITE_SCOPE]:
     "Invite people, change their roles and change team curation. At most one hour, no refresh token. Never granted to a declared app.",
+  [SECRETS_READ_SCOPE]:
+    "Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.",
 };
 
 /** The scopes a declared app may hold; the rest are for the CLI. */
@@ -206,7 +209,7 @@ export function oauth2Scheme() {
 export const SECURITY_SCHEMES_DESCRIPTIONS = {
   bearerAuth:
     "A service account's credential: its API key (mb_ prefix) or an access token made from its signing key. Send it as Authorization: Bearer <token>. It acts as the account, with the roles its declaration names, never as a person.",
-  cliToken: `The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds ${DATA_SCOPE}, and for at most one hour ${ACCESS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[ACCESS_WRITE_SCOPE] ?? ""}) or ${OPS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[OPS_WRITE_SCOPE] ?? ""}), with no refresh token. An operation lists the scope it needs.`,
+  cliToken: `The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds ${DATA_SCOPE}, and for at most one hour ${ACCESS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[ACCESS_WRITE_SCOPE] ?? ""}), ${OPS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[OPS_WRITE_SCOPE] ?? ""}) or ${SECRETS_READ_SCOPE} (${SCOPE_DESCRIPTIONS[SECRETS_READ_SCOPE] ?? ""}), with no refresh token. An operation lists the scope it needs.`,
   sessionCookie:
     "The browser session of a signed-in person. Only the web app calls with it; its writes also pass the same-origin check.",
   renderTicket:

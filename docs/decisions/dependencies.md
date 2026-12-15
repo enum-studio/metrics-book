@@ -65,6 +65,19 @@ Pillow and typing-extensions already belong to the runner's dependency set.
 Stops being right if native chart editing or font embedding becomes required,
 or if the export reader changes its authorization or rendering boundary.
 
+## pmtiles reads the map archive's header, 15 December 2026
+
+The runner pins [pmtiles](https://github.com/protomaps/PMTiles) 3.8.2
+(BSD-3-Clause, pure Python, no dependencies). The `map_tiles` job uses its
+header decoder and its tile numbering, so neither is written again here.
+
+The directory decoder is our own (`map_tiles/archive.py`). The package's opens
+a gzip of any size in memory, and a directory comes from another site, so ours
+stops at a fixed size. The package also installs a top-level `test` package,
+which nothing here imports.
+
+Stops being right if the package bounds its own decoder: use that one then.
+
 ## orjson stays in, with four advisories open, 12 December 2026
 
 orjson 3.13.0, the latest release, carries

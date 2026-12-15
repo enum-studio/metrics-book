@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
+import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { auditedRead } from "./audited-read.js";
@@ -17,7 +18,7 @@ import {
 import type { DatasetCatalog } from "./query.js";
 import { readSnapshot } from "./read-snapshot.js";
 import { notFound } from "./service-error.js";
-import { visibleDatasets } from "./visibility.js";
+import { visibleDatasets, visiblePages } from "./visibility.js";
 
 export {
   band,
@@ -29,6 +30,7 @@ export {
   QUALITY_WHO,
   type QualityKind,
   qualityResourceKey,
+  validQualityKey,
 } from "./quality-input.js";
 
 /*
@@ -36,16 +38,18 @@ export {
  * (docs/specs/2026-11-30-quality-score.md, Q4 and Q5). The project and type
  * totals name no resource, so anyone who may read the catalog reads them.
  * Every row that names a resource (gaps, areas, one resource) is shown only
- * when the catalog shows its node to the caller, and a hidden resource
- * answers exactly like a missing one.
+ * when the catalog shows its node to the caller, or, for a page, when Cerbos
+ * lets the caller view the page and, for a sub page, its parent. A hidden
+ * resource answers exactly like a missing one.
  */
 
-/** Each type's fixed share of the project score (Q4). */
+/** Each type's fixed share of the project score, divided by the shares of the types a project has (Q4). */
 export const QUALITY_SHARES: Record<QualityKind, number> = {
   metric: 0.4,
   model: 0.25,
   dataset: 0.2,
   source: 0.15,
+  page: 0.15,
 };
 export const DEFAULT_GAP_LIMIT = 50;
 export const MAX_GAP_LIMIT = 200;
@@ -86,6 +90,7 @@ export const qualityAnswer = z.strictObject({
     model: typeShape,
     dataset: typeShape,
     source: typeShape,
+    page: typeShape,
   }),
   areas: z.array(
     z.strictObject({
@@ -158,7 +163,8 @@ export type QualityInput = {
 
 /** The catalog node a quality row names: its kind and its id prefix. */
 const NODE = `case q.resource_kind when 'metric' then 'metric' when 'dataset' then 'dataset' when 'model' then 'dbt_model' when 'source' then 'raw_table' end`;
-const SHARE = `case q.resource_kind when 'metric' then 0.4 when 'model' then 0.25 when 'dataset' then 0.2 when 'source' then 0.15 end`;
+/** A type's share over all five, so a gain is what the project score moves when a project has every type. */
+const SHARE = `case q.resource_kind when 'metric' then 0.4 when 'model' then 0.25 when 'dataset' then 0.2 when 'source' then 0.15 when 'page' then 0.15 end / 1.15`;
 /**
  * The quality rows whose catalog node the caller sees: VISIBLE with $1 the
  * datasets the caller may describe, and, as the catalog lists models and raw
@@ -168,6 +174,17 @@ const VISIBLE_SCORES = `select q.* from quality_score q
       join catalog_node on catalog_node.id = ${NODE} || ':' || q.resource_key and catalog_node.kind = ${NODE}
      where ${VISIBLE}
        and not (kind in ('dbt_model', 'raw_table') and attrs @> '{"hidden": true}'::jsonb)`;
+/**
+ * VISIBLE_SCORES and the pages the caller may view: the parameter named by
+ * pages holds their paths. A page is no catalog node, so Cerbos alone decides.
+ */
+const visibleScores = (pages: string, condition: string) =>
+  `${VISIBLE_SCORES}
+       ${condition}
+     union all
+     select q.* from quality_score q
+     where q.resource_kind = 'page' and q.resource_key = any(${pages}::text[])
+       ${condition}`;
 
 export const QUALITY_STATEMENTS = {
   // $1 allowed datasets, $2 metric keys. A metric's tests fail when the quality
@@ -178,16 +195,19 @@ export const QUALITY_STATEMENTS = {
                     where c->>'check' = 'tests_pass' and (c->>'earned')::numeric < 1
                       and c->>'detail' is distinct from 'no tests ran')
      order by q.resource_key collate "C"`,
-  // $1 allowed datasets, $2 who, $3 type, $4 area, $5..$7 the cursor, $8 limit.
+  // $1 allowed datasets, $2 who, $3 type, $4 area, $5..$7 the cursor, $8 limit,
+  // $9 the pages the caller may view.
   // A type's weights are summed over all its resources: the gain is what a fix
   // adds to the project score, which counts every resource. The gain is
-  // rounded to 20 places so the cursor's text, which the input accepts to 40,
+  // rounded to 12 places so the cursor's text, which the input accepts to 40,
   // and the sort and comparison it feeds agree on one value.
   gaps: `with totals as (
       select resource_kind, sum(weight) as total from quality_score group by resource_kind
-    ), visible as (${VISIBLE_SCORES}
-       and ($3::text is null or q.resource_kind = $3)
-       and ($4::text is null or q.area = $4)
+    ), visible as (${visibleScores(
+      "$9",
+      `and ($3::text is null or q.resource_kind = $3)
+       and ($4::text is null or q.area = $4)`,
+    )}
     ), missing as (
       select q.resource_kind, q.resource_key, c.dimension, c."check", c.who, c.file, c.detail,
              c.points * (1 - c.earned) as missing
@@ -196,7 +216,7 @@ export const QUALITY_STATEMENTS = {
        where c.earned < 1 and c.points > 0 and ($2::text is null or c.who = $2)
     ), gaps as (
       select q.resource_kind, q.resource_key, q.label, q.area, q.score,
-             round(sum(m.missing) * q.weight / t.total * ${SHARE}, 20) as gain,
+             round(sum(m.missing) * q.weight / t.total * ${SHARE}, 12) as gain,
              jsonb_agg(jsonb_build_object('dimension', m.dimension, 'check', m."check",
                  'missing_points', round(m.missing, 2), 'who', m.who, 'file', m.file, 'detail', m.detail)
                order by m.missing desc, m.dimension collate "C", m."check" collate "C") as checks
@@ -233,12 +253,12 @@ export const QUALITY_STATEMENTS = {
       from days
      order by day`,
   computedAt: `select max(computed_at) as computed_at from quality_score`,
-  // $1 allowed datasets, $2 kind, $3 key. Rank and of count only the
+  // $1 allowed datasets, $2 kind, $3 key, $4 the pages the caller may view. Rank and of count only the
   // resources of the kind the caller sees, so they reveal no hidden score.
   // The gain divides by the type's total weight, as the project score does.
   resource: `with totals as (
       select resource_kind, sum(weight) as total from quality_score group by resource_kind
-    ), seen as (${VISIBLE_SCORES} and q.resource_kind = $2)
+    ), seen as (${visibleScores("$4", "and q.resource_kind = $2")})
     select q.resource_kind, q.resource_key, q.label, q.area, q.score, q.documentation_score,
            q.dimensions, q.checks, (select count(*)::int from seen) as of,
            (select count(*)::int + 1 from seen o where o.score > q.score) as rank,
@@ -328,6 +348,7 @@ export type QualityDeps = {
   pool: ReadPool;
   authorizer: Authorizer;
   catalog: DatasetCatalog;
+  pages: Pick<PageCatalog, "pages" | "shell">;
   audit: AuditLog;
 };
 
@@ -340,6 +361,27 @@ export function createQualityService(deps: QualityDeps) {
 
   const allowed = (principal: Principal) =>
     visibleDatasets(deps.authorizer, deps.catalog, principal);
+
+  const pageTitles = new Map(
+    deps.pages.pages.map(({ path, title }) => [path, title]),
+  );
+  /**
+   * A page's title comes from the catalog its access is decided on. The stored
+   * one is the last quality job's, so it can be an older, more private title.
+   */
+  const labelOf = (row: {
+    resource_kind: QualityKind;
+    resource_key: string;
+    label: string;
+  }): string =>
+    row.resource_kind === "page"
+      ? (pageTitles.get(row.resource_key) ?? row.resource_key)
+      : row.label;
+  /** The paths of the pages the caller may open. */
+  const allowedPages = async (principal: Principal): Promise<string[]> =>
+    (await visiblePages(deps.authorizer, deps.pages, principal)).map(
+      ({ path }) => path,
+    );
 
   return {
     /** The project, type and area scores with their history, and the gaps ranked by what fixing them adds. */
@@ -354,7 +396,10 @@ export function createQualityService(deps: QualityDeps) {
         principal,
         "quality",
         async () => {
-          const datasets = await allowed(principal);
+          const [datasets, pages] = await Promise.all([
+            allowed(principal),
+            allowedPages(principal),
+          ]);
           const limit = Math.min(
             input.limit ?? DEFAULT_GAP_LIMIT,
             MAX_GAP_LIMIT,
@@ -382,6 +427,7 @@ export function createQualityService(deps: QualityDeps) {
                 input.cursor?.kind ?? null,
                 input.cursor?.key ?? null,
                 limit + 1,
+                pages,
               ])
             ).rows;
             const areas = (
@@ -451,7 +497,7 @@ export function createQualityService(deps: QualityDeps) {
               resource: {
                 kind: row.resource_kind,
                 key: row.resource_key,
-                label: row.label,
+                label: labelOf(row),
                 area: row.area,
               },
               score: row.score,
@@ -515,7 +561,10 @@ export function createQualityService(deps: QualityDeps) {
         principal,
         `quality:${input.kind}:${input.key}`,
         async () => {
-          const datasets = await allowed(principal);
+          const [datasets, pages] = await Promise.all([
+            allowed(principal),
+            input.kind === "page" ? allowedPages(principal) : [],
+          ]);
           const found = await snapshot(async (db) => {
             const row = (
               await db.query<{
@@ -530,7 +579,12 @@ export function createQualityService(deps: QualityDeps) {
                 of: number;
                 rank: number;
                 gain: number;
-              }>(QUALITY_STATEMENTS.resource, [datasets, input.kind, input.key])
+              }>(QUALITY_STATEMENTS.resource, [
+                datasets,
+                input.kind,
+                input.key,
+                pages,
+              ])
             ).rows[0];
             if (row === undefined) return undefined;
             const days = (
@@ -547,7 +601,7 @@ export function createQualityService(deps: QualityDeps) {
             resource: {
               kind: row.resource_kind,
               key: row.resource_key,
-              label: row.label,
+              label: labelOf(row),
               area: row.area,
             },
             score: row.score,

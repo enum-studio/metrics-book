@@ -449,4 +449,27 @@ describe("metricsByModel", () => {
     ]);
     expect([...metricsByModel(graph, [[], []])]).toEqual([]);
   });
+
+  it("reaches no metric through a semantic model or a field the caller does not see", () => {
+    const through = (orders: string, amount: string) =>
+      metricsByModel(
+        new CatalogGraph(
+          [
+            node("dbt_model:fct", null),
+            node("model:orders", orders),
+            node("dimension:orders.amount", amount),
+            node("metric:sales.net"),
+          ],
+          [
+            edge("model:orders", "dbt_model:fct", "reads", "table"),
+            edge("dimension:orders.amount", "model:orders", "contains"),
+            edge("metric:sales.net", "dimension:orders.amount", "uses"),
+          ],
+        ),
+        [["sales"], []],
+      ).size;
+    expect(through("sales", "sales")).toBe(1);
+    expect(through("finance", "sales")).toBe(0);
+    expect(through("sales", "finance")).toBe(0);
+  });
 });

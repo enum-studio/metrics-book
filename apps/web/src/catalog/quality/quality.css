@@ -91,6 +91,9 @@
 .quality-line-dataset {
   border-top: 2px dotted var(--mb-cat-3);
 }
+.quality-line-page {
+  border-top: 2px dashed var(--mb-cat-5);
+}
 /* Dash and dot, as the chart's source line. */
 .quality-line-source {
   height: 0;

@@ -146,6 +146,8 @@ BACKUP_OUT = frozenset(
         "kept_answer",
         "secret_report",
         "secret_report_item",
+        "map_tile",
+        "map_tile_set",
         "query_execution",
         "query_result",
         "query_result_row",

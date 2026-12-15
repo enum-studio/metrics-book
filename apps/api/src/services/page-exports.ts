@@ -24,6 +24,8 @@ import type { AuditLog } from "../audit/audit-log.js";
 import { pageExportPeriods } from "./page-export-periods.js";
 import { recordDatasets } from "./records.js";
 import { pageAlertNames, pageDatasets, pageRecordScopes } from "./pages.js";
+import { namesFor } from "./catalog-names.js";
+import { nameRefusal } from "./lineage-untagged.js";
 import { visibleDatasets } from "./visibility.js";
 import { invalidName } from "./audit-name.js";
 import type { DatasetCatalog } from "./query.js";
@@ -73,6 +75,7 @@ export function createPageExports(deps: {
       requestId: string = randomUUID(),
     ) {
       if (!deps.pool) throw unavailable();
+      const { pool } = deps;
       if (principal.kind !== "person" || principal.impersonation) {
         try {
           await deps.audit.record({
@@ -266,7 +269,15 @@ export function createPageExports(deps: {
         }
       } catch (cause) {
         if (cause instanceof StoredMaskingChanged) masking = cause.audit;
-        failure = cause instanceof ServiceError ? cause : unavailable(cause);
+        failure =
+          cause instanceof ServiceError
+            ? await nameRefusal(cause, () =>
+                namesFor(
+                  { pool, authorizer: deps.authorizer, catalog: deps.datasets },
+                  principal,
+                ),
+              )
+            : unavailable(cause);
       }
       try {
         await deps.audit.record({
@@ -313,10 +324,12 @@ export function createPageExports(deps: {
           path,
           new Set(queryable),
         );
+        const purpose = deps.pageService.purposeOf(path);
         return {
           path,
           title,
           parent,
+          ...(purpose !== null && { purpose }),
           // An entity page is read for one key: where to find them.
           ...(parameter !== null && { parameter }),
           // A page that needs a filter is read with it: what to pass, and
@@ -727,6 +740,12 @@ export function createPageExports(deps: {
           input.parameter,
           { requestId, responseSignal },
         ),
+        // Beside the text, for an agent: the exported file holds the page alone.
+        ...(answer.about !== undefined && {
+          about: answer.about.map((row) =>
+            Object.fromEntries(row.map(({ name, text }) => [name, text])),
+          ),
+        }),
         ...linked(ui, "page", {
           path:
             input.parameter && page.parameter

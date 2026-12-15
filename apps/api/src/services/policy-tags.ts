@@ -6,8 +6,13 @@ import {
 import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import type { NodeAttrs, PolicyTagNote } from "./catalog-shapes.js";
+import type { CatalogNames } from "./catalog-names.js";
 import type { Queryable } from "./freshness.js";
-import { lineageFlags } from "./lineage-untagged.js";
+import {
+  flagShownTo,
+  lineageFlags,
+  type ShownFlag,
+} from "./lineage-untagged.js";
 import { catalogTagPolicies } from "./query-masking.js";
 
 /** Who is asking: the caller whose Cerbos decision says which tags come masked. */
@@ -24,28 +29,22 @@ export const anyMasked = (notes: readonly PolicyTagNote[] | undefined) =>
 
 /**
  * What a node's attrs say beside its policy tags, as `policyTagState` in
- * catalog-shapes shapes it: each key is left out when it says nothing.
+ * catalog-shapes shapes it: each key is left out when it says nothing. `names`
+ * are the reader's (flagNames): a flag names no upstream they may not see.
  */
-export function policyTagState(attrs: NodeAttrs): {
+export function policyTagState(
+  attrs: NodeAttrs,
+  names: CatalogNames,
+): {
   policy_tags_fallback?: true;
   policy_tags_unfit?: string[];
-  policy_tags_lineage_untagged?: {
-    tag: string;
-    code: string;
-    origin: string;
-    suggestion: string;
-  }[];
+  policy_tags_lineage_untagged?: ShownFlag[];
 } {
   const lineage = lineageFlags(
     "",
     attrs.policy_tags_lineage_untagged,
     attrs.policy_tags_lineage,
-  ).map(({ tag, code, origin, suggestion }) => ({
-    tag,
-    code,
-    origin,
-    suggestion,
-  }));
+  ).map((flag) => flagShownTo(flag, names));
   return {
     ...(attrs.policy_tags.length > 0 &&
       attrs.policy_tags_fallback && { policy_tags_fallback: true as const }),

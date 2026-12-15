@@ -1,8 +1,9 @@
 import type { Pool } from "pg";
 import { z } from "zod";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
-import type { Principal } from "../access/principal.js";
+import { type Principal, viaMbCli } from "../access/principal.js";
 import type { AuditEvent, AuditLog } from "../audit/audit-log.js";
+import { SECRETS_READ_SCOPE } from "../auth/client-ids.js";
 import { type CatalogSecret, readSecretCatalog } from "../secrets/catalog.js";
 import { ServiceError, unavailable } from "./service-error.js";
 
@@ -14,6 +15,7 @@ import { ServiceError, unavailable } from "./service-error.js";
 /** The two containers that report (S1). */
 const REPORTERS = ["api", "jobs"];
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 /** Rotation due within this many days, or past due, is shown as a warning and counted. */
 const DUE_DAYS = 14;
 
@@ -132,17 +134,31 @@ const asResource = (secret: CatalogSecret): AccessResource => ({
  * Why this caller gets no secret, whatever a policy says, or null for one who
  * may be decided on (S6). The audit row carries the reason.
  *
- * Only a person's own browser session passes. `mb` with the secrets:read scope
- * (S9) joins at the last condition, for open and list and never for hint.
+ * A person's own browser session passes. For the names, so does the person's
+ * `mb` while it holds secrets:read, granted for an hour at most (S9). Hints
+ * never leave the browser.
  */
-export function secretsRefusal(principal: Principal): string | null {
+export function secretsRefusal(
+  principal: Principal,
+  read: "names" | "hints",
+): string | null {
+  const { connection } = principal;
   if (principal.kind !== "person") return principal.kind;
   if (principal.impersonation !== undefined) return "impersonation";
   if (principal.page_export !== undefined) return "page_export";
-  if (principal.via !== "browser" || principal.connection?.kind !== "session")
+  if (principal.via === "browser" && connection?.kind === "session")
+    return null;
+  if (read === "hints" || !viaMbCli(principal) || connection?.kind !== "oauth")
     return "session_required";
+  if (principal.scopes?.includes(SECRETS_READ_SCOPE) !== true)
+    return "scope_required";
+  if (connection.expiresAt <= Date.now()) return "grant_expired";
+  if (connection.expiresAt - connection.issuedAt > HOUR_MS)
+    return "grant_too_long";
   return null;
 }
+/** The refusals a fresh `mb login --scopes secrets:read` settles. */
+const NEEDS_GRANT = ["scope_required", "grant_expired", "grant_too_long"];
 
 // Containers report every hour, so a report over 3 hours old has stopped. Here
 // and in the hints read the database's clock decides, as it dated the report.
@@ -227,8 +243,10 @@ export function createSecrets(deps: {
   projectRoot: string;
   /** The api's own commit, which fixes every position. */
   gitSha: string;
+  /** Where `mb login` goes, for a refusal's suggestion. */
+  baseUrl: URL;
 }) {
-  const { pool, authorizer, audit, gitSha } = deps;
+  const { pool, authorizer, audit, gitSha, baseUrl } = deps;
   let listed: CatalogSecret[] | null = null;
   try {
     listed = readSecretCatalog(deps.projectRoot);
@@ -274,7 +292,11 @@ export function createSecrets(deps: {
           },
         });
 
-  async function open(principal: Principal, requestId: string) {
+  async function open(
+    principal: Principal,
+    requestId: string,
+    read: "names" | "hints",
+  ) {
     const refused = (status: string, reason: string) =>
       record(principal, requestId, {
         action: "open_secrets",
@@ -282,7 +304,7 @@ export function createSecrets(deps: {
         status,
         reason,
       });
-    const reason = secretsRefusal(principal);
+    const reason = secretsRefusal(principal, read);
     let allowed = false;
     if (reason === null)
       try {
@@ -295,6 +317,19 @@ export function createSecrets(deps: {
       }
     if (!allowed) {
       await refused("forbidden", reason ?? "policy");
+      if (reason !== null && NEEDS_GRANT.includes(reason))
+        throw new ServiceError(
+          403,
+          "secrets.scope_required",
+          "Reading the stack's secrets through mb requires secrets:read.",
+          undefined,
+          {
+            field: "scope",
+            value: principal.scopes?.join(" ") ?? "",
+            rule: "secrets:read, granted to mb for at most one hour",
+            suggestion: `mb login --scopes secrets:read --url ${baseUrl.origin}`,
+          },
+        );
       throw new ServiceError(
         403,
         "forbidden",
@@ -303,7 +338,10 @@ export function createSecrets(deps: {
         {
           field: "permission",
           value: "open",
-          rule: "secret/open and a person's own browser session",
+          rule:
+            read === "names"
+              ? "secret/open, and a person's own browser session or mb with secrets:read"
+              : "secret/open and a person's own browser session",
           suggestion: "Ask an admin for access to Secrets.",
         },
       );
@@ -380,7 +418,7 @@ export function createSecrets(deps: {
       principal: Principal,
       requestId: string,
     ): Promise<z.infer<typeof secretList>> {
-      await open(principal, requestId);
+      await open(principal, requestId, "names");
       const secrets = catalog();
       const shown = await may(principal, "list", secrets);
       const { rows, summary, containers } = await read(secrets);
@@ -396,7 +434,7 @@ export function createSecrets(deps: {
       principal: Principal,
       requestId: string,
     ): Promise<z.infer<typeof secretHints>> {
-      await open(principal, requestId);
+      await open(principal, requestId, "hints");
       const shown = await may(
         principal,
         "hint",

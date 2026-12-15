@@ -17,7 +17,7 @@ from metrics_book.output import codes
 from metrics_book.quality.templates import CORE_SECTIONS
 
 Document = Mapping[str, Any]
-TYPE_ORDER = ("metric", "model", "dataset", "source")
+TYPE_ORDER = ("metric", "model", "dataset", "source", "page")
 DIMENSIONS = ("documentation", "ownership", "tests", "freshness")
 WHO_FIXES = ("git", "app", "measured")
 
@@ -116,6 +116,8 @@ def gaps(
 ) -> list[dict[str, Any]]:
     """Missing in-git points grouped by resource, the most gain first."""
     shares = document["shares"]
+    # Over every type's share, as the API does, not only the types present.
+    all_shares = sum(shares.values())
     weights = {
         t: sum(r["weight"] for r in scored if r["kind"] == t)
         for t in {r["kind"] for r in scored}
@@ -124,7 +126,7 @@ def gaps(
     found = []
     for resource in document["resources"]:
         kind, key = resource["kind"], bare_key(resource["key"])
-        factor = resource["weight"] / weights[kind] * shares[kind]
+        factor = resource["weight"] / weights[kind] * shares[kind] / all_shares
         checks = []
         exact_missing = 0.0
         for check in resource["checks"]:
@@ -176,6 +178,7 @@ CODE_OF_DIMENSION = {
     "freshness": codes.QUALITY_FRESHNESS_MISSING,
 }
 SECTION_NAMES = {s.id: s.name for sections in CORE_SECTIONS.values() for s in sections}
+PAGE_CORE_SECTIONS = frozenset(s.id for s in CORE_SECTIONS["page"])
 FIXES = {
     "owning_team": (
         "Every resource names the team that owns it.",
@@ -194,15 +197,20 @@ FIXES = {
         {"metric": "Ask a person to set the owner in the app (mb owners)"},
     ),
     "key_tested": (
-        "The primary key is tested unique and not null.",
+        "The primary key, of one or several columns, is tested.",
         {
-            "model": "Add data_tests unique and not_null to the primary key column",
+            "model": "Add data_tests unique and not_null to the key column, or "
+            "unique_combination_of_columns over the key's columns",
             "source": "Add data_tests unique and not_null to the key column",
         },
     ),
     "foreign_keys_tested": (
-        "Each foreign key has a relationships test.",
-        {"model": "Add a relationships data_test to each *_id column named"},
+        "Each foreign key of a mart has a relationships test, in the mart or in a "
+        "model it takes the column from.",
+        {
+            "model": "Add one relationships data_test for each column named, in the "
+            "first model that holds it, if bad data could break it"
+        },
     ),
     "tests_pass": (
         "The tests of the models it reads pass.",
@@ -233,7 +241,8 @@ DOCUMENTATION_FIXES = {
     "grain": "Start the description with 'One row per ...'",
     "columns_described": "Describe every column in the model's yml",
     "primary_key_named": "Declare primary_key: true on the key in the model's AML, "
-    "a primary_key constraint, or unique and not_null tests on one column",
+    "a primary_key constraint, or test the key: unique and not_null on one column, "
+    "or unique_combination_of_columns over several",
     "loader_and_schedule": "Add a ## Schedule section to the README of the pipeline "
     "that loads the source",
 }
@@ -248,6 +257,14 @@ def fix_for(kind: str, check: Mapping[str, Any]) -> tuple[str, str]:
         rule = f"The {kind} template asks for {label}."
         if kind == "metric":
             return rule, f"Write **{label}:** with text in the description{where}"
+        if kind == "page":
+            # The id is the key `about:` takes, for a project's own section too.
+            rows = (
+                "every row of about:"
+                if name in PAGE_CORE_SECTIONS
+                else "one row of about:"
+            )
+            return rule, f"Write {name}: in {rows}{where}"
         fix = DOCUMENTATION_FIXES.get(
             name, f"Write a **{label}:** line in the description"
         )

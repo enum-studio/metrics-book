@@ -32,6 +32,7 @@ import { createSecrets } from "../services/secrets.js";
 import { createAuth, sessionCookieName, type AuthDeps } from "./auth.js";
 import { createLogger } from "../log.js";
 import { loadSpa } from "../spa/spa.js";
+import { mapTiles, storeTile, TILE_PATH } from "../../test/map-tiles.js";
 import { loadAdminActions } from "./impersonation.js";
 import { createAccessManagement } from "../services/access-management.js";
 import { writeProjectCatalog } from "../../test/project-catalog.js";
@@ -317,6 +318,7 @@ it("shows no secret while viewing as another person, under a policy that lets ev
       audit,
       projectRoot,
       gitSha: "a".repeat(40),
+      baseUrl: new URL(origin),
     });
     const open = createApp({
       pool,
@@ -644,6 +646,7 @@ it.each(["timeout", "ban", "role_change", "session_end"])(
       ["GET", "/api/v1/catalog/tree"],
       ["GET", "/api/v1/catalog/models/folders"],
       ["GET", "/api/v1/catalog/models"],
+      ["GET", "/api/v1/catalog/models/fct_orders/pages"],
       ["GET", "/api/v1/search"],
       ["GET", "/api/v1/metrics/sales/values"],
       ["GET", "/api/v1/datasets/sales"],
@@ -843,6 +846,29 @@ it("places no model and shows no build or test result to an admin viewing as a r
       "insert into dbt_test_result (run_id, test_id, model_id, status, execution_ms) values ($1, $2, $3, 'fail', 5)",
       [run, `test.${prefix}.sales_bad`, id.martSales],
     );
+    const metric = {
+      dataset: fixture.sales,
+      metric: id.netSales.slice(`metric:${fixture.sales}.`.length),
+    };
+    const page = (
+      path: string,
+      audience: PageCatalog["pages"][number]["audience"],
+    ): PageCatalog["pages"][number] => ({
+      path,
+      title: path,
+      parent: null,
+      subpages: [],
+      tab: path,
+      subtitle: "",
+      kind: "dashboard",
+      parameter: null,
+      dimension: null,
+      filters: [],
+      exports: [],
+      csv: false,
+      audience,
+      sections: [{ blocks: [{ kpi_tiles: { metrics: [metric] } }] }],
+    });
     const catalogApp = createApp({
       pool,
       auth,
@@ -855,6 +881,20 @@ it("places no model and shows no build or test result to an admin viewing as a r
         catalog: fixture.datasetCatalog,
         // Impersonated reads are audited through the access path on this pool.
         audit: createAuditLog(auditPool, pool),
+        pages: {
+          shell: {
+            groups: [{ name: "Book", pages: ["for_all", "for_admins"] }],
+            filters: [],
+            exports: [],
+            csv: false,
+          },
+          pages: [page("for_all", "everyone"), page("for_admins", ["admin"])],
+          actions: [],
+          record_types: [],
+          connections: [],
+          alert_rules: [],
+          areas: [],
+        },
       }),
       // The catalog routes mount beside search; this case reads no search route.
       search: {} as ReturnType<typeof createSearchService>,
@@ -893,6 +933,21 @@ it("places no model and shows no build or test result to an admin viewing as a r
     expect(viewing.project?.unplaced_count).toBeGreaterThan(0);
     const listed = await read(search, cookie);
     expect(listed.models).toEqual([]);
+    // The pages using a model are the viewed person's, never the admin's own.
+    const using = async (cookie: string) => {
+      const name = id.martSales.slice("dbt_model:".length);
+      const response = await catalogApp.request(
+        `${origin}/api/v1/catalog/models/${name}/pages`,
+        { headers: { cookie, origin } },
+      );
+      expect(response.status).toBe(200);
+      return z
+        .object({ pages: z.array(z.object({ path: z.string() })) })
+        .parse(await response.json())
+        .pages.map(({ path }) => path);
+    };
+    expect(await using(actorCookie)).toEqual(["for_all", "for_admins"]);
+    expect(await using(cookie)).toEqual(["for_all"]);
     for (const body of [viewing, listed])
       expect(JSON.stringify(body)).not.toMatch(
         /fct_sales|stg_orders|sales_bad/u,
@@ -1500,6 +1555,49 @@ it.each([false, true])(
     ).toEqual([]);
   },
 );
+it("reads the street map during impersonation, recording the index and no tile", async () => {
+  await storeTile(owner);
+  const cookie = await enter();
+  const mapApp = createApp({
+    pool,
+    auth,
+    logger,
+    gitSha: "test",
+    mapTiles: mapTiles(pool),
+  });
+  const get = (path: string, headers: Record<string, string>, method = "GET") =>
+    mapApp.request(`${origin}${path}`, {
+      method,
+      headers: { origin, ...headers },
+    });
+  const operations = async () =>
+    (
+      await owner.query<{ resource_id: string; decision: string }>(
+        "select resource_id, decision from audit_event where principal_id=$1 and action='browser_operation' order by id",
+        [target],
+      )
+    ).rows;
+  expect((await get("/api/v1/map-tiles", { cookie })).status).toBe(200);
+  const recorded = [
+    { resource_id: "GET /api/v1/map-tiles", decision: "allow" },
+  ];
+  expect(await operations()).toEqual(recorded);
+  expect((await get(TILE_PATH, { cookie })).status).toBe(200);
+  expect(await operations()).toEqual(recorded);
+  // A bearer token beside the cookie and a write stay refused and recorded.
+  expect(
+    (await get(TILE_PATH, { cookie, authorization: "Bearer junk" })).status,
+  ).toBe(403);
+  expect((await get(TILE_PATH, { cookie }, "POST")).status).toBe(403);
+  expect(await operations()).toEqual([
+    ...recorded,
+    { resource_id: "GET /api/v1/map-tiles", decision: "deny" },
+    { resource_id: "POST /api/v1/map-tiles", decision: "deny" },
+  ]);
+  // Ended, the cookie reads no tile.
+  await owner.query("delete from session where user_id=$1", [target]);
+  expect((await get(TILE_PATH, { cookie })).status).toBe(403);
+});
 it("audits unexpected policy loading failures with both identities", async () => {
   const cookie = await enter();
   const folder = resolve(

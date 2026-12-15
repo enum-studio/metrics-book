@@ -1,11 +1,19 @@
 import { act } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { close, openAt } from "../pages/test-open";
-import { teamsQuery } from "../api/curation";
-import { assignmentsQuery } from "./access";
-import { alertEditorsQuery } from "./alert-editor-data";
+import { readTeam, teamsQuery } from "../api/curation";
+import { ApiError } from "../api/client";
+import { alertEditorsQuery, setAlertEditors } from "./alert-editor-data";
 import { peopleQuery } from "./data";
 import { reportsQuery } from "../reports/data";
+vi.mock(import("./alert-editor-data"), async (original) => ({
+  ...(await original()),
+  setAlertEditors: vi.fn(),
+}));
+vi.mock(import("../api/curation"), async (original) => ({
+  ...(await original()),
+  readTeam: vi.fn(),
+}));
 afterEach(close);
 
 const person = (email: string, title: string | null, roles = ["finance"]) => ({
@@ -36,12 +44,9 @@ async function open(editors: string[]) {
       revision: "1",
       items: [],
       item_count: 0,
+      declared: true,
     };
     client.setQueryData(teamsQuery.queryKey, [home]);
-    client.setQueryData(assignmentsQuery.queryKey, {
-      assignments: [],
-      complete: true,
-    });
     client.setQueryData(["curation", "team", "finance"], { sections: [home] });
     client.setQueryData(reportsQuery.queryKey, []);
     client.setQueryData(alertEditorsQuery.queryKey, {
@@ -50,6 +55,7 @@ async function open(editors: string[]) {
           role: "finance",
           revision: "4",
           member_count: 3,
+          declared: true,
           team_alert_count: 0,
           editors: editors.map((email) => ({ id: email, name: "Ed", email })),
         },
@@ -157,4 +163,70 @@ it("says so when everyone is already an editor", async () => {
     "Everyone in Finance is already an editor",
   );
   expect(search()).toBeNull();
+});
+
+/** A role with alert editors that shell.yml does not declare as a team. */
+async function openLeftover(team_alert_count: number) {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const opened = await openAt("/admin/curation?team=finance", (client) => {
+    client.setQueryData(teamsQuery.queryKey, []);
+    client.setQueryDefaults(["curation", "team"], { retry: false });
+    vi.mocked(readTeam).mockRejectedValueOnce(
+      new ApiError(400, "curation.unknown_team", "No such team."),
+    );
+    client.setQueryData(alertEditorsQuery.queryKey, {
+      teams: [
+        {
+          role: "finance",
+          revision: "4",
+          member_count: 3,
+          declared: false,
+          team_alert_count,
+          editors: [{ id: "ana", name: "Ana", email: "ana@example.test" }],
+        },
+      ],
+    });
+    client.setQueryData(peopleQuery.queryKey, {
+      people: PEOPLE,
+      complete: true,
+    });
+  });
+  await act(() => new Promise((settle) => setTimeout(settle, 20)));
+  return opened;
+}
+
+it("appoints an editor for a role that is no team only while it has alerts to remove", async () => {
+  await openLeftover(1);
+  expect(addButton()?.disabled).toBe(false);
+  close();
+  await openLeftover(0);
+  expect(chips()).toEqual(["Remove ana@example.test"]);
+  expect(addButton()).toBeNull();
+});
+
+it("goes back to the teams once the last editor of such a role is removed", async () => {
+  vi.mocked(setAlertEditors).mockResolvedValueOnce({
+    applied: true,
+    actor: "viewer",
+    revision: "5",
+    diff: {
+      before: { role: "finance", revision: "4", people: ["ana"] },
+      after: { role: "finance", revision: "5", people: [] },
+    },
+  });
+  const { router } = await openLeftover(0);
+  act(() => {
+    section()?.querySelector<HTMLElement>("ul button")?.click();
+  });
+  await act(async () => {
+    section()?.querySelector("form")?.requestSubmit();
+    await new Promise((settle) => setTimeout(settle, 20));
+  });
+  expect(vi.mocked(setAlertEditors).mock.calls[0]?.[0]).toEqual({
+    role: "finance",
+    revision: "4",
+    people: [],
+  });
+  expect(router.state.location.href).toBe("/admin/curation");
+  expect(document.querySelector('main [role="alert"]')).toBeNull();
 });

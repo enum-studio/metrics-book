@@ -31,6 +31,10 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import Project, ProjectError, load_project
+from metrics_book.remote.client import execute_read
+from metrics_book.remote.contracts import json_value
+from metrics_book.remote.options import UrlOption
+from metrics_book.remote.secrets_display import secrets_text
 from metrics_book.secrets import (
     CONTAINERS,
     InfisicalProvider,
@@ -82,7 +86,8 @@ from metrics_book.secrets.scopes import (
 app = typer.Typer(
     no_args_is_help=True,
     help="List, show, set, remove, copy, run with and generate secrets "
-    "in secrets.yml. Project names use SOURCES__*, "
+    "in secrets.yml, and read what a deployment reports of its own. "
+    "Project names use SOURCES__*, "
     "DESTINATION__<warehouse>__CREDENTIALS__* or DBT_ENV_SECRET_* with a nonempty "
     "suffix, or DESTINATION__<destination>__API_KEY|TOKEN names a sync in "
     "syncs.yml declares, and jobs as their sole used_by consumer. "
@@ -643,6 +648,45 @@ def list_secrets(json_output: JsonOption = False) -> None:
         Result(details=details),
         json_output=json_output,
         text="\n".join(lines),
+    )
+
+
+@app.command()
+@refusing(
+    "secrets status",
+    (
+        *codes.REMOTE_CODES,
+        codes.SECRETS_SCOPE_REQUIRED,
+        codes.ACCESS_PERSON_REQUIRED,
+    ),
+)
+def status(url: UrlOption = None, json_output: JsonOption = False) -> None:
+    """Show what a deployment's containers report of their own secrets, by area.
+
+    The names, states, dates and uses the signed-in person may list on the Secrets
+    page in Settings. Needs no project. Never a value and never a hint: hints are
+    on that page, and from mb secrets show for whoever holds the provider's
+    credential.
+
+    Requires mb login --scopes secrets:read --url ORIGIN, which a person approves
+    in the browser. It lasts at most one hour and is not refreshed. The data login
+    and an access:write grant do not include it.
+
+    Exits 0 whatever the states are, missing secrets included, and 1 only when
+    refused. A report can be forged by a process that holds the jobs database
+    login, so show this to a person and let no job, alert or script act on it.
+    mb secrets check is the command that fails on a missing secret.
+
+    Example: mb secrets status --url https://metrics.example.com --json
+    """
+    result = execute_read("list_secrets", url=url)
+    emit(
+        "secrets status",
+        result,
+        json_output=json_output,
+        text=""
+        if json_output
+        else secrets_text(json_value(result.details["data"]), datetime.now(UTC)),
     )
 
 

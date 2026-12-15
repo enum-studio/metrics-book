@@ -90,16 +90,21 @@ it("lists people with their access rule and says changes apply at once", async (
   await check(
     page.getByRole("rowheader", { name: "dev@metrics-book.test", exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "About this page" }).click();
   await check(
-    page.getByRole("cell", {
-      name: "Email: dev@metrics-book.test",
-      exact: true,
-    }),
+    page
+      .getByRole("note")
+      .getByText(
+        "Changes apply at once and go to the audit log. All times are UTC.",
+      ),
   ).toBeVisible();
+  await page
+    .getByRole("button", { name: "dev@metrics-book.test", exact: true })
+    .click();
   await check(
-    page.getByText(
-      "Changes apply at once and go to the audit log. All times are UTC.",
-    ),
+    page
+      .getByRole("dialog", { name: "dev@metrics-book.test" })
+      .getByText("Given to this person"),
   ).toBeVisible();
 }, 20_000);
 
@@ -126,7 +131,8 @@ it("reads every page of people into the search and hides expired addresses witho
         new URL(answer.url()).pathname === "/api/v1/admin/people" &&
         new URL(answer.url()).searchParams.has("cursor"),
     );
-    await page.goto("/admin/people");
+    // Refused sign-ins are listed apart from the people who have access.
+    await page.goto("/admin/people?view=no-access");
     expect((await secondPage).status()).toBe(200);
     await check(
       page.getByText("aaa_expired_screen@example.test", { exact: true }),

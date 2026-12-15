@@ -15,6 +15,7 @@ from metrics_book.remote.authentication import (
     credential_source,
     login_required,
     resolve_credential,
+    secrets_credential,
     write_credential,
 )
 from metrics_book.remote.config import resolve_origin
@@ -118,6 +119,11 @@ class ApiClient:
         operation(operation_id, json_response=sink is None)
         operation_path(operation_id, path_parameters)
         validate_request(operation_id, parameters=parameters, body=body)
+        if operation_id == "list_secrets":
+            self.credential = secrets_credential(self.origin)
+            return self._send(
+                operation_id, self.credential, path_parameters, parameters, body, sink
+            )
         if operation_id in {
             "change_access",
             "issue_password_link",
@@ -354,7 +360,9 @@ class ApiClient:
                     )
                 else:
                     suggestion = (
-                        f"mb login --scopes access:write --url {self.origin}"
+                        f"mb login --scopes secrets:read --url {self.origin}"
+                        if operation_id == "list_secrets"
+                        else f"mb login --scopes access:write --url {self.origin}"
                         if operation_id
                         in {
                             "change_access",

@@ -17,19 +17,19 @@ templates:
       pages/guides/how-the-shop-makes-money.yml: d905ce5cb9c7fbffd882647a19190928469388245f3d9373ae965e65edac4751
       pages/guides/how-we-work-here.yml: a2603f34d3f374114d38784220ca1cdb3cec8540da3ec04fbf251521f2e8a477
       pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f
-      pages/management/acquisition.yml: 6cedce834406191107eea27dc2460ba866824647a7c2fe0f002056796a4922a2
-      pages/management/funnel.yml: 315bcc95cb35f5d4a5a393b5af844aed807806b8300a6d3e6f7f41aa1946a2b8
-      pages/management/overview.yml: d28a21b4076e8eaa093115d309316a7f007da7645cc5d1c3ac2ac6c7275a22d3
-      pages/management/profit.yml: a130f023702875c3c0e1e9d0b558d56e18b0dcf6900afe1b4a78f7167b022203
-      pages/management/profit/by-market.yml: 0fc6bfa8f9d906e2952541f8661eb55309ba23b36f264261b75dafea58f6db76
-      pages/management/retention.yml: 68cd179ec519b98c7399af6c6ee8a657144fc8e9db975d0ed191c08dc9c4a2ba
-      pages/operations/[order].yml: 4db1ac7ca12c54062a7de580732a986a13ddbe54cea293bb04f0354c8f79cac4
-      pages/operations/orders.yml: 58290339c542cc375cdc8e4b8d32d6d704b1dabc43714034bcff73f5ac1c4580
-      pages/operations/performance.yml: 542d67b33d534f901ba564ae73e039f4043dfebe9d6be275acc35e756ffb9532
-      pages/products/[product].yml: e70038780c152df12f6154b2a00928ff7667733c46a240d737206302ca298ae1
-      pages/products/inventory.yml: aea25b05a96be1f8373186631f54671c74c95356c83e66e61200c8dba3f7bb64
-      pages/products/merchandising.yml: 8e0b997759855cc6552e64467b6b18c11101758f1908caae23a7c772a2fb7b73
-      pages/products/overview.yml: e29bb211f5aee42492f50993bd081b02171dc66cdba31613fc3eba775f13c340
+      pages/management/acquisition.yml: 2fe1e7ae4296b0700d4be812660d7676151772b9fb5d152dcff24393eb3c9668
+      pages/management/funnel.yml: ebd85c818468f3c46ab177f07a50e975199b5b05def085236fb20bfacd2633db
+      pages/management/overview.yml: 7c622a370c4bad19ddbfdcd91b165b374f5516422addf8eb019961691ab3183b
+      pages/management/profit.yml: 44008da85026faeca2a4ff907e94b8ab80bf74d46a2fc041f0767baa72182c66
+      pages/management/profit/by-market.yml: 4f10c9bfb0d3b313d68b226351f15b0764881b3e73e2b360f7316b1488dde7b2
+      pages/management/retention.yml: c2aaeba279b22d8b8bc7573fa404bf1eb9c79a422099b2021cf92ccc89bedd3b
+      pages/operations/[order].yml: 30d39a9ad30004fbb183158bac24d98b7914d2ae5702c5ecca00a6060a16d7d4
+      pages/operations/orders.yml: 78371afa899d38c324a994f36231be3fef1b2d1c1dda3afd1b3960a2efb81737
+      pages/operations/performance.yml: e1e6aa1b245d4d069c26743dba94e0be6a5348a8beb7e8c98018fe58464a76d5
+      pages/products/[product].yml: 7dd03fd4b6d848773b92ebba0ec582d58406e3704392d7143a770c048481360d
+      pages/products/inventory.yml: e01eea9f9685c17631db4bd81ba7fc323545265c0acc34c30923ec3561811e6f
+      pages/products/merchandising.yml: c4af39a479b519bc3cca1cf40cb2ad8231fd4ac8906286ae8488c9c3c85c64e4
+      pages/products/overview.yml: afee240c9cee8e372e0376d1fa86c290e17bb861bad5dde86b10601bc07c1d41
       pipelines/sample_ecommerce/README.md: 4a5d6b68345804fb2e8ed50bf53dea3b4b438346471fc7464b40ddef337a0933
       pipelines/sample_ecommerce/__init__.py: f8806dddcd3b3aedfdac87b4235febc26afc6c46837ae5c381699dcc7789d8f4
       pipelines/sample_ecommerce/after_sale.py: a4f33d59a66744dbbe5cf7e34cead5df5e2f14ac17bdfae29e14fcbe332a236a

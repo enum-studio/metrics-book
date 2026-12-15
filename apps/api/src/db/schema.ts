@@ -1157,7 +1157,8 @@ export const policyTagLineage = pgTable(
 /*
  * Each raw or dbt column the lineage step of a run refuses, by catalog node
  * id: the tags it must carry and does not declare, and for each the refusal
- * code, the upstream column (`origin`) and the suggestion. Every data exit
+ * code, the upstream column (`origin`), the suggestion and the relations the
+ * suggestion names (`relations`). Every data exit
  * denies such a column to every caller.
  */
 export const policyTagLineageFlag = pgTable(
@@ -2274,6 +2275,65 @@ export const pagePreviewCatalogScope = pgTable(
       sql`cardinality(${table.catalogDatasets})<=4096 and octet_length(${table.catalogDatasets}::text)<=262144`,
     ),
     index("page_preview_catalog_scope_expiry").on(table.expiresAt),
+  ],
+);
+// The street map tiles of the places the project's pages name, fetched by the
+// map_tiles job (docs/decisions/map_tiles.md). One set at a time: the job
+// replaces it in one transaction. Public OpenStreetMap data, out of backups: a
+// restored database has none and the job fetches it again.
+export const mapTileSet = pgTable(
+  "map_tile_set",
+  {
+    version: text("version").primaryKey(),
+    /** The places and format the set was cut for; another one asks for a new set. */
+    placesDigest: text("places_digest").notNull(),
+    /** The archive's day, YYYYMMDD. */
+    build: text("build").notNull(),
+    areas: jsonb("areas").notNull(),
+    names: jsonb("names").notNull(),
+    tiles: integer("tiles").notNull(),
+    bytes: bigint("bytes", { mode: "number" }).notNull(),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => run.id),
+  },
+  (table) => [
+    uniqueIndex("map_tile_set_one_uidx").on(sql`(true)`),
+    check(
+      "map_tile_set_shape_check",
+      sql`${table.version} ~ '^[0-9a-f]{16,64}$' and ${table.placesDigest} ~ '^[0-9a-f]{64}$' and ${table.build} ~ '^[0-9]{8}$' and ${table.tiles} > 0 and ${table.bytes} > 0`,
+    ),
+    check(
+      "map_tile_set_lists_check",
+      sql`jsonb_typeof(${table.areas}) = 'array' and octet_length(${table.areas}::text) <= 1048576 and jsonb_typeof(${table.names}) = 'array' and octet_length(${table.names}::text) <= 1048576`,
+    ),
+  ],
+);
+export const mapTile = pgTable(
+  "map_tile",
+  {
+    version: text("version")
+      .notNull()
+      .references(() => mapTileSet.version, { onDelete: "cascade" }),
+    z: smallint("z").notNull(),
+    x: integer("x").notNull(),
+    y: integer("y").notNull(),
+    /** The tile as the archive holds it, gzip; STORAGE EXTERNAL in the migration. */
+    data: bytea("data").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.version, table.z, table.x, table.y] }),
+    check(
+      "map_tile_place_check",
+      sql`${table.z} >= 0 and ${table.z} <= 15 and ${table.x} >= 0 and ${table.x} <= (1 << ${table.z}) - 1 and ${table.y} >= 0 and ${table.y} <= (1 << ${table.z}) - 1`,
+    ),
+    check(
+      "map_tile_data_check",
+      sql`octet_length(${table.data}) >= 1 and octet_length(${table.data}) <= 1048576 and substring(${table.data} from 1 for 2) = decode('1f8b', 'hex')`,
+    ),
   ],
 );
 export const metricOwner = pgTable(
@@ -3733,9 +3793,12 @@ export const warehouseResourcePipelineReceipt = pgTable(
  * a metric's '<dataset>.<metric>', a dataset's name, a dbt model's name, a
  * raw table's '<schema>.<table>'. The api finds the node as metric:,
  * dataset:, dbt_model: or raw_table: plus the key, and shows a row only to a
- * reader the catalog shows that node to.
+ * reader the catalog shows that node to. A page's key is its path: it is no
+ * catalog node, and the api shows its row to a reader who may view the page.
  */
-const QUALITY_KINDS = sql.raw(`('metric', 'dataset', 'model', 'source')`);
+const QUALITY_KINDS = sql.raw(
+  `('metric', 'dataset', 'model', 'source', 'page')`,
+);
 const SHA = sql.raw(`'^([0-9a-f]{40}|[0-9a-f]{64})$'`);
 /*
  * Each jsonpath below finds an element that breaks the shape; its CHECK holds
@@ -3821,10 +3884,11 @@ const qualityResourceChecks = (
     `${name}_resource_kind_check`,
     sql`${table.resourceKind} in ${QUALITY_KINDS}`,
   ),
-  // One path segment of the per-resource route: no space, control character or slash.
+  // One path segment of the per-resource route: no space, control character or
+  // slash. A page's key is its path, which may hold a slash and a space.
   check(
     `${name}_resource_key_check`,
-    sql`char_length(${table.resourceKey}) >= 1 and char_length(${table.resourceKey}) <= 300 and ${table.resourceKey} !~ '[[:space:][:cntrl:]/]'`,
+    sql`char_length(${table.resourceKey}) >= 1 and char_length(${table.resourceKey}) <= 300 and ${table.resourceKey} !~ '[[:cntrl:]]' and (${table.resourceKind} = 'page' or ${table.resourceKey} !~ '[[:space:]/]')`,
   ),
   check(
     `${name}_weight_check`,
@@ -3938,7 +4002,7 @@ export const qualityProjectDay = pgTable(
     ),
     check(
       "quality_project_day_type_scores_check",
-      sql`jsonb_typeof(${table.typeScores}) = 'object' and (${table.typeScores} - array['metric', 'model', 'dataset', 'source']) = '{}'::jsonb and jsonb_path_exists(${table.typeScores}, ${QUALITY_TYPE_ITEM}::jsonpath, '{}', true) is false`,
+      sql`jsonb_typeof(${table.typeScores}) = 'object' and (${table.typeScores} - array['metric', 'model', 'dataset', 'source', 'page']) = '{}'::jsonb and jsonb_path_exists(${table.typeScores}, ${QUALITY_TYPE_ITEM}::jsonpath, '{}', true) is false`,
     ),
     check(
       "quality_project_day_build_sha_check",

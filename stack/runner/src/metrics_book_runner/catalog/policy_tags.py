@@ -32,10 +32,11 @@ the same lineage check (metrics_book.project.column_tags.trace_lineage)
 between transform and publish, with every column the warehouse reports added
 to its model, and writes each column it refuses to `policy_tag_lineage_flag`
 for the run. The catalog sync copies those flags, for display only, under
-`policy_tags_lineage_untagged` with the code, the upstream column and the
-suggestion under `policy_tags_lineage`. It never adds those tags as
-declared: the API denies such a column for every caller, admins included. A
-check that disagrees with `mb check` can only flag more columns, never fewer.
+`policy_tags_lineage_untagged` with the code, the upstream column, the
+suggestion and the relations it names under `policy_tags_lineage`. It never
+adds those tags as declared: the API denies such a column for every caller,
+admins included. A check that disagrees with `mb check` can only flag more
+columns, never fewer.
 Each node whose tags came from such a fallback carries `policy_tags_fallback`,
 and each node with a tag whose mask cannot apply to its type carries
 `policy_tags_unfit`, which phase 3 denies. An array fits only a mask that
@@ -54,12 +55,15 @@ from metrics_book.project.column_tags import (
     EVERY_COLUMN,
     Earlier,
     Gap,
+    Upward,
     column_key,
     declared_columns,
     declassify_unchanged_text,
     every_manifest_tag,
     gap_text,
     own_tags,
+    project_models,
+    suggestion_relations,
     trace_lineage,
     upward_text,
 )
@@ -92,7 +96,8 @@ MEASURES_UNFIT: Final = "measure_policy_tags_unfit"
 MEASURES_OWN: Final = "measure_policy_tags_own"
 OWN: Final = "policy_tags_own"
 # The tags the lineage check says a column must carry and does not declare,
-# and for each the refusal code, the upstream column and the suggestion.
+# and for each the refusal code, the upstream column, the suggestion and the
+# relations the suggestion names.
 LINEAGE_UNTAGGED: Final = "policy_tags_lineage_untagged"
 LINEAGE: Final = "policy_tags_lineage"
 WARNING: Final = "policy_tags"
@@ -306,7 +311,7 @@ def column_tags(graph: Graph) -> ColumnTags:
     }
 
 
-Flags = dict[str, dict[str, dict[str, str]]]
+Flags = dict[str, dict[str, dict[str, str | list[str]]]]
 
 
 def lineage_flags(
@@ -321,7 +326,10 @@ def lineage_flags(
 ) -> Flags:
     """Each raw and dbt column the lineage check of `mb check` refuses, by
     graph id: each tag it must carry, with the refusal code, the upstream
-    column (`origin`) and the suggestion `mb check` gives.
+    column (`origin`), the suggestion `mb check` gives and the relations that
+    suggestion names (`relations`). The API shows the suggestion only to who
+    may see each of them, so one with no catalog node, such as a snapshot, is
+    listed by its unique id, which no reader sees.
 
     `packages` names each package's locked revision (locked_revisions). A
     package hook the core's allowlist does not name at that revision, as
@@ -341,6 +349,7 @@ def lineage_flags(
     """
     sources: Mapping[str, Artifact] = manifest.get("sources", {})
     nodes: Mapping[str, Artifact] = manifest["nodes"]
+    models = project_models(manifest)
     if not earlier and not any(
         own_tags(owner, policies) for owner in (*sources.values(), *nodes.values())
     ):
@@ -379,12 +388,31 @@ def lineage_flags(
         model = nodes.get(owner)
         return by_owner.get(dbt_model_id(model["name"]), {}) if model else {}
 
+    def relation_of(owner: str) -> str:
+        """An owner as the catalog names it, or its unique id without a node."""
+        node = ""
+        if owner in sources:
+            item = sources[owner]
+            node = raw_table_id(item["schema"], item["identifier"])
+        elif owner in models:
+            node = dbt_model_id(models[owner]["name"])
+        return node.partition(":")[2] if node in graph.nodes else owner
+
     flags: Flags = {}
 
     def flag(
-        ids: Any, tag: str, code: str, origin: str, suggestion: str, **more: str
+        ids: Any, finding: Gap | Upward, code: str, suggestion: str, **more: str
     ) -> None:
-        detail = {"code": code, "origin": origin, "suggestion": suggestion, **more}
+        tag = finding.tag
+        detail: dict[str, str | list[str]] = {
+            "code": code,
+            "origin": (
+                finding.origin if isinstance(finding, Gap) else finding.column.address
+            ),
+            "suggestion": suggestion,
+            "relations": [relation_of(id) for id in suggestion_relations(finding)],
+            **more,
+        }
         for id in ids:
             if id is not None:
                 flags.setdefault(id, {}).setdefault(tag, dict(detail))
@@ -425,7 +453,7 @@ def lineage_flags(
         more = {"rows": "kept"} if gap.earlier else {}
         if at < len(exact):
             more["carried"] = "down"
-        flag(ids, gap.tag, code, gap.origin, suggestion, **more)
+        flag(ids, gap, code, suggestion, **more)
     for upward in lineage.upward:
         _, suggestion = upward_text(upward)
         above = upward.parent_column
@@ -437,13 +465,7 @@ def lineage_flags(
                 for parent in lineage.depends.get(upward.column.owner, ())
                 for id in columns_of(parent).values()
             ]
-        flag(
-            ids,
-            upward.tag,
-            codes.POLICY_TAGS_UPSTREAM_UNTAGGED,
-            upward.column.address,
-            suggestion,
-        )
+        flag(ids, upward, codes.POLICY_TAGS_UPSTREAM_UNTAGGED, suggestion)
         # A tag found below is carried to no other column that reads this one.
         for id in ids:
             if id is not None:

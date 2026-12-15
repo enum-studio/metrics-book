@@ -69,7 +69,7 @@ def clear_run_state(database: postgres.Database) -> None:
             "dbt_test_result, catalog_dbt_test, catalog_dbt_test_sql, "
             "catalog_model_test_scope, "
             "job_request, "
-            "report_preview, page_preview, page_export, "
+            "report_preview, page_preview, page_export, map_tile, map_tile_set, "
             "query_result, query_result_row, "
             "query_result_link, catalog_model_preview, catalog_demo_profile_binding, "
             "catalog_sync, "

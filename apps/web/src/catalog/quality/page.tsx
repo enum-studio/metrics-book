@@ -160,7 +160,7 @@ function Project({
         </div>
         <ul
           aria-label="Score by type"
-          className="grid grid-cols-2 gap-3 md:grid-cols-4"
+          className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5"
         >
           {KINDS.map((kind) => {
             const type = types[kind];
