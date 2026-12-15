@@ -70,6 +70,28 @@ def test_map_fields_are_dimensions_of_its_points_model(
     assert problem.suggestion == suggestion
 
 
+@pytest.mark.parametrize(
+    ("image", "held"), [("photos.thumbnail", True), ("visits.picture", False)]
+)
+def test_map_image_is_a_dimension_of_the_maps_dataset(
+    page_project: Path, image: str, held: bool
+) -> None:
+    (page_project / "semantic/models/photos.aml").write_text(
+        "Model photos { dimension thumbnail { type: 'text' } }\n"
+        "Model visits { dimension picture { type: 'text' } }\n"
+        "Dataset profit { models: [partners, photos] metric number_of_photos "
+        "{ type: 'number' } }"
+    )
+    write_map(page_project, {**MAP, "metrics": ["number_of_photos"], "image": image})
+    problems = findings(page_project, "pages.unknown_dimension")
+    if held:
+        assert problems == []
+        return
+    [problem] = problems
+    assert problem.field.endswith(".map.image")
+    assert "map's dataset" in problem.rule
+
+
 def test_map_refuses_an_unknown_metric(page_project: Path) -> None:
     write_map(page_project, {**MAP, "metrics": ["number_of_partner"]})
     [problem] = findings(page_project, "pages.unknown_metric")

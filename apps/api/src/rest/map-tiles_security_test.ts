@@ -22,10 +22,10 @@ import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { Auth } from "../auth/auth.js";
 
 const INDEX = "/api/v1/map-tiles";
-const credit = {
-  label: "© OpenStreetMap",
-  url: "https://www.openstreetmap.org/copyright",
-};
+const credits = [
+  { label: "Protomaps", url: "https://protomaps.com" },
+  { label: "© OpenStreetMap", url: "https://openstreetmap.org/copyright" },
+];
 const appFor = (auth: Auth) =>
   createApp({
     pool,
@@ -71,7 +71,7 @@ it("answers a signed-in person with the index and the tile as stored", async () 
     version: TILE_VERSION,
     areas: AREAS,
     names: NAMES,
-    credit,
+    credits,
   });
   const before = await migrator.query(
     "select count(*)::int as count from audit_event",
@@ -180,7 +180,7 @@ it("answers an empty index before the first set is stored", async () => {
     version: null,
     areas: [],
     names: [],
-    credit,
+    credits,
   });
   expect((await from(app, TILE_PATH, { headers })).status).toBe(404);
 });

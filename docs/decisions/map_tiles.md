@@ -49,6 +49,17 @@ another process always works. The child streams what it reads over a pipe, so no
 tile is written to a disk on the way. `docs/security/threat_model.md` lists what
 the worker checks.
 
+## Who is credited
+
+Both sources, on every street map:
+[OpenStreetMap](https://openstreetmap.org/copyright), whose Open Database
+License requires it, and [Protomaps](https://protomaps.com), which builds the
+tiles and gives them away. The words are those of Protomaps' own
+[example map](https://docs.protomaps.com/basemaps/maplibre). The index answers them as `credits`, in
+the order a map shows them. They stand in a corner of the map as words, in full
+screen, pictures and exports too, and under the table that the Markdown export
+and `get_page` give. No setting turns them off.
+
 ## What reading one needs
 
 A tile holds public OpenStreetMap data and nothing from the warehouse. The

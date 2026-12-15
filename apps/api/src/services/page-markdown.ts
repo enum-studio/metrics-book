@@ -90,6 +90,7 @@ import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
+import { MAP_CREDITS } from "./map-tiles.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
 import type { RecordAnswer, RecordService } from "./records.js";
@@ -926,7 +927,12 @@ export function createPageMarkdown(deps: Deps) {
         answer.total_rows > cap
           ? `more than ${cap.toLocaleString("en-US")}`
           : String(answer.total_rows);
-      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}${
+        // Its streets are Protomaps' and OpenStreetMap's work.
+        Array.isArray(inputs.places) && inputs.places.length > 0
+          ? `\n\nMap: ${MAP_CREDITS.map(({ label, url }) => `[${label}](${url})`).join(" ")}`
+          : ""
+      }`;
     }
     /**
      * A profit and loss statement as one table: each line as a reader sees

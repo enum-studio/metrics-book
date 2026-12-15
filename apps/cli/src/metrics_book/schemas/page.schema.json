@@ -1186,6 +1186,12 @@
           "description": "A dimension of the points' model the reader may also pick, to colour the points by it.",
           "examples": ["stores.store_type"]
         },
+        "image": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "A dimension of the map's dataset holding a small photo of each point, shown in the list of a map with places. Its value is the picture itself as text: data:image/webp;base64, data:image/png;base64 or data:image/jpeg;base64, up to 200,000 characters; 10,000 is plenty for a thumbnail. Another model's dimension is fine when it has one value per point.",
+          "examples": ["store_photos.thumbnail_image"]
+        },
         "views": {
           "type": "array",
           "items": {

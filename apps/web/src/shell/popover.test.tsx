@@ -124,6 +124,18 @@ it("opens an anchored panel at 640px and wider, placed through the CSSOM", () =>
   ).toBe("Period");
 });
 
+it("opens its panel over a part of the page that fills the screen", () => {
+  show();
+  const map = document.body.appendChild(document.createElement("div"));
+  map.setAttribute("data-fills-screen", "");
+  open();
+  expect(popover()?.parentElement).toBe(map);
+  act(() => {
+    anchor().click();
+  });
+  map.remove();
+});
+
 it("opens a modal bottom sheet with a grab handle below 640px", () => {
   phone = true;
   show();

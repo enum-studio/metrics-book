@@ -1,0 +1,824 @@
+/* The city map: the map fills the block, and the list floats over it as a
+   maps app's results do. On a narrow block the list is a sheet that rises
+   from the map's foot. A print has all of it in the page's flow. */
+
+.city {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+}
+
+.city[data-layout="beside"] {
+  height: clamp(34rem, 78vh, 54rem);
+}
+
+/* Short of the window, so a finger beside the map still scrolls the page. */
+.city[data-sheet] {
+  height: clamp(32rem, 82svh, 46rem);
+}
+
+/* The whole screen, or the whole window where a browser has no full screen. */
+.city[data-fills-screen] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-none);
+}
+.city[data-fills-screen] .city-scroll {
+  overscroll-behavior: contain;
+}
+
+.city-map {
+  position: relative;
+  height: 26rem;
+}
+.city:is([data-layout="beside"], [data-sheet]) .city-map {
+  position: absolute;
+  inset: 0;
+  height: auto;
+}
+
+.city-canvas,
+.city-loading {
+  position: absolute;
+  inset: 0;
+}
+.city-canvas canvas {
+  position: absolute;
+  inset: 0;
+  outline: none;
+  touch-action: none;
+}
+.city-canvas canvas:focus-visible {
+  outline: 2px solid var(--mb-accent);
+  outline-offset: -3px;
+}
+/* The app draws its own buttons and credit. */
+.city-canvas .maplibregl-control-container {
+  display: none;
+}
+
+/* Everything that floats on the map shares one ground and one shadow. */
+.city-zoom,
+.city-views,
+.city-screen,
+.city-chip,
+.city-missing {
+  background: var(--mb-surface-raised, var(--mb-surface));
+  box-shadow: var(--shadow-float);
+  color: var(--mb-ink-secondary);
+}
+
+.city-zoom,
+.city-views {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+}
+.city-zoom {
+  right: var(--space-3);
+  bottom: 34px;
+  flex-direction: column;
+}
+.city-views {
+  right: var(--space-3);
+  bottom: 126px;
+  flex-direction: column;
+}
+.city-screen {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  right: var(--space-3);
+  border-radius: var(--radius-control);
+}
+/* On one line with the city and the types. */
+.city[data-layout="beside"] .city-screen {
+  top: 14px;
+}
+.city-screen,
+.city-zoom button,
+.city-views button {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  cursor: pointer;
+}
+.city-zoom button + button,
+.city-views button + button {
+  border-top: 1px solid var(--mb-border);
+}
+.city-screen:hover,
+.city-zoom button:hover,
+.city-views button:hover {
+  background: var(--mb-sunken);
+  color: var(--mb-ink);
+}
+.city-views button[aria-pressed="true"] {
+  background: var(--mb-accent);
+  color: var(--mb-accent-ink);
+}
+
+.city-credit {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  padding: 2px var(--space-2);
+  border-start-start-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--mb-surface) 78%, transparent);
+  color: var(--mb-ink-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+.city-credit a:hover {
+  color: var(--mb-ink);
+  text-decoration: underline;
+}
+.city-missing {
+  position: absolute;
+  z-index: 2;
+  right: 64px;
+  bottom: 34px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: var(--mb-type-meta, 13px);
+}
+
+/* What floats on the map rides on the sheet's edge, up to half the block. */
+.city[data-layout="stacked"] {
+  --foot: 20px;
+}
+.city[data-sheet] {
+  --foot: min(var(--sheet), 50%);
+}
+.city[data-layout="stacked"] .city-credit {
+  bottom: var(--foot);
+}
+/* Never behind the sheet: above a full one it stands under the types. */
+.city[data-sheet] .city-credit {
+  bottom: var(--sheet);
+}
+.city[data-layout="stacked"] :is(.city-zoom, .city-missing) {
+  bottom: calc(var(--foot) + 28px);
+}
+.city[data-layout="stacked"] .city-views {
+  bottom: calc(var(--foot) + 118px);
+}
+/* Two fingers zoom where half a short block has no room for the buttons. */
+@media (pointer: coarse) and (max-height: 760px) {
+  .city[data-sheet] .city-zoom {
+    display: none;
+  }
+  .city[data-sheet] .city-views {
+    bottom: calc(var(--foot) + 28px);
+  }
+}
+
+/* The city, then the types, in one row over the map. */
+.city-bar {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: 60px;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-6) var(--space-3) var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* The row fades before the full-screen button instead of being cut. */
+  mask-image: linear-gradient(
+    to left,
+    transparent,
+    var(--mb-ink) var(--space-6)
+  );
+}
+.city[data-layout="beside"] .city-bar {
+  left: 408px;
+  padding: var(--space-4) var(--space-6) var(--space-3) var(--space-1);
+}
+.city[data-folded] .city-bar {
+  left: var(--space-2);
+}
+.city-chips {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+.city-place {
+  display: inline-flex;
+  flex: none;
+  height: 36px;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 12px 2px;
+  border-radius: var(--radius-pill);
+  background: var(--mb-accent);
+  box-shadow: var(--shadow-float);
+  color: var(--mb-accent-ink);
+}
+.city-place:focus-within {
+  outline: 2px solid var(--mb-accent);
+  outline-offset: 2px;
+}
+.city-place .select-input {
+  height: 36px;
+  min-height: 0;
+  padding-inline-start: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  box-shadow: var(--shadow-none);
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.city-place .select-chevron {
+  color: inherit;
+}
+.city-chip {
+  display: inline-flex;
+  flex: none;
+  height: 36px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px 0 7px;
+  border-radius: var(--radius-pill);
+  color: var(--mb-ink);
+  font-size: var(--mb-type-ui, 14px);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.city-chip:hover {
+  background: var(--mb-sunken);
+}
+.city-chip[aria-pressed="true"] {
+  background: var(--mb-accent-soft);
+}
+.city-chip-icon {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  color: var(--kind);
+}
+
+/* The panel. */
+.city-panel {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  background: var(--mb-surface);
+}
+.city[data-layout="beside"] .city-panel {
+  position: absolute;
+  top: var(--space-3);
+  bottom: var(--space-3);
+  left: var(--space-3);
+  width: 388px;
+  overflow: hidden;
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-float);
+}
+.city[data-layout="stacked"] .city-panel {
+  margin-top: -20px;
+  border-radius: var(--radius-sheet);
+  border-end-start-radius: var(--radius-none);
+  border-end-end-radius: var(--radius-none);
+  box-shadow: var(--shadow-float);
+}
+/* It is gone once it has slid away, and there at once when it comes back. */
+.city[data-folded] {
+  --hide: 220ms;
+}
+.city[data-folded] .city-panel {
+  visibility: hidden;
+  transform: translateX(calc(-100% - var(--space-3)));
+}
+.city[data-sheet] .city-panel {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--sheet);
+  margin: 0;
+  overflow: hidden;
+}
+
+/* A tab on the list's edge folds it away, and stays at the block's edge to bring it back. */
+.city-fold {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: calc(var(--space-3) + 388px);
+  display: grid;
+  width: 26px;
+  height: 52px;
+  place-items: center;
+  border-radius: var(--radius-control);
+  border-start-start-radius: var(--radius-none);
+  border-end-start-radius: var(--radius-none);
+  background: var(--mb-surface-raised, var(--mb-surface));
+  box-shadow: var(--shadow-float);
+  color: var(--mb-ink-secondary);
+  cursor: pointer;
+  translate: 0 -50%;
+}
+.city[data-folded] .city-fold {
+  left: 0;
+}
+.city-fold:hover {
+  background: var(--mb-sunken);
+  color: var(--mb-ink);
+}
+
+.city-grip {
+  display: grid;
+  width: 100%;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+}
+.city-grip::before {
+  width: 36px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--mb-input);
+  content: "";
+}
+.city-grip:hover::before {
+  background: var(--mb-ink-muted);
+}
+.city-grip:active {
+  cursor: grabbing;
+}
+:is(.city-fold, .city-grip):focus-visible {
+  outline: 2px solid var(--mb-accent);
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .city:not([data-dragging])
+    :is(
+      .city-panel,
+      .city-fold,
+      .city-bar,
+      .city-credit,
+      .city-zoom,
+      .city-views,
+      .city-missing
+    ) {
+    transition:
+      transform 220ms cubic-bezier(0.2, 0, 0, 1),
+      visibility var(--hide, 0s),
+      height 220ms cubic-bezier(0.2, 0, 0, 1),
+      bottom 220ms cubic-bezier(0.2, 0, 0, 1),
+      left 220ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+.city-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  flex: none;
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  background: var(--mb-surface);
+}
+/* The sliders can be taller than the sheet, so they scroll with the list. */
+.city-head[data-filtering] {
+  position: static;
+}
+.city-search {
+  display: flex;
+  height: 46px;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 16px 6px;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-pill);
+  color: var(--mb-ink-muted);
+}
+.city-search:focus-within {
+  border-color: var(--mb-accent);
+  outline: 1px solid var(--mb-accent);
+}
+.city-search input {
+  min-width: 0;
+  flex: 1;
+  outline: 0;
+  background: transparent;
+  color: var(--mb-ink);
+  font-size: 16px;
+}
+.city-search input::placeholder {
+  color: var(--mb-ink-muted);
+}
+.city-search button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: var(--radius-round);
+  cursor: pointer;
+}
+.city-search button:hover {
+  background: var(--mb-sunken);
+  color: var(--mb-ink);
+}
+
+.city-scroll {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.city[data-layout="stacked"] .city-scroll {
+  max-height: 36rem;
+}
+/* At the list's end the page scrolls on. */
+.city[data-sheet] .city-scroll {
+  max-height: none;
+  overscroll-behavior: auto;
+}
+.city[data-sheet] :is(.city-head, .city-back) {
+  padding-block-start: 0;
+}
+.city-sort {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-block-start: var(--space-2);
+}
+.city-metric {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  color: var(--mb-ink-muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.city-metric .select-control {
+  min-width: 0;
+}
+.city-metric .select-input {
+  height: 34px;
+  min-height: 0;
+  padding-inline-start: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: var(--shadow-none);
+  color: var(--mb-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.city-filter[aria-expanded="true"],
+.city-filter[data-on] {
+  background: var(--mb-accent-soft);
+  color: var(--mb-ink);
+}
+
+.city-limits {
+  display: grid;
+  gap: 14px;
+  margin-block: var(--space-2) var(--space-3);
+  padding: 14px;
+  border-radius: var(--radius-card);
+  background: var(--mb-sunken);
+}
+.city-limit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px var(--space-3);
+  font-size: 13px;
+}
+.city-limit output {
+  min-height: 1lh;
+  color: var(--mb-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.city-limit[data-on] output {
+  color: var(--mb-ink);
+  font-weight: 600;
+}
+/* Two native sliders on one line: each thumb takes the pointer, the lines do not. */
+.city-range {
+  position: relative;
+  height: 22px;
+  grid-column: 1 / -1;
+  background:
+    linear-gradient(
+        to right,
+        transparent var(--low),
+        var(--mb-accent) var(--low) var(--high),
+        transparent var(--high)
+      )
+      center / 100% 3px no-repeat,
+    linear-gradient(var(--mb-input), var(--mb-input)) center / 100% 2px
+      no-repeat;
+}
+.city-range input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+}
+.city-range input::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--mb-surface);
+  border-radius: var(--radius-round);
+  appearance: none;
+  background: var(--mb-accent);
+  box-shadow: var(--shadow-float);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.city-range input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--mb-surface);
+  border-radius: var(--radius-round);
+  background: var(--mb-accent);
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* Where both thumbs stand far right, the lowest one lies on top: it is the one that can move. */
+.city-range input[data-top] {
+  z-index: 1;
+}
+.city-range input:focus-visible {
+  outline: 0;
+}
+.city-range input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--mb-accent);
+  outline-offset: 2px;
+}
+
+.city-count {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  color: var(--mb-ink-muted);
+  font-size: var(--mb-type-meta, 13px);
+  font-variant-numeric: tabular-nums;
+}
+:is(.city-problem, .city-note) {
+  color: var(--mb-ink-secondary);
+  font-size: var(--mb-type-meta, 13px);
+}
+.city-list {
+  flex: none;
+}
+.city-list li + li {
+  border-top: 1px solid var(--mb-border);
+}
+.city-card {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 14px var(--space-4);
+  text-align: start;
+  cursor: pointer;
+}
+.city-card:hover,
+.city-card[data-hot] {
+  background: var(--mb-sunken);
+}
+.city-card:focus-visible {
+  outline: 2px solid var(--mb-accent);
+  outline-offset: -2px;
+}
+.city-card-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+.city-card-name {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.city-card-value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.city-card-value strong {
+  font-weight: 600;
+}
+.city-card-kind {
+  color: var(--mb-ink-muted);
+  font-size: 13px;
+}
+.city-change {
+  color: var(--mb-ink-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.city-change[data-verdict="better"] {
+  color: var(--mb-better);
+}
+.city-change[data-verdict="worse"] {
+  color: var(--mb-worse);
+}
+.city-photo {
+  display: grid;
+  width: 76px;
+  height: 76px;
+  flex: none;
+  overflow: hidden;
+  place-items: center;
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--kind) 16%, var(--mb-surface));
+  color: color-mix(in srgb, var(--kind) 78%, var(--mb-ink));
+}
+.city-photo canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.city-photo canvas[hidden] {
+  display: none;
+}
+.city-empty {
+  padding: var(--space-6) var(--space-4);
+  color: var(--mb-ink-muted);
+  font-size: 14px;
+}
+.city-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+.city-list:not(:empty) + .city-foot {
+  border-top: 1px solid var(--mb-border);
+}
+
+/* Above what scrolls, not sticky in it: Chrome left a strip of the map undrawn
+   behind a sticky bar here. */
+.city-back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-1) var(--space-2);
+  background: var(--mb-surface);
+}
+.city-back h3 {
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.city-open-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--mb-ink-secondary);
+  font-size: 14px;
+}
+.city-open-value strong {
+  color: var(--mb-ink);
+  font-weight: 600;
+}
+.city[aria-busy="true"] .city-list,
+.city[aria-busy="true"] .city-open-value {
+  opacity: 0.55;
+}
+/* A print or a preview keeps the map and the numbers, not what is pressed,
+   and is as high as the rows it lists: nothing scrolls on paper. */
+.city[data-still] :is(.city-views, .city-zoom, .city-search, .city-sort) {
+  display: none;
+}
+.city[data-still] .city-place {
+  padding-inline-end: 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.city[data-still][data-layout="beside"] {
+  height: auto;
+}
+.city[data-still][data-layout="beside"] .city-panel {
+  position: relative;
+  top: auto;
+  bottom: auto;
+  left: auto;
+  min-height: 32rem;
+  margin: var(--space-3);
+}
+/* Under the map, not over it: macOS Preview prints the soft edge as a grey bar. */
+.city[data-still][data-layout="stacked"] {
+  --foot: 0px;
+}
+.city[data-still][data-layout="stacked"] .city-panel {
+  margin-top: 0;
+  border-radius: var(--radius-none);
+  box-shadow: var(--shadow-none);
+}
+.city[data-still] .city-scroll {
+  max-height: none;
+  flex: none;
+  overflow: visible;
+}
+.city[data-still] .city-head {
+  position: static;
+}
+.city[data-still] .city-count {
+  gap: var(--space-2);
+}
+.city[data-still] .city-count strong {
+  color: var(--mb-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.city[data-still] .city-card {
+  padding-block: 8px;
+  cursor: auto;
+}
+.city[data-still] .city-card-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+}
+.city[data-still] .city-card-name {
+  font-size: 14px;
+}
+.city[data-still] .city-card-kind {
+  grid-row: 2;
+}
+.city[data-still] .city-photo {
+  width: 36px;
+  height: 36px;
+  order: -1;
+  border-radius: var(--radius-control);
+}
+.city[data-still] .city-photo svg {
+  width: 18px;
+  height: 18px;
+}
+.city[data-still] .city-foot {
+  display: none;
+}
+.city-page-link {
+  align-self: flex-start;
+}
+.city-page h4 {
+  margin-block-end: var(--space-2);
+  font-weight: 600;
+}
+.city-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0 var(--space-4) var(--space-4);
+}
+/* A panel has one column, whatever the page is laid out for. */
+.city-page .grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.city-page [data-block] {
+  grid-column: auto;
+}
