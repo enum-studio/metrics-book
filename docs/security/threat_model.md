@@ -11909,7 +11909,8 @@ read routes to B1. The choice of store and its sizes are in
 
 **The fetch.** The worker's `map_tiles` job reads a Protomaps daily build.
 `map_tiles/archive.py` is the only module that does, and the semgrep rule
-`runner-network-confined` names it alone.
+`runner-network-confined` names it alone. It runs in a child process
+(`map_tiles/child.py`), never in the worker.
 
 - The host is a constant, `https://build.protomaps.com`. The path is a date
   the job computes. No page, setting, caller or stored row forms any part of
@@ -11920,12 +11921,32 @@ read routes to B1. The choice of store and its sizes are in
   redirects and no proxy from the environment. An answer counts only as a 206
   with exactly the asked range and length, from an archive whose size and etag
   did not change since its header was read.
-- The archive is untrusted input. Directories, tiles and names are read with
-  fixed limits on compressed size, opened size, entries and depth. Tiles and
-  bytes are counted from the directories before a tile is downloaded, and
-  `MAP_TILES_MAX_BYTES` bounds them.
-- A failed or refused run leaves the stored set as it was. The job retries the
-  same places at most every six hours.
+- **The child.** Everything that touches the host's bytes runs there: the
+  requests, the directories, the gzip and the vector tiles. It starts as the
+  step identity (uid 1000) in a session of its own, with `PATH` as its whole
+  environment and, on Linux, 2 GiB of address space. It gets no database
+  address and no other secret.
+- **The worker's side** (`map_tiles/fetch.py`) holds one deadline of 480
+  seconds over the whole conversation. It kills the child and everything the
+  child started when that passes, when a message breaks the protocol, and when
+  the worker itself stops. So a host that sends a header one byte at a time, or
+  a directory that is slow to read, costs one failed run.
+- The child sends the build it found, the totals, the tiles and the names, each
+  with its length before it. The worker bounds every length and checks every
+  message before it reaches SQL: the build is one of the last 14 days, each tile
+  id was asked for and comes once, the tiles add up to the totals, and a name is
+  text the map draws. A child that dies or says anything else is a refusal.
+- The worker answers the build and the totals before the child downloads more.
+  `MAP_TILES_MAX_BYTES` is checked between the totals and the first tile.
+- Inside the child, directories, tiles and names have fixed limits on compressed
+  size, opened size, entries, depth, features for each tile and names held. A
+  name is refused by its size before it is decoded, and each value is decoded
+  once.
+- A failed or refused run, a crash included, leaves the stored set as it was and
+  waits six hours before the same places are tried again. Only a run the worker
+  recorded as stopped, by a deploy or a shutdown, is asked for again at once.
+- Accepted: the child can reach the network as every step of uid 1000 can, and
+  it could read what that identity reads. It holds no credential to send.
 - Accepted: a hostile build could draw a false map. It could not run code: the
   api sends a tile as `application/vnd.mapbox-vector-tile` with `nosniff`, and
   district names are plain text without control or direction characters, at
@@ -11946,8 +11967,17 @@ anonymous door only where it is open.
   bounds and district names of every place the project's pages name, also
   those of pages they cannot open. The pages guide says so.
 - A tile is one read by primary key, with a version, zoom, column and row
-  checked by shape and range before the query. Two run at once in each api
-  process, and one waits at most two seconds.
+  checked by shape and range before the query. In each api process two run at
+  once for anonymous readers and two more for signed-in ones, and one waits at
+  most two seconds.
+- A tile is sent as the stored gzip, whatever `Accept-Encoding` says. The api
+  opens none, so a small request cannot make it hold a large answer.
+- An anonymous caller's tile answers count until they are sent or their
+  connection closes: 32 for an address and 128 over all
+  (`apps/api/src/http/anonymous-tiles.ts`). One past that waits two seconds and
+  is then refused with 503. An answer still unsent after 30 seconds is cut when
+  its client took less than 16 KiB a second, so a client that reads nothing
+  keeps no place for long.
 - `isMapTileRequest` (`apps/api/src/access/map-tile-path.ts`) matches only a
   GET or HEAD of a tile that can exist. On the public demo such a request
   takes from the asset allowance and skips data admission; a look-alike is an
@@ -11960,7 +11990,8 @@ anonymous door only where it is open.
 - A tile is `private` and kept by the browser for a year. It outlives a
   sign-out, and shows nothing but public map data.
 
-Tests: `map_tiles_security_test.py` and `map_tiles_store_security_test.py`
-(runner), `rest/map-tiles_security_test.ts`, `access/map-tile-path.test.ts`,
+Tests: `map_tiles_security_test.py`, `map_tiles_fetch_security_test.py` and
+`map_tiles_store_security_test.py` (runner), `rest/map-tiles_security_test.ts`,
+`access/map-tile-path.test.ts`, `http/anonymous-tiles_security_test.ts`,
 `http/anonymous-limits_security_test.ts`, `auth/impersonation_security_test.ts`
 and `db/grants_security_test.ts` (api).

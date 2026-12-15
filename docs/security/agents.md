@@ -155,7 +155,7 @@ networks, database roles, guarded fetchers and the authorized export path:
 | compose networks and containers | `stack/compose.yml`, every `Dockerfile`, `stack/project/` |
 | database roles | `stack/postgres/`; the grant migrations in `apps/api/drizzle/` |
 | guarded fetchers | `apps/api/src/http/guarded-fetch.ts`; the isolated Python `stack/runner/src/metrics_book_runner/sync_sender.py` |
-| map tile fetch and its decoders | runner `map_tiles/archive.py`, `map_tiles/names.py`, `jobs/map_tiles.py` |
+| map tile fetch and its decoders | runner `map_tiles/archive.py`, `map_tiles/names.py`, `map_tiles/child.py`, `map_tiles/fetch.py`, `jobs/map_tiles.py` |
 | export authorization and verification | `apps/api/src/services/sync*.ts`, `apps/api/src/access/sync-principal.ts`, `apps/api/src/rest/sync.ts`, `apps/api/src/rest/verify.ts`; `apps/api/src/db/sync*.ts`, migrations 0038-0041 and the down migrations for 0038, 0040 and 0041; `apps/cli/src/metrics_book/verify/` |
 | published export readers | `stack/runner/src/metrics_book_runner/warehouses/`, including `export.py`, run grants and prune lease coordination |
 | sync delivery and confinement | runner `sync_destination.py`, `sync_worker.py`, `sync_control.py`, `jobs/sync.py`; `.semgrep/rules/sync_sender_confined.yml` and fixtures; `stack/tests/fixtures/public_addresses.json` and both language consumers |
