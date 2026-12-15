@@ -120,15 +120,26 @@ COPIED = {
         ("secrets", "/project/secrets"),
     ],
     "jobs": [
-        ("transform", "/project/transform"),
+        # The dbt_packages stage, which reads no model.
+        (
+            "--parents transform/dbt_project.ym[l] transform/vars.ym[l] "
+            "transform/packages.ym[l] transform/dependencies.ym[l] "
+            "transform/package-lock.ym[l]",
+            "/project/",
+        ),
         ("<<EOF", "/state/.initialized"),
+        # The dbt_files stage, which dbt parses and compiles.
+        ("transform", "/project/transform"),
+        # The compile_inputs stage.
+        ("--parents stack.yml access/domains.ym[l]", "/project/"),
+        # The image itself, from here on.
+        ("pipelines", "/project/pipelines"),
+        ("transform", "/project/transform"),
         ("<<EOF", "/project/secret_names/jobs"),
         ("<<EOF", "/project/secret_names/serve_init"),
         ("stack.yml warehouse_drops.ym[l]", "/project/"),
         ("stack.yml", "/project/stack.yml"),
         ("secrets.yml", "/project/secrets.yml"),
-        ("pipelines", "/project/pipelines"),
-        ("transform", "/project/transform"),
         ("jobs", "/project/jobs"),
         ("semantic", "/project/semantic"),
         ("terms", "/project/terms"),
@@ -273,22 +284,25 @@ def test_each_project_image_builds_as_a_non_root_user(
             "compose",
         }
     elif service == "jobs":
-        # The dbt_packages stage starts as root, then builds as 1000. The project
-        # stage steps up twice to install pinned packages as root, and once to
-        # make /project/access root's.
-        assert users == [
-            "0:0",
-            expected,
-            expected,
-            "0:0",
-            expected,
-            "0:0",
-            expected,
-            "0:0",
-            expected,
-            "0:0",
-            expected,
-        ]
+        by_stage = {
+            header.split(" AS ")[-1]: re.findall(r"^USER (\S+)$", body, re.M)
+            for stage in re.split(r"^FROM ", text, flags=re.M)[1:]
+            for header, _, body in [stage.partition("\n")]
+        }
+        assert {name: used for name, used in by_stage.items() if used} == {
+            # It starts as root, then builds as 1000.
+            "dbt_packages": ["0:0", expected],
+            # It reads the whole context as root and hands on an empty folder.
+            "checked_inputs": ["0:0", expected],
+            # parsed_models and compiled_models build on it, so dbt runs as 1000.
+            "dbt_files": [expected],
+            "compile_inputs": [expected],
+            # It steps up to install pinned packages as root, and to make
+            # /project/access root's.
+            "project": [expected, "0:0", expected, "0:0", expected],
+            "packaged": ["0:0", expected],
+        }
+        assert not re.search(r"^(FROM |COPY --from=)checked_inputs\b", text, re.M)
         builder = text.split(
             "FROM --platform=$BUILDPLATFORM ${DBT_PACKAGES_IMAGE} AS dbt_packages\n", 1
         )[1].split("FROM scratch", 1)[0]
@@ -404,6 +418,39 @@ def test_jobs_page_definitions_are_optional_and_read_only(
         for arguments in copies
         for tokens in [arguments.split()]
     ), path
+
+
+def stages_of(text: str) -> dict[str, str]:
+    """Each stage of a Dockerfile by name, its instructions without comments."""
+    code = re.sub(r"^#.*\n", "", text, flags=re.M)
+    return {
+        header.split(" AS ")[-1]: body
+        for stage in re.split(r"^FROM ", code, flags=re.M)[1:]
+        for header, _, body in [stage.partition("\n")]
+    }
+
+
+# What mb build passes anew for each commit.
+PER_COMMIT = re.compile(
+    r"GIT_SHA|SYNC_ENABLED|SYNC_DEFINITION_DIGEST|ANSWERS_QUESTIONS"
+)
+
+
+def test_what_changes_with_each_commit_comes_after_every_cached_step(
+    repo_root: Path,
+) -> None:
+    """A step below a value runs again whenever the value changes, so one above pip
+    or dbt would make each deploy pay for both."""
+    jobs = stages_of((repo_root / "stack/project/jobs.Dockerfile").read_text())
+    for name in ("dbt_packages", "dbt_files", "parsed_models", "compiled_models"):
+        # Unsetting the core image's own GIT_SHA is no read of it.
+        body = re.sub(r"unset GIT_SHA|env -u GIT_SHA", "", jobs[name])
+        assert not PER_COMMIT.search(body), name
+    api = stages_of((repo_root / "stack/project/api.Dockerfile").read_text())
+    for project in (jobs["project"], api["project"]):
+        found = PER_COMMIT.search(project)
+        assert found
+        assert not re.search(r"^(COPY|RUN|ADD) ", project[found.start() :], re.M)
 
 
 def glob_regex(pattern: str) -> re.Pattern[str]:

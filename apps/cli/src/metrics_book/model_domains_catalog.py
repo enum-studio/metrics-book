@@ -18,9 +18,17 @@ It refuses the two states that would open a restricted dataset without one:
 policies that cannot enforce a restricted domain (`domains.policies_outdated`)
 and a retired sensitivity tag (`access.sensitivity_tag_retired`), which older
 policies closed on and current ones ignore.
+
+For a project with a restricted domain the models are compiled first. That is slow
+and decides nothing, so the jobs image does it in a stage Docker's layer cache keeps
+(`image_dbt`), and records the checksum of every file it read. `proven_manifest`
+takes that compile only when those are the files of this commit
+(`domains.compiled_outdated`); every decision above is made here, on every build
+whose project files changed.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -30,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from metrics_book.dbt_profile import STAND_IN_ENVIRONMENT, stand_in_target
+from metrics_book.output import codes
 from metrics_book.project import STACK_FILE, parse_stack
 from metrics_book.project.domain_exposure import (
     Problem,
@@ -48,6 +57,9 @@ FILE = "model_domains.json"
 # across requests when any policy reads more (project/policy_reads.py).
 POLICY_READS_FILE = "policy_reads.json"
 MANIFEST = "transform/target/manifest.json"
+# The jobs image's compiled models (`image_dbt compile`), and their record's version.
+COMPILED_FILE = "compiled_manifest.json"
+COMPILED_VERSION = 1
 # dbt compile of a large project on a quiet build host takes well under this.
 COMPILE_SECONDS = 600
 
@@ -78,19 +90,107 @@ def _manifest(root: Path) -> Mapping[str, Any]:
     return loaded
 
 
-def _warehouse(root: Path) -> str:
+def project_warehouse(root: Path) -> str:
     stack = root / STACK_FILE
     if not stack.is_file():
         return "duckdb"
     return parse_stack(stack.read_text(), allow_missing_search=True).warehouse.type
 
 
-def compiled_manifest(root: Path) -> Mapping[str, Any]:
+def transform_files(root: Path) -> dict[str, str]:
+    """The SHA-256 of every file a dbt compile can read: transform/ with its
+    installed packages, without dbt's own target/. A link is its target's path:
+    `image_dbt paths` refuses one that leaves transform/."""
+    transform = root / "transform"
+    found: dict[str, str] = {}
+    for directory, folders, files in os.walk(transform, followlinks=False):
+        here = Path(directory)
+        if here == transform:
+            folders[:] = [name for name in folders if name != "target"]
+        for name in [*folders, *files]:
+            path = here / name
+            relative = path.relative_to(transform).as_posix()
+            if path.is_symlink():
+                found[relative] = f"link:{os.readlink(path)}"
+            elif not path.is_dir():
+                found[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return found
+
+
+def _outdated(field: str, value: str, rule: str) -> ExposedError:
+    return ExposedError(
+        [
+            Problem(
+                codes.DOMAINS_COMPILED_OUTDATED,
+                field.split(":", 1)[0],
+                field,
+                value,
+                rule,
+                "Run mb build again: it builds the jobs image, which compiles the "
+                "models, before the api image. If it refuses again, build once with "
+                "an empty Docker build cache.",
+            )
+        ]
+    )
+
+
+def proven_manifest(root: Path, compiled: Path) -> Mapping[str, Any]:
+    """The manifest the jobs image compiled, once it is proved to be made from this
+    commit's transform/ files on this commit's warehouse. Docker's layer cache may
+    have kept it from an earlier build, and a stale one could leave out a read of a
+    restricted model, so anything else raises ExposedError."""
+    if not compiled.is_file():
+        raise _outdated(
+            f"catalog/{COMPILED_FILE}",
+            "missing",
+            "a project with a restricted domain needs its compiled models, and the "
+            "jobs image holds none, so what its models read cannot be known",
+        )
+    try:
+        record = json.loads(compiled.read_text())
+    except ValueError:
+        record = None
+    if not isinstance(record, dict) or record.get("version") != COMPILED_VERSION:
+        record = {}
+    manifest, files = record.get("manifest"), record.get("files")
+    if not isinstance(manifest, dict) or not isinstance(files, dict):
+        raise _outdated(
+            f"catalog/{COMPILED_FILE}",
+            "unreadable",
+            f"the compiled models are no record of version {COMPILED_VERSION}, so "
+            "what the project's models read cannot be known",
+        )
+    warehouse = project_warehouse(root)
+    if record.get("warehouse") != warehouse:
+        raise _outdated(
+            f"{STACK_FILE}:warehouse.type",
+            warehouse,
+            f"the models were compiled for {record.get('warehouse')}, not {warehouse}",
+        )
+    current = transform_files(root)
+    different = sorted(
+        name
+        for name in current.keys() | files.keys()
+        if current.get(name) != files.get(name)
+    )
+    if different:
+        raise _outdated(
+            f"transform/{different[0]}",
+            str(len(different)),
+            "the compiled models were made from other files than this commit's "
+            f"transform/ ({len(different)} differ), so what its models read cannot "
+            "be known",
+        )
+    return manifest
+
+
+def compiled_manifest(root: Path, warehouse: str | None = None) -> Mapping[str, Any]:
     """dbt's manifest from an offline `dbt compile` of the project's own models,
     on a stand-in profile of its warehouse, so each model carries the SQL it reads.
     It is `mb check`'s own offline compile (`dbt_rules.dialect.compile_project`),
     with every route to a warehouse closed; the jobs image's own manifest is left
-    as it is. Raises CompileError."""
+    as it is. It reads transform/ alone, and stack.yml when `warehouse` is not
+    given. Raises CompileError."""
     from metrics_book.dbt_rules.dialect import compile_project
     from metrics_book.dbt_rules.harness import (
         Harness,
@@ -102,7 +202,9 @@ def compiled_manifest(root: Path) -> Mapping[str, Any]:
     profile = {
         "metrics_book": {
             "target": "compile",
-            "outputs": {"compile": stand_in_target(_warehouse(root))},
+            "outputs": {
+                "compile": stand_in_target(warehouse or project_warehouse(root))
+            },
         }
     }
     with tempfile.TemporaryDirectory(prefix="mb-model-domains-") as directory:
@@ -136,21 +238,27 @@ def compiled_manifest(root: Path) -> Mapping[str, Any]:
     return loaded
 
 
-def model_domains_catalog(root: Path, *, compile: bool = False) -> dict[str, object]:
+def model_domains_catalog(
+    root: Path, *, compile: bool = False, compiled: Path | None = None
+) -> dict[str, object]:
     """The file's document, or ExposedError naming everything it refuses.
 
-    With `compile`, a project that declares a restricted domain is compiled, so
-    a relation its models read that dbt records no edge for travels or is
-    refused (`domains.unresolved_relation`), as in `mb check`. The api build
-    always compiles; raises CompileError when dbt cannot."""
+    A project that declares a restricted domain is read from its compiled models, so
+    a relation they read that dbt records no edge for travels or is refused
+    (`domains.unresolved_relation`), as in `mb check`. The api build passes
+    `compiled`, the jobs image's compile, which must be of exactly these files
+    (`proven_manifest`). `compile` compiles here instead and raises CompileError
+    when dbt cannot."""
     domains = load_domains(root)
     flags = {name: each.restricted for name, each in domains.items()}
     restricted = {name for name, closed in flags.items() if closed}
-    manifest = (
-        compiled_manifest(root)
-        if compile and restricted and (root / DBT_PROJECT).is_file()
-        else _manifest(root)
-    )
+    manifest: Mapping[str, Any]
+    if restricted and (root / DBT_PROJECT).is_file() and compiled is not None:
+        manifest = proven_manifest(root, compiled)
+    elif restricted and (root / DBT_PROJECT).is_file() and compile:
+        manifest = compiled_manifest(root)
+    else:
+        manifest = _manifest(root)
     blocks = aml_blocks(root)
     problems = [
         *policies_problems(root, sorted(restricted)),
@@ -169,13 +277,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("root", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
-        "--compile",
-        action="store_true",
-        help="compile the project's models first, as the api build does",
+        "--compiled",
+        type=Path,
+        help="the models image_dbt compiled, which a project with a restricted "
+        "domain is decided on once they are proved to be of its files",
     )
     arguments = parser.parse_args(argv)
     try:
-        document = model_domains_catalog(arguments.root, compile=arguments.compile)
+        document = model_domains_catalog(arguments.root, compiled=arguments.compiled)
     except (ExposedError, CompileError) as error:
         print(error, file=sys.stderr)
         return 1

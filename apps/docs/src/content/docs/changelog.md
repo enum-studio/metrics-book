@@ -7,6 +7,20 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+`mb build` no longer repeats dbt's work for a commit that did not change it. A
+commit that changes only pages, terms, semantic files or docs reuses the installed
+packages, dbt's parse and, for a project with a restricted domain, the offline
+compile of its models. A changed model reruns the parse and the compile, side by
+side, and no longer fetches the dbt packages again. The first build with a new core
+version still does everything. Who may read a restricted model is still decided on
+every build, and a compile of any other files than the commit's is refused
+(`domains.compiled_outdated`). After the jobs image, the other images build at the
+same time, and a failed build names its image. The build keeps its work in
+Docker's build cache, so clearing that cache before each deploy brings the old
+time back. One thing to check before you upgrade: every `*-paths` entry in
+`transform/dbt_project.yml` and every link in `transform/` must stay inside
+`transform/`, without Jinja, or the build stops (`build.dbt_path_outside`).
+
 A dimension written without a `definition` keeps only the policy tags of the
 column of its own name, which is the column it reads. It used to take every tag
 of its model, so one tagged column hid every count and share built on the

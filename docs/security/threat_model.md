@@ -2336,11 +2336,11 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   dataset still carrying one. Syncing the policies with `mb check` skipped
   cannot then open such a dataset to `viewer` silently.
 - **A restricted model stays out of other domains' datasets through a build
-  gate.** The api build's `model_domains` stage, run in the project's jobs
-  image, compiles the project's own models offline (`dbt compile
---no-introspect` on a stand-in profile, every warehouse route closed) and
-  runs `project.domain_exposure`, the module `mb check` runs. Its inputs are
-  the compiled manifest, `access/domains.yml`, `access/policies` and
+  gate.** The project's jobs image compiles the project's own models offline
+  (`dbt compile --no-introspect` on a stand-in profile, every warehouse route
+  closed). The api build's `model_domains` stage, run in that image, runs
+  `project.domain_exposure` on the result, the module `mb check` runs. Its
+  inputs are the compiled manifest, `access/domains.yml`, `access/policies` and
   `semantic/`. A node's restricted domains travel along dbt's `depends_on`
   and every relation its compiled SQL reads, so a relation name built in
   Jinja, a macro that returns one, `var()` and `source()` inside
@@ -2353,6 +2353,24 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   text, a string included, is `domains.restricted_exposed`.
   The build stops on any refusal, so a dataset never serves a restricted
   model's data to another domain's readers even with `mb check` skipped.
+- **A kept compile cannot answer for another commit.** The compile is slow and
+  decides nothing, so Docker's layer cache keeps it (`compiled_models` in
+  `stack/project/jobs.Dockerfile`, `metrics_book.image_dbt`). Its stage gets the
+  core image, `transform/` with its packages, and two answers: is a domain
+  restricted, and on which warehouse. It writes the SHA-256 of every file it was
+  given beside the manifest. The deciding stage is keyed by the whole jobs image,
+  so it runs again on any change to the project. It hashes the `transform/` the
+  jobs image copied from this commit, and refuses a compile that is missing, was
+  made for another warehouse or differs in one file
+  (`domains.compiled_outdated`). It never compiles there or falls back to the
+  parse's manifest, which has no compiled SQL. What the compile's stage cannot see
+  could go stale unnoticed, so a `*-paths` key or a link that leads out of
+  `transform/` stops the build (`build.dbt_path_outside`), in a package too. A
+  model whose relation names depend on the day it compiles keeps the day of the
+  compile, as any built image did before.
+  `compiled_models_security_test.py` proves the refusals, and
+  `model_domains_image_security_test.py` proves on a warm cache that a changed
+  model, source, dataset or restricted flag gives a new answer.
 - **One resolver decides what SQL reads.** `project/sql_reads.py`, which the
   domains check, the build stage and the runner's model authority import,
   walks sqlglot scopes. It refuses, as `domains.unresolved_relation`:

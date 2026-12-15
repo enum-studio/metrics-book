@@ -5,6 +5,7 @@ import os
 import shlex
 import subprocess
 import sys
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -14,6 +15,8 @@ from metrics_book.dbt_packages import validate_lock
 from metrics_book.dev import DevError
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, as_refusal
+
+BUILD_OUTPUT_LOCK = threading.Lock()
 
 
 class CaptureTimeoutError(DevError):
@@ -139,7 +142,9 @@ class SubprocessExecutor:
         except FileNotFoundError as error:
             raise DevError(f"{argv[0]} is not installed or not on PATH") from error
         if building:
-            sys.stderr.write(completed.stdout)
+            # Images build side by side: each one's output stays in one piece.
+            with BUILD_OUTPUT_LOCK:
+                sys.stderr.write(completed.stdout)
         if completed.returncode != 0:
             raise DevError(
                 f"{' '.join(argv[:2])} exited with {completed.returncode}; "
