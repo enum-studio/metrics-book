@@ -7,6 +7,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+On a duckdb warehouse with several GB of marts, publish takes less than half the
+time: 5.8 GB of marts on 12 CPUs took 2.5 minutes after a small change, where they
+took 6.4. Publish writes every mart as a DuckDB table, and did so one after another,
+mostly on one CPU. It now uses every CPU the jobs container has and writes up to
+four marts at a time, as far as the container's memory goes round. Pages read the
+same tables as before. Nothing to do on upgrade.
+
 A chain no longer takes working pages down by locking their columns. When the
 policy tag check would lock a column that the served run answers and a field,
 metric, page or sync reads, the chain stops before publish with

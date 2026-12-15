@@ -17,6 +17,27 @@ from metrics_book_runner.warehouses.duckdb import (
 from metrics_book_runner.warehouses.publish_copy import hash_file
 
 
+def test_the_digest_is_of_the_bytes_written_when_the_source_changes_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    size = 3 * 1024 * 1024 + 7
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.write_bytes(os.urandom(size))
+    write = os.write
+    # A disk may take less than it is given.
+    monkeypatch.setattr(os, "write", lambda fd, data: write(fd, data[:300_000]))
+    with source.open("r+b") as changing, target.open("wb") as output:
+        digest = hash_file(
+            changing.fileno(),
+            size,
+            output=output.fileno(),
+            on_chunk=lambda: os.pwrite(changing.fileno(), os.urandom(size), 0) and None,
+        )
+    copied = target.read_bytes()
+    assert len(copied) == size
+    assert digest == hashlib.sha256(copied).hexdigest()
+
+
 def test_copy_without_a_fingerprint_preserves_bytes(tmp_path: Path) -> None:
     source, target = tmp_path / "source", tmp_path / "target"
     content = b"served but not synced" * 100000
