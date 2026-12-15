@@ -49,6 +49,8 @@ The page path is `sales/overview`. A signed-in reader can open it at `/pages/sal
 
 `about:` holds one row per question the page answers, at most four. Each row has a `question`, a `decision` and an `action`, each one line of plain text of at most 500 characters. `mb page add` asks for them and refuses without them. `mb check` warns with `pages.about_missing` about a page that leaves one out, and the [quality score](/docs/guides/conventions/#documentation-templates-for-the-quality-score) counts it. Anyone who may open the page may read its `about:`, so keep restricted figures out of it.
 
+The page itself shows none of this text. The (?) beside its title opens a panel with the answers, the page's own `hint:`, the metrics on the page with one line each, and the day the data runs through. Search finds a report by its question, decision or action as well as by its title, also one that `shell.yml` does not list, for everyone who may open it. An agent reads the same: `get_page` lists each page's questions under `purpose` and returns all its answers under `about`. An exported file, a print, a preview and Present leave them out.
+
 A guide has no `about:`. A sub page without one takes its parent's. To ask for something else, such as the meeting a report belongs to, add a section to the `page` template in [`conventions.yml`](/docs/guides/conventions/#documentation-templates-for-the-quality-score) and answer it with `mb page add --answer agenda_item="Monday meeting"`.
 
 ## Arrange sections, filters and exports
@@ -134,7 +136,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
       totals: true
   ```
 
-- To explain a number, write a `hint:` on the Page, on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom` block. The reader sees a small (?) beside the title, and the text opens on hover, focus or a tap. It takes the same Markdown as `prose`, with `[[metric]]` and term links, and at most 400 characters. An agent reads every hint: `get_page` and the Markdown export print it as a quote under what it explains. A PDF, a PowerPoint, a preview and Present leave it out, since nobody can open it there. A reader who may not see a metric the hint links gets the Page without that hint.
+- To explain a number, write a `hint:` on the Page (on a report with `about:` it opens in the panel at the title), on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom` block. The reader sees a small (?) beside the title, and the text opens on hover, focus or a tap. It takes the same Markdown as `prose`, with `[[metric]]` and term links, and at most 400 characters. An agent reads every hint: `get_page` and the Markdown export print it as a quote under what it explains. A PDF, a PowerPoint, a preview and Present leave it out, since nobody can open it there. A reader who may not see a metric the hint links gets the Page without that hint.
 
   ```yaml
   sections:
@@ -303,7 +305,7 @@ A table shows one row per entity, with metric columns from more than one dataset
 
 `totals: rows` adds a Total of the rows the table shows instead. Use it when the table's rows are fewer than its filters select, such as the partners that signed this month: the total then covers those partners, not every partner. Each metric is worked out again over the rows, by one query per dataset narrowed to the rows' keys, so a rate or a distinct count over the rows is right. A share of the grand total (`percent_of_total`) reads 100% there, since its whole is narrowed to the same rows. The row is headed `Total of 16 rows`, and the CSV and the Markdown export head it the same way. The queries go out once the rows are read, so they do not count toward the Page's limit of 40. It covers at most 1,000 rows. Past that, or when the row key is masked for the reader, is a date or is missing on a row, or when the keys are too long or too large to send exactly, the table shows no Total row and says why. A total the server refuses does the same, and the rows stay. Search does not change it, and `mb check` refuses it with `segments` as it does `totals: true`.
 
-When a policy tag denies a reader every aggregate of a column's metric, the table keeps its other columns and shows that column with empty, marked cells. The same holds for the Page's other blocks: only the withheld tile, trend tab or statement line is not visible, and a pivot opens on its next metric.
+When a policy tag denies a reader every aggregate of a column's metric, the table keeps its other columns and shows that column with empty, marked cells. The same holds for the Page's other blocks: only the withheld tile, trend tab or statement line is not visible, a pivot opens on its next metric, and a street map leaves the metric out of its picker and filters.
 
 The CSV, the Markdown export, `get_page`, PDF and PowerPoint hold the joined columns and the Total row. The Page's CSV is one file, written from the rows on the screen. Markdown links the stored CSV of each dataset instead, since the server stores one result per query.
 
@@ -347,9 +349,23 @@ List the places the map is about in `places`, and the map shows their streets, w
         bounds: {west: -8.70, south: 41.12, east: -8.55, north: 41.19}
 ```
 
-The map opens on the first place. Give 1 to 30 places, each with its own name of at most 60 characters and bounds of 0.01 to 5 degrees on a side. `mb check` refuses a name used twice, bounds that are turned around and a side outside those limits with `pages.map_places`.
+The map opens on the first place, and a picker flies to the others. When the page's filters leave the open place empty, the map moves to where the points are. The chosen place is kept in the page's address, and a PDF or PowerPoint opens on it.
+
+Beside the map, or in a sheet over it on a phone, a list shows the points in the area on screen and changes as the reader pans and zooms. The reader can search it by name, choose a category, sort it by any of the block's metrics, and set a lowest and highest value for each. Opening a point shows its numbers and, with `link`, the linked page's own blocks in the same panel. The button in its top right corner opens the map in full screen; the same button or Escape brings the page back. A browser without WebGL 2 shows the plain map instead.
+
+Set `image` to show a small photo of each point in the list:
+
+```yaml
+    image: store_photos.thumbnail_image
+```
+
+It names a dimension of the map's dataset whose value is the picture itself as text: `data:image/webp;base64,` and the image, or the same with `png` or `jpeg`. A thumbnail of 120 by 90 pixels takes a few thousand characters; the map ignores anything past 200,000. The photo may sit in a model of its own with one row per point, so other queries never read it. The browser reads photos only for the points the list shows. A point without one shows an icon for its category.
+
+Give 1 to 30 places, each with its own name of at most 60 characters and bounds of 0.01 to 5 degrees on a side. `mb check` refuses a name used twice, bounds that are turned around and a side outside those limits with `pages.map_places`.
 
 The tiles are cut from OpenStreetMap by the `map_tiles` job and served by your own stack, so opening a page never loads anything from another site. After a deploy that adds or moves a place, the running worker fetches them when it is next idle, which takes seconds for a city. Until then, the map shows no streets. The job keeps the set for 90 days and then fetches a newer one. All the pages' places share one set, up to `MAP_TILES_MAX_BYTES` ([settings](/docs/deploy/vm/)) and 1,000,000 tiles; `mb check` counts the tiles and refuses places that need more with `pages.map_places`.
+
+Every street map shows "Protomaps © OpenStreetMap" in a corner, with a link to each, in PDF and PowerPoint exports too. The credit cannot be turned off: OpenStreetMap's contributors made the map and its license requires the credit, and Protomaps builds the tiles.
 
 Anyone who can sign in, and any visitor where you allow anonymous access, can read the tiles and district names of every place you list, whether or not they can open the page. They hold only public map data, but do not list a place whose location is secret. Protomaps, whose server the tiles come from, can also see which areas your project downloads.
 

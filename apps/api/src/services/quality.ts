@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
-import { type PageCatalog, pageResourcesOf } from "../access/page-catalog.js";
+import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { auditedRead } from "./audited-read.js";
@@ -15,10 +15,10 @@ import {
   QUALITY_WHO,
   type QualityKind,
 } from "./quality-input.js";
-import { type DatasetCatalog, unavailable } from "./query.js";
+import type { DatasetCatalog } from "./query.js";
 import { readSnapshot } from "./read-snapshot.js";
 import { notFound } from "./service-error.js";
-import { authorizeEach, visibleDatasets } from "./visibility.js";
+import { visibleDatasets, visiblePages } from "./visibility.js";
 
 export {
   band,
@@ -362,7 +362,6 @@ export function createQualityService(deps: QualityDeps) {
   const allowed = (principal: Principal) =>
     visibleDatasets(deps.authorizer, deps.catalog, principal);
 
-  const pageResources = pageResourcesOf(deps.pages);
   const pageTitles = new Map(
     deps.pages.pages.map(({ path, title }) => [path, title]),
   );
@@ -378,27 +377,11 @@ export function createQualityService(deps: QualityDeps) {
     row.resource_kind === "page"
       ? (pageTitles.get(row.resource_key) ?? row.resource_key)
       : row.label;
-  /**
-   * The paths of the pages the caller may view, a sub page only with its
-   * parent. A print or preview reads no page's score, as it lists no report.
-   */
-  const allowedPages = async (principal: Principal): Promise<string[]> => {
-    if (principal.page_export || principal.observePreviewCatalog) return [];
-    try {
-      const decisions = await authorizeEach(
-        deps.authorizer,
-        principal,
-        "view",
-        deps.pages.pages.map(pageResources),
-      );
-      return deps.pages.pages
-        .filter((_, index) => decisions[index] === true)
-        .map(({ path }) => path);
-    } catch (cause) {
-      // Whatever stopped the answer, no page is visible.
-      throw unavailable(cause);
-    }
-  };
+  /** The paths of the pages the caller may open. */
+  const allowedPages = async (principal: Principal): Promise<string[]> =>
+    (await visiblePages(deps.authorizer, deps.pages, principal)).map(
+      ({ path }) => path,
+    );
 
   return {
     /** The project, type and area scores with their history, and the gaps ranked by what fixing them adds. */

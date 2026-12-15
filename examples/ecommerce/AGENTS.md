@@ -217,6 +217,7 @@ definitions and data. Start with `search` (`query`, optional `kinds`,
 `include_templates`, `limit`: 10 by default, at most 50). It returns small
 anchors with ids. Read `mode` and `notice`: words-only search may miss a
 match by meaning. Include templates when looking for something to reuse.
+The kind `page` finds reports by title and by the question they answer.
 
 Read details with `get_metric` and `get_term` by search name, alias or id,
 and `get_dataset` by dataset name. Use dataset-qualified metric names to
@@ -1130,7 +1131,9 @@ with no street-level detail. `places` gives streets: 1 to 30 entries such as
 `{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`, each side 0.01 to 5
 degrees (`pages.map_places`). The map opens on the first. The `map_tiles` job fetches the tiles from
 OpenStreetMap data after the deploy and the stack serves them, so a page loads nothing from another site.
-Every signed-in reader can read the bounds and district names of all listed places, so list no secret location. Markdown and
+Every signed-in reader can read the bounds and district names of all listed places, so list no secret location.
+`image` names a dimension of the map's dataset holding a small photo of each point as text, such as
+`data:image/webp;base64,...`, for the list beside a map with `places`; keep it in a model of its own. Markdown and
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
 
@@ -1156,7 +1159,7 @@ change in points; it adds to nothing and is never a total or the base. `{section
 top level opens a part with a bold heading (`section: ""` for a plain gap). Totals merge with
 the page's other numbers of their dataset; the columns are one query per dataset. `get_page` gives
 the statement as one table.
-The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view. A listed
+The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view, each with the questions it answers under `purpose`; with a path, `about` holds the decision and action behind each. A listed
 entity page carries `parameter`: query `dimension`, with `choices.label` for the
 names, on `choices.dataset`, then pass a key as `parameter`.
 Run `mb check` to validate shell filters, pages and every block reference.

@@ -31,7 +31,7 @@ export function loadAnonymous(
 
 // This list grants a door, never a data permission. Cerbos still decides the latter.
 const READ_PATHS = [
-  /^\/api\/v1\/catalog\/models\/[a-z][a-z0-9_]{0,127}\/(?:sql|tests)$/u,
+  /^\/api\/v1\/catalog\/models\/[a-z][a-z0-9_]{0,127}\/(?:pages|sql|tests)$/u,
   /^\/api\/v1\/catalog\/models\/[a-z_][a-z0-9_]{0,127}\/(?:preview|profile)$/u,
   /^\/api\/v1\/catalog\/raw-tables\/raw_[a-z_][a-z0-9_]{0,123}\.[a-z_][a-z0-9_]{0,127}\/preview$/u,
   /^\/api\/v1\/catalog\/raw-tables\/raw_sample_ecommerce\.[a-z_][a-z0-9_]{0,127}\/profile$/u,

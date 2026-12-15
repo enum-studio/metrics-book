@@ -14500,6 +14500,195 @@
         "tags": ["Catalog"]
       }
     },
+    "/api/v1/catalog/models/{name}/pages": {
+      "get": {
+        "operationId": "list_model_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{0,127}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "pages": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": ["dashboard", "guide"],
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["path", "title", "kind"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["pages"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "oauth2": ["metrics:read"]
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the pages that show a model's metrics",
+        "tags": ["Catalog"]
+      }
+    },
     "/api/v1/catalog/models/{name}/preview": {
       "get": {
         "operationId": "get_model_preview",
@@ -24816,7 +25005,7 @@
     },
     "/api/v1/map-tiles": {
       "get": {
-        "description": "The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show credit on every map drawn from them.",
+        "description": "The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show every entry of credits on each map drawn from them.",
         "operationId": "get_map_tiles",
         "parameters": [],
         "responses": {
@@ -24876,20 +25065,24 @@
                       },
                       "type": "array"
                     },
-                    "credit": {
-                      "additionalProperties": false,
-                      "description": "The credit a map drawn from these tiles must show.",
-                      "properties": {
-                        "label": {
-                          "type": "string"
+                    "credits": {
+                      "description": "Who made the map. A map drawn from these tiles must show all of them, in this order, each linked to its url.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "format": "uri",
+                            "type": "string"
+                          }
                         },
-                        "url": {
-                          "format": "uri",
-                          "type": "string"
-                        }
+                        "required": ["label", "url"],
+                        "type": "object"
                       },
-                      "required": ["label", "url"],
-                      "type": "object"
+                      "minItems": 1,
+                      "type": "array"
                     },
                     "names": {
                       "description": "Districts of the places the pages name, the largest first. Rank 1 is a district, rank 2 a smaller neighbourhood.",
@@ -24933,7 +25126,7 @@
                       "description": "The stored set, for the path of its tiles. Null until the map_tiles job has stored one."
                     }
                   },
-                  "required": ["version", "areas", "names", "credit"],
+                  "required": ["version", "areas", "names", "credits"],
                   "type": "object"
                 }
               }
@@ -41679,6 +41872,32 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "about": {
+                      "items": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "enum": ["core", "project"],
+                              "type": "string"
+                            },
+                            "section": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["section", "name", "origin", "text"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "type": "array"
+                    },
                     "actions": {
                       "items": {
                         "additionalProperties": false,
@@ -49560,7 +49779,8 @@
                               "dataset",
                               "relationship",
                               "term",
-                              "report"
+                              "report",
+                              "page"
                             ],
                             "type": "string"
                           },

@@ -66,6 +66,12 @@ export function Popover({
     () => open && window.matchMedia(SHEET_QUERY).matches,
     [open],
   );
+  // Nothing outside a part of the page in full screen shows over it.
+  const host = useMemo(
+    () =>
+      (open && document.querySelector("[data-fills-screen]")) || document.body,
+    [open],
+  );
   const titleId = useId();
   const panel = useRef<HTMLElement | null>(null);
   const close = useRef(onClose);
@@ -217,7 +223,8 @@ export function Popover({
   );
   const body = <div className="pop-body">{children}</div>;
 
-  // Both render under body, so no sticky or stacking ancestor traps the panel.
+  // Both render under body, or over what fills the screen, so no sticky or
+  // stacking ancestor traps the panel.
   if (sheet)
     return createPortal(
       <dialog
@@ -269,7 +276,7 @@ export function Popover({
       {head}
       {body}
     </div>,
-    document.body,
+    host,
   );
 }
 

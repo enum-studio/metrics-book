@@ -17,6 +17,7 @@ import { catalogTree } from "../services/catalog-tree.js";
 import {
   modelFolderAnswer,
   modelListAnswer,
+  modelPagesAnswer,
 } from "../services/catalog-models.js";
 import { metricNotesOf, type RecordService } from "../services/records.js";
 import type { SyncRequests } from "../services/sync-requests.js";
@@ -34,6 +35,7 @@ import {
   lineageQuery,
   modelFolderQuery,
   modelListQuery,
+  modelNameInput,
   nameInput,
   nodeInput,
   type RestEnv,
@@ -48,6 +50,7 @@ callers(
   "list_catalog_tree",
   "list_model_folder",
   "list_models",
+  "list_model_pages",
   "list_catalog_sources",
   "list_catalog_syncs",
   "get_metric",
@@ -130,6 +133,23 @@ export function catalogRoutes(
       answer(c, async () =>
         c.json(
           await catalog.listModels(c.get("principal"), c.req.valid("query")),
+        ),
+      ),
+  );
+  routes.get(
+    "/catalog/models/:name/pages",
+    credential,
+    describe(
+      "list_model_pages",
+      "List the pages that show a model's metrics",
+      modelPagesAnswer,
+    ),
+    validate("param", modelNameInput),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await catalog.modelPages(c.get("principal"), c.req.valid("param")),
         ),
       ),
   );

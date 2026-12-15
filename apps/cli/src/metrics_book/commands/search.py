@@ -16,6 +16,7 @@ KINDS = (
     "dataset",
     "term",
     "report",
+    "page",
     "model",
     "column",
     "source",

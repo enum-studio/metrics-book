@@ -1,0 +1,896 @@
+import {
+  ArrowDownWideNarrow,
+  ArrowLeft,
+  ArrowUpNarrowWide,
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  MapPin,
+  Maximize,
+  Minimize,
+  Search,
+  SlidersHorizontal,
+  Boxes,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { changeArrow, verdict, type Direction } from "../../../charts/change";
+import type { CityMapHandle, Padding } from "../../../charts/city/map";
+import { ICON_PATHS } from "../../../charts/city/icons";
+import { categoryIcon } from "../../../charts/city/kinds";
+import type { MapTiles } from "../../../charts/city/tiles";
+import {
+  fitBounds,
+  numeric,
+  pointId,
+  pointsInView,
+  topPoints,
+  type Bounds,
+  type MapPoint,
+} from "../../../charts/map-layout";
+import { Hint } from "../../../shell/hint";
+import { Select } from "../../../shell/page";
+import { Loading } from "../../../shell/states";
+import { readable } from "../../../shell/text";
+import { Presenting } from "../../preview-context";
+import { Photo, type Photos } from "./photo";
+import { useFullScreen } from "./full-screen";
+import { Range, type Limit } from "./range";
+import { Grip, sheetHeight, type Stand } from "./sheet";
+import { placeCounts, shownPlace, type Place } from "./place";
+import "./city.css";
+
+const CityMap = lazy(() => import("../../../charts/city/map"));
+
+type View = "points" | "heatmap" | "clusters";
+const VIEWS: Readonly<Record<View, { name: string; icon: LucideIcon }>> = {
+  points: { name: "Points", icon: MapPin },
+  heatmap: { name: "Heatmap", icon: Flame },
+  clusters: { name: "Clusters", icon: Boxes },
+};
+
+/** The choice that shows every point, wherever it is. */
+const EVERYWHERE = "everywhere";
+/** From this width the list floats beside the points; below it, it is a sheet over the map's foot. */
+const BESIDE = 760;
+/** The points by value, highest or lowest first; those without a number come last either way. */
+function rankPoints(points: readonly MapPoint[], lowest: boolean) {
+  const ranked = topPoints(points, points.length);
+  if (!lowest) return ranked;
+  const without = ranked.findIndex(({ value }) => !numeric(value));
+  const numbers = without < 0 ? ranked.length : without;
+  return [...ranked.slice(0, numbers).reverse(), ...ranked.slice(numbers)];
+}
+
+/** How many points the list draws at first, and again each time the reader asks for more. */
+const LISTED = 40;
+/** A print holds this many, each on two lines. */
+const PRINTED = 7;
+
+/** A category's pictogram in the line style of the app's icons. */
+export function CategoryIcon({
+  category,
+  size = 16,
+}: {
+  category: string | null;
+  size?: number;
+}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {ICON_PATHS[categoryIcon(category)].map((path) => (
+        <path key={path} d={path} />
+      ))}
+    </svg>
+  );
+}
+
+/** Gives an element its category's colour; a `style` attribute would need the CSP's leave. */
+const tint = (colour: string | undefined) => (element: HTMLElement | null) => {
+  element?.style.setProperty("--kind", colour ?? "var(--mb-accent)");
+};
+
+/** A point's change on the comparison period, coloured by whether that is better. */
+export type PointChange = {
+  text: string;
+  /** The relative change, whose sign the arrow follows. */
+  change: number;
+  direction: Direction;
+};
+
+function Change({ text, change, direction }: PointChange) {
+  const result = verdict(change, direction, change);
+  return (
+    <span className="city-change" data-verdict={result ?? undefined}>
+      {changeArrow(change, result)}
+      {text}
+    </span>
+  );
+}
+
+/** One metric the reader can sort and filter the places by. */
+export type CityMetric = {
+  value: string;
+  name: string;
+  text: (value: MapPoint["value"]) => string;
+  /** Each point's value by its id; undefined until it is read. */
+  values: ReadonlyMap<string, MapPoint["value"]> | undefined;
+  /** Only its highest values were read, so a point without one has a lower one. */
+  capped: boolean;
+  failed: boolean;
+};
+
+/** The limits the reader set, by metric. */
+type Limits = Readonly<Record<string, Limit>>;
+
+export type CityProps = {
+  tiles: MapTiles & { version: string };
+  places: readonly Place[];
+  /** The place the address names. */
+  asked: string | undefined;
+  onPlace: (name: string) => void;
+  points: readonly MapPoint[];
+  /** The answer was cut at the cap, so there are more points than these. */
+  capped: boolean;
+  categories: ReadonlyMap<string, string>;
+  metrics: readonly CityMetric[];
+  /** The metric asked for, and the one whose numbers `points` hold until that arrives. */
+  chosen: string;
+  drawn: string;
+  busy: boolean;
+  onMetric: (value: string) => void;
+  /** The reader opened the filters, so every metric's values are needed. */
+  onFilters: () => void;
+  changeOf: (point: MapPoint) => PointChange | null;
+  views: readonly View[];
+  photos: Photos;
+  /** The points the list shows, so their photos can be read. */
+  onListed: (points: readonly MapPoint[]) => void;
+  /** What the map leaves out, said behind a question mark. */
+  notes: string;
+  actions: ReactNode;
+  /** The page a point opens, drawn in the panel; null when points open nothing. */
+  page: ((point: MapPoint) => ReactNode) | null;
+  /** Drawn for a print or a preview, where nothing can be pressed. */
+  still: boolean;
+  onUnable: () => void;
+};
+
+/**
+ * The city map: streets under the points, the place picker, and the list that
+ * follows what is in view. A point opens its own page in the same panel, as a
+ * maps app opens a place.
+ */
+export function City({
+  tiles,
+  places,
+  asked,
+  onPlace,
+  points,
+  capped,
+  categories,
+  metrics,
+  chosen,
+  drawn,
+  busy,
+  onMetric,
+  onFilters,
+  changeOf,
+  views,
+  photos,
+  onListed,
+  notes,
+  actions,
+  page,
+  still,
+  onUnable,
+}: CityProps) {
+  const root = useRef<HTMLDivElement>(null);
+  const map = useRef<CityMapHandle>(null);
+  const panel = useRef<HTMLElement>(null);
+  const [beside, setBeside] = useState(true);
+  const [height, setHeight] = useState(0);
+  const [folded, setFolded] = useState(false);
+  const [stand, setStand] = useState<Stand>("half");
+  const [view, setView] = useState<View>(views[0] ?? "points");
+  const [only, setOnly] = useState<readonly string[]>([]);
+  const [search, setSearch] = useState("");
+  const [lowest, setLowest] = useState(false);
+  const [filtering, setFiltering] = useState(false);
+  const [limits, setLimits] = useState<Limits>({});
+  const [bounds, setBounds] = useState<Bounds | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
+  const [hot, setHot] = useState<string | null>(null);
+  const [most, setMost] = useState(LISTED);
+  const [missing, setMissing] = useState(false);
+  const { full, enter, leave } = useFullScreen(root);
+  const presenting = useContext(Presenting);
+  const screenName = full ? "Leave full screen" : "Full screen";
+
+  useLayoutEffect(() => {
+    const element = root.current;
+    if (element === null) return;
+    const measure = () => {
+      setBeside(element.clientWidth >= BESIDE);
+      setHeight(element.clientHeight);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  // A print has the whole list under the map, where nothing can be pulled up.
+  const sheet = !beside && !still;
+  const drawSheet = useCallback((to: number, dragging: boolean) => {
+    root.current?.style.setProperty("--sheet", `${String(to)}px`);
+    root.current?.toggleAttribute("data-dragging", dragging);
+  }, []);
+  const standAt = (next: Stand) => {
+    drawSheet(sheetHeight(next, height), false);
+    setStand(next);
+  };
+  useLayoutEffect(() => {
+    drawSheet(sheetHeight(stand, height), false);
+  }, [drawSheet, stand, height]);
+  const raise = () => {
+    if (sheet) standAt("full");
+  };
+
+  const counts = useMemo(() => placeCounts(places, points), [places, points]);
+  // Another map on the page shares the address: a place of its own moves only it.
+  const [mine, setMine] = useState(asked);
+  if (
+    mine !== asked &&
+    (asked === undefined ||
+      asked === EVERYWHERE ||
+      places.some(({ name }) => name === asked))
+  )
+    setMine(asked);
+  const everywhere = mine === EVERYWHERE;
+  const place = shownPlace(places, counts, mine);
+  const start = useMemo(
+    () =>
+      (everywhere ? fitBounds(points) : place?.bounds) ??
+      fitBounds(points) ?? { west: -180, south: -60, east: 180, north: 75 },
+    [everywhere, place, points],
+  );
+  // A new place, not a new answer for the same one, moves the map.
+  const standing = everywhere ? EVERYWHERE : (place?.name ?? "");
+  const stood = useRef(standing);
+  useEffect(() => {
+    if (stood.current === standing) return;
+    stood.current = standing;
+    map.current?.show(start);
+  }, [standing, start]);
+
+  // A full screen can put the list beside the map, over land the reader saw.
+  const saw = useRef<Bounds | null>(null);
+  useEffect(() => {
+    if (beside && saw.current !== null) map.current?.show(saw.current);
+    saw.current = null;
+  }, [beside]);
+
+  // The category filter belongs to the points on the map now.
+  const kinds = useMemo(
+    () =>
+      [...categories.keys()].filter((name) =>
+        points.some((point) => point.category === name),
+      ),
+    [categories, points],
+  );
+  const metric = metrics.find(({ value }) => value === drawn) ?? metrics[0];
+  const metricName = metric?.name ?? "";
+  const text = useMemo(() => metric?.text ?? String, [metric]);
+  const words = search.trim().toLowerCase();
+  const shown = useMemo(() => {
+    const wanted = only.filter((name) => kinds.includes(name));
+    const ranges = Object.entries(limits).flatMap(([value, range]) => {
+      const read = metrics.find((each) => each.value === value);
+      return read?.values === undefined || read.failed
+        ? []
+        : [{ values: read.values, capped: read.capped, range }];
+    });
+    return points.filter(
+      (point) =>
+        (wanted.length === 0 || wanted.includes(point.category ?? "")) &&
+        (words === "" || point.label.toLowerCase().includes(words)) &&
+        ranges.every(({ values, capped: cut, range: [low, high] }) => {
+          const value = values.get(pointId(point));
+          if (value === undefined && cut) return low === null;
+          return (
+            value !== undefined &&
+            numeric(value) &&
+            (low === null || value >= low) &&
+            (high === null || value <= high)
+          );
+        }),
+    );
+  }, [points, only, kinds, words, limits, metrics]);
+  const find = (id: string | null) =>
+    id === null ? null : (shown.find((point) => pointId(point) === id) ?? null);
+  const open = find(opened);
+  // A point that left the map is closed, so it does not open by itself later.
+  if (opened !== null && open === null) setOpened(null);
+  // A search looks everywhere; otherwise the list is what the map shows.
+  const found = useMemo(
+    () => (words === "" ? pointsInView(shown, bounds) : shown),
+    [shown, bounds, words],
+  );
+  const listed = useMemo(() => {
+    const ranked = rankPoints(found, lowest);
+    return ranked.slice(0, still ? PRINTED : most);
+  }, [found, lowest, most, still]);
+  useEffect(() => {
+    onListed(listed);
+  }, [onListed, listed]);
+  const limited = Object.keys(limits).length;
+  const problem = metrics
+    .filter(
+      ({ value, failed }) =>
+        failed && (value === chosen || limits[value] !== undefined),
+    )
+    .map(({ name }) => `${name} did not load.`)
+    .join(" ");
+
+  const padding = useMemo<Padding>(
+    () =>
+      beside
+        ? { top: 68, right: 28, bottom: 36, left: folded ? 40 : 424 }
+        : {
+            top: 60,
+            // Clear of the view and zoom buttons.
+            right: still ? 20 : 64,
+            // A full sheet hides the map, so the map stays as it was.
+            bottom: sheet
+              ? sheetHeight(stand === "peek" ? "peek" : "half", height) + 24
+              : 40,
+            left: 20,
+          },
+    [beside, folded, sheet, stand, height, still],
+  );
+  // Back from a point, the list stands where the reader left it.
+  const left = useRef<{ top: number; id: string } | null>(null);
+  const openPoint = useCallback((point: MapPoint) => {
+    const id = pointId(point);
+    const list = panel.current?.querySelector(".city-scroll:not([data-open])");
+    if (list) left.current = { top: list.scrollTop, id };
+    setOpened(id);
+    // A point opens in the list's place, with the point itself in sight.
+    setFolded(false);
+    setStand("half");
+  }, []);
+  const openId = open === null ? null : pointId(open);
+  // After the map has taken in the room the list leaves it.
+  const toReveal = useRef(open);
+  useEffect(() => {
+    toReveal.current = open;
+  });
+  useEffect(() => {
+    if (openId !== null && toReveal.current !== null)
+      map.current?.reveal(toReveal.current);
+  }, [openId]);
+  useLayoutEffect(() => {
+    const scroll = panel.current?.querySelector(".city-scroll");
+    if (scroll == null) return;
+    const was = left.current;
+    scroll.scrollTop = openId === null ? (was?.top ?? 0) : 0;
+    if (openId !== null || was === null) return;
+    left.current = null;
+    [...scroll.querySelectorAll<HTMLElement>("[data-point]")]
+      .find((card) => card.dataset.point === was.id)
+      ?.focus({ preventScroll: true });
+  }, [openId]);
+  const close = () => {
+    setOpened(null);
+  };
+  const onHover = useCallback((point: MapPoint | null) => {
+    setHot(point === null ? null : pointId(point));
+  }, []);
+
+  // Paper shows no button or select, so a print says the same in plain text.
+  const bar = still ? (
+    <div className="city-bar">
+      <p className="city-place">
+        <MapPin size={17} aria-hidden="true" />
+        {everywhere ? "Everywhere" : standing}
+      </p>
+    </div>
+  ) : (
+    <div className="city-bar">
+      <label className="city-place">
+        <MapPin size={17} aria-hidden="true" />
+        <span className="sr-only">City</span>
+        <Select
+          value={standing}
+          onChange={(event) => {
+            // The reader is at the picker, so the closed point's card takes no focus.
+            left.current = null;
+            setOpened(null);
+            onPlace(event.target.value);
+          }}
+        >
+          {places.map(({ name }, index) => (
+            <option
+              key={name}
+              value={name}
+              disabled={points.length > 0 && counts[index] === 0}
+            >
+              {name}
+            </option>
+          ))}
+          <option value={EVERYWHERE}>Everywhere</option>
+        </Select>
+      </label>
+      {kinds.length > 1 && (
+        <div className="city-chips" role="group" aria-label="Type">
+          {kinds.map((name) => {
+            const on = only.includes(name);
+            return (
+              <button
+                key={name}
+                type="button"
+                className="city-chip"
+                aria-pressed={on}
+                onClick={() => {
+                  setOnly(
+                    on ? only.filter((each) => each !== name) : [...only, name],
+                  );
+                }}
+              >
+                <span
+                  className="city-chip-icon"
+                  ref={tint(categories.get(name))}
+                >
+                  <CategoryIcon category={name} size={15} />
+                </span>
+                {readable(name)}
+                {on && <X size={14} aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+  const count =
+    words === ""
+      ? `${capped ? "At least " : ""}${found.length.toLocaleString()} in view`
+      : `${found.length.toLocaleString()} found`;
+  const cut = still && found.length > listed.length;
+  return (
+    <div
+      ref={root}
+      className="city"
+      data-map
+      data-layout={beside ? "beside" : "stacked"}
+      data-still={still ? "" : undefined}
+      data-sheet={sheet ? "" : undefined}
+      data-folded={beside && folded ? "" : undefined}
+      data-fills-screen={full ? "" : undefined}
+      aria-busy={busy}
+    >
+      <div className="city-map">
+        <Suspense
+          fallback={
+            // A page is not settled, so not exported, while its map's code loads.
+            <div data-custom-settled="pending" className="city-loading">
+              <Loading what="the map" />
+            </div>
+          }
+        >
+          <CityMap
+            ref={map}
+            tiles={tiles}
+            points={shown}
+            view={view}
+            lowest={lowest}
+            categories={categories}
+            text={text}
+            start={start}
+            padding={padding}
+            open={open}
+            hot={find(hot)}
+            label={`${metricName} on a map of ${everywhere ? "every place" : standing}. The points in view are listed beside it.`}
+            onBounds={setBounds}
+            onHover={onHover}
+            onOpen={openPoint}
+            onMissing={setMissing}
+            still={still}
+            onUnable={onUnable}
+          />
+        </Suspense>
+        {bar}
+        {!still && !presenting && (
+          <button
+            type="button"
+            className="city-screen"
+            data-full-screen
+            aria-label={screenName}
+            title={screenName}
+            onClick={() => {
+              if (full) leave();
+              else {
+                saw.current = beside ? null : bounds;
+                enter();
+              }
+            }}
+          >
+            {full ? (
+              <Minimize size={18} aria-hidden="true" />
+            ) : (
+              <Maximize size={18} aria-hidden="true" />
+            )}
+          </button>
+        )}
+        {views.length > 1 && (
+          <div className="city-views" role="group" aria-label="View">
+            {views.map((each) => {
+              const { name, icon: Icon } = VIEWS[each];
+              return (
+                <button
+                  key={each}
+                  type="button"
+                  aria-pressed={view === each}
+                  aria-label={name}
+                  title={name}
+                  onClick={() => {
+                    setView(each);
+                  }}
+                >
+                  <Icon size={17} aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <p className="city-credit">
+          {tiles.credits.map(({ label, url }, index) => (
+            <Fragment key={url}>
+              {index > 0 && " "}
+              <a href={url} target="_blank" rel="noreferrer">
+                {label}
+              </a>
+            </Fragment>
+          ))}
+        </p>
+        {missing && (
+          <p className="city-missing" role="status">
+            Some streets did not load.
+          </p>
+        )}
+      </div>
+      {beside && !still && (
+        <button
+          type="button"
+          className="city-fold"
+          aria-label={folded ? "Show the list" : "Hide the list"}
+          title={folded ? "Show the list" : "Hide the list"}
+          onClick={() => {
+            setFolded(!folded);
+          }}
+        >
+          {folded ? (
+            <ChevronRight size={18} aria-hidden="true" />
+          ) : (
+            <ChevronLeft size={18} aria-hidden="true" />
+          )}
+        </button>
+      )}
+      <section
+        ref={panel}
+        className="city-panel"
+        aria-label="Places on the map"
+        inert={beside && folded}
+        onFocus={({ target }) => {
+          // Whoever types or tabs into a lowered list needs it. The buttons of
+          // its first row are in sight, and must not move while pressed.
+          if (
+            !sheet ||
+            target.matches(".city-grip, .city-search button, .city-back button")
+          )
+            return;
+          if (target.matches("input[role=searchbox]")) raise();
+          else if (stand === "peek") standAt("half");
+        }}
+      >
+        {sheet && (
+          <Grip
+            stand={stand}
+            block={height}
+            onDrag={(to) => {
+              drawSheet(to, true);
+            }}
+            onStand={standAt}
+          />
+        )}
+        {open === null ? (
+          <div className="city-scroll">
+            <header
+              className="city-head"
+              data-filtering={filtering ? "" : undefined}
+            >
+              <label className="city-search">
+                <Search size={18} aria-hidden="true" />
+                <input
+                  type="text"
+                  role="searchbox"
+                  aria-label="Search by name"
+                  placeholder="Search by name"
+                  autoComplete="off"
+                  value={search}
+                  // Lowering the sheet leaves the focus here, so a tap or a
+                  // letter raises it again.
+                  onClick={raise}
+                  onChange={(event) => {
+                    raise();
+                    setSearch(event.target.value);
+                  }}
+                  onKeyDown={(event) => {
+                    const first = listed[0];
+                    if (event.key === "Enter" && words !== "" && first)
+                      openPoint(first);
+                    if (event.key === "Escape" && search !== "") {
+                      // Clears the search first, and leaves full screen next.
+                      event.preventDefault();
+                      setSearch("");
+                    }
+                  }}
+                />
+                {search !== "" && (
+                  <button
+                    type="button"
+                    aria-label="Clear the search"
+                    onClick={() => {
+                      setSearch("");
+                    }}
+                  >
+                    <X size={17} aria-hidden="true" />
+                  </button>
+                )}
+              </label>
+              <div className="city-sort">
+                <label className="city-metric">
+                  <span>Sort by</span>
+                  <Select
+                    value={chosen}
+                    onChange={(event) => {
+                      onMetric(event.target.value);
+                    }}
+                  >
+                    {metrics.map(({ value, name }) => (
+                      <option key={value} value={value}>
+                        {name}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={lowest ? "Lowest first" : "Highest first"}
+                  title={lowest ? "Lowest first" : "Highest first"}
+                  onClick={() => {
+                    setLowest(!lowest);
+                  }}
+                >
+                  {lowest ? (
+                    <ArrowUpNarrowWide size={17} aria-hidden="true" />
+                  ) : (
+                    <ArrowDownWideNarrow size={17} aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="icon-button city-filter"
+                  aria-label={
+                    limited === 0 ? "Filters" : `Filters, ${String(limited)} on`
+                  }
+                  title="Filters"
+                  aria-expanded={filtering}
+                  data-on={limited > 0 ? "" : undefined}
+                  onClick={() => {
+                    if (!filtering) {
+                      onFilters();
+                      // The open sliders scroll with the list, from its top.
+                      const list = panel.current?.querySelector(".city-scroll");
+                      if (list) list.scrollTop = 0;
+                    }
+                    setFiltering(!filtering);
+                  }}
+                >
+                  <SlidersHorizontal size={17} aria-hidden="true" />
+                </button>
+              </div>
+              {filtering && (
+                <div className="city-limits">
+                  {metrics.map(({ value, name, values, failed, text: say }) => (
+                    <Range
+                      key={value}
+                      name={name}
+                      values={values}
+                      failed={failed}
+                      text={say}
+                      chosen={limits[value]}
+                      onChoose={(range) => {
+                        const rest = Object.fromEntries(
+                          Object.entries(limits).filter(
+                            ([each]) => each !== value,
+                          ),
+                        );
+                        setLimits(
+                          range === null ? rest : { ...rest, [value]: range },
+                        );
+                      }}
+                    />
+                  ))}
+                  {limited > 0 && (
+                    <button
+                      type="button"
+                      className="mb-button justify-self-start"
+                      onClick={() => {
+                        setLimits({});
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                </div>
+              )}
+              {problem !== "" && (
+                <p className="city-problem" role="status">
+                  {problem}
+                </p>
+              )}
+              <p className="city-count">
+                {still && <strong>{metricName}</strong>}
+                {cut
+                  ? `${count}, first ${String(listed.length)} listed`
+                  : count}
+                {notes !== "" && !still && (
+                  <Hint about="the points on the map">{notes}</Hint>
+                )}
+              </p>
+              {notes !== "" && still && <p className="city-note">{notes}</p>}
+            </header>
+            <ol className="city-list" data-map-list>
+              {listed.map((point) => {
+                const id = pointId(point);
+                const change = changeOf(point);
+                const card = (
+                  <>
+                    <span className="city-card-text">
+                      <span className="city-card-name">{point.label}</span>
+                      <span className="city-card-value">
+                        <strong>{text(point.value)}</strong>
+                        {change !== null && <Change {...change} />}
+                      </span>
+                      {point.category !== null && (
+                        <span className="city-card-kind">
+                          {readable(point.category)}
+                        </span>
+                      )}
+                    </span>
+                    <Photo
+                      source={photos.get(point.key)}
+                      colour={
+                        point.category === null
+                          ? undefined
+                          : categories.get(point.category)
+                      }
+                    >
+                      <CategoryIcon category={point.category} size={26} />
+                    </Photo>
+                  </>
+                );
+                return (
+                  <li key={id}>
+                    {still ? (
+                      <div className="city-card">{card}</div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="city-card"
+                        data-point={id}
+                        data-hot={hot === id ? "" : undefined}
+                        onPointerEnter={() => {
+                          setHot(id);
+                        }}
+                        onPointerLeave={() => {
+                          setHot(null);
+                        }}
+                        onFocus={() => {
+                          setHot(id);
+                        }}
+                        onBlur={() => {
+                          setHot(null);
+                        }}
+                        onClick={() => {
+                          openPoint(point);
+                        }}
+                      >
+                        {card}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+            {listed.length === 0 && (
+              <p className="city-empty">
+                {points.length === 0
+                  ? "No points in this period."
+                  : words === ""
+                    ? "No points in view."
+                    : "No match."}
+              </p>
+            )}
+            <footer className="city-foot">
+              {found.length > listed.length && !still && (
+                <button
+                  type="button"
+                  className="mb-button"
+                  onClick={() => {
+                    setMost(most + LISTED);
+                  }}
+                >
+                  Show more
+                </button>
+              )}
+              {actions}
+            </footer>
+          </div>
+        ) : (
+          <>
+            <div className="city-back">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Back to the list"
+                title="Back to the list"
+                autoFocus
+                onClick={close}
+              >
+                <ArrowLeft size={18} aria-hidden="true" />
+              </button>
+              <h3>{open.label}</h3>
+            </div>
+            <div className="city-scroll" data-open>
+              <p className="city-open-value">
+                <strong>{text(open.value)}</strong> {metricName}
+                {((change) => change !== null && <Change {...change} />)(
+                  changeOf(open),
+                )}
+              </p>
+              {page?.(open)}
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

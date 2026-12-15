@@ -26,7 +26,7 @@ export type BlockProps = {
 };
 export type Block = ComponentType<BlockProps>;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const inputsOf = (value: unknown): Record<string, unknown> =>

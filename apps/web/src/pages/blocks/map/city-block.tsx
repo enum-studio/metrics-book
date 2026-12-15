@@ -1,0 +1,360 @@
+import {
+  changeText,
+  percentFormat,
+  pointsText,
+  relativeChange,
+} from "@metrics-book/charts";
+import { mapMetricPlanned, partNames } from "@metrics-book/charts/page-queries";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import {
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  categoryColours,
+  categoryNames,
+  numeric,
+  pointId,
+  type MapPoint,
+} from "../../../charts/map-layout";
+import { ApiError } from "../../../api/client";
+import { useChartTheme } from "../../../charts/theme";
+import { brandQuery } from "../../../shell/brand";
+import { Loading } from "../../../shell/states";
+import { readable } from "../../../shell/text";
+import { pagesSearch } from "../../../url-state";
+import { partSource, useBlockRead } from "../../page-read";
+import { PreviewIdentity } from "../../preview-context";
+import {
+  usePageMetricReads,
+  usePageViewer,
+  usePageViewerFailure,
+} from "../../viewer";
+import { DownloadCsv } from "../download-csv";
+import { usePageDefinition } from "../records/data";
+import { BlockFailure } from "../state";
+import { metricRefs, type BlockProps } from "../types";
+import { City, type CityProps, type PointChange } from "./city";
+import { mapPhotos, mapQuery, type MapAnswer } from "./data";
+import { mapNotes, pointPage, valueText } from "./point";
+import { MAP_PLACE, type Place } from "./place";
+import type { Photos } from "./photo";
+import { PointPages } from "./point-pages";
+
+/** How long the list must rest before its photos are read, so a pan asks once. */
+const REST = 250;
+
+/** The photos of the points the list has shown, read as it shows them. */
+function useListPhotos(
+  wanted: boolean,
+  read: (
+    keys: readonly string[],
+    signal: AbortSignal,
+  ) => Promise<ReadonlyMap<string, string>>,
+) {
+  const [photos, setPhotos] = useState<Photos>(new Map());
+  const asked = useRef(new Set<string>());
+  const timer = useRef<number>(undefined);
+  const stop = useRef<AbortController>(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    stop.current = controller;
+    return () => {
+      window.clearTimeout(timer.current);
+      controller.abort();
+    };
+  }, []);
+  const onListed = useCallback(
+    (points: readonly MapPoint[]) => {
+      if (!wanted) return;
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        const signal = stop.current?.signal;
+        const keys = [...new Set(points.map(({ key }) => key))].filter(
+          (key) => !asked.current.has(key),
+        );
+        if (keys.length === 0 || signal === undefined || signal.aborted) return;
+        for (const key of keys) asked.current.add(key);
+        read(keys, signal).then(
+          (found) => {
+            if (!signal.aborted)
+              setPhotos((before) => new Map([...before, ...found]));
+          },
+          // A card without its photo shows its type's icon, and asks again
+          // when the list next changes.
+          () => {
+            for (const key of keys) asked.current.delete(key);
+          },
+        );
+      }, REST);
+    },
+    [wanted, read],
+  );
+  return { photos, onListed };
+}
+
+/**
+ * The map block over streets: the page's points under its filters, each with
+ * its change on the comparison period, and the page a point opens beside them.
+ */
+export default function CityBlock({
+  inputs,
+  filters,
+  parameter,
+  places,
+  tiles,
+  views,
+  onUnable,
+}: Pick<BlockProps, "inputs" | "filters" | "parameter"> &
+  Pick<CityProps, "tiles" | "views" | "onUnable"> & {
+    places: readonly Place[];
+  }) {
+  const metrics = useMemo(() => metricRefs(inputs.metrics), [inputs.metrics]);
+  const [index, setIndex] = useState(0);
+  const [filtering, setFiltering] = useState(false);
+  const still = useContext(PreviewIdentity) !== undefined;
+  const PointPage = useContext(PointPages);
+  const scope = usePageViewer(true);
+  const viewerFailure = usePageViewerFailure();
+  const descriptors = usePageMetricReads(scope, metrics);
+  const read = useBlockRead();
+  const page = usePageDefinition();
+  const brand = useQuery(brandQuery).data;
+  const theme = useChartTheme();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const asked = useLocation({
+    select: ({ search }) => pagesSearch({ ...search })[MAP_PLACE],
+  });
+  const anonymous = scope === "anonymous";
+  const compared = inputs.compare === true && filters.comparison !== null;
+  const period = (at: number, which: "current" | "comparison") => {
+    const ref = metrics[at] ?? { dataset: "", metric: "" };
+    const planned = mapMetricPlanned(at);
+    const descriptor = descriptors[at];
+    const query = mapQuery(
+      ref,
+      inputs,
+      filters,
+      parameter,
+      which,
+      descriptor ?? undefined,
+      planned ? partSource(read ?? undefined, partNames.map(at)) : undefined,
+      anonymous,
+    );
+    const on =
+      descriptor !== null &&
+      !(planned && read === null) &&
+      (which === "current"
+        ? at === index || filtering
+        : at === index && compared);
+    return on ? query : { ...query, enabled: false };
+  };
+  const answers = useQueries({
+    queries: metrics.map((_, at) => period(at, "current")),
+  });
+  const comparison = useQuery(period(index, "comparison"));
+  const current = answers[index];
+  const before = compared ? comparison.data : undefined;
+  const ready =
+    current?.data !== undefined &&
+    (!compared || !current.data.dated || before !== undefined);
+  // The map stays up while another metric or period is read, showing the last
+  // answer whole: its name, its numbers and its changes belong together.
+  type Shown = { index: number; now: MapAnswer; before?: MapAnswer };
+  const [held, setHeld] = useState<Shown>();
+  if (
+    ready &&
+    (held?.now !== current.data ||
+      held.before !== before ||
+      held.index !== index)
+  )
+    setHeld({ index, now: current.data, ...(before && { before }) });
+
+  // A metric this reader may not see leaves the picker and the filters, for as
+  // long as the block is open: who may see it does not change with a filter.
+  // The map shows the last one it could, or the first that answers. When none
+  // does, the block says why.
+  const [unseen, setUnseen] = useState<readonly boolean[]>([]);
+  const refused = answers.map(
+    ({ error }, at) =>
+      unseen[at] === true ||
+      (error instanceof ApiError && error.status === 403),
+  );
+  if (refused.some((is, at) => is && unseen[at] !== true)) setUnseen(refused);
+  const seen =
+    held !== undefined && refused[held.index] !== true
+      ? held.index
+      : refused.indexOf(false);
+  if (refused[index] === true && seen !== -1) setIndex(seen);
+
+  // Each metric's last answer stays until its next one, so a filter on it
+  // holds while the page's own filters change.
+  const [kept, setKept] = useState<readonly (MapAnswer | undefined)[]>([]);
+  if (answers.some(({ data }, at) => data !== undefined && kept[at] !== data))
+    setKept(answers.map(({ data }, at) => data ?? kept[at]));
+
+  const metric = metrics[0];
+  const photosOf = useCallback(
+    (keys: readonly string[], signal: AbortSignal) =>
+      mapPhotos(
+        client,
+        signal,
+        inputs,
+        metric ?? { dataset: "", metric: "" },
+        keys,
+      ),
+    [client, inputs, metric],
+  );
+  const { photos, onListed } = useListPhotos(
+    typeof inputs.image === "string" && !still,
+    photosOf,
+  );
+  const categories = useMemo(
+    () =>
+      categoryColours(
+        categoryNames(held?.now.points ?? []).filter((name) => name !== ""),
+        theme.categorical,
+        theme.roles.previous,
+      ),
+    [held, theme],
+  );
+  const changes = useMemo(() => {
+    const found = new Map<string, PointChange>();
+    if (held?.before === undefined || brand === undefined) return found;
+    const { format, direction, points } = held.now;
+    const earlier = new Map(
+      held.before.points.map((point) => [pointId(point), point.value]),
+    );
+    for (const point of points) {
+      const was = earlier.get(pointId(point));
+      if (was === undefined || !numeric(was) || !numeric(point.value)) continue;
+      const rate = percentFormat(format);
+      const change = rate
+        ? point.value - was
+        : relativeChange(point.value, was);
+      if (change !== null)
+        found.set(pointId(point), {
+          change,
+          direction,
+          text: rate
+            ? pointsText(change, format, brand)
+            : changeText(change, brand),
+        });
+    }
+    return found;
+  }, [held, brand]);
+  const values = answers.map(({ data }, at) => data ?? kept[at]);
+  const failed = answers.map(({ error }) => error != null);
+  const said = useMemo(
+    () =>
+      metrics.map((ref, at) => {
+        const data = values[at];
+        return {
+          value: String(at),
+          name: ref.heading ?? data?.label ?? readable(ref.metric),
+          text: (value: MapPoint["value"]) =>
+            brand === undefined
+              ? String(value ?? "")
+              : valueText(value, data?.format ?? null, brand),
+          values:
+            data &&
+            new Map(data.points.map((point) => [pointId(point), point.value])),
+          capped: data?.capped ?? false,
+          failed: failed[at] ?? false,
+        };
+      }),
+    // Each answer is its own object until it is read again.
+    [metrics, brand, ...values, ...failed],
+  );
+
+  const withheld = refused.join();
+  const shown = useMemo(
+    () => said.filter((_, at) => refused[at] !== true),
+    // Each read makes its own array of the same answers.
+    [said, withheld],
+  );
+
+  if (scope === null && viewerFailure !== null)
+    return <BlockFailure error={viewerFailure} />;
+  const error = current?.error ?? comparison.error;
+  // A metric that fails leaves the one before it up, as long as that one
+  // still answers the page's filters.
+  const standing =
+    held !== undefined &&
+    held.index !== index &&
+    answers[held.index]?.data === held.now;
+  if (error != null && !standing) return <BlockFailure error={error} />;
+  if (held === undefined || brand === undefined)
+    return <Loading what="the map" />;
+  const csv =
+    typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
+  const { link } = inputs;
+  return (
+    <City
+      tiles={tiles}
+      places={places}
+      asked={typeof asked === "string" ? asked : undefined}
+      onPlace={(name) => {
+        void navigate({
+          to: ".",
+          replace: true,
+          resetScroll: false,
+          search: (previous: Record<string, unknown>) => ({
+            ...previous,
+            [MAP_PLACE]: name,
+          }),
+        });
+      }}
+      points={held.now.points}
+      capped={held.now.capped}
+      categories={categories}
+      metrics={shown}
+      chosen={String(index)}
+      drawn={String(held.index)}
+      busy={!ready && error == null}
+      onMetric={(value) => {
+        setIndex(Number(value));
+      }}
+      onFilters={() => {
+        setFiltering(true);
+      }}
+      changeOf={(point) => changes.get(pointId(point)) ?? null}
+      views={views}
+      photos={photos}
+      onListed={onListed}
+      notes={mapNotes(held.now, {
+        anonymous,
+        undated: compared && !held.now.dated,
+      })}
+      actions={
+        !still &&
+        csv &&
+        held.now.csv !== null &&
+        held.now.points.length > 0 && <DownloadCsv csv={held.now.csv} />
+      }
+      page={
+        typeof link === "string" && PointPage !== null
+          ? (point) => {
+              const path = pointPage(link, point);
+              return (
+                path !== null && (
+                  <Suspense fallback={<Loading what="the page" />}>
+                    <PointPage key={path} path={path} />
+                  </Suspense>
+                )
+              );
+            }
+          : null
+      }
+      still={still}
+      onUnable={onUnable}
+    />
+  );
+}

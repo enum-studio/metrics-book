@@ -4769,7 +4769,7 @@ mb search [OPTIONS] QUERY
 
 **Options**
 
-- `--kinds VALUE`: Comma-separated kinds: metric, dimension, dataset, term, report, model, column, source
+- `--kinds VALUE`: Comma-separated kinds: metric, dimension, dataset, term, report, page, model, column, source
 - `--include-templates`: Include library templates even when project items match.
 - `--limit VALUE`: Maximum results; no automatic pagination. Default: `10`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
