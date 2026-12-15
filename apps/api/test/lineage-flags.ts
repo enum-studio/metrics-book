@@ -186,6 +186,45 @@ export async function serveFlaggedRun(
 }
 
 /**
+ * Puts a column a flag names into the catalog, read by `datasets`: a refusal
+ * names its upstream only to a reader who sees that column there. `raw` and
+ * `dbt` say which kind of column; `show` moves it to other datasets.
+ */
+export async function catalogColumn(
+  db: Queryable,
+  kind: "raw" | "dbt",
+  column: string,
+  datasets: string[],
+): Promise<{
+  show: (to: string[]) => Promise<void>;
+  drop: () => Promise<void>;
+}> {
+  const id =
+    kind === "raw" ? `raw_column:raw_${column}` : `dbt_column:${column}`;
+  await db.query(
+    "insert into catalog_node (id, kind, layer, name, datasets) values ($1, $2, $3, $4, $5)",
+    [
+      id,
+      `${kind}_column`,
+      kind === "raw" ? "raw" : "mart",
+      column.slice(column.lastIndexOf(".") + 1),
+      datasets,
+    ],
+  );
+  return {
+    show: async (to) => {
+      await db.query("update catalog_node set datasets = $2 where id = $1", [
+        id,
+        to,
+      ]);
+    },
+    drop: async () => {
+      await db.query("delete from catalog_node where id = $1", [id]);
+    },
+  };
+}
+
+/**
  * Wraps `engine` so the runner begins a switch while the first query is in
  * flight, after the api read its masking and before anfra's answer leaves: a
  * new recorded run with `columns` writes its publish intent and, with

@@ -8978,11 +8978,11 @@ export interface operations {
               tag: string;
             }[];
             rows: (string | number | boolean | null)[][];
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -9331,11 +9331,11 @@ export interface operations {
             } | null;
             /** @enum {string} */
             status: "never" | "pending" | "passed" | "failed";
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -9779,11 +9779,11 @@ export interface operations {
                 model: string;
               } | null;
             }[];
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -10345,11 +10345,11 @@ export interface operations {
               tag: string;
             }[];
             rows: (string | number | boolean | null)[][];
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -10698,11 +10698,11 @@ export interface operations {
             } | null;
             /** @enum {string} */
             status: "never" | "pending" | "passed" | "failed";
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -12002,7 +12002,7 @@ export interface operations {
                 policy_tags_fallback?: true;
                 policy_tags_lineage_untagged?: {
                   code: string;
-                  origin: string;
+                  origin: string | null;
                   suggestion: string;
                   tag: string;
                 }[];
@@ -12761,7 +12761,7 @@ export interface operations {
                     policy_tags_fallback?: true;
                     policy_tags_lineage_untagged?: {
                       code: string;
-                      origin: string;
+                      origin: string | null;
                       suggestion: string;
                       tag: string;
                     }[];
@@ -12850,7 +12850,7 @@ export interface operations {
                   policy_tags_fallback?: true;
                   policy_tags_lineage_untagged?: {
                     code: string;
-                    origin: string;
+                    origin: string | null;
                     suggestion: string;
                     tag: string;
                   }[];
@@ -12918,7 +12918,7 @@ export interface operations {
                       policy_tags_fallback?: true;
                       policy_tags_lineage_untagged?: {
                         code: string;
-                        origin: string;
+                        origin: string | null;
                         suggestion: string;
                         tag: string;
                       }[];
@@ -13007,7 +13007,7 @@ export interface operations {
                     policy_tags_fallback?: true;
                     policy_tags_lineage_untagged?: {
                       code: string;
-                      origin: string;
+                      origin: string | null;
                       suggestion: string;
                       tag: string;
                     }[];
@@ -13071,7 +13071,7 @@ export interface operations {
                 policy_tags_fallback?: true;
                 policy_tags_lineage_untagged?: {
                   code: string;
-                  origin: string;
+                  origin: string | null;
                   suggestion: string;
                   tag: string;
                 }[];
@@ -13160,7 +13160,7 @@ export interface operations {
               policy_tags_fallback?: true;
               policy_tags_lineage_untagged?: {
                 code: string;
-                origin: string;
+                origin: string | null;
                 suggestion: string;
                 tag: string;
               }[];
@@ -19357,7 +19357,7 @@ export interface operations {
             policy_tags_fallback?: true;
             policy_tags_lineage_untagged?: {
               code: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
