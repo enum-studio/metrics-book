@@ -36,6 +36,20 @@ leaves such a block out whole.
 `mb templates copy` leaves out a term's domain when the project does not declare
 it, and says so in `left_out_domains`. The copied term used to fail `mb check`.
 
+A page can show its important filters on the bar. `{name: country, show: always}`
+in a page's `filters` keeps a dimension there at "All", one click from its
+values, instead of under "+ Filter". A reader can put it away with its cross,
+and the Default tab brings it back. `{name: customer, needed: one}`, or
+`needed: several`, marks one the page means nothing without: the page first
+offers its values to pick from and sends no query, and the choice can be
+changed but not removed. A page read, an export or `get_page` without it is
+refused with `pages.filter_needed`, which says what to pass, and
+`mb page list --json` lists it under `needed_filters`. Plain names keep their
+meaning. On every page "+ Filter" now goes away once it has nothing left to add.
+
+A drawn block no longer shows the browser's "Custom block" tooltip. Screen
+readers hear the block's title, or the page's.
+
 A linked folder in `terms/` is refused by the domains check and by
 `mb templates remove`, with what to do about it. Both ended with a traceback, as
 the domains check did on a broken link there.

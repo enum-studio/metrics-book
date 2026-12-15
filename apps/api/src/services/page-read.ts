@@ -20,6 +20,7 @@ import type { AlertService } from "./alerts.js";
 import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { sqlKept } from "./compiled-sql.js";
+import { refuseOpenFilters } from "./needed-filters.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
 import {
   pageAsks,
@@ -396,6 +397,7 @@ export function createPageRead(deps: Deps) {
       input.filters ?? {},
       { today, weekStarts: deps.queries.weekStarts, shown: page.filters },
     );
+    refuseOpenFilters(page.filter_definitions ?? [], input.filters ?? {});
     const entity = page.parameter;
     const sections = exportedSections(page, principal.page_export?.format);
     // Which metrics no aggregate of may reach this reader: the read leaves

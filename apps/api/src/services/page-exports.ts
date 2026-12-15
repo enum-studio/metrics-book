@@ -30,6 +30,7 @@ import type { DatasetCatalog } from "./query.js";
 import type { createPageService } from "./pages.js";
 import type { createPageMarkdown } from "./page-markdown.js";
 import { linked } from "./links.js";
+import { refuseOpenFilters } from "./needed-filters.js";
 import type { Ui } from "./ui.js";
 import { ServiceError, unavailable, notFound } from "./query.js";
 import {
@@ -308,12 +309,28 @@ export function createPageExports(deps: {
       ]);
       const listed = (path: string, title: string, parent: string | null) => {
         const parameter = deps.pageService.entityOf(path, new Set(queryable));
+        const needed = deps.pageService.neededFiltersOf(
+          path,
+          new Set(queryable),
+        );
         return {
           path,
           title,
           parent,
           // An entity page is read for one key: where to find them.
           ...(parameter !== null && { parameter }),
+          // A page that needs a filter is read with it: what to pass, and
+          // where its values are.
+          ...(needed.length > 0 && {
+            needed_filters: needed.map(
+              ({ name, dimension, needed: values, choices }) => ({
+                name,
+                values,
+                dimension,
+                ...(choices && { choices }),
+              }),
+            ),
+          }),
           ...linked(ui, "page", { path }),
         };
       };
@@ -415,6 +432,7 @@ export function createPageExports(deps: {
         return { format: "present" as const, page: concrete };
       }
       const answer = await deps.pageService.getPage(principal, path, requestId);
+      refuseOpenFilters(answer.filter_definitions ?? [], input.filters ?? {});
       const allowed = new Set(
         await visibleDatasets(
           deps.authorizer,

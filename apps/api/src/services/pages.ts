@@ -88,6 +88,14 @@ export type PageDeps = {
   logger?: Logger;
 };
 
+/** A shell filter as one page offers it. */
+export type PageFilterDefinition = PageCatalog["shell"]["filters"][number] & {
+  show?: "always";
+  needed?: "one" | "several";
+  /** Where a needed filter's values are listed; left out when none is the reader's to query. */
+  choices?: { dataset: string };
+};
+
 /** A page's family as the person sees it: the parent first, then the sub pages they may view. */
 export type PageFamily = {
   title: string;
@@ -104,6 +112,7 @@ export type PageAnswer = Omit<
   | "parent"
   | "subpages"
   | "tab"
+  | "filter_options"
 > & {
   family: PageFamily | null;
   actions: PageCatalog["actions"];
@@ -116,7 +125,7 @@ export type PageAnswer = Omit<
     viewer: string;
     items: Record<string, PageMetricDescriptor>;
   };
-  filter_definitions?: PageCatalog["shell"]["filters"];
+  filter_definitions?: PageFilterDefinition[];
   areas?: PageCatalog["areas"];
   data_freshness?: PageDataFreshness;
   parameter:
@@ -431,8 +440,41 @@ export function createPageService({
     };
   }
 
+  /** The page's filters in the shell's order, each with what the page says of it. */
+  function filterDefinitions(
+    page: CatalogPage,
+    queryable: ReadonlySet<string>,
+  ): PageFilterDefinition[] {
+    return pages.shell.filters
+      .filter(({ name }) => page.filters.includes(name))
+      .map((filter) => {
+        const option = page.filter_options?.[filter.name];
+        if (option === undefined) return filter;
+        if ("show" in option) return { ...filter, show: option.show };
+        // One the page reads, when it holds the values: those it has data for.
+        const own = new Set(pageDatasets(page.sections));
+        const held = option.datasets.filter((name) => queryable.has(name));
+        const dataset = held.find((name) => own.has(name)) ?? held[0];
+        return {
+          ...filter,
+          needed: option.needed,
+          ...(dataset !== undefined && { choices: { dataset } }),
+        };
+      });
+  }
+
   return {
     resolvePage,
+    /** The filters a read of this page must name: one with a default opens on it. */
+    neededFiltersOf: (path: string, queryable: ReadonlySet<string>) => {
+      const page = byPath.get(path);
+      return page === undefined
+        ? []
+        : filterDefinitions(page, queryable).filter(
+            ({ needed, default: opens }) =>
+              needed !== undefined && opens === undefined,
+          );
+    },
     /** What an entity page at this path is read for, or null for any other page. */
     entityOf: (path: string, queryable: ReadonlySet<string>) => {
       const page = byPath.get(path);
@@ -669,7 +711,14 @@ export function createPageService({
           // export keep the page's answer first: the preview records the
           // catalog it was shown.
           const queriesAnyway =
-            found.some(({ page }) => page.parameter !== null) ||
+            found.some(
+              ({ page }) =>
+                page.parameter !== null ||
+                // Its answer names a dataset to ask for the values.
+                Object.values(page.filter_options ?? {}).some(
+                  (option) => "needed" in option,
+                ),
+            ) ||
             pages.actions.length > 0 ||
             pages.record_types.some((type) => type.entity !== undefined);
           const entities = new Set([
@@ -886,9 +935,7 @@ export function createPageService({
               reading_minutes: page.reading_minutes,
             }),
             filters: page.filters,
-            filter_definitions: pages.shell.filters.filter((filter) =>
-              page.filters.includes(filter.name),
-            ),
+            filter_definitions: filterDefinitions(page, queryable),
             exports: page.exports,
             csv: page.csv,
             sections: principal.page_export

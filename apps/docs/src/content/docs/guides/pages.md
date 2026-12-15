@@ -135,6 +135,22 @@ Use `mb blocks list --json` for each block's inputs and examples. The ecommerce 
 
 Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, compare]` to select two, or `filters: []` to give a guide no filter controls. A fresh project defaults to `month_to_date` and `prior_period`. The ecommerce example sets `year_to_date` and `prior_year` and adds a channel dimension filter. Add shared dimension filters with their fully qualified semantic dimension, for example `{name: channel, dimension: fct_orders_base__orders.channel}`.
 
+A Page shows a set dimension filter on its bar, and the others under **+ Filter**. Two options change that for one Page, each in an entry with the filter's `name`:
+
+```yaml
+page: Customer report
+filters:
+  - period                              # a plain name, as before
+  - {name: country, show: always}       # on the bar at "All" too
+  - {name: customer, needed: one}       # chosen before the Page reads anything
+  - channel                             # under + Filter
+```
+
+- `show: always` keeps a dimension on the bar without a value, so one click opens its values. Give it to the one to three filters people use most on that Page. A reader can put it away with its cross; it then waits under **+ Filter**, and the **Default** tab brings it back. **+ Filter** goes away when it has nothing left to add.
+- `needed: one` is for a Page that means nothing without a choice, such as a report about one customer. Until a reader picks one, the Page shows the values to search and pick from, and sends no query. The choice can be changed but not removed, and Clear filters keeps it. `needed: several` takes one or more.
+
+A read, an export or a `get_page` call without the needed filter is refused with `pages.filter_needed`, which names the filter and where its values are. `mb page list --json` and `get_page` without a path list each Page's `needed_filters`. The Page's preview shows the first value. `mb check` refuses `show` and `needed` together, either one on a period, comparison or currency, and a filter listed twice (`pages.filter_conflict`, `pages.filter_repeated`).
+
 A dimension filter can open on one value: `{name: country, dimension: customers.country, default: DK}`. Each Page that lists the filter opens on it, in the web app, page reads, exports and the MCP tool `get_page` alike. A Page that leaves the filter out of its `filters` is not narrowed. A reader clears the default with the cross on its chip, which keeps `country=` in the address, so a copied link opens what they saw. Reset filters brings the default back. An agent reads every value with `--filter country=`, or with `"filters": {"country": []}` in a call.
 
 ## Print a statement as a document
