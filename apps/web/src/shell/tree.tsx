@@ -20,7 +20,7 @@ import { treeQuery, type Tree } from "../api/catalog";
 import { type Domain, nestedDomains, REST } from "../catalog/folders";
 import { termFolders, title } from "../catalog/terms/data";
 import { reportsQuery, type Report } from "../reports/data";
-import { ErrorState, Loading } from "./states";
+import { Loading } from "./states";
 import { sentence } from "./text";
 
 export { byTier };
@@ -349,7 +349,7 @@ export function CatalogTree({ section }: { section: keyof typeof PANELS }) {
     return tree.error === null ? (
       <Loading what="the catalog" />
     ) : (
-      <ErrorState error={tree.error} />
+      <PanelUnavailable />
     );
   const { label, level } = PANELS[section];
   const shown = level(tree.data);
@@ -380,6 +380,15 @@ export function CatalogTree({ section }: { section: keyof typeof PANELS }) {
   );
 }
 
+/** A list the sidebar cannot read: the page beside it says what went wrong. */
+function PanelUnavailable() {
+  return (
+    <p data-panel-unavailable className="px-2 text-meta text-ink-muted">
+      Not available right now
+    </p>
+  );
+}
+
 /** The reports' own navigation: every folder and report, inside Reports only. */
 export function ReportsTree() {
   const reports = useQuery(reportsQuery);
@@ -389,7 +398,7 @@ export function ReportsTree() {
     return reports.error === null ? (
       <Loading what="reports" />
     ) : (
-      <ErrorState error={reports.error} />
+      <PanelUnavailable />
     );
   return (
     <nav aria-label="Reports">

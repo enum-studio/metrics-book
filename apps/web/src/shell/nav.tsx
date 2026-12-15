@@ -591,7 +591,7 @@ function PhoneSettingsNav() {
 export function useThemeChoice({
   onError,
 }: { onError?: (error: Error) => void } = {}) {
-  const { data: me, error: loadError } = useQuery(meQuery);
+  const { data: me } = useQuery(meQuery);
   const queryClient = useQueryClient();
   const save = useMutation({
     mutationFn: (theme: ThemeChoice) =>
@@ -613,7 +613,7 @@ export function useThemeChoice({
     else if (viewingOther) chooseTheme(theme);
     else save.mutate(theme);
   };
-  return { me, loadError, save, viewingOther, choose };
+  return { me, save, viewingOther, choose };
 }
 
 /**
@@ -632,17 +632,17 @@ function Account({
   /** From 1024 px "Help for this page" sits here; below, the top bar has it. */
   desktop: boolean;
 }) {
-  const { me, loadError, save, choose } = useThemeChoice();
+  const { me, save, choose } = useThemeChoice();
   const settingsOn = useSectionOn("settings");
   const dark = useShownTheme() === "dark";
-  const failure = save.error ?? loadError;
   const person = me !== undefined && me.kind !== "anonymous";
   const name = person ? me.name || me.email : "Settings";
   return (
     <>
-      {failure !== null && !compact && (
+      {/* Only a theme that was not saved: the person just asked for it. */}
+      {save.error !== null && !compact && (
         <p role="alert" className="px-2 pb-1 text-meta text-worse">
-          {failure.message}
+          {save.error.message}
         </p>
       )}
       <div
