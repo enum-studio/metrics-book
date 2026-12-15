@@ -9745,8 +9745,10 @@ Extends "Period records and budget owners". The decision is in
   of its targets could set one blind and read the value it replaced.
 - **One decision (rule 5).** `metricReading` decides a metric's value as a
   query of it is decided: the same tag catalog, the same Cerbos decision on each
-  tag, and for a tag that allows some aggregates the same plan proof, on SQL
-  anfra compiled and never ran. A publish or rollback in between refuses.
+  tag and the same plan proof, on SQL anfra compiled and never ran. It never
+  trusts the metric's published tags to say nothing is masked, since they leave
+  out join keys and a definition newer than the last sync. A publish or rollback
+  in between refuses, and the kept SQL is keyed by the runs in force.
 - **Every way out.** The records list and history, `set_budget` by metric, in a
   batch and by record id, and `can_set` ask it through `target-access.ts`, so
   the Targets tab, REST, `mb budgets` and MCP do too. Every query that names
@@ -9757,11 +9759,13 @@ Extends "Period records and budget owners". The decision is in
   id alone answers like a missing one. The refusal names the metric and the tag,
   as a query of the metric does, never a target.
 - **Fails closed.** A metric the catalog does not hold, a tag Cerbos cannot
-  decide and SQL anfra cannot compile are 503, never an allow.
+  decide and SQL anfra cannot compile refuse, never allow. `can_set` is a
+  preview: undecided, it is false, and the write decides again.
 - **Residual.** The published targets of all metrics share one value column, so
-  no tag of one metric sits on it. A query written against the plan mart's own
-  column, a metric defined on that column under another name, and the mart's
-  preview follow that column's tag alone. A project that restricts a metric with
+  no tag of one metric sits on it. Any reader of the dataset can write a query
+  against that column and filter it to one metric. That query, a metric that
+  reads the column or a plan metric under another name, a sync and the mart's
+  preview follow the column's tag alone. A project that restricts a metric with
   targets puts its targets in a column of their own and tags it.
 - **Tests.** `target-access_security_test.ts` on real Postgres and Cerbos, and
   "a metric that shows targets" in `query-masking_security_test.ts` with anfra.

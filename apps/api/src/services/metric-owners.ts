@@ -138,8 +138,7 @@ function ownerEmailChannel(principal: Principal): boolean {
 
 export function createMetricBudget(
   authorizer: Authorizer,
-  records: RecordCatalog | undefined = { actions: [], record_types: [] },
-  targetAccess: TargetAccess,
+  records: RecordCatalog = { actions: [], record_types: [] },
 ) {
   /**
    * The budget block of one metric. The record type is the owner-edited
@@ -150,7 +149,8 @@ export function createMetricBudget(
    * the person may run set_budget, which a project can keep for fewer people,
    * and owner_closed says when that alone stops an owner.
    * Impersonation is read only, so it sets nothing, as the write refuses it.
-   * Nor does a person the metric's own value is withheld from.
+   * A person the metric's value is withheld from sets nothing either, which
+   * openBudget decides once no database client is held.
    */
   return async function budgetOf(
     client: Pick<Pool, "query">,
@@ -195,9 +195,6 @@ export function createMetricBudget(
     };
     if (person.impersonation)
       return { ...block, can_set: false, owner_closed: false };
-    // The write refuses a target whose metric's value is withheld.
-    if ((await targetAccess(person, node.name)).refusal !== null)
-      return { ...block, can_set: false, owner_closed: false };
     const { resource } = await recordWriteInput(
       client,
       records,
@@ -232,6 +229,33 @@ export function createMetricBudget(
   };
 }
 
+/**
+ * The budget block as the person may use it: a write refuses a target whose
+ * metric's value is withheld from them, so it is not offered. This only saves
+ * a refused write, so a value nobody can decide right now offers nothing and
+ * leaves the rest of the answer standing.
+ */
+export async function openBudget(
+  targetAccess: TargetAccess,
+  logger: Logger,
+  person: Principal,
+  metric: string,
+  budget: z.infer<typeof metricBudget> | null,
+): Promise<z.infer<typeof metricBudget> | null> {
+  if (budget === null || !(budget.can_set || budget.owner_closed))
+    return budget;
+  const open = await targetAccess(person, metric).then(
+    ({ refusal }) => refusal === null,
+    (error: unknown) => {
+      logger.warn("Whether a metric's target may be set could not be decided", {
+        error: error instanceof Error ? error.name : typeof error,
+      });
+      return false;
+    },
+  );
+  return open ? budget : { ...budget, can_set: false, owner_closed: false };
+}
+
 export function createMetricOwners(deps: {
   pool: Pool;
   logger: Logger;
@@ -245,16 +269,13 @@ export function createMetricOwners(deps: {
   /** The pages catalog's record types and actions, which decide a budget's setters. */
   records?: RecordCatalog;
 }) {
-  const budgetOf = createMetricBudget(
-    deps.authorizer,
-    deps.records,
-    createTargetAccess({
-      pool: deps.pool,
-      authorizer: deps.authorizer,
-      ...(deps.tagPolicies && { tagPolicies: deps.tagPolicies }),
-      ...(deps.queries && { queries: deps.queries }),
-    }),
-  );
+  const budgetOf = createMetricBudget(deps.authorizer, deps.records);
+  const targetAccess = createTargetAccess({
+    pool: deps.pool,
+    authorizer: deps.authorizer,
+    ...(deps.tagPolicies && { tagPolicies: deps.tagPolicies }),
+    ...(deps.queries && { queries: deps.queries }),
+  });
   const run = createPersonAccess(deps);
   const rate = databaseRateLimitStorage(deps.pool, deps.logger);
   async function resources(
@@ -411,13 +432,15 @@ export function createMetricOwners(deps: {
     return metricPeopleResult.parse(rows[0]?.result);
   }
   return {
-    read: (principal: Principal, requestId: string, metric: string) =>
-      run(
+    read: async (principal: Principal, requestId: string, metric: string) => {
+      let reader = principal;
+      const answer = await run(
         principal,
         requestId,
         "metric_read",
         () => metric,
         async (client, person, session, channel) => {
+          reader = person;
           await visible(client, person, metric);
           const row = (await snapshots(client, person, [metric]))[0];
           if (!row) throw new Error("Owner snapshot missing");
@@ -428,7 +451,20 @@ export function createMetricOwners(deps: {
           });
         },
         false,
-      ),
+      );
+      // After the transaction: it may compile in anfra, and takes a client of
+      // the pool this read held one of.
+      return {
+        ...answer,
+        budget: await openBudget(
+          targetAccess,
+          deps.logger,
+          reader,
+          metric.slice(metric.indexOf(".") + 1),
+          answer.budget,
+        ),
+      };
+    },
     list: (principal: Principal, requestId: string, query: unknown) =>
       run(
         principal,

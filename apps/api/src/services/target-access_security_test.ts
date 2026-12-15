@@ -25,8 +25,9 @@ import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createActionService } from "./actions.js";
 import { tagPolicy, type TagPolicy } from "./masking.js";
-import { createMetricBudget } from "./metric-owners.js";
-import type { QueryService } from "./query.js";
+import { createMetricBudget, openBudget } from "./metric-owners.js";
+import { type QueryService, ServiceError } from "./query.js";
+import { metricReading } from "./query-masking.js";
 import { createRecordService } from "./records.js";
 import { createRecordStore } from "./record-store.js";
 import { createTargetAccess } from "./target-access.js";
@@ -50,16 +51,42 @@ const catalog = {
   attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
 };
 const nodeOf = (metric: string) => `metric:orders.${metric}`;
-const OTHER = `metric:marketing.${fixture.sales}`;
+/**
+ * The query service's decision on this catalog, Cerbos and proof. Only anfra's
+ * part is fixed: what it compiles the metric to (query-masking_security_test.ts
+ * runs it whole).
+ */
+const proving = (
+  policy: TagPolicy,
+  authorizer: Authorizer,
+  sql = "select sum(t.amount) as value from marts.fct_targets_fixture as t",
+): Pick<QueryService, "queryDataset" | "metricReading"> => ({
+  queryDataset: () => Promise.reject(new Error("No query runs")),
+  metricReading: (principal, dataset, metric) =>
+    metricReading(
+      {
+        db: fixture.api,
+        authorizer,
+        policies: () => Promise.resolve(new Map([[policy.tag, policy]])),
+        principal,
+        key: undefined,
+        unavailable: () => new ServiceError(503, "unavailable", "Try again."),
+        compile: () => Promise.resolve(sql),
+      },
+      dataset,
+      metric,
+    ),
+});
 
 function services(
   options: {
     policy?: TagPolicy;
     authorizer?: Authorizer;
-    queries?: Pick<QueryService, "queryDataset" | "metricReading">;
+    queries?: Pick<QueryService, "queryDataset" | "metricReading"> | null;
   } = {},
 ) {
-  const { policy = cost, authorizer = real, queries } = options;
+  const { policy = cost, authorizer = real } = options;
+  const { queries = proving(policy, authorizer) } = options;
   const store = createRecordStore(fixture.api, authorizer, {
     actions: fixture.actions,
     record_types: fixture.types,
@@ -81,11 +108,18 @@ function services(
       logger,
       records: store,
     }),
-    budget: createMetricBudget(
-      authorizer,
-      { actions: fixture.actions, record_types: fixture.types },
-      createTargetAccess(shared),
-    ),
+    /** The budget block as the metric's page gets it. */
+    budget: async (principal: Principal, metric: string) =>
+      openBudget(
+        createTargetAccess(shared),
+        logger,
+        principal,
+        metric,
+        await createMetricBudget(authorizer, {
+          actions: fixture.actions,
+          record_types: fixture.types,
+        })(fixture.api, principal, `orders.${metric}`),
+      ),
   };
 }
 
@@ -146,7 +180,6 @@ beforeEach(() => {
   vi.restoreAllMocks();
 });
 afterAll(async () => {
-  await fixture.owner.query("delete from catalog_node where id=$1", [OTHER]);
   await fixture.close();
   await auditPool.end();
 });
@@ -189,26 +222,6 @@ describe("a read of targets", () => {
     ).toHaveLength(1);
   });
 
-  it("is decided by every dataset that holds the metric's name", async () => {
-    const { records } = services();
-    await tagged(nodeOf(fixture.sales), []);
-    await fixture.owner.query(
-      `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
-       values ($1,'metric','semantic',$2,'marketing',array['marketing'],'{"policy_tags":["cost"]}'::jsonb)`,
-      [OTHER, fixture.sales],
-    );
-    try {
-      expect(await budgetRefusal(read(records, person()))).toMatchObject(
-        WITHHELD,
-      );
-    } finally {
-      await fixture.owner.query("delete from catalog_node where id=$1", [
-        OTHER,
-      ]);
-      await tagged(nodeOf(fixture.sales), ["cost"]);
-    }
-  });
-
   it("is refused, never allowed, when the tag cannot be decided", async () => {
     const decide = (principal: Principal, action: string, resource: never) =>
       action === "unmask"
@@ -229,18 +242,55 @@ describe("a read of targets", () => {
     expect(await current()).toEqual(before);
   });
 
-  it("is refused under a masked tag no proof of the value decides", async () => {
+  it("is refused where the metric's SQL reads a masked column its published tags leave out", async () => {
+    // The metric joins on a tagged key, or its definition is newer than the
+    // catalog: only the SQL shows it, as it does for a query of the metric.
+    const column = "dbt_column:fct_targets_fixture.partner_cost";
+    await fixture.owner.query(
+      `insert into catalog_node(id,kind,layer,name,attrs)
+       values ($1,'dbt_column','mart','partner_cost','{"policy_tags":["cost"]}'::jsonb)`,
+      [column],
+    );
+    try {
+      const { records, actions } = services({
+        queries: proving(
+          cost,
+          real,
+          "select sum(t.partner_cost) as value from marts.fct_targets_fixture as t",
+        ),
+      });
+      expect(
+        await budgetRefusal(read(records, person(), fixture.spend)),
+      ).toMatchObject(WITHHELD);
+      expect(
+        await budgetRefusal(
+          set(actions, person(), {
+            items: [fixture.item("3", "02", fixture.spend)],
+          }),
+        ),
+      ).toMatchObject(WITHHELD);
+      expect(
+        (await read(records, person("cost_reader"), fixture.spend)).records,
+      ).not.toHaveLength(0);
+    } finally {
+      await fixture.owner.query("delete from catalog_node where id=$1", [
+        column,
+      ]);
+    }
+  });
+
+  it("is refused when nothing can prove the value", async () => {
     // A count of the tag's column would be shown and a sum would not: without
-    // the query service nothing tells them apart.
+    // the query service nothing tells them apart, whatever the metric carries.
     const counted = tagPolicy("cost", "What the company pays.", {
       mask: "sha256",
       aggregates: "count_only",
     });
-    expect(
-      await budgetRefusal(
-        read(services({ policy: counted }).records, person()),
-      ),
-    ).toMatchObject(WITHHELD);
+    const { records } = services({ policy: counted, queries: null });
+    for (const metric of [fixture.sales, fixture.spend])
+      expect(
+        await budgetRefusal(read(records, person(), metric)),
+      ).toMatchObject({ status: 503 });
   });
 
   it("takes the query service's answer for the value when it is given", async () => {
@@ -302,6 +352,7 @@ describe("a write of a target", () => {
       expect((await fixture.audits(request)).at(-1)).toMatchObject({
         decision: "deny",
         status: "masked_field_use",
+        after: { masked: ["cost"] },
       });
     },
   );
@@ -387,9 +438,7 @@ describe("a write of a target", () => {
         set(actions, writer(), { items: [fixture.item("12", "06")] }),
       ),
     ).toMatchObject(WITHHELD);
-    expect(
-      (await budget(fixture.api, writer(), `orders.${fixture.sales}`))?.can_set,
-    ).toBe(false);
+    expect((await budget(writer(), fixture.sales))?.can_set).toBe(false);
     expect(await current()).toEqual(before);
     // The role does set targets: the other metric's, and this one's for a
     // reader of the tag.
@@ -405,10 +454,14 @@ describe("a write of a target", () => {
   it("is offered by the metric's page only where it would be taken", async () => {
     const { budget } = services();
     const offered = async (principal: Principal, metric = fixture.sales) =>
-      (await budget(fixture.api, principal, `orders.${metric}`))?.can_set;
+      (await budget(principal, metric))?.can_set;
     expect(await offered(person())).toBe(false);
     expect(await offered(person("cost_reader"))).toBe(true);
     expect(await offered(admin())).toBe(true);
     expect(await offered(person(), fixture.spend)).toBe(true);
+    // Undecided offers nothing, and the rest of the block still answers.
+    expect(
+      await services({ queries: null }).budget(person(), fixture.spend),
+    ).toMatchObject({ record_type: "budget", can_set: false });
   });
 });

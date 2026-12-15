@@ -42,51 +42,42 @@ export const joinedMasking = (
 };
 
 /**
- * A target is set on a metric's bare name, so it speaks for every dataset that
- * holds the metric: the value must reach the reader in each of them. The
- * caller has already decided that the reader may query those datasets. It
- * throws when the catalog, Cerbos or anfra cannot answer, and never allows.
+ * Decides a metric's value for its targets. A target holds the metric's bare
+ * name, which is one dataset's alone. The caller has already decided that the
+ * reader may query that dataset. It throws when the catalog, Cerbos or anfra
+ * cannot answer, and never allows.
  */
 export function createTargetAccess(deps: {
   pool: Pick<Pool, "query"> & ReadPool;
   authorizer: Authorizer;
   tagPolicies?: TagPolicies;
-  /** Decides with the query service's kept catalog and proof when it is given. */
+  /** Decides with the query service's kept catalog and proof; without it a project with policy tags has no answer. */
   queries?: Pick<QueryService, "metricReading">;
 }): TargetAccess {
   const { pool, authorizer, tagPolicies, queries } = deps;
-  const readingOf = (principal: Principal, dataset: string, metric: string) =>
-    queries?.metricReading
-      ? queries.metricReading(principal, dataset, metric)
-      : readSnapshot(pool, (db) =>
-          metricReading(
-            {
-              db,
-              authorizer,
-              ...(tagPolicies !== undefined && { policies: tagPolicies }),
-              principal,
-              key: undefined,
-              unavailable,
-            },
-            dataset,
-            metric,
-          ),
-        );
   return async (principal, metric) => {
-    const { rows } = await pool.query<{ dataset: string }>(
-      `select distinct dataset from catalog_node
-         where kind='metric' and layer='semantic' and name=$1 and dataset is not null order by dataset`,
+    const { rows } = await pool.query<{ dataset: string | null }>(
+      "select dataset from catalog_node where kind='metric' and id='metric:' || dataset || '.' || name and name=$1",
       [metric],
     );
-    if (rows.length === 0) throw unavailable();
-    let masking: MaskingAudit | undefined;
-    for (const { dataset } of rows) {
-      const reading = await readingOf(principal, dataset, metric);
-      masking = joinedMasking(masking, reading.masking);
-      if (reading.refusal !== null)
-        return { refusal: reading.refusal, ...(masking && { masking }) };
-    }
-    return { refusal: null, ...(masking && { masking }) };
+    const dataset = rows[0]?.dataset;
+    if (dataset === undefined || dataset === null) throw unavailable();
+    if (queries?.metricReading)
+      return queries.metricReading(principal, dataset, metric);
+    return readSnapshot(pool, (db) =>
+      metricReading(
+        {
+          db,
+          authorizer,
+          ...(tagPolicies !== undefined && { policies: tagPolicies }),
+          principal,
+          key: undefined,
+          unavailable,
+        },
+        dataset,
+        metric,
+      ),
+    );
   };
 }
 

@@ -1643,6 +1643,81 @@ export function createQueryService(deps: QueryDeps): QueryService {
     bytes: 4 * 1024 * 1024,
     charge: (sql) => sql.length * 2,
   });
+  const metricCompiles = new Map<string, Promise<string>>();
+  /**
+   * Decides a metric's own value as a query of it is, without running one. A
+   * query that shows the metric's targets passes what it holds already: its
+   * runs in force, its read's tag decisions, its deadline and its gate.
+   */
+  const readMetricValue = async (
+    principal: Principal,
+    dataset: string,
+    metric: string,
+    within: {
+      runs?: RunsInForce;
+      decisions?: ReturnType<typeof readTagDecisions>;
+      request?: PrepaidRead;
+      deadline?: AbortSignal;
+      gate?: AnfraGate;
+    } = {},
+  ): Promise<MetricReading> => {
+    const runsInForce = within.runs ?? (await readRunsInForce(pool));
+    const deadline = within.deadline ?? AbortSignal.timeout(engine.timeoutMs);
+    let fresh: { key: string; sql: string } | undefined;
+    const compile = async (aql: string) => {
+      const digest = compileDigest(catalog, dataset);
+      const key = JSON.stringify([
+        digest ?? null,
+        runsInForce.stamp,
+        dataset,
+        aql,
+      ]);
+      const kept = digest === undefined ? undefined : metricSql.get(key);
+      if (kept !== undefined) return kept;
+      // Tiles of one page ask for the same metric at once: one compile, which
+      // outlives any one of them.
+      let running = metricCompiles.get(key);
+      if (running === undefined) {
+        const limit = AbortSignal.timeout(engine.timeoutMs);
+        const run = () =>
+          engine
+            .compile({ dataset, aql, signal: limit })
+            .then(({ sql }) => sql);
+        running = (within.gate ? within.gate(run, limit) : run()).finally(() =>
+          metricCompiles.delete(key),
+        );
+        // A caller whose deadline passed no longer waits for its failure.
+        running.catch(() => undefined);
+        metricCompiles.set(key, running);
+      }
+      await joinFlight(running, deadline);
+      const sql = await running;
+      if (digest !== undefined) fresh = { key, sql };
+      return sql;
+    };
+    const reading = await metricReading(
+      {
+        placements,
+        db: pool,
+        authorizer,
+        ...(tagPolicies !== undefined && { policies: tagPolicies }),
+        ...(within.decisions && { decisions: within.decisions }),
+        ...(within.request && { request: within.request }),
+        principal,
+        runsInForce,
+        key: maskingKey,
+        unavailable,
+        compile,
+      },
+      dataset,
+      metric,
+    );
+    // A publish or rollback in between serves other tags than these, and
+    // compiled other SQL than is kept for them.
+    await confirmRunsInForce(pool, runsInForce);
+    if (fresh !== undefined) metricSql.set(fresh.key, fresh.sql);
+    return reading;
+  };
   // The read in flight of a dataset, which every query under its sync shares.
   const governedReads = new Map<
     string,
@@ -1671,48 +1746,6 @@ export function createQueryService(deps: QueryDeps): QueryService {
    * Whether the published catalog's row policy of a dataset matches the
    * one this api was built with (publishedRowPolicies).
    */
-  /** Decides a metric's own value as a query of it is, without running one. */
-  const readMetricValue: NonNullable<QueryService["metricReading"]> = async (
-    principal,
-    dataset,
-    metric,
-  ) => {
-    const runsInForce = await readRunsInForce(pool);
-    const reading = await metricReading(
-      {
-        placements,
-        db: pool,
-        authorizer,
-        ...(tagPolicies !== undefined && { policies: tagPolicies }),
-        principal,
-        runsInForce,
-        key: maskingKey,
-        unavailable,
-        compile: async (aql) => {
-          const digest = compileDigest(catalog, dataset);
-          const key =
-            digest === undefined
-              ? undefined
-              : JSON.stringify([digest, runsInForce.stamp, dataset, aql]);
-          const kept = key === undefined ? undefined : metricSql.get(key);
-          if (kept !== undefined) return kept;
-          const { sql } = await engine.compile({
-            dataset,
-            aql,
-            signal: AbortSignal.timeout(engine.timeoutMs),
-          });
-          if (key !== undefined) metricSql.set(key, sql);
-          return sql;
-        },
-      },
-      dataset,
-      metric,
-    );
-    // A publish or rollback in between serves other tags than these.
-    await confirmRunsInForce(pool, runsInForce);
-    return reading;
-  };
-
   const rowPolicyMatches = async (dataset: string) =>
     (await publishedRowPolicies(pool, catalog, [dataset])).get(dataset)
       ?.matches === true;
@@ -2696,7 +2729,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
         },
       };
     },
-    metricReading: readMetricValue,
+    metricReading: (principal, dataset, metric) =>
+      readMetricValue(principal, dataset, metric),
     async warmTagCatalogs(datasets = placements.kept()) {
       if (datasets.length === 0) return 0;
       const runs = await readRunsInForce(pool);
@@ -3337,7 +3371,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // So is one of a metric's targets where the metric's own value
               // is withheld, whatever the plan's columns carry.
               await masking?.targets(aql, callerInput, (held, metric) =>
-                readMetricValue(principal, held, metric),
+                readMetricValue(principal, held, metric, {
+                  deadline,
+                  ...(inForce !== undefined && { runs: inForce }),
+                  ...(share !== undefined && { decisions: share.tags }),
+                  ...(prepaid !== undefined && { request: prepaid }),
+                  ...(anfraGate !== undefined && { gate: anfraGate }),
+                }),
               );
               // Under row rules too: native SQL may run on rows the rules
               // exclude, before they are excluded (threat model, B3).

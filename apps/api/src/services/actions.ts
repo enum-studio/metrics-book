@@ -7,6 +7,7 @@ import {
   type PageCatalog,
   type CatalogRecordType,
 } from "../access/page-catalog.js";
+import type { MaskingAudit } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
@@ -265,6 +266,7 @@ export function createActionService({
     declared: CatalogRecordType,
     target: { metric?: string; recordId?: string },
     access: TargetAccess,
+    decided: (masking: MaskingAudit) => void,
   ) {
     let { metric } = target;
     if (metric === undefined && target.recordId !== undefined) {
@@ -275,7 +277,8 @@ export function createActionService({
       metric = rows[0]?.attach_metric ?? undefined;
     }
     if (metric === undefined) throw notFound("action_not_found");
-    const { refusal } = await access(principal, metric);
+    const { refusal, masking } = await access(principal, metric);
+    if (masking) decided(masking);
     if (refusal === null) return;
     throw target.metric === undefined
       ? notFound("action_not_found")
@@ -292,6 +295,7 @@ export function createActionService({
       status: string;
       reason?: string;
       dataset?: string;
+      masking?: MaskingAudit;
     },
   ) {
     try {
@@ -424,6 +428,7 @@ export function createActionService({
     }
     // Before the body is read: no later refusal tells of a target's value,
     // of what it would replace or of the record's fields.
+    let masking: MaskingAudit | undefined;
     if (declared !== undefined && holdsTargets(declared))
       try {
         await refuseBlindTarget(
@@ -431,6 +436,9 @@ export function createActionService({
           declared,
           { metric: attachMetric, recordId },
           access,
+          (decided) => {
+            masking = decided;
+          },
         );
       } catch (cause) {
         const error =
@@ -444,6 +452,7 @@ export function createActionService({
               ? "target_value_withheld"
               : error.code,
           dataset,
+          ...(masking && { masking }),
         });
         throw error;
       }
@@ -527,6 +536,7 @@ export function createActionService({
         decision: "allow",
         status: "accepted",
         dataset,
+        ...(masking && { masking }),
       });
     return { action, declared, body, dataset, datasets, keyDimension, verb };
   }

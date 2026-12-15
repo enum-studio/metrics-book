@@ -225,18 +225,13 @@ type TagCatalog = {
    */
   own: Columns;
   /**
-   * The dataset's metrics that read targets, `plan_<metric>` and
-   * `plan_variance_of_<metric>`, with the metric the targets are set for. Its
-   * tags sit on no column of the published targets, so a query that names one
-   * is decided by the value of that metric too (QueryMasking.targets).
+   * Every name that shows a metric's targets, `plan_<metric>` and
+   * `plan_variance_of_<metric>`, with the metric they are set for, whether or
+   * not the catalog lists it yet. The metric's tags sit on no column of the
+   * published targets, so a query that names one is decided by the metric's
+   * own value too (QueryMasking.targets).
    */
   targets: Map<string, TargetOf>;
-  /**
-   * Whether the served run declares a tag the catalog's copy of its column
-   * lacks, as between a publish and the next catalog sync: a metric's
-   * published tags may then be incomplete.
-   */
-  ahead: boolean;
   all: Set<string>;
   /**
    * Each column the served run's lineage step flags, by column name folded:
@@ -324,8 +319,8 @@ const splitId = (id: string, kind: string) =>
 /** The names the metrics that read targets take (docs/decisions/budgets.md). */
 const TARGET_PREFIXES = ["plan_variance_of_", "plan_"] as const;
 
-/** The metric a target is set for, and the datasets that hold one of its name. */
-type TargetOf = { metric: string; datasets: string[]; tags: string[] };
+/** The metric a target is set for, the dataset that holds it and the tags it carries. */
+type TargetOf = { metric: string; dataset: string; tags: readonly string[] };
 
 /**
  * Reads every tagged column, field, measure and metric of the catalog, and
@@ -379,7 +374,6 @@ async function tagCatalog(
     placed: new Set(),
     own: new Map(),
     targets: new Map(),
-    ahead: false,
     all: new Set(),
     lineage: new Map(),
     recorded: null,
@@ -388,8 +382,6 @@ async function tagCatalog(
     policies: new Map(),
   };
   const dimensions = new Map<string, { tags: string[]; unfit: string[] }>();
-  // Every dataset's metrics by bare name: a target is set on the bare name.
-  const named = new Map<string, TargetOf>();
   for (const node of nodes.rows) {
     const tags = node.tags === null ? [] : tagList.parse(node.tags);
     const unfit = node.unfit === null ? [] : tagList.parse(node.unfit);
@@ -411,14 +403,13 @@ async function tagCatalog(
       dimensions.set(node.id, { tags, unfit });
     } else if (node.kind === "metric") {
       const [owner, name = ""] = splitId(node.id, "metric");
-      const base = named.get(fold(name)) ?? {
-        metric: name,
-        datasets: [],
-        tags: [],
-      };
-      named.set(fold(name), base);
-      base.datasets.push(owner ?? "");
-      base.tags.push(...tags, ...unfit);
+      // A metric's name is one dataset's alone, and a target is set on it.
+      for (const prefix of TARGET_PREFIXES)
+        catalog.targets.set(fold(`${prefix}${name}`), {
+          metric: name,
+          dataset: owner ?? "",
+          tags: [...tags, ...unfit],
+        });
       if (owner !== dataset) continue;
       catalog.listed.add(fold(name));
       catalog.metrics.add(fold(name));
@@ -455,11 +446,6 @@ async function tagCatalog(
         }
     }
   }
-  for (const name of catalog.metrics) {
-    const prefix = TARGET_PREFIXES.find((each) => name.startsWith(each));
-    const base = prefix && named.get(name.slice(prefix.length));
-    if (base) catalog.targets.set(name, base);
-  }
   // The served run's declared tags, beside the catalog's: a column added or
   // tagged by this generation carries its tags before the catalog sync.
   const runRows: Record<string, unknown>[] = [];
@@ -483,12 +469,6 @@ async function tagCatalog(
       listed.set(table, (listed.get(table) ?? new Set()).add(fold(name)));
       for (const tag of [...tags, ...unfit]) catalog.all.add(tag);
       if (raw) continue;
-      const published = [
-        ...(catalog.marts.get(fold(table))?.get(fold(name)) ?? []),
-        ...(catalog.unfit.get(fold(table))?.get(fold(name)) ?? []),
-      ];
-      if ([...tags, ...unfit].some((tag) => !published.includes(tag)))
-        catalog.ahead = true;
       addColumn(catalog.marts, table, name, tags);
       add(catalog.byName, name, tags);
       if (unfit.length) {
@@ -1086,11 +1066,6 @@ async function placementDigest(
     )
     .map(([relation, models]) => [relation, [...models].sort()] as const)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-  // A target metric is decided by the value of the metric it is set for.
-  const targets = [...catalog.targets]
-    .filter(([, base]) => base.tags.length > 0)
-    .map(([name, base]) => [name, [...new Set(base.tags)].sort()] as const)
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
   const tags = [...catalog.all].sort();
   // Every tag the catalog places, read once in this snapshot: the policies
   // the queries mask by are exactly the ones digested here, and a tag outside
@@ -1126,7 +1101,6 @@ async function placementDigest(
           flags.map((flag) => flag.tag).sort(),
         ]),
         ...(aliased.length > 0 ? [aliased] : []),
-        ...(targets.length > 0 ? [{ targets }] : []),
       ]),
     )
     .digest("hex");
@@ -1861,27 +1835,22 @@ async function readMasking(
       if (catalog.targets.size === 0) return;
       const texts = queryTexts({ aql, input });
       const words = fieldWords(catalog);
-      for (const [name, base] of catalog.targets) {
-        // Nothing can withhold the value of a metric without a tag.
-        if (
-          base.tags.length === 0 &&
-          catalog.lineage.size === 0 &&
-          !catalog.ahead
-        )
-          continue;
-        if (!texts.some((text) => names(text, name, words))) continue;
-        for (const held of base.datasets) {
-          const { refusal: refused, masking } = await valueOf(
-            held,
-            base.metric,
-          );
-          if (refused !== null) {
-            if (masking) record(masking);
-            throw withheldTargets(name, base.metric, refused);
-          }
-          // Kept with the answer, so a later read of it decides them again.
-          if (masking) await decide([...masking.unmasked, ...masking.masked]);
+      const named = [...catalog.targets].filter(([name]) =>
+        texts.some((text) => text.includes(name) && names(text, name, words)),
+      );
+      const values = await Promise.all(
+        named.map(([, { dataset: held, metric }]) => valueOf(held, metric)),
+      );
+      for (const [index, [name, { metric }]] of named.entries()) {
+        const value = values[index];
+        if (value === undefined) continue;
+        if (value.refusal !== null) {
+          if (value.masking) record(value.masking);
+          throw withheldTargets(name, metric, value.refusal);
         }
+        // Kept with the answer, so a later read of it decides them again.
+        if (value.masking)
+          await decide([...value.masking.unmasked, ...value.masking.masked]);
       }
     },
     async passthrough(aql, input) {
@@ -2210,17 +2179,15 @@ export type MetricReading = {
 /**
  * Whether a dataset metric's own value reaches this reader in the clear, for
  * what stands for that value but is no query: its targets
- * (docs/decisions/budgets.md). The decision is the value's: a tag masked for
- * the reader that denies every aggregate refuses it, and any other masked tag
- * is decided by the proof a query of the metric passes, on the SQL anfra
- * compiles for it, which never runs. So a count of a `count_only` column is
- * shown and a sum of it is not. The proof also decides a metric the catalog
- * does not list, one that may read a column the lineage check locks, and any
- * metric while the catalog lags the served run.
+ * (docs/decisions/budgets.md). The decision is the value's: the proof a query
+ * of the metric passes, on the SQL anfra compiles for it, which never runs. A
+ * metric's published tags say too little for that: they miss a tagged key the
+ * metric only joins on, and a definition the catalog has not synced yet. So a
+ * count of a `count_only` column is shown and a sum of it is not. Only a
+ * published tag that denies every aggregate refuses without the proof.
  *
  * Nothing proves the answer again, so unlike withheldMetric it throws when the
- * catalog, Cerbos or anfra cannot answer. Without `compile` a masked tag
- * refuses.
+ * catalog, Cerbos or anfra cannot answer, and without `compile`.
  */
 export async function metricReading(
   context: ReadingContext,
@@ -2265,18 +2232,8 @@ export async function metricReading(
         masking,
       };
   }
-  const [first] = masked;
-  if (
-    first === undefined &&
-    catalog.metrics.has(name) &&
-    catalog.lineage.size === 0 &&
-    !catalog.ahead
-  )
-    return { refusal: null, masking };
-  if (context.compile === undefined || !/^[a-z_]\w*$/i.test(metric)) {
-    if (first === undefined) throw context.unavailable();
-    return { refusal: refusal("masked_field_use", metric, first), masking };
-  }
+  if (context.compile === undefined || !/^[a-z_]\w*$/i.test(metric))
+    throw context.unavailable();
   const proof = await readMasking({
     ...context,
     decisions,

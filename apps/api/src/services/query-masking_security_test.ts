@@ -1268,13 +1268,73 @@ describe("a metric that shows targets", () => {
         expect(decided?.refusal === null, name).toBe(shown);
         expect(decided?.masking).toMatchObject({ masked: ["cost"] });
         expect((await reading(name, costReader(), policy))?.refusal).toBeNull();
+        // Its targets follow, in a query as in a record.
+        for (const prefix of ["plan_", "plan_variance_of_"]) {
+          const target = await refusal(
+            services(sha256, [policy]).queries.queryDataset(viewer(), {
+              dataset,
+              aql: explore(`${prefix}${name}`),
+            }),
+          );
+          expect(target === undefined, `${prefix}${name}`).toBe(shown);
+        }
       });
+  });
+
+  it("is refused where only the metric's SQL shows the masked column, as its own query is", async () => {
+    // The catalog lists the metric without the tag of a column it sums, as a
+    // join key or a definition newer than the last sync leaves it. It does not
+    // list the plan metric either.
+    const column = {
+      id: "dbt_column:fct_orders_base__order_lines.net_sales_excl_vat_eur",
+      kind: "dbt_column",
+      name: "net_sales_excl_vat_eur",
+      attrs: { policy_tags: ["cost"] },
+    };
+    await withNodes([column, metric(SALES), metric(ORDERS)], [], async () => {
+      const { queries } = services(sha256, [cost("count_only")]);
+      for (const name of [SALES, `plan_${SALES}`])
+        expect(
+          await refusal(
+            queries.queryDataset(viewer(), { dataset, aql: explore(name) }),
+          ),
+          name,
+        ).toMatchObject({ status: 403, code: "masked_field_use" });
+      expect(
+        (await queries.metricReading?.(viewer(), dataset, SALES))?.refusal,
+      ).toMatchObject({ code: "masked_field_use", value: "cost" });
+      expect(
+        (await queries.metricReading?.(costReader(), dataset, SALES))?.refusal,
+      ).toBeNull();
+    });
+  });
+
+  it("is refused when anfra cannot compile the metric", async () => {
+    await withNodes(nodes(SALES), [], async () => {
+      const { queries } = services(
+        sha256,
+        [cost("count_only")],
+        false,
+        undefined,
+        {
+          ...engine,
+          compile: () => Promise.reject(new Error("anfra is down")),
+        },
+      );
+      expect(
+        await refusal(
+          queries.metricReading?.(viewer(), dataset, SALES) ??
+            Promise.resolve(),
+        ),
+      ).toBeInstanceOf(Error);
+    });
   });
 
   it("asks the tag again when a stored answer of it is read later", async () => {
     await withNodes(nodes(SALES), [], async () => {
       const { queries } = services(sha256, [cost("deny")]);
-      const principal = costReader();
+      // The fixture's catalog lists no date, so the split takes pii as well.
+      const principal = caller(["viewer", "cost_reader", "pii_reader"]);
       const answer = await queries.queryDataset(principal, {
         dataset,
         aql: `explore { dimensions { d: dim_ecommerce_high_level__dates.calendar_date } measures { v: plan_${SALES} } }`,
@@ -1287,7 +1347,7 @@ describe("a metric that shows targets", () => {
       expect(
         await refusal(
           queries.readQueryPage(
-            { ...principal, roles: ["viewer"] },
+            { ...principal, roles: ["viewer", "pii_reader"] },
             answer.result_id,
             next,
           ),
