@@ -454,6 +454,7 @@ policy_tags.mask_type
 policy_tags.narrow_by_tagged
 policy_tags.new_locks_held
 policy_tags.package_hook
+policy_tags.query_name_capital
 policy_tags.rollback_unrecorded
 policy_tags.split_by_tagged
 policy_tags.target_untagged

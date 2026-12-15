@@ -2328,7 +2328,8 @@ describe("a computed field over a metric with its own tag", () => {
   });
 
   it("reads a longer metric's name as its own", async () => {
-    const longer = `plan_${metric}`;
+    // Not plan_: that names the metric's targets, which follow its value.
+    const longer = `net_${metric}`;
     await withNodes([...nodes, node(longer, [])], edges, async () => {
       const { queries } = services(open, [pay()]);
       const named = (name: string) =>

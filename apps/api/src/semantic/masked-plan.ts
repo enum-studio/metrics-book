@@ -2137,6 +2137,12 @@ const NAME_KEYS = new Set([
   "name",
   "refname",
 ]);
+const QUOTED_NAME = "quoted name ";
+/** The name exactNames refused, from a refusal's construct; undefined for any other. */
+export const refusedName = (construct: string | undefined) =>
+  construct?.startsWith(`${QUOTED_NAME}"`) === true
+    ? construct.slice(QUOTED_NAME.length + 1, -1)
+    : undefined;
 /**
  * Refuses a plan holding a name Postgres and DuckDB may bind differently
  * (binder round 4 H1). libpg-query folds an unquoted name to lower case, as
@@ -2154,7 +2160,7 @@ const exactNames = (tree: unknown): void => {
       name !== name.toUpperCase().toLowerCase() ||
       (seen.get(folded) ?? name) !== name
     )
-      refuseShape(`quoted name "${name}"`);
+      refuseShape(`${QUOTED_NAME}"${name}"`);
     seen.set(folded, name);
   };
   const walk = (value: unknown, depth: number): void => {

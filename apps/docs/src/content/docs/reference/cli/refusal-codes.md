@@ -234,6 +234,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.narrow_by_tagged` | current |
 | `policy_tags.new_locks_held` | current |
 | `policy_tags.package_hook` | current |
+| `policy_tags.query_name_capital` | current |
 | `policy_tags.rollback_unrecorded` | current |
 | `policy_tags.split_by_tagged` | current |
 | `policy_tags.target_untagged` | current |
@@ -883,6 +884,15 @@ project that declares a tag: every data exit would refuse it once served. A
 target the run ledger no longer holds is refused in every project, because
 the switch cannot record its intent against it.
 Publish a new run with `mb run chain` instead.
+
+`policy_tags.query_name_capital`: field `<file>:<name>`, value the name. A
+query in a block, report or page gives a field a name with a capital letter, as
+in `hasAccess: dim_members.has_access`. In a project that declares a policy tag
+the api refuses that query for everyone, with `invalid_query`, because Postgres
+and DuckDB read a capital differently. Write the suggested name, such as
+`has_access`, wherever the query and its script use it. The check reads only AQL
+that is written out: a name a script puts together when it runs is refused by the
+api alone.
 
 `policy_tags.split_by_tagged`, a warning that never fails the check: field
 `records/<type>.yml:split_by.<metric>`, value the split key. A budget splits
