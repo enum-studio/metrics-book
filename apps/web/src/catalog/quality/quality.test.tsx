@@ -412,7 +412,7 @@ it("treats a 404 on the Quality tab as no score for the resource", async () => {
   await openTab("404");
   const quality = link("Quality");
   expect(quality.getAttribute("aria-current")).toBe("page");
-  expect(link("Documentation").getAttribute("aria-current")).toBeNull();
+  expect(link("Overview").getAttribute("aria-current")).toBeNull();
   expect(document.querySelector("[data-empty-state]")?.textContent).toBe(
     NO_SCORE,
   );
@@ -501,7 +501,7 @@ it("says nothing about change with fewer than two weeks, and words each band", a
 it("leaves the Quality tab for a view, and the view tabs clear it", async () => {
   const { router } = await openTab(RESOURCE);
   await act(async () => {
-    link("Columns").click();
+    link("Tests").click();
     await router.load();
   });
   expect(router.state.location.search).not.toHaveProperty("tab");

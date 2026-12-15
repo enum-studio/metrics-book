@@ -4,6 +4,7 @@ import { Activity } from "lucide-react";
 import { useId, useState } from "react";
 import { api, read, ApiError } from "../../api/client";
 import { DataRow, DataTable } from "../../shell/data-table";
+import { BreakableName } from "../../shell/page";
 import {
   LockNote,
   PolicyTags,
@@ -13,7 +14,8 @@ import {
 import { ErrorState } from "../../shell/states";
 import { meQuery } from "../../shell/theme";
 import type { LineageNode } from "../lineage/graph";
-import { retryModelMaterial, WithheldNote } from "./material";
+import { WithheldNote } from "./material";
+import { retryModelMaterial } from "./retry";
 import { modelTestsQuery } from "../../api/catalog";
 import { ColumnTestChips } from "./tests";
 import { utcDateTime } from "../../shell/dates";
@@ -22,9 +24,15 @@ import { ColumnDistribution, profileRoleLabel } from "./profile-distribution";
 export function ModelColumns({
   node,
   profiling,
+  keys = [],
+  shown,
 }: {
   node: LineageNode;
   profiling: boolean;
+  /** The columns that name one row, listed first and marked. */
+  keys?: readonly string[];
+  /** Draw only this many rows while nobody searches. */
+  shown?: number;
 }) {
   const [query, setQuery] = useState("");
   const restrictionId = useId();
@@ -103,9 +111,14 @@ export function ModelColumns({
   if (extraColumns.length) columns.sort((a, b) => a.name.localeCompare(b.name));
   const showKeys =
     rawTable && columns.some((column) => column.primary_key === true);
-  const visible = columns.filter((c) =>
-    c.name.toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  if (keys.length > 0)
+    columns.sort(
+      (a, b) => Number(keys.includes(b.name)) - Number(keys.includes(a.name)),
+    );
+  const searched = query.trim().toLowerCase();
+  const visible = columns
+    .filter((c) => c.name.toLowerCase().includes(searched))
+    .slice(0, searched === "" ? shown : undefined);
   const shared = sharedLocks(columns);
   const comparison = profiling ? latest.data?.comparison : undefined;
   const previous =
@@ -251,10 +264,10 @@ export function ModelColumns({
           ]}
           columnWidths={[
             "w-1/4",
-            "w-28",
+            "w-36",
             "",
             ...(showKeys ? ["w-28"] : []),
-            ...(profile ? ["w-24", "w-36"] : []),
+            ...(profile ? ["w-24", "w-40"] : []),
           ]}
         >
           {visible.map((column) => {
@@ -276,10 +289,15 @@ export function ModelColumns({
                           compare: undefined,
                         })}
                       >
-                        {column.name}
+                        <BreakableName value={column.name} />
                       </Link>
                     ) : (
-                      column.name
+                      <BreakableName value={column.name} />
+                    )}
+                    {keys.includes(column.name) && (
+                      <span className="ms-2 rounded-full border border-border px-2 font-sans text-meta text-ink-secondary">
+                        Key
+                      </span>
                     )}
                     <PolicyTags
                       tags={
