@@ -1,5 +1,8 @@
 """Bounded dlt delivery. Call under the trusted worker's per-sync lock."""
 
+import metrics_book.dlt_json  # noqa: F401
+
+# isort: split
 import asyncio
 import fcntl
 import hashlib

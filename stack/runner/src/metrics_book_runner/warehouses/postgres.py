@@ -296,7 +296,7 @@ class PostgresWarehouse(PruningWarehouse):
                 raise WarehouseError("export_reader_role")
 
     def dlt_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
-        import dlt
+        from metrics_book.dlt_json import dlt
 
         url, _ = self._owner()
         return dlt.destinations.postgres(
@@ -464,7 +464,7 @@ class PostgresWarehouse(PruningWarehouse):
         return OrphanAnswer(int(row[0]), tuple(row[1]))
 
     def dlt_read_destination(self) -> "Destination[Any, Any]":
-        import dlt
+        from metrics_book.dlt_json import dlt
 
         # The owner's login is the one that can see the raw schemas. The session
         # option makes the server refuse a write on this connection, unless a

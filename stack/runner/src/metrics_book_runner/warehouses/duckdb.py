@@ -1240,7 +1240,7 @@ class DuckdbWarehouse(PruningWarehouse):
         )
 
     def dlt_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
-        import dlt
+        from metrics_book.dlt_json import dlt
 
         return dlt.destinations.duckdb(
             credentials=resolved_credentials(
@@ -1267,7 +1267,7 @@ class DuckdbWarehouse(PruningWarehouse):
         if not self.build_path.exists():
             return None
         self._refuse_unsafe_build_paths()
-        import dlt
+        from metrics_book.dlt_json import dlt
 
         return dlt.destinations.duckdb(
             credentials=resolved_credentials(str(self.build_path), read_only=True)

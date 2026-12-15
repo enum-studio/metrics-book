@@ -13,6 +13,9 @@ on its command line. A source's own arguments and secrets reach it as
 `SOURCES__<PACKAGE>__<ARG>` variables, which dlt reads.
 """
 
+import metrics_book.dlt_json  # noqa: F401
+
+# isort: split
 import argparse
 import contextlib
 import importlib
@@ -82,6 +85,7 @@ from metrics_book_runner.disk_floor import byte_setting as read_byte_setting
 from metrics_book_runner.identity import is_worker
 from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
 from metrics_book_runner.pipeline_privacy import settings_key
+from metrics_book_runner.pipeline_values import apply as apply_plain_values
 from metrics_book_runner.refusals import StepRefusal, refusal_in
 from metrics_book_runner.warehouses import Warehouse, load_warehouse
 
@@ -672,12 +676,11 @@ def load_in_child(
     )
     # A run-level format overrides the record resource's preferred writer in
     # the pinned dlt, breaking empty JSONL tables on DuckDB.
-    steps = run_steps(
-        pipeline,
-        warehouse,
-        data,
-        warehouse.dlt_loader_file_format if records_input is None else None,
+    loader_file_format = (
+        warehouse.dlt_loader_file_format if records_input is None else None
     )
+    apply_plain_values(data, loader_file_format)
+    steps = run_steps(pipeline, warehouse, data, loader_file_format)
     steps.loaded.raise_on_failed_jobs()
     reports = [
         replace(report, before_load=maps[report.name].counts.as_detail())

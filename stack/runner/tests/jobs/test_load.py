@@ -1,3 +1,4 @@
+import json
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ RAW_SCHEMAS = (
     RAW_SCHEMA,
     "raw_probe",
     "raw_nested",
+    "raw_values",
     "raw_fixture_incremental_orders",
 )
 END_DATE = "2026-06-30"
@@ -96,6 +98,33 @@ def parcels():
 @dlt.source(name="nested")
 def source():
     return [parcels]
+"""
+
+# Values plain JSON cannot hold, or that simplejson refuses or writes unlike
+# orjson, which wrote these tables before it left the lock.
+VALUES_SOURCE = """
+from datetime import date
+from uuid import UUID
+
+import dlt
+
+NAN = float("nan")
+KEY = UUID(int=5)
+
+
+@dlt.resource(name="readings", write_disposition="replace")
+def readings():
+    day = {date(2026, 1, 2): [1, NAN]}
+    yield [
+        {"id": KEY, "rate": 1.5e-5, "body": {"days": day, "key": KEY, "low": 1e-7}},
+        {"id": UUID(int=6), "rate": NAN},
+        {"id": UUID(int=7), "rate": float("inf")},
+    ]
+
+
+@dlt.source(name="values", max_table_nesting=0)
+def source():
+    return [readings]
 """
 
 
@@ -370,6 +399,26 @@ def test_the_child_runs_with_dlt_telemetry_off(
     assert target.query("select name, value from raw_probe.settings") == [
         ("dlthub_telemetry", "False")
     ]
+
+
+def test_values_json_cannot_hold_load_as_null_and_text(
+    loader: JobContext, target: Target
+) -> None:
+    write_package(loader.project.root, "values", VALUES_SOURCE)
+
+    load(loader)
+
+    rows = target.query(
+        "select id, rate, cast(body as varchar) from raw_values.readings order by id"
+    )
+    key = "00000000-0000-0000-0000-00000000000"
+    body = {"days": {"2026-01-02": [1, None]}, "key": f"{key}5", "low": 1e-7}
+    assert [row[:2] for row in rows] == [
+        (f"{key}5", 1.5e-5),
+        (f"{key}6", None),
+        (f"{key}7", None),
+    ]
+    assert json.loads(str(rows[0][2])) == body
 
 
 def test_a_refused_login_leaves_no_password_in_the_record(

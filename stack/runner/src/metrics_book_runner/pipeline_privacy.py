@@ -17,6 +17,9 @@ mask. 128 bits keep a pseudonymized primary key free of collisions at any
 size a warehouse here holds.
 """
 
+import metrics_book.dlt_json  # noqa: F401
+
+# isort: split
 import hashlib
 import hmac
 import inspect
