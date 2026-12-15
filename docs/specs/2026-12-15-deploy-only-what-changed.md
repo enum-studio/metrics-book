@@ -86,6 +86,12 @@ These things differ from the rules above:
   misses an override that is gone again, and one that a run added and never published: the
   mart that run left behind stayed served with its column unmasked. One process parses,
   compares and lists, so nothing is parsed twice.
+- **Three more things are compared**, since dbt sees none of them. An override of one of
+  dbt's own macros, a materialization or a strategy, which no node names, leaves out every
+  node of the run that was built without it or with another. A node whose name in the
+  warehouse differs is left out, which covers the three `generate_*_name` macros, so an
+  edit to one builds only what it names anew. A node whose code or macros read `model` or
+  `graph` is compared on its declared columns and its parents'.
 - **A macro called under `if execute`** is in the manifest of a build and not in that of a
   parse. The names a node's code calls therefore count beside the ones dbt recorded.
 - **A hook's own text refuses before the load.** The macros and vars it reads are known once

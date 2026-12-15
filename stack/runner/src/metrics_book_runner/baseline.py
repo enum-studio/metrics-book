@@ -58,7 +58,13 @@ from metrics_book_runner.artifacts import (
     validate_manifest,
 )
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.dbt_select import depends_on, hooks_of, section_of
+from metrics_book_runner.dbt_select import (
+    columns_of,
+    depends_on,
+    hooks_of,
+    section_of,
+)
+from metrics_book_runner.jobs import load as load_job
 from metrics_book_runner.warehouses import WarehouseError, manifest_mart_nodes
 
 # The step that asks dbt what a build will run. Its `building` detail, written
@@ -76,6 +82,8 @@ UNRUN_STATUSES = frozenset({"skipped", "no-op"})
 # The project settings that can change any model without dbt's comparison seeing
 # it. A package's hooks run too; its dispatch and quoting do not apply.
 COMPARED_SETTINGS = ("dispatch", "quoting", "on-run-start")
+# Far more than a dbt_project.yml holds.
+MAX_SETTINGS = 100_000
 # A unit test's name is free text.
 PRINTABLE = re.compile(r"[^\x00-\x1f\x7f]{1,1024}")
 
@@ -95,6 +103,25 @@ UNKNOWN_BUILD = (
     "and s.run_id <> %(run)s::uuid and not exists (select 1 from run_step k "
     "where k.run_id = s.run_id and k.kind = 'dbt_build' and k.name = %(select)s))"
 )
+
+
+def read_yaml(path: Path) -> object:
+    """The file's document. An alias repeats what it names, and one can name
+    another, so the values are counted as if every alias is written out before any
+    of them is."""
+    text = path.read_bytes()
+    waiting = [yaml.compose(text, Loader=yaml.SafeLoader)]
+    count = 0
+    while waiting:
+        count += 1
+        if count > MAX_SETTINGS:
+            raise ArtifactError(f"{path.name} holds more than {MAX_SETTINGS} values")
+        node = waiting.pop()
+        if isinstance(node, yaml.MappingNode):
+            waiting += [each for pair in node.value for each in pair]
+        elif isinstance(node, yaml.SequenceNode):
+            waiting += node.value
+    return yaml.safe_load(text)
 
 
 def canonical(value: object) -> object:
@@ -121,11 +148,11 @@ def project_settings(transform: Path) -> dict[str, str]:
     packages = sorted((transform / "dbt_packages").glob("*/dbt_project.yml"))
     for path in (transform / "dbt_project.yml", *packages):
         try:
-            document = yaml.safe_load(path.read_bytes())
+            document = read_yaml(path)
             # dbt reads vars.yml in place of the project file's vars.
             own = path.with_name("vars.yml")
-            named = yaml.safe_load(own.read_bytes()) if own.is_file() else None
-        except yaml.YAMLError as error:
+            named = read_yaml(own) if own.is_file() else None
+        except (yaml.YAMLError, RecursionError) as error:
             raise ArtifactError(f"{path.name} or its vars.yml is no YAML") from error
         document = document if isinstance(document, dict) else {}
         named = named if isinstance(named, dict) else {}
@@ -177,6 +204,9 @@ def validate(manifest: Mapping[str, Any]) -> None:
                 fields(node, {"unique_id": str})
             optional(node, "raw_code", str)
             optional(node, "config", dict)
+            optional(node, "relation_name", str)
+            columns = optional(node, "columns", dict) or {}
+            fields(columns, dict.fromkeys(columns, dict))
             links = optional(node, "depends_on", dict) or {}
             for kind in ("macros", "nodes"):
                 for name in optional(links, kind, list) or []:
@@ -228,8 +258,12 @@ class Baseline:
 
 def whole_command(context: JobContext) -> str:
     """The command that builds everything, from the loaded rows when a chain has
-    served before."""
+    served before and would build from them."""
     if context.warehouse.current_run() is None:
+        return "mbr run chain"
+    try:
+        load_job.refuse_unless_complete(context)
+    except RefusalError:
         return "mbr run chain"
     return "mbr run chain --args '{\"skip_load\": true}'"
 
@@ -495,6 +529,7 @@ def state_request(start: Baseline, folder: Path) -> dict[str, object]:
                 },
                 "macros": half.manifest["macros"],
                 "sources": half.manifest["sources"],
+                "columns": columns_of(half.manifest),
                 "hooks": hooks_of(half.manifest),
                 "vars_changed": half.settings["vars"] != start.variables,
             }

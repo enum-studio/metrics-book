@@ -58,7 +58,7 @@ Rollback without `--expect` only reads the confirmed serving stamp and refuses; 
 
 ## Build only what changed
 
-A chain builds the whole dbt project unless you name part of it. Its `select` and `exclude` arguments take dbt's own [node selection syntax](https://docs.getdbt.com/reference/node-selection/syntax) and reach `dbt build` unchanged, each as one argument and never through a shell:
+A chain builds the whole dbt project unless you name part of it. Its `select` and `exclude` arguments take dbt's own [node selection syntax](https://docs.getdbt.com/reference/node-selection/syntax). Each reaches `dbt build` as one argument and never through a shell. `exclude` arrives as you wrote it, and `select` with the marts your syncs send added to it:
 
 ```bash
 mbr run chain --args '{"select": "state:modified+"}'
@@ -96,13 +96,19 @@ A `state:` run never turns into a full one. It refuses before it loads or builds
 
 A change to a macro or `var` that a hook reads is found when dbt has parsed the project. A chain has loaded its sources by then, and builds nothing.
 
-A macro counts for every model that calls it, directly or through another macro. That includes an override of a package's macro or of one of dbt's own, added or removed.
+A macro counts for every model that calls it, directly or through another macro. That includes an override of a package's macro, added or removed.
+
+Some changes count without a model's own file changing:
+
+- An override of one of dbt's own macros, such as `create_table_as`, a materialization or an incremental strategy. dbt can build any model with it, so adding, changing or removing one builds every model.
+- `generate_alias_name`, `generate_schema_name` and `generate_database_name`. A change builds the models whose name in the warehouse it changes.
+- The columns a `.yml` file declares, for a model whose code or macros read `model` or `graph`. Its own columns and those of the models and sources it reads count: their names, order, types, `meta` and tags, but not a description.
 
 Some changes neither dbt nor the chain can see. Run a full chain after you change:
 
 - an environment variable a model reads
-- a macro that replaces one of dbt's materializations or incremental strategies
 - a `+tags` setting that a macro reads
+- a column of a model that a macro finds through `graph` and the changed model does not `ref`
 - an `on-run-end` hook that rewrites a table
 
 When an incremental model changed, or something it reads did, new rows use the new code and the rows it already has stay as they are. The run names each such model and prints the command that rebuilds it, also under `detail.incremental_code_changed`. It does not rebuild by itself.
@@ -126,7 +132,7 @@ mbr run chain --args '{"select": "fct_orders+", "skip_load": true}'
 
 It builds from the rows the last load left. A chain loads unless you ask it not to, and a scheduled one always does. `mb ops run RUN_ID --json` shows such a run's `load` as `skipped`.
 
-- The last load must have loaded every source the project has now, and its run must have passed or gone on to build. Otherwise the chain refuses with `chain_load_incomplete` before it builds anything, because a load that failed or was stopped may have left half of its rows. A load by a core without `skip_load` does not count, so load once after that upgrade.
+- The last load must have loaded every source the project has now, and its run must have passed or gone on to dbt. Otherwise the chain refuses with `chain_load_incomplete` before it builds anything, because a load that failed or was stopped may have left half of its rows. A load by a core without `skip_load` does not count, so load once after that upgrade.
 - Every source and metric keeps the time its data last loaded, and the `transform_freshness` budget counts from the last load, not from this build.
 - A pass is not reported to monitoring, so it cannot clear the alert of a chain that fails. A failure is reported, and its alert clears at the next chain that loads.
 - A change under `pipelines/` or `records/`, such as a column to drop before load, takes effect at the next load. Run a full chain for it.

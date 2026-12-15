@@ -208,10 +208,31 @@ def compares(context: JobContext) -> bool:
     return True
 
 
+def state_in_benchmark(chosen: Mapping[str, str]) -> RefusalError:
+    name = next(name for name, value in chosen.items() if STATE_METHOD in value)
+    return RefusalError(
+        [
+            Refusal(
+                TRANSFORM_SELECTOR_INVALID,
+                f"args.{name}",
+                chosen[name][:256],
+                "A benchmark builds in a warehouse of its own, where no earlier "
+                "build is there for a state: selector to compare with.",
+                'Name the models, such as "fct_orders+", or leave the selector out.',
+            )
+        ],
+        f"{TRANSFORM_SELECTOR_INVALID}: args.{name} uses state: in a benchmark",
+        exit_code=2,
+    )
+
+
 def find_baseline(context: JobContext, chosen: Mapping[str, str]) -> Baseline | None:
     """What the project's data was built from. A state: selector needs it, so
     without one the run refuses; any other run only gets to keep it."""
     if not compares(context):
+        # A warehouse that takes no partial build refused the selector before.
+        if uses_state(chosen):
+            raise state_in_benchmark(chosen)
         return None
     try:
         return baseline.load(context, project_digest(context))
@@ -482,8 +503,11 @@ def run(context: JobContext) -> None:
             )
 
         # Part of a project whose marts are served, but not known node by node,
-        # leaves them unknown: only a whole build starts a baseline there.
-        known = start is not None or not chosen or served is None
+        # leaves them unknown: only a whole build starts a baseline there. Where
+        # no state: selector can compare, there is nothing to start.
+        known = compares(context) and (
+            start is not None or not chosen or served is None
+        )
         # A warehouse that builds in a lake restores it from the served generation
         # first, and compacts it once dbt has passed.
         context.warehouse.prepare_lake(context)

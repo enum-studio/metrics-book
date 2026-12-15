@@ -287,6 +287,27 @@ def test_anything_but_a_dbt_selector_is_refused(value: object) -> None:
     assert refused.value.exit_code == 2
 
 
+def test_a_benchmark_refuses_a_state_selector() -> None:
+    """Its warehouse starts empty and its builds leave nothing to compare with."""
+    benchmark = SimpleNamespace(
+        build_artifacts_uri="file:///bench", live_build_artifacts_uri="file:///live"
+    )
+    context = cast(JobContext, benchmark)
+    with pytest.raises(RefusalError) as refused:
+        transform.find_baseline(context, {"exclude": "state:modified+"})
+    assert refused.value.refusals[0].code == "transform_selector_invalid"
+    assert refused.value.refusals[0].field == "args.exclude"
+    assert transform.find_baseline(context, {"select": "fct_orders+"}) is None
+
+
+@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
+def test_a_warehouse_that_takes_no_partial_build_saves_nothing_to_compare_with(
+    runs: Runs,
+) -> None:
+    context = transformed(runs, {})
+    assert "baseline" not in json.loads(bundle_of(context.run_id).read_text())
+
+
 @pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
 def test_a_warehouse_that_cannot_keep_skipped_marts_refuses_a_selection_first(
     runs: Runs,

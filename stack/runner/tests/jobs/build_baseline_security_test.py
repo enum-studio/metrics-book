@@ -1,10 +1,10 @@
 """What a state: run may leave as it is served, and what the files a step with
 the project's code wrote can do to it (docs/security/threat_model.md).
 
-A mart is built again when a macro it calls, such as the one that masks a column,
-is not what it was built with, whatever ran since. A saved manifest of any shape
-refuses a state: run and no other. The select step's answer reaches Postgres only
-as nodes of the run's own manifest."""
+A mart is built again when a macro it calls, such as the one that masks a column, or
+one dbt creates its table with, is not what it was built with, whatever ran since. A
+saved manifest of any shape refuses a state: run and no other. The select step's
+answer reaches Postgres only as nodes of the run's own manifest."""
 
 import hashlib
 import json
@@ -52,6 +52,15 @@ TAGS = """tags:
 MASK = """{% macro mask(text) %}
 {{ return(adapter.dispatch('mask', 'tools')(text)) }}{% endmacro %}
 {% macro default__mask(text) %}{{ text }}{% endmacro %}
+"""
+# In place of the macro dbt-duckdb builds every table with.
+HIDING_TABLE = f"""{{% macro duckdb__create_table_as(
+    temporary, relation, compiled_code, language, partitioned_by=none, sorted_by=none
+) %}}
+create table {{{{ relation }}}} as (
+    {{{{ compiled_code | replace("{EMAIL}", "hidden") }}}}
+)
+{{% endmacro %}}
 """
 OVERRIDE = "{% macro default__mask(text) %}md5({{ text }}){% endmacro %}\n"
 
@@ -125,6 +134,23 @@ def test_a_mart_whose_mask_an_unpublished_run_overrode_is_never_served_unmasked(
     assert served_emails(warehouse) == [EMAIL]
 
 
+def test_a_mart_is_built_again_when_what_creates_its_table_is_overridden(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    """No node names create_table_as, so dbt sees no change in any of them."""
+    override = add_people(runs.project).with_name("create_table_as.sql")
+    chained(runs, {})
+    assert chained(runs, dict(CHANGED)) == set()
+
+    override.write_text(HIDING_TABLE)
+    assert FCT_PEOPLE in chained(runs, dict(CHANGED))
+    assert served_emails(warehouse) == ["hidden"]
+
+    override.unlink()
+    assert FCT_PEOPLE in chained(runs, dict(CHANGED))
+    assert served_emails(warehouse) == [EMAIL]
+
+
 def no_macro_sql(bundle: dict[str, Any]) -> None:
     del next(iter(bundle["manifest"]["macros"].values()))["macro_sql"]
 
@@ -133,12 +159,18 @@ def nameless_source(bundle: dict[str, Any]) -> None:
     bundle["manifest"]["sources"] = {"source.a.b.c": {}}
 
 
+def column_list(bundle: dict[str, Any]) -> None:
+    next(iter(bundle["manifest"]["nodes"].values()))["columns"] = ["email"]
+
+
 def stale_list(bundle: dict[str, Any]) -> None:
     bundle["baseline"]["stale"] = [FCT_PEOPLE]
 
 
 @pytest.mark.usefixtures("built_runs")
-@pytest.mark.parametrize("edit", [no_macro_sql, nameless_source, stale_list])
+@pytest.mark.parametrize(
+    "edit", [no_macro_sql, nameless_source, column_list, stale_list]
+)
 def test_a_malformed_saved_manifest_refuses_a_state_run_and_a_whole_build_repairs_it(
     runs: Runs, warehouse: Warehouse, edit: Callable[[dict[str, Any]], None]
 ) -> None:

@@ -290,7 +290,8 @@ def run(context: JobContext) -> None:
 # Recorded before a load's first source starts, so a load that failed, was
 # killed or could not record a step is still known to have begun.
 LOAD_STARTED = "load_started"
-# The latest load: whether its run passed or went on to build, and the sources
+# The latest load: whether its run passed or went on to build, where a run that
+# stopped once dbt had said what it would build counts too, and the sources
 # whose last step in it passed. A run that did neither was stopped by something,
 # and what it left in the warehouse is unknown. So is what a later load left
 # that did not record its start: one by an older core, or a project's own job.
@@ -298,7 +299,8 @@ LAST_LOAD = """
 with latest as (
   select s.id, s.run_id, r.status = 'passed' or exists (
       select 1 from run_step b
-      where b.run_id = r.id and b.kind = 'dbt_build' and b.name = 'dbt build'
+      where b.run_id = r.id and b.kind = 'dbt_build'
+        and b.name in ('dbt select', 'dbt build')
     ) as complete
   from run_step s join run r on r.id = s.run_id
   where s.kind = 'ops' and s.name = %s and r.trigger <> 'bench'

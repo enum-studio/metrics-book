@@ -6766,16 +6766,29 @@ guard in Phase 7.
   digest-bound bundles: marts from the served run's, every other node from the
   latest build's (`baseline.py`). A node is left out, and so built, when its last
   build failed or was cut off, or when its upstream code is another version than
-  the one it was built on. It is left out too when a macro it reaches, a parent or
-  a source is not the one the manifest of its own run has. So a mart is built
-  again when the macro that masks one of its columns is overridden, or when that
-  override is gone, also after a run that was never published or was rolled back
-  (`build_baseline_security_test.py`). The worker records the nodes a build is
+  the one it was built on. It is left out too when a macro it reaches, a parent, a
+  source or its own name in the warehouse is not the one the manifest of its own
+  run has, and where its code can read declared columns, when its own or a
+  parent's differ, policy tags included. So a mart is built again when the macro
+  its code calls to mask a column is overridden, or when that override is gone,
+  also after a run that was never published or was rolled back. No code names the
+  macros dbt builds every node with, such as `create_table_as`, a materialization
+  or an incremental strategy. When a project or package overrides one of those
+  differently than in the run that built a node, every node of that run is left
+  out (`build_baseline_security_test.py`, `test_baseline.py`). An `on-run-end`
+  hook, an environment variable and a `+tags` setting a macro reads stay unseen:
+  the operating guide asks for a full chain after a change to one. The worker records the nodes a build is
   about to run before dbt starts, on every run, so a killed run leaves exactly
   those in doubt. Without both bundles the run refuses before it loads; it never
   falls back to another selection. A manifest comes from a step, so its shape is
   checked before a bundle is saved and again when it is read: one that cannot be
-  read refuses a `state:` run and never a whole build, which repairs it. What the
+  read refuses a `state:` run and never a whole build, which repairs it. Its
+  content is not checked: a step with a hostile package's code writes the manifest
+  that later runs compare with, and can name code it did not build. So after such
+  a package is removed, run one whole chain with `full_refresh` and no selection
+  before any `state:` run. The worker also reads the project's and its packages'
+  `dbt_project.yml` and `vars.yml`. It refuses a file that holds more than 100,000
+  values with every YAML alias written out, before it writes any out. What the
   worker knows is written into the run's shared temporary directory before any
   step of the build runs. The select step (`dbt_select.py`, uid 1000) parses the
   project, makes that comparison and answers which nodes a selector names. Starting

@@ -5,12 +5,15 @@ import copy
 import json
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
+import testkit
+from testkit.dbt import run_dbt
 
+from metrics_book.dbt_profile import duckdb_target, write_profile
 from metrics_book_runner import baseline, dbt_select
 from metrics_book_runner.artifacts import ArtifactError
 from metrics_book_runner.baseline import Baseline, Saved
@@ -49,6 +52,7 @@ FCT_ORDERS, FCT_ITEMS = "model.shop.fct_orders", "model.shop.fct_items"
 STG_PEOPLE, FCT_PEOPLE = "model.shop.stg_people", "model.shop.fct_people"
 FCT_HASHED = "model.shop.fct_hashed"
 EVERY = {f"model.shop.{name.split('/')[1]}" for name in MODELS}
+STAGING = {STG_ORDERS, STG_ITEMS, STG_PEOPLE}
 CHANGED = ("--select", "state:modified+")
 Manifest = dict[str, Any]
 
@@ -56,9 +60,12 @@ Manifest = dict[str, Any]
 class Shop:
     """A dbt project and the question a run asks about it."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, transform: Path | None = None) -> None:
         self.root = root
-        self.transform = root / "transform"
+        self.asked = 0
+        self.transform = transform or root / "transform"
+        if transform is not None:
+            return
         for name, sql in MODELS.items():
             self.write(f"models/{name}.sql", sql)
         self.write("macros/rate.sql", MACROS)
@@ -67,7 +74,6 @@ class Shop:
         self.write("packages.yml", "packages: [{local: tools}]\n")
         self.write("dbt_project.yml", PROJECT)
         (root / "profiles.yml").write_text(PROFILE)
-        self.asked = 0
 
     def write(self, name: str, text: str) -> None:
         path = self.transform / name
@@ -183,11 +189,25 @@ def test_dbt_compares_no_var_dispatch_quoting_hook_or_override_that_is_gone(
     assert shop.answer(None, *flags)[0] == []
 
 
+def macro(name: str, body: str = "md5({{ text }})") -> str:
+    return f"{{% macro {name}(text) %}}{body}{{% endmacro %}}\n"
+
+
 OVERRIDES = {
-    "default__mask": {STG_PEOPLE, FCT_PEOPLE},
-    "duckdb__mask": {STG_PEOPLE, FCT_PEOPLE},
-    # In place of dbt's own macro of that name.
-    "hash": {FCT_HASHED},
+    "a package's macro": (macro("default__mask"), {STG_PEOPLE, FCT_PEOPLE}),
+    "for the adapter": (macro("duckdb__mask"), {STG_PEOPLE, FCT_PEOPLE}),
+    # In place of one of dbt's own, or beside it for one adapter. dbt builds
+    # every node with these, and no node names one.
+    "dbt's macro": (macro("hash"), EVERY),
+    "create_table_as": (macro("create_table_as"), EVERY),
+    "duckdb__create_table_as": (macro("duckdb__create_table_as"), EVERY),
+    "default__create_table_as": (macro("default__create_table_as"), EVERY),
+    "duckdb__create_schema": (macro("duckdb__create_schema"), EVERY),
+    "a strategy": (macro("get_incremental_shop_sql"), EVERY),
+    "a materialization": (
+        "{% materialization table, adapter='duckdb' %}select 1{% endmaterialization %}",
+        EVERY,
+    ),
 }
 
 
@@ -195,11 +215,8 @@ OVERRIDES = {
 def test_a_macro_override_counts_against_the_run_that_built_each_node(
     shop: Shop, parsed: Manifest, name: str
 ) -> None:
-    shop.write(
-        "macros/override.sql",
-        f"{{% macro {name}(text) %}}md5({{{{ text }}}}){{% endmacro %}}",
-    )
-    expected = OVERRIDES[name]
+    text, expected = OVERRIDES[name]
+    shop.write("macros/override.sql", text)
     assert shop.changed(after(parsed)) == expected
     overridden = shop.manifest()
 
@@ -207,7 +224,7 @@ def test_a_macro_override_counts_against_the_run_that_built_each_node(
     unpublished = baseline.compose(
         saved("first", parsed), saved("second", overridden), [], "v1"
     )
-    marts = expected - {STG_PEOPLE}
+    marts = expected - STAGING
     assert left_out(unpublished, overridden) == marts
     # Taken back out again: only what that run left in the build file differs.
     assert left_out(unpublished, parsed) == expected - marts
@@ -222,6 +239,180 @@ def left_out(start: Baseline, manifest: Manifest) -> set[str]:
     )
     assert hooks is False
     return set(start.kept) - set(state["nodes"])
+
+
+def test_what_an_override_of_dbts_macro_calls_and_reads_counts_for_every_node(
+    shop: Shop,
+) -> None:
+    """The override itself stays as it is."""
+    override = macro("duckdb__create_table_as", "{{ shown(text) }}")
+    shop.write("macros/override.sql", override + macro("shown"))
+    shop.answer()
+    before = shop.manifest()
+    assert shop.changed(after(before)) == set()
+    shop.write("macros/override.sql", override + macro("shown", "{{ text }}"))
+    assert shop.changed(after(before)) == EVERY
+
+    shop.write(
+        "macros/override.sql", override + macro("shown", "{{ var('rate') }}{{ text }}")
+    )
+    shop.answer()
+    run = saved("first", shop.manifest())
+    assert left_out(baseline.compose(run, run, [], "v2"), shop.manifest()) == EVERY
+
+
+@pytest.mark.parametrize("name", ["alias", "schema", "database"])
+def test_a_changed_naming_macro_builds_the_models_it_names_anew(
+    shop: Shop, parsed: Manifest, name: str
+) -> None:
+    usual = {
+        "alias": "node.name",
+        "schema": "target.schema",
+        "database": "target.database",
+    }[name]
+    generate = (
+        f"{{% macro generate_{name}_name(custom, node) -%}}{{{{ 'other' if "
+        f"node.name == 'stg_items' else {usual} }}}}{{%- endmacro %}}"
+    )
+    shop.write("macros/naming.sql", generate)
+    assert shop.changed(after(parsed)) == {STG_ITEMS, FCT_ITEMS}
+    # Other code that gives every model the name it has.
+    start = after(shop.manifest())
+    shop.write("macros/naming.sql", generate.replace("custom", "custom_name"))
+    assert shop.changed(start) == set()
+
+
+COLUMNS = """version: 2
+models:
+  - name: stg_items
+    columns:
+      - {name: item_id, data_type: integer, description: The item.}
+      - {name: label, data_type: varchar}
+  - name: fct_items
+    columns: [{name: item_id}]
+  - name: stg_orders
+    columns: [{name: amount}]
+"""
+
+
+def test_columns_count_for_code_that_reads_them_and_no_other(shop: Shop) -> None:
+    """fct_items takes its columns from its parent's, through a macro and graph."""
+    shop.write(
+        "macros/columns.sql",
+        "{% macro declared(name) %}{% for node in graph.get('nodes', {}).values() "
+        "if node.name == name %}{{ node.columns | join(', ') }}{% endfor %}"
+        "{% endmacro %}",
+    )
+    shop.write(
+        "models/marts/fct_items.sql",
+        "select {{ declared('stg_items') }} from {{ ref('stg_items') }}",
+    )
+    shop.write("models/columns.yml", COLUMNS)
+    shop.answer()
+    start = after(shop.manifest())
+    # Prose, and a column no code reads.
+    shop.write(
+        "models/columns.yml",
+        COLUMNS.replace("The item.", "An item.").replace("name: amount", "name: paid"),
+    )
+    assert shop.changed(start) == set()
+    shop.write("models/columns.yml", COLUMNS.replace("label, data", "title, data"))
+    assert shop.changed(start) == {FCT_ITEMS}
+
+
+def reordered(columns: dict[str, Any]) -> None:
+    columns["item_id"] = columns.pop("item_id")
+
+
+COLUMN_EDITS: dict[str, Callable[[dict[str, Any]], object]] = {
+    "name": lambda columns: columns.update(title=columns.pop("label")),
+    "type": lambda columns: columns["label"].update(data_type="text"),
+    "meta": lambda columns: columns["label"].update(meta={"policy_tags": ["pii"]}),
+    "config": lambda columns: columns["label"].update(config={"meta": {"mask": 1}}),
+    "tags": lambda columns: columns["label"].update(tags=["pii"]),
+    "order": reordered,
+}
+
+
+@pytest.mark.parametrize("edit", COLUMN_EDITS)
+@pytest.mark.parametrize("owner", ["model", "source"])
+def test_every_edit_to_a_declared_column_counts_but_prose(
+    parsed: Manifest, edit: str, owner: str
+) -> None:
+    before = copy.deepcopy(parsed)
+    raw = "source.shop.raw.items"
+    before["sources"] = {raw: {"unique_id": raw}}
+    before["nodes"][STG_ITEMS]["raw_code"] = "select {{ model.columns }}"
+    before["nodes"][STG_ITEMS]["depends_on"]["nodes"] = [raw]
+    section, unique_id = ("sources", raw) if owner == "source" else ("nodes", STG_ITEMS)
+    before[section][unique_id]["columns"] = {
+        "item_id": {"name": "item_id", "description": "The item."},
+        "label": {"name": "label", "doc_blocks": ["label"]},
+    }
+    now = copy.deepcopy(before)
+    columns = now[section][unique_id]["columns"]
+    columns["item_id"]["description"] = "An item."
+    columns["label"]["doc_blocks"] = []
+    assert left_out(after(before), now) == set()
+    COLUMN_EDITS[edit](columns)
+    assert left_out(after(before), now) == {STG_ITEMS}
+
+
+@pytest.mark.parametrize(
+    ("code", "read"),
+    [
+        ("{{ model.columns }}", True),
+        ("{{ model['columns'] }}", True),
+        ("{% set node = model %}", True),
+        ("{% set node = model if execute else none %}", True),
+        ("{{ get_columns(model) }}", True),
+        ("{{ context['model'].columns }}", True),
+        ("{% for node in graph.nodes.values() %}", True),
+        ("{{ model.unique_id }} {{ model . name }}", False),
+        ("{{ model.name_of_mine }}", True),
+        ("-- The columns the model gives.", False),
+        ("{{ my_model }} {{ models }} {{ paragraph }}", False),
+    ],
+)
+def test_only_code_that_can_read_declared_columns_is_compared_on_them(
+    code: str, read: bool
+) -> None:
+    assert dbt_select.names_in([code], dbt_select.COLUMNS_READ) is read
+
+
+def test_an_unchanged_template_project_has_nothing_to_build(
+    tmp_path: Path, template_semantic_state: Path
+) -> None:
+    """The template as dbt built it beside the same files, parsed again. Its
+    staging models read their columns, and a strategy and the two naming macros
+    are its own, so each comparison has something to compare."""
+    built = json.loads((template_semantic_state / "build/manifest.json").read_text())
+    baseline.validate(built)
+    project = testkit.project(
+        tmp_path / "project", built["metadata"]["project_name"], template="ecommerce"
+    )
+    run_dbt("deps", "--project-dir", str(project / "transform"))
+    # The build file's name is the database of every model but the marts.
+    write_profile(tmp_path, duckdb_target(tmp_path / "build.duckdb"), "prod")
+    shop = Shop(tmp_path, project / "transform")
+    start = after(built)
+    assert len(start.kept) > 400
+    assert shop.changed(start) == set()
+
+    now = shop.manifest()
+    name = built["metadata"]["project_name"]
+    staging, mart = (
+        f"model.{name}.{model}"
+        for model in ("stg_orders_base__orders", "fct_orders_base__order_lines")
+    )
+    for unique_id in (staging, mart):
+        columns = now["nodes"][unique_id]["columns"]
+        next(iter(columns.values()))["meta"] = {"policy_tags": ["pii"]}
+    tagged = left_out(start, now)
+    assert staging in tagged
+    assert mart not in tagged
+    now["macros"][f"macro.{name}.get_incremental_changed_rows_sql"]["macro_sql"] += " "
+    assert left_out(start, now) == set(start.kept)
 
 
 def test_a_macro_called_only_while_dbt_executes_counts(shop: Shop) -> None:
@@ -432,6 +623,31 @@ def test_settings_are_digests_of_what_dbt_does_not_compare(tmp_path: Path) -> No
     assert changed() == set()
 
 
+def test_aliases_share_settings_and_cannot_exhaust_the_worker(tmp_path: Path) -> None:
+    def settings(text: str) -> dict[str, str]:
+        (tmp_path / "dbt_project.yml").write_text(text)
+        return baseline.project_settings(tmp_path)
+
+    assert settings("a: &a {rate: 1}\nvars: {<<: *a, b: *a}\n") == settings(
+        "vars: {rate: 1, b: {rate: 1}}\n"
+    )
+    # Ten of each in the next, twelve times; by merge keys it is PyYAML that
+    # writes them out.
+    listed, merged = ["x0: &x0 [1]"], ["x0: &x0 {k: 1}"]
+    for level in range(1, 13):
+        ten = ", ".join([f"*x{level - 1}"] * 10)
+        listed.append(f"x{level}: &x{level} [{ten}]")
+        merged.append(f"x{level}: &x{level} {{<<: [{ten}]}}")
+    for text in (
+        "\n".join([*listed, "vars: *x12"]),
+        "\n".join([*merged, "vars: *x12"]),
+        "vars: &itself [*itself]",
+        "vars: " + "[" * 5000 + "]" * 5000,
+    ):
+        with pytest.raises(ArtifactError):
+            settings(text)
+
+
 def test_vars_with_keys_of_two_types_have_a_digest() -> None:
     mixed = {1: "a", "b": {"c": 1, 2: None}}
     assert baseline.digest(mixed) == baseline.digest({"b": {2: None, "c": 1}, 1: "a"})
@@ -448,6 +664,10 @@ def test_vars_with_keys_of_two_types_have_a_digest() -> None:
         ("nodes", "depends_on", {"nodes": "model.shop.x"}),
         ("nodes", "raw_code", 1),
         ("nodes", "config", []),
+        ("nodes", "relation_name", 1),
+        ("nodes", "columns", []),
+        ("nodes", "columns", {"item_id": None}),
+        ("sources", "columns", {"item_id": []}),
     ],
 )
 def test_a_manifest_the_baseline_could_not_read_is_refused(
