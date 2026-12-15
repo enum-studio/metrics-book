@@ -1075,6 +1075,11 @@ def test_every_static_alert_has_firing_and_quiet_series(
             "601,601,601",
             "600,600,600",
         ),
+        "anfra_process_down": (
+            "metrics_book_anfra_processes_down",
+            "1,1,1",
+            "0,0,0",
+        ),
         "disk_free_low": (
             'metrics_book_disk_free_ratio{instance="node",mountpoint="/"}',
             "0.05,0.05,0.05",

@@ -454,3 +454,91 @@ it("loads anfra's datasets again in the background when anfra restarts or comes 
     ]);
   }
 });
+
+it("counts the anfra processes that should run and do not answer, one Docker no longer names included", async () => {
+  await mkdir(STATE, { recursive: true });
+  const root = await mkdtemp(join(STATE, "processes-"));
+  const auditPool = deadlinedPool(roleUrl("audit_writer"));
+  const limiterPool = deadlinedPool(roleUrl("api_rw"));
+  const up = (address: string) => ({ address, ok: true, instance: address });
+  let end: (state: { ok: boolean }) => void = () => undefined;
+  const unanswered = new Promise<{ ok: boolean }>((resolve) => {
+    end = resolve;
+  });
+  let answer: () => ReturnType<
+    NonNullable<Parameters<typeof createOpsRuntime>[0]["healthProbe"]>
+  > = () => unanswered;
+  const start = () =>
+    createOpsRuntime({
+      weekStarts: "monday",
+      externalCheckUrl: null,
+      databaseUrl: roleUrl("api_rw"),
+      anfraUrl: new URL("http://127.0.0.1:1"),
+      projectRoot: root,
+      gitSha: "a".repeat(40),
+      monitoring: UNCONFIGURED_MONITORING,
+      logger,
+      authorizer: createAuthorizer(cerbosUrl()),
+      audit: createAuditLog(auditPool, limiterPool),
+      limiter: createRateLimiter(limiterPool),
+      catalog: { names: () => [], attributes: () => Promise.resolve(null) },
+      anfraProcesses: 3,
+      healthIntervalMs: 3_600_000,
+      healthProbe: () => answer(),
+    });
+  const unknown = start();
+  expect(unknown.anfraDown()).toBeUndefined();
+  answer = () =>
+    Promise.resolve({ ok: true, processes: [up("a"), up("b"), up("c")] });
+  const runtime = start();
+  try {
+    await runtime.healthReady;
+    expect(runtime.anfraDown()).toBe(0);
+    // Docker names it and it does not answer; /health stays up.
+    answer = () =>
+      Promise.resolve({
+        ok: true,
+        processes: [up("a"), up("b"), { address: "c", ok: false }],
+      });
+    await runtime.refreshHealth();
+    expect(runtime.anfraDown()).toBe(1);
+    expect(await runtime.appDeps.engineHealth()).toEqual({ ok: true });
+    // Docker's DNS no longer names two of them: the probe asks one address.
+    answer = () => Promise.resolve({ ok: true, instance: "a" });
+    await runtime.refreshHealth();
+    expect(runtime.anfraDown()).toBe(2);
+    // None answers, each way that happens, straight from all up: the last
+    // count must not stand as a healthy zero.
+    for (const failure of [
+      new TypeError("fetch failed"),
+      new DOMException("timed out", "TimeoutError"),
+      new Error("anfra", { cause: new DOMException("", "TimeoutError") }),
+      new Error("Invalid status answer"),
+    ]) {
+      answer = () =>
+        Promise.resolve({ ok: true, processes: [up("a"), up("b"), up("c")] });
+      await runtime.refreshHealth();
+      expect(runtime.anfraDown()).toBe(0);
+      answer = () => Promise.reject(failure);
+      await runtime.refreshHealth();
+      expect(runtime.anfraDown(), failure.message).toBe(3);
+    }
+    // More may answer than should run while a deploy replaces them.
+    answer = () =>
+      Promise.resolve({
+        ok: true,
+        processes: [up("a"), up("b"), up("c"), up("d")],
+      });
+    await runtime.refreshHealth();
+    expect(runtime.anfraDown()).toBe(0);
+  } finally {
+    // Closing waits for the check still running.
+    end({ ok: true });
+    await Promise.all([runtime.close(), unknown.close()]);
+    await Promise.all([
+      auditPool.end(),
+      limiterPool.end(),
+      rm(root, { recursive: true, force: true }),
+    ]);
+  }
+});

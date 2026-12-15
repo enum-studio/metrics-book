@@ -69,6 +69,12 @@ It catches apport restoring a pipe core_pattern at reboot after a safe
 `mb verify`. A person disables apport and persists a file core_pattern on
 the host, as the doctor's `crash_dumps` suggestion describes.
 
+`metrics_book_anfra_process_down` fires when fewer anfra processes answer than
+`MB_HOST_ANFRA_PROCESSES` sets, for two minutes. `/health` stays up while one of
+them answers, so pages only get slower and the health alert stays quiet. The api
+counts from how many should run, because Docker's DNS drops a stopped
+container. With one process, both alerts fire when it is down.
+
 Restart alerts require an observed start-time variation as well as `changes`,
 so a first constant observation is not a restart.
 
