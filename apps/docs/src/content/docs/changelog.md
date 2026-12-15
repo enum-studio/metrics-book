@@ -7,6 +7,20 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+The catalog has a Policy tags section, under Resources. It lists every tag the
+project declares, with what it hides in plain words, whether totals still work,
+and how many columns, fields and metrics carry it. A tag's page shows when to
+use it, where it sits by dataset and table, which columns no longer carry it
+and why, and which roles see the real values. Administrators also see the
+people. Columns the catalog flagged are listed with their fix. Every policy tag
+elsewhere in the app now opens its page. The same reads are
+`GET /api/v1/catalog/policy-tags`, `GET /api/v1/catalog/policy-tags/{name}` and
+the MCP tools `list_policy_tags` and `get_policy_tag`. The description, when to
+use it and examples in `access/policy_tags.yml` are shown to everyone who may
+open the catalog, the visitors of an open demo included, and a column's
+`declassify` reason to everyone who sees the column, so keep private detail out
+of them.
+
 On a duckdb warehouse with several GB of marts, publish takes less than half the
 time: 5.8 GB of marts on 12 CPUs took 2.5 minutes after a small change, where they
 took 6.4. Publish writes every mart as a DuckDB table, and did so one after another,
