@@ -892,6 +892,8 @@ it("a version still being set up is named beside its failing checks, never inste
   await record("backup");
   await record("restore_test");
   const WAITING = ["catalog", "deployment", "first_job", "transform_freshness"];
+  // Its many reads would use up the shared reader's request limit.
+  const own = await person(["ops_reader"]);
   const runner = await migrator.connect();
   const lock = (id: string) =>
     runner.query(
@@ -900,7 +902,7 @@ it("a version still being set up is named beside its failing checks, never inste
     );
   const request = randomUUID();
   const read = async (startedAt?: Date) => {
-    const report = await health(origin, startedAt).doctor(reader);
+    const report = await health(origin, startedAt).doctor(own);
     for (const name of WAITING)
       expect(field(report, name)).toMatchObject({ passed: false });
     expect(JSON.stringify(report)).not.toContain("PRIVATE");
@@ -979,7 +981,7 @@ it("a version still being set up is named beside its failing checks, never inste
     for (const job of ["transform", "chain"]) {
       await migrator.query("update run set job=$2 where id=$1", [built, job]);
       expect(
-        (await health().doctor(reader)).items.filter(
+        (await health().doctor(own)).items.filter(
           (entry) => entry.kind === "version_setup",
         ),
       ).toEqual([]);
