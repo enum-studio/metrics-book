@@ -8,6 +8,7 @@ import { useViewing } from "../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "./data";
 import {
   filtersOf,
+  openFilters,
   pageFilters,
   WEEK_DAYS,
   type FilterSearch,
@@ -194,7 +195,7 @@ export function useSharedFilters({
       // needs: the value chosen last stays.
       const fill = arrivalSearch(
         address,
-        declared.filter((filter) => filter.needed !== undefined),
+        openFilters(declared, address),
         readShared(person),
       );
       if (fill !== undefined) {

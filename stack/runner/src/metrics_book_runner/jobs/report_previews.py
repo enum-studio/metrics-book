@@ -802,10 +802,10 @@ def page_entity(
     return None
 
 
-# A sample filter value travels in the preview's address, which the api takes
-# up to 2,048 characters; a longer one, counted as the address writes it, is
-# passed over.
-SAMPLE_VALUE_MAX = 600
+# Sample filter values travel in the preview's address, which the api takes up
+# to 2,048 characters. The page's needed filters share this much of it, counted
+# as the address writes them; a value over its share is passed over.
+SAMPLE_VALUES_MAX = 1200
 
 
 def page_choices(
@@ -816,7 +816,8 @@ def page_choices(
     Only the page's own datasets are asked, which the render may read anyway.
     """
     choices: dict[str, list[str]] = {}
-    for needed in entry.get("needed_filters", []):
+    filters = entry.get("needed_filters", [])
+    for needed in filters:
         with closing(
             dimension_answers(
                 api,
@@ -836,7 +837,8 @@ def page_choices(
                     if not answer.get("masked_fields")
                     for row in answer["result"]["records"]
                     if row[0] not in (None, "")
-                    and len(quote(str(row[0]))) <= SAMPLE_VALUE_MAX
+                    and len(quote(json.dumps(row[0], ensure_ascii=False)))
+                    <= SAMPLE_VALUES_MAX // len(filters)
                 ),
                 None,
             )

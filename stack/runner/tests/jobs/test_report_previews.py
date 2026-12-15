@@ -762,6 +762,14 @@ def test_page_sample_chooses_a_needed_filters_first_value(
     # One the preview's address has no room for is passed over.
     records[:] = [["\u00e6" * 200], ["\u00c6ble"]]
     assert sample(entry)[1] == {"customer": ["\u00c6ble"]}
+    # Several share that room.
+    records[:] = [['"' * 100], ["Acme"]]
+    one = {"name": "a", "dimension": "o.customer", "datasets": ["orders"]}
+    assert sample(entry)[1] == {"customer": ['"' * 100]}
+    assert sample({**entry, "needed_filters": [one, {**one, "name": "b"}]})[1] == {
+        "a": ["Acme"],
+        "b": ["Acme"],
+    }
     records[:] = [[None]]
     with pytest.raises(ValueError, match="preview_filter_empty"):
         sample(entry)

@@ -231,6 +231,35 @@ it("keeps the choice when a link opens the same page without it", async () => {
   }
 });
 
+it("leaves a needed filter with a default to open on it", async () => {
+  const opening = page("one", [
+    { name: "period", kind: "period", default: "month_to_date" },
+    {
+      ...dimension("customer"),
+      needed: "one",
+      default: "Acme",
+      choices: CHOICES,
+    },
+  ]);
+  const { router } = await openAt(AT, seed(opening));
+  expect(chips()[0]).toBe("Customer Acme");
+  act(() => {
+    opener("customer").click();
+  });
+  await pick(document.querySelector(".pop"), "Globex", router);
+  expect(readShared("viewer")).toEqual({ customer: ["Globex"] });
+  // A link that names another filter, as from any other page, and one bare as
+  // Back leaves it: neither is open, so neither takes the last choice.
+  for (const search of [{ period: "last_month" }, {}]) {
+    await act(async () => {
+      await router.navigate({ to: AT, search } as never);
+    });
+    await act(() => router.invalidate());
+    expect(router.state.location.search).toEqual(search);
+    expect(chips()[0]).toBe("Customer Acme");
+  }
+});
+
 it("shows the page for several values once they are all ticked", async () => {
   const { router } = await openAt(AT, seed(page("several")));
   const show = () =>
