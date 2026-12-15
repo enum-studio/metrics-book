@@ -1,5 +1,6 @@
 """`Bash(mb *)` is allowed in a project, so the commands that move a value, run a
-command with one or rewrite an encrypted file need a person's approval. The rules
+command with one, rewrite an encrypted file or read a deployment's secret names
+need a person's approval. The rules
 are matched here against the commands an agent would type, not only read as
 strings: a rule that looks right and misses `mb --json secrets run` is a gap."""
 
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-ASKED = ("run", "set", "generate", "copy", "provision", "start", "remove")
+ASKED = ("run", "set", "generate", "copy", "provision", "start", "remove", "status")
 OPEN = ("list", "show", "check", "init")
 CLAUDE = [
     ".claude/settings.json",
@@ -347,6 +348,8 @@ WRITE_COMMANDS = [
     "curation clear X",
     "login --scopes access:write",
     "login --scopes=ops:write",
+    "login --scopes secrets:read",
+    "login --url https://metrics.example.com --scopes secrets:read",
     "login --url https://metrics.example.com --scope access:write",
     "ops disk",
     "ops bench",

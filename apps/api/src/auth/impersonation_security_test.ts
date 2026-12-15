@@ -317,6 +317,7 @@ it("shows no secret while viewing as another person, under a policy that lets ev
       audit,
       projectRoot,
       gitSha: "a".repeat(40),
+      baseUrl: new URL(origin),
     });
     const open = createApp({
       pool,

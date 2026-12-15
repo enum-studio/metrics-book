@@ -84,6 +84,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "access.admin_required",
     "access.owner_cannot_query",
     "access.scope_required",
+    "secrets.scope_required",
     "access.assignment_exists",
     "access.stale_revision",
     "access.last_admin",

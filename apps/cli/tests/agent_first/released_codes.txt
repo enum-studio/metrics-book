@@ -570,6 +570,7 @@ secrets.provision_path_inside
 secrets.provision_unsupported
 secrets.refused
 secrets.run_failed
+secrets.scope_required
 secrets.shared_split
 secrets.unknown_name
 secrets.value_on_command_line

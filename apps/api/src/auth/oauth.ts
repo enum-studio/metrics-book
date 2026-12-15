@@ -31,7 +31,11 @@ import {
   signingKeyOfRequest,
   signingRoleOfRequest,
 } from "./service-accounts.js";
-import { CLI_CLIENT_ID, needsConsent } from "./client-ids.js";
+import {
+  CLI_CLIENT_ID,
+  needsConsent,
+  SECRETS_READ_SCOPE,
+} from "./client-ids.js";
 import {
   type AppRefusal,
   appAuthorizeRefusal,
@@ -55,7 +59,21 @@ export const DATA_SCOPE = "metrics:read";
 // userinfo audience and advertise OIDC features this server does not run.
 export const OPS_WRITE_SCOPE = "ops:write";
 export const ACCESS_WRITE_SCOPE = "access:write";
-const WRITE_SCOPES = [OPS_WRITE_SCOPE, ACCESS_WRITE_SCOPE];
+/**
+ * The scopes a person grants the CLI alone, through the device flow, for an
+ * hour and with no refresh: never a connector, a declared app or a service
+ * account. They are in neither OAUTH_SCOPES nor APP_SCOPE_CEILING.
+ */
+export const RESTRICTED_SCOPES: readonly string[] = [
+  OPS_WRITE_SCOPE,
+  ACCESS_WRITE_SCOPE,
+  SECRETS_READ_SCOPE,
+];
+/** Those whose device grant gets DATA_SCOPE added, since the api refuses a token without it. */
+const GRANTED_WITH_DATA: readonly string[] = [
+  ACCESS_WRITE_SCOPE,
+  SECRETS_READ_SCOPE,
+];
 const OAUTH_SCOPES = ["profile", "offline_access", DATA_SCOPE];
 
 /**
@@ -370,6 +388,14 @@ function deviceGuards(pool: Pool, apiResource: string): BetterAuthPlugin {
           matcher: (context) => context.path === "/device/code",
           handler: createAuthMiddleware(async (context) => {
             await makeCliClient();
+            // The checks below read the last value of a repeated field, the
+            // provider the one that is not empty: both must read the same.
+            for (const name of ["scope", "client_id", "user_id"])
+              if ((await formValues(context, name)).length > 1)
+                throw refusal(
+                  "invalid_request",
+                  `${name} must not be repeated.`,
+                );
             const scopes = requestedScope(context.body).split(" ");
             const mcpWrite = MCP_WRITE_SCOPES.find((scope) =>
               scopes.includes(scope),
@@ -379,21 +405,30 @@ function deviceGuards(pool: Pool, apiResource: string): BetterAuthPlugin {
                 "invalid_scope",
                 `${mcpWrite} is available only through the MCP OAuth consent flow.`,
               );
-            const writeScope = WRITE_SCOPES.find((scope) =>
+            const restricted = RESTRICTED_SCOPES.find((scope) =>
               scopes.includes(scope),
             );
-            if (writeScope !== undefined && scopes.includes("offline_access"))
+            // One approval gives one of them: the person decides each by itself.
+            const others = RESTRICTED_SCOPES.filter(
+              (scope) => scope !== restricted && scopes.includes(scope),
+            );
+            if (restricted !== undefined && others.length > 0)
               throw refusal(
                 "invalid_scope",
-                `${writeScope} cannot be combined with offline_access.`,
+                `${restricted} cannot be combined with ${others.join(" or ")}. Ask for one at a time.`,
+              );
+            if (restricted !== undefined && scopes.includes("offline_access"))
+              throw refusal(
+                "invalid_scope",
+                `${restricted} cannot be combined with offline_access.`,
               );
             if (
-              writeScope !== undefined &&
+              restricted !== undefined &&
               field(context.body, "client_id") !== CLI_CLIENT_ID
             )
               throw refusal(
                 "invalid_scope",
-                `${writeScope} is available only through the CLI device flow.`,
+                `${restricted} is available only through the CLI device flow.`,
               );
             if (field(context.body, "user_id") !== undefined)
               throw refusal(
@@ -467,7 +502,7 @@ function deviceGuards(pool: Pool, apiResource: string): BetterAuthPlugin {
               update: {
                 ...(requestedScope(context.body)
                   .split(" ")
-                  .includes(ACCESS_WRITE_SCOPE) && {
+                  .some((scope) => GRANTED_WITH_DATA.includes(scope)) && {
                   scope: [
                     ...new Set([
                       DATA_SCOPE,
@@ -507,7 +542,7 @@ async function insertCliClient(pool: Pool, apiResource: string) {
       randomUUID(),
       CLI_CLIENT_ID,
       [DEVICE_CODE_GRANT_TYPE, "refresh_token"],
-      [DATA_SCOPE, "offline_access", OPS_WRITE_SCOPE, ACCESS_WRITE_SCOPE],
+      [DATA_SCOPE, "offline_access", ...RESTRICTED_SCOPES],
     ],
   );
   await pool.query(
@@ -750,8 +785,8 @@ async function requireLiveGrant(context: GenericEndpointContext, pool: Pool) {
       },
     ],
   });
-  if (grant?.scopes.some((scope) => WRITE_SCOPES.includes(scope)))
-    throw refusal("invalid_grant", "Write grants cannot be refreshed.");
+  if (grant?.scopes.some((scope) => RESTRICTED_SCOPES.includes(scope)))
+    throw refusal("invalid_grant", "This grant cannot be refreshed.");
   if (grant === null)
     throw refusal("invalid_grant", "This grant has no live session.");
   if (needsConsent(grant.clientId)) {
@@ -872,13 +907,13 @@ function oauthGuards(
             }
             keepConnectorConnected(context, resources.mcp);
             const scopes = requestedScope(context.query).split(" ");
-            const writeScope = WRITE_SCOPES.find((scope) =>
+            const restricted = RESTRICTED_SCOPES.find((scope) =>
               scopes.includes(scope),
             );
-            if (writeScope !== undefined)
+            if (restricted !== undefined)
               throw refusal(
                 "invalid_scope",
-                `${writeScope} is available only through the CLI device flow.`,
+                `${restricted} is available only through the CLI device flow.`,
               );
             if (!resourcesAllowed(field(context.query, "resource"), audiences))
               throw wrongResource;
@@ -955,25 +990,28 @@ function oauthGuards(
               }
             }
             const scopes = requestedScope(context.body).split(" ");
-            const writeScope = WRITE_SCOPES.find((scope) =>
+            const restricted = RESTRICTED_SCOPES.find((scope) =>
+              scopes.includes(scope),
+            );
+            const withData = GRANTED_WITH_DATA.find((scope) =>
               scopes.includes(scope),
             );
             if (
-              scopes.includes(ACCESS_WRITE_SCOPE) &&
+              withData !== undefined &&
               (field(context.body, "client_id") !== CLI_CLIENT_ID ||
                 field(context.body, "grant_type") !== DEVICE_CODE_GRANT_TYPE)
             )
               throw refusal(
                 "invalid_scope",
-                "access:write requires the CLI device flow.",
+                `${withData} requires the CLI device flow.`,
               );
-            if (writeScope !== undefined && scopes.includes("offline_access"))
+            if (restricted !== undefined && scopes.includes("offline_access"))
               throw refusal(
                 "invalid_scope",
-                `${writeScope} cannot be combined with offline_access.`,
+                `${restricted} cannot be combined with offline_access.`,
               );
             if (
-              writeScope !== undefined &&
+              restricted !== undefined &&
               field(context.body, "grant_type") !== "client_credentials" &&
               (field(context.body, "client_id") !== CLI_CLIENT_ID ||
                 ![DEVICE_CODE_GRANT_TYPE].includes(
@@ -982,7 +1020,7 @@ function oauthGuards(
             )
               throw refusal(
                 "invalid_scope",
-                `${writeScope} is available only through the CLI device flow.`,
+                `${restricted} is available only through the CLI device flow.`,
               );
             // The rate limit and the endpoint must read the same grant.
             if ((await formValues(context, "grant_type")).length > 1)

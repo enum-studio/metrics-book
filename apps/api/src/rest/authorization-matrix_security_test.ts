@@ -454,6 +454,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
       audit,
       projectRoot: root,
       gitSha: "a".repeat(40),
+      baseUrl: new URL(BASE),
     }),
     auth,
     apiKeys: apiKeyRuntime(api),
