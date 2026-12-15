@@ -441,6 +441,7 @@ describe("catalog lineage masking for the caller", () => {
                 code: "policy_tags.lineage_untagged",
                 origin,
                 suggestion,
+                relations: [`${fixture.prefix}_stg_orders`],
               },
             },
           }),

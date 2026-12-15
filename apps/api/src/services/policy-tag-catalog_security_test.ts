@@ -264,7 +264,12 @@ describe("what the catalog flagged", () => {
     await give([id.martSalesNet], {
       policy_tags_lineage_untagged: [tag],
       policy_tags_lineage: {
-        [tag]: { code: "policy_tags.lineage_untagged", origin, suggestion },
+        [tag]: {
+          code: "policy_tags.lineage_untagged",
+          origin,
+          suggestion,
+          relations: [`${prefix}_fct_sales`],
+        },
       },
     });
     const viewer = await read(who(["viewer"]));
@@ -288,7 +293,12 @@ describe("what the catalog flagged", () => {
       give([id.martSalesNet], {
         policy_tags_lineage_untagged: [tag],
         policy_tags_lineage: {
-          [tag]: { code: "policy_tags.lineage_untagged", origin, suggestion },
+          [tag]: {
+            code: "policy_tags.lineage_untagged",
+            origin,
+            suggestion,
+            relations: [`${prefix}_fct_sales`],
+          },
         },
       });
     const hidden = `${prefix}_fct_finance`;
@@ -463,7 +473,12 @@ describe("a flag outside the tag pages", () => {
       await give([id.martSalesNet, id.customerKey, id.netSales], {
         policy_tags_lineage_untagged: [tag],
         policy_tags_lineage: {
-          [tag]: { code: "policy_tags.lineage_untagged", origin, suggestion },
+          [tag]: {
+            code: "policy_tags.lineage_untagged",
+            origin,
+            suggestion,
+            relations: [`${prefix}_fct_sales`],
+          },
         },
       });
       for (const principal of [who(["viewer"]), visitor()])
@@ -498,7 +513,12 @@ describe("a flag outside the tag pages", () => {
     await give([id.martSalesNet, id.customerKey, id.netSales], {
       policy_tags_lineage_untagged: [tag],
       policy_tags_lineage: {
-        [tag]: { code: "policy_tags.lineage_untagged", origin, suggestion },
+        [tag]: {
+          code: "policy_tags.lineage_untagged",
+          origin,
+          suggestion,
+          relations: [`${prefix}_fct_sales`],
+        },
       },
     });
     for (const [name, answer] of Object.entries(await reads(who(["viewer"]))))

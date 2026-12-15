@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  flagShownTo,
   LINEAGE_UNTAGGED,
   lineageFlags,
   lineageUntaggedRefusal,
@@ -15,6 +16,7 @@ describe("lineageFlags", () => {
           code: "policy_tags.lineage_untagged",
           origin: "shop.customers.email",
           suggestion: "mb tags apply pii shop.customers.email --downstream",
+          relations: ["orders"],
         },
       }),
     ).toEqual([
@@ -24,6 +26,7 @@ describe("lineageFlags", () => {
         code: "policy_tags.lineage_untagged",
         origin: "shop.customers.email",
         suggestion: "mb tags apply pii shop.customers.email --downstream",
+        relations: ["orders"],
         carried: false,
       },
     ]);
@@ -61,12 +64,53 @@ describe("lineageFlags", () => {
   });
 });
 
+describe("flagShownTo", () => {
+  const suggestion = "Tag it in stg_orders, payroll_snapshot.";
+  const shownOf = (detail: Record<string, unknown>) => {
+    const [flag] = lineageFlags("orders.email", ["pii"], {
+      pii: { origin: "orders.email", ...detail },
+    });
+    if (!flag) throw new Error("no flag");
+    return flagShownTo(flag, {
+      shows: (name) => ["orders.email", "orders", "stg_orders"].includes(name),
+      // The catalog holds no node for the snapshot, so it knows no such name.
+      namesHidden: () => false,
+    });
+  };
+
+  it("shows a suggestion only to a reader who sees every relation it lists", () => {
+    expect(
+      shownOf({ suggestion, relations: ["orders", "stg_orders"] }).suggestion,
+    ).toBe(suggestion);
+    for (const relations of [
+      ["orders", "stg_orders", "snapshot.shop.payroll_snapshot"],
+      undefined,
+      null,
+      [],
+      "orders",
+      { 0: "orders" },
+      ["orders", 7],
+    ]) {
+      const shown = shownOf({ suggestion, relations });
+      expect(shown.origin).toBe("orders.email");
+      expect(shown.suggestion, JSON.stringify(relations)).not.toContain(
+        "payroll",
+      );
+    }
+  });
+
+  it("keeps the standing advice of a flag that stores no suggestion", () => {
+    expect(shownOf({}).suggestion).toContain("Run mb check in the project");
+  });
+});
+
 describe("lineageUntaggedRefusal", () => {
   it("names the code, the column, the tag, the upstream column and the fix", () => {
     const [flag] = lineageFlags("orders.customer_email", ["pii"], {
       pii: {
         origin: "shop.customers.email",
         suggestion: "mb tags apply pii shop.customers.email --downstream",
+        relations: ["orders"],
       },
     });
     if (!flag) throw new Error("no flag");
@@ -90,6 +134,7 @@ describe("lineageUntaggedRefusal", () => {
       pii: {
         origin: "shop.customers.email",
         suggestion: "mb tags apply pii payroll.email --upstream",
+        relations: ["payroll"],
       },
     });
     if (!flag) throw new Error("no flag");
@@ -117,6 +162,7 @@ describe("lineageUntaggedRefusal", () => {
       pii: {
         origin: "shop.customers.email",
         suggestion: "Declare cost under orders's columns, then run mb check.",
+        relations: ["orders"],
       },
     });
     if (!undeclared) throw new Error("no flag");

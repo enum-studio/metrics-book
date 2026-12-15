@@ -8,10 +8,11 @@ import { ServiceError } from "./service-error.js";
  * (docs/specs/2026-11-28-column-policy-tags-and-masking.md, decision 1). The
  * catalog sync runs the lineage check of `mb check` itself and publishes each
  * column it refuses under `policy_tags_lineage_untagged`, with the code, the
- * upstream column and the suggestion under `policy_tags_lineage`. Every data
- * exit denies such a column for every caller, admins included: an undeclared
- * path is a project error to fix in git, not an access question. The flag can
- * only deny: it never names a tag the column declares.
+ * upstream column, the suggestion and the relations the suggestion names under
+ * `policy_tags_lineage`. Every data exit denies such a column for every
+ * caller, admins included: an undeclared path is a project error to fix in git,
+ * not an access question. The flag can only deny: it never names a tag the
+ * column declares.
  */
 
 export const LINEAGE_UNTAGGED = "policy_tags.lineage_untagged";
@@ -41,6 +42,12 @@ export type LineageFlag = {
   origin: string;
   suggestion: string;
   /**
+   * Each relation the suggestion names beside the origin, as the catalog
+   * names it, or by an id no reader sees where the catalog holds no node for
+   * it. Null when the flag does not say, as one an older core wrote.
+   */
+  relations: readonly string[] | null;
+  /**
    * The lineage step carried the tag down from this column: each column that
    * reads it has the tag, a declassify or a flag of its own.
    */
@@ -51,6 +58,14 @@ const text = (value: unknown, fallback: string) =>
   typeof value === "string" && value.length > 0
     ? value.slice(0, 1024)
     : fallback;
+
+/** The relations of a stored flag; null for any other shape than a list of names. */
+const relationsOf = (value: unknown): string[] | null =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every((each) => typeof each === "string")
+    ? value
+    : null;
 
 /**
  * The flags of one catalog node's attrs, empty when it has none. A value of
@@ -76,15 +91,17 @@ export function lineageFlags(
       one !== null && typeof one === "object"
         ? (one as Record<string, unknown>)
         : {};
+    const written = text(each.suggestion, "");
     return {
       column,
       tag,
       code: text(each.code, LINEAGE_UNTAGGED),
       origin: text(each.origin, "an upstream column"),
-      suggestion: text(
-        each.suggestion,
+      suggestion:
+        written ||
         `Run mb check in the project and apply the tag it names with mb tags apply ${tag} <column> --downstream.`,
-      ),
+      // The text above names no relation.
+      relations: written ? relationsOf(each.relations) : [],
       carried: each.carried === "down",
     };
   });
@@ -109,19 +126,27 @@ export const shownFlag = z.object({
 export type ShownFlag = z.infer<typeof shownFlag>;
 
 /** Given in place of a suggestion that would name something the reader may not see. */
-const hiddenOrigin = (tag: string) =>
-  `This column is built from one that carries ${tag} and is not shown to you here. The project's own check names it: declare the tag on this column, or declassify it with a reason.`;
+const hiddenNames = (tag: string, originShown: boolean) =>
+  originShown
+    ? `The fix for ${tag} names something that is not shown to you here. The project's own check gives it in full.`
+    : `This column is built from one that carries ${tag} and is not shown to you here. The project's own check names it: declare the tag on this column, or declassify it with a reason.`;
 
 /**
  * A flag as one reader may read it. A column may be visible while what it
  * reads is not, or is a relation the catalog does not know: the flag then
- * keeps its tag and drops the names. Every answer that says why a column is
- * locked goes through here. `column` is the flagged column itself, given where
- * the reader may not see it, as in a refusal: a suggestion can name it alone,
- * as in "Declare cost under orders's columns", so it goes with the column.
+ * keeps its tag and drops the names. A suggestion is shown only to who may see
+ * every relation it lists, so one written without that list, by an older core,
+ * is left out until the next run writes its flags again. Every answer that
+ * says why a column is locked goes through here. `column` is the flagged column
+ * itself, given where the reader may not see it, as in a refusal: a suggestion
+ * can name it alone, as in "Declare cost under orders's columns", so it goes
+ * with the column.
  */
 export function flagShownTo(
-  flag: Pick<LineageFlag, "tag" | "code" | "origin" | "suggestion">,
+  flag: Pick<
+    LineageFlag,
+    "tag" | "code" | "origin" | "suggestion" | "relations"
+  >,
   names: CatalogNames,
   column?: string,
 ): ShownFlag {
@@ -130,12 +155,14 @@ export function flagShownTo(
     (column !== undefined && !names.shows(column)) ||
     (!shown &&
       flag.suggestion.toLowerCase().includes(flag.origin.toLowerCase())) ||
+    flag.relations === null ||
+    !flag.relations.every((relation) => names.shows(relation)) ||
     names.namesHidden(flag.suggestion);
   return {
     tag: flag.tag,
     code: flag.code,
     origin: shown ? flag.origin : null,
-    suggestion: hidden ? hiddenOrigin(flag.tag) : flag.suggestion,
+    suggestion: hidden ? hiddenNames(flag.tag, shown) : flag.suggestion,
   };
 }
 

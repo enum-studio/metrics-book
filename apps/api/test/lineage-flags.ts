@@ -11,7 +11,12 @@ import type { SemanticEngine } from "../src/semantic/engine.js";
 /** A lineage flag as the runner's policy_tag_lineage step writes it. */
 export type FlagDetail = Record<
   string,
-  { code: string; origin: string; suggestion: string }
+  {
+    code: string;
+    origin: string;
+    suggestion: string;
+    relations?: string[];
+  }
 >;
 
 /**
@@ -218,6 +223,27 @@ export async function catalogColumn(
         to,
       ]);
     },
+    drop: async () => {
+      await db.query("delete from catalog_node where id = $1", [id]);
+    },
+  };
+}
+
+/**
+ * Puts a model into the catalog, read by `datasets`: a flag's suggestion is
+ * shown only to a reader who sees every relation it lists.
+ */
+export async function catalogModel(
+  db: Queryable,
+  name: string,
+  datasets: string[],
+): Promise<{ drop: () => Promise<void> }> {
+  const id = `dbt_model:${name}`;
+  await db.query(
+    "insert into catalog_node (id, kind, layer, name, datasets) values ($1, 'dbt_model', 'mart', $2, $3)",
+    [id, name, datasets],
+  );
+  return {
     drop: async () => {
       await db.query("delete from catalog_node where id = $1", [id]);
     },

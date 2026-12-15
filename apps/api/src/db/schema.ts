@@ -1157,7 +1157,8 @@ export const policyTagLineage = pgTable(
 /*
  * Each raw or dbt column the lineage step of a run refuses, by catalog node
  * id: the tags it must carry and does not declare, and for each the refusal
- * code, the upstream column (`origin`) and the suggestion. Every data exit
+ * code, the upstream column (`origin`), the suggestion and the relations the
+ * suggestion names (`relations`). Every data exit
  * denies such a column to every caller.
  */
 export const policyTagLineageFlag = pgTable(

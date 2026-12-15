@@ -190,23 +190,18 @@ async function tagColumns() {
 
 const COLUMNS = ["id", "email", "salary", "vault", "note", "ghost"];
 
-/** What the catalog sync publishes on a column the lineage check refuses. */
+/** What a column the lineage check refuses says to a reader who sees it all. */
 const LINEAGE_FLAG = {
-  policy_tags_lineage_untagged: ["pii"],
-  policy_tags_lineage: {
-    pii: {
-      code: "policy_tags.lineage_untagged",
-      origin: "shop.customers.email",
-      suggestion: "mb tags apply pii shop.customers.email --downstream",
-    },
-  },
+  code: "policy_tags.lineage_untagged",
+  origin: "shop.customers.email",
+  suggestion: "mb tags apply pii shop.customers.email --downstream",
 };
 
 /** How a preview or a profile lists the flagged id it leaves out. */
 const WITHHELD_ID = {
   field: "id",
   tag: "pii",
-  ...LINEAGE_FLAG.policy_tags_lineage.pii,
+  ...LINEAGE_FLAG,
 };
 
 /**
@@ -221,7 +216,7 @@ const flagsOf = (columns: readonly string[]) =>
   Object.fromEntries(
     columns.map((name) => [
       `dbt_column:${seed.model}.${name}`,
-      LINEAGE_FLAG.policy_tags_lineage,
+      { pii: { ...LINEAGE_FLAG, relations: [seed.model] } },
     ]),
   );
 
@@ -371,7 +366,7 @@ describe("the column behind a withheld one", () => {
     )) {
       expect(answer.withheld_fields?.length, name).toBeGreaterThan(0);
       for (const each of answer.withheld_fields ?? [])
-        expect(each, name).toMatchObject(LINEAGE_FLAG.policy_tags_lineage.pii);
+        expect(each, name).toMatchObject(LINEAGE_FLAG);
     }
   });
 
