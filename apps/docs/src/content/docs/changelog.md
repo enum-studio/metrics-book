@@ -7,6 +7,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+You can choose your own key numbers on the home. Customize, beside the Key numbers
+heading, opens a panel where you search the metrics you may see, add and remove
+them, and drag them into order. Until you have pinned a metric, the list starts as
+the project's own numbers, so adding one keeps the rest. Your choice is your pinned metrics, so metrics you had
+already pinned now show under Key numbers instead of Pinned. Pinned keeps pages and
+everything else. The choice stops at 8, the most the home draws.
+
 A chain no longer takes working pages down by locking their columns. When the
 policy tag check would lock a column that the served run answers and a field,
 metric, page or sync reads, the chain stops before publish with
