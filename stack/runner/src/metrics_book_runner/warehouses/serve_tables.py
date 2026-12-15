@@ -72,10 +72,15 @@ ROOM_PER_PARQUET_BYTE = 2
 ROOM_MINIMUM_BYTES = 16 * 1024 * 1024
 STALL_SECONDS = 300
 # A child that keeps moving still ends: this long, and a second for each megabyte
-# of Parquet. Writing tables measured over 50 times as fast.
+# of Parquet. Writing tables measured over 15 times as fast.
 WORK_SECONDS = 600
 PARQUET_BYTES_PER_SECOND = 1024 * 1024
 EXIT_SECONDS = 30
+# The jobs image's allocator policy: without it DuckDB keeps memory it has freed,
+# outside its own limit (docs/decisions/runner.md).
+ALLOCATOR = "DUCKDB_JE_MALLOC_CONF"
+# How a writer ends that ran out of memory: DuckDB's own limit, or the kernel's.
+OUT_OF_MEMORY = ("OutOfMemoryException", "crashed")
 REPLY_MAX_BYTES = 16 * 1024 * 1024
 
 
@@ -230,7 +235,10 @@ def converse(
     with CHILD_LOCK:
         process, existing = launch_child(
             [sys.executable, "-I", str(CHILD_SCRIPT)],
-            {"PATH": os.defpath},
+            {
+                "PATH": os.defpath,
+                **{k: v for k, v in os.environ.items() if k == ALLOCATOR},
+            },
             stdin=PIPE,
             stderr=DEVNULL,
         )
@@ -270,6 +278,9 @@ def converse(
         raise refused("malformed", "The table writer speaks JSON lines.")
     if "error" in message:
         raise refused(str(message["error"])[:64], "Every mart is written as a table.")
+    if set(message) == {"bytes"}:
+        # Its last progress, so it ended before its answer.
+        raise refused("crashed", "The table writer answers when it is done.")
     return message
 
 
@@ -382,16 +393,19 @@ def built(
             "schema": f'create schema "{ddl.identifier(SERVED_SCHEMA)}"',
             "tables": tables,
         }
-        seconds = work_seconds(marts)
+        started, seconds = time.monotonic(), work_seconds(marts)
         try:
             message = converse({**request, "alone": False}, watch, seconds)
         except WarehouseRefusal as error:
-            if error.value != "OutOfMemoryException":
+            if error.value not in OUT_OF_MEMORY:
                 raise
             logging.getLogger(__name__).warning(
-                "served_tables_out_of_memory: writing again, one table on one thread"
+                "served_tables_out_of_memory (%s): writing again, one table on one "
+                "thread",
+                error.value,
             )
-            message = converse({**request, "alone": True}, watch, seconds)
+            left = seconds - (time.monotonic() - started)
+            message = converse({**request, "alone": True}, watch, left)
         size = message.get("built")
         if type(size) is not int or size <= 0:
             raise refused("malformed", "The table writer names its file's size.")

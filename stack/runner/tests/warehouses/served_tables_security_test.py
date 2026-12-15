@@ -506,6 +506,7 @@ def publish_both(warehouse: DuckdbWarehouse, marts: Mapping[str, str]) -> str:
 def test_one_thread_writes_one_table_in_the_memory_it_needs() -> None:
     shares = serve_tables_child.shares
     # Threads first, then tables, and never more than the memory goes round.
+    assert shares(1536, 2) == (2, 3)
     assert shares(1536, 4) == (4, 1)
     assert shares(1536, 12) == (6, 1)
     assert shares(100, 12) == (1, 1)
@@ -547,17 +548,80 @@ def test_wide_marts_are_written_alone_in_very_little_memory(tmp_path: Path) -> N
     assert answer["built"] > 0
 
 
-def test_a_writer_out_of_memory_writes_again_one_table_at_a_time(
-    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    converse, asked = serve_tables.converse, []
+def test_a_second_attempt_uses_one_thread(tmp_path: Path) -> None:
+    threads = []
+    for alone in (False, True):
+        request = child_request(
+            tmp_path,
+            ["create table marts.t as select current_setting('threads') as threads"],
+            "65536MiB",
+            alone=alone,
+        )
+        serve_tables.converse(request, lambda: None, 60)
+        file = tmp_path / str(request["work"]) / serve_tables.FILE
+        with duckdb.connect(str(file), read_only=True) as connection:
+            threads += connection.execute("from marts.t").fetchall()
+    with duckdb.connect() as connection:
+        cpus = connection.execute("select current_setting('threads')").fetchall()
+    assert threads == [*cpus, (1,)]
 
-    def first_runs_out(request: Any, *rest: Any) -> dict[str, Any]:
-        if request["operation"] == "build":
-            asked.append(request["alone"])
-            if not request["alone"]:
-                raise serve_tables.refused("OutOfMemoryException", "It has room.")
-        return converse(request, *rest)
+
+def test_the_writer_gets_the_images_allocator_setting_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launch, seen = serve_tables.launch_child, []
+
+    def launched(argv: Any, environment: Any, **options: Any) -> Any:
+        seen.append(dict(environment))
+        return launch(argv, environment, **options)
+
+    monkeypatch.setattr(serve_tables, "launch_child", launched)
+    monkeypatch.setenv("DUCKDB_JE_MALLOC_CONF", "dirty_decay_ms:0,muzzy_decay_ms:0")
+    monkeypatch.setenv("WAREHOUSE_PASSWORD", "synthetic")
+    serve_tables.converse(
+        {"operation": "clean", "folder": str(tmp_path)}, lambda: None, 60
+    )
+    assert seen == [
+        {
+            "PATH": os.defpath,
+            "DUCKDB_JE_MALLOC_CONF": "dirty_decay_ms:0,muzzy_decay_ms:0",
+        }
+    ]
+
+
+@pytest.mark.parametrize("ending", ["duckdb", "kernel"])
+def test_a_writer_out_of_memory_writes_again_one_table_at_a_time(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    converse, asked, deadlines = serve_tables.converse, [], []
+
+    def first_runs_out(
+        request: Any, watch: Callable[[], None], seconds: float
+    ) -> dict[str, Any]:
+        if request["operation"] != "build":
+            return converse(request, watch, seconds)
+        asked.append(request["alone"])
+        deadlines.append(seconds)
+        if request["alone"]:
+            return converse(request, watch, seconds)
+        # A list is held whole, so this one fits in no such limit.
+        endless = "create table marts.one as select list(i) from range(100000000) t(i)"
+        request = {
+            **request,
+            "memory_limit": "64MiB",
+            "tables": [*request["tables"], endless],
+        }
+        with pytest.raises(WarehouseRefusal) as ran_out:
+            converse(request, watch, seconds)
+        assert ran_out.value.value == "OutOfMemoryException"
+        # The kernel kills a process that outgrows the container, so it says nothing.
+        raise (
+            ran_out.value
+            if ending == "duckdb"
+            else serve_tables.refused(
+                "crashed", "The table writer answers when it is done."
+            )
+        )
 
     monkeypatch.setattr(serve_tables, "converse", first_runs_out)
     run = publish_both(
@@ -565,6 +629,7 @@ def test_a_writer_out_of_memory_writes_again_one_table_at_a_time(
         {"fct_orders": ORDERS.format(net_sales=7), "fct_daily": DAILY},
     )
     assert asked == [False, True]
+    assert deadlines[1] < deadlines[0]
     assert served_path(duckdb_warehouse) == tables_path(duckdb_warehouse, run)
     assert served_rows(duckdb_warehouse, QUERY) == [(7,)]
 
@@ -758,6 +823,11 @@ def test_a_writer_that_stops_or_dies_is_stopped_and_refused(
             "deadline",
         ),
         ("import os; os.kill(os.getpid(), 9)", "crashed"),
+        # Killed after it reported its progress.
+        (
+            "import os; print('{\"bytes\": 9}', flush=True); os.kill(os.getpid(), 9)",
+            "crashed",
+        ),
         ("print('{')", "malformed"),
         ("print('{\"built\": -1}')", "malformed"),
     ):

@@ -81,12 +81,14 @@ names it beside a mart's only file. It goes with that folder, and the views anfr
 may read do not name it.
 
 A thread holds a row group of every column of the table it writes, so more threads
-and more tables at once need more memory. `serve_tables_child.shares` allows 256
-MB of DuckDB's limit for each: at 1.5 GB, which an 8 GB server gives, it writes
-one table at a time on at most six threads. That was enough for marts of 90 and
-200 columns, half of them short text. Marts of 90 columns of 32 characters still
-ran out, within a second, so a writer that does is started again with one table on
-one thread, and that built them. 200 such columns need more than 1.5 GB even so.
+and more tables at once need more memory. `serve_tables_child.shares` allows 256 MB
+of DuckDB's limit for each: at 1.5 GB, which an 8 GB server gives, that is three
+tables at once on two CPUs, and one table on six CPUs or more. That was enough for
+marts of 90 and 200 columns, half of them short text. Marts of 90 columns of 32
+characters still ran out, within a second, so a writer that does, or that the kernel
+kills, is started again with one table on one thread, and that built them. 200 such
+columns need more than 1.5 GB even so. The writer gets the jobs image's allocator
+setting (`runner.md`), since no limit counts the memory DuckDB has freed and kept.
 
 Two smaller gains: the file is in DuckDB's 1.5 format (`STORAGE_VERSION`), which
 took a fifth less CPU to write and answers the same or faster, and the copy

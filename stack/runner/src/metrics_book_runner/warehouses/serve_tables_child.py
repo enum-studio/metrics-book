@@ -103,7 +103,11 @@ def build(request: dict[str, Any]) -> None:
         # blocked read is silence, which the supervisor's deadline ends.
         before = -1
         while not stop.wait(BEAT_SECONDS):
-            size = sum(item.stat().st_size for item in work.iterdir() if item.is_file())
+            size = 0
+            for item in work.iterdir():
+                # DuckDB removes its log and its spilled files as it goes.
+                with suppress(FileNotFoundError):
+                    size += item.stat().st_size if item.is_file() else 0
             if size != before:
                 before = size
                 emit({"bytes": size})
@@ -124,7 +128,8 @@ def build(request: dict[str, Any]) -> None:
         # Shuts the connection off from every other file, before any Parquet opens.
         for statement in request["setup"]:
             connection.execute(statement)
-        threading.Thread(target=beat, daemon=True).start()
+        beats = threading.Thread(target=beat, daemon=True)
+        beats.start()
         try:
             connection.execute(request["schema"])
 
@@ -137,11 +142,15 @@ def build(request: dict[str, Any]) -> None:
                 for table in wait(tables, return_when=FIRST_EXCEPTION).done:
                     if (error := table.exception()) is not None:
                         # Ends the other tables too. The supervisor removes the folder.
+                        # The error is the last line it reads.
+                        stop.set()
+                        beats.join()
                         emit({"error": type(error).__name__})
                         os._exit(1)
             connection.execute("checkpoint")
         finally:
             stop.set()
+            beats.join()
     path.chmod(FILE_MODE)
     work.chmod(WORK_MODE)
     descriptor = os.open(path, os.O_RDONLY)
