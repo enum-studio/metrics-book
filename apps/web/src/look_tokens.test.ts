@@ -164,12 +164,15 @@ function findings(file: string, source: string): string[] {
   );
 }
 
+/** What the app ships: a test may write out the literal it checks for. */
 function sourceFiles(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const path = join(folder, entry.name);
     return entry.isDirectory()
       ? sourceFiles(path)
-      : /\.(?:ts|tsx|css)$/u.test(entry.name) && entry.name !== "schema.d.ts"
+      : /\.(?:ts|tsx|css)$/u.test(entry.name) &&
+          !/(?:\.|_security_)test\.tsx?$/u.test(entry.name) &&
+          entry.name !== "schema.d.ts"
         ? [path]
         : [];
   });

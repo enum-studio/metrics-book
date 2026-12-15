@@ -14,9 +14,9 @@ That list also said `dbt models 0` until its folder was opened, because the
 models had not been read yet. dbt models keeps its own folder panel.
 
 With `rail.items: large`, the team menu and its choices have the rail's text
-size and row height, and icon-only buttons draw their icon at its full 20 px.
-The bell, the collapse arrow, help and the collapsed rail's icons had shrunk to
-8 px.
+size and row height, and every icon is 20 px. Icon-only buttons such as the bell,
+the collapse arrow and help had shrunk theirs to as little as 8 px, and the
+collapsed rail drew its page and team icons at 16 or 17 px.
 
 A `map` block takes `places`, the places it shows in street detail:
 `{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`.
