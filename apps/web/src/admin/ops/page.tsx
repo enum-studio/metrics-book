@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import { sentence } from "../../shell/text";
 import { LoadChart } from "./chart";
 import { Doctor } from "./doctor";
-import { settingUp, setupOf } from "./setup";
+import { followEvery, setupOf } from "./setup";
 import { dateTime, duration } from "./format";
 import type { components } from "../../api/schema";
 const KINDS: Readonly<Record<string, string>> = {
@@ -135,9 +135,7 @@ export default function Operations() {
   const doctor = useQuery({
     queryKey: ["ops", "doctor"],
     queryFn: () => read(api.GET("/api/v1/ops/doctor")),
-    // A version's first jobs end on their own, so the page follows them.
-    refetchInterval: (query) =>
-      settingUp(setupOf(query.state.data?.items ?? [])) ? 15_000 : false,
+    refetchInterval: (query) => followEvery(query.state.data),
   });
   const run = useQuery({
     queryKey: ["ops", "run", "last_passed"],

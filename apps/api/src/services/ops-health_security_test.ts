@@ -918,8 +918,14 @@ it("a version still being set up is named beside its failing checks, never inste
     });
     await migrator.query(
       "insert into job_request(id,job,args,trigger,requested_by) values($1,'catalog',$2,'deploy','worker')",
-      [request, { git_sha: SHA }],
+      [request, { git_sha: "b".repeat(40) }],
     );
+    // Another version's deploy request is not this one's.
+    expect(await read()).toMatchObject({ status: "starting" });
+    await migrator.query("update job_request set args=$2 where id=$1", [
+      request,
+      { git_sha: SHA },
+    ]);
     expect(await read()).toMatchObject({ status: "queued", job: "catalog" });
     await migrator.query("delete from job_request where id=$1", [request]);
     const chain = await seed("chain", "running", 1200);
@@ -950,11 +956,23 @@ it("a version still being set up is named beside its failing checks, never inste
       error: "dbt_build_failed",
       step: "model.shop.orders",
     });
-    await migrator.query(
-      "update run set error='PRIVATE value 42' where id=$1",
-      [chain],
-    );
-    expect(await read()).toMatchObject({ status: "failed", error: null });
+    for (const [error, shown] of [
+      ["PRIVATE value 42", null],
+      ["the runner stopped mid-run", "runner_stopped"],
+    ]) {
+      await migrator.query("update run set error=$2 where id=$1", [
+        chain,
+        error,
+      ]);
+      expect(await read()).toMatchObject({ status: "failed", error: shown });
+    }
+    // A later skip says nothing about the version.
+    await seed("chain", "skipped", 40);
+    expect(await read()).toMatchObject({ status: "failed", run_id: chain });
+    // The same job tried again leaves its failure behind while it runs.
+    const retry = await seed("chain", "running", 35);
+    await lock(retry);
+    expect(await read()).toMatchObject({ status: "running", run_id: retry });
     // A passed chain ends the setup: what fails from then on speaks for itself.
     await seed("chain", "passed", 30);
     expect(

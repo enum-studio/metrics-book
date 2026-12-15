@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { NoMonitoring, noMonitoring, OpsState } from "./page";
-import { setupOf } from "./setup";
+import { followEvery, setupOf } from "./setup";
 
 // jsdom lays nothing out and loads no palette, so the chart is a stand-in.
 vi.mock("../../charts/echarts", () => ({
@@ -209,7 +209,7 @@ const ARRIVING = [
   row("transform_freshness", "missing"),
 ].map((check) => ({ ...check, passed: false }));
 it.each([
-  ["running", "chain", "The chain started on 2 Nov 2026, 10:15."],
+  ["running", "chain", "The chain has been under way since 2 Nov 2026, 10:15."],
   [
     "queued",
     "catalog",
@@ -259,7 +259,17 @@ it("turns the version's row into a warning when its job fails or none starts", a
   const quiet = await read(ARRIVING, { status: "not_started", job: null });
   expect(quiet.busy).toEqual([]);
   expect(quiet.fail[0]?.text).toContain(
-    "No job has run for it since 2 Nov 2026, 10:15.",
+    "No catalog job or chain has started for it since 2 Nov 2026, 10:15.",
+  );
+  const long = await read(ARRIVING, { status: "overdue" });
+  expect(long.busy).toEqual([]);
+  expect(long.fail[0]?.text).toContain("and has not ended.");
+  const lost = await read(ARRIVING, {
+    status: "failed",
+    error: "runner_stopped",
+  });
+  expect(lost.fail[0]?.text).toContain(
+    "The chain that started on 2 Nov 2026, 10:15 stopped before it ended: its runner is gone.",
   );
   const stuck = await read(ARRIVING, { status: "not_started" });
   expect(stuck.fail[0]?.text).toContain("has not started.");
@@ -272,6 +282,17 @@ it("turns the version's row into a warning when its job fails or none starts", a
   const unknown = await read(ARRIVING, { status: "paused" });
   expect(unknown.busy).toEqual([]);
   expect(unknown.fail).toHaveLength(4);
+});
+it("follows a version until it is set up, also from a warning", () => {
+  const item = (status: string) => ({
+    items: [
+      { kind: "version_setup", name: VERSION, values: { ...SETUP, status } },
+    ],
+  });
+  expect(followEvery(item("running"))).toBe(15_000);
+  expect(followEvery(item("not_started"))).toBe(15_000);
+  expect(followEvery({ items: [] })).toBe(false);
+  expect(followEvery(undefined)).toBe(false);
 });
 it("tells an old load from a transform that has not finished", async () => {
   const load = async (hours: number) =>

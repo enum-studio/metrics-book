@@ -20,7 +20,7 @@ import type {
   OpsScalar,
   OpsWhoami,
 } from "./ops-contracts.js";
-import { versionSetup } from "./ops-version-setup.js";
+import { readSetup, setupItem } from "./ops-version-setup.js";
 import { auditTarget } from "./ops-action.js";
 import { ServiceError, notFound } from "./query.js";
 
@@ -686,6 +686,11 @@ export function createOpsHealth(deps: {
             ),
           );
         const now = Date.parse(result.as_of);
+        // Only an explanation of checks that fail, so a report without it is
+        // complete and reads as the faults alone.
+        const setup = await readSetup(pool, gitSha, startedAt).catch(
+          () => null,
+        );
         const deadlines = await observations(result, "job_deadlines");
         const deadlinesUnread = result.checks.find(
           (entry) => entry.field === "monitoring.job_deadlines",
@@ -992,16 +997,8 @@ export function createOpsHealth(deps: {
           "mb secrets check",
           "missing",
         );
-        // Only an explanation of checks that already fail, so a report
-        // without it is complete and reads as the faults alone.
-        const setup = await versionSetup(
-          pool,
-          result.checks,
-          transformChecks,
-          gitSha,
-          startedAt,
-        ).catch(() => null);
-        if (setup && result.items.length < 100) result.items.push(setup);
+        const item = setupItem(setup, result.checks, transformChecks, gitSha);
+        if (item && result.items.length < 100) result.items.push(item);
         return finish(result);
       }),
     disk: (context, warehouseRequestId) =>

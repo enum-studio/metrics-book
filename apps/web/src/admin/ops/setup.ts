@@ -4,7 +4,8 @@ type Report = MethodResponse<typeof api, "get", "/api/v1/ops/doctor">;
 
 /** Where a newly deployed version stands, until its first chain has passed. */
 export type Setup = {
-  status: "queued" | "running" | "starting" | "not_started" | "failed";
+  status:
+    "queued" | "running" | "starting" | "overdue" | "not_started" | "failed";
   job: string | null;
   since: string;
   error: string | null;
@@ -12,7 +13,14 @@ export type Setup = {
   /** The failing checks that only wait for the version's first jobs. */
   checks: ReadonlySet<string>;
 };
-const STATUSES = ["queued", "running", "starting", "not_started", "failed"];
+const STATUSES = [
+  "queued",
+  "running",
+  "starting",
+  "overdue",
+  "not_started",
+  "failed",
+];
 const text = (value: unknown) => (typeof value === "string" ? value : null);
 
 export function setupOf(items: Report["items"]): Setup | undefined {
@@ -35,3 +43,10 @@ export function setupOf(items: Report["items"]): Setup | undefined {
 export const settingUp = (setup: Setup | undefined) =>
   setup !== undefined &&
   ["queued", "running", "starting"].includes(setup.status);
+
+/**
+ * Its jobs start and end on their own, so an open page follows them, also
+ * from a warning: the job that clears it may already be running.
+ */
+export const followEvery = (report: Pick<Report, "items"> | undefined) =>
+  setupOf(report?.items ?? []) ? 15_000 : false;

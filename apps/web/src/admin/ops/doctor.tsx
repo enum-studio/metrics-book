@@ -152,6 +152,7 @@ function versionRow(setup: Setup, waiting: Checks): Row {
   const job = setup.job === null ? "first job" : (JOBS[setup.job] ?? setup.job);
   const since = dateTime(setup.since);
   const also = ` Waiting for it: ${list(waiting)}.`;
+  const lost = setup.error === "runner_stopped";
   const row = { field: "version", title: "A new version is being set up" };
   const calm =
     "Nothing to do. If a job fails, or none starts, this becomes a warning.";
@@ -159,8 +160,17 @@ function versionRow(setup: Setup, waiting: Checks): Row {
     case "running":
       return {
         ...row,
-        text: `The ${job} started on ${since}.${also}`,
+        text: `The ${job} has been under way since ${since}.${also}`,
         fix: calm,
+      };
+    case "overdue":
+      return {
+        field: "version",
+        title: "The new version is taking long to set up",
+        text: `The ${job} has been under way since ${since} and has not ended.${also}`,
+        fix: withCode(
+          "On the server, the jobs container's `docker logs` say what it is doing",
+        ),
       };
     case "queued":
       return {
@@ -180,12 +190,12 @@ function versionRow(setup: Setup, waiting: Checks): Row {
         title: "The new version is not set up",
         text: `${
           setup.job === null
-            ? `No job has run for it since ${since}.`
+            ? `No catalog job or chain has started for it since ${since}.`
             : `The ${job} has been queued since ${since} and has not started.`
         }${also}`,
         fix: withCode(
           setup.job === null
-            ? "Start a chain, or wait for the next scheduled one"
+            ? "Start a chain, or wait for the next scheduled one. If it does not start, the jobs container's `docker logs` on the server say why"
             : "Another job may be running. On the server, the jobs container's `docker logs` say why",
         ),
       };
@@ -195,13 +205,15 @@ function versionRow(setup: Setup, waiting: Checks): Row {
         title: "Setting up the new version failed",
         text: (
           <>
-            The {job} failed on {since}
+            {lost
+              ? `The ${job} that started on ${since} stopped before it ended: its runner is gone`
+              : `The ${job} failed on ${since}`}
             {setup.step !== null && (
               <>
                 , in <code className="break-words">{setup.step}</code>
               </>
             )}
-            {setup.error !== null && (
+            {setup.error !== null && !lost && (
               <>
                 , with <code className="break-words">{setup.error}</code>
               </>

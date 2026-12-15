@@ -31,7 +31,7 @@ const state = (
 ) => setupState(runs, request, ago(apiAge), NOW);
 
 describe("where a new version stands", () => {
-  it("is running while its job runs, however long that takes", () => {
+  it("is running while its job runs", () => {
     expect(
       state([run("chain", "running", 90), run("catalog", "passed", 95)]),
     ).toMatchObject({
@@ -90,23 +90,27 @@ describe("where a new version stands", () => {
       state([run("chain", "running", 30, { abandoned: true })]),
     ).toMatchObject({ status: "failed", error: "runner_stopped" });
   });
-  it("leaves a failure behind only once the same job runs again", () => {
-    const failed = run("chain", "failed", 20);
-    expect(state([run("chain", "running", 2), failed])).toMatchObject({
+  it("says when a lost runner's run started, not when it was found", () => {
+    expect(
+      state([run("chain", "failed", 300, { error: "runner_stopped" })]),
+    ).toMatchObject({ status: "failed", since: ago(300).toISOString() });
+  });
+  it("keeps a failure while the same job only waits to run again", () => {
+    expect(
+      state([run("chain", "failed", 20)], {
+        job: "chain",
+        requested_at: ago(1),
+      }),
+    ).toMatchObject({ status: "failed" });
+  });
+  it("stops being calm about a job that runs for hours", () => {
+    expect(state([run("chain", "running", 359)])).toMatchObject({
       status: "running",
     });
-    expect(
-      state([failed], { job: "chain", requested_at: ago(1) }),
-    ).toMatchObject({ status: "failed" });
-    expect(state([run("chain", "skipped", 2), failed])).toMatchObject({
-      status: "failed",
+    expect(state([run("chain", "running", 360)])).toMatchObject({
+      status: "overdue",
+      job: "chain",
     });
-  });
-  it("is over once a chain or transform passed, whatever came after", () => {
-    for (const job of ["chain", "transform"])
-      expect(
-        state([run("chain", "failed", 5), run(job, "passed", 600)]),
-      ).toBeNull();
   });
 });
 

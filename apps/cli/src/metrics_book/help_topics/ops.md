@@ -104,7 +104,9 @@ and `mb ops doctor --strict` exits 1. Strict also refuses a missing row with
 After a deploy, `catalog`, `deployment`, `first_job` and `transform_freshness`
 fail until the version's first jobs have passed. The `version_setup` item then
 says why: `status` is `queued`, `running` or `starting` while they are on their
-way, `failed` with `step` and `error`, or `not_started` after 5 minutes without
-a job. `checks` names the checks that wait. They fail in the report either way.
+way, `overdue` after 6 hours in one job, `failed` with `step` and `error`, or
+`not_started` after 5 minutes without a job. `checks` names the checks that
+wait. They fail in the report either way. Read it with `--json`: text output
+stops at a page of rows.
 Phase 9 owns the laptop VictoriaMetrics proxy guarded by `ops/read`.
 Phase 10 owns off-VM backups, deployment, `agent_readonly` and full `mb verify`.

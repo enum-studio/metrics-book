@@ -440,8 +440,9 @@ checks it names as one row.
 
 The row is calm only while a job of the deployed Git SHA is queued, running or
 due within 5 minutes. It is a warning when the newest run of any such job
-failed, when a running run's lock is free (its runner is gone), or when nothing
-started. A backup or another job that says nothing about the version does not
+failed, when a running run's lock is free (its runner is gone), when it has run
+for 6 hours, or when nothing started. A failed job tried again is calm while it
+runs. A backup or another job that says nothing about the version does not
 count. A check that judged a run of this version and failed keeps its own row.
 The item ends with the first passed transform or chain on the Git SHA.
 

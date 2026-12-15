@@ -3,6 +3,8 @@ import type { OpsCheck, OpsItem } from "./ops-contracts.js";
 
 /** How long a version may go without a job before that is a fault. */
 export const GRACE_MS = 5 * 60_000;
+/** How long one of its jobs may run before somebody should look at it. */
+export const LONG_MS = 6 * 60 * 60_000;
 
 /** The doctor checks whose value is the Git SHA of the run they judge. */
 const SHA_CHECKS = new Set(["catalog", "deployment", "first_job"]);
@@ -21,47 +23,54 @@ export type SetupRun = {
 export type SetupRequest = { job: string; requested_at: Date };
 
 /**
- * The runs that set the deployed version up: what its deploy asked for, and
- * every catalog, transform and chain on its Git SHA. Any other job, such as a
- * backup, says nothing about the version.
+ * The newest run of each job that sets the deployed version up: what its
+ * deploy asked for, and the catalog, transform and chain on its Git SHA. Any
+ * other job, such as a backup, says nothing about the version, and a skipped
+ * run did nothing for it.
  *
  * run.error never leaves the database: it can quote a value. Only its leading
- * code or exception name does, such as dbt_build_failed or BuildError.
+ * code or exception name does, such as PublishError, and the one fixed
+ * sentence records.py writes for a run whose runner is gone.
  */
-const RUNS = `select run.id,run.job,run.status,run.started_at,run.finished_at,
-  run.status='running' and not exists(select from pg_catalog.pg_locks
-    where locktype='advisory' and granted and objsubid=2
-      and (classid::int,objid::int)=(hashtext('metrics_book.run'),hashtext(run.id::text))) as abandoned,
-  substring(run.error from '^([A-Za-z][A-Za-z0-9_.]{0,79})(?::|$)') as error,
-  failed.name as step
-from run left join lateral (
-  select name from run_step where run_id=run.id and run_step.status='failed'
-    and name not like 'source_proof:%'
-  order by kind in ('dbt_build','dlt_pipeline'),started_at,id limit 1
-) failed on true
-where run.git_sha=$1 and run.trigger != 'bench'
-  and (run.trigger='deploy' or run.job in ('catalog','transform','chain'))
-order by run.started_at desc,run.id desc limit 100`;
+const RUNS = `select * from (
+  select distinct on (run.job) run.id,run.job,run.status,run.started_at,run.finished_at,
+    run.status='running' and not exists(select from pg_catalog.pg_locks
+      where locktype='advisory' and granted and objsubid=2
+        and (classid::int,objid::int)=(hashtext('metrics_book.run'),hashtext(run.id::text))) as abandoned,
+    case when run.error='the runner stopped mid-run' then 'runner_stopped'
+      else substring(run.error from '^([A-Za-z][A-Za-z0-9_.]{0,79})(?::|$)') end as error,
+    case when run.status='failed' then (
+      select name from run_step where run_id=run.id and run_step.status='failed'
+        and name not like 'source_proof:%'
+      order by kind in ('dbt_build','dlt_pipeline'),started_at,id limit 1
+    ) end as step
+  from run where run.git_sha=$1 and run.trigger != 'bench' and run.status != 'skipped'
+    and (run.trigger='deploy' or run.job in ('catalog','transform','chain'))
+  order by run.job,run.started_at desc,run.id desc
+) newest order by started_at desc,id desc`;
 /** A chain or transform names no SHA: the worker of the version takes it. */
 const REQUESTS = `select job,requested_at from job_request
 where taken_at is null and completed_at is null
   and ((trigger='deploy' and args->>'git_sha'=$1) or job in ('transform','chain'))
 order by requested_at,id limit 1`;
-
-const builds = (run: SetupRun) => ["transform", "chain"].includes(run.job);
+/**
+ * A version is set up once a transform or chain has passed on its Git SHA.
+ * From then on a failing check is about its work, not its arrival.
+ */
+const BUILT = `select exists(select from run where git_sha=$1 and trigger != 'bench'
+  and job in ('transform','chain') and status='passed') as built`;
 
 /**
- * Where a newly deployed version stands, or null once it is set up: a passed
- * transform or chain has run on its Git SHA. From then on a failing check is
- * about the version's own work, not its arrival.
+ * Where a version that is not set up yet stands, from the newest run of each
+ * job, newest first. A job tried again leaves its earlier failure behind, and
+ * a failure wins over another job still running.
  */
 export function setupState(
   runs: readonly SetupRun[],
   request: SetupRequest | undefined,
   apiStartedAt: Date,
   now: Date,
-): OpsItem["values"] | null {
-  if (runs.some((run) => builds(run) && run.status === "passed")) return null;
+): OpsItem["values"] {
   const answer = (
     status: string,
     since: Date,
@@ -74,35 +83,60 @@ export function setupState(
     error: run?.error ?? null,
     step: run?.step ?? null,
   });
-  // The newest run of each job decides, so a job tried again leaves its
-  // earlier failure behind. A failure wins over another job still running.
-  const newest = new Map<string, SetupRun>();
-  for (const run of runs)
-    if (run.status !== "skipped" && !newest.has(run.job))
-      newest.set(run.job, run);
-  const latest = [...newest.values()];
-  const failed = latest.find((run) => run.status === "failed" || run.abandoned);
-  if (failed)
-    return answer("failed", failed.finished_at ?? failed.started_at, {
-      ...failed,
-      error: failed.abandoned ? "runner_stopped" : failed.error,
-    });
-  // Two can read as running while one waits for the other's build lock.
-  const running = latest.findLast((run) => run.status === "running");
-  if (running) return answer("running", running.started_at, running);
   const age = (at: Date) => now.getTime() - at.getTime();
+  const failed = runs.find((run) => run.status === "failed" || run.abandoned);
+  if (failed) {
+    const error = failed.abandoned ? "runner_stopped" : failed.error;
+    // When a lost runner stopped is not known, only when its run started.
+    const since =
+      error === "runner_stopped" ? failed.started_at : failed.finished_at;
+    return answer("failed", since ?? failed.started_at, { ...failed, error });
+  }
+  // Two can read as running while one waits for the other's build lock.
+  const running = runs.findLast((run) => run.status === "running");
+  if (running)
+    return answer(
+      age(running.started_at) < LONG_MS ? "running" : "overdue",
+      running.started_at,
+      running,
+    );
   if (request)
     return answer(
       age(request.requested_at) < GRACE_MS ? "queued" : "not_started",
       request.requested_at,
       request,
     );
-  const last = runs.find((run) => run.finished_at !== null);
-  const quietSince = last?.finished_at ?? apiStartedAt;
+  const quietSince = new Date(
+    Math.max(
+      ...runs.map((run) => (run.finished_at ?? run.started_at).getTime()),
+      runs.length === 0 ? apiStartedAt.getTime() : 0,
+    ),
+  );
   return answer(
     age(quietSince) < GRACE_MS ? "starting" : "not_started",
     quietSince,
   );
+}
+
+/**
+ * Reads where the version stands, or null once it is set up. Read it before
+ * the checks it explains: a job that ends in between then leaves an
+ * explanation too many, which the next read drops, never a fault unexplained.
+ */
+export async function readSetup(
+  pool: Pool,
+  gitSha: string,
+  apiStartedAt: Date,
+): Promise<OpsItem["values"] | null> {
+  const built = await pool.query<{ built: boolean }>(BUILT, [gitSha]);
+  if (built.rows[0]?.built) return null;
+  const read = async () => (await pool.query<SetupRun>(RUNS, [gitSha])).rows;
+  let runs = await read();
+  // A run that ends as it is read has let go of its lock and still says
+  // running. Read again, it says how it ended.
+  if (runs.some((run) => run.abandoned)) runs = await read();
+  const request = (await pool.query<SetupRequest>(REQUESTS, [gitSha])).rows[0];
+  return setupState(runs, request, apiStartedAt, new Date());
 }
 
 /**
@@ -132,36 +166,24 @@ export function waitingChecks(
  * The item that says a new version is still being set up. It changes no
  * check: each one it names still fails in the same report.
  */
-export async function versionSetup(
-  pool: Pool,
+export function setupItem(
+  setup: OpsItem["values"] | null,
   checks: readonly OpsCheck[],
   transformChecks: ReadonlySet<string>,
   gitSha: string,
-  apiStartedAt: Date,
-): Promise<OpsItem | null> {
-  if (
-    !checks.some(
-      (check) =>
-        !check.passed &&
-        (SHA_CHECKS.has(check.field) || transformChecks.has(check.field)),
-    )
-  )
-    return null;
-  const runs = (await pool.query<SetupRun>(RUNS, [gitSha])).rows;
-  const request = (await pool.query<SetupRequest>(REQUESTS, [gitSha])).rows[0];
-  const values = setupState(runs, request, apiStartedAt, new Date());
-  if (!values) return null;
+): OpsItem | null {
+  if (!setup) return null;
   const waiting = waitingChecks(
     checks,
     transformChecks,
     gitSha,
-    values.status === "failed",
+    setup.status === "failed",
   );
   return waiting.length === 0
     ? null
     : {
         kind: "version_setup",
         name: gitSha,
-        values: { ...values, checks: waiting.join(",") },
+        values: { ...setup, checks: waiting.join(",") },
       };
 }
