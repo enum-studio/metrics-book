@@ -385,6 +385,23 @@ def test_one_place_in_two_tiles_is_named_once_and_a_namesake_far_away_twice() ->
     assert len(names.listed()) == 2
 
 
+@pytest.mark.parametrize(
+    ("tile_x", "across"), [(0, -5), (0, -4096), (4095, 4096), (4095, 8191)]
+)
+def test_a_label_in_a_tiles_buffer_is_left_to_its_neighbour(
+    tile_x: int, across: int
+) -> None:
+    """Past the antimeridian a label would sit at longitude 180.00009."""
+    names = Names()
+    outside = places_tile({"kind": "neighbourhood", "name": "Edge"}, across=across)
+    names.read(outside, 12, tile_x, 1569)
+    assert names.listed() == []
+    inside = places_tile({"kind": "neighbourhood", "name": "Edge"}, across=0)
+    names.read(inside, 12, tile_x, 1569)
+    [edge] = names.listed()
+    assert -180 <= float(str(edge["lon"])) <= 180
+
+
 def test_names_stop_at_their_caps_with_the_largest_kept() -> None:
     def many(text: str) -> bytes:
         return places_tile(

@@ -157,6 +157,10 @@ def _in_layer(layer: bytes, z: int, x: int, y: int) -> Iterator[_Found]:
         n = 1 << z
         if not (-extent <= across <= 2 * extent and -extent <= down <= 2 * extent):
             raise ValueError("point")
+        if not (0 <= across < extent and 0 <= down < extent):
+            # In the tile's buffer: the neighbour holds it inside its own edge,
+            # and past the world's edge it has no place (longitude 180.00009).
+            continue
         lon = (x + across / extent) / n * 360 - 180
         turn = math.pi * (1 - 2 * (y + down / extent) / n)
         people = said.get("population")

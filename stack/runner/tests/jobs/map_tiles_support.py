@@ -36,7 +36,10 @@ def field(key: int, value: int | bytes) -> bytes:
 
 
 def places_tile(
-    *places: Mapping[str, str | int], layer: bytes = b"places", at: int = 2048
+    *places: Mapping[str, str | int],
+    layer: bytes = b"places",
+    at: int = 2048,
+    across: int | None = None,
 ) -> bytes:
     """A vector tile whose features are points with these tags."""
     keys: list[str] = []
@@ -51,7 +54,8 @@ def places_tile(
                 field(1, value.encode()) if isinstance(value, str) else field(4, value)
             )
             packed += number(keys.index(key)) + number(len(values) - 1)
-        point = number(9) + number(2 * (at + index)) + number(2 * at)
+        x = at + index if across is None else across
+        point = number(9) + number((x << 1) ^ (x >> 63)) + number(2 * at)
         features += field(2, field(2, packed) + field(3, 1) + field(4, point))
     body = field(1, layer) + features
     body += b"".join(field(3, key.encode()) for key in keys)
