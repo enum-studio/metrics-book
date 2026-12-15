@@ -69,6 +69,7 @@ column are still refused.
 A figure a query computes from a metric, such as a share or a sum of two, now
 follows the policy tags of each metric it names, as the metric alone does.
 
+- Restore a backup that holds a check not yet validated ([#576](https://github.com/enum-studio/metrics-book/pull/576))
 - Refuse a secret the Infisical CLI never read ([#574](https://github.com/enum-studio/metrics-book/pull/574))
 - Mask a computed field by every metric it names ([#573](https://github.com/enum-studio/metrics-book/pull/573))
 - Let a custom block open its entity page at the page's own address ([#572](https://github.com/enum-studio/metrics-book/pull/572))
