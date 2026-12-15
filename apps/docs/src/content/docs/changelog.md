@@ -65,20 +65,6 @@ table there too.
 A line chart no longer prints its range, first, last, lowest and highest number
 above the drawing. Screen readers still read that line.
 
-A report says what it is for. A Page file may hold `about:`, with the question
-the page answers, the decision it helps with and the action that follows, for up
-to four questions. `mb check` warns with `pages.about_missing` about a page that
-leaves one out, and `documentation.page` in `conventions.yml` adds sections of
-your own or turns a core one off. `mb page add` asks for the answers and now
-refuses without them, so a script that adds pages passes `--question`,
-`--decision` and `--action`.
-
-The quality score counts pages as a fifth type, shown as Reports. **The project
-score drops at first when reports have no answers**, with every other type
-unchanged: a project at 80 with nothing written shows about 70. Write `about:`
-in each page to bring it back; `mb quality --local --type page` lists what is
-missing. A page's score is shown only to people who may open the page.
-
 The last point of a line no longer looks like a drop when its day, week or
 month is not over. The piece of the line that leads to it is dashed, and its
 tooltip and its row in the table say `to date`. Where the page's period is over
