@@ -22,6 +22,12 @@ It fails closed wherever it cannot trace:
   named.
 - A model whose query reads a relation outside its `depends_on`, such as a
   hardcoded table or a table function, reaches every tag in the project.
+- A model whose query reads its own relation (`{{ this }}`, as an incremental
+  model's later runs do) is untraced, not outside: its table holds only what
+  earlier runs built. Each of its columns takes every tag upstream of it,
+  every tag one of its columns declares, and every tag `earlier` names, which
+  an earlier run's SQL may have left in the rows it kept. A later run's SQL,
+  in `compiled_code_incremental`, is judged beside the first build's.
 - A model whose output columns it cannot name has a gap on `*` for each tag
   that reaches it, until its contract is enforced or its query names them.
 - A parent that is neither a project model, a source nor a seed (a snapshot,
@@ -67,6 +73,7 @@ LINEAGE: Final = frozenset({"pass_through", "rename", "transformation"})
 # The edges a value crosses unchanged, along which a tag also goes up.
 UNCHANGED: Final = frozenset({"pass_through", "rename"})
 UNKNOWN_TYPE: Final = "unknown"
+READS_ITSELF: Final = "its model reads its own table, whose rows earlier runs built"
 # A column name for a model whose output columns cannot be named.
 EVERY_COLUMN: Final = "*"
 
@@ -374,6 +381,9 @@ class Gap:
     # The snapshot or package model the tag came through, which mb tags apply
     # --downstream does not walk; empty when none.
     via: str = ""
+    # Whether only rows an earlier run built may hold the tag, which a rebuild
+    # of the model from scratch drops.
+    earlier: bool = False
 
 
 @dataclass(frozen=True)
@@ -412,6 +422,8 @@ class Lineage:
     # Each package hook package_hooks.py does not allow: it may write into any
     # relation, so every project model is untraced while one runs.
     package_hooks: list[PackageHook] = field(default_factory=list)
+    # Each incremental model whose later-run SQL mb check could not compile.
+    later_unread: list[str] = field(default_factory=list)
 
     def effective(self, id: str) -> dict[str, str]:
         """The tags a column carries or must carry, each with its origin, less
@@ -452,13 +464,17 @@ def trace_lineage(
     dialect: str,
     packages: Mapping[str, str] | None = None,
     kept: "KeptTraces | None" = None,
+    earlier: Mapping[str, Mapping[str, str]] | None = None,
 ) -> Lineage:
     """Every column's lineage and the guard's findings, from a manifest.
     `packages` names each package's locked revision (locked_revisions); a
     package hook the allowlist does not name at that revision makes every
     model untraced. `kept` holds traces of earlier calls: only a model's trace
     is ever taken from it, and every column's tags and findings are worked out
-    again from this manifest."""
+    again from this manifest. `earlier` names, for each model by unique id,
+    the tags its stored rows may hold from earlier runs, each with where it
+    came from; only a model that reads its own relation takes them. `mb check`
+    has no runs to read them from, so only the runner passes it."""
     # Imported here: sqlglot is slow to import, and most commands never trace.
     from metrics_book.column_lineage import CompiledModel, spelled, trace_model
 
@@ -637,13 +653,25 @@ def trace_lineage(
             for p in depends
         }
         upstream: dict[str, str] = {}
+        left_over: set[str] = set()
         for parent in depends:
             for tag, origin in above(parent, frozenset()).items():
                 upstream.setdefault(tag, origin)
         sql = model_sql(model, manifest)
         listed = [c for c in result.columns.values() if c.owner == id]
         names = [c.name for c in listed]
-        outside: list[str] = []
+        # Every relation its SQL reads, in each form it compiles to.
+        reads: list[str] = []
+        # What a later run of an incremental model compiles, where it differs.
+        later = model.get("compiled_code_incremental")
+        if isinstance(later, str) and later.strip():
+            reads += trace_model(
+                CompiledModel(model["name"], str(relation or ""), later, []),
+                schema,
+                dialect,
+                partial,
+                open_relations,
+            ).relations
         branch = production_branch(model, manifest)
         hooked = hook_reason(model, manifest, everywhere)
         if sql is None or branch or hooked:
@@ -665,7 +693,7 @@ def trace_lineage(
                     open_relations,
                     kept,
                 )
-                outside = [r for r in dev.relations if r not in relations]
+                reads += dev.relations
         else:
             trace = trace_model(
                 CompiledModel(model["name"], str(relation or ""), sql, names),
@@ -675,7 +703,7 @@ def trace_lineage(
                 open_relations,
                 kept,
             )
-            outside = [r for r in trace.relations if r not in relations]
+            reads += trace.relations
             if trace.columns is None and not enforced:
                 result.unlisted[id] = trace.reason
             for name in trace.columns or ():
@@ -725,11 +753,27 @@ def trace_lineage(
                 result.parents.setdefault(child, []).append((read, edge.edge_type))
                 if edge.same_value:
                     result.same_value.add((child, read))
+        # Its own relation is not outside: its rows are what earlier runs built.
+        outside = [r for r in reads if r not in relations and r != relation]
+        if relation in reads:
+            # Its stored rows hold what earlier runs built: what its parents
+            # give, what its own columns declare, and what `earlier` names.
+            own = [c for c in result.columns.values() if c.owner == id]
+            for column in own:
+                column.untraced = column.untraced or READS_ITSELF
+                for tag in sorted(column.own):
+                    upstream.setdefault(tag, column.address)
+            for tag, origin in sorted((earlier or {}).get(id, {}).items()):
+                if tag not in upstream:
+                    upstream[tag] = origin
+                    left_over.add(tag)
         if outside:
             upstream = {tag: outside[0] for tag in every} | upstream
+            left_over.clear()
         if hooked:
             # A hook may write any value of the warehouse into the model.
             upstream = {tag: result.names[id] for tag in every} | upstream
+            left_over.clear()
         columns = [c for k, c in result.columns.items() if c.owner == id]
         for column in columns:
             key = column_key(id, column.name)
@@ -737,8 +781,16 @@ def trace_lineage(
             unchanged: dict[str, str] = {}
             through: dict[str, str] = {}
             if column.untraced:
-                result.parents.pop(key, None)
+                crossed = result.parents.pop(key, [])
                 needed = dict(upstream)
+                # What this query passes through unchanged is known, so a
+                # declassify across it still does not count.
+                for parent, edge_type in (
+                    crossed if column.untraced == READS_ITSELF else ()
+                ):
+                    if edge_type in UNCHANGED or (key, parent) in result.same_value:
+                        for tag, origin in gives(parent).items():
+                            unchanged.setdefault(tag, origin)
             else:
                 for parent, edge_type in result.parents.get(key, ()):
                     for tag, origin in gives(parent).items():
@@ -763,7 +815,15 @@ def trace_lineage(
                 if tag in needed and tag not in column.own and tag not in refused
             }
             for tag in sorted(set(needed) - column.own - set(column.declassify)):
-                result.gaps.append(Gap(column, tag, needed[tag], through.get(tag, "")))
+                result.gaps.append(
+                    Gap(
+                        column,
+                        tag,
+                        needed[tag],
+                        through.get(tag, ""),
+                        column.untraced is not None and tag in left_over,
+                    )
+                )
         if id in result.unlisted:
             star = Column(
                 id,
@@ -774,7 +834,9 @@ def trace_lineage(
                 untraced=result.unlisted[id],
             )
             for tag in sorted(upstream):
-                result.gaps.append(Gap(star, tag, upstream[tag]))
+                result.gaps.append(
+                    Gap(star, tag, upstream[tag], earlier=tag in left_over)
+                )
         found: dict[str, str] = {}
         for column in columns:
             for tag, origin in result.effective(column_key(id, column.name)).items():
@@ -840,6 +902,14 @@ def gap_text(gap: Gap) -> tuple[str, str]:
     """What a `policy_tags.lineage_untagged` gap says and the suggestion that
     fixes it: `mb check` and the runner's catalog sync say the same."""
     column = gap.column
+    if gap.earlier:
+        return (
+            f"{column.address} may hold {gap.tag} in rows an earlier run built "
+            f"({gap.origin}): its model keeps those rows, and nothing it reads "
+            f"now carries {gap.tag}",
+            f"Rebuild {column.file_owner} from scratch, which replaces those "
+            "rows: mbr run chain --args '{\"full_refresh\": true}'.",
+        )
     if column.name == EVERY_COLUMN:
         return (
             f"{column.file_owner} reads {gap.tag} from {gap.origin}, and mb "

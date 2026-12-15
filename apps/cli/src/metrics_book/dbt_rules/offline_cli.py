@@ -4,7 +4,9 @@ Under --no-introspect dbt opens no connection, so every model calling
 `is_incremental()` failed the compile with "connection never acquired". Here
 dbt's own `is_incremental` answers without a lookup: false, or, when
 MB_OFFLINE_LATER_RUN is set, true for an incremental model, which renders its
-later-run SQL.
+later-run SQL. With MB_OFFLINE_LATER_RUN=build, `flags.WHICH` reads `build` too:
+a model may guard its later-run SQL with `flags.WHICH != "compile"`, which hides
+from a compile what a deployment's build runs.
 
 Nothing else is answered. Every other relation lookup still fails the compile:
 an answer would pick one branch, and what the other reads would go unchecked.
@@ -19,7 +21,20 @@ from dbt.cli.main import cli
 from dbt.context.providers import ModelContext
 
 LATER_RUN_ENV = "MB_OFFLINE_LATER_RUN"
+AS_BUILD = "build"
 _to_dict: Callable[[Any], Any] = ModelContext.to_dict
+
+
+class _BuildFlags:
+    """dbt's flags as `dbt build` shows them to a model."""
+
+    WHICH = AS_BUILD
+
+    def __init__(self, flags: Any) -> None:
+        self._flags = flags
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._flags, name)
 
 
 def _offline_to_dict(self: Any) -> Any:
@@ -40,7 +55,10 @@ def _offline_to_dict(self: Any) -> Any:
         )
 
     # First in the chain, so a model and the macros it calls both find it.
-    context.maps.insert(0, {"is_incremental": is_incremental})
+    answers: dict[str, Any] = {"is_incremental": is_incremental}
+    if os.environ.get(LATER_RUN_ENV) == AS_BUILD:
+        answers["flags"] = _BuildFlags(context["flags"])
+    context.maps.insert(0, answers)
     return context
 
 

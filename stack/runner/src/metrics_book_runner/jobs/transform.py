@@ -38,6 +38,8 @@ from metrics_book.output.codes import (
     TRANSFORM_SELECTOR_INVALID,
 )
 from metrics_book.output.refusal import Refusal, RefusalError
+from metrics_book.project.column_tags import own_tags
+from metrics_book.project.policy_tags import load_policy_tags
 from metrics_book_runner import records
 from metrics_book_runner.artifacts import (
     ArtifactError,
@@ -92,6 +94,10 @@ UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 SELECTION_ARGUMENTS = ("select", "exclude")
 FULL_REFRESH_ARGUMENT = "full_refresh"
 ARGUMENTS = (*SELECTION_ARGUMENTS, FULL_REFRESH_ARGUMENT)
+# What a dbt_model step records of the model's rows: the policy tags its columns
+# declared, and that the run built the model from nothing.
+DECLARED_TAGS = "declared_tags"
+REBUILT = "rebuilt"
 # dbt's selector syntax (docs.getdbt.com, Node selection): methods such as
 # tag: and state:, graph operators + and @, intersections with a comma,
 # unions with a space, and wildcards. One argv element, never a shell word.
@@ -391,6 +397,7 @@ def record_models(context: JobContext, run_dir: Path) -> None:
         {"metadata": dict, "nodes": dict},
     )
     fields(results["metadata"], {"generated_at": str})
+    policies = load_policy_tags(context.project.root)
     finished_at = datetime.fromisoformat(results["metadata"]["generated_at"])
     for result in results["results"]:
         fields(
@@ -420,6 +427,13 @@ def record_models(context: JobContext, run_dir: Path) -> None:
             "dbt_status": result["status"],
             "message": None if message is None else context.redact(message),
         }
+        # What this build's rows carry, for a later run whose model keeps them
+        # (policy_tag_lineage.earlier_tags): a failed build leaves no other record.
+        if declared := own_tags(node, policies):
+            detail[DECLARED_TAGS] = sorted(declared)
+        config = node.get("config") or {}
+        if full_refresh(context.args) and config.get("full_refresh") is not False:
+            detail[REBUILT] = True
         profile = run_dir / "profiles" / f"{unique_id}.json"
         if profile.exists():
             detail["profile"] = profile_metrics(read_json(profile))

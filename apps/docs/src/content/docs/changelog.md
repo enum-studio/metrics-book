@@ -7,7 +7,28 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+An incremental model that reads its own table is no longer locked. In a project
+with policy tags, a chain without `full_refresh` refused every column of such a
+model that did not name every tag in the project, because the model's own table
+(`{{ this }}`) counted as a table outside its `depends_on`. Each query that read
+a column of that name was then refused too. The lineage step now reads the
+model's own table as rows earlier runs built: a column needs the tags above its
+model, the tags its model declares, and any tag an earlier run recorded for the
+model since it was last rebuilt. Every other table outside `depends_on` still
+brings every tag.
+
+A tag you take off a column of such a model stays in force until the model is
+rebuilt, since the rows it kept may still hold the value. The refusal names the
+build and the command: `mbr run chain --args '{"full_refresh": true}'`.
+
+`mb check` also judges the SQL a later run of an incremental model builds, behind
+a `flags.WHICH != "compile"` guard too. It refuses a table only that SQL reads.
+Where the SQL queries the warehouse while it renders, `mb check` cannot see it and
+says so with the warning `policy_tags.later_run_unread`. The lineage step on the
+server judges it before publish.
+
+A column the 0.5.13 lineage step locked this way is clear again after the first
+chain on this version. No full refresh is needed.
 
 ## 0.5.13 (2026-12-15)
 

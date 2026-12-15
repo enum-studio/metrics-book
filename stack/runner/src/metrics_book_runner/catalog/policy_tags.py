@@ -306,6 +306,7 @@ def lineage_flags(
     dialect: str,
     packages: Mapping[str, str] | None = None,
     kept: KeptTraces | None = None,
+    earlier: Mapping[str, Mapping[str, str]] | None = None,
 ) -> Flags:
     """Each raw and dbt column the lineage check of `mb check` refuses, by
     graph id: each tag it must carry, with the refusal code, the upstream
@@ -317,7 +318,9 @@ def lineage_flags(
     model untraced, so every column that does not declare every tag is
     flagged. Without `packages` every package hook counts as unlisted. `kept`
     holds the column traces of earlier calls (KeptTraces), never a tag or a
-    flag: both are worked out again here, for every column.
+    flag: both are worked out again here, for every column. `earlier` names the
+    tags the stored rows of a model may hold from earlier runs
+    (jobs/policy_tag_lineage.earlier_tags).
 
     It runs only when some column declares a tag, as `mb check` does. A model
     whose output columns it cannot name flags every column the warehouse
@@ -331,7 +334,12 @@ def lineage_flags(
     ):
         return {}
     lineage = trace_lineage(
-        with_warehouse_columns(manifest, catalog), policies, dialect, packages, kept
+        with_warehouse_columns(manifest, catalog),
+        policies,
+        dialect,
+        packages,
+        kept,
+        earlier,
     )
     # A column only the warehouse reports is one no YAML declares.
     for column in lineage.columns.values():

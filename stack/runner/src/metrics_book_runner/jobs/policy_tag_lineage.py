@@ -14,10 +14,16 @@ API finds the record of a relation a compiled plan reads. The API and the
 sync read the tags and flags of the run they serve, and refuse a column the
 run did not record.
 
+A model that reads its own table, as an incremental one does, keeps rows that
+earlier runs built, perhaps from other SQL. The step reads which tags those runs
+recorded for the model since it was last rebuilt from scratch (earlier_tags),
+and each of its columns must carry or declassify them too.
+
 A failure raises, which fails the run before publish: the previous
 generation keeps serving.
 """
 
+import re
 import tempfile
 import time
 from collections.abc import Mapping
@@ -27,7 +33,11 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-from metrics_book.project.column_tags import own_tags
+from metrics_book.project.column_tags import (
+    every_manifest_tag,
+    own_tags,
+    project_models,
+)
 from metrics_book.project.package_hooks import locked_revisions
 from metrics_book.project.policy_tags import load_policy_tags
 from metrics_book.semantic_source import read_semantic_source
@@ -86,6 +96,7 @@ def run(context: JobContext) -> None:
             context.warehouse.sql_dialect,
             locked_revisions(context.project.root),
             KEPT_TRACES,
+            earlier_tags(context, manifest, every_manifest_tag(manifest, policies)),
         )
         # Each column's declared tags, resolved as the catalog sync resolves
         # them for display (catalog.policy_tags.apply_policy_tags).
@@ -123,6 +134,102 @@ def declares_tags(manifest: Mapping[str, object], policies: Mapping[str, Any]) -
         if isinstance(section, Mapping)
         for owner in section.values()
     )
+
+
+def earlier_tags(
+    context: JobContext, manifest: Mapping[str, Any], known: frozenset[str]
+) -> dict[str, dict[str, str]]:
+    """The tags the stored rows of each project model may hold from the runs
+    that built it, by unique id, each with the build it came from.
+
+    A build counts from the model's last rebuild from scratch on: what a
+    rebuild that was published, and not rolled back since, replaced is gone.
+    Each build gives the tags the model's columns declared, and the tags its
+    lineage step flagged on them. Only tags the project still knows count.
+
+    One flag is left out: before 0.5.14 a model reading its own table was
+    flagged with every tag in the project, with that table as the origin, and
+    so was every model below it. Such a flag says nothing of the rows."""
+    models = project_models(manifest)
+    rows = context.connection.execute(
+        EARLIER_TAGS,
+        {"models": sorted(models), "run": context.run_id},
+    ).fetchall()
+    found: dict[str, dict[str, str]] = {}
+    for id, built, tag, origin, _ in rows:
+        if tag not in known or _names_own_table(manifest, id, origin):
+            continue
+        found.setdefault(id, {}).setdefault(
+            tag, f"{models[id]['name']} rows built {built:%Y-%m-%d}"
+        )
+    return found
+
+
+def _names_own_table(manifest: Mapping[str, Any], id: str, origin: object) -> bool:
+    """Whether a flag's origin is the table of the model or of one above it.
+    The schema is left out: postgres names a marts schema for each run."""
+    table = _table(origin)
+    if table is None:
+        return False
+    nodes = manifest["nodes"]
+    stack, seen = [id], {id}
+    while stack:
+        node = nodes.get(stack.pop()) or {}
+        if _table(node.get("relation_name")) == table:
+            return True
+        for parent in (node.get("depends_on") or {}).get("nodes") or ():
+            if parent not in seen:
+                seen.add(parent)
+                stack.append(parent)
+    return False
+
+
+def _table(relation: object) -> tuple[str, str] | None:
+    """The database and the name of a relation written database.schema.name."""
+    if not isinstance(relation, str):
+        return None
+    parts = re.sub(r'["`]', "", relation).lower().split(".")
+    return (parts[0], parts[2]) if len(parts) == 3 else None
+
+
+# Each tag of each build of a model since its last rebuild, oldest first, with
+# the origin of a flag.
+EARLIER_TAGS = """
+with build as (
+  select s.id, s.run_id, s.name as model, s.started_at, s.detail,
+         'dbt_column:' || split_part(s.name, '.', 3) || '.' as columns
+    from run_step s join run r on r.id = s.run_id
+   where s.kind = 'dbt_model' and s.name = any(%(models)s)
+     and (s.status = 'passed' or s.detail->>'dbt_status' = 'partial success')
+     and r.trigger <> 'bench' and s.run_id <> %(run)s
+), rebuild as (
+  select model, max(id) as id from build b
+   where b.detail->'rebuilt' = 'true'::jsonb
+     and exists (select from run_step p where p.run_id = b.run_id
+                  and p.kind = 'publish' and p.status = 'passed')
+     and not exists (select from run_step k where k.kind = 'rollback'
+                      and k.status = 'passed' and k.id > b.id)
+   group by model
+), kept as (
+  select b.* from build b left join rebuild using (model)
+   where b.id >= coalesce(rebuild.id, 0)
+)
+select model, started_at, tag, null as origin, id
+  from kept, jsonb_array_elements_text(coalesce(detail->'declared_tags', '[]')) as tag
+union all
+select k.model, k.started_at, tag, null, k.id
+  from kept k
+  join policy_tag_lineage_column c
+    on c.run_id = k.run_id and starts_with(lower(c.node_id), lower(k.columns)),
+       jsonb_array_elements_text(c.tags) as tag
+union all
+select k.model, k.started_at, flag.key, flag.value->>'origin', k.id
+  from kept k
+  join policy_tag_lineage_flag f
+    on f.run_id = k.run_id and starts_with(lower(f.node_id), lower(k.columns)),
+       jsonb_each(f.detail) as flag
+order by id
+"""
 
 
 def write_flags(
