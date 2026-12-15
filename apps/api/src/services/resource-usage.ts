@@ -307,12 +307,15 @@ export function createResourceUsage(deps: {
             [kind, key, now],
           ),
           pool.query<{ team: string | null; people: string }>(
-            `select team, count(distinct principal_id) as people
+            // Folded before the count, so one person read under two roles that
+            // are no team counts once.
+            `select case when team = any($4::text[]) then team end as team,
+                count(distinct principal_id) as people
                from usage_read
               where resource_kind = $1 and resource_key = $2
                 and principal_kind = 'person' and day > $3::date - 30
-              group by team`,
-            [kind, key, now],
+              group by 1`,
+            [kind, key, now, declared],
           ),
           pool.query<{ day: string; door: string; reads: number }>(
             `select day::text, door, reads from usage_day
@@ -374,10 +377,7 @@ export function createResourceUsage(deps: {
           doors: byDoor,
           teams: foldTeams(
             teamRows.rows.map((row) => ({
-              team:
-                row.team !== null && declared.includes(row.team)
-                  ? row.team
-                  : null,
+              team: row.team,
               people: Number(row.people),
             })),
             new Map(

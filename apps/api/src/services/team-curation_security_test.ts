@@ -1201,12 +1201,10 @@ it("lists the declared teams in the project's order and refuses to curate any ot
   ).rejects.toMatchObject({
     status: 400,
     code: "curation.unknown_team",
-    details: {
-      field: "role",
-      value: "viewer",
-      suggestion:
-        "Use one of the project's teams: zebra, sales_viewer, alpha. Declare another as teams: [name] on a group in shell.yml.",
-    },
+    field: "role",
+    value: "viewer",
+    suggestion:
+      "Use one of the project's teams: zebra, sales_viewer, alpha. Declare another as teams: [name] on a group in shell.yml.",
   });
   expect(
     (

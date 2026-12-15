@@ -337,6 +337,32 @@ it("names a team by its home's heading, to its members and admins only", async (
       finance_viewer: "Money team",
     });
     expect(await names(["viewer"])).toBeUndefined();
+    // Only people have a home, so nobody else learns its heading.
+    const service = createPageService({
+      pages: catalog,
+      pool,
+      authorizer: real,
+      catalog: datasets,
+      catalogService: createCatalogService({
+        commit: "0000000000000000000000000000000000000000",
+        catalog: datasets,
+        pool,
+        authorizer: real,
+        audit,
+      }),
+      audit,
+    });
+    for (const kind of ["service_account", "anonymous"] as const)
+      expect(
+        await service.getShell({
+          kind,
+          id: kind,
+          roles: ["admin", "finance_viewer"],
+          attributes: {},
+          via: "api",
+          client_id: null,
+        }),
+      ).not.toHaveProperty("team_names");
   } finally {
     await migrator.query(
       "delete from team_home where role in ('finance_viewer','other_lens','viewer')",

@@ -151,6 +151,8 @@ function seed() {
     );
     for (const who of PEOPLE.slice(0, 3))
       await seedRead(REPORT, who, "person", OLD, "report", "report");
+    // One of them read it through another door without a team: still one person.
+    await seedRead(REPORT, PEOPLE[0] ?? "", "person", null, "web", "report");
     // SEEN: three growth readers, two small-team readers and one without a team.
     for (const who of PEOPLE.slice(0, 3))
       await seedRead(SEEN, who, "person", GROWTH);

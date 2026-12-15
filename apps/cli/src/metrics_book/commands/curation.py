@@ -203,7 +203,8 @@ def list_alert_editors(url: UrlOption = None, json_output: JsonOption = False) -
     """List every team shell.yml declares, its editors, counts and revision.
 
     A row with declared false is another role with editors or alerts from
-    before; its editors can only be removed.
+    before. It gets a new editor only while it has alerts, which only an editor
+    can remove.
 
     Example: mb curation alert-editors list --json
     """

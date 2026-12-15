@@ -691,10 +691,15 @@ export function createPageService({
                     ))),
             );
           // The name a team's home gives it, for the teams shown here that the
-          // reader is in, or all of them for an admin.
+          // reader is in, or all of them for an admin. Like a home, for
+          // people only.
           const teams = [
             ...new Set(groups.flatMap((group) => group.teams ?? [])),
-          ].filter((team) => admin || principal.roles.includes(team));
+          ].filter(
+            (team) =>
+              principal.kind === "person" &&
+              (admin || principal.roles.includes(team)),
+          );
           const named =
             teams.length === 0
               ? []

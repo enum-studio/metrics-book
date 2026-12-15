@@ -9462,7 +9462,11 @@ Cerbos and Postgres (B2), the maintaining agent (B9), and VM recovery (B10).
   a question by its owner tag. The service checks it after the Cerbos decision,
   so a caller without the permission learns no team names from the refusal, and
   an alert editor, who is no admin, only those of their own teams. The shell
-  gives a team's heading to its members and admins, as its home does. It
+  gives the heading of a team's home to the people in the team, whichever client
+  they read through and also when the home has nothing they may see, and to an
+  admin for every team the shell shows. Service accounts and anonymous visitors
+  get none. An admin may appoint an alert editor for a role that is no team while
+  it has alerts, since only an editor can delete one. It
   narrows what could be written before and opens nothing. Removing what another
   role has left stays allowed, with the same checks and audit.
 - **B1/B2.** Browser and CLI call one service with current database roles.
