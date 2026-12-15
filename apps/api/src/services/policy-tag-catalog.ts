@@ -570,7 +570,6 @@ export async function unmasks(
 }
 
 /** The roles a tag's page asks about: every role someone holds now, and the ones the shipped policy reads. */
-export type DeclaredRoles = () => Promise<readonly string[]>;
 export const rolesToAsk = (tag: string, held: readonly string[]) => [
   "admin",
   `${tag}_reader`,

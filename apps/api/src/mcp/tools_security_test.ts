@@ -247,7 +247,9 @@ beforeEach(async () => {
   await fixture.db.query(
     `insert into catalog_node (id, kind, layer, name, description, attrs, datasets)
      values ('policy_tag:' || $1, 'policy_tag', 'semantic', $1, 'Test tag.',
-             '{"mask":"sha256","aggregates":"count_only"}', '{}')`,
+             jsonb_build_object('name', $1::text, 'description', 'Test tag.',
+               'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+               'mask', 'sha256', 'aggregates', 'count_only'), '{}')`,
     [tagName()],
   );
   await fixture.db.query(

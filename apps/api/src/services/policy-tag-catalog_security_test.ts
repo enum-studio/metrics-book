@@ -364,10 +364,10 @@ describe("who sees the real values", () => {
     };
     const principal = who(["admin"]);
     for (const ask of [
-      service(down).listPolicyTags(principal),
-      service(down).getPolicyTag(principal, { name: tag }),
+      () => service(down).listPolicyTags(principal),
+      () => service(down).getPolicyTag(principal, { name: tag }),
     ])
-      await expect(ask).rejects.toMatchObject({ status: 503 });
+      await expect(ask()).rejects.toMatchObject({ status: 503 });
   });
 });
 

@@ -120,7 +120,7 @@ it("lists who sees a policy tag's real values by Cerbos's decision on each grant
   await owner.query(
     `insert into catalog_node (id, kind, layer, name, description, attrs)
      values ('policy_tag:pii', 'policy_tag', 'semantic', 'pii', 'Identifies a person.',
-             '{"mask":"sha256","aggregates":"count_only"}')`,
+             '{"name":"pii","description":"Identifies a person.","applies_when":"At the source.","examples":["email"],"mask":"sha256","aggregates":"count_only"}')`,
   );
   await owner.query(`insert into "user"(id,name,email,provider,email_verified_at_sign_in,banned) values
     ('reader','Reader','reader@example.com','dev',true,false),

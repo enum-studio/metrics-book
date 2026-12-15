@@ -948,7 +948,12 @@ describe("every REST endpoint", () => {
     // 138: /api/v1/pages/*/opened, a page read ahead and then opened. The walk
     // above proves it refuses without a credential, and
     // rest/page-read_security_test.ts whose read it takes.
-    expect(paths.size).toBe(138);
+    // 141: the project's policy tags, /api/v1/catalog/policy-tags and one by
+    // name, and /api/v1/admin/policy-tags/*/people, who sees a tag's real
+    // values. The walk above proves each refuses without a credential;
+    // services/policy-tag-catalog_security_test.ts and
+    // services/admin-people_security_test.ts prove what each one shows.
+    expect(paths.size).toBe(141);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",

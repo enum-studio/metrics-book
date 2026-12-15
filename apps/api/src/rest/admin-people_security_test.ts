@@ -496,7 +496,9 @@ it("documents every new operation, own-session credentials and people pagination
   const spec = await generateOpenApiDocument();
   for (const [method, path] of routes) {
     const resource =
-      spec.paths[`/api/v1${path.replace("consent_missing", "{id}")}`];
+      spec.paths[
+        `/api/v1${path.replace("consent_missing", "{id}").replace("matrix_tag", "{tag}")}`
+      ];
     const operation =
       method === "GET"
         ? resource?.get

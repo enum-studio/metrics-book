@@ -268,6 +268,16 @@ const treeScreens = [
     path: "catalog/terms/$name",
     component: lazyRouteComponent(() => import("./catalog/terms/term")),
   }),
+  createRoute({
+    getParentRoute: () => treeRoute,
+    path: "catalog/policy-tags",
+    component: lazyRouteComponent(() => import("./catalog/policy-tags/list")),
+  }),
+  createRoute({
+    getParentRoute: () => treeRoute,
+    path: "catalog/policy-tags/$name",
+    component: lazyRouteComponent(() => import("./catalog/policy-tags/tag")),
+  }),
 ];
 
 /** One report: the frame across the whole page, with no sheet around it. */

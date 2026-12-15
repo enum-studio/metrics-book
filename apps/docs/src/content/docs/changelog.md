@@ -18,6 +18,19 @@ size and row height, and icon-only buttons draw their icon at its full 20 px.
 The bell, the collapse arrow, help and the collapsed rail's icons had shrunk to
 8 px.
 
+The catalog has a Policy tags section, beside Terms. It lists every tag the
+project declares, with what it hides in plain words, whether totals still work,
+and how many columns, fields and metrics carry it. A tag's page shows when to
+use it, where it sits by dataset and table, which columns no longer carry it
+and why, and which roles see the real values. Administrators also see the
+people. Columns the catalog flagged are listed with their fix. Every policy tag
+elsewhere in the app now opens its page. The same reads are
+`GET /api/v1/catalog/policy-tags`, `GET /api/v1/catalog/policy-tags/{name}` and
+the MCP tools `list_policy_tags` and `get_policy_tag`. The description, when to
+use it and examples in `access/policy_tags.yml` are shown to everyone who may
+open the catalog, the visitors of an open demo included, so keep private detail
+out of them.
+
 ## 0.5.14 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.14`.

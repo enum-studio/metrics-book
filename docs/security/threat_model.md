@@ -2455,6 +2455,28 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   label, is therefore readable by every caller who may call the route,
   including an anonymous demo caller: it must hold no secret or private
   detail, and the managed block tells agents so.
+- Policy tag reads. `GET /api/v1/catalog/policy-tags`, `GET
+/api/v1/catalog/policy-tags/{name}` and the MCP tools `list_policy_tags` and
+  `get_policy_tag` read the tags and the carriers the catalog sync already
+  publishes; there is no new table. A carrier, a count, a problem or a
+  declassified column appears only when the catalog's own visibility rule shows
+  the caller that node, so a hidden model adds no name and no number. A flagged
+  column whose upstream column the caller may not see is listed without that
+  origin and with a general suggestion. Whether a tag is masked for the caller
+  is Cerbos's decision for that caller. The roles that see the real values are
+  asked of Cerbos one role at a time, as for a principal holding only that
+  role, so the answer says what each role's policy allows and not what an
+  account attribute adds. Each read writes one `catalog` audit row. An
+  anonymous demo caller may call both reads and gets `null` for the roles and
+  the owner. The description, `applies_when`, examples and not-examples of
+  every tag are readable by every caller who may call the route, an anonymous
+  one included: they must hold no secret or private detail. `GET
+/api/v1/admin/policy-tags/{tag}/people` names the people and service accounts
+  holding those roles. It is an admin people read like the others: a person's
+  browser session or CLI sign-in, `read_audit` decided by Cerbos, one audit
+  row, never a connector, a service account or an anonymous caller.
+  `policy-tag-catalog_security_test.ts` and `admin-people_security_test.ts`
+  prove it.
 - Model folder READMEs. `catalog_model_folder` holds the `README.md` of each
   dbt model folder and its first paragraph, copied in the sync transaction:
   `jobs_rw` inserts and deletes rows, `api_rw` only selects, and every sync

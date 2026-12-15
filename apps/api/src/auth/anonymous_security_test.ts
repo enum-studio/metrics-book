@@ -898,7 +898,7 @@ it("shows the demo's policy tags as far as the anonymous viewer sees, with no ow
     await fixture.db.query(
       `insert into catalog_node (id, kind, layer, name, description, attrs)
        values ('policy_tag:demo_tag', 'policy_tag', 'semantic', 'demo_tag', 'Identifies a person.',
-               '{"mask":"sha256","aggregates":"count_only","owner":"privacy@example.com"}')`,
+               '{"name":"demo_tag","description":"Identifies a person.","applies_when":"At the source.","examples":["email"],"mask":"sha256","aggregates":"count_only","owner":"privacy@example.com"}')`,
     );
     await fixture.db.query(
       `update catalog_node set attrs = attrs || '{"policy_tags":["demo_tag"]}' where id = any($1::text[])`,
@@ -1418,6 +1418,8 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /api/v1/catalog/models/:name/profile",
       "GET /api/v1/catalog/models/:name/sql",
       "GET /api/v1/catalog/models/:name/tests",
+      "GET /api/v1/catalog/policy-tags",
+      "GET /api/v1/catalog/policy-tags/:name",
       "GET /api/v1/catalog/raw-tables/:name/preview",
       "GET /api/v1/catalog/raw-tables/:name/profile",
       "GET /api/v1/catalog/sources",

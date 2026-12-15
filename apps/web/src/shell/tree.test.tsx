@@ -277,6 +277,7 @@ describe("the catalog tree", () => {
       "Data sources",
       "Reverse ETL",
       "Terms",
+      "Policy tags",
     ]);
     expect(
       Array.from(

@@ -13,6 +13,7 @@ export const RESOURCE_SECTIONS = [
   { to: "/catalog/data-sources", label: "Data sources" },
   { to: "/catalog/reverse-etl", label: "Reverse ETL" },
   { to: "/catalog/terms", label: "Terms" },
+  { to: "/catalog/policy-tags", label: "Policy tags" },
 ] as const;
 
 export type ResourceSection = (typeof RESOURCE_SECTIONS)[number];

@@ -26,6 +26,7 @@ import {
   Sigma,
   Database,
   Send,
+  Tags,
   UserRound,
   X,
 } from "lucide-react";
@@ -59,6 +60,7 @@ import { HelpLink } from "../guides/help-link";
 import { GUIDES_TITLE, useGuidesPlace } from "../guides/place";
 import { ShellPages, useRailPreference } from "../pages/rail";
 import { CatalogTree, NAV_HEADING, ReportsTree } from "./tree";
+import { PolicyTagsNav } from "../catalog/policy-tags/nav";
 import { DataSourcesNav, ReverseEtlNav } from "./pipeline-navigation";
 import { ModelFoldersNav } from "../catalog/models/folder-tree";
 import { useViewing } from "./viewing";
@@ -331,6 +333,7 @@ const SECTION_ICONS = {
   "/catalog/data-sources": Database,
   "/catalog/reverse-etl": Send,
   "/catalog/terms": BookMarked,
+  "/catalog/policy-tags": Tags,
 } satisfies Record<ResourceSection["to"], LucideIcon>;
 
 const workspaceLinks = RESOURCE_SECTIONS.map((section) => ({
@@ -469,6 +472,8 @@ function SectionNav() {
       return <DataSourcesNav node={sourceLineageNode(node) ?? source} />;
     case "/catalog/reverse-etl":
       return <ReverseEtlNav />;
+    case "/catalog/policy-tags":
+      return <PolicyTagsNav />;
   }
   if (path === "/reports" || path.startsWith("/reports/"))
     return <ReportsTree />;
