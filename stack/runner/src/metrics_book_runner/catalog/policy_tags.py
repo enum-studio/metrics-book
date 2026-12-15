@@ -370,12 +370,13 @@ def lineage_flags(
 
     flags: Flags = {}
 
-    def flag(ids: Any, tag: str, code: str, origin: str, suggestion: str) -> None:
+    def flag(
+        ids: Any, tag: str, code: str, origin: str, suggestion: str, **more: str
+    ) -> None:
+        detail = {"code": code, "origin": origin, "suggestion": suggestion, **more}
         for id in ids:
             if id is not None:
-                flags.setdefault(id, {}).setdefault(
-                    tag, {"code": code, "origin": origin, "suggestion": suggestion}
-                )
+                flags.setdefault(id, {}).setdefault(tag, dict(detail))
 
     # A column only the warehouse reports that the check cannot trace may
     # carry any value, a hook's or one the query names differently, so it
@@ -402,7 +403,10 @@ def lineage_flags(
             if gap.column.name == EVERY_COLUMN
             else [named.get(gap.column.name.lower())]
         )
-        flag(ids, gap.tag, code, gap.origin, suggestion)
+        # Says that kept rows may hold the tag, not that this column did
+        # (jobs/policy_tag_lineage.KEPT_TAGS).
+        rows = {"rows": "kept"} if gap.earlier else {}
+        flag(ids, gap.tag, code, gap.origin, suggestion, **rows)
     for upward in lineage.upward:
         _, suggestion = upward_text(upward)
         above = upward.parent_column

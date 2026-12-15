@@ -17,11 +17,13 @@ model, the tags its model declares, and any tag an earlier run recorded for the
 model since its table was last built from nothing. Every other table outside
 `depends_on` still brings every tag.
 
-A tag you take off a column of such a model, or declassify there, stays in force
-until the model is rebuilt, since the rows it kept may still hold the value. A
-model with no rebuild on record, such as one you renamed, may hold any tag until
-then. The refusal says so and names the command:
-`mbr run chain --args '{"full_refresh": true}'`.
+A tag a column of such a model declared in an earlier run stays in force until
+the model is rebuilt, even if you take it off or declassify it, since the rows it
+kept may still hold the value. A model with no rebuild of its present table on
+record, such as one you renamed, may hold any tag until then. The refusal says so
+and names the command: `mbr run chain --args '{"full_refresh": true}'`. Run it
+yourself when you first tag a source and hash the column below it in one change:
+no earlier run recorded that tag.
 
 `mb check` also judges the SQL a later run of an incremental model builds, behind
 a `flags.WHICH != "compile"` guard too. It refuses a table only that SQL reads.
@@ -29,8 +31,8 @@ Where the SQL queries the warehouse while it renders, `mb check` cannot see it a
 says so with the warning `policy_tags.later_run_unread`. The lineage step on the
 server judges it before publish.
 
-After you upgrade, run one chain with `{"full_refresh": true}` if a project has
-policy tags and an incremental model that reads its own table. It clears each
+Right after you upgrade, run one chain with `{"full_refresh": true}` if a project
+has policy tags and an incremental model that reads its own table. It clears each
 column 0.5.13 locked this way, and records the rebuild that later runs rely on.
 
 ## 0.5.13 (2026-12-15)

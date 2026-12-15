@@ -3634,12 +3634,15 @@ from runtime resolution to the merge.
   each tag a build recorded for the model since the table was last made from
   nothing, and a declassify does not count on a column that carried the tag
   itself (`earlier_tags`, `KEPT_BUILDS` in `jobs/policy_tag_lineage.py`). What
-  the records cannot prove brings every tag: no rebuild on record, a build that
+  the records cannot prove brings every tag: no rebuild of the model's present
+  table on record, another model's build into it since, a build that
   stopped before the lineage step on a commit no recorded build ran, a rollback
   past the rebuild, a tag the project no longer knows. The records are run
   steps, which jobs_rw writes, so this trusts the runner as the lineage record
-  itself does. They say nothing of rows written by hand, or of a warehouse and
-  an app database restored from different times. An incremental model that never
+  itself does. They say nothing of rows written by hand, of a warehouse and
+  an app database restored from different times, of a tag first declared in the
+  change that also hashes and declassifies the column, or of an uncommitted edit
+  a local stack built and reverted: rebuild the model in each case. An incremental model that never
   names its own table is judged by its present SQL alone.
 - **Column traces are kept between runs, flags never are, 14 December 2026.**
   The check runs in full in front of every publish, partial runs too: hooks,

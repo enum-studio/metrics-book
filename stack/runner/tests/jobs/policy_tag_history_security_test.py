@@ -17,6 +17,7 @@ from metrics_book_runner.jobs.policy_tag_lineage import (
     STEP,
     earlier_tags,
     keeps_rows,
+    model_tables,
     write_flags,
 )
 
@@ -61,9 +62,14 @@ class History:
         )
         return context.run_id
 
-    def end(self, error: str, commit: str) -> None:
+    def end(self, error: str, commit: str, loaded: str = "") -> None:
         """A chain that left no build step."""
         run = self.start(commit)
+        if loaded:
+            self.step("shop", "dlt_pipeline")
+            self.context.connection.execute(
+                "update run_step set status = %s where run_id = %s", (loaded, run)
+            )
         records.finish_run(
             self.context.connection, run, "failed", error, release_locks=False
         )
@@ -85,6 +91,7 @@ class History:
         recorded: bool = True,
         published: bool = True,
         flags: dict[str, dict[str, dict[str, str]]] | None = None,
+        tables: dict[str, str] | None = None,
         **build: object,
     ) -> str:
         """One chain. `tags` gives the columns of both models their tags, and
@@ -99,8 +106,16 @@ class History:
                 for id in models
                 for column, held in (tags or {"id": []}).items()
             }
-            write_flags(self.context, True, flags or {}, columns, {})
-            detail = {} if kept is None else {"kept_rows": list(kept)}
+            relations = {"fct_orders": "fct_orders"}
+            write_flags(self.context, True, flags or {}, columns, relations)
+            detail = (
+                {}
+                if kept is None
+                else {
+                    "tables": model_tables(manifest()) | (tables or {}),
+                    "kept_rows": list(kept),
+                }
+            )
             self.step(STEP, "lineage", **detail)
         if published:
             self.step("publish", "publish", run_id=run, marts=["fct_orders"])
@@ -123,6 +138,29 @@ def history(context: JobContext, database: Database) -> Iterator[History]:
 def unknown(found: dict[str, Earlier], id: str) -> bool:
     """Whether the rows may hold every tag, with no column to name."""
     return id in found and found[id].tags.keys() == KNOWN and not found[id].columns
+
+
+def test_a_model_that_takes_over_a_table_finds_the_rows_in_it(
+    history: History,
+) -> None:
+    """events_v2, built clean beside events, is given its alias."""
+    history.build(kept=(), tables={MART: "mart:fct_orders_v2"})
+    assert unknown(history.found(), MART)
+    history.build(kept=())
+    assert MART not in history.found()
+    # Another model built into the table since.
+    history.build(models=(STAGING,), tables={"model.shop.old": "mart:fct_orders"})
+    assert unknown(history.found(), MART)
+
+
+def test_without_a_rebuild_every_build_says_what_a_column_held(
+    history: History,
+) -> None:
+    """The usual state after an upgrade: a declassify must not clear it."""
+    history.build({"id": [], "pay": ["salary"]}, kept=None)
+    found = history.found()[MART]
+    assert found.tags.keys() == KNOWN
+    assert found.columns == {"pay": {"salary"}}
 
 
 def test_rows_count_from_the_last_rebuild_on(history: History) -> None:
@@ -157,7 +195,10 @@ def test_an_older_cores_run_is_a_rebuild_only_as_a_whole_full_refresh(
     history.build(kept=None, full_refresh=True, selection={"select": "fct_orders"})
     assert unknown(history.found(), MART)
     history.build(kept=None, full_refresh=True)
-    assert history.found() == {}
+    found = history.found()
+    assert MART not in found
+    # No record of that core says which table a staging model had.
+    assert unknown(found, STAGING)
     assert unknown(history.found(full_refresh=False), MART)
 
 
@@ -200,6 +241,13 @@ def test_a_build_without_a_record_counts_for_a_table_it_may_have_left(
     assert history.found() == {}
     history.end(records.STOPPED_MID_RUN, other)
     assert unknown(history.found(), STAGING)
+    # One that loaded and then failed with no failed step had reached dbt.
+    history.build(kept=())
+    history.end("cannot save the step", other, loaded="passed")
+    assert unknown(history.found(), STAGING)
+    history.build(kept=())
+    history.end("load failed", other, loaded="failed")
+    assert history.found() == {}
 
 
 def test_a_publish_that_may_have_landed_leaves_rows_but_is_no_rebuild(
@@ -224,6 +272,11 @@ def test_a_flag_an_older_core_wrote_does_not_undo_a_declassify(
     found = history.found()[MART]
     assert found.tags.keys() == {"pii"}
     assert not found.columns
+    # Nor does one of this core's for what kept rows may hold.
+    flag["dbt_column:fct_orders.id"]["pii"]["rows"] = "kept"
+    history.build({"id": []}, flags=flag)
+    assert not history.found()[MART].columns
+    del flag["dbt_column:fct_orders.id"]["pii"]["rows"]
     history.build({"id": []}, flags=flag)
     assert history.found()[MART].columns == {"id": {"pii"}}
 
