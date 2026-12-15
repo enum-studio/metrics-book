@@ -788,18 +788,80 @@ it("writes a statement's declared entity label and resolved period under the cal
   });
 });
 
-it("refuses ambiguous statement labels instead of choosing another entity's name", async () => {
+it("shows no ambiguous statement label instead of choosing another entity's name", async () => {
   const { markdown } = reader(["First", "Second"]);
-  await expect(
-    markdown(principal, {
-      ...page,
-      sections: [
-        {
-          blocks: [{ statement: { label: "partners.name", dataset: "sales" } }],
-        },
-      ],
-    }),
-  ).rejects.toMatchObject({ status: 400 });
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          { statement: { label: "partners.name", dataset: "sales" } },
+          { trend: { metrics: [ref] } },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("_Not shown: statement._");
+  expect(text).not.toMatch(/First|Second/u);
+  // The rest of the page is still there.
+  expect(text).toContain("net_sales");
+});
+
+describe("a block that cannot be shown", () => {
+  const two = {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          { trend: { metrics: [{ dataset: "site", metric: "visits" }] } },
+          { trend: { metrics: [ref] } },
+        ],
+      },
+    ],
+  };
+  const failing = (error: Error) => {
+    const { markdown, dependencies } = reader();
+    const values = dependencies.catalog.getMetric;
+    dependencies.catalog.getMetric = (who, input) =>
+      input.name.startsWith("site.") || input.name === "visits"
+        ? Promise.reject(error)
+        : values(who, input);
+    return markdown;
+  };
+  const lock = new ServiceError(
+    403,
+    "policy_tags.lineage_untagged",
+    "orders.email may hold pii from raw.orders.email.",
+  );
+
+  it("is named by its kind when a column it reads is locked, beside the rest", async () => {
+    const text = await failing(lock)(principal, two);
+    expect(text).toContain("_Not shown: trend._ A column it reads is locked");
+    expect(text).toContain("`policy_tags.lineage_untagged`");
+    expect(text).not.toMatch(/visits|orders\.email|pii/u);
+    expect(text).toContain("net_sales");
+  });
+
+  it("says no more than its kind when the reader may not see it", async () => {
+    const text = await failing(
+      Object.assign(new Error("site is hidden"), { status: 403 }),
+    )(principal, two);
+    expect(text).toContain("_Not shown: trend._ You may not read it");
+    expect(text).not.toMatch(/visits|site is hidden/u);
+    expect(text).toContain("net_sales");
+  });
+
+  it.each([429, 503] as const)(
+    "ends the read on a limit or an outage (%s)",
+    async (status) => {
+      await expect(
+        failing(new ServiceError(status, "unavailable", "Try later."))(
+          principal,
+          two,
+        ),
+      ).rejects.toMatchObject({ status });
+    },
+  );
 });
 
 it("exports each trend metric through its own dataset and date, including comparison", async () => {

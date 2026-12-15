@@ -1,5 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import type { ReactNode } from "react";
+import { accountQueryReference } from "../api/account-reference";
 import { ApiError } from "../api/client";
 
 /** Nothing to show yet: what is missing, then the one thing to do. A dashed outline holds the place of what will appear there. */
@@ -60,9 +62,49 @@ export function EngineSaid({ text }: { text: string }) {
   );
 }
 
+/** A column's data reaches a policy tag it does not declare: locked for everyone. */
+const LOCKED = "policy_tags.lineage_untagged";
+
+/**
+ * Data locked for every reader until the project declares who may see it. A
+ * reader can do nothing about it, so they get one sentence; the column and the
+ * fix are for an admin, under Details.
+ */
+function LockedState({ error }: { error: ApiError }) {
+  // Read from the cache only: a page in a preview or export has no account.
+  const { data: account } = useQuery({
+    ...accountQueryReference,
+    enabled: false,
+  });
+  return (
+    <section
+      data-refusal
+      data-locked
+      className="max-w-(--measure) min-w-0 py-2 text-meta text-ink-muted"
+    >
+      <p>Locked until your data team confirms who may see this data.</p>
+      {account?.may_admin === true && (
+        <details className="mt-1">
+          <summary className="cursor-pointer">Details</summary>
+          <div className="mt-1 grid gap-1 [overflow-wrap:anywhere]">
+            <p>{error.message}</p>
+            {error.detail?.suggestion != null && (
+              <p>{error.detail.suggestion}</p>
+            )}
+            <p>
+              <code>{error.kind}</code>
+            </p>
+          </div>
+        </details>
+      )}
+    </section>
+  );
+}
+
 /** A refusal: what the rule measured and the one change that would pass, as the api said them. */
 export function RefusalState({ error }: { error: ApiError }) {
   const { detail } = error;
+  if (error.kind === LOCKED) return <LockedState error={error} />;
   return (
     <section
       role="alert"

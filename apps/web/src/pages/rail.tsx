@@ -9,6 +9,7 @@ import {
   CircleDollarSign,
   Filter,
   LayoutDashboard,
+  Minus,
   Package,
   Repeat2,
   ShoppingBag,
@@ -44,7 +45,6 @@ import {
   useOpenAddress,
 } from "../shell/sub-pages";
 import { NAV_HEADING, NAV_ROW } from "../shell/tree";
-import { BlockFailure } from "./blocks/state";
 import {
   badgeQuery,
   pageQuery,
@@ -104,12 +104,17 @@ function Count({
   const { data, error } = useQuery(badgeQuery(badge, filters));
   const metric = useQuery(metricQuery(`${badge.dataset}.${badge.metric}`));
   const failure = error ?? metric.error;
+  // Why it failed is said on the page itself: the entry only marks it.
   if (failure !== null)
-    return (
-      <>
-        {children(null)}
-        <BlockFailure error={failure} />
-      </>
+    return children(
+      <span
+        data-badge-unavailable
+        title="This number is not available right now"
+        className="ml-auto text-ink-muted"
+      >
+        <Minus size={12} strokeWidth={1.75} aria-hidden="true" />
+        <span className="sr-only">Number not available</span>
+      </span>,
     );
   if (
     data === undefined ||

@@ -89,6 +89,7 @@ import { ALERTS_PART } from "./alert-names.js";
 import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
+import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
 import type { RecordAnswer, RecordService } from "./records.js";
@@ -429,6 +430,25 @@ function refusedBlock(error: unknown) {
     "status" in error &&
     (error.status === 403 || error.status === 404)
   );
+}
+
+/** A column the block reads is locked for everyone (lineage-untagged.ts). */
+const locked = (error: unknown) =>
+  error instanceof ServiceError && error.code === LINEAGE_UNTAGGED;
+
+/**
+ * What stands in a block's place when it could not be shown. It names the
+ * block's kind and never a metric, column or tag, since the reader may not be
+ * allowed to know those. A request refused for what it asks keeps the service's
+ * own sentence, which the reader's own query would have answered.
+ */
+function missingBlock(kind: string, error: unknown) {
+  const block = `_Not shown: ${kind.replaceAll("_", " ")}._`;
+  if (locked(error))
+    return `${block} A column it reads is locked for everyone (\`${LINEAGE_UNTAGGED}\`) until the project declares who may see it. Query its metric for the column and the fix.`;
+  if (refusedBlock(error))
+    return `${block} You may not read it, or something it names is gone.`;
+  return `${block} ${error instanceof ServiceError ? `${error.message} (\`${error.code}\`)` : ""}`.trimEnd();
 }
 
 const ANONYMOUS_EXPORT_WORK = 256;
@@ -2163,11 +2183,20 @@ export function createPageMarkdown(deps: Deps) {
         }));
         return { text, definitions };
       } catch (error) {
-        if (refusedBlock(error)) return null;
+        // A limit, an outage or a failed audit ends the read: a page cut by
+        // one is not an answer. Any other refusal is this block's alone. An
+        // anonymous export's own limits answer 400, so there only a block the
+        // reader may not see is left out, and nothing says so.
+        if (locked(error) || (!anonymous && refusal(error)))
+          return { text: missingBlock(kind, error), definitions: [] };
+        if (refusedBlock(error))
+          return anonymous
+            ? null
+            : { text: missingBlock(kind, error), definitions: [] };
         throw error;
       }
     }
-    /** Definitions join only after the whole block succeeds. A refused block leaves no trace. */
+    /** Definitions join only after the whole block succeeds. A refused block says only that it is missing. */
     function keep(rendered: Rendered, blocks: string[]) {
       if (rendered === null) return;
       try {
