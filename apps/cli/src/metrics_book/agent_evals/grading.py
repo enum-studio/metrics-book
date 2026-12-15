@@ -54,7 +54,7 @@ FILE_CHECKS = (
     "monitoring_config perf_rules sync_definitions python_packages "
     "gitleaks_tree gitleaks_history osv_scanner osv_python_packages "
     "trivy_config trivy_image zizmor semgrep semgrep_core_rules "
-    "shellcheck shfmt_check hadolint"
+    "shellcheck shfmt_check hadolint query_names"
 )
 # The captured lint lints every dbt SQL file after mb check, sealed, so the
 # grader's mb check does not run sqlfluff_lint a second time in either phase.

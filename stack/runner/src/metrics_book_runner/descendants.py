@@ -297,6 +297,40 @@ def stop_other_processes(*, lane: Lane = "build") -> LaneCleanup:
         time.sleep(0.01)
 
 
+def wait_for_exited_group(
+    main_pid: int, main_finished: bool, deadline: float, refused: PermissionError
+) -> tuple[int, resource.struct_rusage] | None:
+    """Wait for a group that macOS would not signal until it is empty, or refuse.
+
+    macOS answers PermissionError when it could signal no member of the group.
+    The usual cause is a main process that has exited but is not waited for yet.
+    A live member nobody may signal gets the same answer, and so does an exited
+    member whose parent has not waited for it; descendant_ids sees nothing
+    outside Linux. So this waits for the main process and asks again: only an
+    empty group answers ProcessLookupError.
+    """
+    main_result = None
+    try:
+        while True:
+            if not main_finished:
+                waited, status, usage = os.wait4(main_pid, os.WNOHANG)
+                if waited:
+                    main_finished = True
+                    main_result = (os.waitstatus_to_exitcode(status), usage)
+            try:
+                os.killpg(main_pid, signal.SIGKILL)
+            except ProcessLookupError:
+                return main_result
+            except PermissionError:
+                pass
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.01)
+    except Exception as error:
+        raise DescendantsSurvived("step process group could not be stopped") from error
+    raise DescendantsSurvived("step process group could not be stopped") from refused
+
+
 def stop_descendants(
     excluded: set[int],
     main_pid: int,
@@ -317,6 +351,9 @@ def stop_descendants(
             os.killpg(main_pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+    except PermissionError as error:
+        main_result = wait_for_exited_group(main_pid, main_finished, deadline, error)
+        main_finished = main_finished or main_result is not None
     except Exception as error:
         raise DescendantsSurvived("step process group could not be stopped") from error
     while True:

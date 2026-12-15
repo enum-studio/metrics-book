@@ -4976,6 +4976,265 @@
         "required": ["page", "place", "kind", "filters"],
         "type": "object"
       },
+      "Secret": {
+        "additionalProperties": false,
+        "properties": {
+          "area": {
+            "type": "string"
+          },
+          "containers": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "container": {
+                  "type": "string"
+                },
+                "due": {
+                  "type": "boolean"
+                },
+                "maybe_since": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rotate_by": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "since": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "since_exact": {
+                  "type": "boolean"
+                },
+                "state": {
+                  "enum": ["set", "missing", "not_reported"],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "container",
+                "state",
+                "since",
+                "since_exact",
+                "maybe_since",
+                "rotate_by",
+                "due"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "how_to_get": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "enum": ["core", "project"],
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "rotate_days": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "set",
+              "missing",
+              "not_set",
+              "not_reported",
+              "held_on_server"
+            ],
+            "type": "string"
+          },
+          "used_by": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "how_to_get",
+          "area",
+          "origin",
+          "used_by",
+          "required",
+          "rotate_days",
+          "state",
+          "containers"
+        ],
+        "type": "object"
+      },
+      "SecretHints": {
+        "additionalProperties": false,
+        "properties": {
+          "hints": {
+            "additionalProperties": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "container": {
+                    "type": "string"
+                  },
+                  "hint": {
+                    "type": "string"
+                  }
+                },
+                "required": ["container", "hint"],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": ["hints"],
+        "type": "object"
+      },
+      "SecretList": {
+        "additionalProperties": false,
+        "properties": {
+          "containers": {
+            "items": {
+              "$ref": "#/components/schemas/SecretReporter"
+            },
+            "type": "array"
+          },
+          "not_shown": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "secrets": {
+            "items": {
+              "$ref": "#/components/schemas/Secret"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/SecretSummary"
+          }
+        },
+        "required": ["summary", "containers", "secrets", "not_shown"],
+        "type": "object"
+      },
+      "SecretReporter": {
+        "additionalProperties": false,
+        "properties": {
+          "container": {
+            "type": "string"
+          },
+          "other_version": {
+            "type": "boolean"
+          },
+          "reported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        },
+        "required": ["container", "reported_at", "stale", "other_version"],
+        "type": "object"
+      },
+      "SecretSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "due": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "held_on_server": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "missing": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_reported": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_set": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "set": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "set",
+          "missing",
+          "not_set",
+          "not_reported",
+          "held_on_server",
+          "due"
+        ],
+        "type": "object"
+      },
       "SyncDiscardBody": {
         "additionalProperties": false,
         "properties": {
@@ -9640,6 +9899,258 @@
           }
         ],
         "summary": "List who sees a policy tag's real values",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/secrets": {
+      "get": {
+        "description": "A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it.",
+        "operationId": "list_secrets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretList"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the stack's secrets by name and state",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/secrets/hints": {
+      "get": {
+        "description": "For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ.",
+        "operationId": "read_secret_hints",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretHints"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get the last four characters of secrets",
         "tags": ["Administration"]
       }
     },
@@ -24053,6 +24564,9 @@
                     "may_admin": {
                       "type": "boolean"
                     },
+                    "may_open_secrets": {
+                      "type": "boolean"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -29589,6 +30103,9 @@
                       "type": "string"
                     },
                     "may_admin": {
+                      "type": "boolean"
+                    },
+                    "may_open_secrets": {
                       "type": "boolean"
                     },
                     "name": {
@@ -40747,6 +41264,9 @@
                       },
                       "type": "array"
                     },
+                    "hint": {
+                      "type": "string"
+                    },
                     "kind": {
                       "enum": ["dashboard", "guide"],
                       "type": "string"
@@ -41014,6 +41534,9 @@
                               "type": "object"
                             },
                             "type": "array"
+                          },
+                          "hint": {
+                            "type": "string"
                           },
                           "title": {
                             "type": "string"

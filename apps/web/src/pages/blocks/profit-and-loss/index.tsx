@@ -19,6 +19,7 @@ import { KindLink } from "../../../shell/ui";
 import type { PageFilters } from "../../filters";
 import { useBlockRead } from "../../page-read";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
+import { BlockToolsHint } from "../../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
@@ -88,7 +89,10 @@ export default function ProfitAndLoss(props: BlockProps) {
         fold={setFolded}
         tools={
           whole || !large.offered ? undefined : (
-            <LargeViewButton large={large} />
+            <>
+              <BlockToolsHint />
+              <LargeViewButton large={large} />
+            </>
           )
         }
       />
@@ -226,7 +230,9 @@ export function Statement({
               {allOpen ? "Collapse all" : "Expand all"}
             </button>
           )}
-          {tools !== undefined && <div className="ml-auto flex">{tools}</div>}
+          {tools !== undefined && (
+            <div className="ml-auto flex items-center gap-2">{tools}</div>
+          )}
         </div>
       )}
       <div className="mb-pl-frame">

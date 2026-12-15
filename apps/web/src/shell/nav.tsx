@@ -490,6 +490,7 @@ function useSettingsLinks() {
     groups: settingsGroups(
       me?.may_admin === true || me?.kind === "anonymous",
       me?.kind === "anonymous",
+      me?.may_open_secrets === true,
     )
       .map((group) => ({
         ...group,

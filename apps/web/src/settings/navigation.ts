@@ -9,6 +9,7 @@ import {
   Database,
   Gauge,
   KeyRound,
+  LockKeyhole,
   Link2,
   Plug,
   Settings2,
@@ -77,6 +78,13 @@ const READER_PAGES: readonly { heading: string; page: SettingsPage }[] = [
   },
 ];
 
+/** Shown to whoever the profile says may open it, admin or not, never in the demo. */
+const SECRETS_PAGE: SettingsPage = {
+  to: "/settings/secrets",
+  label: "Secrets",
+  icon: LockKeyhole,
+};
+
 /**
  * Admin pages that serve a signed-in admin only: the api answers neither
  * their screen nor their data to the anonymous demo, which has no example of
@@ -89,7 +97,11 @@ const PEOPLE_ONLY: ReadonlySet<string> = new Set(["/admin/usage"]);
  * page shows only to a reader its route would serve: admin pages to admins and
  * the demo, less the demo's PEOPLE_ONLY.
  */
-export function settingsGroups(mayAdmin: boolean, demo = false) {
+export function settingsGroups(
+  mayAdmin: boolean,
+  demo = false,
+  mayOpenSecrets = false,
+) {
   const admin = ADMIN_SETTINGS.map(({ heading, pages }) => ({
     heading,
     pages: pages
@@ -109,6 +121,9 @@ export function settingsGroups(mayAdmin: boolean, demo = false) {
       pages: [
         ...(mayAdmin
           ? (admin.find((group) => group.heading === heading)?.pages ?? [])
+          : []),
+        ...(heading === "Workspace" && mayOpenSecrets && !demo
+          ? [SECRETS_PAGE]
           : []),
         ...READER_PAGES.filter((reader) => reader.heading === heading).map(
           ({ page }) => page,

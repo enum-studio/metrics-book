@@ -17,7 +17,12 @@ import {
 } from "../../test/model-tests-fixture.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
-import { createModelTestsService, opaqueTestId } from "./model-tests.js";
+import {
+  createModelTestsService,
+  FOLD,
+  FOLD_ANY,
+  opaqueTestId,
+} from "./model-tests.js";
 
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -438,4 +443,32 @@ it("takes the build time from the dbt build step, and no run without a step for 
     counts: { ...zero, pass: 10 },
   });
   expect(answer.latest_build?.run_id).not.toBe(runs.latest);
+});
+
+it("folds a plain ASCII name as the whole fold does, and any other name with it", async () => {
+  const { rows } = await migrator.query<{ name: string; same: boolean }>(
+    `select name, ${FOLD("name")} is not distinct from ${FOLD_ANY("name")} as same
+       from (select chr(code) as name from generate_series(1, 127) code
+             union all
+             select chr(a) || 'x_' || chr(b) from generate_series(32, 126) a, generate_series(32, 126) b
+             union all
+             select unnest($1::text[])) names`,
+    [
+      [
+        "",
+        "Order_ID",
+        "ORDER_id.Amount",
+        // A dotted capital I, a final sigma, a sharp s, the Kelvin sign and a
+        // letter with a combining mark, beside ASCII.
+        "\u0130D",
+        "\u039f\u0394\u039f\u03a3",
+        "stra\u00dfe",
+        "\u212a_id",
+        "cafe\u0301",
+        null,
+      ],
+    ],
+  );
+  expect(rows.length).toBeGreaterThan(9_000);
+  expect(rows.filter((row) => !row.same)).toEqual([]);
 });

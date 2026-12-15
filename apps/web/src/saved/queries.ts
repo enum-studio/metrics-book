@@ -56,6 +56,17 @@ export function refusalText(error: unknown, otherwise: string): string {
   return suggestion ? `${error.message} ${suggestion}` : error.message;
 }
 
+/** The pins the api keeps for one person (PIN_LIMIT in its services/pins.ts). */
+export const PIN_LIMIT = 50;
+
+/** The refusal of a change that needs several pins, before its first write. */
+export const pinLimitReached = () =>
+  new ApiError(
+    409,
+    "pins.limit",
+    `You can keep up to ${String(PIN_LIMIT)} pins. Unpin something from your home first.`,
+  );
+
 /** The folders as a tree: each with the depth it sits at, parents before children. */
 export function folderRows(folders: readonly SavedFolder[]) {
   const rows: { folder: SavedFolder; depth: number }[] = [];

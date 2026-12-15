@@ -379,7 +379,9 @@ def test_a_value_set_for_jobs_is_listed_as_set_and_no_file_holds_it_in_the_clear
 
     assert result.exit_code == 0, result.output
     listed = json.loads(mb("list", "--json").stdout)
-    assert {"name": NAME, "set": True, "required": True} in listed["containers"]["jobs"]
+    [entry] = [each for each in listed["containers"]["jobs"] if each["name"] == NAME]
+    assert isinstance(entry.pop("position"), int)
+    assert entry == {"name": NAME, "set": True, "required": True}
     assert (tree / "shop" / "secrets" / "jobs.enc.yaml").is_file()
     assert files_holding(tree, terminal.value) == []
 

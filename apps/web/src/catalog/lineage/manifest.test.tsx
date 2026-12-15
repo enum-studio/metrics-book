@@ -21,7 +21,8 @@ it("shows every fact the model declares", () => {
   expect(shown).toMatch(/Contract enforced\s+Yes/u);
   expect(shown).toMatch(/Version\s+2/u);
   expect(shown).toMatch(/Deprecation date\s+1 Mar 2027/u);
-  expect(shown).toMatch(/Grain\s+One row per invoice/u);
+  // The page opens with it, so it is not said twice.
+  expect(shown).not.toContain("One row per invoice");
   expect(shown).toMatch(/Primary key\s+invoice_id\s*,\s*line/u);
 });
 

@@ -482,7 +482,8 @@ private detail in either.
   reads none of its targets and sets none, whatever role sets targets. The
   targets of all metrics share one column in the plan mart, which keeps its own
   tag. Tag a metric that has targets, and give its targets a tagged column of
-  their own there.
+  their own there. `mb check` warns where it can trace the gap
+  (`policy_tags.target_untagged`), and its suggestion says how to close it.
 - The catalog sync runs the same check after each build. A column it refuses
   is locked in the catalog and refused to every caller, admins included, with
   `policy_tags.lineage_untagged`, the column, the upstream tagged column and
@@ -970,6 +971,24 @@ sections:
       - kpi_tiles: {metrics: [number_of_orders]}
 ```
 
+Explain a number with a `hint:`, never with a paragraph between blocks: on the
+page, on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`,
+`map`, `profit_and_loss` or `custom` block. The reader opens it from a small (?)
+beside the title; `get_page` and the Markdown export print it as a quote, and
+PDF, PowerPoint and previews leave it out. One to three sentences of Markdown with
+`[[metric]]` links, at most 400 characters (`pages.hint_too_long`); on a section
+it needs a `title` (`pages.hint_needs_title`). `prose` is for `kind: guide`:
+`pages: {prose_blocks: guides_only}` in `conventions.yml` makes `mb check` refuse
+it elsewhere with `pages.prose_block`.
+
+```yaml
+sections:
+  - title: Retention by months since the first order
+    hint: Each row compares customers who have had time to reach that month.
+    blocks:
+      - table: {rows: cohorts.months_since_first_order, columns: [cohort_retention_rate]}
+```
+
 A file named `[partner].yml` is an entity page whose parameter names one
 semantic dimension. `mb page list --json` lists the paths and parameters.
 List it in a `shell.yml` group like any page, its path quoted:
@@ -1186,9 +1205,11 @@ report that prints on one A4 page, draw it as one `custom` block with
 `Download PDF` button instead of the Export menu.
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
 from a click, `Anfra.block.open(key)` opens the page for the key at its own
-address with the page's filters. The block names only the key. `mb check`
-refuses a link that is not an entity page of the project
-(`pages.unknown_page`).
+address with the page's filters. The block names only the key. To open
+more than one kind of page, list the others in `links:` and call
+`Anfra.block.open(key, "people/[member]")` with the page written exactly as
+declared; any other page is refused. `mb check` refuses a link or a link in
+`links` that is not an entity page of the project (`pages.unknown_page`).
 
 ### The Metrics Book
 

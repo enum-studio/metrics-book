@@ -256,6 +256,32 @@ describe("with NODE_ENV=test and ALLOW_DEV_SIGN_IN=1, the dev sign-in", () => {
     expect(withoutDevRule).not.toContain(EMAIL_DOMAIN);
   });
 
+  it("prefills the dev address past its claim's date only once it was accepted", async () => {
+    const email = "dev@metrics-book.test";
+    const prefilled = async () =>
+      (await (await app.request("/sign-in")).text()).includes(
+        `value="${email}"`,
+      );
+    const madeDaysAgo = async (days: number, state: string) => {
+      const { rowCount } = await migrator.query(
+        `update access_assignment set created_at = now() - $1 * interval '1 day',
+           expires_at = now() - ($1 - 7) * interval '1 day'
+         where email = $2 and provider = 'dev' and state = $3`,
+        [days, email, state],
+      );
+      expect(rowCount).toBe(1);
+    };
+    await madeDaysAgo(8, "pending");
+    expect(await prefilled()).toBe(false);
+    await madeDaysAgo(1, "pending");
+    expect(await prefilled()).toBe(true);
+
+    const signedIn = await signIn(app, "/api/auth/dev/sign-in", email);
+    expect(signedIn.status).toBe(200);
+    await madeDaysAgo(8, "active");
+    expect(await prefilled()).toBe(true);
+  });
+
   it("is registered", () => {
     const paths = Object.values(auth.api).map((endpoint) => endpoint.path);
     expect(paths).toContain("/dev/sign-in");

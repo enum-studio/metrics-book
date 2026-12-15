@@ -84,15 +84,18 @@ import {
 import type { ReportVisibility } from "./reports.js";
 import { definitionTexts, firstSentence, metricText } from "./metric-text.js";
 import {
-  MODEL_METRICS_STATEMENT,
+  MODEL_BUILDS_STATEMENT,
   MODELS_STATEMENT,
+  SHOWN_COLUMNS_STATEMENT,
 } from "./catalog-models-sql.js";
 import {
   type ModelFilter,
   type FolderReadme,
   type ModelFolderAnswer,
   type ModelListAnswer,
-  type ModelsRow,
+  metricsByModel,
+  type ModelBuildRow,
+  type ModelNodeRow,
   modelFolder,
   modelList,
   placeModels,
@@ -106,7 +109,7 @@ import {
   invalidPolicyTagRefusal,
   TAG_POLICIES_STATEMENT,
 } from "./query-masking.js";
-import { snapshotReader } from "./catalog-graph.js";
+import { catalogGraph, snapshotReader } from "./catalog-graph.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import {
   areaOfMetric,
@@ -307,13 +310,15 @@ export const CATALOG_STATEMENTS = {
  * The statements a snapshot answers from the kept catalog graph's rows: each
  * reads only catalog_node and catalog_edge, whose writes the catalog change
  * record follows, so its rows depend on the catalog and its parameters alone
- * (catalog_security_test.ts checks the list).
+ * (catalog-graph_security_test.ts checks the list).
  */
 export const KEPT_STATEMENTS: ReadonlySet<string> = new Set([
   ...Object.values(CATALOG_STATEMENTS),
   TREE_STATEMENT,
   TREE_MODELS_STATEMENT,
   TAG_POLICIES_STATEMENT,
+  MODELS_STATEMENT,
+  SHOWN_COLUMNS_STATEMENT,
   ...KEPT_POLICY_TAG_STATEMENTS,
 ]);
 
@@ -980,21 +985,28 @@ function catalogService(
       (principal.kind === "person" ||
         (principal.kind === "anonymous" &&
           deps.allowAnonymousModelPaths === true));
-    const { rows } = await db.query<ModelsRow>(MODELS_STATEMENT, [
+    const { rows } = await db.query<ModelNodeRow>(MODELS_STATEMENT, [
       allowed[0],
-      mayReadModelData(principal, deps.allowAnonymousModelPaths === true),
     ]);
-    const metrics = new Map(
-      rows.length === 0
-        ? []
-        : (
-            await db.query<{ model_id: string; metrics: number }>(
-              MODEL_METRICS_STATEMENT,
-              [allowed[0], rows.map((row) => row.id)],
-            )
-          ).rows.map((row) => [row.model_id, row.metrics]),
-    );
+    // Builds and tests are read per request; the two catalog reads are kept.
+    const builds =
+      rows.length > 0 &&
+      mayReadModelData(principal, deps.allowAnonymousModelPaths === true)
+        ? (
+            await db.query<ModelBuildRow>(MODEL_BUILDS_STATEMENT, [
+              rows.map((row) => row.id),
+              rows.map((row) => row.name),
+              rows.map((row) => row.unique_id),
+              (
+                await db.query<{ folded: string }>(SHOWN_COLUMNS_STATEMENT, [
+                  allowed[0],
+                ])
+              ).rows.map((row) => row.folded),
+            ])
+          ).rows
+        : [];
     return placeModels(rows, {
+      builds: new Map(builds.map((row) => [row.id, row])),
       // The repository wraps the dbt project in transform/; folders start at dbt_project.yml.
       fileOf: (row) =>
         canReadPaths && row.can_describe_all
@@ -1002,7 +1014,7 @@ function catalogService(
           : undefined,
       text: await metricText(db, allowed),
       summary: firstSentence,
-      metrics,
+      metrics: metricsByModel(await catalogGraph(db), allowed),
     });
   }
 

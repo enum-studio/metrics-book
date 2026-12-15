@@ -83,6 +83,69 @@ def test_quiet_query_is_success_but_stale_transform_exits_one(
         assert render.report_result(original).ok
 
 
+@pytest.mark.parametrize("strict", [False, True])
+def test_a_secrets_report_is_printed_and_never_decides_the_exit_code(
+    strict: bool,
+) -> None:
+    render = importlib.import_module("metrics_book.ops.render")
+    external = {
+        "code": "external_check",
+        "field": "monitoring.external_check_url",
+        "value": "https://status.example.com",
+        "rule": "Recorded.",
+        "passed": True,
+        "suggestion": "None.",
+        "evidence": "measured",
+    }
+
+    def secrets(value: int | None, evidence: str) -> list[dict[str, object]]:
+        return [
+            {
+                **external,
+                "code": "secret_report",
+                "field": field,
+                "value": value,
+                "passed": value == 0,
+                "evidence": evidence,
+            }
+            for field in ("secret_manifest", "secret_rotation")
+        ]
+
+    # A forged report can say anything: nothing missing, much missing, or nothing.
+    for observed in (
+        secrets(0, "measured"),
+        secrets(41, "measured"),
+        secrets(None, "missing"),
+        secrets(3, "stale"),
+    ):
+        data = {
+            "as_of": "2026-12-15T12:00:00Z",
+            "git_sha": "a" * 40,
+            "items": [],
+            "checks": [external, *observed],
+            "next_cursor": None,
+        }
+        original = remote_result(data, status_code=200, request_id="recorded")
+        result = render.report_result(original, fail_checks=True, strict=strict)
+        assert result.ok and result.refusals == ()
+        assert [check.passed for check in result.checks[1:]] == [
+            each["passed"] for each in observed
+        ]
+        text = render.render_report(result)
+        assert "secret_manifest" in text and "secret_rotation" in text
+        # Another check that fails beside them still does.
+        failing = {**external, "code": "ops_health", "passed": False}
+        assert not render.report_result(
+            remote_result(
+                {**data, "checks": [external, failing, *observed]},
+                status_code=200,
+                request_id="recorded",
+            ),
+            fail_checks=True,
+            strict=strict,
+        ).ok
+
+
 def test_remote_cells_escape_controls_without_changing_json(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

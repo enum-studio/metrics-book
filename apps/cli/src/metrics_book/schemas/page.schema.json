@@ -24,6 +24,16 @@
       "type": "string",
       "minLength": 1
     },
+    "hint": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "patternErrorMessage": "a hint holds text",
+      "description": "A short explanation, at most 400 characters, that a reader opens from a small (?) beside the title: what a filter does not apply to, what a category means, why a recent month reads low. Markdown as in prose, with [[metric]] links and /catalog/terms/<name> links. An agent reads it with the page; a PDF or PowerPoint leaves it out.",
+      "examples": [
+        "The latest month reads low until every [[number_of_orders]] has synced."
+      ]
+    },
     "kind": {
       "enum": ["dashboard", "guide"],
       "default": "dashboard"
@@ -105,6 +115,7 @@
             "type": "string",
             "minLength": 1
           },
+          "hint": { "$ref": "#/properties/hint" },
           "blocks": {
             "type": "array",
             "items": {
@@ -192,6 +203,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -326,6 +338,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -437,6 +450,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1090,6 +1104,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1208,6 +1223,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1287,6 +1303,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1577,6 +1594,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "script": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$"
@@ -1602,6 +1620,18 @@
           "minLength": 1,
           "description": "The entity page the block may open, such as stores/[store]. From a click, the script calls Anfra.block.open(key) and the app opens that page for the key, keeping the page's filters.",
           "examples": ["stores/[store]"]
+        },
+        "links": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "More entity pages the block may open, beside link. The script names one of them with Anfra.block.open(key, page), page being the declared page exactly as written here, such as people/[member]; any other page is refused. Anfra.block.open(key) opens link.",
+          "examples": [["people/[member]", "venues/[venue]"]]
         },
         "width": {
           "enum": ["full", "half", "third"],

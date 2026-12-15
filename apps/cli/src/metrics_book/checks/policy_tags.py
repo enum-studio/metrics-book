@@ -16,11 +16,12 @@ offline on the dev profile, run only when some column carries a tag.
 
 Each refusal is a finding line (checks/findings.py). Each declassification is a
 finding with code `policy_tags.declassified`, which does not fail the check.
+Neither does a warning: a note narrowed or a budget split by a tagged dimension,
+and a tagged metric whose targets are published in an untagged column.
 """
 
 import argparse
 import json
-import re
 import sys
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from pathlib import Path
@@ -69,6 +70,8 @@ from metrics_book.project.policy_tags import (
     read_document,
 )
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, AmlReadError, read_repo
+from metrics_book.semantic_rules.tagged_fields import Read, TaggedFields
+from metrics_book.semantic_rules.writes import target_metrics
 from metrics_book.verify.roles import FUNCTIONAL_ROLES
 
 SHAPE = (
@@ -94,10 +97,6 @@ AML_TYPES = {
 }
 
 Finding = dict[str, object]
-# The mart an AML model reads, as its table_name names it.
-MART_TABLE = re.compile(r'"marts"\."([^"]+)"|marts\.([A-Za-z0-9_]+)')
-# A column a semantic field reads from its model's table.
-SOURCE_COLUMN = re.compile(r'#SOURCE\."?(\w+)')
 
 
 def project_of(path: Path) -> Path | None:
@@ -337,36 +336,20 @@ def findings(root: Path) -> Iterator[Finding]:
         yield from lineage_findings(root, lineage, columns)
         yield from _later_run_unread(root, lineage, columns)
     yield from _declassifications(root, names, declassifying, lineage)
-    tags_of = _dimension_tags(names, columns, blocks, lineage)
-    yield from _narrow_by_tagged(root, names, tags_of)
-    yield from _value_order_tagged(root, tags_of)
+    fields = _tagged_fields(names, columns, blocks, lineage)
+    yield from _narrow_by_tagged(root, names, fields.dimension_tags)
+    yield from _value_order_tagged(root, fields.dimension_tags)
+    yield from _targets_untagged(root, declared, fields)
 
 
-def _dimension_tags(
+def _tagged_fields(
     names: Collection[str],
     columns: list[DbtColumn],
     blocks: Iterable[AmlBlock],
     lineage: Lineage | None,
-) -> Callable[[str], set[str]]:
-    """Reads a dimension's policy tags: its own `policy:` tag, or one a column
-    it reads declares or inherits and does not declassify. A dimension no
-    #SOURCE reference ties to a column takes every tag of its mart, as the
-    catalog sync reads it."""
-    every = list(blocks)
-    models = {block.name: block for block in every if block.kind == "model"}
-    # A dimension written in a dataset goes by its model's name, and by the
-    # dataset's where metric_values.yml gives a bare one. Two datasets may each
-    # write one of the same name, so a name takes the tags of them all.
-    dimensions: dict[str, list[AmlField]] = {}
-    for block in every:
-        for field in block.fields:
-            if field.kind == "dimension":
-                for owner in {block.name, field.model or block.name}:
-                    dimensions.setdefault(f"{owner}.{field.name}", []).append(field)
-    by_owner: dict[str, dict[str, DbtColumn]] = {}
-    for column in columns:
-        if column.kind == "model":
-            by_owner.setdefault(column.owner, {})[column.name.lower()] = column
+) -> TaggedFields:
+    """The semantic fields with the tags of the columns they read: each one a
+    column declares or inherits and does not declassify."""
 
     def carried(column: DbtColumn) -> set[str]:
         declassified = set(meta_declassify(column.meta))
@@ -376,32 +359,7 @@ def _dimension_tags(
             if tag in names and tag not in declassified
         }
 
-    def tags_of(dimension: str) -> set[str]:
-        owner = dimension.partition(".")[0]
-        return {
-            tag
-            for field in dimensions.get(dimension, ())
-            for tag in field_tags(field, field.model or owner)
-        }
-
-    def field_tags(field: AmlField, model: str) -> set[str]:
-        block = models.get(model)
-        table = MART_TABLE.search(block.table_name or "") if block else None
-        mart = by_owner.get((table.group(1) or table.group(2)) if table else model, {})
-        read = SOURCE_COLUMN.findall(field.definition or "")
-        if field.definition is None:
-            read = [field.name]
-        found = (
-            [mart[name.lower()] for name in read if name.lower() in mart]
-            if read
-            else list(mart.values())
-        )
-        tags = {tag for tag in aml_tags(field.tags) if tag in names}
-        for column in found:
-            tags |= carried(column)
-        return tags
-
-    return tags_of
+    return TaggedFields(names, columns, blocks, carried)
 
 
 def _value_order_tagged(
@@ -565,6 +523,183 @@ def _split_by_findings(
             )
             finding["severity"] = "warning"
             yield finding
+
+
+def _withholds(tag: str, spec: Mapping[str, Any], read: Read, type: str | None) -> bool:
+    """Whether a tag hides the value of a metric that reads a tagged column so,
+    as the API answers a reader without the tag. The total of an `allowed`
+    column and the count of a `count_only` one are shown, and so are their
+    targets. An expression over the column and a filter on it are refused
+    whatever the tag allows, and a filter on its aggregate unless it is
+    `allowed` (apps/api/src/semantic/masked-plan.ts)."""
+    aggregates = spec.get("aggregates")
+    kind = AML_TYPES.get((type or "number").lower(), type)
+    if mask_name(spec.get("mask")) == "deny" or aggregates == "deny":
+        return True
+    if mask_fits(spec.get("mask"), kind) is not True:
+        return True
+    if aggregates == "allowed":
+        return not read.aggregate
+    return (
+        aggregates != "count_only" or read.use == "filter" or read.aggregate != "count"
+    )
+
+
+def _target_types(
+    root: Path, blocks: Iterable[AmlBlock]
+) -> Iterator[tuple[str, set[str], bool]]:
+    """Each record type whose records are targets, one value for a metric and a
+    period: its file, the bare names of its metrics and whether a chain
+    publishes them. Last, every metric with a `plan_` metric."""
+    records = root / "records"
+    for path in sorted(records.glob("*.yml")) if records.is_dir() else ():
+        try:
+            document = yaml.safe_load(path.read_text())
+        except (OSError, yaml.YAMLError):
+            continue  # The records check refuses a file it cannot read.
+        attach = document.get("attach") if isinstance(document, dict) else None
+        if not isinstance(attach, dict) or attach.get("date") != "period":
+            continue
+        listed = attach.get("metrics")
+        if listed == "any":
+            names = {field.name for _, field in target_metrics(list(blocks))}
+        elif isinstance(listed, list):
+            names = {str(name).rpartition(".")[2] for name in listed}
+        else:
+            continue
+        file = path.relative_to(root).as_posix()
+        yield file, names, document.get("publish") is True
+    # A plan may come from another source than records.
+    names = {
+        field.name
+        for block in blocks
+        for field in block.fields
+        if field.kind == "metric"
+    }
+    planned = {name for name in names if f"plan_{name}" in names}
+    yield "semantic", planned, False
+
+
+def _targets_untagged(
+    root: Path, declared: Mapping[str, Mapping[str, Any]], fields: TaggedFields
+) -> Iterator[Finding]:
+    """Warns on each metric a policy tag withholds whose targets are published
+    in a mart column without that tag. The API withholds the metric's
+    `plan_` metrics with it, but a query written against the column follows the
+    column's own tag (docs/decisions/budgets.md)."""
+    if not declared:
+        return
+    types = list(_target_types(root, fields.blocks))
+
+    def published(metric: str) -> set[Read]:
+        """The columns `plan_<metric>` takes its value from."""
+        return {
+            read
+            for plan, block in fields.metrics(f"plan_{metric}")
+            for read in fields.reads(plan, block)
+            if read.column and read.use == "value" and not read.counted
+        }
+
+    # A metric without a plan metric has its published targets beside the rest.
+    shared = {
+        read for _, names, _ in types for name in names for read in published(name)
+    }
+    # Some of those may hold one metric's targets alone, which carry its tag.
+    shared = {read for read in shared if not read.tags} or shared
+    seen: set[str] = set()
+    for records, names, publishes in types:
+        for name in sorted(names - seen):
+            withheld = {
+                tag
+                for metric, block in fields.metrics(name)
+                for read in fields.reads(metric, block)
+                for tag in read.tags
+                if _withholds(tag, declared[tag], read, metric.type)
+            }
+            plans = fields.metrics(f"plan_{name}")
+            if not withheld or not (plans or publishes):
+                continue
+            seen.add(name)
+            missing: dict[str, set[str]] = {}
+            for read in published(name) if plans else shared:
+                # Which column a `<mart>.*` is cannot be told, nor its tags.
+                carried = set() if read.column.endswith(".*") else read.tags
+                hiding = {tag for tag in carried if _hides_total(declared[tag])}
+                # A tag that cannot hide a total has another do it.
+                missing.setdefault(read.column, set()).update(
+                    tag
+                    for tag in withheld - hiding
+                    if not hiding or _hides_total(declared[tag])
+                )
+            metric, block = (plans or fields.metrics(name))[0]
+            for column, tags in sorted(missing.items()):
+                if tags:
+                    yield _target_untagged(
+                        root,
+                        records,
+                        name,
+                        metric,
+                        block,
+                        column,
+                        sorted(tags),
+                        sorted(tag for tag in tags if _hides_total(declared[tag])),
+                    )
+
+
+def _hides_total(spec: Mapping[str, Any]) -> bool:
+    """Whether a tag can sit on an amount and hides its sum: one that allows
+    aggregates shows every reader the targets, summed by day."""
+    if mask_name(spec.get("mask")) == "deny":
+        return True
+    fits = mask_fits(spec.get("mask"), "number") is True
+    return fits and spec.get("aggregates") != "allowed"
+
+
+def _target_untagged(
+    root: Path,
+    records: str,
+    name: str,
+    field: AmlField,
+    block: AmlBlock,
+    column: str,
+    tags: list[str],
+    hiding: list[str],
+) -> Finding:
+    file = field.path.relative_to(root).as_posix()
+    mart, _, shared = column.rpartition(".")
+    listed = ", ".join(tags)
+    noun = "tags" if len(tags) > 1 else "tag"
+    source = f"plan_{name}" if records == "semantic" else records
+    tagged = (
+        f"meta: {{ policy_tags: [{', '.join(hiding)}] }}"
+        if hiding
+        else "a tag of its own, such as one with mask: deny and aggregates: deny, "
+        f"since {listed} cannot hide a sum of numbers,"
+    )
+    finding = _finding(
+        root,
+        file,
+        field.start_line,
+        codes.POLICY_TAGS_TARGET_UNTAGGED,
+        f"{name} carries the policy {noun} {listed} and takes targets "
+        f"({source}), which are published in {column} "
+        + (f"without the {noun}" if hiding else "with no tag that hides them"),
+        f"{file}:{block.name}.{field.name}",
+        column,
+        "A metric's targets are withheld with its value, but a query written "
+        "against the plan mart follows the tags of the column alone. Any reader "
+        "of the dataset can read these targets there. A warning: it does not "
+        "fail the check.",
+        f"Move the SQL of {mart} to an int_ model, with the tests on its targets, "
+        f"and select {mart} from it, with the targets of {name} in a column of "
+        f"their own, such as {name}_target_value"
+        + (". " if shared == "*" else f", and {shared} null on their rows. ")
+        + f"Tag that column with {tagged} and read it in plan_{name}. Keep the "
+        f"models above {mart} out of datasets and syncs: they still hold these "
+        "targets.",
+    )
+    finding["severity"] = "warning"
+    return finding
 
 
 def guarded_lineage(

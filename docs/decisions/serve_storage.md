@@ -53,15 +53,26 @@ How publish makes them:
    The worker refuses with `publish.served_tables` unless that is exactly the
    recorded marts: the same `create table` statements and row counts, and no
    view, macro, index, sequence, type, constraint, comment or other schema.
-6. The size and SHA-256 go in `.publication.json`, and the generation installs
-   by one rename. The manifest then names the new file.
+6. The size and SHA-256 go in `.publication.json`, with the file's device, inode,
+   size, mtime and ctime from right after the copy, and the generation installs by
+   one rename. The manifest then names the new file.
 
 None of this holds the serving lock, and nothing switches until all of it is
 done, so readers stay on the old run meanwhile. A failure at any step refuses
 the publish and leaves the old run served.
 
 When a kept run is served again, by a rollback, a restore or a start, the worker
-hashes the whole file against the record first. A file that is missing, changed,
+checks the file against the record first. A file whose device, inode, size, mtime
+and ctime are the recorded ones is served without reading it. Every write, chmod,
+link, copy and restore moves the ctime, and no container can set it back. Any
+other file is hashed whole. Until 15 December 2026 every start hashed it, and no
+chart loaded meanwhile: half a minute for 8 GB, on deploys that changed no data.
+What this gives up: a disk that returns other bytes without a write is no longer
+noticed at a start or a rollback. A file restored or written by an older core has no matching
+state, so every start hashes it until the next publish. This stops being right if marts move to storage that does not
+keep a ctime, or if another identity than the worker's gets to write them.
+
+A file that is missing, changed,
 linked, writable by others or not alone in its folder is never named in the
 manifest: DuckDB replays a `.wal` beside a file it opens. The run's views
 answer instead, from the sealed Parquet: the right numbers, slower. The worker

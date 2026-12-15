@@ -222,6 +222,11 @@ def statuses(
     manifest: SecretsManifest, provider: SecretsProvider
 ) -> dict[str, list[dict[str, object]]]:
     by_container: dict[str, list[dict[str, object]]] = {}
+    # The place of each in catalog/secrets.json, which audit rows name a secret by.
+    positions = {
+        secret.name: position
+        for position, secret in enumerate(manifest.secrets, start=1)
+    }
     for container in CONTAINERS:
         held = (
             provider.names(container)
@@ -231,6 +236,7 @@ def statuses(
         by_container[container] = [
             {
                 "name": secret.name,
+                "position": positions[secret.name],
                 "set": secret.name in held,
                 "required": secret.required,
                 **({"held_by": secret.held_by} if secret.held_by else {}),
@@ -607,7 +613,9 @@ def set_secret(
 def list_secrets(json_output: JsonOption = False) -> None:
     """Show every name stack.yml needs, the core's and secrets.yml's, per container.
 
-    Says whether each is set or missing. Never a value.
+    Says whether each is set or missing. Never a value. --json adds each secret's
+    position: an audit row of the Secrets section names a secret by its position at
+    the row's commit, so run this at that commit to tell which one it was.
 
     Example: mb secrets list --json
     """
