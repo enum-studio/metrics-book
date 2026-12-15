@@ -325,7 +325,11 @@ it("sorts by another metric, either way", async () => {
 
 it("filters by any metric's range", async () => {
   await show();
+  const list = document.querySelector(".city-scroll");
+  if (list) list.scrollTop = 400;
   await press("Filters");
+  // Else the sliders open above what is in sight.
+  expect(list?.scrollTop).toBe(0);
   await set("Lowest Store rating", "1");
   expect(cards().map((card) => card.slice(0, 5))).toEqual(["Cedar", "Birch"]);
   expect(named("Filters, 1 on")).toBeDefined();

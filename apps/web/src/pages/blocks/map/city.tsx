@@ -465,6 +465,7 @@ export function City({
     words === ""
       ? `${capped ? "At least " : ""}${found.length.toLocaleString()} in view`
       : `${found.length.toLocaleString()} found`;
+  const cut = still && found.length > listed.length;
   return (
     <div
       ref={root}
@@ -668,7 +669,12 @@ export function City({
                   aria-expanded={filtering}
                   data-on={limited > 0 ? "" : undefined}
                   onClick={() => {
-                    if (!filtering) onFilters();
+                    if (!filtering) {
+                      onFilters();
+                      // The open sliders scroll with the list, from its top.
+                      const list = panel.current?.querySelector(".city-scroll");
+                      if (list) list.scrollTop = 0;
+                    }
                     setFiltering(!filtering);
                   }}
                 >
@@ -717,7 +723,9 @@ export function City({
               )}
               <p className="city-count">
                 {still && <strong>{metricName}</strong>}
-                {count}
+                {cut
+                  ? `${count}, first ${String(listed.length)} listed`
+                  : count}
                 {notes !== "" && !still && <Hint text={notes} />}
               </p>
               {notes !== "" && still && <p className="city-note">{notes}</p>}

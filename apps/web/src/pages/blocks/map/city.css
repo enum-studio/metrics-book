@@ -687,7 +687,7 @@
   opacity: 0.55;
 }
 /* A print or a preview keeps the map and the numbers, not what is pressed,
-   and holds its whole list: nothing scrolls on paper. */
+   and is as high as the rows it lists: nothing scrolls on paper. */
 .city[data-still] :is(.city-views, .city-zoom, .city-search, .city-sort) {
   display: none;
 }
