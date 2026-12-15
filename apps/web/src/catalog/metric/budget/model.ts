@@ -270,7 +270,7 @@ export function lockReason(
 ): string | null {
   if (notOwner !== null) return notOwner;
   if (isClosed(period, now))
-    return "Closed: this period starts before the current month. Change it in a pull request that names the metric in expected_changes.";
+    return "Closed: this period starts before the current month. Its target changes through a pull request that says the number will change.";
   const [other] = held;
   if (other !== undefined) {
     const grain = other.attach_grain as RecordGrain;

@@ -13,6 +13,7 @@ import {
   signIn,
 } from "../../test/service-account.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
+import { provenValues } from "../../test/metric-values-proof.js";
 import { logger } from "../../test/log-sink.js";
 import {
   addRecordWriter,
@@ -1470,6 +1471,7 @@ async function taggedNote(customer: string, year: string) {
 const maskedService = (
   types: CatalogRecordType[],
   catalog: DatasetCatalog = open,
+  queries?: ReturnType<typeof provenValues>,
 ) =>
   createRecordService({
     store,
@@ -1479,6 +1481,7 @@ const maskedService = (
     pool,
     audit,
     maskingKey: NARROW_KEY,
+    ...(queries && { queries }),
   });
 const maskedApp = (
   built: ReturnType<typeof build>,
@@ -1804,13 +1807,15 @@ it("names a conflicting budget by id, grain and dates, never by any record's spl
     record_types: types,
   });
   const built = build([]);
+  // The budget's own value carries no tag: the metric is proved open.
+  const values = provenValues({ pool, authorizer: real });
   const app = createApp({
     pool,
     auth: built.auth,
     logger,
     gitSha: "test",
     apiKeys: apiKeyRuntime(pool),
-    recordService: maskedService(types),
+    recordService: maskedService(types, open, values),
     actionService: createActionService({
       actions,
       recordTypes: types,
@@ -1820,6 +1825,7 @@ it("names a conflicting budget by id, grain and dates, never by any record's spl
       audit,
       records: recordStore,
       catalog: open,
+      queries: values,
     }),
   });
   const plain = await signIn(built, ["viewer", "finance_budget_owner"]);

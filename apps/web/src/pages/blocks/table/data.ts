@@ -42,6 +42,7 @@ import {
 import type { PageFilters } from "../../filters";
 import { scopedInput, type Parameter } from "../types";
 import type { PageViewer } from "../../viewer";
+import { isLocked, LOCKED_TEXT } from "../../../shell/states";
 import {
   pagePart,
   partKey,
@@ -495,7 +496,9 @@ export const tableQuery = (
             // never kept as the table's answer.
             signal.throwIfAborted();
             if (!refusedTotal(error)) throw error;
-            totalsMissing = tableRowsRefused(error.message);
+            totalsMissing = tableRowsRefused(
+              isLocked(error) ? LOCKED_TEXT : error.message,
+            );
           }
         const formats = Object.fromEntries(
           metrics.map((column, index) => [

@@ -776,6 +776,15 @@ it("keeps the shown rows when the query of their total is refused, and says why"
   expect(answer.totalsMissing).toBe(
     "No total of these rows: The row rule could not be proved.",
   );
+  joinedDatasets([], {
+    code: "policy_tags.lineage_untagged",
+    message: "Field sales.net reaches a tag it does not declare.",
+  });
+  expect(
+    (await new QueryClient().query(joinedTable("rows"))).totalsMissing,
+  ).toBe(
+    "No total of these rows: Locked until your data team confirms who may see this data.",
+  );
   joinedDatasets([], { code: "unavailable", message: "Try again." }, 503);
   await expect(
     new QueryClient().query(joinedTable("rows")),

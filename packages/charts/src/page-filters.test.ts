@@ -7,6 +7,7 @@ import {
   segmentKey,
   trendComparisonName,
   trendRanges,
+  unfinishedStep,
   type FilterSearch,
   type ShellFilter,
 } from "./page-filters.js";
@@ -17,6 +18,28 @@ it("reads a guide's last 90 days against the same days a year before", () => {
     comparison: { start: "2025-09-02", end: "2025-11-30" },
   });
 });
+
+it.each([
+  // Today is Wednesday 9 December: its day, week and month are still running.
+  ["month_to_date", "2026-12-09", "day", "2026-12-09", "running"],
+  ["month_to_date", "2026-12-09", "day", "2026-12-08", null],
+  ["month_to_date", "2026-12-09", "week", "2026-12-07", "running"],
+  ["month_to_date", "2026-12-09", "week", "2026-11-30", null],
+  ["year_to_date", "2026-12-09", "month", "2026-12-01", "running"],
+  // The week's last day is today, and today is not over.
+  ["last_30_days", "2026-12-13", "week", "2026-12-07", "running"],
+  // A period that is over: its last month is whole, its last week is cut.
+  ["last_month", "2026-11-30", "month", "2026-11-01", null],
+  ["last_month", "2026-11-30", "week", "2026-11-30", "cut"],
+  ["yesterday", "2026-12-08", "day", "2026-12-08", null],
+] as const)(
+  "under %s to %s, says of the %s of %s: %s",
+  (period, end, grain, step, said) => {
+    expect(
+      unfinishedStep(step, grain, { period, range: { start: end, end } }),
+    ).toBe(said);
+  },
+);
 
 it("steps a leap day back to the last day of February", () => {
   expect(guideRanges("2028-02-29")).toEqual({
