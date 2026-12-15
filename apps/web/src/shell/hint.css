@@ -44,7 +44,7 @@
   font-size: var(--type-ui);
   line-height: 1.5;
   font-weight: 400;
-  letter-spacing: normal;
+  letter-spacing: var(--label-tracking);
   text-align: start;
   text-transform: none;
   white-space: normal;
