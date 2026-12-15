@@ -7,7 +7,14 @@ import {
   useParams,
 } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type KeyboardEvent,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { byTier } from "@metrics-book/charts";
 import { treeQuery, type Tree } from "../api/catalog";
 import { type Domain, nestedDomains, REST } from "../catalog/folders";
@@ -25,6 +32,10 @@ type Group = {
   groups: Group[];
   leaves: Leaf[];
 };
+type Opened = [
+  Record<string, boolean>,
+  Dispatch<SetStateAction<Record<string, boolean>>>,
+];
 /** What a tree starts with: folders, rows outside any folder, or both. */
 type Level = Pick<Group, "groups" | "leaves">;
 type Term = Tree["terms"][number];
@@ -51,7 +62,8 @@ const domainGroup = ({ key, label, domains, items }: Domain): Group => ({
 
 /** A term's folders, named and ordered as the Terms page lists them. */
 const termGroup = ({ key, label, domains, items }: Domain<Term>): Group => ({
-  key,
+  // Apart from the metrics' folder of the same domain, which opens on its own.
+  key: `terms:${key}`,
   label,
   groups: domains.map(termGroup),
   // By id: a name may belong to more than one term, an id to one.
@@ -66,19 +78,21 @@ const termGroup = ({ key, label, domains, items }: Domain<Term>): Group => ({
 });
 
 /** When nothing names a folder, the rows stand alone, as on the section's page. */
-const inFolders = (groups: Group[]): Level => {
-  const [only] = groups;
-  return groups.length === 1 && only?.key === REST
-    ? only
-    : { groups, leaves: [] };
+const inFolders = <Item,>(
+  domains: Domain<Item>[],
+  group: (domain: Domain<Item>) => Group,
+): Level => {
+  const [only] = domains;
+  return domains.length === 1 && only?.key === REST
+    ? group(only)
+    : { groups: domains.map(group), leaves: [] };
 };
 
 /** The sections of the catalog whose side panel reads the catalog's tree. */
 const PANELS = {
   metrics: {
     label: "Metrics",
-    level: (tree: Tree) =>
-      inFolders(nestedDomains(tree.domains).map(domainGroup)),
+    level: (tree: Tree) => inFolders(nestedDomains(tree.domains), domainGroup),
   },
   datasets: {
     label: "Datasets",
@@ -93,7 +107,7 @@ const PANELS = {
   },
   terms: {
     label: "Terms",
-    level: (tree: Tree) => inFolders(termFolders(tree.terms).map(termGroup)),
+    level: (tree: Tree) => inFolders(termFolders(tree.terms), termGroup),
   },
 } satisfies Record<string, { label: string; level: (tree: Tree) => Level }>;
 
@@ -165,12 +179,14 @@ function SectionTree({
   label,
   shown,
   current,
+  opened: [toggled, setToggled],
 }: {
   label: string;
   shown: Level;
   current: string | undefined;
+  /** The groups the reader opened or closed, by key. */
+  opened: Opened;
 }) {
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [focused, setFocused] = useState<string>();
   const root = useRef<HTMLUListElement>(null);
   const holders = holdersOf(shown.groups, current);
@@ -326,6 +342,8 @@ function SectionTree({
 export function CatalogTree({ section }: { section: keyof typeof PANELS }) {
   const tree = useQuery(treeQuery);
   const current = useCurrentNode();
+  // Kept here, so a folder is still open on the way back from another section.
+  const opened = useState<Record<string, boolean>>({});
   // A failed background refetch keeps the tree already drawn.
   if (tree.data === undefined)
     return tree.error === null ? (
@@ -335,19 +353,24 @@ export function CatalogTree({ section }: { section: keyof typeof PANELS }) {
     );
   const { label, level } = PANELS[section];
   const shown = level(tree.data);
-  // An empty list leaves the panel out; the page says there are none.
-  if (shown.groups.length + shown.leaves.length === 0) return null;
+  const empty = shown.groups.length + shown.leaves.length === 0;
+  // An empty list leaves the panel out; the page says there are none. A list
+  // cut short may have lost them all, so it still says that.
+  if (empty && !tree.data.truncated) return null;
   return (
     <nav aria-label={`${label} navigation`}>
       <p className={NAV_HEADING}>
         {shown.groups.length > 0 ? "Folders" : label}
       </p>
-      <SectionTree
-        key={section}
-        label={label}
-        shown={shown}
-        current={current}
-      />
+      {!empty && (
+        <SectionTree
+          key={section}
+          label={label}
+          shown={shown}
+          current={current}
+          opened={opened}
+        />
+      )}
       {tree.data.truncated && (
         <p className="px-2 pt-2 text-meta text-ink-muted">
           Not everything is listed here. Use search to find the rest.
@@ -361,6 +384,7 @@ export function CatalogTree({ section }: { section: keyof typeof PANELS }) {
 export function ReportsTree() {
   const reports = useQuery(reportsQuery);
   const { _splat: path = "" } = useParams({ strict: false });
+  const opened = useState<Record<string, boolean>>({});
   if (reports.data === undefined)
     return reports.error === null ? (
       <Loading what="reports" />
@@ -373,6 +397,7 @@ export function ReportsTree() {
         label="Reports"
         shown={{ groups: reportGroups(reports.data), leaves: [] }}
         current={`report:${path}`}
+        opened={opened}
       />
     </nav>
   );

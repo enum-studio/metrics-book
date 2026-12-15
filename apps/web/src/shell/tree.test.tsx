@@ -267,17 +267,16 @@ describe("the catalog tree", () => {
     expect(
       Array.from(main.querySelectorAll("a"), (link) => link.textContent),
     ).toEqual([
-      "Catalog",
+      "Metrics",
+      "Terms",
       // Guides holds the core's guides, so it shows in every project.
       "Guides",
-      "Pages",
-      "Metrics",
       "Datasets",
       "dbt models",
       "Data sources",
       "Reverse ETL",
-      "Terms",
       "Policy tags",
+      "Catalog",
     ]);
     expect(
       Array.from(
@@ -541,6 +540,32 @@ describe("the catalog tree", () => {
     expect(document.querySelector("aside")?.textContent).not.toContain(
       "Reference",
     );
+  });
+
+  it("keeps a folder open on the way back from another section", async () => {
+    const { router } = await open("/catalog/metrics", {
+      ...TREE,
+      terms: TREE.terms.map((term) => ({ ...term, domain: "sales" })),
+    });
+    act(() => {
+      item("Sales").focus();
+    });
+    press("Enter");
+    expect(item("Sales").getAttribute("aria-expanded")).toBe("true");
+
+    await act(() => router.navigate({ to: "/catalog/terms" }));
+    // The terms' folder of the same domain opens on its own.
+    expect(item("Sales").getAttribute("aria-expanded")).toBe("false");
+    await act(() => router.navigate({ to: "/catalog/metrics" }));
+    expect(item("Sales").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("says so when the catalog was cut short before the section's rows", async () => {
+    await open("/catalog/terms", { ...TREE, terms: [], truncated: true });
+    expect(
+      document.querySelector('nav[aria-label="Terms navigation"]')?.textContent,
+    ).toContain("Not everything is listed here.");
+    expect(document.querySelector("aside [role=tree]")).toBeNull();
   });
 
   it("opens a term's folder on the term's page", async () => {

@@ -13,7 +13,6 @@ import {
   Book,
   BookMarked,
   BookOpen,
-  PanelsTopLeft,
   ChevronRight,
   FileCode2,
   House,
@@ -58,7 +57,7 @@ import {
 } from "./theme";
 import { HelpLink } from "../guides/help-link";
 import { GUIDES_TITLE, useGuidesPlace } from "../guides/place";
-import { ShellPages, useRailPreference } from "../pages/rail";
+import { ShellPages, TeamMenu, useRailPreference } from "../pages/rail";
 import { CatalogTree, NAV_HEADING, ReportsTree } from "./tree";
 import { PolicyTagsNav } from "../catalog/policy-tags/nav";
 import { DataSourcesNav, ReverseEtlNav } from "./pipeline-navigation";
@@ -326,7 +325,6 @@ function NavItem({
 
 const SECTION_ICONS = {
   "/catalog": BookOpen,
-  "/catalog/pages": PanelsTopLeft,
   "/catalog/metrics": Sigma,
   "/catalog/datasets": Layers,
   "/catalog/models": FileCode2,
@@ -441,8 +439,8 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
                 )}
               </NavItem>
             </li>,
-            // Guides, which holds the Metrics Book, comes right after Catalog.
-            item.to === "/catalog" && guidesOn && guidesItem,
+            // Guides, which holds the Metrics Book, comes right after Terms.
+            item.to === "/catalog/terms" && guidesOn && guidesItem,
           ])}
         {open && !catalogOn && guidesOn && guidesItem}
       </ul>
@@ -451,8 +449,9 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
 }
 
 /**
- * The navigation of the section the reader is in, and of no other. The catalog's
- * own page lists every area itself, so it has none.
+ * The navigation of the section the reader is in, and of no other. What belongs
+ * to the catalog as a whole has none: its own page, which lists every area
+ * itself, a metric's or a dataset's lineage, and a report's page in the catalog.
  */
 function SectionNav() {
   const path = useLocation({ select: ({ pathname }) => pathname });
@@ -788,6 +787,11 @@ function NavContent({
             </div>
           )}
           <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2">
+            {sectionOn(ui, "pages") && (
+              <div className="pt-2 empty:hidden">
+                <TeamMenu compact={compact} />
+              </div>
+            )}
             <ul className="flex flex-col pt-2">
               {sectionOn(ui, "home") && (
                 <li>

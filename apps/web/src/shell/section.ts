@@ -5,15 +5,14 @@ import { nodeId } from "../catalog/lineage/node-id";
  * belongs to on narrow screens, and the left column marks it as current.
  */
 export const RESOURCE_SECTIONS = [
-  { to: "/catalog", label: "Catalog" },
-  { to: "/catalog/pages", label: "Pages" },
   { to: "/catalog/metrics", label: "Metrics" },
+  { to: "/catalog/terms", label: "Terms" },
   { to: "/catalog/datasets", label: "Datasets" },
   { to: "/catalog/models", label: "dbt models" },
   { to: "/catalog/data-sources", label: "Data sources" },
   { to: "/catalog/reverse-etl", label: "Reverse ETL" },
-  { to: "/catalog/terms", label: "Terms" },
   { to: "/catalog/policy-tags", label: "Policy tags" },
+  { to: "/catalog", label: "Catalog" },
 ] as const;
 
 export type ResourceSection = (typeof RESOURCE_SECTIONS)[number];
@@ -59,7 +58,8 @@ export function resourceSection(
     return find("/catalog/data-sources");
   if (node !== undefined && nodeId(node).startsWith("dbt_model:"))
     return find("/catalog/models");
-  return RESOURCE_SECTIONS.findLast(
+  // Catalog comes last, so a section inside it is found before it.
+  return RESOURCE_SECTIONS.find(
     ({ to }) => path === to || path.startsWith(to + "/"),
   );
 }
