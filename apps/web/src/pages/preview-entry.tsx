@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { startTheme, chooseTheme } from "../shell/theme";
 import { previewParameters } from "../reports/preview-parameters";
+import { MAP_PLACE } from "./blocks/map/place";
 import { KitSpecimenPage } from "./kit-specimen";
 import { PagePreview } from "./preview-page";
 import { previewRoot } from "./preview-root";
@@ -24,9 +25,12 @@ if (location.pathname === "/kit-preview") {
 } else {
   const parameters = previewParameters(location.search, "page");
   chooseTheme(parameters.theme);
+  const place = parameters.filters?.[MAP_PLACE];
   createRoot(root).render(
-    previewRoot(client, () => (
-      <PagePreview client={client} parameters={parameters} />
-    )).element,
+    previewRoot(
+      client,
+      () => <PagePreview client={client} parameters={parameters} />,
+      typeof place === "string" ? place : undefined,
+    ).element,
   );
 }

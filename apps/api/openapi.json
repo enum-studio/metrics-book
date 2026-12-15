@@ -25005,7 +25005,7 @@
     },
     "/api/v1/map-tiles": {
       "get": {
-        "description": "The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show credit on every map drawn from them.",
+        "description": "The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show every entry of credits on each map drawn from them.",
         "operationId": "get_map_tiles",
         "parameters": [],
         "responses": {
@@ -25065,20 +25065,24 @@
                       },
                       "type": "array"
                     },
-                    "credit": {
-                      "additionalProperties": false,
-                      "description": "The credit a map drawn from these tiles must show.",
-                      "properties": {
-                        "label": {
-                          "type": "string"
+                    "credits": {
+                      "description": "Who made the map. A map drawn from these tiles must show all of them, in this order, each linked to its url.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "format": "uri",
+                            "type": "string"
+                          }
                         },
-                        "url": {
-                          "format": "uri",
-                          "type": "string"
-                        }
+                        "required": ["label", "url"],
+                        "type": "object"
                       },
-                      "required": ["label", "url"],
-                      "type": "object"
+                      "minItems": 1,
+                      "type": "array"
                     },
                     "names": {
                       "description": "Districts of the places the pages name, the largest first. Rank 1 is a district, rank 2 a smaller neighbourhood.",
@@ -25122,7 +25126,7 @@
                       "description": "The stored set, for the path of its tiles. Null until the map_tiles job has stored one."
                     }
                   },
-                  "required": ["version", "areas", "names", "credit"],
+                  "required": ["version", "areas", "names", "credits"],
                   "type": "object"
                 }
               }

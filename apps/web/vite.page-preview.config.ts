@@ -30,6 +30,11 @@ export default defineConfig({
     outDir: "dist/page-preview",
     emptyOutDir: true,
     assetsInlineLimit: 0,
-    rolldownOptions: { input: "page-preview.html" },
+    rolldownOptions: {
+      input: "page-preview.html",
+      // It only returns its argument. Once blocks load in chunks of their own,
+      // the bundler cannot see that, and would keep queries nothing here asks.
+      treeshake: { manualPureFunctions: ["queryOptions"] },
+    },
   },
 });

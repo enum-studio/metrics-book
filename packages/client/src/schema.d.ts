@@ -1046,7 +1046,7 @@ export interface paths {
     };
     /**
      * Get the stored street map: its version, areas and districts
-     * @description The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show credit on every map drawn from them.
+     * @description The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show every entry of credits on each map drawn from them.
      */
     get: operations["get_map_tiles"];
     put?: never;
@@ -13619,12 +13619,12 @@ export interface operations {
               maxzoom: number;
               minzoom: number;
             }[];
-            /** @description The credit a map drawn from these tiles must show. */
-            credit: {
+            /** @description Who made the map. A map drawn from these tiles must show all of them, in this order, each linked to its url. */
+            credits: {
               label: string;
               /** Format: uri */
               url: string;
-            };
+            }[];
             /** @description Districts of the places the pages name, the largest first. Rank 1 is a district, rank 2 a smaller neighbourhood. */
             names: {
               lat: number;

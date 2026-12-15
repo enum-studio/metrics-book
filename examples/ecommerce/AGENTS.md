@@ -1130,7 +1130,9 @@ with no street-level detail. `places` gives streets: 1 to 30 entries such as
 `{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`, each side 0.01 to 5
 degrees (`pages.map_places`). The map opens on the first. The `map_tiles` job fetches the tiles from
 OpenStreetMap data after the deploy and the stack serves them, so a page loads nothing from another site.
-Every signed-in reader can read the bounds and district names of all listed places, so list no secret location. Markdown and
+Every signed-in reader can read the bounds and district names of all listed places, so list no secret location.
+`image` names a dimension of the map's dataset holding a small photo of each point as text, such as
+`data:image/webp;base64,...`, for the list beside a map with `places`; keep it in a model of its own. Markdown and
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
 
