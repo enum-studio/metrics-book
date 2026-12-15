@@ -51,6 +51,7 @@ import {
   type Grain,
   type Point,
 } from "./data";
+import { BlockToolsHint } from "../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "./large-view";
 import { BlockEmpty, BlockFailure } from "./state";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
@@ -501,6 +502,7 @@ export default function Trend(props: BlockProps) {
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center gap-2 self-end">
         {viewSwitch}
+        <BlockToolsHint />
         <LargeViewButton large={large} disabled={!drawn} />
       </div>
       {metrics.length > CHOICES && (

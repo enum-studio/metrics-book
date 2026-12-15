@@ -537,12 +537,13 @@ export function createQuestions(deps: {
       if (person) return { kind: "person", assignee: person.id };
     }
     // A team is a role someone can hold: a curated team home, or a role of an
-    // active assignment. A tag naming no such role would reach nobody.
+    // active assignment. A tag naming no such role would reach nobody. The
+    // expires_at of an assignment is its invitation's: once accepted, the
+    // person keeps the role after that date (access_person).
     if (owner !== null && TEAM.test(owner)) {
       const { rows: known } = await client.query<{ found: boolean }>(
         `select exists(select from team_home where role=$1)
-          or exists(select from access_assignment where state='active' and $1=any(roles)
-            and (expires_at is null or expires_at>now())) as found`,
+          or exists(select from access_assignment where state='active' and $1=any(roles)) as found`,
         [owner],
       );
       if (known[0]?.found === true) return { kind: "team", assignee: owner };

@@ -17,6 +17,7 @@ import { treeQuery } from "../../../api/catalog";
 import { LineView, type Line } from "../../../charts/line";
 import { Select } from "../../../shell/page";
 import { brandQuery } from "../../../shell/brand";
+import { Hint } from "../../../shell/hint";
 import { ErrorState, Loading } from "../../../shell/states";
 import { pointsText, sentence } from "../../../shell/text";
 import { MetricFailure } from "../../values/page";
@@ -32,7 +33,6 @@ import {
   type TargetGroup,
   type TargetRow,
 } from "./grid";
-import { Hint } from "./hint";
 import {
   buildModel,
   dimensionOf,
@@ -1476,7 +1476,9 @@ export function BudgetView({
             </div>
           </>
         )}
-        {budget.can_set && <Hint text={howTo(budget, hasPlan, percent)} />}
+        {budget.can_set && (
+          <Hint about="setting targets">{howTo(budget, hasPlan, percent)}</Hint>
+        )}
       </div>
       {editing && (
         <p className="text-ui text-ink-muted">

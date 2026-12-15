@@ -219,6 +219,14 @@ Postgres, only the change check. After a change, readers that arrive while
 another loads the graph share that load under the same rule a kept graph is
 served by.
 
+The model list is answered the same way: which models the caller sees, which
+columns' tests count for them and how many metrics read each model come from
+the kept rows and graph, per visibility. Builds and test results are not part
+of the catalog and change with every run, so `MODEL_BUILDS_STATEMENT` reads
+them on each request. A model counts as not built when the last run tried it
+and it failed or was skipped, or when no run ever built it. A run builds only
+what changed, so a model it left alone is not a failure.
+
 A person's request rarely reads the graph whole. The api reads it at start
 and asks every 2 s whether the catalog changed (`keepCatalogGraphWarm`), so
 a catalog sync is loaded about 2 s after it lands, plus the read itself. A

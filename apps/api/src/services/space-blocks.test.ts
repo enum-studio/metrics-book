@@ -36,3 +36,14 @@ it("keeps the key stored for a block without a limited figure", () => {
     createHash("sha256").update('["kpi_tiles",["shop.orders"]]').digest("hex"),
   );
 });
+
+it("keeps a saved block's key when its hint is written or changed", () => {
+  const hinted = {
+    kpi_tiles: {
+      ...tiles(whole).kpi_tiles,
+      hint: "Counts [[shop.orders]].",
+      hint_metrics: [whole],
+    },
+  };
+  expect(blockKey(hinted)).toBe(blockKey(tiles(whole)));
+});

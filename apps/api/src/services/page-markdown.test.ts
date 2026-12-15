@@ -76,7 +76,7 @@ import type { MetricEdges } from "./catalog.js";
 import type { PageRead, PageReadOptions } from "./page-read.js";
 import type { AlertService } from "./alerts.js";
 import type { PageAsk } from "./page-plan.js";
-import { ServiceError } from "./service-error.js";
+import { notFound, ServiceError } from "./service-error.js";
 
 type AlertAnswer = Awaited<ReturnType<AlertService["evaluate"]>>[number];
 
@@ -729,6 +729,53 @@ it("tells a capped map's total as a lower bound", async () => {
     ],
   });
   expect(text).toContain("of more than 5,000 points by net_sales.");
+});
+
+it("writes a hint as a quote under the title or above the block it explains", async () => {
+  const { markdown } = reader();
+  const text = await markdown(principal, {
+    ...page,
+    hint: "Read it monthly.",
+    sections: [
+      {
+        title: "Sales",
+        hint: "First line.\n\nSecond, on [[net_sales]].",
+        blocks: [
+          { prose: { text: "Shown prose" } },
+          { kpi_tiles: { metrics: [ref], hint: "Before VAT." } },
+        ],
+      },
+    ],
+  });
+  expect(text).toMatch(/^# .+\n[^>]*\n> Read it monthly\.\n/u);
+  expect(text).toContain(
+    "## Sales\n\n> First line.\n>\n> Second, on [[net_sales]].\n\nShown prose\n\n> Before VAT.\n\n|",
+  );
+  expect(text.match(/- net_sales \(`/g)).toHaveLength(1);
+});
+
+it("leaves out a hint that links a metric the caller may not see, and keeps what it explains", async () => {
+  const { markdown, dependencies } = reader();
+  const stored = dependencies.catalog.getMetric;
+  dependencies.catalog.getMetric = (as, input) =>
+    input.name === "secret_margin"
+      ? Promise.reject(notFound("metric_not_found"))
+      : stored(as, input);
+  const text = await markdown(principal, {
+    ...page,
+    hint: "See [[secret_margin]].",
+    sections: [
+      {
+        title: "Sales",
+        hint: "Leaves out [[secret_margin]].",
+        blocks: [
+          { kpi_tiles: { metrics: [ref], hint: "Not [[secret_margin]]." } },
+        ],
+      },
+    ],
+  });
+  expect(text).not.toContain("secret_margin");
+  expect(text).toContain("## Sales\n\n|");
 });
 
 it("does not read or describe blocks that omit Markdown", async () => {

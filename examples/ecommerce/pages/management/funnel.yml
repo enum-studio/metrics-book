@@ -47,9 +47,8 @@ sections:
             - cart_abandonment_rate
             - conversion_rate
   - title: Store visits and conversion
+    hint: Store conversion compares completed store orders with visits on the same dates. The site funnel counts sessions with a purchase.
     blocks:
-      - prose:
-          text: Store conversion compares completed store orders with visits on the same dates. The site funnel counts sessions with a purchase.
       - trend:
           grain: month
           annotations: false
