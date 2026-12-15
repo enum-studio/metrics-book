@@ -1085,6 +1085,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `state_baseline_missing`, `state_baseline_unreadable` and
+  `state_baseline_project_changed` added. A `state:` run refuses before it loads
+  or builds when it has nothing to compare with, and prints the command that builds
+  everything.
 - 2026-12-15: `policy_tags.target_untagged` added, a warning. A metric a policy
   tag withholds takes targets, and the plan mart publishes them in a column
   without that tag.

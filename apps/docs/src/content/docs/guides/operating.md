@@ -90,11 +90,11 @@ A `state:` run never turns into a full one. It refuses before it loads or builds
 
 | Code | Why |
 | --- | --- |
-| `state_baseline_missing` | Nothing has been published yet, or the last run by an older version built only part of the project. |
+| `state_baseline_missing` | Nothing has been published yet, or no run has a record to compare with: the last run by an older core built only part of the project, a later build failed or was stopped, a later build was never published, or `dbt_project.yml` or a package file changed since. |
 | `state_baseline_unreadable` | The saved manifest of the served run or of the latest build cannot be read. |
 | `state_baseline_project_changed` | `dispatch`, `quoting` or an `on-run-start` hook changed in `dbt_project.yml`, or a macro or `var` such a hook reads. Or an override of one of dbt's own macros changed, and the refusal names the macro. Each can change what any model returns. |
 
-An override of one of dbt's own macros is a macro of your project or a package with the same name, such as `create_table_as`, also with an adapter's prefix, or any materialization or incremental strategy. dbt can build any model with it. So after you add, change or remove one, or a macro or `var` it reads, a `state:` run stops and prints the command that builds everything. It never starts that build by itself. Run the printed command once, and `state:modified+` works again. If an incremental model must not keep rows the old macro wrote, add `"full_refresh": true` to it.
+An override of one of dbt's own macros is a macro of your project or a package with the same name, such as `create_table_as`, also with an adapter's prefix, or any materialization or incremental strategy. dbt can build any model with it. So after you add, change or remove one, or a macro or `var` it reads, a `state:` run stops and prints the command that builds everything. It never starts that build by itself. An override whose text holds the word `context` makes every macro edit stop the run, since it may look up any macro by a name it puts together. A named selection costs the comparison too, while `dispatch`, `quoting` or a hook setting differs from the last build. Run the printed command once, and `state:modified+` works again. If an incremental model must not keep rows the old macro wrote, add `"full_refresh": true` to it.
 
 A chain parses the project before it loads to find such a change, in its `dbt compare` step. With `"skip_load": true` the build's own `dbt select` step finds it.
 
@@ -104,11 +104,12 @@ Some changes count without a model's own file changing:
 
 - `generate_alias_name`, `generate_schema_name` and `generate_database_name`. A change builds the models whose name in the warehouse it changes.
 - The columns a `.yml` file declares, for a model whose code or macros read `model` or `graph`. Its own columns and those of the models and sources it reads count: their names, order, types, `meta` and tags, but not a description.
+- The tags a `.yml` file or `dbt_project.yml` gives a model, for a model whose code or macros read `model`, `graph` or `config.get('tags')`. A tag change on a model whose code reads none of them selects nothing.
 
 Some changes neither dbt nor the chain can see. Run a full chain after you change:
 
 - an environment variable a model reads
-- a `+tags` setting that a macro reads
+- a `+tags` setting that a macro reads through a name it puts together, such as `config.get(key)`
 - a column of a model that a macro finds through `graph` and the changed model does not `ref`
 - an `on-run-end` hook that rewrites a table
 

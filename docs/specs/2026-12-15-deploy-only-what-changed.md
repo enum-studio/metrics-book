@@ -54,9 +54,11 @@ Rules that keep this right:
    nodes whose code, or whose macros' code, reads `var(` join the selection.
 5. An edit to a node's configuration in `dbt_project.yml` needs no rule: dbt compares that
    itself. It sees no edit to `dispatch`, `quoting` or `on-run-start`, and each can change
-   what any model returns, so these stop the run (D2). Nor does it see an edit to `+tags`
-   that a macro reads. The operator guide names that one among the changes that need a full
-   run.
+   what any model returns, so these stop the run (D2). Nor does it see an edit to a node's
+   tags that code reads. A node's tags join the columns it is compared on, for code that
+   reads `model`, `graph` or `config.get('tags')`; a tag read through a key the code puts
+   together stays unseen, and the operator guide names it among the changes that need a
+   full run.
 
 So the baseline is missing only before a project's first published build.
 

@@ -373,6 +373,11 @@ def test_a_macro_a_model_finds_only_while_dbt_executes_counts(
         ("{{ tools.get('x') }}", True),
         ("{{ adapter.dispatch(name, 'tools') }}", True),
         ("{{ adapter.dispatch(macro_name='mask' ~ x) }}", True),
+        ("{% set d = adapter.dispatch %}", True),
+        ("{{ adapter['dispatch']('mask')(x) }}", True),
+        ("{{ render('{{ x }}') }}", True),
+        ("describe {{ relation.render() }}", False),
+        ("{{ adapter.dispatch('mask')(x) }}", False),
         ("{{ tools.mask(x) }} {{ adapter.dispatch('mask', 'tools')(x) }}", False),
         ("{{ adapter.dispatch(macro_name='mask', macro_namespace='tools') }}", False),
         ("select shops, my_context, raw.tools from {{ ref('x') }}", False),
@@ -507,6 +512,42 @@ def test_only_code_that_can_read_declared_columns_is_compared_on_them(
     assert dbt_select.names_in([code], dbt_select.COLUMNS_READ) is read
 
 
+@pytest.mark.parametrize(
+    ("code", "read"),
+    [
+        ("{{ model.tags }}", True),
+        ("{{ config.get('tags') }}", True),
+        ("{{ config.get('materialized') }}", False),
+        ("{{ config(materialized='table') }}", False),
+        ("select 1", False),
+    ],
+)
+def test_a_changed_tag_counts_for_code_that_reads_it_and_no_other(
+    parsed: Manifest, code: str, read: bool
+) -> None:
+    before = copy.deepcopy(parsed)
+    before["nodes"][STG_ITEMS]["raw_code"] = code
+    now = copy.deepcopy(before)
+    now["nodes"][STG_ITEMS]["tags"] = ["pii"]
+    assert left_out(after(before), now) == ({STG_ITEMS} if read else set())
+
+
+@pytest.mark.parametrize(
+    ("code", "read"),
+    [
+        ("{% set v = var %}", True),
+        ("{{ render('{{ var(x) }}') }}", True),
+        ("{{ context['var']('x') }}", True),
+        ("select variance, my_var", False),
+        ("describe {{ relation.render() }}", False),
+    ],
+)
+def test_code_that_can_reach_a_var_without_calling_it_reads_one(
+    code: str, read: bool
+) -> None:
+    assert dbt_select.names_in([code], dbt_select.VAR_CALL) is read
+
+
 def test_an_unchanged_template_project_has_nothing_to_build(
     tmp_path: Path, template_semantic_state: Path
 ) -> None:
@@ -628,6 +669,10 @@ def test_a_project_that_turns_warnings_into_errors_gets_an_empty_answer(
     shop.write("dbt_project.yml", PROJECT + f"flags: {flags}\n")
     assert set(shop.answer()[0] or ()) == EVERY
     assert shop.changed(after(shop.manifest())) == set()
+    # A build of no node gets the same way out, so dbt's warning that nothing
+    # matches stays a warning.
+    answer = json.loads((shop.root / "answer.json").read_text())
+    assert answer["quiet"] or answer["quiet_environment"]
 
 
 def test_dbt_gives_no_answer_for_a_project_it_cannot_parse(shop: Shop) -> None:
@@ -748,6 +793,23 @@ def test_settings_are_digests_of_what_dbt_does_not_compare(tmp_path: Path) -> No
     (tmp_path / "vars.yml").write_text("vars: {rate: 1}\n")
     package.write_text("name: tools\nvars: {depth: 1}\n")
     assert changed() == set()
+
+
+def test_a_package_with_no_hook_or_var_is_no_change_to_the_settings(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "dbt_project.yml").write_text(PROJECT)
+    before = baseline.project_settings(tmp_path)
+    plain = tmp_path / "dbt_packages" / "plain" / "dbt_project.yml"
+    plain.parent.mkdir(parents=True)
+    plain.write_text("name: plain\n")
+    assert baseline.project_settings(tmp_path) == before
+    plain.write_text("name: plain\nvars: {depth: 1}\n")
+    assert baseline.project_settings(tmp_path)["vars"] != before["vars"]
+    plain.write_text("name: plain\non-run-start: select 1\n")
+    now = baseline.project_settings(tmp_path)
+    assert now["on-run-start"] != before["on-run-start"]
+    assert now["vars"] == before["vars"]
 
 
 def test_aliases_share_settings_and_cannot_exhaust_the_worker(tmp_path: Path) -> None:

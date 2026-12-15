@@ -283,6 +283,10 @@ class Plan:
     building: tuple[str, ...] | None = None
     changed: tuple[str, ...] | None = None
     old_rows: tuple[str, ...] = ()
+    # Only for a build of no node: dbt warns that nothing matches, and a project's
+    # warn_error would turn that into a failure. A build of a node keeps its warnings.
+    quiet: tuple[str, ...] = ()
+    quiet_environment: Mapping[str, str] | None = None
 
 
 def rebuild_command(unique_id: str) -> str:
@@ -327,7 +331,13 @@ def ask_dbt(
     )
     return fields(
         read_json(answer),
-        {"nodes": dict, "hooks_changed": bool, "overrides_changed": list},
+        {
+            "nodes": dict,
+            "hooks_changed": bool,
+            "overrides_changed": list,
+            "quiet": list,
+            "quiet_environment": dict,
+        },
     )
 
 
@@ -444,7 +454,10 @@ def plan(
     assert building is not None
     known = set(synced) & manifest_mart_nodes(manifest).keys()
     if chosen:
-        refuse_synced_marts(sorted(known - set(building)))
+        try:
+            refuse_synced_marts(sorted(known - set(building)))
+        except RefusalError as refused:
+            raise refuse_step(context, SELECT_STEP, refused) from None
     if added := sorted(known - set(found["asked"] or ())):
         record["synced_marts_added"] = added
         print(f"transform: also building what a sync sends: {', '.join(added)}")
@@ -466,6 +479,14 @@ def plan(
         tuple(building),
         None if changed is None else tuple(changed),
         tuple(old_rows),
+        *(
+            (
+                tuple(str(flag) for flag in answered["quiet"]),
+                {str(k): str(v) for k, v in answered["quiet_environment"].items()},
+            )
+            if not building
+            else ()
+        ),
     )
 
 
@@ -576,8 +597,10 @@ def run(context: JobContext) -> None:
             "build",
             *shared,
             *planned.flags,
+            *planned.quiet,
             *(["--full-refresh"] if from_scratch else []),
         ]
+        build_environment = {**environment, **(planned.quiet_environment or {})}
         built: dict[str, object] = {"project_digest": project_digest(context)}
         if chosen:
             built["selection"] = planned.selected
@@ -623,7 +646,7 @@ def run(context: JobContext) -> None:
                 BUILD_STEP,
                 "dbt_build",
                 argv,
-                environment,
+                build_environment,
                 watch=FloorWatch(disks, floor),
             )
             context.warehouse.maintain_lake(context)

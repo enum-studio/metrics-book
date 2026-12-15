@@ -7128,8 +7128,9 @@ guard in Phase 7.
   its code calls to mask a column is overridden, or when that override is gone,
   also after a run that was never published or was rolled back. dbt lists only the
   macros a macro calls by name, so each word of a project's or a package's code that
-  names a macro counts too, and code that can put a name together (`context`, a
-  package's name used as a value, a dispatch of a computed name) counts as calling
+  names a macro counts too, and code that can put a name together (`context`, `render`, a
+  package's name used as a value, a dispatch of anything but one name in quotes, as
+  in `adapter['dispatch']`) counts as calling
   all of their macros. No code names the
   macros dbt builds every node with, such as `create_table_as`, a materialization
   or an incremental strategy. When a project or package overrides one of those
@@ -7138,7 +7139,9 @@ guard in Phase 7.
   builds nothing, and the served marts stay until a person runs the whole build it
   prints. A chain asks this before it loads, in its `dbt compare` step
   (`build_baseline_security_test.py`, `test_baseline.py`). An `on-run-end`
-  hook, an environment variable and a `+tags` setting a macro reads stay unseen:
+  hook, an environment variable and a tag a macro reads through a key it puts
+  together stay unseen; a node's tags are compared where its code reads `model`, `graph`
+  or `config.get('tags')`:
   the operating guide asks for a full chain after a change to one. The worker records the nodes a build is
   about to run before dbt starts, on every run, so a killed run leaves exactly
   those in doubt. Without both bundles the run refuses before it loads; it never

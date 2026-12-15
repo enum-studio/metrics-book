@@ -381,6 +381,9 @@ def test_a_partial_build_that_skips_a_synced_mart_is_refused(
         transform.run(context)
     assert refused.value.refusals[0].code == "partial_build_synced_mart_skipped"
     assert refused.value.refusals[0].value == FCT_ORDERS
+    # The refusal marks the select step, so a later run knows no build has a record.
+    (selected,) = steps(context.run_id)
+    assert (selected.name, selected.status) == ("dbt select", "failed")
     assert served_run(warehouse) == before
 
 
@@ -620,9 +623,7 @@ def test_a_chain_refuses_a_state_run_it_cannot_compare_before_loading(
     refusal = refused.value.refusals[0]
     assert refusal.code == code
     assert said in str(refusal.value)
-    assert (refusal.suggestion or "").endswith(
-        "mbr run chain --args '{\"skip_load\": true}'"
-    )
+    assert (refusal.suggestion or "").endswith("Build everything once: mbr run chain")
     assert steps(context.run_id) == []
     assert served_run(warehouse) == served
 

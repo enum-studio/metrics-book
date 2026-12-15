@@ -159,8 +159,13 @@ def project_settings(transform: Path) -> dict[str, str]:
         if path.parent == transform:
             root = document
         package = path.parent.name if path.parent != transform else ""
-        variables[package] = named.get("vars") or document.get("vars") or {}
-        hooks[package] = document.get("on-run-start") or []
+        # A package with neither has no entry, so adding or removing one is no change.
+        package_vars = named.get("vars") or document.get("vars") or {}
+        package_hooks = document.get("on-run-start") or []
+        if not package or package_vars:
+            variables[package] = package_vars
+        if not package or package_hooks:
+            hooks[package] = package_hooks
     return {
         "vars": digest(variables),
         "dispatch": digest(root.get("dispatch")),
@@ -258,8 +263,15 @@ class Baseline:
 
 def whole_command(context: JobContext) -> str:
     """The command that builds everything, from the loaded rows when a chain has
-    served before and would build from them."""
+    served before, would build from them, and either asked for that or has
+    already loaded: a run that was going to load may have new pipeline code."""
     if context.warehouse.current_run() is None:
+        return "mbr run chain"
+    loaded = context.connection.execute(
+        "select 1 from run_step where run_id = %s and kind = 'ops' and name = %s",
+        (context.run_id, load_job.LOAD_STARTED),
+    ).fetchone()
+    if context.args.get("skip_load") is not True and loaded is None:
         return "mbr run chain"
     try:
         load_job.refuse_unless_complete(context)

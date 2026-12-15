@@ -146,8 +146,7 @@ def refused_before_loading(runs: Runs, *names: str) -> None:
     assert refusal.code == "state_baseline_project_changed"
     assert all(name in str(refusal.value) for name in names)
     assert (refusal.suggestion or "") == (
-        "Nothing was loaded or built. Build everything once: "
-        "mbr run chain --args '{\"skip_load\": true}'"
+        "Nothing was loaded or built. Build everything once: mbr run chain"
     )
     (compared,) = steps(context.run_id)
     assert (compared.name, compared.status) == ("dbt compare", "failed")

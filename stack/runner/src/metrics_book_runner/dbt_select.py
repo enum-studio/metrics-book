@@ -51,7 +51,9 @@ if TYPE_CHECKING:
     from dbt.cli.main import dbtRunner
 
 # var("x") and var.has_var("x"), in SQL, a macro or a config.
-VAR_CALL = re.compile(r"\bvar\s*[(.]")
+# A bare `var` too, held in a variable, and `render` and `context`, which can
+# reach it by a name put together. relation.render() only writes a table's name.
+VAR_CALL = re.compile(r"\bvar\b|(?<![\w.])render\b|\bcontext\b")
 # dbt records a macro called only while it executes, as under `if execute`, in the
 # manifest of a run that built the node and in no other, so the names in the code
 # count beside the ones dbt recorded.
@@ -59,8 +61,8 @@ WORD = re.compile(r"\w+")
 # A lookup that can find a macro by a name the code puts together: in dbt's
 # context, or a dispatch of anything but one name in quotes.
 LOOKUP = (
-    r"\bcontext\b"
-    r"|\bdispatch\s*\(\s*(?!(?:macro_name\s*=\s*)?(?P<quote>['\"])\w+(?P=quote)\s*[,)])"
+    r"\bcontext\b|(?<![\w.])render\b"
+    r"|\bdispatch\b(?!\s*\(\s*(?:macro_name\s*=\s*)?(?P<quote>['\"])\w+(?P=quote)\s*[,)])"
 )
 # What dbt looks up by a name it makes from a node's configuration.
 LOOKED_UP = re.compile(
@@ -68,11 +70,14 @@ LOOKED_UP = re.compile(
 )
 # These only name a node's relation, which is compared itself.
 NAMING = re.compile(r"generate_(?:alias|schema|database)_name")
-# Code that can read declared columns. `model` does not count where it gives only
-# the node's identity, nor before a word no expression allows there, as in a
-# comment that says what "the model gives".
+# Code that can read declared columns or tags. `model` does not count where it gives
+# only the node's identity, nor before a word no expression allows there, as in a
+# comment that says what "the model gives". `config` counts where it reads the
+# tags: dbt's own macros read the rest of it in every node.
 COLUMNS_READ = re.compile(
-    r"\bgraph\b|\bmodel\b(?!\s*\.\s*(?:unique_id|name|resource_type|package_name)\b"
+    r"\bgraph\b"
+    r"|\bconfig\s*(?:\.\s*(?:get|require|meta_get)\s*\(|\[)\s*['\"]tags['\"]"
+    r"|\bmodel\b(?!\s*\.\s*(?:unique_id|name|resource_type|package_name)\b"
     r"|\s+(?!(?:and|else|for|if|in|is|not|or|recursive)\b)\w)"
 )
 # Prose about a column. Every other field counts, the ones a later dbt adds too.
@@ -101,6 +106,9 @@ def columns_of(manifest: Mapping[str, Any]) -> dict[str, list[Any]]:
             [name, {k: v for k, v in column.items() if k not in COLUMN_PROSE}]
             for name, column in (node.get("columns") or {}).items()
         ]
+        # The tags a yml file or the project gives a node, which code reads as
+        # model.tags or config.get("tags"). No column is named so.
+        + [["", sorted(str(tag) for tag in node.get("tags") or [])]]
         for section in ("nodes", "sources")
         for unique_id, node in manifest[section].items()
     }
@@ -324,16 +332,17 @@ def ask(runner: "dbtRunner", argv: list[str]) -> list[str] | None:
     return sorted({json.loads(line)["unique_id"] for line in answer.result})
 
 
-def warnings_stay_warnings() -> list[str]:
+def warnings_stay_warnings() -> tuple[list[str], dict[str, str]]:
     """The flags that keep a project's warn_error from failing a selection that
     names nothing. dbt has one way out of each of its two settings, and refuses
-    both at once."""
+    both at once. Also returned, for a build that selects nothing: the same flags
+    and environment."""
     from dbt.flags import get_flags
 
     if get_flags().WARN_ERROR:  # type: ignore[no-untyped-call]
         os.environ["DBT_ENGINE_WARN_ERROR"] = "false"
-        return []
-    return ["--warn-error-options", '{"error": []}']
+        return [], {"DBT_ENGINE_WARN_ERROR": "false"}
+    return ["--warn-error-options", '{"error": []}'], {}
 
 
 def main() -> None:
@@ -345,6 +354,8 @@ def main() -> None:
     nodes: dict[str, list[str] | None] = dict.fromkeys(request["queries"])
     hooks_changed = False
     overrides_changed: list[str] = []
+    quiet: list[str] = []
+    quiet_environment: dict[str, str] = {}
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
         parsed = dbtRunner().invoke(["parse", *shared])
@@ -358,7 +369,7 @@ def main() -> None:
             folder.mkdir()
             (folder / "manifest.json").write_text(json.dumps(manifest))
         runner = dbtRunner(manifest=parsed.result)
-        quiet = warnings_stay_warnings()
+        quiet, quiet_environment = warnings_stay_warnings()
         for name, flags in request["queries"].items():
             nodes[name] = ask(
                 runner,
@@ -376,6 +387,8 @@ def main() -> None:
                 "nodes": nodes,
                 "hooks_changed": hooks_changed,
                 "overrides_changed": overrides_changed,
+                "quiet": quiet,
+                "quiet_environment": quiet_environment,
             }
         )
     )
