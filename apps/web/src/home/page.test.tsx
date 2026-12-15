@@ -586,7 +586,7 @@ it("shows each section in order, each thing once", async () => {
     "/inbox",
   ]);
 
-  // Metric tiles first, the moved one as a tile with its menu, then the page in one line.
+  // Metric tiles first, the moved one as a tile with its menu, then the page as a card like Recent's.
   const pins = document.querySelector("[data-home-section=pins]");
   expect(
     [...(pins?.querySelectorAll("[data-pin]") ?? [])].map((tile) =>
@@ -598,9 +598,9 @@ it("shows each section in order, each thing once", async () => {
   expect(pins?.querySelector("[data-pin-gone]")?.textContent).toContain(
     "No longer available",
   );
-  expect(pins?.querySelector("[data-also-pinned]")?.textContent).toContain(
-    "Also pinnedProfit",
-  );
+  const page = pins?.querySelector("[data-also-pinned] li a");
+  expect(page?.textContent).toBe("Profit");
+  expect(page?.querySelector("svg")).not.toBeNull();
   expect(pins?.querySelectorAll("button[aria-haspopup=dialog]")).toHaveLength(
     3,
   );
