@@ -761,6 +761,19 @@ it("a failed scheduled run remains a failure despite success metrics", async () 
     false,
   );
 });
+it("a scheduled run stopped before publish says which column and the fix", async () => {
+  await greenDoctor();
+  const id = await seed("chain", "failed", 0, "schedule");
+  const message = "policy_tags.new_locks_held: visits.is_test: Tag it.";
+  await migrator.query(
+    "insert into run_step(run_id,name,kind,started_at,wall_ms,status,detail) values($1,'new_locks','lineage',now(),1,'failed',$2)",
+    [id, { message }],
+  );
+  expect(field(await health().doctor(reader), "schedule.chain")).toMatchObject({
+    passed: false,
+    suggestion: message,
+  });
+});
 it("stale inventory suppresses both slope and days until full", async () => {
   inventoryAge = 121;
   expect(filesystem(await health().disk(reader, requestId))).toMatchObject({

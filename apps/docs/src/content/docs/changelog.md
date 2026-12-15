@@ -7,7 +7,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+A chain no longer takes working pages down by locking their columns. When the
+policy tag check would lock a column that the served run answers and a field,
+metric, page or sync reads, the chain stops before publish with
+`policy_tags.new_locks_held`, and the served run keeps serving. The run's error
+names the column, what reads it and the fix, and `mb ops doctor` and the Ops page
+show it. The data stays as old as that run
+until you make it. A chain still publishes with its locks when the project
+protects more than it did: a column gained a tag or lost a declassify. This starts
+with the second chain after the upgrade.
 
 ## 0.5.14 (2026-12-15)
 
