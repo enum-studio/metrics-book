@@ -70,6 +70,11 @@ A linked folder in `terms/` is refused by the domains check and by
 `mb templates remove`, with what to do about it. Both ended with a traceback, as
 the domains check did on a broken link there.
 
+A PowerPoint export holds its page again. Since 0.5.0 every one came out as a
+single title slide without a title, because the exporter no longer found the
+page's sections. An export that cannot read the page now fails instead of
+giving an empty file.
+
 A column the policy tag check locks no longer takes other models down with it. A
 query is refused only when it reads the locked column of that model, and not when
 it reads another model's column of the same name. Where the api cannot tell which
