@@ -46,7 +46,7 @@ import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { streamedQueryResponse } from "../http/query-response.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { SemanticEngine } from "../semantic/engine.js";
-import { scalarAql } from "@metrics-book/charts/page-queries";
+import { scalarAql, tableTotalQuery } from "@metrics-book/charts/page-queries";
 import { createQueryAdmission } from "../semantic/query-admission.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
@@ -286,6 +286,18 @@ const DIRECT_PAGE: PageCatalog["pages"][number] = {
     },
   ],
 };
+// Gross sales by country with a Total of the shown rows: the read plans the
+// rows alone, and the browser asks for the total once it has their keys.
+const ROWS_TOTAL: PageCatalog["pages"][number] = {
+  ...page("sales/rows-total", "everyone", []),
+  sections: [
+    {
+      blocks: [
+        { table: { rows: COUNTRY_FIELD, columns: [GROSS], totals: "rows" } },
+      ],
+    },
+  ],
+};
 // An entity page for one market, finance's, with a tab open to everyone:
 // the tab is read for the same market and decided with its parent.
 const MARKET = "markets/[market]";
@@ -359,6 +371,7 @@ const pages: PageCatalog = {
       ],
     },
     page("sales/gross", "everyone", [GROSS]),
+    ROWS_TOTAL,
     {
       ...page("sales/gross-country", "everyone", [GROSS]),
       filters: ["period", "compare", "country"],
@@ -733,7 +746,7 @@ function services(
         limiter: createRateLimiter(pool),
       }),
     });
-  return { pageRead, pageService, app, sql, resultStore };
+  return { pageRead, pageService, app, sql, resultStore, queries };
 }
 
 /** Reads a page through the service, as the route runs it: its plan and every line. */
@@ -2808,6 +2821,72 @@ describe("each planned query", () => {
       ["trend:0:comparison", true],
       ["trend:0:current", true],
     ]);
+    for (const each of sql)
+      await expect(
+        verifyRowPlan(each, [{ ...COUNTRY, values: ["DK"] }], JOINS),
+      ).resolves.toBeUndefined();
+  });
+
+  it("plans no part of a total of the shown rows, whose query narrowed to their keys is decided, audited and row-ruled as any other", async () => {
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
+    );
+    const denmark = { ...person(["viewer"]), attributes: { markets: ["DK"] } };
+    const dimension = `dimension:${COUNTRY_FIELD}`;
+    await migrator.query(
+      "insert into catalog_node(id,kind,layer,name,attrs,datasets) values ($1,'dimension','semantic',$2,'{}'::jsonb,array['ecommerce_sales'])",
+      [dimension, COUNTRY_FIELD],
+    );
+    const { plan, lines } = await readLines(
+      denmark,
+      ROWS_TOTAL.path,
+      randomUUID(),
+      [COUNTRY],
+    ).finally(() =>
+      migrator.query("delete from catalog_node where id=$1", [dimension]),
+    );
+    // The total needs the rows' keys, so the read plans the rows alone.
+    expect(
+      plan.queries.flatMap((query) => query.parts.map(({ part }) => part)),
+    ).toEqual(["table"]);
+    const [table] = parts(lines);
+    if (table === undefined || !("answer" in table))
+      throw new Error("The table was not answered");
+    const { fields, records } = table.answer.result;
+    const keys = records.map(
+      (row) => row[fields.indexOf("shipping_country_code")],
+    );
+    expect(keys).toEqual(["DK"]);
+    // The browser's own query of the total: the page's input with the keys
+    // as one filter more. A key the rule hides adds nothing to it.
+    const { queries, sql } = services([COUNTRY]);
+    const { aql } = tableTotalQuery([GROSS.metric], {
+      date: null,
+      range: { start: "2026-01-01", end: "2026-12-31" },
+    });
+    const total = (values: string[]) =>
+      queries.queryDataset(denmark, {
+        dataset: GROSS.dataset,
+        aql,
+        input: {
+          filters: [{ field: COUNTRY_FIELD, operator: "is", values }],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+      });
+    const shown = await total(["DK"]);
+    const widened = await total(["DK", "SE", "NO"]);
+    expect(shown.result.records[0]?.[0]).not.toBeNull();
+    expect(widened.result).toEqual(shown.result);
+    for (const answer of [shown, widened]) {
+      const audited = await migrator.query<{ status: string }>(
+        "select status from audit_event where request_id::text=$1 and action='query' order by at",
+        [answer.request_id],
+      );
+      expect(audited.rows.map((row) => row.status)).toEqual(["decided", "ok"]);
+    }
+    expect(sql).toHaveLength(2);
     for (const each of sql)
       await expect(
         verifyRowPlan(each, [{ ...COUNTRY, values: ["DK"] }], JOINS),

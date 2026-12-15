@@ -50,8 +50,12 @@ import {
   tableHolds,
   TableJoinError,
   tableParts,
+  TABLE_ROWS_TOTAL_MAX,
+  tableRowsFilter,
   tableTotal,
+  tableTotalLabel,
   tableTotalQuery,
+  tableTotals,
   tableLabel,
   tableQuery,
   tableRecordKey,
@@ -679,6 +683,57 @@ describe("a table of several datasets", () => {
     expect(() => {
       refuseSharedKeyMask(undefined, "partner_id");
     }).not.toThrow();
+  });
+
+  it("reads which total a table asks for, and heads a total of its rows with their count", () => {
+    expect(
+      [true, "rows", false, undefined, "all", 1].map((totals) =>
+        tableTotals({ totals }),
+      ),
+    ).toEqual(["all", "rows", null, null, null, null]);
+    expect([undefined, 1, 16, 1000].map(tableTotalLabel)).toEqual([
+      "Total",
+      "Total of 1 row",
+      "Total of 16 rows",
+      "Total of 1,000 rows",
+    ]);
+  });
+
+  it("narrows a total to the shown rows' keys as data, and names why it cannot", () => {
+    const rows = [
+      { id: "a'; drop", n: 1 },
+      { id: 7 },
+      { id: "a'; drop" },
+      { id: true },
+    ];
+    expect(tableRowsFilter("partners.id", [], false)).toEqual({
+      filter: { field: "partners.id", operator: "is", values: [] },
+    });
+    expect(
+      tableRowsFilter(
+        "id",
+        rows.map(({ id }) => ({ id })),
+        false,
+      ),
+    ).toEqual({
+      filter: { field: "id", operator: "is", values: ["a'; drop", "7", true] },
+    });
+    expect(tableRowsFilter("id", rows, true)).toEqual({
+      missing: expect.stringContaining("masked") as unknown,
+    });
+    expect(tableRowsFilter("id", [{ id: "a" }, { id: null }], false)).toEqual({
+      missing: expect.stringContaining("no key") as unknown,
+    });
+    const many = Array.from({ length: TABLE_ROWS_TOTAL_MAX + 1 }, (_, id) => ({
+      id,
+    }));
+    expect(tableRowsFilter("id", many.slice(1), false)).toHaveProperty(
+      "filter.values.length",
+      TABLE_ROWS_TOTAL_MAX,
+    );
+    expect(tableRowsFilter("id", many, false)).toEqual({
+      missing: expect.stringContaining("at most 1,000 rows") as unknown,
+    });
   });
 
   it("totals a number and leaves a text or date metric empty", () => {

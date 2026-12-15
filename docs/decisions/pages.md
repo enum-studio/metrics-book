@@ -613,3 +613,42 @@ the footing proof skips them and they stand only at the top level.
 This stops being right when a statement needs lines that are not metrics,
 such as a manual adjustment or a budget line; those belong in the semantic
 layer as metrics first, not in the page file.
+
+## A Total of the shown rows
+
+A table's `totals` takes `rows` beside `true`. `totals: true` is each metric
+over everything the page's filters select, which is right when the rows are
+everything the filters select and wrong when the table's main dataset keeps
+fewer of them: a table of the partners that signed this month would total the
+visits of every partner. `totals: rows` is each metric over the rows the table
+shows. It is a new value, not a new default, so no existing page changes its
+numbers and no project needs a migration.
+
+The total is worked out again, never added up in the browser: each dataset
+that answers a metric column is asked for its metrics over the period with one
+page filter more, the row key `is` one of the shown rows' keys. A rate, a
+share or a distinct count over the rows is therefore the warehouse's. The
+filter is the page's structured `input`, the same kind as a filter bar value
+or an entity page's parameter, so the query goes through the query service as
+every other: Cerbos decides it, row rules and masking apply, and the audit
+records it. The keys are data, never AQL text.
+
+The keys are known only once the rows are read, so the page read plans no part
+of it. The browser sends the total's queries after its rows, through
+`/api/v1/query`, and the Markdown export (MCP `get_page`, PDF and PowerPoint)
+reads the table's rows whole and does the same. The page plan and `mb check`'s
+query count leave it out, since the read's limit of 40 is about the read.
+
+A filter holds at most 1,000 values, so a Total of the shown rows covers at
+most 1,000 rows. Past that, the table shows no Total row and says to narrow
+the period or a filter; a public demo table, cut at 2,000 rows, has none. A
+row without a key cannot be named by the filter, and a key masked for the
+reader is not the value a filter compares with, so both also leave the total
+out with a reason rather than show a number over other rows. Search narrows
+rows in the browser and does not change the total, which is headed with the
+rows it covers (`Total of 16 rows`) on the screen, in the CSV and in
+Markdown. Segments are refused with it, as with `totals: true`.
+
+This stops being right if tables routinely show more than 1,000 rows that
+need a total, or if anfra lets a query name the rows another query returned;
+then the read should plan the total as a dependent part on the server.

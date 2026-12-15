@@ -359,6 +359,12 @@ export const partNames = {
   tableColumns: (dataset: string) => `table:${dataset}`,
   /** A table's Total row for the metrics one dataset answers. */
   tableTotal: (dataset: string) => `table_total:${dataset}`,
+  /**
+   * A table's Total of its shown rows for one dataset's metrics. It needs the
+   * rows' keys, so the browser sends it once they are read and the page read
+   * never plans it.
+   */
+  tableRowsTotal: (dataset: string) => `table_rows_total:${dataset}`,
   statement: "statement",
   /** A map block's metric at `index` in its list: `map:0:current`, `map:0:comparison`. */
   map: (index: number) => `map:${String(index)}`,
@@ -1093,6 +1099,75 @@ export const tableTotal = (value: unknown): number | string | null =>
   (typeof value === "string" && isDecimal(value))
     ? value
     : null;
+
+/**
+ * What a table's Total row covers, from its `totals`: `all` (`totals: true`)
+ * is each metric over everything the page's filters select, `rows`
+ * (`totals: rows`) each metric over the rows the table shows, and null is no
+ * Total row.
+ */
+export type TableTotals = "all" | "rows";
+export function tableTotals(
+  inputs: Readonly<Record<string, unknown>>,
+): TableTotals | null {
+  if (inputs.totals === true) return "all";
+  if (inputs.totals === "rows") return "rows";
+  return null;
+}
+
+/**
+ * The most rows a Total of the shown rows covers. Their keys go to each
+ * dataset as one page filter, which holds at most this many values.
+ */
+export const TABLE_ROWS_TOTAL_MAX = 1_000;
+
+/** The heading of a table's Total row: `Total`, or the rows a shown-rows total covers. */
+export const tableTotalLabel = (rows?: number): string =>
+  rows === undefined
+    ? "Total"
+    : `Total of ${rows === 1 ? "1 row" : `${rows.toLocaleString("en")} rows`}`;
+
+/**
+ * The page filter that narrows a Total of the shown rows to them: the row
+ * key is one of the shown rows' keys. Null, with the reason in words, when
+ * no such filter holds the rows: more than `TABLE_ROWS_TOTAL_MAX` of them, a
+ * row without a key, or a key masked for the reader, whose shown value is
+ * not the value a filter compares with.
+ */
+export function tableRowsFilter(
+  key: string,
+  rows: TableRows,
+  keyMasked: boolean,
+):
+  | { filter: { field: string; operator: "is"; values: (string | boolean)[] } }
+  | { missing: string } {
+  if (keyMasked)
+    return {
+      missing:
+        "No total of these rows: their key is masked for you. Ask for access to it.",
+    };
+  if (rows.length > TABLE_ROWS_TOTAL_MAX)
+    return {
+      missing: `No total: it covers at most ${TABLE_ROWS_TOTAL_MAX.toLocaleString("en")} rows, and this table has more. Narrow the period or a filter.`,
+    };
+  const values = new Map<string, string | boolean>();
+  for (const row of rows) {
+    const value = row[key];
+    if (typeof value === "boolean") values.set(JSON.stringify(value), value);
+    else if (
+      typeof value === "string" ||
+      (typeof value === "number" && Number.isFinite(value))
+    )
+      values.set(JSON.stringify(String(value)), String(value));
+    else
+      return {
+        missing: "No total of these rows: a row has no key to narrow it by.",
+      };
+  }
+  return {
+    filter: { field: key, operator: "is", values: [...values.values()] },
+  };
+}
 
 /** Why a table's datasets cannot be joined without showing a wrong number. */
 export class TableJoinError extends Error {}

@@ -630,7 +630,11 @@ it.each([
 
 /** Answers the two datasets of a joined table, and records each query sent. */
 function joinedDatasets(masked: object[] = []) {
-  const posts: { dataset: string; aql: string }[] = [];
+  const posts: {
+    dataset: string;
+    aql: string;
+    input: { filters: { field: string; values: unknown[] }[] };
+  }[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
     const path = new URL(request.url).pathname;
     if (path.includes("/datasets/"))
@@ -671,7 +675,7 @@ function joinedDatasets(masked: object[] = []) {
   });
   return posts;
 }
-const joinedTable = (totals: boolean) =>
+const joinedTable = (totals: boolean | "rows") =>
   tableQuery(
     {
       rows: "shops.id",
@@ -718,6 +722,45 @@ it("joins each other dataset's columns on the row key and reads one total per da
   expect(tableCsv(answer)).toBe(
     "id,net_sales,cost\r\nb,20,\r\n'=a,10,4\r\nTotal,30,13\r\n",
   );
+});
+
+it("totals the shown rows by each dataset's query narrowed to their keys, once they are read", async () => {
+  const posts = joinedDatasets();
+  const answer = await new QueryClient().query(joinedTable("rows"));
+  expect(posts).toHaveLength(4);
+  // The two row queries go first: the totals need their keys.
+  expect(posts.slice(0, 2).every(({ aql }) => aql.includes("dimensions"))).toBe(
+    true,
+  );
+  const totals = posts.slice(2);
+  expect(totals.map(({ dataset }) => dataset).sort()).toEqual([
+    "costs",
+    "sales",
+  ]);
+  for (const { aql, input } of totals) {
+    expect(aql).not.toContain("dimensions");
+    expect(aql).toContain("dates.date >= @2026-11-01");
+    // The keys are data in the page's input, never AQL text.
+    expect(aql).not.toContain("=a");
+    expect(input.filters).toEqual([
+      { field: "shops.id", operator: "is", values: ["b", "=a"] },
+    ]);
+  }
+  expect(answer.totals).toEqual({ net_sales: "30", cost: "13" });
+  expect(answer.totalsOf).toBe(2);
+  expect(answer.totalsMissing).toBeUndefined();
+  expect(tableCsv(answer)).toBe(
+    "id,net_sales,cost\r\nb,20,\r\n'=a,10,4\r\nTotal of 2 rows,30,13\r\n",
+  );
+});
+
+it("shows no total of the shown rows, and says why, when their key is masked", async () => {
+  const posts = joinedDatasets([{ field: "id", tag: "pii", mask: "sha256" }]);
+  const answer = await new QueryClient().query(joinedTable("rows"));
+  expect(posts).toHaveLength(2);
+  expect(answer.totals).toBeUndefined();
+  expect(answer.totalsMissing).toContain("masked");
+  expect(tableCsv(answer)).not.toContain("Total");
 });
 
 it("reads no total unless the table asks for one", async () => {

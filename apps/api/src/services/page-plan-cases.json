@@ -381,9 +381,18 @@
                 "dataset": "sales",
                 "totals": true,
                 "columns": [
-                  { "metric": "net_sales", "dataset": "sales" },
-                  { "metric": "cost", "dataset": "profit" },
-                  { "metric": "orders", "dataset": "sales" }
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "cost",
+                    "dataset": "profit"
+                  },
+                  {
+                    "metric": "orders",
+                    "dataset": "sales"
+                  }
                 ]
               }
             },
@@ -392,13 +401,47 @@
                 "rows": "orders.channel",
                 "dataset": "sales",
                 "totals": true,
-                "columns": [{ "metric": "cost", "dataset": "profit" }]
+                "columns": [
+                  {
+                    "metric": "cost",
+                    "dataset": "profit"
+                  }
+                ]
               }
             }
           ]
         }
       ],
       "queries": 7
+    },
+    {
+      "name": "a total of the shown rows is read once the rows are, so the read plans none of it",
+      "compare": true,
+      "entity": false,
+      "sections": [
+        {
+          "blocks": [
+            {
+              "table": {
+                "rows": "orders.channel",
+                "dataset": "sales",
+                "totals": "rows",
+                "columns": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "cost",
+                    "dataset": "profit"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 2
     },
     {
       "name": "forty one compared trends pass the bound",

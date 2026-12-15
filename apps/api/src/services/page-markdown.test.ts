@@ -1294,6 +1294,66 @@ describe("a table of several datasets", () => {
     );
   });
 
+  it("totals the shown rows, every page of them, by each dataset's query narrowed to their keys", async () => {
+    const { markdown, reads } = joinedReader(answers);
+    const text = await markdown(
+      principal,
+      joinedPage({ sort: "net_sales", page_size: 1, totals: "rows" }),
+    );
+    expect(text).toContain(
+      "| d1 | 10 | 1000 |\n| Total of 3 rows | 27 | 1305 |\n\nFirst 1 of 3 rows. The total covers all 3 rows.",
+    );
+    const sent = reads.filter(({ input }) => input.aql !== "");
+    expect(
+      sent.map(({ input }) => [
+        input.dataset,
+        input.aql.includes("dimensions"),
+      ]),
+    ).toEqual([
+      ["sales", true],
+      ["profit", true],
+      ["sales", false],
+      ["profit", false],
+    ]);
+    // The keys of all three rows, the second page's included, as data.
+    for (const { input } of sent.slice(2)) {
+      expect(input.aql).not.toContain("d3");
+      expect(input.input?.filters).toContainEqual({
+        field: ID,
+        operator: "is",
+        values: ["d1", "d2", "d3"],
+      });
+    }
+  });
+
+  it("reads a table of one dataset whole for a total of its rows, and names why none shows", async () => {
+    const one = (inputs: object) =>
+      joinedPage({
+        columns: [{ metric: "net_sales", dataset: "sales" }],
+        totals: "rows",
+        ...inputs,
+      });
+    const { markdown, reads } = joinedReader(answers);
+    expect(await markdown(principal, one({}))).toContain(
+      "| d3 | 8 |\n| Total of 3 rows | 27 |\n\nFirst 3 of 3 rows.",
+    );
+    expect(reads.filter(({ input }) => input.aql !== "")).toHaveLength(2);
+    const masked = joinedReader(answers);
+    const ask = masked.dependencies.queries.queryDataset;
+    masked.dependencies.queries.queryDataset = async (as, input) => ({
+      ...(await ask(as, input)),
+      masked_fields: [{ field: "date", tag: "pii", mask: "sha256" }],
+    });
+    const text = await masked.markdown(principal, one({}));
+    expect(text).not.toContain("| Total");
+    expect(text).toContain("their key is masked for you");
+    expect(
+      masked.reads.filter(
+        ({ input }) => input.aql !== "" && !input.aql.includes("dimensions"),
+      ),
+    ).toEqual([]);
+  });
+
   it("says why it cannot join instead of showing a number twice", async () => {
     const { markdown } = joinedReader({
       ...answers,

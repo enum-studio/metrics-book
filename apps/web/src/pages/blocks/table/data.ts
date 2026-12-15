@@ -29,8 +29,11 @@ import {
   tableParts,
   tableQuery as tableAql,
   tableText,
+  tableRowsFilter,
   tableTotal,
+  tableTotalLabel,
   tableTotalQuery,
+  tableTotals,
   type TableSchema,
   type TableLayout,
 } from "@metrics-book/charts/page-queries";
@@ -137,6 +140,13 @@ async function plannedTable(
 
 type Fields = readonly { name: string; alias: string }[];
 
+type Input = ReturnType<typeof scopedInput>;
+/** The page's input with one filter more, when there is one. */
+const narrowed = (input: Input, narrow?: Input["filters"][number]): Input =>
+  narrow === undefined
+    ? input
+    : { ...input, filters: [...input.filters, narrow] };
+
 /** Every row of an answer by field name: its first page, then each next one. */
 async function everyRow(
   signal: AbortSignal,
@@ -183,6 +193,8 @@ type TableRead = {
   fields: Fields;
   limit?: number;
   page_size?: number;
+  /** A filter beside the page's: a Total of the shown rows narrows to their keys. */
+  narrow?: ReturnType<typeof scopedInput>["filters"][number];
 };
 
 export type TableAnswer = {
@@ -195,6 +207,10 @@ export type TableAnswer = {
   key: string;
   /** The Total row, for a table with `totals`; a text or date metric is null. */
   totals?: TableRow;
+  /** How many rows a Total of the shown rows (`totals: rows`) covers; absent for a total of every row. */
+  totalsOf?: number;
+  /** Why a table with `totals: rows` shows no Total row. */
+  totalsMissing?: string;
   formats: Record<string, string | null>;
   types: Record<string, string | null>;
   /** The stored answer's CSV; null when `tableCsv` writes it from the rows. */
@@ -210,8 +226,9 @@ export type TableAnswer = {
 export function tableCsv({
   rows,
   totals,
+  totalsOf,
   types,
-}: Pick<TableAnswer, "rows" | "totals" | "types">): string {
+}: Pick<TableAnswer, "rows" | "totals" | "totalsOf" | "types">): string {
   const names = Object.keys(types);
   const cell = (value: unknown) => {
     let written = tableText(value);
@@ -230,7 +247,11 @@ export function tableCsv({
     ...rows.map((row) => names.map((name) => row[name])),
     ...(totals === undefined
       ? []
-      : [names.map((name, index) => (index === 0 ? "Total" : totals[name]))]),
+      : [
+          names.map((name, index) =>
+            index === 0 ? tableTotalLabel(totalsOf) : totals[name],
+          ),
+        ]),
   ]
     .map((line) => `${line.map(cell).join(",")}\r\n`)
     .join("");
@@ -289,7 +310,7 @@ export const tableQuery = (
       /** One query's rows: the page read's answer when it planned this table. */
       const readRows = async (
         planned: boolean,
-        { part, dataset, aql, fields, limit, page_size }: TableRead,
+        { part, dataset, aql, fields, limit, page_size, narrow }: TableRead,
       ) => {
         if (planned && source !== undefined)
           return rowsFrom(await pagePart(client, source, part, signal), fields);
@@ -307,7 +328,10 @@ export const tableQuery = (
                   // One row past the cap tells a cut table from one that fits.
                   ...(limit !== undefined && { limit }),
                   ...(page_size !== undefined && { page_size }),
-                  input: scopedInput(filters.input, parameter),
+                  input: narrowed(
+                    scopedInput(filters.input, parameter),
+                    narrow,
+                  ),
                 },
               }),
             ),
@@ -339,18 +363,20 @@ export const tableQuery = (
             }),
           },
         }));
+        const over = tableTotals(inputs);
+        const answering = parts.filter(({ metrics }) => metrics.length > 0);
+        const totalQuery = (metrics: readonly string[]) =>
+          tableTotalQuery(metrics, {
+            date: dateOf(definitions, metrics[0]),
+            range: filters.range,
+          });
         const totals =
-          inputs.totals === true
-            ? parts
-                .filter(({ metrics }) => metrics.length > 0)
-                .map(({ dataset, metrics }) => ({
-                  part: partNames.tableTotal(dataset),
-                  dataset,
-                  ...tableTotalQuery(metrics, {
-                    date: dateOf(definitions, metrics[0]),
-                    range: filters.range,
-                  }),
-                }))
+          over === "all"
+            ? answering.map(({ dataset, metrics }) => ({
+                part: partNames.tableTotal(dataset),
+                dataset,
+                ...totalQuery(metrics),
+              }))
             : [];
         const [main, joined, summed] = await Promise.all([
           reading,
@@ -369,6 +395,37 @@ export const tableQuery = (
           main.rows.length = ANONYMOUS_TABLE_ROWS;
           main.rawRows.length = ANONYMOUS_TABLE_ROWS;
         }
+        // A Total of the shown rows needs their keys, so it is read once they
+        // are: each dataset's metrics over the period, narrowed to those keys.
+        const keyAlias =
+          layout.fields.find(({ name }) => name === layout.key)?.alias ?? "";
+        const narrowing =
+          over === "rows"
+            ? tableRowsFilter(
+                layout.key,
+                main.rows,
+                main.answer.masked_fields?.some(
+                  ({ field }) => field === keyAlias,
+                ) ?? false,
+              )
+            : null;
+        const rowsFilter =
+          narrowing !== null && "filter" in narrowing && main.rows.length > 0
+            ? narrowing.filter
+            : undefined;
+        if (rowsFilter !== undefined)
+          summed.push(
+            ...(await Promise.all(
+              answering.map(({ dataset, metrics }) =>
+                readRows(false, {
+                  part: partNames.tableRowsTotal(dataset),
+                  dataset,
+                  ...totalQuery(metrics),
+                  narrow: rowsFilter,
+                }),
+              ),
+            )),
+          );
         const formats = Object.fromEntries(
           metrics.map((column, index) => [
             column.name,
@@ -379,7 +436,10 @@ export const tableQuery = (
           capped,
           key: layout.key,
           formats,
-          ...(inputs.totals === true && {
+          ...(over === "rows" && { totalsOf: main.rows.length }),
+          ...(narrowing !== null &&
+            "missing" in narrowing && { totalsMissing: narrowing.missing }),
+          ...((over === "all" || rowsFilter !== undefined) && {
             totals: Object.fromEntries(
               summed.flatMap(({ rows: [row] }) =>
                 Object.entries(row ?? {}).map(([name, value]) => [
@@ -397,7 +457,7 @@ export const tableQuery = (
             data: { columns: main.answer.columns, rows: main.rawRows },
             types: main.types,
             csv:
-              inputs.totals === true
+              over !== null
                 ? null
                 : pageCsv(main.answer, source, partNames.table),
           };

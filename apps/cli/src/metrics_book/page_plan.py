@@ -14,7 +14,9 @@ that does lies wholly inside both), a sparkline is one query and its
 previous sparkline a second unless the page's default comparison is a prior
 year less than a year back (a week bucket never holds dates of both then),
 each statement label is its own query, a table is one query per dataset it
-reads and one more per dataset its Total row covers, a
+reads and one more per dataset its Total row covers (a Total of the shown
+rows, `totals: rows`, needs their keys, so the browser reads it after the
+read and the read plans none of it), a
 profit and loss statement's line totals merge like tile numbers and its
 columns are one query per dataset and date field, and guide figures are left
 out. A dataset with row rules merges only within one period on the server,
@@ -154,7 +156,9 @@ def table_queries(
     inputs: Mapping[str, Any], ref: Callable[[object], MetricRef | None]
 ) -> int:
     """One query per dataset a table reads, its main one included, and with
-    `totals` one more per dataset that answers a metric column."""
+    `totals: true` one more per dataset that answers a metric column. A Total
+    of the shown rows (`totals: rows`) is read after the rows, outside the
+    page read, so it adds none here."""
     columns = inputs.get("columns")
     found = [ref(each) for each in columns] if isinstance(columns, list) else []
     answering = {metric.dataset for metric in found if metric is not None}

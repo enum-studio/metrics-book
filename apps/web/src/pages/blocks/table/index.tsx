@@ -19,6 +19,7 @@ import {
   tableSortKey,
   tableSortName,
   tableText as text,
+  tableTotalLabel,
   type TableColumn,
 } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
@@ -431,11 +432,12 @@ export default function Table(props: BlockProps) {
       formatted
     );
   };
-  // A total comes from its own query over every row, whatever the search. Only
-  // a metric column has one; a text or date metric's is empty.
-  const { totals } = answer.data;
+  // A total comes from its own query, over every row the filters select or,
+  // with `totals: rows`, over the rows the table read, whatever the search.
+  // Only a metric column has one; a text or date metric's is empty.
+  const { totals, totalsOf, totalsMissing } = answer.data;
   const total = (column: TableColumn, index: number) => {
-    if (index === 0) return "Total";
+    if (index === 0) return tableTotalLabel(totalsOf);
     const value = column.kind === "metric" ? totals?.[column.name] : null;
     if (!numeric(value)) return "";
     const format = answer.data.formats[column.name] ?? null;
@@ -535,6 +537,11 @@ export default function Table(props: BlockProps) {
             <DownloadCsv csv={answer.data.csv} />
           ))}
       </div>
+      {totalsMissing !== undefined && (
+        <p className="text-meta text-ink-secondary" data-table-total-missing>
+          {totalsMissing}
+        </p>
+      )}
       {answer.data.capped && (
         <p className="text-meta text-ink-secondary" data-table-capped>
           The public demo shows {ANONYMOUS_TABLE_ROWS.toLocaleString()} of these

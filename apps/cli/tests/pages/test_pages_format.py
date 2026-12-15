@@ -1088,9 +1088,23 @@ def test_table_refuses_a_total_over_segments(page_project: Path) -> None:
     assert problem.code == "pages.table_totals"
     assert problem.field.endswith(".table.totals")
     assert problem.value == "country"
+    # A total of the shown rows is refused alike: a segment narrows them too.
+    table["totals"] = "rows"
+    write_page(page_project, [{"table": table}])
+    assert [problem.code for problem in findings(page_project)] == [
+        "pages.table_totals"
+    ]
     table["totals"] = False
     write_page(page_project, [{"table": table}])
     assert findings(page_project) == []
+    del table["segments"]
+    for totals in ("rows", True):
+        table["totals"] = totals
+        write_page(page_project, [{"table": table}])
+        assert findings(page_project) == []
+    table["totals"] = "every"
+    write_page(page_project, [{"table": table}])
+    assert findings(page_project) != []
 
 
 def test_table_refuses_a_metric_whose_dataset_does_not_contain_its_rows(

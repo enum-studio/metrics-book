@@ -7,7 +7,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+A table's Total row can cover the rows it shows: `totals: rows`. Each metric is
+worked out again over those rows, by one query per dataset narrowed to their
+keys, so a rate or a distinct count over the rows is right, and the row is
+headed `Total of 16 rows`. It covers at most 1,000 rows; past that, or when the
+row key is masked for the reader or a row has none, the table says why it has
+no total. `totals: true` keeps its meaning, everything the page's filters
+select, so existing pages show the same numbers. The screen, the CSV and
+`get_page` name which total they show.
 
 ## 0.5.13 (2026-12-15)
 
