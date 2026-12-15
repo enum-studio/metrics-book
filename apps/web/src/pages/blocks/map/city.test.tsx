@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { act, useEffect, useImperativeHandle } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ApiError } from "../../../api/client";
 import type { CityMapProps } from "../../../charts/city/map";
 import type { MapPoint } from "../../../charts/map-layout";
 import { pageQuery, type Page } from "../../data";
@@ -333,6 +334,41 @@ it("filters by any metric's range", async () => {
   await set("Lowest Store rating", "1");
   expect(cards().map((card) => card.slice(0, 5))).toEqual(["Cedar", "Birch"]);
   expect(named("Filters, 1 on")).toBeDefined();
+});
+
+/** The number is refused to this reader, as the api answers it. */
+const withhold = (ref: typeof VISITS) => (client: QueryClient) => {
+  for (const period of ["current", "comparison"] as const) {
+    const { queryKey } = mapQuery(ref, INPUTS, FILTERS, null, period);
+    client.removeQueries({ queryKey });
+    client.setQueryDefaults(queryKey, { retry: false });
+    client
+      .getQueryCache()
+      .build(client, { queryKey })
+      .setState({
+        status: "error",
+        error: new ApiError(403, "masked_field_use", "You may not see it."),
+        errorUpdatedAt: Date.now(),
+        errorUpdateCount: 1,
+        fetchStatus: "idle",
+      });
+  }
+};
+const sorts = () =>
+  [...(named("Sort by") as HTMLSelectElement).options].map(({ text }) => text);
+
+it("leaves out a metric the reader may not see, and opens on the next", async () => {
+  await show(VISITED, { seed: withhold(VISITS) });
+  expect(sorts()).toEqual(["Store rating"]);
+  expect(cards()[0]).toContain("4.0");
+});
+
+it("goes back to the metric before when the chosen one is refused", async () => {
+  await show(VISITED, { seed: withhold(RATING) });
+  await set("Sort by", "1");
+  expect(sorts()).toEqual(["Number of store visits"]);
+  expect(cards()[0]).toContain("900");
+  expect(document.querySelector(".city-problem")).toBeNull();
 });
 
 it("keeps an end without a limit open when the numbers change, and clears every filter", async () => {

@@ -23,6 +23,7 @@ import {
   pointId,
   type MapPoint,
 } from "../../../charts/map-layout";
+import { ApiError } from "../../../api/client";
 import { useChartTheme } from "../../../charts/theme";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
@@ -176,6 +177,23 @@ export default function CityBlock({
   )
     setHeld({ index, now: current.data, ...(before && { before }) });
 
+  // A metric this reader may not see leaves the picker and the filters, for as
+  // long as the block is open: who may see it does not change with a filter.
+  // The map shows the last one it could, or the first that answers. When none
+  // does, the block says why.
+  const [unseen, setUnseen] = useState<readonly boolean[]>([]);
+  const refused = answers.map(
+    ({ error }, at) =>
+      unseen[at] === true ||
+      (error instanceof ApiError && error.status === 403),
+  );
+  if (refused.some((is, at) => is && unseen[at] !== true)) setUnseen(refused);
+  const seen =
+    held !== undefined && refused[held.index] !== true
+      ? held.index
+      : refused.indexOf(false);
+  if (refused[index] === true && seen !== -1) setIndex(seen);
+
   // Each metric's last answer stays until its next one, so a filter on it
   // holds while the page's own filters change.
   const [kept, setKept] = useState<readonly (MapAnswer | undefined)[]>([]);
@@ -256,6 +274,13 @@ export default function CityBlock({
     [metrics, brand, ...values, ...failed],
   );
 
+  const withheld = refused.join();
+  const shown = useMemo(
+    () => said.filter((_, at) => refused[at] !== true),
+    // Each read makes its own array of the same answers.
+    [said, withheld],
+  );
+
   if (scope === null && viewerFailure !== null)
     return <BlockFailure error={viewerFailure} />;
   const error = current?.error ?? comparison.error;
@@ -290,7 +315,7 @@ export default function CityBlock({
       points={held.now.points}
       capped={held.now.capped}
       categories={categories}
-      metrics={said}
+      metrics={shown}
       chosen={String(index)}
       drawn={String(held.index)}
       busy={!ready && error == null}

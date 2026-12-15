@@ -706,7 +706,8 @@ never shows one.
 
 Queries outside the read are as before: a metric picked in the browser, a map, a
 tile's breakdown and a table the read leaves to the browser refuse as one
-query. A block a script draws still fails when one of its metrics is withheld:
+query. A map over streets then drops that metric from its picker and filters and
+shows the next one the reader may see. A block a script draws still fails when one of its metrics is withheld:
 its script knows nothing of a missing number and would draw the rest as the
 whole. The
 Markdown export (`get_page`) sends each block's own queries and leaves a refused
