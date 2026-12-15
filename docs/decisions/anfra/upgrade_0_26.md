@@ -95,16 +95,18 @@ example have no ambiguous metric: the check reports 0 findings on both.
 
 | Switch | Decision |
 | --- | --- |
-| `--restrict-to=using-datasets` (`--only-governed-queries` in the notes) | Off. It refuses every `lang: "sql"` query, so the api could not run the SQL it proved, and each query would compile twice again. It also refuses queries under attribute rules |
+| `--restrict-to=using-datasets` (`--only-governed-queries` in the notes) | Off. It refuses every `lang: "sql"` query. The api runs the SQL it proved that way, so its reads would fail. It also refuses a query under a rule that reads a user attribute |
 | `--restrict-to=using-data-app-datasets` | Off, for the same reason. It also reads data apps, and the core runs anfra with `--no-apps` |
 | Dataset `permissions` in the app descriptor | Not used. They are hints for an app, not a check |
 | `AppDeclarationReader.Read` takes datasets | Does not reach us: it is for hosts that embed anfra in Go |
 | The Rust engine, `ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust` | Off in this change. See below |
 
-What the two restrictions would give us, the api already holds: only the api
-reaches anfra, its allowlist refuses SQL and passthrough functions from a
-caller, and the one SQL path runs only what anfra compiled for that request
-(`AGENTS.md`, rule 4). If anfra one day accepts SQL by the digest of its own
+Most of what the restrictions give, the api already holds. Only the api reaches
+anfra, it refuses SQL from a caller, and the one SQL path runs only what anfra
+compiled for that request (`AGENTS.md`, rule 4). One difference remains: anfra
+would refuse every passthrough function from a caller. The api refuses them all
+under row rules and masked tags, and otherwise allows a short list of native
+functions that read nothing but their arguments. If anfra one day accepts SQL by the digest of its own
 compile, the restriction and the one-compile path fit together, and it should
 be turned on.
 
