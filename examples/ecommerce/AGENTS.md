@@ -285,6 +285,9 @@ Project secrets use `SOURCES__*`, `DESTINATION__<warehouse>__CREDENTIALS__*` or
 `DBT_ENV_SECRET_*` with a nonempty suffix, or a
 `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml` declares,
 and `used_by: [jobs]` only.
+`hint: last4` lets jobs report the value's last four characters to the app
+database. Add it only for a token the vendor generated, never for a value a
+person chose. `description` and `how_to_get` are for people to read.
 Core settings belong in an operator's Compose override outside the project.
 `mb check` and `mb build` refuse stale encrypted names. To remove one, ask a
 person to run `mb secrets remove NAME --container CONTAINER`, which rewrites the
@@ -1042,8 +1045,12 @@ from several datasets: the main one (`dataset`, else the first in column order
 that answers a metric and holds the rows, label, dimension columns and segments)
 decides the rows, and each other dataset is one more query joined on the row
 key, with an empty cell where nothing matches. `totals: true` adds a Total row:
-each metric over every row by its own query, one per dataset, never a sum of
-the rows; search does not change it. `mb check` refuses a dataset that lacks
+each metric over every row the page's filters select, by its own query, one
+per dataset, never a sum of the rows. `totals: rows` adds a Total of the rows
+the table shows instead, headed `Total of N rows`: each dataset's query is
+narrowed to those rows' keys, so a rate over the rows stays right. It covers at
+most 1,000 rows; past that, or when the row key is masked, empty or a date, the
+table says why it has no total. A `percent_of_total` metric reads 100% there. Search changes neither. `mb check` refuses a dataset that lacks
 the rows, a filter the page shows or the entity parameter
 (`pages.table_dataset`, naming the metric, dataset and field), `totals` with
 `segments` (`pages.table_totals`), a label outside the rows' model
