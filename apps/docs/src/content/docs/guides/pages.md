@@ -137,7 +137,7 @@ Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, co
 
 A dimension filter can open on one value: `{name: country, dimension: customers.country, default: DK}`. Each Page that lists the filter opens on it, in the web app, page reads, exports and the MCP tool `get_page` alike. A Page that leaves the filter out of its `filters` is not narrowed. A reader clears the default with the cross on its chip, which keeps `country=` in the address, so a copied link opens what they saw. Reset filters brings the default back. An agent reads every value with `--filter country=`, or with `"filters": {"country": []}` in a call.
 
-One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
+One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. Details keeps the screen plain and is no access control: a query on the metric names both to anyone who may run it. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
 
 ## Print a statement as a document
 

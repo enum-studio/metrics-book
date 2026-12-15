@@ -851,15 +851,19 @@ describe("a block that cannot be shown", () => {
     expect(text).toContain("net_sales");
   });
 
-  it.each([429, 503] as const)(
-    "ends the read on a limit or an outage (%s)",
-    async (status) => {
+  it.each([
+    [429, "busy"],
+    [503, "unavailable"],
+    [400, "engine_query_failed"],
+    [400, "answer_too_large"],
+    [400, "answer_over_share"],
+    [409, "result_publication_failed"],
+  ] as const)(
+    "ends the read on a limit or an outage (%s %s)",
+    async (status, code) => {
       await expect(
-        failing(new ServiceError(status, "unavailable", "Try later."))(
-          principal,
-          two,
-        ),
-      ).rejects.toMatchObject({ status });
+        failing(new ServiceError(status, code, "Try later."))(principal, two),
+      ).rejects.toMatchObject({ status, code });
     },
   );
 });

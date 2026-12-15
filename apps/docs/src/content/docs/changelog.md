@@ -7,19 +7,19 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-One number that cannot be read no longer fills the sidebar with an error or hides
-the rest of a page. A sidebar entry whose badge fails still opens its page and
-shows only a small dash. A number locked by the policy tag check says "Locked
-until your data team confirms who may see this data." in its own block, and only
-an admin sees the column and the fix, under Details. The Markdown export and
-`get_page` now say which blocks are missing and why, such as `_Not shown: trend._`,
-where they left them out or refused the whole page.
-
 In the catalog, the panel under the sidebar's main list shows only the section
 you are in: the metric folders on Metrics, the term folders on Terms, the
 datasets on Datasets. It no longer repeats the other sections under Reference.
 That list also said `dbt models 0` until its folder was opened, because the
 models had not been read yet. dbt models keeps its own folder panel.
+
+One number that cannot be read no longer fills the sidebar with an error or hides
+the rest of a page. A sidebar entry whose badge fails still opens its page and
+shows only a small dash. A number locked by the policy tag check says "Locked
+until your data team confirms who may see this data." in its own block, with the
+column and the fix under Details for admins. The api still answers with both. The Markdown export and
+`get_page` now say which blocks are missing and why, such as `_Not shown: trend._`,
+where they left them out or refused the whole page.
 
 With `rail.items: large`, the team menu and its choices have the rail's text
 size and row height, and every icon is 20 px. Icon-only buttons such as the bell,

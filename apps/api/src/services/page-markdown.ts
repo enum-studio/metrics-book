@@ -419,11 +419,24 @@ const figureName = (ref: FigureRef, metric = ref.metric) => {
     : `${ref.label} (${metric}${filter === null ? "" : `, ${filter.replace(/^O/u, "o")}`})`;
 };
 
-/** A block the reader may not see (403) or that names nothing there (404) is left out. */
+/**
+ * Limits and faults that answer below 429: an answer over its size, a mart that
+ * is not built or a full disk, and a result that could not be kept.
+ */
+const ENDS_THE_READ = new Set([
+  "answer_over_share",
+  "answer_too_large",
+  "engine_query_failed",
+  "result_publication_failed",
+]);
+
 /** A request refused for what it asks, not for a limit, an outage or a failed audit. */
 const refusal = (error: unknown): error is ServiceError =>
-  error instanceof ServiceError && error.status < 429;
+  error instanceof ServiceError &&
+  error.status < 429 &&
+  !ENDS_THE_READ.has(error.code);
 
+/** A block the reader may not see (403) or that names nothing there (404). */
 function refusedBlock(error: unknown) {
   return (
     error instanceof Error &&
