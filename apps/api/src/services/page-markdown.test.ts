@@ -1374,6 +1374,22 @@ describe("a table of several datasets", () => {
     }
     for (const status of [429, 503] as const)
       await expect(refusing(status)).rejects.toMatchObject({ status });
+    // One dataset's refusal does not hide the other's failed audit.
+    const both = joinedReader(answers);
+    const ask = both.dependencies.queries.queryDataset;
+    both.dependencies.queries.queryDataset = (as, input) =>
+      input.aql.includes("dimensions")
+        ? ask(as, input)
+        : Promise.reject(
+            new ServiceError(
+              input.dataset === "sales" ? 403 : 503,
+              "unavailable",
+              "No.",
+            ),
+          );
+    await expect(
+      both.markdown(principal, joinedPage({ totals: "rows" })),
+    ).rejects.toMatchObject({ status: 503 });
   });
 
   it("says why it cannot join instead of showing a number twice", async () => {

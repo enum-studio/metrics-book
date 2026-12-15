@@ -629,7 +629,7 @@ it.each([
 );
 
 /** Answers the two datasets of a joined table, and records each query sent. */
-function joinedDatasets(masked: object[] = [], refused?: object) {
+function joinedDatasets(masked: object[] = [], refused?: object, status = 403) {
   const posts: {
     dataset: string;
     aql: string;
@@ -651,7 +651,7 @@ function joinedDatasets(masked: object[] = [], refused?: object) {
     const metric = body.dataset === "sales" ? "net_sales" : "cost";
     const total = !body.aql.includes("dimensions");
     if (total && refused !== undefined && metric === "cost")
-      return Response.json(refused, { status: 403 });
+      return Response.json(refused, { status });
     const byShop =
       metric === "net_sales"
         ? [
@@ -776,6 +776,10 @@ it("keeps the shown rows when the query of their total is refused, and says why"
   expect(answer.totalsMissing).toBe(
     "No total of these rows: The row rule could not be proved.",
   );
+  joinedDatasets([], { code: "unavailable", message: "Try again." }, 503);
+  await expect(
+    new QueryClient().query(joinedTable("rows")),
+  ).rejects.toMatchObject({ status: 503 });
 });
 
 it("reads no total unless the table asks for one", async () => {

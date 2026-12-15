@@ -651,7 +651,8 @@ row without a key cannot be named by the filter, and a key masked for the
 reader, a date or a time is not the value a filter compares with, so each also
 leaves the total out with a reason rather than show a number over other rows.
 A total the query service refuses leaves the rows standing and gives the
-refusal's words. Search narrows
+refusal's words; a limit, an outage or a failed audit fails the table, so the
+reader tries again and no passing failure is kept as its answer. Search narrows
 rows in the browser and does not change the total, which is headed with the
 rows it covers (`Total of 16 rows`) on the screen, in the CSV and in
 Markdown. Segments are refused with it, as with `totals: true`.

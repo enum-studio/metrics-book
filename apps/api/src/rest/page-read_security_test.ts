@@ -53,6 +53,7 @@ import {
 } from "@metrics-book/charts/page-queries";
 import { createQueryAdmission } from "../semantic/query-admission.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
+import { clearerThan } from "../services/clear-evidence.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
 import type { AlertService } from "../services/alerts.js";
 import {
@@ -3751,6 +3752,34 @@ describe("a pivot's parts", () => {
           },
         }),
       ).rejects.toMatchObject({ status: 403, field: CUSTOMER });
+    });
+  });
+
+  it("hides the SQL of a total narrowed to a tagged key from a reader masked for the tag", async () => {
+    policies = new Map([[pii.tag, pii]]);
+    await withTaggedCustomer(async () => {
+      const viewer = person(["viewer"]);
+      const reader = person(["viewer", "pii_reader"]);
+      const narrowed = tableRowsFilter(CUSTOMER, [{ [CUSTOMER]: "c_1" }], {
+        masked: false,
+        type: "text",
+      });
+      if (!("filter" in narrowed)) throw new Error(narrowed.missing);
+      // The key is only in the filter: the total selects no tagged column.
+      const { request_id } = await ownQueries().queryDataset(reader, {
+        dataset: SALES.dataset,
+        aql: `explore { measures { value: ${SALES.metric} } }`,
+        input: {
+          filters: [narrowed.filter],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+      });
+      const hidden = (who: Principal) =>
+        clearerThan(pool, authorizer, who, [request_id]);
+      expect(await hidden(viewer)).toEqual(new Set([request_id]));
+      expect(await hidden(reader)).toEqual(new Set());
     });
   });
 

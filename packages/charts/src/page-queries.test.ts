@@ -722,8 +722,13 @@ describe("a table of several datasets", () => {
     expect(tableRowsFilter("id", rows, { masked: true })).toEqual({
       missing: expect.stringContaining("masked") as unknown,
     });
-    // No value, an empty one, and an integer JSON does not hold exactly.
-    for (const id of [null, "", 2 ** 53])
+    // JSON does not hold this integer exactly.
+    expect(tableRowsFilter("id", [{ id: 2 ** 53 }], { masked: false })).toEqual(
+      {
+        missing: expect.stringContaining("too large a number") as unknown,
+      },
+    );
+    for (const id of [null, ""])
       expect(
         tableRowsFilter("id", [{ id: "a" }, { id }], { masked: false }),
       ).toEqual({ missing: expect.stringContaining("no key") as unknown });

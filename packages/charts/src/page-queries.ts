@@ -1167,12 +1167,15 @@ export function tableRowsFilter(
   let bytes = 0;
   for (const row of rows) {
     const value = row[key];
+    if (Number.isInteger(value) && !Number.isSafeInteger(value))
+      return {
+        missing:
+          "No total of these rows: a key is too large a number to name its row exactly.",
+      };
     if (typeof value === "boolean") values.set(JSON.stringify(value), value);
     else if (
       (typeof value === "string" && value !== "") ||
-      (typeof value === "number" &&
-        Number.isFinite(value) &&
-        (!Number.isInteger(value) || Number.isSafeInteger(value)))
+      (typeof value === "number" && Number.isFinite(value))
     )
       values.set(JSON.stringify(String(value)), String(value));
     else

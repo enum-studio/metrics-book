@@ -433,9 +433,15 @@ export const tableQuery = (
               )),
             );
           } catch (error) {
-            // The rows are read and stand without their total, which says why.
+            // The rows stand without a refused total, which says why. A limit
+            // or an outage fails the read instead, so it is tried again and
+            // never kept as the table's answer.
             signal.throwIfAborted();
-            if (!(error instanceof ApiError)) throw error;
+            if (
+              !(error instanceof ApiError) ||
+              ![400, 403].includes(error.status)
+            )
+              throw error;
             totalsMissing = tableRowsRefused(error.message);
           }
         const formats = Object.fromEntries(

@@ -419,6 +419,10 @@ const figureName = (ref: FigureRef, metric = ref.metric) => {
 };
 
 /** A block the reader may not see (403) or that names nothing there (404) is left out. */
+/** A request refused for what it asks, not for a limit, an outage or a failed audit. */
+const refusal = (error: unknown): error is ServiceError =>
+  error instanceof ServiceError && error.status < 429;
+
 function refusedBlock(error: unknown) {
   return (
     error instanceof Error &&
@@ -530,8 +534,12 @@ export function createPageMarkdown(deps: Deps) {
     ) {
       if (!anonymous) {
         const settled = await Promise.allSettled(entries.map(operation));
-        const failed = settled.find((entry) => entry.status === "rejected");
-        if (failed) throw failed.reason;
+        const failed = settled.filter((entry) => entry.status === "rejected");
+        // A failed audit, a limit or an outage is reported before a refusal,
+        // which a caller may leave a block or a total out for.
+        const first =
+          failed.find(({ reason }) => !refusal(reason)) ?? failed[0];
+        if (first) throw first.reason;
         return settled.flatMap((entry) =>
           entry.status === "fulfilled" ? [entry.value] : [],
         );
@@ -1717,11 +1725,7 @@ export function createPageMarkdown(deps: Deps) {
             } catch (error) {
               // The rows stand without their total, which says why. A failed
               // audit, a limit or an unavailable service still ends the block.
-              if (
-                !(error instanceof ServiceError) ||
-                ![400, 403].includes(error.status)
-              )
-                throw error;
+              if (!refusal(error)) throw error;
               totalMissing = tableRowsRefused(error.message);
             }
           if (totals !== undefined) {
