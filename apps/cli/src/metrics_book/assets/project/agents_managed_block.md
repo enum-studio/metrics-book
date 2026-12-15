@@ -283,6 +283,9 @@ Project secrets use `SOURCES__*`, `DESTINATION__<warehouse>__CREDENTIALS__*` or
 `DBT_ENV_SECRET_*` with a nonempty suffix, or a
 `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml` declares,
 and `used_by: [jobs]` only.
+`hint: last4` lets jobs report the value's last four characters to the app
+database. Add it only for a token the vendor generated, never for a value a
+person chose. `description` and `how_to_get` are for people to read.
 Core settings belong in an operator's Compose override outside the project.
 `mb check` and `mb build` refuse stale encrypted names. To remove one, ask a
 person to run `mb secrets remove NAME --container CONTAINER`, which rewrites the

@@ -279,7 +279,11 @@ union all select 'queue',count(*)::text,'measured',min(requested_at) from job_re
 const EVIDENCE = `select distinct on(job) job,status,finished_at,
   exists(select 1 from run_step where run_id=run.id and kind=case when job='backup' then 'backup' else 'restore' end and status='passed') as recorded
 from run where job in ('backup','restore_test') and status not in ('running','skipped') and started_at <= $1 order by job,started_at desc,id desc`;
-const SCHEDULED = `select distinct on(job) job,status,finished_at from run where trigger='schedule' and status not in ('running','skipped')
+// `held`: why the lineage step stopped a run before publish. The runner writes
+// that text from column and tag names (new_locks.py), never a page or a value.
+const SCHEDULED = `select distinct on(job) job,status,finished_at,
+  (select left(detail->>'message',2048) from run_step where run_id=run.id and kind='lineage' and name='new_locks' and status='failed' order by id desc limit 1) as held
+from run where trigger='schedule' and status not in ('running','skipped')
   and started_at <= $1 order by job,started_at desc,id desc`;
 
 function diskRefusal(
@@ -777,6 +781,7 @@ export function createOpsHealth(deps: {
               job: string;
               status: string;
               finished_at: Date | null;
+              held: string | null;
             }>(SCHEDULED, [result.as_of])
           ).rows;
           try {
@@ -819,7 +824,7 @@ export function createOpsHealth(deps: {
                 "The last scheduled run must have passed, and the next must not be late.",
                 deadlinesUnread && last?.status === "passed"
                   ? deadlinesUnread.suggestion
-                  : JOBS_LOG,
+                  : (last?.held ?? JOBS_LOG),
                 passed
                   ? "measured"
                   : // The last run passed; only whether the next is late is unknown.

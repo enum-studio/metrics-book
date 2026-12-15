@@ -594,7 +594,11 @@ file and grants no read or write operation.
   the version; its answers keep the default window in memory and are asked
   again after a reload. A badge or
   block naming a dataset the person may not describe is left out, and a
-  section it empties. The home's key numbers (shell.yml `home.metrics`) are
+  section it empties. In a page's Markdown, a block refused when its data is
+  read leaves a line that names its kind and one fixed reason, for a locked
+  column and for a block the reader may not see. Another refusal brings the
+  service's own message, which that reader got before as the answer to the whole
+  export. An anonymous export says so only for a locked column (`missingBlock`). The home's key numbers (shell.yml `home.metrics`) are
   filtered by the same describe decision as the catalog tree, so the shell
   names no metric of a hidden dataset. Each home tile with a number makes
   one read through the values route, the anonymous visitor's included, and
@@ -3019,6 +3023,41 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   the REST authorization matrix and MCP tools security tests cover the adapters.
 - SQL takes parameters. semgrep refuses SQL built by concatenation.
 
+**Reports on secrets.** api and jobs each tell Postgres about the secrets in
+their own environment (`docs/specs/2026-12-15-secrets-screen.md`). Nothing
+reads the reports yet.
+
+- A report holds names, `set` or `missing`, the last four characters of a value
+  whose `secrets.yml` or `core.yml` entry says `hint: last4`, a 16-bit change
+  mark, and the commit. No field can hold a value, a length or a reason.
+- A hint needs the reviewed line, a name that does not say password, login, key
+  file or address, and a value that looks generated and is not readable base64.
+  The container decides, with the same rules in Python and TypeScript, held to
+  one table of cases.
+- The only write is `secret_report_write` (migration `0138_secret_reports`), a
+  `SECURITY DEFINER` function the migrator owns. It takes the container from
+  `session_user`, so `api_rw` cannot write for jobs nor `jobs_rw` for api, and
+  sets every date from the database's clock. Its refusals are fixed sentences.
+- `api_rw` selects every column but the two marks. A mark is an HMAC under a key
+  derived from `AUTH_SECRET` or jobs' `DATABASE_URL`, which the tables do not
+  hold. Backups leave both tables' rows out, and `backup_reader` may lock them,
+  not read them.
+- The api reads its names, and which may show a hint, from the root-owned
+  `catalog/secrets.json` that `mb build` writes into its image. The file lists
+  every container's secrets, those the host holds included: name, description,
+  `how_to_get` and the pipelines, syncs and connections that use each. Before
+  it, the image named the api's own secrets only. Whoever can pull the image can
+  read it. It holds no value. No route serves the file. Without it the api sends
+  no report.
+- A server that logs statements with their parameters would log names, hints
+  and marks. The shipped Postgres does not (`stack/tests/compose_security_test.py`),
+  and `docs/decisions/secrets.md` says to keep it off elsewhere.
+
+Tests: `apps/api/src/db/secret-report_security_test.ts`,
+`apps/api/src/secrets/report_security_test.ts`,
+`apps/api/src/secrets/screen-hint_security_test.ts` and
+`apps/cli/tests/dev/secret_report_image_security_test.py`.
+
 Tests: the authorization matrix (every tool and route, every role, allowed
 and refused), the database roles' grants
 (`apps/api/src/db/grants_security_test.ts`), the service layer against the
@@ -3688,6 +3727,23 @@ from runtime resolution to the merge.
   `catalog_unavailable` (503 `unavailable`), or `sync.snapshot_unavailable`.
   Previews and profiles read the served run's flags even for data captured
   from an earlier generation.
+- **A run that would newly lock a read column is not published, 15 December
+  2026.** It ends with `policy_tags.new_locks_held` and the served generation
+  stays (`new_locks.py`), so the risk is keeping a generation that shows what the
+  new run would protect. It is therefore published, locks and all, when any
+  column has gained a tag or lost a declassify since the served run, when a mart
+  column that run shows is gone, when another build of the core judged that run, when that run recorded neither, and when a
+  publish intent is pending. The comparison reads the lineage step's own detail,
+  which jobs_rw writes, so it trusts the runner as the record itself does. Masks,
+  their settings and who may unmask come from the project and Cerbos, not from
+  the run. The API reads them from the catalog, which the deploy's own catalog
+  job writes, so a stop delays none of them unless that job fails too: then a
+  stricter mask waits for `mbr run catalog`. An erasure in the stopped run waits,
+  as with any failed chain. **What a stop can keep showing:** a column whose SQL
+  now hides its values under the same name, since no declaration changed. The
+  error is the cue, and tagging that column releases the run. `mb ops doctor`
+  shows the run's error to ops readers: column and tag names, and how many fields,
+  metrics, pages and syncs read each, never which.
 - **An incremental model's own table is judged by the run records, 15 December
   2026.** Its rows may come from SQL that has since changed, so a column takes
   each tag a build recorded for the model since the table was last made from
@@ -5961,6 +6017,22 @@ trusted code and can bypass that worker's authority. Required data-owner
 coverage of `jobs/` and `pipelines/` is therefore part of the boundary.
 See [B5](#approved-sync-reads-not-enabled) for the separate input read path
 and B7 for destination credential scope and egress.
+
+**The jobs report on its secrets.** The supervisor holds the container's full
+environment and runs core code only. It builds the report described in B2
+before it starts a lane. A daemon thread then holds the finished report and
+jobs' own login, and no other value. It sends at once, every 30 seconds until
+the report is stored, then every hour. Connecting and sending have short
+timeouts, and neither a lane nor a stop waits for the thread. A failure logs
+`secrets.report_unavailable` and the error's class, no name and no driver text.
+`jobs_rw` may execute `secret_report_write` and select nothing from its tables.
+Anything else with that login can write a false report for jobs: the build, sync
+worker and observer lanes, a project's `jobs/*.py`, and restore. So a report is
+for people to look at, and no job, alert, exit code or automation may act on
+one.
+
+Tests: `stack/runner/tests/secret_report_security_test.py` and
+`stack/runner/tests/secret_report_container_security_test.py`.
 
 ### B5: the marts store
 
@@ -9342,6 +9414,10 @@ every way of naming a hidden object.
 | B1: a report in a reader's browser can still send the rows it holds out                                                 | its frame runs the report's code beside the reader's results. Measured 2026-11-01 in Chromium 156 under the policy `docs/decisions/reports.md` gives `GET /report-frame`, against a local listener: images, the frame navigating itself and `fetch` are blocked, but a WebRTC STUN packet reaches any address the script names (Chromium does not recognize `webrtc 'block'`) and a `<script src>` reaches the CDNs. Inferred, not measured: rows can ride a STUN host name or a CDN URL, style and font requests reach their CDNs alike, and `dns-prefetch` leaks a name.                                                                                                                     | a report reaches `main` only through a reviewed pull request, so review reads it as code; `integrity` on its external scripts, which `mb check` is to require (issue 16), keeps a compromised CDN from changing a pinned library; an attacker on a CDN sees only what reaches that CDN; this acceptance covers a reader's browser, while the unattended jobs renderer is covered below                                                                                                                                                                                                                                                                                                                                            |
 | B3: anfra's log holds what failed queries quote, outside `audit_event`                                                  | `ANFRA_HIDE_ERROR_CAUSES` changes answers, not logs. Measured 2026-11-01 on 0.14.2 with it set: each failed request's `docker logs` line carries its whole error chain, including a data file's full path, the line of SQL at the error, and, on a syntax error, the AQL with its filter value. A value in a `WHERE` that was run did not appear, whether the query failed or not. Inferred, not reproduced: a database error that quotes a stored value lands there too. Inferred from upstream's docs and compose, the file not opened: `anfra.log` holds the same in `ANFRA_HOME`, a tmpfs, so in memory, gone at restart, with no rotation short of that 512 MiB mount.                    | compose rotates the docker log at 5 files of 10 MB (`compose_security_test.py`); reading it takes Docker on the VM, or `mb dev logs anfra` on a person's own machine, where an agent sees it too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | B2/B3: stored answers expose warehouse rows through the app database and backups                                        | pages and streamed CSV reuse a stored run; backup retention, WAL and temporary writes outlive or exceed the live-result limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 256 MiB per result and principal, 2 GiB per deployment, 24-hour read expiry and hourly deletion; an oversized arriving result aborts and is deleted as `answer_too_large`; each read checks access and is audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| B2: a compromised api can read the names and states of every container's secrets and the four-character hints of jobs' tokens | the api is to show them, and can send what it reads to any internet host | at most four characters of a value a reviewer marked as a vendor's token, with at least 20 hidden; never the value, its length or its change mark |
+| B2: a person-chosen password marked `hint: last4` shows its last four characters | no rule can tell every made-up value from a generated one | `secrets.yml` needs a code owner's review; `mb check` refuses names that say password, login, key file or address; a value that does not look generated gives no hint |
+| B2: a leaked `AUTH_SECRET` or jobs `DATABASE_URL`, with the marks, narrows a guess at a secret | a mark is 16 bits of an HMAC under a key derived from that secret | `api_rw` and `backup_reader` cannot read a mark; each mark narrows a guess by at most 16 bits. `jobs_rw` cannot read one either, but whether a second report is refused within a minute tells it if the whole report matched, so a lane that holds every other value could confirm one mark |
+| B4: anything that holds jobs' database login can forge jobs' secret report | the lanes and restore share `jobs_rw` | it cannot touch api's report; nothing automatic reads one |
 | B9: text in data steers an agent into repeating `csv_url`                                                               | a transcript, client log or receiving tool can expose the whole result; a repeated URL can reach anfra in `aql` or the embedding provider in `search`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | the 15-minute bearer link works from any address except a service account's source ranges, while the owner's access holds; revoke its credential or dataset access, delete the result, or set the link's `revoked_at`; audit attributes the download only as `via: download_link`, not to the actual holder                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 Two principals holding large pages can keep the 16 MiB main pool full for other principals' large pages; small answers keep their own pool only while fewer than eight principals each hold 256 KiB of small answers.

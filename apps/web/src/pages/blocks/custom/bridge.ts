@@ -160,7 +160,8 @@ export function blockPlugin(
     },
     frame: {
       setup: `var __anfraPlugin = { default(context) {
-      context.window.addEventListener("error", () => context.emit("failure", true));
+      // A resize observer that runs out of time in a frame is no fault of the script.
+      context.window.addEventListener("error", event => { if (!String(event.message).startsWith("ResizeObserver loop")) context.emit("failure", true); });
       context.window.addEventListener("unhandledrejection", () => context.emit("failure", true));
       context.provide({ ...${settings}, action: (name, body) => context.call("block.action", {name, body}), open: (key) => context.call("block.open", key) });
       const apply = theme => {

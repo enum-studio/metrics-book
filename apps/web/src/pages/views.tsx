@@ -337,7 +337,7 @@ function TabRow({
                   if (view !== undefined) remove.mutate(view);
                 }}
               >
-                <X size={12} aria-hidden="true" />
+                <X size={14} aria-hidden="true" />
               </button>
             )}
           </span>
@@ -363,7 +363,7 @@ function TabRow({
                 setSaving(!saving);
               }}
             >
-              <Plus size={14} aria-hidden="true" />
+              <Plus size={16} aria-hidden="true" />
               Save view
             </button>
           </>

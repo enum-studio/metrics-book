@@ -1,0 +1,26 @@
+version: 2
+models:
+  - name: int_order_lines
+    # Without a contract, SQL that asks is_incremental() names no column, and a
+    # model that reads its own table answers for every tag above it.
+    config: { contract: { enforced: true } }
+    columns:
+      - name: order_line_id
+        data_type: varchar
+        meta: &clear
+          declassify: { pii: No contact details, cost: No price }
+      - { name: order_date, data_type: date, meta: *clear }
+      - { name: customer_id, data_type: varchar, meta: *clear }
+      - name: customer_email
+        data_type: varchar
+        meta:
+          policy_tags: [pii]
+          declassify: { cost: No price }
+      - { name: city, data_type: varchar, meta: *clear }
+      - { name: net_sales_eur, data_type: "decimal(18, 2)", meta: *clear }
+      - name: cost_eur
+        data_type: "decimal(18, 2)"
+        meta:
+          policy_tags: [cost]
+          declassify: { pii: No contact details }
+      - { name: loaded_timestamp, data_type: timestamp, meta: *clear }

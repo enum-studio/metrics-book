@@ -93,6 +93,7 @@ import { syncServiceAccounts } from "./auth/service-accounts.js";
 import { syncDeclaredApps } from "./auth/declared-apps.js";
 import { ensureSigningKey } from "./http/signing-key.js";
 import { createLogger } from "./log.js";
+import { secretReport, startSecretReport } from "./secrets/report.js";
 import { loadDocs, type DocsSite } from "./spa/docs.js";
 import { loadSpa, type Spa } from "./spa/spa.js";
 import {
@@ -1147,6 +1148,11 @@ const server = serve(
 // a catalog sync or a new UTC day changes what the kept answers hold.
 answerWarmUp.start();
 pagesAhead.start();
+// Tells the app database which of this container's secrets are set. A failure
+// is logged and tried again, and no request waits for it.
+const secretReporter = startSecretReport(pool, logger, () =>
+  secretReport(config.projectRoot, config.gitSha, process.env),
+);
 
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
@@ -1166,6 +1172,7 @@ function shutDown(signal: NodeJS.Signals): void {
     Promise.all([
       warmUpStopped,
       pagesAheadStopped,
+      secretReporter.stop(),
       graphKeeper.stop(),
       tagKeeper.stop(),
       proofWarm.stop(),

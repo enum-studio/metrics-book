@@ -15,6 +15,7 @@ from metrics_book_runner.jobs.report_previews import (
     exchange_export_grant,
     render_child,
 )
+from metrics_book_runner.page_powerpoint_capture import PAGE_NOT_READ
 
 
 def run(context: JobContext) -> None:
@@ -75,6 +76,8 @@ def run(context: JobContext) -> None:
         if isinstance(error, BlockNotDrawnError):
             # A block still loading fails the export, named, never printed.
             failure = block_not_drawn(error)
+        elif str(error) == PAGE_NOT_READ:
+            failure = {"code": PAGE_NOT_READ}
         raise ValueError("page_export_failed") from None
     finally:
         if status == "failed" and (owned or reason == "grant_expired"):
