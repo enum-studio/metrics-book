@@ -1,6 +1,9 @@
 import { createRateLimiter } from "./rate-limit.js";
 import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Hono } from "hono";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
@@ -11,7 +14,7 @@ import {
   migrator,
   pool,
 } from "../../test/service-account.js";
-import { roleUrl } from "../../test/database.js";
+import { roleUrl, superuserUrl } from "../../test/database.js";
 import {
   warmAnfraFixture,
   type AnfraFixture,
@@ -23,6 +26,7 @@ import { createOpsAction } from "./ops-action.js";
 import { createOpsBudgets } from "./ops-budgets.js";
 import type { OpsContext, OpsItem, OpsCheck } from "./ops-contracts.js";
 import { createOpsHealth } from "./ops-health.js";
+import { createSecrets } from "./secrets.js";
 
 const SHA = "a".repeat(40);
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -278,8 +282,61 @@ const server = createServer((request, response) => {
   );
 });
 let origin: URL;
-const health = (url: URL | null = origin) =>
+// The service behind the Secrets page, on reports of made-up secrets.
+const SECRETS = ["SOURCES__SHOP__TOKEN", "SOURCES__ERP__PASSWORD"];
+const secretRoot = mkdtempSync(join(tmpdir(), "ops-secrets-"));
+mkdirSync(join(secretRoot, "catalog"));
+writeFileSync(
+  join(secretRoot, "catalog/secrets.json"),
+  JSON.stringify({
+    secrets: SECRETS.map((name, index) => ({
+      position: index + 1,
+      name,
+      description: "Made up.",
+      how_to_get: "",
+      required: true,
+      rotate_days: 90,
+      containers: ["jobs"],
+      held_by: "",
+      hint_allowed: true,
+      origin: "project",
+      area: "pipelines",
+      used_by: ["shop"],
+    })),
+  }),
+);
+const jobsPool = new pg.Pool({ connectionString: roleUrl("jobs_rw") });
+const superuser = new pg.Pool({ connectionString: superuserUrl() });
+/** Both containers report now; jobs says which of SECRETS it holds. */
+async function reported(held: string[]) {
+  await superuser.query("truncate secret_report, secret_report_item");
+  for (const [by, items] of [
+    [pool, []],
+    [
+      jobsPool,
+      SECRETS.map((name) =>
+        held.includes(name)
+          ? { name, state: "set", hint: "k3P9", change_mark: "0001" }
+          : { name, state: "missing" },
+      ),
+    ],
+  ] as const)
+    await by.query("select secret_report_write($1, $2, $3::jsonb)", [
+      SHA,
+      "0001",
+      JSON.stringify(items),
+    ]);
+}
+const health = (url: URL | null = origin, startedAt?: Date) =>
   createOpsHealth({
+    startedAt,
+    secrets: createSecrets({
+      pool,
+      authorizer,
+      audit: createAuditLog(auditPool, pool),
+      projectRoot: secretRoot,
+      gitSha: SHA,
+    }),
     externalCheckUrl: null,
     corePattern: () => Promise.resolve(corePattern),
     pool,
@@ -364,7 +421,9 @@ afterAll(async () => {
   );
   await migrator.query("delete from job_request where id=$1", [requestId]);
   await migrator.query("delete from run where id=$1", [runId]);
-  await auditPool.end();
+  await superuser.query("truncate secret_report, secret_report_item");
+  await Promise.all([auditPool.end(), jobsPool.end(), superuser.end()]);
+  rmSync(secretRoot, { recursive: true });
 });
 afterEach(async () => {
   outage = false;
@@ -396,6 +455,7 @@ afterEach(async () => {
   ]);
   seededRuns.length = 0;
   seededCatalogs.length = 0;
+  await superuser.query("truncate secret_report, secret_report_item");
   await migrator.query(
     "update run set status='passed',finished_at=now() where id=$1",
     [runId],
@@ -503,10 +563,12 @@ it("unavailable observations fail with the next command", async () => {
   );
   expect(report.checks).toContainEqual(
     expect.objectContaining({
+      code: "secret_report",
       field: "secret_rotation",
       passed: false,
+      evidence: "missing",
       value: null,
-      suggestion: "mb secrets check",
+      suggestion: stringMatcher,
     }),
   );
   expect(report.checks).toContainEqual(
@@ -761,6 +823,21 @@ it("a failed scheduled run remains a failure despite success metrics", async () 
     false,
   );
 });
+it("a scheduled run stopped before publish says which column and the fix", async () => {
+  await greenDoctor();
+  const id = await seed("chain", "failed", 0, "schedule");
+  const message = "policy_tags.new_locks_held: visits.is_test: Tag it.";
+  await migrator.query(
+    "insert into run_step(run_id,name,kind,started_at,wall_ms,status,detail) values($1,'new_locks','lineage',now(),1,'failed',$2)",
+    [id, { message }],
+  );
+  // A reader of its own: the file's shared one is near its requests a minute.
+  const own = await person(["ops_reader"]);
+  expect(field(await health().doctor(own), "schedule.chain")).toMatchObject({
+    passed: false,
+    suggestion: message,
+  });
+});
 it("stale inventory suppresses both slope and days until full", async () => {
   inventoryAge = 121;
   expect(filesystem(await health().disk(reader, requestId))).toMatchObject({
@@ -794,21 +871,13 @@ it("old filesystem samples and histories cannot claim current measurements", asy
     status: "stale",
   });
 });
-it("doctor stays green for unchanged catalog and work in progress except known rotation metadata", async () => {
+it("doctor stays green for unchanged catalog and work in progress", async () => {
   await greenDoctor();
+  await reported(SECRETS);
   await seed("backup", "running", 0);
   await seed("chain", "skipped", 0, "schedule");
   const report = await health().doctor(reader);
-  expect(
-    report.checks.filter(
-      (check) => check.field !== "secret_rotation" && !check.passed,
-    ),
-  ).toEqual([]);
-  expect(field(report, "secret_rotation")).toMatchObject({
-    passed: false,
-    value: null,
-    suggestion: "mb secrets check",
-  });
+  expect(report.checks.filter((check) => !check.passed)).toEqual([]);
   expect(
     report.items.find((item) => item.name === "capabilities")?.values,
   ).toMatchObject({
@@ -823,6 +892,125 @@ it("doctor stays green for unchanged catalog and work in progress except known r
     [reader.requestId],
   );
   expect(audit.rows.some((row) => row.resource_id === requestId)).toBe(true);
+});
+it("counts secrets for each kind of Ops reader with no name, area, position or hint", async () => {
+  await reported(["SOURCES__SHOP__TOKEN"]);
+  await superuser.query(
+    "update secret_report_item set since = now() - interval '80 days' where since is not null",
+  );
+  const service: OpsContext = {
+    principal: {
+      kind: "service_account",
+      id: "ops-service",
+      roles: ["ops_reader"],
+      attributes: {},
+      via: "api",
+      client_id: null,
+      connection: { kind: "api_key", id: "made-up" },
+    },
+    requestId: randomUUID(),
+  };
+  // Their own readers: the shared one's request allowance is for the others.
+  const own = await person(["ops_reader"]);
+  // An ordinary mb login, with no scope for secrets.
+  const cli: OpsContext = {
+    principal: {
+      ...own.principal,
+      via: "api",
+      client_id: "mb-cli",
+      scopes: ["metrics:read"],
+      connection: {
+        kind: "oauth",
+        id: "mb-cli",
+        sessionId: "made-up",
+        issuedAt: Date.now(),
+        expiresAt: Date.now() + 600_000,
+      },
+    },
+    requestId: randomUUID(),
+  };
+  for (const context of [own, service, cli]) {
+    const report = await health().doctor(context);
+    expect(
+      report.checks.filter(({ code }) => code === "secret_report"),
+    ).toEqual([
+      expect.objectContaining({
+        field: "secret_manifest",
+        value: 1,
+        passed: false,
+        evidence: "measured",
+      }),
+      expect.objectContaining({
+        field: "secret_rotation",
+        value: 1,
+        passed: false,
+        evidence: "measured",
+      }),
+    ]);
+    expect(report.items.filter(({ kind }) => kind === "secret_report")).toEqual(
+      ["api", "jobs"].map((name) => ({
+        kind: "secret_report",
+        name,
+        values: { reported_at: stringMatcher, status: "measured" },
+      })),
+    );
+    const text = JSON.stringify(report);
+    for (const hidden of [...SECRETS, "k3P9", "pipelines", "secret-1"])
+      expect(text).not.toContain(hidden);
+    const { rows } = await migrator.query<{ text: string }>(
+      "select e::text as text from audit_event e where request_id = $1",
+      [context.requestId],
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows)
+      for (const hidden of [...SECRETS, "k3P9"])
+        expect(row.text).not.toContain(hidden);
+  }
+  // An anonymous visitor a project's policy lets read Ops gets neither check.
+  const anonymous = await health().doctor({
+    principal: {
+      kind: "anonymous",
+      id: "anonymous",
+      roles: ["ops_reader"],
+      attributes: {},
+      via: "browser",
+      client_id: null,
+    },
+    requestId: randomUUID(),
+  });
+  expect(JSON.stringify(anonymous)).not.toMatch(/secret/i);
+  expect(field(anonymous, "postgres")?.passed).toBe(true);
+});
+it("never passes the secrets checks on a report that is stale or from another version", async () => {
+  await reported(SECRETS);
+  const own = await person(["ops_reader"]);
+  const states = async () => {
+    const report = await health().doctor(own);
+    return ["secret_manifest", "secret_rotation"].map((name) => {
+      const check = field(report, name);
+      return [check?.value, check?.passed, check?.evidence];
+    });
+  };
+  expect(await states()).toEqual([
+    [0, true, "measured"],
+    [0, true, "measured"],
+  ]);
+  for (const change of [
+    "update secret_report set reported_at = reported_at - interval '4 hours' where container = 'jobs'",
+    `update secret_report set reported_at = now(), commit = '${"b".repeat(40)}' where container = 'jobs'`,
+  ]) {
+    await superuser.query(change);
+    expect(await states()).toEqual([
+      [0, false, "stale"],
+      [0, false, "stale"],
+    ]);
+  }
+  await superuser.query("delete from secret_report_item");
+  await superuser.query("delete from secret_report where container = 'jobs'");
+  expect(await states()).toEqual([
+    [null, false, "missing"],
+    [null, false, "missing"],
+  ]);
 });
 it("malformed doctor deadlines refuse with one audited error", async () => {
   await greenDoctor();
@@ -887,6 +1075,110 @@ it.each(["catalog", "first_job", "restore_test"])(
     expect(field(await health().doctor(reader), name)?.passed).toBe(false);
   },
 );
+it("a version still being set up is named beside its failing checks, never instead of them", async () => {
+  await record("backup");
+  await record("restore_test");
+  const WAITING = ["catalog", "deployment", "first_job", "transform_freshness"];
+  // Its many reads would use up the shared reader's request limit.
+  const own = await person(["ops_reader"]);
+  const runner = await migrator.connect();
+  const lock = (id: string) =>
+    runner.query(
+      "select pg_advisory_lock(hashtext('metrics_book.run'),hashtext($1))",
+      [id],
+    );
+  const request = randomUUID();
+  const read = async (startedAt?: Date) => {
+    const report = await health(origin, startedAt).doctor(own);
+    for (const name of WAITING)
+      expect(field(report, name)).toMatchObject({ passed: false });
+    expect(JSON.stringify(report)).not.toContain("PRIVATE");
+    const item = report.items.find((entry) => entry.kind === "version_setup");
+    expect(item?.name).toBe(SHA);
+    expect(String(item?.values.checks).split(",")).toEqual(
+      expect.arrayContaining(WAITING),
+    );
+    return item?.values;
+  };
+  try {
+    expect(await read()).toMatchObject({ status: "starting", job: null });
+    expect(await read(new Date(Date.now() - 600_000))).toMatchObject({
+      status: "not_started",
+    });
+    await migrator.query(
+      "insert into job_request(id,job,args,trigger,requested_by) values($1,'catalog',$2,'deploy','worker')",
+      [request, { git_sha: "b".repeat(40) }],
+    );
+    // Another version's deploy request is not this one's.
+    expect(await read()).toMatchObject({ status: "starting" });
+    await migrator.query("update job_request set args=$2 where id=$1", [
+      request,
+      { git_sha: SHA },
+    ]);
+    expect(await read()).toMatchObject({ status: "queued", job: "catalog" });
+    await migrator.query("delete from job_request where id=$1", [request]);
+    const chain = await seed("chain", "running", 1200);
+    await lock(chain);
+    expect(await read()).toMatchObject({
+      status: "running",
+      job: "chain",
+      run_id: chain,
+    });
+    // The runner is gone, so the run will never end.
+    await runner.query("select pg_advisory_unlock_all()");
+    expect(await read()).toMatchObject({
+      status: "failed",
+      error: "runner_stopped",
+    });
+    // Only the error's own name leaves the database, with the step it was in.
+    await migrator.query(
+      "update run set status='failed',finished_at=now(),error='dbt_build_failed: PRIVATE value 42' where id=$1",
+      [chain],
+    );
+    await migrator.query(
+      "insert into run_step(run_id,name,kind,started_at,wall_ms,status,log_tail) values($1,'build','dbt_build',now(),1,'failed','PRIVATE'),($1,'model.shop.orders','dbt_model',now(),1,'failed','PRIVATE')",
+      [chain],
+    );
+    expect(await read()).toMatchObject({
+      status: "failed",
+      job: "chain",
+      error: "dbt_build_failed",
+      step: "model.shop.orders",
+    });
+    for (const [error, shown] of [
+      ["PRIVATE value 42", null],
+      ["the runner stopped mid-run", "runner_stopped"],
+    ]) {
+      await migrator.query("update run set error=$2 where id=$1", [
+        chain,
+        error,
+      ]);
+      expect(await read()).toMatchObject({ status: "failed", error: shown });
+    }
+    // A later skip says nothing about the version.
+    await seed("chain", "skipped", 40);
+    expect(await read()).toMatchObject({ status: "failed", run_id: chain });
+    // The same job tried again leaves its failure behind while it runs.
+    const retry = await seed("chain", "running", 35);
+    await lock(retry);
+    expect(await read()).toMatchObject({ status: "running", run_id: retry });
+    // A passed transform or chain ends the setup: what fails from then on
+    // speaks for itself.
+    const built = await seed("transform", "passed", 30);
+    for (const job of ["transform", "chain"]) {
+      await migrator.query("update run set job=$2 where id=$1", [built, job]);
+      expect(
+        (await health().doctor(own)).items.filter(
+          (entry) => entry.kind === "version_setup",
+        ),
+      ).toEqual([]);
+    }
+  } finally {
+    await runner.query("select pg_advisory_unlock_all()");
+    runner.release();
+    await migrator.query("delete from job_request where id=$1", [request]);
+  }
+});
 it.each(["backup", "restore_test"] as const)(
   "%s needs recorded run evidence",
   async (job) => {

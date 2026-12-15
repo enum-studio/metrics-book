@@ -76,7 +76,7 @@ import type { MetricEdges } from "./catalog.js";
 import type { PageRead, PageReadOptions } from "./page-read.js";
 import type { AlertService } from "./alerts.js";
 import type { PageAsk } from "./page-plan.js";
-import { ServiceError } from "./service-error.js";
+import { notFound, ServiceError } from "./service-error.js";
 
 type AlertAnswer = Awaited<ReturnType<AlertService["evaluate"]>>[number];
 
@@ -731,6 +731,53 @@ it("tells a capped map's total as a lower bound", async () => {
   expect(text).toContain("of more than 5,000 points by net_sales.");
 });
 
+it("writes a hint as a quote under the title or above the block it explains", async () => {
+  const { markdown } = reader();
+  const text = await markdown(principal, {
+    ...page,
+    hint: "Read it monthly.",
+    sections: [
+      {
+        title: "Sales",
+        hint: "First line.\n\nSecond, on [[net_sales]].",
+        blocks: [
+          { prose: { text: "Shown prose" } },
+          { kpi_tiles: { metrics: [ref], hint: "Before VAT." } },
+        ],
+      },
+    ],
+  });
+  expect(text).toMatch(/^# .+\n[^>]*\n> Read it monthly\.\n/u);
+  expect(text).toContain(
+    "## Sales\n\n> First line.\n>\n> Second, on [[net_sales]].\n\nShown prose\n\n> Before VAT.\n\n|",
+  );
+  expect(text.match(/- net_sales \(`/g)).toHaveLength(1);
+});
+
+it("leaves out a hint that links a metric the caller may not see, and keeps what it explains", async () => {
+  const { markdown, dependencies } = reader();
+  const stored = dependencies.catalog.getMetric;
+  dependencies.catalog.getMetric = (as, input) =>
+    input.name === "secret_margin"
+      ? Promise.reject(notFound("metric_not_found"))
+      : stored(as, input);
+  const text = await markdown(principal, {
+    ...page,
+    hint: "See [[secret_margin]].",
+    sections: [
+      {
+        title: "Sales",
+        hint: "Leaves out [[secret_margin]].",
+        blocks: [
+          { kpi_tiles: { metrics: [ref], hint: "Not [[secret_margin]]." } },
+        ],
+      },
+    ],
+  });
+  expect(text).not.toContain("secret_margin");
+  expect(text).toContain("## Sales\n\n|");
+});
+
 it("does not read or describe blocks that omit Markdown", async () => {
   const { markdown, reads } = reader();
   const text = await markdown(principal, {
@@ -788,18 +835,85 @@ it("writes a statement's declared entity label and resolved period under the cal
   });
 });
 
-it("refuses ambiguous statement labels instead of choosing another entity's name", async () => {
+it("shows no ambiguous statement label instead of choosing another entity's name", async () => {
   const { markdown } = reader(["First", "Second"]);
-  await expect(
-    markdown(principal, {
-      ...page,
-      sections: [
-        {
-          blocks: [{ statement: { label: "partners.name", dataset: "sales" } }],
-        },
-      ],
-    }),
-  ).rejects.toMatchObject({ status: 400 });
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          { statement: { label: "partners.name", dataset: "sales" } },
+          { trend: { metrics: [ref] } },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("_Not shown: statement._");
+  expect(text).not.toMatch(/First|Second/u);
+  // The rest of the page is still there.
+  expect(text).toContain("net_sales");
+});
+
+describe("a block that cannot be shown", () => {
+  const two = {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          { trend: { metrics: [{ dataset: "site", metric: "visits" }] } },
+          { trend: { metrics: [ref] } },
+        ],
+      },
+    ],
+  };
+  const failing = (error: Error) => {
+    const { markdown, dependencies } = reader();
+    const values = dependencies.catalog.getMetric;
+    dependencies.catalog.getMetric = (who, input) =>
+      input.name.startsWith("site.") || input.name === "visits"
+        ? Promise.reject(error)
+        : values(who, input);
+    return markdown;
+  };
+  const lock = new ServiceError(
+    403,
+    "policy_tags.lineage_untagged",
+    "orders.email may hold pii from raw.orders.email.",
+  );
+
+  it("is named by its kind when a column it reads is locked, beside the rest", async () => {
+    const text = await failing(lock)(principal, two);
+    expect(text).toContain("_Not shown: trend._ A column it reads is locked");
+    expect(text).toContain("`policy_tags.lineage_untagged`");
+    expect(text).not.toMatch(/visits|orders\.email|pii/u);
+    expect(text).toContain("net_sales");
+  });
+
+  it("says no more than its kind when the reader may not see it", async () => {
+    const text = await failing(
+      Object.assign(new Error("site is hidden"), { status: 403 }),
+    )(principal, two);
+    expect(text).toContain("_Not shown: trend._ You may not read it");
+    expect(text).not.toMatch(/visits|site is hidden/u);
+    expect(text).toContain("net_sales");
+  });
+
+  it.each([
+    [429, "busy"],
+    [503, "unavailable"],
+    [400, "engine_query_failed"],
+    [400, "answer_too_large"],
+    [400, "answer_over_share"],
+    [409, "result_publication_failed"],
+    [409, "warehouse_resources.unbounded"],
+  ] as const)(
+    "ends the read on a limit or an outage (%s %s)",
+    async (status, code) => {
+      await expect(
+        failing(new ServiceError(status, code, "Try later."))(principal, two),
+      ).rejects.toMatchObject({ status, code });
+    },
+  );
 });
 
 it("exports each trend metric through its own dataset and date, including comparison", async () => {
@@ -1355,17 +1469,26 @@ describe("a table of several datasets", () => {
   });
 
   it("keeps the shown rows when the query of their total is refused, and fails when it could not be audited", async () => {
-    const refusing = (status: ServiceError["status"]) => {
+    const refusing = (
+      status: ServiceError["status"],
+      code: ServiceError["code"] = "unavailable",
+    ) => {
       const result = joinedReader(answers);
       const ask = result.dependencies.queries.queryDataset;
       result.dependencies.queries.queryDataset = (as, input) =>
         input.aql.includes("dimensions")
           ? ask(as, input)
           : Promise.reject(
-              new ServiceError(status, "unavailable", "The plan was refused."),
+              new ServiceError(status, code, "The plan was refused."),
             );
       return result.markdown(principal, joinedPage({ totals: "rows" }));
     };
+    // A locked column's refusal names the column, so it is not printed.
+    const unproved = await refusing(403, "policy_tags.lineage_untagged");
+    expect(unproved).toContain(
+      "No total of these rows: A column it reads is locked for everyone",
+    );
+    expect(unproved).not.toContain("The plan was refused.");
     for (const status of [400, 403] as const) {
       const text = await refusing(status);
       expect(text).toContain("| d1 | 10 | 1000 |");

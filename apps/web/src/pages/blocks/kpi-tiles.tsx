@@ -30,11 +30,13 @@ import {
   type SeriesScope,
 } from "../../charts/hover-sync";
 import { changeArrow, verdict } from "../../charts/change";
+import { lastToDate, withToDate, type ToDate } from "../../charts/to-date";
 import { ReportLine } from "./deferred";
 import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
-import { Loading } from "../../shell/states";
+import { isLocked, Loading } from "../../shell/states";
+import { readable } from "../../shell/text";
 import {
   HEADLINE_STATUS,
   StatusChip,
@@ -44,6 +46,7 @@ import {
 } from "../../shell/status-chip";
 import type { MetricRef } from "../data";
 import type { PageFilters } from "../filters";
+import { Hinted } from "../hint";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { PreviewIdentity } from "../preview-context";
 import {
@@ -227,6 +230,18 @@ type Unfold = {
   shown: boolean;
 };
 
+/** Which number a locked tile would show: without it the tile is anonymous. */
+function LockedName({ metric }: { metric: MetricRef }) {
+  const descriptors = usePageMetricDescriptors(usePageViewer(true));
+  return (
+    <p data-kpi-label className="mb-kpi-label">
+      {metric.heading ??
+        descriptors?.[`${metric.dataset}.${metric.metric}`]?.label ??
+        readable(metric.metric)}
+    </p>
+  );
+}
+
 function TileView({
   metric,
   filters,
@@ -266,6 +281,12 @@ function TileView({
     scope,
     spark.map((point) => point.date),
   );
+  const { period, range } = filters;
+  const weeks = data?.spark;
+  const toDate = useMemo(
+    () => lastToDate(weeks ?? [], "week", { period, range }),
+    [weeks, period, range],
+  );
   const [pointer, setPointer] = useState(false);
   const [focused, setFocused] = useState(false);
   const inspecting = pointer || focused || at !== null;
@@ -300,6 +321,7 @@ function TileView({
   if (error !== null)
     return (
       <div data-kpi-tile className="mb-kpi">
+        {isLocked(error) && <LockedName metric={metric} />}
         <BlockFailure error={error} />
       </div>
     );
@@ -523,14 +545,20 @@ function TileView({
         )}
         {atPoint !== undefined && (
           <span data-kpi-at className="text-meta text-ink-secondary">
-            {`Week of ${calendarDate(atPoint.date, "week")}`}
+            {`Week of ${withToDate(calendarDate(atPoint.date, "week"), atPoint.date, toDate)}`}
           </span>
         )}
       </KindLink>
       {weekly?.error != null && <BlockFailure error={weekly.error} />}
       {value === null && <FilteredNoData />}
       {spark.length > 1 && (
-        <Sparkline spark={spark} label={label} format={format} brand={brand} />
+        <Sparkline
+          spark={spark}
+          label={label}
+          format={format}
+          brand={brand}
+          toDate={toDate}
+        />
       )}
       {breakdown !== undefined && (
         <TileBreakdown
@@ -553,11 +581,13 @@ function Sparkline({
   label,
   format,
   brand,
+  toDate,
 }: {
   spark: readonly Point[];
   label: string;
   format: string | null;
   brand: NumberBrand;
+  toDate?: ToDate;
 }) {
   const categories = useMemo(() => spark.map((point) => point.date), [spark]);
   const lines = useMemo(
@@ -573,6 +603,7 @@ function Sparkline({
       brand={brand}
       label={`${label} over the period`}
       dateGrain="week"
+      toDate={toDate}
     />
   );
 }
@@ -648,7 +679,11 @@ export default function KpiTiles(props: BlockProps) {
   const title = props.inputs.title;
   return (
     <div className="mb-kpi-row" data-layout={brand.components.kpi_tiles.layout}>
-      {typeof title === "string" && <h3 data-kpi-title>{title}</h3>}
+      {typeof title === "string" && (
+        <Hinted about={title} hint={props.inputs.hint} className="kpi-hinted">
+          <h3 data-kpi-title>{title}</h3>
+        </Hinted>
+      )}
       {section === undefined && tilesBreakDown(props.inputs) && (
         <div data-own-toggle>
           <BreakdownToggle

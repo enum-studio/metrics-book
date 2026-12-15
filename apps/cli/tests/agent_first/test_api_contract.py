@@ -164,6 +164,11 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     opened_operations = {"open_prefetched_page"}
     assert opened_operations <= operations
     assert not opened_operations & wire._ALLOWED
+    # What the containers report of their secrets is a browser session's to read:
+    # no token gets it, so the CLI packages neither.
+    secret_operations = {"list_secrets", "read_secret_hints"}
+    assert secret_operations <= operations
+    assert not secret_operations & wire._ALLOWED
     pipeline_operations = {
         "list_catalog_sources",
         "list_catalog_syncs",
@@ -175,6 +180,15 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     # no label operation; the web and MCP read these routes.
     label_operations = {"list_labels", "get_label"}
     assert label_operations <= operations
+    # mb tags reads and edits the project's own files too, where a policy tag
+    # and what carries it are declared; the web and MCP read the published
+    # catalog, as far as the caller may see it.
+    policy_tag_operations = {
+        "list_policy_tags",
+        "get_policy_tag",
+        "list_policy_tag_people",
+    }
+    assert policy_tag_operations <= operations
     pin_operations = {"list_pins", "add_pin", "remove_pin", "reorder_pins"}
     saved_operations = {
         "list_saved",
@@ -254,8 +268,10 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         - home_operations
         - cache_operations
         - opened_operations
+        - secret_operations
         - pipeline_operations
         - label_operations
+        - policy_tag_operations
         - personal_operations
         - goals_operations
         - alert_operations

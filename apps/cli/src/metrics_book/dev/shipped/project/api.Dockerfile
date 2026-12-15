@@ -10,7 +10,7 @@
 #     --build-context brand=<the folder mb build staged from the brand> \
 #     --build-context blocks=<the project's blocks folder or an empty folder> \
 #     --build-context dataset_catalog=<the generated catalogs folder mb build staged:
-#       datasets.json, pages.json and reports.json> \
+#       datasets.json, pages.json, reports.json and secrets.json> \
 #     --build-arg GIT_SHA=<the project's commit> \
 #     --build-arg INFISICAL=<with, when stack.yml names the infisical provider> \
 #     -t <name>-api:<commit> <project>
@@ -127,7 +127,7 @@ COPY --chmod=u=rwX,go=rX <<EOF /project/secret_names/api
 ${SECRET_NAMES}
 EOF
 
-# The generated catalogs (datasets, pages, reports) can exceed a process
+# The generated catalogs (datasets, pages, reports, secrets) can exceed a process
 # argument's size limit, so they are files of one named context.
 # hadolint ignore=DL3022
 COPY --from=dataset_catalog --chown=0:0 --chmod=u=rwX,go=rX /datasets.json /project/catalog/datasets.json
@@ -145,6 +145,12 @@ COPY --from=blocks --chown=0:0 --chmod=u=rwX,go=rX / /project/blocks/
 # root-owned and unwritable by the api user.
 # hadolint ignore=DL3022
 COPY --from=dataset_catalog --chown=0:0 --chmod=u=rwX,go=rX /reports.json /project/catalog/reports.json
+
+# Every secret's name and what uses it, never a value: the api reports on its own
+# secrets from it (apps/api/src/secrets/report.ts). Root's, so the api's user
+# cannot let another name show a hint.
+# hadolint ignore=DL3022
+COPY --from=dataset_catalog --chown=0:0 --chmod=u=rwX,go=rX /secrets.json /project/catalog/secrets.json
 
 COPY --from=jobs /usr/local/bin/sops /usr/local/bin/with_secrets.sh /usr/local/bin/
 # Every file stays root's. The base image's user only reads them, and its

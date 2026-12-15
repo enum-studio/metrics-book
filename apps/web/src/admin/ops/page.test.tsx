@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { NoMonitoring, noMonitoring, OpsState } from "./page";
+import { followEvery, setupOf } from "./setup";
 
 // jsdom lays nothing out and loads no palette, so the chart is a stand-in.
 vi.mock("../../charts/echarts", () => ({
@@ -159,17 +160,154 @@ const row = (field: string, evidence: string, value: string | null = null) => ({
   suggestion: `fix ${field}`,
   evidence: evidence as "measured",
 });
-const read = async (checks: ReturnType<typeof row>[]) => {
+const read = async (
+  checks: ReturnType<typeof row>[],
+  values?: Record<string, string | null>,
+) => {
   const { Doctor } = await import("./doctor");
   const target = document.createElement("div");
-  target.innerHTML = renderToStaticMarkup(<Doctor checks={checks} />);
+  const setup = setupOf(
+    values
+      ? [
+          {
+            kind: "version_setup",
+            name: VERSION,
+            values: { ...SETUP, ...values },
+          },
+        ]
+      : [],
+  );
+  target.innerHTML = renderToStaticMarkup(
+    <Doctor checks={checks} gitSha={VERSION} setup={setup} />,
+  );
   const rows = (tone: string) =>
     [...target.querySelectorAll(`.ops-${tone}`)].map((entry) => ({
       field: entry.getAttribute("data-check"),
       text: entry.textContent,
     }));
-  return { fail: rows("fail"), off: rows("off"), text: target.textContent };
+  return {
+    fail: rows("fail"),
+    busy: rows("busy"),
+    off: rows("off"),
+    text: target.textContent,
+  };
 };
+const VERSION = "9d5a52f2aae6206702437d19e9bf97c4e21cc744";
+const SETUP = {
+  status: "running",
+  job: "chain",
+  run_id: "6f3c0d7e-5d1c-4a51-9a11-0c6b3f0a3d11",
+  since: "2026-11-02T10:15:00Z",
+  error: null,
+  step: null,
+  checks: "catalog,deployment,first_job,transform_freshness",
+};
+const ARRIVING = [
+  row("catalog", "measured", "1234567890abcdef1234567890abcdef12345678"),
+  row("deployment", "missing"),
+  row("first_job", "missing"),
+  row("transform_freshness", "missing"),
+].map((check) => ({ ...check, passed: false }));
+it.each([
+  ["running", "chain", "The chain has been under way since 2 Nov 2026, 10:15."],
+  [
+    "queued",
+    "catalog",
+    "The catalog job has been queued since 2 Nov 2026, 10:15.",
+  ],
+  [
+    "starting",
+    null,
+    "Its next job should start within 5 minutes of 2 Nov 2026, 10:15.",
+  ],
+])(
+  "shows a version whose first job is %s as one calm row",
+  async (status, job, says) => {
+    const { fail, busy, text } = await read(
+      [
+        ...ARRIVING,
+        row("restore_test", "missing"),
+        row("postgres", "measured"),
+      ],
+      { status, job },
+    );
+    // A fault of its own keeps its warning beside the calm row.
+    expect(fail.map((entry) => entry.field)).toEqual(["restore_test"]);
+    expect(busy.map((entry) => entry.field)).toEqual(["version"]);
+    expect(busy[0]?.text).toContain("A new version is being set up");
+    expect(busy[0]?.text).toContain(says);
+    expect(busy[0]?.text).toContain(
+      "Waiting for it: catalog, deployment, first job and transform freshness.",
+    );
+    expect(busy[0]?.text).not.toContain("docker logs");
+    // Waiting is not passing.
+    expect(text).toContain("1 of 6 checks pass");
+  },
+);
+it("turns the version's row into a warning when its job fails or none starts", async () => {
+  const failed = await read(ARRIVING, {
+    status: "failed",
+    step: "model.shop.orders",
+    error: "dbt_build_failed",
+  });
+  expect(failed.busy).toEqual([]);
+  expect(failed.fail.map((entry) => entry.field)).toEqual(["version"]);
+  expect(failed.fail[0]?.text).toContain(
+    "The chain failed on 2 Nov 2026, 10:15, in model.shop.orders, with dbt_build_failed.",
+  );
+  expect(failed.fail[0]?.text).toContain("docker logs");
+  const quiet = await read(ARRIVING, { status: "not_started", job: null });
+  expect(quiet.busy).toEqual([]);
+  expect(quiet.fail[0]?.text).toContain(
+    "No catalog job or chain has started for it since 2 Nov 2026, 10:15.",
+  );
+  const long = await read(ARRIVING, { status: "overdue" });
+  expect(long.busy).toEqual([]);
+  expect(long.fail[0]?.text).toContain("and has not ended.");
+  const lost = await read(ARRIVING, {
+    status: "failed",
+    error: "runner_stopped",
+  });
+  expect(lost.fail[0]?.text).toContain(
+    "The chain that started on 2 Nov 2026, 10:15 stopped before it ended: its runner is gone.",
+  );
+  const stuck = await read(ARRIVING, { status: "not_started" });
+  expect(stuck.fail[0]?.text).toContain("has not started.");
+  // A check the api does not name, and a state this page does not know, warn.
+  const own = await read(ARRIVING, { checks: "catalog,deployment" });
+  expect(own.fail.map((entry) => entry.field)).toEqual([
+    "first_job",
+    "transform_freshness",
+  ]);
+  const unknown = await read(ARRIVING, { status: "paused" });
+  expect(unknown.busy).toEqual([]);
+  expect(unknown.fail).toHaveLength(4);
+});
+it("follows a version until it is set up, also from a warning", () => {
+  const item = (status: string) => ({
+    items: [
+      { kind: "version_setup", name: VERSION, values: { ...SETUP, status } },
+    ],
+  });
+  expect(followEvery(item("running"))).toBe(15_000);
+  expect(followEvery(item("not_started"))).toBe(15_000);
+  expect(followEvery({ items: [] })).toBe(false);
+  expect(followEvery(undefined)).toBe(false);
+});
+it("tells an old load from a transform that has not finished", async () => {
+  const load = async (hours: number) =>
+    (
+      await read([
+        {
+          ...row("transform_freshness", "stale"),
+          value: hours * 3_600_000,
+          rule: "Must be <= 86400000 ms.",
+        } as unknown as ReturnType<typeof row>,
+      ])
+    ).fail[0]?.text;
+  expect(await load(30)).toContain("The last load was 30 h ago.");
+  expect(await load(1)).toContain("has not finished");
+});
 it("folds what monitoring never reported into one quiet row and keeps the real faults", async () => {
   const { fail, off } = await read([
     row("monitoring.images", "missing"),
@@ -196,6 +334,34 @@ it("folds what monitoring never reported into one quiet row and keeps the real f
   // Every check the row stands for is named in it, so none goes missing.
   expect(off[0]?.text).toContain(
     "Not checked without it: job deadlines, host collector, containers and schedule chain (last run ended 2 Nov 2026, 19:33).",
+  );
+});
+it("says in one quiet row how many secrets are missing or due, and names the checks when they pass", async () => {
+  const secrets = async (
+    evidence: string,
+    missing: string | null,
+    due: string | null,
+  ) =>
+    read([
+      { ...row("secret_manifest", evidence, missing), passed: missing === "0" },
+      { ...row("secret_rotation", evidence, due), passed: due === "0" },
+    ]);
+  const due = await secrets("measured", "2", "1");
+  expect(due.fail).toEqual([]);
+  expect(due.off).toEqual([
+    {
+      field: "secret_rotation",
+      text: "Secrets2 required secrets are not set. 1 secret is due for rotation within 14 days, or past the date.Whoever runs the server sets and replaces them in the secrets provider.",
+    },
+  ]);
+  const none = await secrets("missing", null, null);
+  expect(none.off[0]?.text).toBe(
+    "SecretsA container has not reported on its secrets yet, so nothing says which are missing or due.fix secret_manifest.",
+  );
+  const pass = await secrets("measured", "0", "0");
+  expect([...pass.fail, ...pass.off]).toEqual([]);
+  expect(pass.text).toContain(
+    "2 of 2 checks pass · Required secrets, Secret rotation",
   );
 });
 it("warns when monitoring that was set up stops, and never hides a fault it folds around", async () => {
@@ -290,7 +456,7 @@ it("shows one load chart with its measure and range in the URL, now and peak, an
       p95_ms: [],
       budget_p95_ms: null,
     });
-    client.setQueryData(["ops", "doctor"], { checks: [] });
+    client.setQueryData(["ops", "doctor"], { items: [], checks: [] });
     client.setQueryData(["ops", "run", "last_passed"], {
       started_at: "2026-11-24T04:00:00Z",
       items: [

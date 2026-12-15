@@ -126,10 +126,12 @@ An ambiguous name lists only visible candidates.
 | `page_not_found` | 404 | Read the shell for the pages you may open, then use a returned path. |
 | `pages.export_not_yet` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
 | `pages.export_off` | 403 | Choose a format in the page's `exports`, which `suggestion` lists. |
+| `pages.filter_needed` | 400 | Choose a value for the filter in `field` and send it in `filters`; `suggestion` says how to list the values. |
 | `passthrough_not_allowed` | 403 | A `sql_*` or `agg_*` passthrough names a native function that may read more than its arguments, such as `query_to_xml` or `read_csv`, or no plain quoted name; every `ai_*` call is refused. `field` names where the call sits and `value` the function. Use AQL's typed functions, or a passthrough to a function that reads only its arguments, such as `sql_text('lower', field)`. |
 | `pins.limit` | 409 | Remove a pin with `DELETE /api/v1/me/pins` before adding another; you keep at most 50. |
 | `pins.order_invalid` | 400 | List each of your pins once, as `GET /api/v1/me/pins` shows them. |
 | `pins.revision_conflict` | 409 | Read `GET /api/v1/me/pins` again and send its `revision`. |
+| `policy_tag_not_found` | 404 | List the policy tags with `GET /api/v1/catalog/policy-tags`, then use a returned name. |
 | `policy_tags.lineage_untagged` | 403 | Run the `suggestion`, usually `mb tags apply <tag> <upstream column> --downstream`, in the project and deploy. The column in `field` derives from a column carrying the tag `value` and declares neither the tag nor a declassify, so the catalog sync flagged it and every caller, admins included, is refused it. A stored answer or page export file read after the flag is refused on `result_id` or `id`. A sync over it is refused with the same code. |
 | `preview_not_found` | 404 | Use a report and audience role available to you, with a rendered preview. |
 | `private_key_refused` | 400 | Keep private material local; send only a new pair's public JWK. |

@@ -9,6 +9,7 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
   import "/src/styles.css";
   import { createElement as h } from "react";
   import { createRoot } from "react-dom/client";
+  import { createRootRoute, createRouter, RouterContextProvider } from "@tanstack/react-router";
   import { DataRow, DataTable } from "/src/shell/data-table.tsx";
   import { PolicyTags } from "/src/shell/policy-tags.tsx";
   // As the model preview draws them: the chips beside the heading, and on
@@ -29,7 +30,10 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
       ],
     }, h(DataRow, { cells: ["c_1", "2024-01-01T10:00:00Z", "h_3f9a1c27e0b4d855"] })));
   };
-  createRoot(document.querySelector("main")).render([table("viewer", true), table("admin", false)]);
+  // A chip links to its tag's page, so it needs a router.
+  const router = createRouter({ routeTree: createRootRoute() });
+  createRoot(document.querySelector("main")).render(
+    h(RouterContextProvider, { router }, [table("viewer", true), table("admin", false)]));
 </script></body></html>`;
 
 it("shows a column's policy tags in each phone card without hover, and in the heading on a wide screen", async () => {

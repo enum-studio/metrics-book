@@ -50,6 +50,7 @@ from metrics_book.project.pages import (
     block_catalog,
     entity_parameter,
     load_shell,
+    page_filters,
     page_parameter,
     parent_page,
 )
@@ -59,6 +60,7 @@ from metrics_book.semantic_rules.apps import ReportHead
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.rules import (
     Problem,
+    hint_links,
     markdown_safety_sentences,
     markdown_tokens,
     metric_links,
@@ -68,6 +70,7 @@ from metrics_book.templates.library import MANIFEST
 
 # The paths the API answers from the book itself (apps/api/src/services/book.ts).
 COLUMN_LABEL_MAX = 60
+HINT_MAX = 400
 BOOK_AREA_PATH = re.compile(r"book/areas/[a-z][a-z0-9_]*")
 
 
@@ -333,6 +336,94 @@ def check_pages(
             else {f.name for f in dimensions if model is None or f.owner == model}
         )
         reference(document, where, value, choices, codes.PAGES_UNKNOWN_DIMENSION)
+
+    default_paths = {(home / path).absolute() for path in default_style}
+
+    def style_of(document: Document) -> Conventions:
+        return DEFAULTS if document.path.absolute() in default_paths else conventions
+
+    def check_markdown(
+        document: Document,
+        where: tuple[str | int, ...],
+        text: str,
+        noun: str,
+        links: set[str],
+    ) -> None:
+        """A page's Markdown: safe to draw, and every link names something."""
+        for sentence in markdown_safety_sentences(
+            text, relative_prefixes=("/catalog/terms/",)
+        ):
+            refuse_at(
+                document,
+                where,
+                "semantic_rule",
+                text,
+                f"{noun} must follow the metric Markdown safety rules",
+                sentence,
+            )
+        for metric in sorted(links):
+            reference(document, where, metric, metrics, codes.PAGES_UNKNOWN_METRIC)
+        for token in markdown_tokens(text):
+            if token.type != "link_open":
+                continue
+            href = token.attrGet("href")
+            target = unquote(href) if isinstance(href, str) else ""
+            prefix = "/catalog/terms/"
+            if target.startswith(prefix):
+                key = target.removeprefix(prefix)
+                if key.startswith("dimension:"):
+                    dimension(document, where, key.removeprefix("dimension:"))
+                else:
+                    reference(
+                        document,
+                        where,
+                        key.removeprefix("term:"),
+                        terms,
+                        "semantic_document",
+                        "Links must name a term in the project",
+                    )
+
+    def check_hint(document: Document, where: tuple[str | int, ...], hint: str) -> None:
+        check_markdown(document, where, hint, "A hint", hint_links(hint))
+        if len(hint) > HINT_MAX:
+            refuse_at(
+                document,
+                where,
+                codes.PAGES_HINT_TOO_LONG,
+                f"{len(hint)} characters",
+                f"A hint holds at most {HINT_MAX} characters",
+                f"Shorten it by {len(hint) - HINT_MAX} characters, or move the "
+                "explanation to a page of kind: guide and link to it",
+            )
+
+    def refuse_prose(
+        document: Document,
+        index: int,
+        section: dict[str, Any],
+        where: tuple[str | int, ...],
+    ) -> None:
+        """The project keeps text off its dashboards (pages.prose_blocks)."""
+        path = document.path.relative_to(home).as_posix()
+        rule_id = "pages.prose_blocks"
+        if exceptions is not None and exceptions.waives(rule_id, path, path=True):
+            return
+        title = section.get("title")
+        place = f'section "{title}"' if title else f"sections[{index}], untitled"
+        refuse_at(
+            document,
+            where,
+            codes.PAGES_PROSE_BLOCK,
+            f"{path}: {place}",
+            "Only a page of kind: guide holds a prose block "
+            "(conventions.yml pages.prose_blocks)",
+            (
+                "Move the text to hint: on this section"
+                if title
+                else "Move the text to hint: on the page or on the block it explains"
+            )
+            + ", or remove it",
+        )
+        found[-1] = replace(found[-1], rule_id=rule_id, exception_path=path)
 
     def check_map(
         document: Document, where: tuple[str | int, ...], inputs: dict[str, object]
@@ -1268,11 +1359,61 @@ def check_pages(
                 suggestion,
             )
         check_subpages(document)
-        for i, name in enumerate(document.value.get("filters", [])):
-            reference(
-                document, ("filters", i), name, filters, codes.PAGES_UNKNOWN_FILTER
-            )
-        shown = document.value.get("filters", list(filter_dimensions))
+        listed = document.value.get("filters", [])
+        shown, _ = page_filters(document.value, filter_dimensions)
+        for i, entry in enumerate(listed):
+            plain = isinstance(entry, str)
+            name = shown[i]
+            named = ("filters", i) if plain else ("filters", i, "name")
+            reference(document, named, name, filters, codes.PAGES_UNKNOWN_FILTER)
+            if shown.index(name) != i and not (
+                plain and isinstance(listed[shown.index(name)], str)
+            ):
+                refuse_at(
+                    document,
+                    named,
+                    codes.PAGES_FILTER_REPEATED,
+                    name,
+                    "A page lists each filter once, so it says one thing about it",
+                    f"Remove one of the two {name} entries",
+                )
+            if plain or name not in filters:
+                continue
+            option = next((key for key in ("needed", "show") if key in entry), None)
+            if option is None:
+                continue
+            if name not in filter_dimensions:
+                refuse_at(
+                    document,
+                    (*named[:-1], option),
+                    codes.PAGES_FILTER_CONFLICT,
+                    entry[option],
+                    f"{name} is not a dimension filter: it is on the bar and has a "
+                    "value on every page that lists it",
+                    f"Write the plain name: {name}",
+                )
+            elif "needed" in entry and "show" in entry:
+                refuse_at(
+                    document,
+                    (*named[:-1], "show"),
+                    codes.PAGES_FILTER_CONFLICT,
+                    entry["show"],
+                    "A needed filter is always shown, so it takes no show",
+                    f"Use {{name: {name}, needed: {entry['needed']}}}",
+                )
+            elif (
+                "needed" in entry
+                and filter_dimensions[name].rpartition(".")[2] == parameter
+            ):
+                refuse_at(
+                    document,
+                    (*named[:-1], "needed"),
+                    codes.PAGES_FILTER_CONFLICT,
+                    entry["needed"],
+                    f"The page is read for one {parameter}, which its address "
+                    "already names",
+                    f"Remove {name} from filters",
+                )
         # What narrows every query of the page: its filters and its entity.
         scope = [filter_dimensions[name] for name in shown if name in filter_dimensions]
         if parameter is not None:
@@ -1290,7 +1431,25 @@ def check_pages(
                 planner_facts(),
             )
         )
+        if "hint" in document.value:
+            check_hint(document, ("hint",), document.value["hint"])
+        guides_only = (
+            style_of(document).prose_blocks == "guides_only"
+            and document.value.get("kind", "dashboard") != "guide"
+        )
         for i, section in enumerate(document.value["sections"]):
+            if "hint" in section:
+                check_hint(document, ("sections", i, "hint"), section["hint"])
+                if "title" not in section:
+                    refuse_at(
+                        document,
+                        ("sections", i, "hint"),
+                        codes.PAGES_HINT_NEEDS_TITLE,
+                        f"sections[{i}] has no title",
+                        "A section's hint opens beside its title",
+                        "Give the section a title, or move the hint to one of its "
+                        "blocks or to the page",
+                    )
             for j, entry in enumerate(section["blocks"]):
                 name, inputs = next(iter(entry.items()))
                 where = ("sections", i, "blocks", j, name)
@@ -1398,48 +1557,14 @@ def check_pages(
                             else "Names must exist in the project",
                         )
                 if name == "prose":
-                    for sentence in markdown_safety_sentences(
-                        inputs["text"], relative_prefixes=("/catalog/terms/",)
-                    ):
-                        refuse_at(
-                            document,
-                            (*where, "text"),
-                            "semantic_rule",
-                            inputs["text"],
-                            "Prose must follow the metric Markdown safety rules",
-                            sentence,
-                        )
-                    for metric in sorted(metric_links(inputs["text"])):
-                        reference(
-                            document,
-                            (*where, "text"),
-                            metric,
-                            metrics,
-                            codes.PAGES_UNKNOWN_METRIC,
-                        )
-                    for token in markdown_tokens(inputs["text"]):
-                        if token.type != "link_open":
-                            continue
-                        href = token.attrGet("href")
-                        target = unquote(href) if isinstance(href, str) else ""
-                        prefix = "/catalog/terms/"
-                        if target.startswith(prefix):
-                            key = target.removeprefix(prefix)
-                            if key.startswith("dimension:"):
-                                dimension(
-                                    document,
-                                    (*where, "text"),
-                                    key.removeprefix("dimension:"),
-                                )
-                            else:
-                                reference(
-                                    document,
-                                    (*where, "text"),
-                                    key.removeprefix("term:"),
-                                    terms,
-                                    "semantic_document",
-                                    "Links must name a term in the project",
-                                )
+                    text = inputs["text"]
+                    check_markdown(
+                        document, (*where, "text"), text, "Prose", metric_links(text)
+                    )
+                    if guides_only:
+                        refuse_prose(document, i, section, where)
+                if "hint" in inputs:
+                    check_hint(document, (*where, "hint"), inputs["hint"])
                 if name == "notice" and "{value}" not in inputs["text"]:
                     refuse_at(
                         document,

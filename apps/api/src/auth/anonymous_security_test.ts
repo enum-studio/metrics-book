@@ -448,6 +448,7 @@ function start(
       pins: createPins({ pool, audit, resolve: targets }),
       saved: createSaved({ pool, audit, resolve: targets }),
       adminPeople: createAdminPeople({
+        authorizer: createAuthorizer(cerbosUrl()),
         metricOwners: createMetricOwners({
           pool,
           logger,
@@ -695,8 +696,11 @@ it("opens demo screens and me without granting access to settings data", async (
     "/api/v1/admin/people",
     "/api/v1/admin/access/assignments",
     "/api/v1/admin/service-accounts",
+    "/api/v1/admin/policy-tags/pii/people",
     "/api/v1/admin/connections",
     "/api/v1/admin/audit",
+    "/api/v1/admin/secrets",
+    "/api/v1/admin/secrets/hints",
     "/api/v1/ops/top",
   ]) {
     expect((await app.request(privatePath)).status, privatePath).toBe(401);
@@ -738,6 +742,7 @@ it("opens demo screens and me without granting access to settings data", async (
     kind: "anonymous",
     id: "anonymous",
     may_admin: false,
+    may_open_secrets: false,
   });
   expect(Reflect.get(profile as object, "access_version")).toMatch(
     /^[0-9a-f]{16}$/,
@@ -841,6 +846,7 @@ it("checks the inner authentication and screen lists without the app gate", asyn
   );
   for (const path of [
     "/api/v1/admin/audit",
+    "/api/v1/admin/secrets",
     "/api/v1/ops/metrics",
     "/api/v1/new-read",
   ])
@@ -889,6 +895,41 @@ it("uses Cerbos and writes the anonymous data audit, hiding restricted datasets"
       decision: "allow",
     }),
   );
+});
+it("shows the demo's policy tags as far as the anonymous viewer sees, with no owner, role or person", async () => {
+  file(true);
+  const { app, fixture } = start("1");
+  await fixture.db.query("savepoint policy_tags");
+  try {
+    await fixture.db.query(
+      `insert into catalog_node (id, kind, layer, name, description, attrs)
+       values ('policy_tag:demo_tag', 'policy_tag', 'semantic', 'demo_tag', 'Identifies a person.',
+               '{"name":"demo_tag","description":"Identifies a person.","applies_when":"At the source.","examples":["email"],"mask":"sha256","aggregates":"count_only","owner":"privacy@example.com"}')`,
+    );
+    await fixture.db.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["demo_tag"]}' where id = any($1::text[])`,
+      [[fixture.id.netSales, fixture.id.margin]],
+    );
+    const listed = await app.request("/api/v1/catalog/policy-tags");
+    expect(listed.status).toBe(200);
+    const shown = await app.request("/api/v1/catalog/policy-tags/demo_tag");
+    expect(shown.status).toBe(200);
+    const text = (await listed.text()) + (await shown.clone().text());
+    expect(text).toContain(fixture.id.netSales);
+    expect(text).not.toContain(fixture.id.margin);
+    expect(text).not.toContain("privacy@example.com");
+    expect(await shown.json()).toMatchObject({
+      counts: { metrics: 1 },
+      masked: true,
+      owner: null,
+      readers: null,
+    });
+    expect(
+      (await app.request("/api/v1/admin/policy-tags/demo_tag/people")).status,
+    ).toBe(401);
+  } finally {
+    await fixture.db.query("rollback to savepoint policy_tags");
+  }
 });
 it("shows the demo's quality score only for resources the anonymous viewer may see", async () => {
   file(true);
@@ -1384,6 +1425,8 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /api/v1/catalog/models/:name/profile",
       "GET /api/v1/catalog/models/:name/sql",
       "GET /api/v1/catalog/models/:name/tests",
+      "GET /api/v1/catalog/policy-tags",
+      "GET /api/v1/catalog/policy-tags/:name",
       "GET /api/v1/catalog/raw-tables/:name/preview",
       "GET /api/v1/catalog/raw-tables/:name/profile",
       "GET /api/v1/catalog/sources",

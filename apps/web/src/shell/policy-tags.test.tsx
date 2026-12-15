@@ -1,3 +1,9 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} from "@tanstack/react-router";
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
@@ -8,17 +14,23 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+/** The chips link to their tag's page, so they are drawn inside a router. */
+const router = createRouter({
+  routeTree: createRootRoute(),
+  history: createMemoryHistory(),
+});
+
 function show(element: ReactElement) {
   act(() => {
     createRoot(document.body.appendChild(document.createElement("div"))).render(
-      element,
+      <RouterContextProvider router={router}>{element}</RouterContextProvider>,
     );
   });
   return document.body;
 }
 
 function chips(body: HTMLElement) {
-  return [...body.querySelectorAll<HTMLButtonElement>("[data-policy-tag]")];
+  return [...body.querySelectorAll<HTMLAnchorElement>("[data-policy-tag]")];
 }
 
 function note(chip: HTMLElement) {
@@ -45,7 +57,7 @@ it("shows one chip per tag, described by its description without hover", () => {
   expect(found.every((chip) => chip.getAttribute("title") === null)).toBe(true);
 });
 
-it("shows a chip's note on a tap and hides it on the next", () => {
+it("opens the tag's own page from its chip", () => {
   const body = show(
     <PolicyTags
       tags={[
@@ -54,20 +66,21 @@ it("shows a chip's note on a tap and hides it on the next", () => {
     />,
   );
   const [chip] = chips(body);
-  if (!chip) throw new Error("no chip");
-  expect(note(chip)?.className).toBe("sr-only");
-  expect(chip.getAttribute("aria-expanded")).toBe("false");
+  expect(chip?.tagName).toBe("A");
+  expect(chip?.getAttribute("href")).toBe("/catalog/policy-tags/pii");
+  expect(chip?.tabIndex).toBe(0);
+});
 
-  act(() => {
-    chip.click();
-  });
-  expect(note(chip)?.className).not.toContain("sr-only");
-  expect(chip.getAttribute("aria-expanded")).toBe("true");
-
-  act(() => {
-    chip.click();
-  });
-  expect(note(chip)?.className).toBe("sr-only");
+it("keeps a hidden copy of a chip a link, out of the tab order", () => {
+  const body = show(
+    <PolicyTags
+      tags={[{ name: "pii", description: null, masked: false }]}
+      focusable={false}
+    />,
+  );
+  const [chip] = chips(body);
+  expect(chip?.getAttribute("href")).toBe("/catalog/policy-tags/pii");
+  expect(chip?.tabIndex).toBe(-1);
 });
 
 it("wraps the longest tag name instead of widening its row", () => {

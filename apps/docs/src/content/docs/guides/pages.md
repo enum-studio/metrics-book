@@ -39,7 +39,9 @@ The page path is `sales/overview`. A signed-in reader can open it at `/pages/sal
 
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
 
-- For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page. A table can also [join columns from several datasets and end with a Total row](#join-datasets-in-a-table).
+- For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page. A narrow block hides columns that do not fit, the last ones first, so put the ones that matter most first; on a phone each row is a card with every value. A table can also [join columns from several datasets and end with a Total row](#join-datasets-in-a-table).
+- A reader can open a `trend`, `table`, `pivot` or `profit_and_loss` block over the page with View large. It shows all the block's columns, opens with the numbers already on the page and needs no setting.
+- The last step of a trend or a tile's line is often not over, so its number is lower than a whole day, week or month would be. The line draws the piece that leads to it dashed, and its tooltip and table row say `to date`, or the last day counted, such as `to 30 Nov 2026`, where the period is over. This needs no setting either.
 - To let a reader split key numbers without leaving the page, add `breakdown` to `kpi_tiles`. The section then shows one Show breakdowns button, and every tile unfolds into its number per value. Name a breakdown the metric offers in `semantic/metric_values.yml`, the same one its own page splits by: the field is named there once, and `mb check` refuses a tile whose metric does not offer it. Counts and amounts that add up show as one bar with each part's share, a rate as a meter with a mark at 100%, and anything else, such as a cost per visit or a rate that stays under 20%, as dots on one line. A value keeps its place and colour on every tile of a block. `value_order` in `metric_values.yml` sets the first ones for every page; the rest follow A to Z, and after eight the tile says how many more there are. The order is sent with the page as written, so `mb check` refuses one over a field that carries a policy tag, and a tile over a dataset with row rules comes without it, for every reader. Nothing is read until a reader presses the button, so a page opens as fast as without it. A metric can name a breakdown of its own, or `none` to stay as it is, and a block's `title` is a small heading above its tiles. The Markdown export and `get_page` write each breakdown as a table; PDF and PowerPoint show the tiles folded.
 
   ```yaml
@@ -116,6 +118,18 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
       totals: true
   ```
 
+- To explain a number, write a `hint:` on the Page, on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom` block. The reader sees a small (?) beside the title, and the text opens on hover, focus or a tap. It takes the same Markdown as `prose`, with `[[metric]]` and term links, and at most 400 characters. An agent reads every hint: `get_page` and the Markdown export print it as a quote under what it explains. A PDF, a PowerPoint, a preview and Present leave it out, since nobody can open it there. A reader who may not see a metric the hint links gets the Page without that hint.
+
+  ```yaml
+  sections:
+    - title: Retention by months since the first order
+      hint: Each row compares customers who have had time to reach that month.
+      blocks:
+        - table: {rows: cohorts.months_since_first_order, columns: [cohort_retention_rate]}
+  ```
+
+  To keep paragraphs off every Page that is not a guide, set `pages: {prose_blocks: guides_only}` in `conventions.yml`. `mb check` then refuses a `prose` block there and suggests a `hint:`.
+
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme`. The host checks reads and only bridges actions declared on that Page.
@@ -135,7 +149,25 @@ Use `mb blocks list --json` for each block's inputs and examples. The ecommerce 
 
 Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, compare]` to select two, or `filters: []` to give a guide no filter controls. A fresh project defaults to `month_to_date` and `prior_period`. The ecommerce example sets `year_to_date` and `prior_year` and adds a channel dimension filter. Add shared dimension filters with their fully qualified semantic dimension, for example `{name: channel, dimension: fct_orders_base__orders.channel}`.
 
+A Page shows a set dimension filter on its bar, and the others under **+ Filter**. Two options change that for one Page, each in an entry with the filter's `name`:
+
+```yaml
+page: Customer report
+filters:
+  - period                              # a plain name, as before
+  - {name: country, show: always}       # on the bar at "All" too
+  - {name: customer, needed: one}       # chosen before the Page reads anything
+  - channel                             # under + Filter
+```
+
+- `show: always` keeps a dimension on the bar without a value, so one click opens its values. Give it to the one to three filters people use most on that Page. A reader can put it away with its cross; it then waits under **+ Filter**, and the **Default** tab brings it back. **+ Filter** goes away when it has nothing left to add.
+- `needed: one` is for a Page that means nothing without a choice, such as a report about one customer. Until a reader picks one, the Page shows the values to search and pick from, and sends no query. The choice can be changed but not removed, and Clear filters keeps it. `needed: several` takes one or more.
+
+A read, an export or a `get_page` call without the needed filter is refused with `pages.filter_needed`, which names the filter and where its values are. `mb page list --json` and `get_page` without a path list each Page's `needed_filters`. The Page's preview shows the first value. `mb check` refuses `show` and `needed` together, either one on a period, comparison or currency, and a filter listed twice (`pages.filter_conflict`, `pages.filter_repeated`).
+
 A dimension filter can open on one value: `{name: country, dimension: customers.country, default: DK}`. Each Page that lists the filter opens on it, in the web app, page reads, exports and the MCP tool `get_page` alike. A Page that leaves the filter out of its `filters` is not narrowed. A reader clears the default with the cross on its chip, which keeps `country=` in the address, so a copied link opens what they saw. Reset filters brings the default back. An agent reads every value with `--filter country=`, or with `"filters": {"country": []}` in a call.
+
+One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. Details keeps the screen plain and is no access control: a query on the metric names both to anyone who may run it. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
 
 ## Print a statement as a document
 
@@ -175,7 +207,7 @@ groups:
 
 Groups without `teams` appear under every team selection. The team switcher filters groups using their `teams` names. Its choices include team names attached to visible groups and curated homes available to the reader. Use `{page: sales/overview, badge: number_of_orders}` as a group entry to show a metric count when the reader can query it. The Page's `audience` controls who can open it under the default Page policy. It defaults to `everyone`. Set `audience: [sales_viewer]` to restrict it to that role and admins. Dataset and row permissions still apply to each read. See [access policies](/docs/guides/access-policies/).
 
-Name the icon in front of a page with `icon`, as in `{page: sales/overview, icon: circle-dollar-sign, badge: number_of_orders}`. The value is a [lucide](https://lucide.dev/icons) icon name in kebab-case. The sidebar and the home draw only the curated set in `apps/cli/src/metrics_book/assets/shell_icons.json`, and `mb check` refuses another name with `pages.unknown_icon` and the nearest allowed names. A page without `icon` keeps the icon guessed from its path. Sub pages and guides keep theirs.
+Name the icon in front of a page with `icon`, as in `{page: sales/overview, icon: circle-dollar-sign, badge: number_of_orders}`. The value is a [lucide](https://lucide.dev/icons) icon name in kebab-case. The sidebar and the home draw only the curated set in `apps/cli/src/metrics_book/assets/shell_icons.json`, and `mb check` refuses another name with `pages.unknown_icon` and the nearest allowed names. A page without `icon` keeps the icon guessed from its path. Sub pages and guides keep theirs. A badge whose number cannot be read shows a small dash, and the page still opens.
 
 An entity page, such as `pages/products/[product].yml`, sits in a group like any page. Quote its path, because of the brackets:
 
@@ -204,7 +236,7 @@ home:
     - ecommerce_profit.total_expected_contribution_profit_excl_vat
 ```
 
-A reader sees only the metrics their access lets them see, and a person who has pinned a metric sees their pins instead. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
+A reader sees only the metrics their access lets them see, and a person who has chosen key numbers of their own sees those instead. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
 
 ## Choose what the web app serves
 

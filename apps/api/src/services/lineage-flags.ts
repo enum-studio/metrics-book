@@ -60,6 +60,25 @@ order by role desc, at, run_id`;
  */
 export type RunsInForce = { runs: (string | null)[]; stamp: string };
 
+/**
+ * Whether the catalog was synced after the one run in force was served, so its
+ * `reads` edges are no older than that run. False while a switch is pending, and
+ * before the first publish. A deploy may still change a definition until its own
+ * catalog job has run: dimensionTags decides only stored narrow values and the
+ * filters of figures, and a query is checked on its own plan.
+ */
+export async function catalogFollowsServedRun(db: Queryable): Promise<boolean> {
+  const { rows } = await db.query<{ follows: boolean | null }>(
+    `with in_force as (${RUNS_IN_FORCE})
+     select bool_and(role = 'served' and exists (
+              select from catalog_sync c
+               where c.status = 'passed' and c.started_at >= in_force.at::timestamptz
+            )) as follows
+       from in_force`,
+  );
+  return rows[0]?.follows === true;
+}
+
 export async function readRunsInForce(db: Queryable): Promise<RunsInForce> {
   const { rows } = await db.query<{
     role: string;
@@ -310,11 +329,14 @@ export type RunColumn = { tags: string[]; unfit: string[] };
  * mean the runs in force serve the relation as different models. A run
  * recorded before the record kept relations (migration 0119) lists none: it
  * serves each mart under the model's own name, as far as anyone can tell.
+ * `unrelated` says a run in force that declares a tag is such a run, so which
+ * model a relation is stays a guess.
  */
 export type RunColumns = {
   declares: boolean;
   columns: Map<string, RunColumn>;
   relations: Map<string, Set<string>>;
+  unrelated?: boolean;
 };
 
 const tagNames = (value: unknown): string[] =>
@@ -419,8 +441,10 @@ export async function servedRunLineage(
   }
   // Such a run serves each relation as its own name, so a relation another
   // run in force serves as a different model is served as two, and refused.
-  if (unrelated && columns !== null)
+  if (unrelated && columns !== null) {
+    columns.unrelated = true;
     for (const [relation, models] of columns.relations) models.add(relation);
+  }
   return {
     run: runs.map((run) => run ?? "no run").join("+"),
     flags,
@@ -452,13 +476,20 @@ export function columnUnrecorded(
   );
 }
 
-/** The flags of dbt columns, by `<model>.<column>` folded. */
+/**
+ * The flags of dbt columns, by `<model>.<column>` folded. With two runs in
+ * force a column keeps the flags of both: one run's may count for its model
+ * alone where the other's counts for every column of the name (flagCounts).
+ */
 export function dbtColumnFlags(
   flags: readonly RunFlag[],
 ): Map<string, LineageFlag[]> {
-  return new Map(
-    flags
-      .filter((flag) => flag.nodeId.startsWith("dbt_column:"))
-      .map((flag) => [flag.column, flag.flags]),
-  );
+  const found = new Map<string, LineageFlag[]>();
+  for (const flag of flags)
+    if (flag.nodeId.startsWith("dbt_column:"))
+      found.set(flag.column, [
+        ...(found.get(flag.column) ?? []),
+        ...flag.flags,
+      ]);
+  return found;
 }

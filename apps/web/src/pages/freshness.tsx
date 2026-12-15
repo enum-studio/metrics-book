@@ -133,7 +133,7 @@ export function FreshnessPill({
           setOpen(!open);
         }}
       >
-        <Icon size={14} aria-hidden="true" />
+        <Icon size={16} aria-hidden="true" />
         <span className="fresh-text">{summary.text}</span>
         {summary.through !== null && (
           <span className="fresh-thru">

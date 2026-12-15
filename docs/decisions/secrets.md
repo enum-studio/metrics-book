@@ -273,3 +273,75 @@ destination entries from `secrets.yml`.
 Stops being right when an approved adapter
 takes a credential other than one header value: then the suffixes move onto
 `AdapterDescriptor`, per adapter, and both readers take them from there.
+
+## What a container reports of its own secrets
+
+api and jobs each write a report on the secrets in their own environment to the
+app database. The service below shows it to people. The design is
+`docs/specs/2026-12-15-secrets-screen.md`; these are the choices behind the
+code.
+
+- **Each container reports on itself.** No container reads another's secrets
+  and no provider is asked, so the boundary between api and jobs stays. The
+  other containers have no login to the app database, so they do not report.
+- **A hint is opt in.** `hint: last4` lets a report hold a value's last four
+  characters. It is separate from the hint `mb secrets` prints, which reaches
+  someone who holds the provider's credential. Without the line, or when a name
+  or value fails a rule in `secrets/screen_hint.py`, there is none, and nothing
+  says which rule failed.
+- **Two implementations, one table of cases.** jobs runs Python and the api
+  TypeScript. `secrets/screen_hint_cases.json` holds both to the same answers.
+  A new rule gets its cases there first.
+- **The api reads `catalog/secrets.json`.** `mb build` writes it from the
+  manifest, with each secret's position, area and users. There is no list of
+  names in TypeScript. jobs reads the manifest itself, which its image holds.
+- **A position is part of the format.** It counts from 1 over the core's names
+  that apply, then the project's, each in file order. The commit fixes it, so a
+  later audit row can name a secret without its name.
+- **A change mark, not a digest.** 16 bits of an HMAC under a key derived from
+  a secret the container already has. It shows that a value changed and is
+  useless without that key. When the key itself changes every mark does, so a
+  date then says "may have been replaced" and not "was".
+- **The database decides dates and shape.** `secret_report_write` is the only
+  way in. Its constraints refuse a longer hint or a wrong name.
+- **Keep statement logging off for this database.** A server with
+  `log_statement = all` or a low `log_min_duration_statement` writes the
+  report's parameters to its log: names, four-character hints and marks. The
+  shipped Postgres sets neither. This matters on a managed server.
+- **`description` and `how_to_get` go into the api image.** Write them for
+  people to read, without account names or internal addresses.
+
+### Who reads the reports
+
+`apps/api/src/services/secrets.ts` serves two routes and two Ops checks. No
+screen uses the routes yet.
+
+- **The floor is in code, the levels in policy.** `secretsRefusal` refuses every
+  caller but a person in their own browser session, whatever a policy says. It is
+  the one place that a later scope for `mb` joins. Cerbos then decides the three
+  levels (`docs/decisions/access.md`, "Who sees the stack's secrets").
+- **The api's own catalog is the list.** A report adds state to a name in git and
+  nothing else, so a forged one cannot add a name, and removing `hint: last4`
+  hides the hint when the api is deployed.
+- **The hints answer has a name for each secret the person may see hints of**,
+  with an empty list where there is none to show. A screen can then tell "no hint
+  for this secret" from "you may not see hints". The audit log gets a
+  `list_secrets` row for those names and a `read_secret_hints` row for the secrets
+  whose hints were sent.
+- **A hint belongs to a container.** Where api and jobs hold different values, the
+  answer has both hints, each with its container, in the order of the secret's
+  `containers`. One hint for the name would hide that they differ. jobs' login can
+  forge jobs' hint, never the api's.
+- **A secret has the worst state a container gave it.** Missing in one of two
+  containers is missing. A container that never reports leaves the state to the
+  others, and a secret nobody reports is "not reported", never set or missing.
+- **Due means 14 days or less to the date, or past it.** The section and the Ops
+  check count the same rows with the same code.
+- **The Ops checks never decide anything.** They carry the code `secret_report`,
+  which `mb ops doctor` leaves out of its exit code, because a report can be
+  forged. They do not pass while a report is missing, over 3 hours old or from
+  another version.
+
+Stops being right when api and jobs no longer share one Postgres, when a project
+runs several jobs containers, since a report is keyed by container, or when a
+provider gives a set date the entrypoint can read.

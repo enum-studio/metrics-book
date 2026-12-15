@@ -52,6 +52,20 @@ describe("personReadBody", () => {
     ).toBeUndefined();
   });
 
+  it("offers none for a page with a needed filter that has no default", () => {
+    const customer = {
+      name: "customer",
+      kind: "dimension",
+      dimension: "c.id",
+      needed: "one",
+    };
+    const body = (filter: object) =>
+      personReadBody({ parameter: null, filter_definitions: [filter] });
+    expect(body(customer)).toBeUndefined();
+    expect(body({ ...customer, default: "C-1" })).toBeDefined();
+    expect(body({ ...customer, needed: undefined })).toBeDefined();
+  });
+
   it("offers none for an answer it cannot read", () => {
     expect(personReadBody(null)).toBeUndefined();
     expect(personReadBody({ parameter: { value: 7 } })).toBeUndefined();

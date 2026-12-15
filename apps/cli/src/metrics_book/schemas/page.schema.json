@@ -24,16 +24,42 @@
       "type": "string",
       "minLength": 1
     },
+    "hint": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "patternErrorMessage": "a hint holds text",
+      "description": "A short explanation, at most 400 characters, that a reader opens from a small (?) beside the title: what a filter does not apply to, what a category means, why a recent month reads low. Markdown as in prose, with [[metric]] links and /catalog/terms/<name> links. An agent reads it with the page; a PDF or PowerPoint leaves it out.",
+      "examples": [
+        "The latest month reads low until every [[number_of_orders]] has synced."
+      ]
+    },
     "kind": {
       "enum": ["dashboard", "guide"],
       "default": "dashboard"
     },
     "filters": {
+      "description": "The shell.yml filters this page offers. A plain name is a filter a reader finds under + Filter. {name: market, show: always} keeps a dimension filter on the bar, even with no value. {name: customer, needed: one} is a filter the page reads nothing without: the reader chooses one value first, or one or more with needed: several.",
       "type": "array",
       "items": {
-        "type": "string",
-        "minLength": 1
-      }
+        "oneOf": [
+          { "type": "string", "minLength": 1 },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "show": { "const": "always" },
+              "needed": { "enum": ["one", "several"] }
+            }
+          }
+        ]
+      },
+      "suggestion": "Use a filter's name, {name: market, show: always} or {name: customer, needed: one}.",
+      "examples": [
+        ["period", { "name": "market", "show": "always" }, "channel"]
+      ]
     },
     "exports": {
       "type": "array",
@@ -89,6 +115,7 @@
             "type": "string",
             "minLength": 1
           },
+          "hint": { "$ref": "#/properties/hint" },
           "blocks": {
             "type": "array",
             "items": {
@@ -176,6 +203,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -310,6 +338,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -421,6 +450,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1074,6 +1104,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1247,6 +1278,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1326,6 +1358,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1616,6 +1649,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "script": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$"

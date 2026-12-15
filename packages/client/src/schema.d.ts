@@ -286,6 +286,63 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/policy-tags/{tag}/people": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List who sees a policy tag's real values */
+    get: operations["list_policy_tag_people"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/secrets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the stack's secrets by name and state
+     * @description A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it.
+     */
+    get: operations["list_secrets"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/secrets/hints": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the last four characters of secrets
+     * @description For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ.
+     */
+    get: operations["read_secret_hints"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/service-accounts": {
     parameters: {
       query?: never;
@@ -633,6 +690,40 @@ export interface paths {
     };
     /** Get a model's tests and their results */
     get: operations["get_model_tests"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/catalog/policy-tags": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List policy tags */
+    get: operations["list_policy_tags"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/catalog/policy-tags/{name}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a policy tag */
+    get: operations["get_policy_tag"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3830,6 +3921,7 @@ export interface components {
         | "node_not_found"
         | "report_not_found"
         | "label_not_found"
+        | "policy_tag_not_found"
         | "page_not_found"
         | "action_not_found"
         | "record_type_not_found"
@@ -3910,6 +4002,7 @@ export interface components {
         | "ops_write_uncertain"
         | "pages.export_off"
         | "pages.export_not_yet"
+        | "pages.filter_needed"
         | "policy_tags.lineage_untagged"
         | "private_key_refused"
         | "query_sql_too_large"
@@ -3990,6 +4083,58 @@ export interface components {
       kind: string;
       page: string;
       place: string;
+    };
+    Secret: {
+      area: string;
+      containers: {
+        container: string;
+        due: boolean;
+        maybe_since: string | null;
+        rotate_by: string | null;
+        since: string | null;
+        since_exact: boolean;
+        /** @enum {string} */
+        state: "set" | "missing" | "not_reported";
+      }[];
+      description: string;
+      how_to_get: string;
+      name: string;
+      /** @enum {string} */
+      origin: "core" | "project";
+      required: boolean;
+      rotate_days: number;
+      /** @enum {string} */
+      state: "set" | "missing" | "not_set" | "not_reported" | "held_on_server";
+      used_by: string[];
+    };
+    SecretHints: {
+      hints: {
+        [key: string]: {
+          container: string;
+          hint: string;
+        }[];
+      };
+    };
+    SecretList: {
+      containers: components["schemas"]["SecretReporter"][];
+      not_shown: number;
+      secrets: components["schemas"]["Secret"][];
+      summary: components["schemas"]["SecretSummary"];
+    };
+    SecretReporter: {
+      container: string;
+      other_version: boolean;
+      reported_at: string | null;
+      stale: boolean;
+    };
+    SecretSummary: {
+      due: number;
+      held_on_server: number;
+      missing: number;
+      not_reported: number;
+      not_set: number;
+      set: number;
+      total: number;
     };
     SyncDiscardBody: {
       /** @default false */
@@ -6135,6 +6280,315 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_policy_tag_people: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tag: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            people: {
+              email: string;
+              id: string;
+              roles: string[];
+              title: string | null;
+            }[];
+            service_accounts: {
+              name: string;
+              owner: string;
+              roles: string[];
+            }[];
+            truncated: boolean;
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_secrets: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SecretList"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  read_secret_hints: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SecretHints"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -9469,6 +9923,433 @@ export interface operations {
       };
     };
   };
+  list_policy_tags: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            catalog: {
+              git_sha: string;
+              /** Format: date-time */
+              synced_at: string;
+            };
+            policy_tags: {
+              /** @enum {string} */
+              aggregates: "allowed" | "count_only" | "deny";
+              counts: {
+                columns: number;
+                fields: number;
+                metrics: number;
+              };
+              declassified_count: number;
+              description: string | null;
+              /** @enum {string} */
+              mask:
+                | "sha256"
+                | "sha256_number"
+                | "round"
+                | "null"
+                | "constant"
+                | "deny"
+                | "last4"
+                | "year";
+              masked: boolean;
+              name: string;
+              problem_count: number;
+              round_step: string | null;
+            }[];
+            problems: {
+              /** @enum {string} */
+              code:
+                | "policy_tags.lineage_untagged"
+                | "policy_tags_fallback"
+                | "policy_tags_unfit";
+              datasets: string[];
+              id: string | null;
+              /** @enum {string} */
+              kind:
+                | "raw_column"
+                | "dbt_column"
+                | "dimension"
+                | "measure"
+                | "metric";
+              label: string | null;
+              name: string;
+              origin: string | null;
+              parent: {
+                id: string;
+                /** @enum {string} */
+                kind:
+                  | "source"
+                  | "resource"
+                  | "raw_table"
+                  | "raw_column"
+                  | "dbt_model"
+                  | "dbt_column"
+                  | "model"
+                  | "dimension"
+                  | "metric"
+                  | "dataset"
+                  | "relationship"
+                  | "term"
+                  | "report";
+                label: string | null;
+                layer: string;
+                name: string;
+              };
+              suggestion: string;
+              tags: string[];
+            }[];
+            truncated: boolean;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_policy_tag: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @enum {string} */
+            aggregates: "allowed" | "count_only" | "deny";
+            applies_when: string | null;
+            carriers: {
+              datasets: string[];
+              id: string | null;
+              /** @enum {string} */
+              kind:
+                | "raw_column"
+                | "dbt_column"
+                | "dimension"
+                | "measure"
+                | "metric";
+              label: string | null;
+              name: string;
+              parent: {
+                id: string;
+                /** @enum {string} */
+                kind:
+                  | "source"
+                  | "resource"
+                  | "raw_table"
+                  | "raw_column"
+                  | "dbt_model"
+                  | "dbt_column"
+                  | "model"
+                  | "dimension"
+                  | "metric"
+                  | "dataset"
+                  | "relationship"
+                  | "term"
+                  | "report";
+                label: string | null;
+                layer: string;
+                name: string;
+              };
+            }[];
+            catalog: {
+              git_sha: string;
+              /** Format: date-time */
+              synced_at: string;
+            };
+            counts: {
+              columns: number;
+              fields: number;
+              metrics: number;
+            };
+            declassified: {
+              datasets: string[];
+              id: string | null;
+              /** @enum {string} */
+              kind:
+                | "raw_column"
+                | "dbt_column"
+                | "dimension"
+                | "measure"
+                | "metric";
+              label: string | null;
+              name: string;
+              parent: {
+                id: string;
+                /** @enum {string} */
+                kind:
+                  | "source"
+                  | "resource"
+                  | "raw_table"
+                  | "raw_column"
+                  | "dbt_model"
+                  | "dbt_column"
+                  | "model"
+                  | "dimension"
+                  | "metric"
+                  | "dataset"
+                  | "relationship"
+                  | "term"
+                  | "report";
+                label: string | null;
+                layer: string;
+                name: string;
+              };
+              reason: string;
+            }[];
+            declassified_count: number;
+            description: string | null;
+            examples: string[];
+            /** @enum {string} */
+            mask:
+              | "sha256"
+              | "sha256_number"
+              | "round"
+              | "null"
+              | "constant"
+              | "deny"
+              | "last4"
+              | "year";
+            masked: boolean;
+            name: string;
+            not_examples: string[];
+            owner: string | null;
+            problem_count: number;
+            problems: {
+              /** @enum {string} */
+              code:
+                | "policy_tags.lineage_untagged"
+                | "policy_tags_fallback"
+                | "policy_tags_unfit";
+              datasets: string[];
+              id: string | null;
+              /** @enum {string} */
+              kind:
+                | "raw_column"
+                | "dbt_column"
+                | "dimension"
+                | "measure"
+                | "metric";
+              label: string | null;
+              name: string;
+              origin: string | null;
+              parent: {
+                id: string;
+                /** @enum {string} */
+                kind:
+                  | "source"
+                  | "resource"
+                  | "raw_table"
+                  | "raw_column"
+                  | "dbt_model"
+                  | "dbt_column"
+                  | "model"
+                  | "dimension"
+                  | "metric"
+                  | "dataset"
+                  | "relationship"
+                  | "term"
+                  | "report";
+                label: string | null;
+                layer: string;
+                name: string;
+              };
+              suggestion: string;
+              tags: string[];
+            }[];
+            readers: {
+              roles: string[];
+              truncated: boolean;
+            } | null;
+            round_step: string | null;
+            truncated: boolean;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   get_raw_table_preview: {
     parameters: {
       query?: never;
@@ -12680,6 +13561,7 @@ export interface operations {
             /** @enum {string} */
             kind: "person" | "anonymous";
             may_admin: boolean;
+            may_open_secrets?: boolean;
             name: string;
             page_read_concurrency?: number;
             /** @enum {string} */
@@ -15783,6 +16665,7 @@ export interface operations {
             /** @enum {string} */
             kind: "person" | "anonymous";
             may_admin: boolean;
+            may_open_secrets?: boolean;
             name: string;
             page_read_concurrency?: number;
             /** @enum {string} */
@@ -21707,13 +22590,21 @@ export interface operations {
               title: string;
             } | null;
             filter_definitions?: {
+              choices?: {
+                dataset: string;
+              };
               default?: components["schemas"]["__schema0"];
               dimension?: string;
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              /** @enum {string} */
+              needed?: "one" | "several";
+              /** @constant */
+              show?: "always";
             }[];
             filters: string[];
+            hint?: string;
             /** @enum {string} */
             kind: "dashboard" | "guide";
             labels?: string[];
@@ -21777,6 +22668,7 @@ export interface operations {
               blocks: {
                 [key: string]: components["schemas"]["__schema1"];
               }[];
+              hint?: string;
               title?: string;
             }[];
             subtitle: string;

@@ -33,6 +33,7 @@ from runner_support import (
     wait_until as wait_for,
 )
 from testkit.postgres import TEST_WAIT_SECONDS, Database, container_name, docker
+from testkit.providers import infisical_layer, sops_file
 from uid_boundary_support import fault_image
 
 from metrics_book.dbt_profile import DEFAULT_DUCKDB_HEADROOM_BYTES, MIN_DUCKDB_MIB
@@ -370,6 +371,12 @@ def running_job(
     )
     stack = yaml.safe_load((root / "stack.yml").read_text())
     stack["secrets"]["provider"] = provider
+    if provider == "infisical":
+        stack["secrets"].update(
+            project_id="made-up",
+            environment="prod",
+            domain="https://infisical.example.com",
+        )
     (root / "stack.yml").write_text(yaml.safe_dump(stack))
     (root / "probe.py").write_text(PROBE)
     write_job(
@@ -411,12 +418,12 @@ def running_job(
         manifest += [
             dict(manifest[0], name=key)
             for key in extra_secrets
-            if key not in core_names
+            if key not in core_names and key != SECRET_NAME
         ]
         (root / "secrets.yml").write_text(yaml.safe_dump(manifest))
     environment = ["--env", f"MB_SECRETS_PROVIDER={provider}"]
     provider_image: str | None = None
-    if provider == "sops":
+    if provider != "env":
         manifest_names = load_manifest(root).applying_to(load_project(root).stack)
         (root / "secret_names").mkdir()
         (root / "secret_names/jobs").write_text(
@@ -429,45 +436,27 @@ def running_job(
         )
         credentials = tmp_path / "provider"
         credentials.mkdir(mode=0o700)
-        identity = credentials / "test_identity"
-        generated = subprocess.run(
-            ["age-keygen", "-o", str(identity)],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        recipient = generated.stderr.removeprefix("Public key: ").strip()
-        encrypted = subprocess.run(
-            [
-                "sops",
-                "--encrypt",
-                "--age",
-                recipient,
-                "--input-type",
-                "yaml",
-                "--output-type",
-                "yaml",
-                "/dev/stdin",
-            ],
-            input=yaml.safe_dump(secrets),
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        (root / "secrets").mkdir()
-        (root / "secrets/jobs.enc.yaml").write_text(encrypted)
-        with (root / "secrets/jobs.enc.yaml").open("ab") as stream:
-            stream.write(sops_suffix)
-        # COPY also applies this mode to new parent directories, which need x.
-        (credentials / "Dockerfile").write_text(
-            f"FROM {jobs_image}\nCOPY --chown=1001:1000 --chmod=u=rX,go= "
-            "test_identity /run/secrets/test_identity\n"
-        )
+        if provider == "sops":
+            encrypted = sops_file(secrets, credentials / "test_identity")
+            (root / "secrets").mkdir()
+            (root / "secrets/jobs.enc.yaml").write_text(encrypted)
+            with (root / "secrets/jobs.enc.yaml").open("ab") as stream:
+                stream.write(sops_suffix)
+            # COPY also applies this mode to new parent directories, which need x.
+            layer = (
+                "COPY --chown=1001:1000 --chmod=u=rX,go= "
+                "test_identity /run/secrets/test_identity\n"
+            )
+            settings = {"SOPS_AGE_KEY_FILE": "/run/secrets/test_identity"}
+        else:
+            layer, settings = infisical_layer(secrets, credentials, "1001:1000")
+        (credentials / "Dockerfile").write_text(f"FROM {jobs_image}\n{layer}")
         suffix = hashlib.sha256(str(root).encode()).hexdigest()[:8]
         provider_image = f"{container_name()}-key-{suffix}"
         docker("build", f"--tag={provider_image}", str(credentials))
         jobs_image = provider_image
-        environment += ["--env", "SOPS_AGE_KEY_FILE=/run/secrets/test_identity"]
+        for key, value in settings.items():
+            environment += ["--env", f"{key}={value}"]
     else:
         for key, value in secrets.items():
             environment += ["--env", f"{key}={value}"]

@@ -1,6 +1,7 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api, read } from "../api/client";
 import type { operations } from "../api/schema";
+import { datasetQuery } from "../catalog/dataset/queries";
 import { metricQuery, readMetric } from "../catalog/values/queries";
 import { accountQueryReference } from "../api/account-reference";
 import {
@@ -297,18 +298,46 @@ export async function metricRows(
   return runQuery(client, signal, ref.dataset, aql, input);
 }
 
-/** A badge's number, or null when the metric has no date field to hold to the range: the metric over the current range and dimension filters, through the query service. */
+/** Whether a dataset has a dimension, named alone or as `model.field`. */
+const offers = (
+  {
+    dimensions,
+    models,
+  }: {
+    dimensions: readonly { name: string }[];
+    models: readonly { name: string; fields: readonly { name: string }[] }[];
+  },
+  dimension: string,
+) =>
+  dimensions.some((each) => each.name === dimension) ||
+  models.some((model) =>
+    model.fields.some((field) => `${model.name}.${field.name}` === dimension),
+  );
+
+/**
+ * A badge's number: the metric over the current range and dimension filters,
+ * through the query service. Null, and no query, when the number would not be
+ * what the filters say: the metric has no date field to hold to the range, or
+ * its dataset lacks a dimension the open page is filtered by.
+ */
 export const badgeQuery = (badge: Badge, filters: PageFilters) =>
   queryOptions({
     queryKey: ["pages", "badge", badge, filters.range, filters.input],
     retry: false,
     queryFn: async ({ client, signal }) => {
       const date = await metricDate(client, badge);
-      return date === null
-        ? null
-        : valueData(
-            await postQuery(client, signal, badgeRequest(badge, date, filters)),
-          ).value;
+      if (date === null) return null;
+      const fields = filters.input.filters.map((filter) => filter.field);
+      if (fields.length > 0) {
+        const dataset = await client.query({
+          ...datasetQuery(badge.dataset),
+          staleTime: 5 * 60_000,
+        });
+        if (!fields.every((field) => offers(dataset, field))) return null;
+      }
+      return valueData(
+        await postQuery(client, signal, badgeRequest(badge, date, filters)),
+      ).value;
     },
   });
 
@@ -323,14 +352,7 @@ export const optionsQuery = (dimension: string, datasets: readonly string[]) =>
         const detail = await read(
           api.GET("/api/v1/datasets/{name}", { params: { path: { name } } }),
         );
-        const offered =
-          detail.dimensions.some((each) => each.name === dimension) ||
-          detail.models.some((model) =>
-            model.fields.some(
-              (field) => `${model.name}.${field.name}` === dimension,
-            ),
-          );
-        if (!offered) continue;
+        if (!offers(detail, dimension)) continue;
         const answer = await runQuery(
           client,
           signal,

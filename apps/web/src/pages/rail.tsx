@@ -9,6 +9,7 @@ import {
   CircleDollarSign,
   Filter,
   LayoutDashboard,
+  Minus,
   Package,
   Repeat2,
   ShoppingBag,
@@ -44,7 +45,6 @@ import {
   useOpenAddress,
 } from "../shell/sub-pages";
 import { NAV_HEADING, NAV_ROW } from "../shell/tree";
-import { BlockFailure } from "./blocks/state";
 import {
   badgeQuery,
   pageQuery,
@@ -104,12 +104,17 @@ function Count({
   const { data, error } = useQuery(badgeQuery(badge, filters));
   const metric = useQuery(metricQuery(`${badge.dataset}.${badge.metric}`));
   const failure = error ?? metric.error;
+  // Why it failed is said on the page itself: the entry only marks it.
   if (failure !== null)
-    return (
-      <>
-        {children(null)}
-        <BlockFailure error={failure} />
-      </>
+    return children(
+      <span
+        data-badge-unavailable
+        title="This number is not available right now"
+        className="ml-auto text-ink-muted"
+      >
+        <Minus size={12} strokeWidth={1.75} aria-hidden="true" />
+        <span className="sr-only">Number not available</span>
+      </span>,
     );
   if (
     data === undefined ||
@@ -214,7 +219,7 @@ function PageGroup({
         >
           <span className="min-w-0 truncate">{group.name}</span>
           <ChevronRight
-            size={14}
+            size={16}
             strokeWidth={1.75}
             aria-hidden="true"
             className={expanded ? "shrink-0 rotate-90" : "shrink-0"}
@@ -238,8 +243,8 @@ function PageGroup({
                     activeProps={{ "aria-current": "page" }}
                   >
                     <Target
-                      size={17}
-                      strokeWidth={1.65}
+                      size={16}
+                      strokeWidth={1.75}
                       aria-hidden="true"
                       className="shrink-0"
                     />
@@ -458,28 +463,33 @@ function TeamSwitcher({
   onChange: (team: string) => void;
 }) {
   const options = (
-    <>
+    <optgroup label="Switch team">
       <option value="">{first}</option>
       {[...teams].map(([id, label]) => (
         <option key={id} value={id}>
           {label}
         </option>
       ))}
-    </>
+    </optgroup>
   );
   const change = (event: ChangeEvent<HTMLSelectElement>) => {
     onChange(event.target.value);
   };
   if (!compact)
     return (
-      <Select
-        className="team-switcher -mx-0.5 mb-1 w-[calc(100%+0.25rem)]"
-        aria-label="Team"
-        value={selected}
-        onChange={change}
-      >
-        {options}
-      </Select>
+      <div className="team-switcher relative mb-1">
+        <span className="team-label" aria-hidden="true">
+          Team
+        </span>
+        <Select
+          className="w-full"
+          aria-label="Team"
+          value={selected}
+          onChange={change}
+        >
+          {options}
+        </Select>
+      </div>
     );
   return (
     <Select

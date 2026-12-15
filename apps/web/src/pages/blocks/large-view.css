@@ -1,0 +1,41 @@
+/* A block's large view (large-view.tsx). `--large-rest` is what the dialog
+   draws around a chart or a table: its margins, its head and the block's own
+   controls. The rest of the window is the chart's or the table's. */
+.large-view {
+  --large-rest: calc(var(--space-8) * 8);
+  --large-room: max(18rem, calc(100dvh - var(--large-rest)));
+
+  /* The page's bars are behind the dialog, so nothing sticks below them. */
+  --viewing-bar: 0px;
+  --top-bar: 0px;
+}
+
+.large-view [data-line-chart] {
+  height: var(--large-room);
+}
+
+/* A long table scrolls in its own frame, so its header stays in view. */
+.large-view :is(.data-matrix > .table-frame, .mb-pivot) {
+  max-block-size: var(--large-room);
+  overflow: auto;
+}
+
+.large-view :is(.data-matrix, .mb-pivot) thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.large-view :is(.data-matrix, .mb-pivot) thead tr > :first-child {
+  z-index: 3;
+}
+
+/* Values keep one line here too; only a long text wraps. */
+.large-view .data-matrix tbody td:not(.data-long) {
+  white-space: nowrap;
+}
+
+.large-view-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -5,6 +5,7 @@ import { createAlertEditors } from "../services/alert-editors.js";
 import { brandJson } from "../../test/brand.js";
 import { grantAccess } from "../../test/database-grants.js";
 import { createPreferences } from "../services/preferences.js";
+import { createSecrets } from "../services/secrets.js";
 import { generateOpenApiDocument } from "../../scripts/openapi.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -109,6 +110,14 @@ beforeEach(async () => {
     "insert into catalog_label (name, description, applies_when) values ($1, 'Sales work.', 'Label sales work.')",
     [`l${fixture.prefix}`],
   );
+  await fixture.db.query(
+    `insert into catalog_node (id, kind, layer, name, description, attrs, datasets)
+     values ('policy_tag:' || $1, 'policy_tag', 'semantic', $1, 'Test tag.',
+             jsonb_build_object('name', $1::text, 'description', 'Test tag.',
+               'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+               'mask', 'sha256', 'aggregates', 'count_only'), '{}')`,
+    [`t${fixture.prefix}`],
+  );
   mkdirSync(join(root, "catalog"), { recursive: true });
   mkdirSync(join(root, "brand"), { recursive: true });
   writeFileSync(
@@ -129,6 +138,27 @@ beforeEach(async () => {
   writeFileSync(
     join(root, "semantic/apps/folder/sales.html"),
     "<script>alert('project HTML')</script>",
+  );
+  writeFileSync(
+    join(root, "catalog/secrets.json"),
+    JSON.stringify({
+      secrets: [
+        {
+          position: 1,
+          name: "SOURCES__SHOP__TOKEN",
+          description: "Made up.",
+          how_to_get: "",
+          required: true,
+          rotate_days: 90,
+          containers: ["jobs"],
+          held_by: "",
+          hint_allowed: true,
+          origin: "project",
+          area: "pipelines",
+          used_by: ["shop"],
+        },
+      ],
+    }),
   );
   writeFileSync(
     join(root, "catalog/reports.json"),
@@ -418,6 +448,13 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
     }),
     brand: loadBrand(root),
     preferences: createPreferences({ pool: api, authorizer, audit }),
+    secrets: createSecrets({
+      pool: api,
+      authorizer,
+      audit,
+      projectRoot: root,
+      gitSha: "a".repeat(40),
+    }),
     auth,
     apiKeys: apiKeyRuntime(api),
     gitSha: "910b92c",
@@ -576,6 +613,9 @@ function routes(): ({
       allowed: ["viewer", "sales_viewer", "admin", "none"],
       forbidden: true,
     },
+    // Admins alone, as people, by the shipped policy (services/secrets_security_test.ts).
+    { path: "/admin/secrets", allowed: ["admin"], forbidden: true },
+    { path: "/admin/secrets/hints", allowed: ["admin"], forbidden: true },
     // Everyone signed in gets a tree; what is in it is the caller's (catalog-tree_security_test.ts).
     {
       path: "/catalog/tree",
@@ -590,6 +630,17 @@ function routes(): ({
     {
       path: `/labels/l${fixture.prefix}`,
       missing: "/labels/missing_label",
+      allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
+    },
+    // Policy tags are declared for everyone; what each counts and names is the
+    // caller's (policy-tag-catalog_security_test.ts).
+    {
+      path: "/catalog/policy-tags",
+      allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
+    },
+    {
+      path: `/catalog/policy-tags/t${fixture.prefix}`,
+      missing: "/catalog/policy-tags/missing_tag",
       allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
     },
     // Everyone signed in gets the model folders and list; which models they
@@ -1032,30 +1083,51 @@ it("refuses cross-site session queries and accepts a machine request without Ori
   expect((await request("/query", headers.service, "POST")).status).toBe(200);
 });
 
-it("fails closed with 503 when the audit database cannot answer any route", async () => {
-  const stalledAudit = deadlinedPool(roleUrl("audit_writer"), 300);
-  app = appWith(createAuditLog(stalledAudit, api));
-  const locker = await migrator.connect();
-  try {
-    await locker.query("begin");
-    await locker.query("lock table audit_event in access exclusive mode");
-    for (const route of routes()) {
-      const response = await request(
-        route.path,
-        headers.viewer,
-        route.method,
-        route.body,
-      );
-      expect(response.status, route.path).toBe(503);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(await response.json()).toMatchObject({ error: "unavailable" });
+/**
+ * The routes of one part of the stalled-audit test. Each route waits out the
+ * audit pool's deadline, so the parts share the list and its time.
+ */
+const STALLED_PARTS = [1, 2, 3];
+function stalledPart(all: ReturnType<typeof routes>, part: number) {
+  return all.filter((_, index) => index % STALLED_PARTS.length === part - 1);
+}
+
+it("walks every route once across the stalled-audit parts", () => {
+  const all = routes();
+  const key = (route: (typeof all)[number]) => JSON.stringify(route);
+  const parts = STALLED_PARTS.map((part) => stalledPart(all, part));
+  for (const part of parts) expect(part.length).toBeGreaterThan(0);
+  expect(parts.flat().map(key).sort()).toEqual(all.map(key).sort());
+});
+
+it.each(STALLED_PARTS)(
+  "fails closed with 503 when the audit database cannot answer any route, part %i",
+  async (part) => {
+    const stalledAudit = deadlinedPool(roleUrl("audit_writer"), 300);
+    app = appWith(createAuditLog(stalledAudit, api));
+    const locker = await migrator.connect();
+    try {
+      await locker.query("begin");
+      await locker.query("lock table audit_event in access exclusive mode");
+      for (const route of stalledPart(routes(), part)) {
+        const response = await request(
+          route.path,
+          headers.viewer,
+          route.method,
+          route.body,
+        );
+        expect(response.status, route.path).toBe(503);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(await response.json()).toMatchObject({ error: "unavailable" });
+      }
+    } finally {
+      await locker.query("rollback");
+      locker.release();
+      await stalledAudit.end();
     }
-  } finally {
-    await locker.query("rollback");
-    locker.release();
-    await stalledAudit.end();
-  }
-}, 15_000);
+  },
+  15_000,
+);
 
 it("does not distinguish hidden search hits from missing hits, and exposes standalone terms to signed-in callers", async () => {
   for (const role of ["viewer", "sales_viewer", "none", "service"]) {
@@ -1096,7 +1168,7 @@ it("generates the catalog, query, report and export routes from their validated 
   const spec = await generateSpecs(app, {
     exclude: [/^(?!\/api\/v1\/).*/, /\/admin\//],
   });
-  expect(Object.keys(spec.paths)).toHaveLength(36);
+  expect(Object.keys(spec.paths)).toHaveLength(38);
   expect(spec.paths["/api/v1/catalog/sources"]?.get?.operationId).toBe(
     "list_catalog_sources",
   );

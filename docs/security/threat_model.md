@@ -594,7 +594,11 @@ file and grants no read or write operation.
   the version; its answers keep the default window in memory and are asked
   again after a reload. A badge or
   block naming a dataset the person may not describe is left out, and a
-  section it empties. The home's key numbers (shell.yml `home.metrics`) are
+  section it empties. In a page's Markdown, a block refused when its data is
+  read leaves a line that names its kind and one fixed reason, for a locked
+  column and for a block the reader may not see. Another refusal brings the
+  service's own message, which that reader got before as the answer to the whole
+  export. An anonymous export says so only for a locked column (`missingBlock`). The home's key numbers (shell.yml `home.metrics`) are
   filtered by the same describe decision as the catalog tree, so the shell
   names no metric of a hidden dataset. Each home tile with a number makes
   one read through the values route, the anonymous visitor's included, and
@@ -1791,6 +1795,35 @@ check` and `mb build` know by their first bytes and headers only (JPEG,
   `title` and its icons as absolute URLs under `PUBLIC_BASE_URL`, built from
   fixed file names, never from brand text.
 
+**Who reads the stack's secrets.** `GET /api/v1/admin/secrets` gives counts,
+names and states, and `GET /api/v1/admin/secrets/hints` the last four characters
+(`docs/specs/2026-12-15-secrets-screen.md`, S6 to S8). No route gives a value.
+
+- **A floor no policy moves.** `secretsRefusal` in
+  `apps/api/src/services/secrets.ts` refuses everyone but a person in their own
+  browser session before Cerbos is asked: service accounts and API keys, every
+  OAuth token (connectors, declared apps and `mb`), render credentials, an
+  anonymous visitor and anyone viewing as another person. It audits each refusal
+  as `open_secrets` with its reason. Two callers are stopped on the route before
+  they reach it. An anonymous visitor gets a 401, as on every admin route, and no
+  `open_secrets` row. Someone viewing as another person is refused by the
+  impersonation guard, which writes its own record (`browser_operation`, deny).
+  Without that guard the service would answer them 503 and write no row, since an
+  impersonated session cannot record `open_secrets`.
+- **Three levels, each after the one before.** Cerbos decides `open` for the
+  section, then `list` and `hint` for each secret. The shipped policies allow
+  admins alone, as people. A policy that grants `hint` alone shows nothing.
+- **Two routes, no parameters.** The names read never selects the hint column.
+  Neither takes a name, so no answer says whether a guessed one exists.
+- **The profile says whether the section opens** (`may_open_secrets`), under the
+  same floor, so the app never tries the route to find out.
+- Search, the catalog, lineage and every MCP tool know nothing of it.
+
+Tests: `apps/api/src/services/secrets_security_test.ts` (each level, and each
+refused caller under a policy that allows everyone),
+`apps/api/src/auth/impersonation_security_test.ts` and
+`apps/api/src/mcp/tools_security_test.ts`.
+
 Tests: the public-paths rule over the route table, token audience and
 expiry, refresh reuse, the origin check, the headers, the body limit, the
 rate limits and the count's pool (`apps/api/src/http/http_security_test.ts`),
@@ -1959,6 +1992,8 @@ Passed reports require exactly one ops/result step, at most 1 MiB, the run's
 git_sha and a matching report kind. There is no content hash of this database
 report. The API trusts jobs_rw and does not scrub scalar strings a second time.
 Failed/skipped requests expose fixed metadata, not run.error or log_tail.
+The doctor's version_setup item names a failed run's step and only the leading
+code or exception name of run.error, cut in SQL, never its message.
 
 Budget checks use createOpsAction for ops/read on budgets. Their read-only,
 repeatable-read transaction has a 5-second statement timeout. They disclose
@@ -2455,6 +2490,38 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   label, is therefore readable by every caller who may call the route,
   including an anonymous demo caller: it must hold no secret or private
   detail, and the managed block tells agents so.
+- Policy tag reads. `GET /api/v1/catalog/policy-tags`, `GET
+/api/v1/catalog/policy-tags/{name}` and the MCP tools `list_policy_tags` and
+  `get_policy_tag` read the tags and the carriers the catalog sync already
+  publishes; there is no new table. A carrier, a count, a problem or a
+  declassified column appears only when the catalog's own visibility rule shows
+  the caller that node, so a hidden model adds no name and no number. The
+  lineage check names an upstream as a column, a whole model or a relation the
+  catalog does not know. `services/catalog-names.ts` shows that origin only when
+  it is exactly a model, table or column the caller sees, and replaces a
+  suggestion that names the withheld origin or any hidden model, table, dataset
+  or metric. A declassify reason that names one is left out the same way. A
+  reason can still describe a hidden thing in other words, so authors are told
+  that reasons are readable by whoever sees the column, the anonymous demo
+  included. Whether a tag is masked for the caller is Cerbos's decision for
+  that caller. The roles that see the real values are asked of Cerbos one role
+  at a time, as for a principal holding only that role, so the answer says what
+  each role's policy allows and not what an account attribute adds. Signed-in
+  callers see the names of those roles and never who holds them: a role's name
+  must hold no private detail. The tag's owner follows the rule of a metric's
+  technical owner: a team name crosses every signed-in channel, an email only a
+  person's own browser session and `mb`. Each read writes one `catalog` audit
+  row. An anonymous demo caller may call both reads and gets `null` for the
+  roles and the owner. The description, `applies_when`, examples and
+  not-examples of every tag are readable by every caller who may call the
+  route, an anonymous one included: they must hold no secret or private detail.
+  `GET /api/v1/admin/policy-tags/{tag}/people` names the people and service
+  accounts who see a tag's real values. It is an admin people read like the
+  others: a person's browser session or CLI sign-in, `read_audit` decided by
+  Cerbos, a decision row that names the tag and a result row in the audit,
+  never a connector, a service account or an anonymous caller.
+  `policy-tag-catalog_security_test.ts` and `admin-people_security_test.ts`
+  prove it.
 - Model folder READMEs. `catalog_model_folder` holds the `README.md` of each
   dbt model folder and its first paragraph, copied in the sync transaction:
   `jobs_rw` inserts and deletes rows, `api_rw` only selects, and every sync
@@ -2935,7 +3002,14 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   - Test: `apps/api/src/services/catalog-tree_security_test.ts`.
 - `GET /api/v1/catalog/models/folders` and `GET /api/v1/catalog/models` list
   dbt models one folder at a time, from `MODELS_STATEMENT` in
-  `catalog-models-sql.ts`.
+  `catalog-models-sql.ts`. Its rows, the columns whose tests count
+  (`SHOWN_COLUMNS_STATEMENT`) and the metric counts are kept with the catalog
+  graph, keyed by the caller's exact visibility. Builds and test results are
+  never kept: each request reads them, after its own `mayReadModelData`.
+  `not_built` says that the last run tried the model and it failed or was
+  skipped, or that no run ever built it. A skipped model so hints that
+  something it reads failed, which may be a model the caller cannot see; it
+  names nothing.
   - A model is placed in a folder only when the caller passes `canReadPaths`
     and may describe every dataset it feeds (`can_describe_all`), the rule the
     tree applies to a model's file. A model the caller sees but cannot place
@@ -2984,6 +3058,59 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   or audit writes. Test: `apps/api/src/services/search_security_test.ts`;
   the REST authorization matrix and MCP tools security tests cover the adapters.
 - SQL takes parameters. semgrep refuses SQL built by concatenation.
+
+**Reports on secrets.** api and jobs each tell Postgres about the secrets in
+their own environment (`docs/specs/2026-12-15-secrets-screen.md`). The service
+behind the Secrets section reads them (B1, "Who reads the stack's secrets"), and
+two Ops checks count over them.
+
+- A report holds names, `set` or `missing`, the last four characters of a value
+  whose `secrets.yml` or `core.yml` entry says `hint: last4`, a 16-bit change
+  mark, and the commit. No field can hold a value, a length or a reason.
+- A hint needs the reviewed line, a name that does not say password, login, key
+  file or address, and a value that looks generated and is not readable base64.
+  The container decides, with the same rules in Python and TypeScript, held to
+  one table of cases.
+- The only write is `secret_report_write` (migration `0138_secret_reports`), a
+  `SECURITY DEFINER` function the migrator owns. It takes the container from
+  `session_user`, so `api_rw` cannot write for jobs nor `jobs_rw` for api, and
+  sets every date from the database's clock. Its refusals are fixed sentences.
+- `api_rw` selects every column but the two marks. A mark is an HMAC under a key
+  derived from `AUTH_SECRET` or jobs' `DATABASE_URL`, which the tables do not
+  hold. Backups leave both tables' rows out, and `backup_reader` may lock them,
+  not read them.
+- The api reads its names, and which may show a hint, from the root-owned
+  `catalog/secrets.json` that `mb build` writes into its image. The file lists
+  every container's secrets, those the host holds included: name, description,
+  `how_to_get` and the pipelines, syncs and connections that use each. Before
+  it, the image named the api's own secrets only. Whoever can pull the image can
+  read it. It holds no value. No route serves the file: a person gets the rows
+  Cerbos lets them list. Without it the api sends no report and the section
+  answers 503.
+- The api's own catalog decides what is sent. It drops a name git does not have,
+  a name or hint from a container git does not give the secret, a hint whose line
+  was removed, and every hint in a report over 3 hours old or from another commit.
+- Cerbos logs each decision whole. It gets the secret's position, area, origin
+  and containers, never its name.
+- A read is in `audit_event` before its answer is sent, or the answer is 503. The
+  row holds the api's commit and the positions answered, never a name or a hint:
+  `mb secrets list --json` at that commit says which they were.
+- The Ops checks `secret_manifest` and `secret_rotation` give counts and report
+  times to anyone who may read Ops, service accounts included, and neither to an
+  anonymous visitor or someone viewing as another person. A report can be forged,
+  so `mb ops doctor` prints them and keeps them out of its exit code, and nothing
+  else reads them.
+- A server that logs statements with their parameters would log names, hints
+  and marks. The shipped Postgres does not (`stack/tests/compose_security_test.py`),
+  and `docs/decisions/secrets.md` says to keep it off elsewhere.
+
+Tests: `apps/api/src/db/secret-report_security_test.ts`,
+`apps/api/src/secrets/report_security_test.ts`,
+`apps/api/src/secrets/screen-hint_security_test.ts`,
+`apps/cli/tests/dev/secret_report_image_security_test.py`,
+`apps/api/src/services/secrets_security_test.ts` (the rows before the answers,
+and the logs of the api, Cerbos and Postgres after every level has read) and
+`apps/api/src/services/ops-health_security_test.ts`.
 
 Tests: the authorization matrix (every tool and route, every role, allowed
 and refused), the database roles' grants
@@ -3617,10 +3744,24 @@ from runtime resolution to the merge.
   runner's session could still set the setting. A compromised runner
   session holding those locks can still write a false record for the run it
   is building; the catalog_node tags it already writes carry the same trust.
-  A query matches flags
-  by column name across marts, so it may deny a same-named column of another
-  mart: over-denial is the safe failure. A disagreement with `mb check`
-  (another dialect, more warehouse columns) can only add flags.
+  A query matches a flag to its own model and column where the plan binds in
+  full (`refuseLockedReads`, 15 December 2026): `bindPlan` proves which recorded
+  relation each reference reads, as DuckDB and Postgres both bind it, so a flag
+  no longer refuses another mart's column of the same name. Wherever that proof
+  is missing the flag still counts by column name across marts: a star of a
+  served relation, a plan the binder refuses or cannot read, a served run that
+  recorded no columns or not which model a relation is, and a dimension whose
+  catalog was not synced since the served run or names a column that run did
+  not record. So does a flag the lineage step does not mark `carried`, such as
+  one on a column that lacks a tag declared below it
+  (`policy_tags.upstream_untagged`), one on a model whose columns it cannot
+  name, or any an older core wrote: another model that reads the column may hold
+  the value with no flag, so only the name gives that model away, and a renamed
+  copy there is not caught. A name an aliased join offers counts for
+  every relation behind the join. Over-denial stays the safe failure. Tests:
+  `locked-reads_security_test.ts`, `query-masking_security_test.ts`. A
+  disagreement with `mb check` (another dialect, more warehouse columns) can
+  only add flags.
 - **Flags exist before a generation is served, 29 November 2026.** The check
   runs as its own step, `policy_tag_lineage`, so a run is load, transform,
   policy tag lineage, publish, catalog. The step reads this run's own
@@ -3640,6 +3781,23 @@ from runtime resolution to the merge.
   `catalog_unavailable` (503 `unavailable`), or `sync.snapshot_unavailable`.
   Previews and profiles read the served run's flags even for data captured
   from an earlier generation.
+- **A run that would newly lock a read column is not published, 15 December
+  2026.** It ends with `policy_tags.new_locks_held` and the served generation
+  stays (`new_locks.py`), so the risk is keeping a generation that shows what the
+  new run would protect. It is therefore published, locks and all, when any
+  column has gained a tag or lost a declassify since the served run, when a mart
+  column that run shows is gone, when another build of the core judged that run, when that run recorded neither, and when a
+  publish intent is pending. The comparison reads the lineage step's own detail,
+  which jobs_rw writes, so it trusts the runner as the record itself does. Masks,
+  their settings and who may unmask come from the project and Cerbos, not from
+  the run. The API reads them from the catalog, which the deploy's own catalog
+  job writes, so a stop delays none of them unless that job fails too: then a
+  stricter mask waits for `mbr run catalog`. An erasure in the stopped run waits,
+  as with any failed chain. **What a stop can keep showing:** a column whose SQL
+  now hides its values under the same name, since no declaration changed. The
+  error is the cue, and tagging that column releases the run. `mb ops doctor`
+  shows the run's error to ops readers: column and tag names, and how many fields,
+  metrics, pages and syncs read each, never which.
 - **An incremental model's own table is judged by the run records, 15 December
   2026.** Its rows may come from SQL that has since changed, so a column takes
   each tag a build recorded for the model since the table was last made from
@@ -3647,7 +3805,7 @@ from runtime resolution to the merge.
   itself (`earlier_tags`, `KEPT_BUILDS` in `jobs/policy_tag_lineage.py`). What
   the records cannot prove brings every tag: no rebuild of the model's present
   table on record, another model's build into it since, a build that
-  stopped before the lineage step on a commit no recorded build ran, a rollback
+  stopped before anything judged it on a commit no recorded build ran, a rollback
   past the rebuild, a tag the project no longer knows. The records are run
   steps, which jobs_rw writes, so this trusts the runner as the lineage record
   itself does. They say nothing of rows written by hand, of a warehouse and
@@ -3659,6 +3817,23 @@ from runtime resolution to the merge.
   even where that model's column of the same name carried the tag. Rebuild the
   model in each case. An incremental model that never names its own table is
   judged by its present SQL alone.
+- **A failed dbt build is judged for the rows it left, 15 December 2026.** dbt
+  writes a model before it tests it, so the chain runs the same check on the
+  failed build, with the SQL that build ran and never a new compile of it, and
+  keeps each column's tags in that run's own step
+  (`policy_tag_lineage_failed_build`, `record_failed_build`). It only narrows
+  what the next run assumes of those rows, from every tag to the tags found. The
+  step is no lineage record: `policy_tag_lineage_record` still refuses a run
+  whose last build failed, no data exit reads the step, and `publish` refuses the
+  run. Without the step, or where it failed, the rows still may hold every tag: a
+  run that was killed, a build that stopped before dbt wrote its results, a
+  build of a selection, whose parents another commit may have built, and
+  `transform` run on its own. The step speaks for its own build alone. A lineage
+  record still speaks for every run of its commit, as before: a selection that
+  failed on tables an earlier commit built counts as known once the same commit
+  passes, though its rows may hold what those tables held. The step judges with
+  the same rule, so a whole build that fails after such a selection, at the same
+  commit, can record as clean what a model below it copied from those rows.
 - **Column traces are kept between runs, flags never are, 14 December 2026.**
   The check runs in full in front of every publish, partial runs too: hooks,
   package hooks, declared tags, declassifies, gaps and flags are worked out
@@ -5914,6 +6089,22 @@ coverage of `jobs/` and `pipelines/` is therefore part of the boundary.
 See [B5](#approved-sync-reads-not-enabled) for the separate input read path
 and B7 for destination credential scope and egress.
 
+**The jobs report on its secrets.** The supervisor holds the container's full
+environment and runs core code only. It builds the report described in B2
+before it starts a lane. A daemon thread then holds the finished report and
+jobs' own login, and no other value. It sends at once, every 30 seconds until
+the report is stored, then every hour. Connecting and sending have short
+timeouts, and neither a lane nor a stop waits for the thread. A failure logs
+`secrets.report_unavailable` and the error's class, no name and no driver text.
+`jobs_rw` may execute `secret_report_write` and select nothing from its tables.
+Anything else with that login can write a false report for jobs: the build, sync
+worker and observer lanes, a project's `jobs/*.py`, and restore. So a report is
+for people to look at, and no job, alert, exit code or automation may act on
+one.
+
+Tests: `stack/runner/tests/secret_report_security_test.py` and
+`stack/runner/tests/secret_report_container_security_test.py`.
+
 ### B5: the marts store
 
 Crossing: the marts, from the build to the served engine.
@@ -6612,6 +6803,11 @@ guard in Phase 7.
     connection may open only the generation's staging folder and its own work
     folder, has external access and extension loading off, and its configuration
     locked, before any statement reads a file.
+    One statement runs before that: it writes a Parquet file of no rows into the
+    work folder, which lets DuckDB read a mart of one file on every thread. The
+    child's environment is `PATH` and the image's `DUCKDB_JE_MALLOC_CONF`. A
+    writer that ran out of memory or died is started once more, with one table on
+    one thread, within the same deadline and under the same checks.
   - Its output is untrusted. The worker opens it without following links,
     requires a regular file with one link, uid 1000's, of the size it reported,
     and copies it into the sealed staging folder through the same bounded copy
@@ -6635,8 +6831,9 @@ guard in Phase 7.
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
-    pinned DuckDB 1.5.6, and anfra opens the file with its own 1.4.2, so a file
-    only the older one misreads passes them.
+    pinned DuckDB 1.5.6, the version anfra 0.25.1 runs too. The file is in
+    DuckDB's 1.5 format, and a test refuses a format newer than the version
+    anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the
     worker wrote. Start and rollback hash the whole file against it before the
     manifest names it, outside the serving lock, then check under the lock that
@@ -9294,6 +9491,12 @@ every way of naming a hidden object.
 | B1: a report in a reader's browser can still send the rows it holds out                                                 | its frame runs the report's code beside the reader's results. Measured 2026-11-01 in Chromium 156 under the policy `docs/decisions/reports.md` gives `GET /report-frame`, against a local listener: images, the frame navigating itself and `fetch` are blocked, but a WebRTC STUN packet reaches any address the script names (Chromium does not recognize `webrtc 'block'`) and a `<script src>` reaches the CDNs. Inferred, not measured: rows can ride a STUN host name or a CDN URL, style and font requests reach their CDNs alike, and `dns-prefetch` leaks a name.                                                                                                                     | a report reaches `main` only through a reviewed pull request, so review reads it as code; `integrity` on its external scripts, which `mb check` is to require (issue 16), keeps a compromised CDN from changing a pinned library; an attacker on a CDN sees only what reaches that CDN; this acceptance covers a reader's browser, while the unattended jobs renderer is covered below                                                                                                                                                                                                                                                                                                                                            |
 | B3: anfra's log holds what failed queries quote, outside `audit_event`                                                  | `ANFRA_HIDE_ERROR_CAUSES` changes answers, not logs. Measured 2026-11-01 on 0.14.2 with it set: each failed request's `docker logs` line carries its whole error chain, including a data file's full path, the line of SQL at the error, and, on a syntax error, the AQL with its filter value. A value in a `WHERE` that was run did not appear, whether the query failed or not. Inferred, not reproduced: a database error that quotes a stored value lands there too. Inferred from upstream's docs and compose, the file not opened: `anfra.log` holds the same in `ANFRA_HOME`, a tmpfs, so in memory, gone at restart, with no rotation short of that 512 MiB mount.                    | compose rotates the docker log at 5 files of 10 MB (`compose_security_test.py`); reading it takes Docker on the VM, or `mb dev logs anfra` on a person's own machine, where an agent sees it too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | B2/B3: stored answers expose warehouse rows through the app database and backups                                        | pages and streamed CSV reuse a stored run; backup retention, WAL and temporary writes outlive or exceed the live-result limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 256 MiB per result and principal, 2 GiB per deployment, 24-hour read expiry and hourly deletion; an oversized arriving result aborts and is deleted as `answer_too_large`; each read checks access and is audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| B2: a compromised api can read the names and states of every container's secrets and the four-character hints of jobs' tokens | the api is to show them, and can send what it reads to any internet host | at most four characters of a value a reviewer marked as a vendor's token, with at least 20 hidden; never the value, its length or its change mark |
+| B2: a person-chosen password marked `hint: last4` shows its last four characters | no rule can tell every made-up value from a generated one | `secrets.yml` needs a code owner's review; `mb check` refuses names that say password, login, key file or address; a value that does not look generated gives no hint |
+| B2: a leaked `AUTH_SECRET` or jobs `DATABASE_URL`, with the marks, narrows a guess at a secret | a mark is 16 bits of an HMAC under a key derived from that secret | `api_rw` and `backup_reader` cannot read a mark; each mark narrows a guess by at most 16 bits. `jobs_rw` cannot read one either, but whether a second report is refused within a minute tells it if the whole report matched, so a lane that holds every other value could confirm one mark |
+| B2: a person who may list secrets learns which vendors, databases, pipelines, syncs and connections the project uses | the level is defined as that, and it helps phishing | admins alone by default; a project widens it by area in a reviewed policy change; each read is audited |
+| B2: anyone who may open the section or read Ops learns how many secrets are missing or due | the counts are that level, and Ops needs them | counts and report times only; someone who lists some secrets can subtract theirs and learn that one they may not see is missing |
+| B4: anything that holds jobs' database login can forge jobs' secret report | the lanes and restore share `jobs_rw` | it cannot touch api's report; nothing automatic reads one |
 | B9: text in data steers an agent into repeating `csv_url`                                                               | a transcript, client log or receiving tool can expose the whole result; a repeated URL can reach anfra in `aql` or the embedding provider in `search`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | the 15-minute bearer link works from any address except a service account's source ranges, while the owner's access holds; revoke its credential or dataset access, delete the result, or set the link's `revoked_at`; audit attributes the download only as `via: download_link`, not to the actual holder                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 Two principals holding large pages can keep the 16 MiB main pool full for other principals' large pages; small answers keep their own pool only while fewer than eight principals each hold 256 KiB of small answers.
@@ -9721,6 +9924,51 @@ Extends "Period records and budget owners". The design is
   `semantic/`, not to `access/`, so a project with target owners needs code
   owners on `semantic/` and `actions/` too.
 
+### Targets follow the metric's value, 15 December 2026
+
+Extends "Period records and budget owners". The decision is in
+`docs/decisions/budgets.md`, "A target follows its metric's value".
+
+- **The gap.** A read of a metric's targets asked for dataset access alone. A
+  person a policy tag hides the metric from could read its target, and an owner
+  of its targets could set one blind and read the value it replaced.
+- **One decision (rule 5).** `metricReading` decides a metric's value as a
+  query of it is decided: the same tag catalog, the same Cerbos decision on each
+  tag and the same plan proof, on SQL anfra compiled and never ran. It never
+  trusts the metric's published tags to say nothing is masked, since they leave
+  out join keys and a definition newer than the last sync. A publish or rollback
+  in between refuses, and the kept SQL is keyed by the runs in force.
+- **Every way out.** The records list and history, `set_budget` by metric, in a
+  batch and by record id, and `can_set` ask it through `target-access.ts`, so
+  the Targets tab, REST, `mb budgets` and MCP do too. Every query that names
+  `plan_<metric>` or `plan_variance_of_<metric>` asks it before anfra compiles,
+  which covers pages, goals, exports and stored answers. A stored answer keeps
+  the tags and is decided again when it is read.
+- **No oracle.** A write is refused before its body is read. A record named by
+  id alone answers like a missing one. The refusal names the metric and the tag,
+  as a query of the metric does, never a target.
+- **Fails closed.** A tag Cerbos cannot decide and SQL anfra cannot compile
+  refuse, never allow. So does a record read or a write for a metric the catalog
+  does not hold; for a query of its plan, see the residual. `can_set` is a
+  preview: undecided, it is false, and the write decides again.
+- **Residual.** The published targets of all metrics share one value column, so
+  no tag of one metric sits on it. Any reader of the dataset can write a query
+  against that column and filter it to one metric. That query, a metric that
+  reads the column or a plan metric under another name, a sync and the mart's
+  preview follow the column's tag alone. A project that restricts a metric with
+  targets puts its targets in a column of their own and tags it. `mb check`
+  warns with `policy_tags.target_untagged` where it can trace the metric and its
+  plan column. The warning guards nothing at runtime and reads the files alone.
+  It misses a metric withheld through a key it joins on, a column no dbt YAML
+  declares, a `type: 'query'` model or a function the catalog does not know, and
+  the same targets in the marts and
+  models above the plan. A metric
+  added by a publish is covered from the next catalog sync. A plan metric in
+  another dataset than its metric is open to that dataset's readers, unless a
+  policy tag withholds the metric.
+- **Tests.** `target-access_security_test.ts` on real Postgres and Cerbos, and
+  "a metric that shows targets" in `query-masking_security_test.ts` with anfra.
+
 ### Approved access boundary, 7 November 2026
 
 A security review of this boundary (person credentials, CLI scope and
@@ -10067,7 +10315,15 @@ Entity previews query the first
 ascending value from the page's declared datasets as that account and role.
 No visible value records `preview_entity_empty`. A slash, backslash, control
 character, "." or ".." records `preview_entity_invalid`. Both skip the render
-and remove its PNG.
+and remove its PNG. A page with a needed filter is drawn with that filter's
+first value, read the same way and from the page's own datasets alone: the
+first that is not empty or overlong among the first five of each dataset. None
+records `preview_filter_empty` and skips it too, and so does a role that sees
+the dimension masked: a masked text is never taken as the value. The stored
+PNG may then show the figures of one named person or customer, as an entity
+page's does. Downloading it takes the same role, the page, and query access to
+every dataset the page declares. The value travels in the `/page-preview`
+address, which the request log keeps as a route pattern only.
 
 The internal `report_preview` network has exactly `api` and `jobs`. It adds
 no access to Cerbos or Postgres beyond jobs' existing `data` network.

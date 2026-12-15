@@ -218,7 +218,8 @@ A task branch's diff can therefore include inherited phase changes.
 Read `mb check --dry-run --json` before execution.
 If inherited phase changes widen the selection, run the changed local test files and the fast suite directly.
 
-Light Python selection includes changed tests, tests beside changed source, and the tests in the same folder as a changed `conftest.py` or `*_support.py`.
+Light Python selection includes changed tests, tests beside changed source, and the tests in the same folder as a changed `conftest.py`.
+A changed `*_support.py` selects the tests in or below its folder that name it, directly or through another support module there, and the whole folder when a `conftest.py` in it or above it names it (15 December 2026: one new helper that three test files import had selected all 57 of its folder).
 A mirrored Python `tests/` path also counts as beside source.
 In that mirrored folder a test named with the package folder in front also counts: `tests/remote/test_remote_device.py` for `remote/device.py`.
 A command module `commands/<name>.py` selects every test in `tests/<name>/`, since those tests run the command through the CLI.
