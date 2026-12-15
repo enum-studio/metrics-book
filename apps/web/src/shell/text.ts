@@ -1,4 +1,9 @@
-import { sentence, spelled } from "@metrics-book/charts";
+import {
+  formatValue,
+  sentence,
+  spelled,
+  type NumberBrand,
+} from "@metrics-book/charts";
 
 export { sentence, spelled };
 
@@ -31,3 +36,7 @@ export const valueText = (value: unknown): string =>
   value !== null && typeof value === "object"
     ? JSON.stringify(value)
     : String(value);
+
+/** A difference between two shares, in points: 0.032 reads "+3.2 points". */
+export const pointsText = (points: number, brand: NumberBrand, decimals = 1) =>
+  `${points > 0 ? "+" : points < 0 ? "−" : ""}${formatValue(Math.abs(points) * 100, decimals === 0 ? "0" : `0.${"0".repeat(decimals)}`, brand)} points`;

@@ -23,6 +23,33 @@ principals:
     id: bare_owner
     roles: [_budget_owner]
     attr: { principal_kind: person }
+  folder_owner:
+    id: folder_owner
+    roles: [viewer, sales__orders_budget_owner]
+    attr: { principal_kind: person }
+  top_folder_owner:
+    id: top_folder_owner
+    roles: [viewer, sales_budget_owner, sales__orders__returns_budget_owner]
+    attr: { principal_kind: person }
+  sibling_folder_owner:
+    id: sibling_folder_owner
+    roles:
+      [
+        viewer,
+        sales__order_budget_owner,
+        sales__orders__returns__late_budget_owner,
+        sales__customers_budget_owner,
+        sales_orders_budget_owner,
+        orders_budget_owner,
+        sales__budget_owner,
+        _budget_owner,
+        sales__orders_viewer,
+      ]
+    attr: { principal_kind: person }
+  folder_service:
+    id: folder_service
+    roles: [viewer, sales_budget_owner]
+    attr: { principal_kind: service_account }
   alerts:
     id: alerts
     roles: [alerts]
@@ -84,6 +111,34 @@ resources:
       owners_from: budget
       metric: number_of_orders
       metric_tags: "budget:finance"
+  folder_budget:
+    kind: record_type
+    id: budget_by_folder
+    attr:
+      entity: null
+      edit: owner
+      writers: []
+      owners_from: [domain]
+      metric: number_of_returns
+      metric_tags: ["domain:sales.orders.returns", "rollup:sum"]
+  ambiguous_folder_budget:
+    kind: record_type
+    id: budget_by_ambiguous_folder
+    attr:
+      entity: null
+      edit: owner
+      writers: []
+      owners_from: [domain]
+      metric: number_of_returns
+      metric_tags:
+        [
+          "domain:sales__orders",
+          "domain:sales_.orders",
+          "domain:sales..orders",
+          "domain:sales.orders.",
+          "domain:.sales.orders",
+          "domain:Sales.orders",
+        ]
   follow_up:
     kind: record_type
     id: metric_follow_up
@@ -237,4 +292,44 @@ tests:
         actions: { write: EFFECT_ALLOW }
       - principals: [finance_owner, marketing_owner, budget_writer]
         resources: [owner_tag_budget, untagged_budget, malformed_budget]
+        actions: { write: EFFECT_DENY }
+  - name: A folder's budget owner writes the budgets of the metrics in it and below it
+    input:
+      principals:
+        [folder_owner, top_folder_owner, sibling_folder_owner, folder_service]
+      resources: [folder_budget]
+      actions: [write]
+    expected:
+      - principal: folder_owner
+        resource: folder_budget
+        actions: { write: EFFECT_ALLOW }
+        outputs:
+          - action: write
+            expected:
+              - src: resource.record_type.vdefault#budget_owner_write
+                val: { matched_roles: [sales__orders_budget_owner] }
+      - principal: top_folder_owner
+        resource: folder_budget
+        actions: { write: EFFECT_ALLOW }
+        outputs:
+          - action: write
+            expected:
+              - src: resource.record_type.vdefault#budget_owner_write
+                val:
+                  matched_roles:
+                    [sales_budget_owner, sales__orders__returns_budget_owner]
+      - principals: [sibling_folder_owner, folder_service]
+        resource: folder_budget
+        actions: { write: EFFECT_DENY }
+  - name: A folder whose role could be another folder's names no one but admin
+    input:
+      principals: [folder_owner, top_folder_owner, sibling_folder_owner, admin]
+      resources: [ambiguous_folder_budget]
+      actions: [write]
+    expected:
+      - principal: admin
+        resource: ambiguous_folder_budget
+        actions: { write: EFFECT_ALLOW }
+      - principals: [folder_owner, top_folder_owner, sibling_folder_owner]
+        resource: ambiguous_folder_budget
         actions: { write: EFFECT_DENY }

@@ -407,7 +407,7 @@ describe("the roles on the record tables", () => {
               and not r.rolsuper and not starts_with(r.rolname,'pg_') order by r.rolname)::text[] as callers
         from pg_proc p where p.pronamespace='public'::regnamespace
           and p.proname in ('record_apply','record_fields_problem','record_refuse','record_version_check',
-            'record_target_check','record_insert_only','record_audit_guard')
+            'record_target_check','record_insert_only','record_audit_guard','record_days_complete')
         order by p.proname`,
     );
     expect(rows.find((row) => row.proname === "record_apply")).toEqual({
@@ -417,8 +417,17 @@ describe("the roles on the record tables", () => {
       proconfig: ["search_path=pg_catalog, public"],
       callers: ["api_rw"],
     });
-    expect(rows).toHaveLength(7);
-    for (const row of rows.filter((other) => other.proname !== "record_apply"))
+    // The deferred day check reads records as its owner, and nobody calls it.
+    expect(rows.find((row) => row.proname === "record_days_complete")).toEqual({
+      proname: "record_days_complete",
+      owner: "migrator",
+      prosecdef: true,
+      proconfig: ["search_path=pg_catalog, public"],
+      callers: [],
+    });
+    expect(rows).toHaveLength(8);
+    const definers = ["record_apply", "record_days_complete"];
+    for (const row of rows.filter((other) => !definers.includes(other.proname)))
       expect([row.proname, row.prosecdef, row.callers]).toEqual([
         row.proname,
         false,

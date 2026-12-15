@@ -30,6 +30,7 @@ import { narrowFields, narrowMasking } from "./narrow-masking.js";
 import { catalogTagPolicies, type TagPolicies } from "./query-masking.js";
 import {
   editDistance,
+  MAX_BUDGET_BATCH,
   recordProblem,
   recordRefusal,
   type RecordStore,
@@ -86,7 +87,11 @@ export const budgetItem = singleActionBody.options[3].extend({
 });
 export const actionBody = z.union([
   ...singleActionBody.options,
-  z.strictObject({ items: z.array(budgetItem) }),
+  z.strictObject({
+    items: z.array(budgetItem),
+    /** Hide the budgets at another grain that these periods cover whole. */
+    replace: z.boolean().optional(),
+  }),
 ]);
 export const budgetChange = budgetItem.omit({ fields: true }).extend({
   id: z.string(),
@@ -96,10 +101,16 @@ export const budgetChange = budgetItem.omit({ fields: true }).extend({
   change: z.enum(["new", "changed", "unchanged"]),
 });
 
+/** A budget at another grain the batch replaced, with the value it held. */
+export const budgetReplaced = budgetItem
+  .omit({ fields: true })
+  .extend({ id: z.string(), value: z.string() });
+
 export const actionAnswer = z.object({
   status: z.enum(["done", "dry_run", "pending"]),
   send_id: z.string().optional(),
   changes: z.array(budgetChange).optional(),
+  replaced: z.array(budgetReplaced).optional(),
   counts: z
     .object({
       new: z.number(),
@@ -463,12 +474,15 @@ export function createActionService({
       if (typeof raw === "object" && raw !== null && "items" in raw) {
         try {
           const parsed = z
-            .strictObject({ items: z.array(z.unknown()) })
+            .strictObject({
+              items: z.array(z.unknown()),
+              replace: z.boolean().optional(),
+            })
             .safeParse(raw);
           if (!parsed.success) throw invalidBody();
           const given = parsed.data.items;
           const items: z.infer<typeof budgetItem>[] = [];
-          if (given.length < 1 || given.length > 400)
+          if (given.length < 1 || given.length > MAX_BUDGET_BATCH)
             throw new ServiceError(
               400,
               "actions.batch_size",
@@ -513,16 +527,18 @@ export function createActionService({
               throw batchRefusal(error, index);
             }
           }
-          const changes = await records.setBudgetBatch(
+          const { changes, replaced } = await records.setBudgetBatch(
             principal,
             requestId,
             items,
             dryRun,
+            parsed.data.replace ?? false,
           );
           return {
             status: dryRun ? "dry_run" : "done",
             record: null,
             changes,
+            replaced,
             counts: {
               new: changes.filter((item) => item.change === "new").length,
               changed: changes.filter((item) => item.change === "changed")

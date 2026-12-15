@@ -18,6 +18,7 @@ from metrics_book.project.metric_values import (
     expected_range,
     read_metric_values,
 )
+from metrics_book.project.owner_policies import owner_roles
 from metrics_book.project.pages import Page, entity_label, load_pages, load_shell
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
@@ -33,6 +34,7 @@ from metrics_book.semantic_rules.pages import (
     where_values,
 )
 from metrics_book.semantic_rules.rules import metric_links
+from metrics_book.semantic_rules.writes import target_metrics
 
 EXPORTS = ["present", "markdown", "pdf", "pptx"]
 # How long a browser tab shows an answer again without asking (shell.yml cache).
@@ -406,6 +408,17 @@ def page_catalog_json(project_root: Path) -> str:
     for definition in load_writes(project_root):
         compiled = {"name": definition.name, **resolve(definition.document)}
         if (
+            definition.folder == "records"
+            and compiled["edit"] == "owner"
+            and compiled["attach"]["metrics"] == "any"
+        ):
+            # Written out, so Postgres refuses a metric that does not exist and
+            # the api finds the owner tags by the metric's dataset.
+            compiled["attach"]["metrics"] = [
+                {"metric": field.name, "dataset": block.name}
+                for block, field in target_metrics(blocks)
+            ]
+        if (
             definition.folder == "alerts"
             and compiled["when"].get("outside") == "expected"
         ):
@@ -427,6 +440,7 @@ def page_catalog_json(project_root: Path) -> str:
                 )
             compiled["expected"] = bounds
         catalog[keys[definition.folder]].append(compiled)
+    add_owner_roles(catalog["actions"], catalog["record_types"], blocks)
     if (semantic / "areas").is_dir():
         areas = []
         for path in sorted((semantic / "areas").rglob("*.yml")):
@@ -488,6 +502,44 @@ def page_catalog_json(project_root: Path) -> str:
     if goals:
         catalog["goals"] = goals
     return json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
+
+
+def add_owner_roles(
+    actions: list[dict[str, Any]],
+    record_types: list[dict[str, Any]],
+    blocks: Sequence[AmlBlock],
+) -> None:
+    """Writes out `owners: true` as the roles that own the type's records, so a
+    tag and a role assignment are all a new owner needs. An action without it
+    runs for the roles its file names and nobody else. Which metric each owner
+    may write stays the record's own decision."""
+    tags = {
+        (block.name, field.name): field.tags
+        for block in blocks
+        if block.kind == "dataset"
+        for field in block.fields
+    }
+    owners = {
+        each["name"]: {
+            role
+            for metric in each["attach"]["metrics"]
+            for tag in tags.get((metric["dataset"], metric["metric"]), [])
+            for key in each["owners_from"]
+            if tag.startswith(f"{key}:")
+            for role in owner_roles(tag.removeprefix(f"{key}:"))
+        }
+        for each in record_types
+        if each["edit"] == "owner"
+    }
+    for action in actions:
+        # The api reads roles alone, so the key itself stays out of the catalog.
+        if not action.pop("owners", False):
+            continue
+        added = owners.get(action["target"].get("records"), set())
+        action["roles"] = [
+            *action["roles"],
+            *sorted(added.difference(action["roles"])),
+        ]
 
 
 def scope_pivots(

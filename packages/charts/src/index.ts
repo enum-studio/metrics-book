@@ -394,6 +394,26 @@ export const formatDifference = (
   return formatValue(value, plain?.body ?? null, options);
 };
 
+/**
+ * The decimals a percentage format writes, or null for any other format. It
+ * reads the format's own percent sign: one quoted in a label, as in
+ * `0"% done"`, scales nothing, and a label or a sign around the number does
+ * not hide it.
+ */
+export const percentDecimals = (format: string | null): number | null => {
+  const parsed = readable(format);
+  const sections = (
+    parsed === null ? [] : numberSections(parsed.sections)
+  ).filter((each) => !each.text && each.body.trim() !== "");
+  const section =
+    sections.find((each) => each.condition === null) ?? sections[0];
+  if (section === undefined) return null;
+  const { pattern } = bodyParts(section.body);
+  return pattern?.includes("%")
+    ? (pattern.match(/[0#][0#,]*\.([0#]*)/)?.[1]?.length ?? 0)
+    : null;
+};
+
 /** The kit status of the section a value shows through, or null for plain text. */
 export const formatStatus = (
   value: string | number | null,

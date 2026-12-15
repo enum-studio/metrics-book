@@ -10,7 +10,7 @@ import calendar
 import csv
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -21,26 +21,27 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import ProjectError, find_root
-from metrics_book.project.writes import read_writes
+from metrics_book.project.owner_policies import owner_roles as team_roles
+from metrics_book.project.writes import WriteDefinition, read_writes
 from metrics_book.remote import JsonObject
 from metrics_book.remote.client import remote_client
 from metrics_book.remote.display import cell
 from metrics_book.remote.options import DryRunOption, UrlOption
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
-from metrics_book.semantic_rules.writes import nearest
+from metrics_book.semantic_rules.writes import nearest, target_metrics
 
 app = typer.Typer(
     help=(
         "Budgets people set for a metric. records/budget.yml lists the metrics "
-        "under attach.metrics with attach.date period and attach.grains month, "
-        "quarter and year, and sets edit owner and owners_from budget. A "
-        "metric's budget:<team> tag "
+        "under attach.metrics, or any for every metric, with attach.date period "
+        "and attach.grains day, month, quarter and year, and sets edit owner "
+        "and owners_from, the metric tag that names the team. With owners_from "
+        "budget, a metric's budget:<team> tag "
         "names the team whose <team>_budget_owner role sets it; admin sets every "
         "budget. Assign the role through People or mb access, only when a "
         "person asks."
     )
 )
-OWNER_ROLE_SUFFIX = "_budget_owner"
 PAGE = 200
 BUDGETS_CODES = (
     *codes.REMOTE_CODES,
@@ -70,21 +71,18 @@ def owner_roles(project: Path, metric: str) -> dict[str, object]:
         if isinstance(d.document, dict)
         and d.document.get("edit") == "owner"
         and isinstance(d.document.get("attach"), dict)
-        and isinstance(d.document["attach"].get("metrics"), list)
     ]
-    listing = [
-        d
-        for d in types
-        if name in {str(m).rsplit(".", 1)[-1] for m in d.document["attach"]["metrics"]}
-    ]
+    given = {field.name for _, field in target_metrics(blocks)}
+
+    def listed_by(d: WriteDefinition) -> set[str]:
+        metrics = d.document["attach"].get("metrics")
+        if metrics == "any":
+            return given
+        return {str(m).rsplit(".", 1)[-1] for m in metrics or []}
+
+    listing = [d for d in types if name in listed_by(d)]
     if not listing or name not in fields:
-        listed = sorted(
-            {
-                str(m).rsplit(".", 1)[-1]
-                for d in types
-                for m in d.document["attach"]["metrics"]
-            }
-        )
+        listed = sorted({m for d in types for m in listed_by(d)})
         raise refuse(
             codes.BUDGETS_METRIC_UNLISTED,
             f"No record type with edit: owner lists {metric}.",
@@ -104,12 +102,24 @@ def owner_roles(project: Path, metric: str) -> dict[str, object]:
             if tag.startswith(f"{key}:") and len(tag) > len(key) + 1
         }
     )
+    roles = [role for team in teams for role in team_roles(team)] + ["admin"]
+    allowed: set[str] = set()
+    for d in read_writes(project, "actions"):
+        action = d.document if isinstance(d.document, dict) else {}
+        target = action.get("target")
+        writes = target.get("records") if isinstance(target, dict) else None
+        if d.name == "set_budget" and writes in {each.name for each in listing}:
+            # `owners: true` names every owner; without it the file's roles do.
+            allowed = set(map(str, action.get("roles") or []))
+            if action.get("owners") is True:
+                allowed.update(role for role in roles if role != "admin")
     return {
         "metric": name,
         "record_types": [d.name for d in listing],
         "owners_from": keys,
         "tags": [tag for tag in tags if any(tag.startswith(f"{k}:") for k in keys)],
-        "roles": [f"{team}{OWNER_ROLE_SUFFIX}" for team in teams] + ["admin"],
+        "roles": [role for role in roles if role in allowed],
+        "closed_roles": [role for role in roles if role not in allowed],
     }
 
 
@@ -132,9 +142,19 @@ def assignments(url: str | None) -> list[JsonObject]:
 
 
 def owners_text(details: dict[str, object]) -> str:
+    if not details["roles"]:
+        return (
+            f"{details['metric']}: no one can set it. Let its owners run "
+            "actions/set_budget.yml with owners: true."
+        )
     lines = [
         f"{details['metric']}: set by {', '.join(map(str, details['roles']))}"  # type: ignore[call-overload]
     ]
+    if details["closed_roles"]:
+        lines.append(
+            "Not allowed by actions/set_budget.yml: "
+            + ", ".join(map(str, details["closed_roles"]))  # type: ignore[call-overload]
+        )
     owners = details["owners"]
     assert isinstance(owners, list)
     if not owners:
@@ -216,13 +236,23 @@ def decimal_text(value: str) -> str:
 
 def period_bounds(period: str, grain: str | None = None) -> tuple[str, str, str]:
     """Translate calendar notation to inclusive bounds; Postgres owns period rules."""
-    match = re.fullmatch(r"([0-9]{4})(?:-([0-9]{2})|-Q([1-4]))?", period)
+    match = re.fullmatch(
+        r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?|-Q([1-4]))?", period
+    )
     if match is None:
-        raise usage("Use a period as YYYY-MM, YYYY-Q1 or YYYY.", "period", period)
-    year, month, quarter = match.groups()
-    inferred = "month" if month else "quarter" if quarter else "year"
+        raise usage(
+            "Use a period as YYYY-MM-DD, YYYY-MM, YYYY-Q1 or YYYY.", "period", period
+        )
+    year, month, day, quarter = match.groups()
+    inferred = "day" if day else "month" if month else "quarter" if quarter else "year"
     if grain is not None and grain != inferred:
         raise usage("The period notation must match --grain.", "grain", grain)
+    if day:
+        try:
+            only = date(int(year), int(month), int(day)).isoformat()
+        except ValueError as error:
+            raise usage("Use a calendar day that exists.", "period", period) from error
+        return inferred, only, only
     first_month = int(month) if month else (int(quarter) - 1) * 3 + 1 if quarter else 1
     last_month = first_month + {"month": 0, "quarter": 2, "year": 11}[inferred]
     try:
@@ -371,7 +401,7 @@ def period_label(start: str, grain: str) -> str:
         return start[:4]
     if grain == "quarter":
         return f"{start[:4]}-Q{(int(start[5:7]) - 1) // 3 + 1}"
-    return start[:7]
+    return start if grain == "day" else start[:7]
 
 
 def budget_diff(data: JsonObject) -> str:
@@ -388,6 +418,15 @@ def budget_diff(data: JsonObject) -> str:
             f"{cell(change['old'])} -> {cell(change['new'])} "
             f"({cell(change['change'])})"
         )
+    replaced = data.get("replaced", [])
+    assert isinstance(replaced, list)
+    for held in replaced:
+        assert isinstance(held, dict)
+        label = period_label(str(held["attach_from"]), str(held["attach_grain"]))
+        lines.append(
+            f"{cell(label)}: {cell(held['value'])}, the {cell(held['attach_grain'])} "
+            "budget these replace"
+        )
     return "\n".join(lines)
 
 
@@ -397,11 +436,13 @@ def set_budgets(
     metric: Annotated[str, typer.Argument(help="The metric as named in AML.")],
     grain: Annotated[
         str | None,
-        typer.Option(help="month, quarter or year; inferred for CSV periods."),
+        typer.Option(help="day, month, quarter or year; inferred for CSV periods."),
     ] = None,
     from_period: Annotated[
         str | None,
-        typer.Option("--from", help="First period: YYYY-MM, YYYY-Q1 or YYYY."),
+        typer.Option(
+            "--from", help="First period: YYYY-MM-DD, YYYY-MM, YYYY-Q1 or YYYY."
+        ),
     ] = None,
     values: Annotated[
         str | None,
@@ -414,6 +455,13 @@ def set_budgets(
     by: Annotated[
         str | None, typer.Option("--by", help="Split dimension, used with --file.")
     ] = None,
+    replace: Annotated[
+        bool,
+        typer.Option(
+            "--replace",
+            help="Replace budgets at another grain that these periods cover whole.",
+        ),
+    ] = False,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -434,7 +482,13 @@ def set_budgets(
     Total CSV: period,value then 2027-01,120000.
     Wide CSV with --by country: period,DK,SE,NO then 2027-01,120000,118000,90000.
     Long CSV with --by country: period,country,value then 2027-01,DK,120000.
-    Periods also accept 2027-Q1 and 2027. Writes go through the declared
+    Periods also accept 2027-06-10, 2027-Q1 and 2027.
+
+    A period has one grain. A month set by day needs every day of the month in
+    one call, and its budget is their sum. --replace turns a month's budget into
+    its days, or the days back into a month:
+    mb budgets set number_of_orders --file june_by_day.csv --replace --dry-run
+    Writes go through the declared
     set_budget action. Agents write production only when a person asks.
     """
     if (
@@ -452,9 +506,13 @@ def set_budgets(
         assert values is not None and from_period is not None and grain is not None
         inferred, first, _ = period_bounds(from_period, grain)
         start = date.fromisoformat(first)
-        step = {"month": 1, "quarter": 3, "year": 12}[inferred]
+        step = {"day": 0, "month": 1, "quarter": 3, "year": 12}[inferred]
         items = []
         for index, value in enumerate(values.split(",")):
+            if inferred == "day":
+                day = (start + timedelta(days=index)).isoformat()
+                items.append(budget_item(metric, day, value, None, None, grain))
+                continue
             months = start.year * 12 + start.month - 1 + index * step
             year, month = divmod(months, 12)
             period = (
@@ -469,7 +527,10 @@ def set_budgets(
         "run_action",
         path_parameters={"name": "set_budget"},
         parameters={"dry_run": str(dry_run).lower()},
-        body={"items": [item for item in items]},
+        body={
+            "items": [item for item in items],
+            **({"replace": True} if replace else {}),
+        },
     )
     assert isinstance(reply.data, dict)
     changes = reply.data["changes"]

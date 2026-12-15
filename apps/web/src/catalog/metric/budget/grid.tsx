@@ -1,75 +1,70 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Lock } from "lucide-react";
+import { useState, type ComponentProps } from "react";
+import { ChevronRight, Lock } from "lucide-react";
 import { DataRow, DataTable } from "../../../shell/data-table";
+import { parsePaste } from "./periods";
+import { useReveal } from "./reveal";
 
-/**
- * The row-label column stays while the months scroll; the shadow under it and
- * the fade on the right edge show that more lies beyond. The table frame is
- * the shared DataTable's, so its scroll is read from the DOM.
- */
-const STICKY =
-  "sticky left-0 z-10 bg-surface in-[thead]:bg-sunken group-data-[scrolled]/edges:border-r group-data-[scrolled]/edges:border-border";
-
-function ScrollEdges({ children }: { children: ReactNode }) {
-  const wrapper = useRef<HTMLDivElement>(null);
-  const [scrolled, setScrolled] = useState(false);
-  const [more, setMore] = useState(false);
-  useEffect(() => {
-    const frame = wrapper.current?.querySelector(".table-frame");
-    if (!(frame instanceof HTMLElement)) return;
-    const update = () => {
-      setScrolled(frame.scrollLeft > 0);
-      setMore(frame.scrollLeft + frame.clientWidth < frame.scrollWidth - 1);
-    };
-    update();
-    frame.addEventListener("scroll", update);
-    window.addEventListener("resize", update);
-    return () => {
-      frame.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-    };
-  }, []);
-  return (
-    <div
-      ref={wrapper}
-      // The frame holds the cells' screen-reader text, which is positioned
-      // absolutely; as their containing block it clips them with the months.
-      className="group/edges relative [&_.table-frame]:relative"
-      data-scrolled={scrolled ? "" : undefined}
-    >
-      {children}
-      {more && (
-        <div
-          data-scroll-more
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-px right-px w-10 rounded-r bg-gradient-to-l from-surface to-transparent"
-        />
-      )}
-    </div>
-  );
-}
-
-/** One cell of the grid: a budget a person may type into, or text. */
+/** One cell of the grid: a target a person may type into, or text. */
 export type Cell =
   | {
       kind: "input";
       key: string;
       text: string;
-      /** The budget is stored and shows in the plan after the next run. */
-      saved: boolean;
+      /** Typed or pasted, and not saved yet. */
+      changed?: boolean;
+      /** What the number is counted in, drawn in the field: "%". */
+      unit?: string;
+      /** Why a stored target is not in the plan yet, on hover. */
+      hint?: string;
       /** The stored value in the metric's format, shown while the cell is not focused. */
       formatted?: string;
-      /** The plan in effect when no budget is stored, shown until one is typed. */
+      /** The plan in effect when no target is stored, shown until one is typed. */
       placeholder?: string;
       /** Where the shown value comes from, in muted text under the input. */
       note?: string;
       /** Why the entry is not a number, or the API's refusal for this cell. */
       problem?: string;
     }
-  | { kind: "locked"; text: string; reason: string; note?: string }
+  | {
+      kind: "locked";
+      text: string;
+      reason: string;
+      note?: string;
+      /** What takes the lock off, such as one target in place of its days. */
+      unlock?: { label: string; run: () => void };
+    }
   | { kind: "text"; text: string; tone?: "better" | "worse" | "muted" };
 
-export type Row = { label: string; cells: Cell[] };
+/** A target beside what came of it, once a period has begun. */
+export type Figures = {
+  target: Cell;
+  /** Left out while no period has begun: there is nothing to compare with. */
+  actual?: Cell;
+  variance?: Cell;
+};
+
+export type TargetRow = Figures & {
+  label: string;
+  /** What the field is called on its own: "DK Jan 2027". */
+  name: string;
+  /** The group's name, read out with a label that means nothing without it. */
+  within?: string;
+  /** Whether a target is set here, which the plan data alone is not. */
+  set: boolean;
+  onPaste: (block: string[][]) => void;
+};
+
+/** Rows that fold under what they add up to: a quarter's months, a month's countries. */
+export type TargetGroup = {
+  key: string;
+  label: string;
+  open: boolean;
+  /** It holds a wrong or refused number, so it cannot fold. */
+  stuck: boolean;
+  /** Left out for a level, which does not add up. */
+  figures?: Figures;
+  rows: readonly TargetRow[];
+};
 
 const TONE = {
   better: "text-better",
@@ -77,11 +72,47 @@ const TONE = {
   muted: "text-ink-muted",
 } as const;
 
-/** One width for every period column, so open and closed months line up. */
+/** A column of numbers: its heading sits over them, at the right. */
+const numbers = (label: string) => ({ label, className: "text-end" });
+
+/** One width for every number, so open and closed periods line up. */
 const CELL = "flex min-w-28 flex-col items-end";
 
+/**
+ * A field for a target, its number at the right edge and its unit after it.
+ * The scroll margin keeps a field in use clear of the save bar under the grid.
+ */
+export function NumberField({
+  unit,
+  className = "w-28",
+  "aria-label": label,
+  ...input
+}: ComponentProps<"input"> & { unit?: string | undefined }) {
+  return (
+    <span className={`relative inline-flex ${className}`}>
+      <input
+        className={`field w-full scroll-mb-56 text-end tabular-nums ${unit === undefined ? "" : "pe-6"}`}
+        inputMode="decimal"
+        // The unit is drawn beside the number, so its name says it too.
+        aria-label={unit === undefined ? label : `${label ?? ""} (${unit})`}
+        {...input}
+      />
+      {unit !== undefined && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-ink-muted"
+        >
+          {unit}
+        </span>
+      )}
+    </span>
+  );
+}
+
 const Note = ({ children }: { children: string }) => (
-  <span className="text-meta leading-4 text-ink-muted">{children}</span>
+  <span className="max-w-36 text-end text-meta leading-4 whitespace-normal text-ink-muted">
+    {children}
+  </span>
 );
 
 /**
@@ -90,58 +121,14 @@ const Note = ({ children }: { children: string }) => (
  * elsewhere closes it. The screen-reader text stays.
  */
 function LockedCell({ cell }: { cell: Extract<Cell, { kind: "locked" }> }) {
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [tapped, setTapped] = useState(false);
-  const cellRef = useRef<HTMLSpanElement>(null);
-  const open = hovered || focused || tapped;
-  useEffect(() => {
-    if (!open) return;
-    const close = () => {
-      setHovered(false);
-      setFocused(false);
-      setTapped(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    const onPointer = (event: Event) => {
-      if (
-        event.target instanceof Node &&
-        cellRef.current?.contains(event.target)
-      )
-        return;
-      close();
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
-    };
-  }, [open]);
+  const { open, ref, handlers } = useReveal<HTMLSpanElement>();
   return (
     <span
-      ref={cellRef}
+      ref={ref}
       className={`${CELL} relative rounded`}
       tabIndex={0}
       data-locked
-      onMouseEnter={() => {
-        setHovered(true);
-      }}
-      onMouseLeave={() => {
-        setHovered(false);
-      }}
-      onFocus={() => {
-        setFocused(true);
-      }}
-      onBlur={() => {
-        setFocused(false);
-        setTapped(false);
-      }}
-      onClick={() => {
-        setTapped(true);
-      }}
+      {...handlers}
     >
       <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
         <Lock size={12} strokeWidth={1.5} aria-hidden="true" />
@@ -149,6 +136,15 @@ function LockedCell({ cell }: { cell: Extract<Cell, { kind: "locked" }> }) {
       </span>
       {cell.note !== undefined && <Note>{cell.note}</Note>}
       <span className="sr-only">{cell.reason}</span>
+      {cell.unlock !== undefined && (
+        <button
+          type="button"
+          className="link text-meta whitespace-nowrap"
+          onClick={cell.unlock.run}
+        >
+          {cell.unlock.label}
+        </button>
+      )}
       {open && (
         <span
           data-reason
@@ -171,9 +167,12 @@ function CellView({
   cell: Cell;
   label: string;
   onEdit: (key: string, text: string) => void;
-  onPaste?: (text: string) => void;
+  onPaste: (block: string[][]) => void;
 }) {
   const [focused, setFocused] = useState(false);
+  // A number half typed is not yet wrong, so the problem waits for the blur.
+  const [typing, setTyping] = useState(false);
+  const problem = typing ? undefined : cell.kind === "input" && cell.problem;
   if (cell.kind === "text")
     return (
       <span
@@ -185,11 +184,10 @@ function CellView({
   if (cell.kind === "locked") return <LockedCell cell={cell} />;
   return (
     <div className={`${CELL} gap-0.5`}>
-      <input
-        className="field w-28 text-right tabular-nums"
-        inputMode="decimal"
+      <NumberField
+        unit={cell.unit}
         aria-label={label}
-        aria-invalid={cell.problem === undefined ? undefined : true}
+        aria-invalid={problem ? true : undefined}
         // The raw decimal string is what is edited and sent; the formatted
         // text is display only, so a typed or pasted value is never parsed
         // through a float.
@@ -199,111 +197,196 @@ function CellView({
         }}
         onBlur={() => {
           setFocused(false);
+          setTyping(false);
         }}
         placeholder={cell.placeholder}
-        title={cell.saved ? "In the plan after the next run" : undefined}
+        title={cell.hint}
         onChange={(event) => {
+          setTyping(true);
           onEdit(cell.key, event.target.value);
         }}
-        onPaste={
-          onPaste === undefined
-            ? undefined
-            : (event) => {
-                const text = event.clipboardData.getData("text/plain");
-                // A single cell pastes as plain text into the input.
-                if (!/[\t\n]/u.test(text)) return;
-                event.preventDefault();
-                onPaste(text);
-              }
-        }
+        onPaste={(event) => {
+          const text = event.clipboardData.getData("text/plain");
+          // A single cell pastes as plain text into the input.
+          if (!/[\t\n]/u.test(text)) return;
+          event.preventDefault();
+          setTyping(false);
+          onPaste(parsePaste(text));
+        }}
       />
       {cell.note !== undefined && cell.text === "" && <Note>{cell.note}</Note>}
-      {cell.problem !== undefined && (
-        <span role="alert" className="text-meta text-worse">
-          {cell.problem}
+      {problem && (
+        <span
+          role="alert"
+          className="max-w-36 text-end text-meta whitespace-normal text-worse"
+        >
+          {problem}
         </span>
       )}
     </div>
   );
 }
 
+const isInput = (cell: Cell): cell is Extract<Cell, { kind: "input" }> =>
+  cell.kind === "input";
+
+/** What a folded group would hide: how far it is filled in, and what is unsaved. */
+function progressOf({ rows, figures }: TargetGroup): string | null {
+  const fields = rows.map((row) => row.target).filter(isInput);
+  const set = rows.filter((row) => row.set).length;
+  // With nothing left to fill in, a sum says it all unless it is of a part.
+  if (
+    fields.length === 0 &&
+    figures !== undefined &&
+    (set === 0 || set === rows.length)
+  )
+    return null;
+  const changed = fields.filter((field) => field.changed === true).length;
+  return `${String(set)} of ${String(rows.length)} set${changed === 0 ? "" : `, ${String(changed)} changed`}`;
+}
+
+/** A group's name, which folds and unfolds the rows under it. */
+function GroupTitle({
+  group,
+  onToggle,
+}: {
+  group: TargetGroup;
+  onToggle: () => void;
+}) {
+  const progress = progressOf(group);
+  return (
+    <button
+      type="button"
+      aria-expanded={group.open}
+      aria-disabled={group.stuck ? true : undefined}
+      title={
+        group.stuck ? "Correct the number in it before you fold it" : undefined
+      }
+      className="flex w-full items-center gap-2 text-start max-lg:min-h-11 cards:-my-2.5"
+      onClick={() => {
+        if (!group.stuck) onToggle();
+      }}
+    >
+      <ChevronRight
+        size={14}
+        aria-hidden="true"
+        className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${group.open ? "rotate-90" : ""}`}
+      />
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <span className="font-semibold text-ink">{group.label}</span>
+        {progress !== null && (
+          <span className="text-meta font-normal text-ink-muted">
+            {progress}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
+
 /**
- * The rows by the periods. Where there is room the periods are the columns
- * and a block pasted from a spreadsheet fills the grid from the focused cell;
- * below 1024 px each period is one card and pasting is left to the desktop.
+ * The periods run down the page and the columns are always the same four, so
+ * no year, grain or split makes the table wider than the page. Rows that add
+ * up fold under their sum, so a year by country reads as its months first.
+ * Where there is no room for four columns each row is a card.
  */
 export function BudgetGrid({
   corner,
-  periods,
-  rows,
-  narrow,
+  compared,
+  groups,
+  rows = [],
+  onToggle,
+  onUse,
   onEdit,
-  onPaste,
 }: {
   corner: string;
-  periods: readonly string[];
-  rows: readonly Row[];
-  narrow: boolean;
+  /** Whether a shown period has begun, so there are actuals beside the targets. */
+  compared: boolean;
+  groups: readonly TargetGroup[];
+  /** The rows of a table that has no groups. */
+  rows?: readonly TargetRow[];
+  onToggle: (key: string) => void;
+  /** A field in the group is being filled in, so the group is to stay open. */
+  onUse: (key: string) => void;
   onEdit: (key: string, text: string) => void;
-  /** The block, and the row and column of the cell it was pasted into. */
-  onPaste: (text: string, row: number, column: number) => void;
 }) {
-  if (narrow)
-    return (
-      <DataTable
-        label="Budget by period"
-        head={[corner, ...rows.map((row) => row.label)]}
-      >
-        {periods.map((period, column) => (
-          <DataRow
-            key={period}
-            cells={[
-              period,
-              ...rows.map((row) => {
-                const cell = row.cells[column];
-                return cell === undefined ? null : (
-                  <CellView
-                    key={row.label}
-                    cell={cell}
-                    label={`${row.label} ${period}`}
-                    onEdit={onEdit}
-                  />
-                );
-              }),
-            ]}
-          />
-        ))}
-      </DataTable>
+  const figures = (
+    { target, actual, variance }: Partial<Figures>,
+    name: string,
+    edit = onEdit,
+    paste: (block: string[][]) => void = () => undefined,
+  ) =>
+    [target, ...(compared ? [actual, variance] : [])].map((cell) =>
+      cell === undefined ? null : (
+        <CellView cell={cell} label={name} onEdit={edit} onPaste={paste} />
+      ),
     );
-  return (
-    <ScrollEdges>
-      <DataTable
-        label="Budget by period"
-        head={[{ label: corner, className: STICKY }, ...periods]}
-      >
-        {rows.map((row, rowIndex) => (
-          <DataRow
-            key={row.label}
-            cells={[
-              // One line: the sticky column takes the width of the longest label.
-              <span key="label" className="whitespace-nowrap">
-                {row.label}
-              </span>,
-              ...row.cells.map((cell, column) => (
-                <CellView
-                  key={periods[column]}
-                  cell={cell}
-                  label={`${row.label} ${periods[column] ?? ""}`}
-                  onEdit={onEdit}
-                  onPaste={(text) => {
-                    onPaste(text, rowIndex, column);
-                  }}
-                />
-              )),
-            ]}
-          />
-        ))}
-      </DataTable>
-    </ScrollEdges>
+  const rowOf = (row: TargetRow, group?: TargetGroup) => (
+    <DataRow
+      key={row.name}
+      className={group === undefined ? "" : "cards:ms-4"}
+      cells={[
+        group === undefined ? (
+          row.label
+        ) : (
+          // As a card the row itself is set in, so its name is not.
+          <span className={`block ps-6 ${compared ? "cards:ps-0" : ""}`}>
+            {row.label}
+            {row.within !== undefined && (
+              <span className="sr-only"> {row.within}</span>
+            )}
+          </span>
+        ),
+        ...figures(
+          row,
+          row.name,
+          (key, text) => {
+            if (group !== undefined) onUse(group.key);
+            onEdit(key, text);
+          },
+          (block) => {
+            if (group !== undefined) onUse(group.key);
+            row.onPaste(block);
+          },
+        ),
+      ]}
+    />
   );
+  const table = (
+    <DataTable
+      label="Targets by period"
+      // Two columns fit a phone, so targets alone stay a table there.
+      matrix={!compared}
+      head={[
+        corner,
+        numbers("Target"),
+        ...(compared ? [numbers("Actual"), numbers("Variance")] : []),
+      ]}
+      grouped={groups.length > 0}
+    >
+      {groups.length === 0
+        ? rows.map((row) => rowOf(row))
+        : groups.map((group) => (
+            <tbody key={group.key} role="rowgroup" data-group={group.label}>
+              <DataRow
+                // Only an open group is tinted, so it stands out from the folded.
+                className={`sm:[&_.data-title-text]:max-w-none ${group.open ? "bg-sunken" : ""}`}
+                cells={[
+                  <GroupTitle
+                    key="title"
+                    group={group}
+                    onToggle={() => {
+                      onToggle(group.key);
+                    }}
+                  />,
+                  ...figures(group.figures ?? {}, group.label),
+                ]}
+              />
+              {group.open && group.rows.map((row) => rowOf(row, group))}
+            </tbody>
+          ))}
+    </DataTable>
+  );
+  // A field stays near the period it is for.
+  return compared ? table : <div className="max-w-xl">{table}</div>;
 }

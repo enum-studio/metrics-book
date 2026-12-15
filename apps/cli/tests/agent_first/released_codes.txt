@@ -27,6 +27,7 @@ actions.field_required
 actions.field_unknown
 actions.field_wider
 actions.invalid
+actions.owners_not_owned
 actions.unknown_connection
 actions.unknown_dimension
 actions.unknown_operation
@@ -129,6 +130,8 @@ budgets.metric_unlisted
 budgets.no_owner_tag
 budgets.no_plan_metric
 budgets.not_additive
+budgets.owner_cannot_run
+budgets.owner_tag_invalid
 budgets.owner_tag_unlisted
 budgets.policies_outdated
 budgets.several_owner_tags
@@ -479,6 +482,7 @@ questions.person_required
 questions.rate_limited
 questions.self_verify
 records.choice_unknown
+records.days_incomplete
 records.declaration_narrowed
 records.drop_required
 records.edit_none
@@ -504,6 +508,7 @@ records.period_taken
 records.person_unknown
 records.publish_invariant
 records.record_unknown
+records.replace_uncovered
 records.split_and_total
 records.split_conflict
 records.split_value_case

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
-import { sentence } from "../../../shell/text";
+import { pointsText, sentence } from "../../../shell/text";
 import { driversQuery } from "../guide/queries";
 import {
   answerRanges,
@@ -25,10 +25,6 @@ function useDrivers(ref: { dataset: string; metric: string }) {
 
 const capitalise = (text: string) =>
   text.replace(/^\p{Ll}/u, (initial) => initial.toUpperCase());
-
-/** A term's share of the metric's change, as points: 0.032 reads "+3.2 points". */
-export const pointsText = (points: number, brand: NumberBrand) =>
-  `${points > 0 ? "+" : points < 0 ? "−" : ""}${formatValue(Math.abs(points) * 100, "0.0", brand)} points`;
 
 function TermRow({ term, brand }: { term: Term; brand: NumberBrand }) {
   const format = useMetricFormat(term);

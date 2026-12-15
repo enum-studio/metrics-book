@@ -164,6 +164,7 @@ FUNCTIONS = frozenset(
         "record_fields_problem",
         "record_version_check",
         "record_target_check",
+        "record_days_complete",
         "record_insert_only",
         "record_audit_guard",
         "record_apply",

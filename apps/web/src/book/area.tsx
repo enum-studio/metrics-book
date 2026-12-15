@@ -217,7 +217,7 @@ export default function BookArea() {
             : `${String(answer.metric_count)} metrics`}
           {/* No Budget tab exists in the web yet, so the count has no link. */}
           {answer.plan_metrics.length > 0 &&
-            `, plus ${String(answer.plan_metrics.length)} plan ${answer.plan_metrics.length === 1 ? "metric" : "metrics"} on the Budget tab`}
+            `, plus ${String(answer.plan_metrics.length)} plan ${answer.plan_metrics.length === 1 ? "metric" : "metrics"} on the Targets tab`}
           .{minutes !== null && ` ${minutes}`}
         </p>
         {answer.values_truncated && (

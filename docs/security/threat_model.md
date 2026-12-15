@@ -9630,6 +9630,49 @@ record attached to a metric period and a write decided by a metric tag
 
 ## When this model must be updated
 
+### Targets by day and by folder, 14 December 2026
+
+Extends "Period records and budget owners". The design is
+`docs/specs/2026-12-14-metric-targets.md`. Migration `0137_record_day_targets`.
+
+- **Complete days (rule 3).** On an `edit: owner` type, a deferred constraint
+  trigger on `record_version` refuses a commit that leaves a calendar month with some
+  of its days for a metric and split value (`records.days_incomplete`). It
+  runs in the writer's transaction, so no route can skip it.
+- **Replacing a grain.** `set_budget` takes `replace`, false unless sent. Cerbos
+  decides the write for every metric of the batch before the api looks up what
+  it would replace, so a caller who may not set a metric learns nothing of its
+  targets. A refusal for a split value the caller did not send names no record
+  and no value. The records it hides are found under the type and metric advisory lock, must be
+  covered whole by the batch (`records.replace_uncovered`) and pass the same
+  Cerbos decision, closed-period check and audit as a hide on its own. A change
+  to one stored record takes the metric's lock before the record, as a batch
+  does, so the two cannot deadlock. All of
+  the batch applies or none of it, so a refusal restores the old target.
+- **Owners by folder (rule 5).** With `owners_from: [domain]`, the derived role
+  `budget_owner` accepts the role of the metric's folder or of a folder above
+  it, with each dot of the tag written as two underscores. The mapping must
+  never give two folders one role. A team matches only when each part is
+  lowercase letters and digits joined by single underscores; any other
+  spelling names no one but admin. The prefix test includes the separator, so
+  `sales__order_budget_owner` does not match `sales.orders`.
+  `budget-owners_security_test.ts` proves the allowed and refused roles on real
+  Cerbos, and the project's policy tests pin them. The audit row names the role
+  that matched.
+- **Running the action.** An action runs for the roles its file names. With
+  `owners: true` the build adds the owner roles of the type's metrics to that
+  one action; no other action on the type changes, so one kept for admin stays
+  with admin. The record write still decides each metric. `can_set` in the
+  owners answer asks both questions and opens nothing: the write asks again.
+- **No read.** A folder role opens no dataset, model or value. An action still
+  asks whether the person may query the metric's dataset before it writes.
+- **Residual.** A change to a tag `owners_from` reads, `domain:` or `budget:`,
+  changes who sets the metric's target. With `owners: true`, which the template
+  ships, a tag that names a new team opens the action to that team's role too,
+  though an admin still assigns the role. It is a reviewed change to
+  `semantic/`, not to `access/`, so a project with target owners needs code
+  owners on `semantic/` and `actions/` too.
+
 ### Approved access boundary, 7 November 2026
 
 A security review of this boundary (person credentials, CLI scope and

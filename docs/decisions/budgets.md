@@ -98,7 +98,8 @@ through the derived role `budget_owner` in `access/policies/record_owners.yaml`.
 admin writes every such record. The roles of an action that writes the type
 do not.** The api reads the metric's tags from the catalog it serves and
 sends them to Cerbos, so a new team is a tag in git and a role assignment
-through People or `mb access`, never a policy edit. Budgets are for people:
+through People or `mb access`, never a policy edit, where the action that
+writes the type says `owners: true` (below), as the template's does. Budgets are for people:
 the derived role needs `principal_kind` `person`, and admin still writes every
 budget. The two rules that allow an owner write output the roles the allow
 rested on; the api records those, and refuses, audited, an allow that names
@@ -111,6 +112,68 @@ tags on it.
 Stops being right when a second `edit: owner` type appears: its owners would
 share `<team>_budget_owner`. Then the role names the type, such as
 `<team>_<type>_owner`.
+
+## A month is set whole or by day, and its days are complete
+
+**For an `edit: owner` type, a calendar month holds no day record or one for
+every day, per metric and split value.** A deferred constraint trigger checks
+it when the transaction commits (`records.days_incomplete`), so every route
+meets it and one batch may create the days in any order. Switching grain is one
+transaction: `set_budget` with `replace: true` hides the records at another
+grain that the batch covers whole and creates the new ones. A record it would
+cover only in part is `records.replace_uncovered`, since the rest of its period
+would lose its target. Without `replace` the overlap is refused as before. A
+replaced record keeps its versions and its audit row, and a closed record
+cannot be replaced.
+
+Day records written before this rule stay. A month of them that has a gap can
+be completed, and it can be replaced whole, but one of its days cannot be
+changed or hidden alone.
+
+Stops being right when a campaign needs a target across part of a month beside
+the month's own target. That is a second kind of target with its own name, not
+a second grain of this one.
+
+## A metric that does not sum takes a level
+
+**The metric's `rollup:` tag decides how its target reads.** `rollup:sum` is
+an amount: its parts add up. Every other rollup, and a missing one, is a level:
+it holds in every part, is never shared over days and never added up. A
+percentage is stored as a fraction and typed on the Targets tab as the percent
+it reads as, so nobody types 62 for 0.62 by mistake. The
+owners answer says which as `kind`, so the screen and an agent read it the same
+way.
+
+## A folder role sets the targets below it
+
+**With `owners_from: [domain]`, the metric's nested `domain:` tag names its
+owners: the role of its folder and of each folder above it.** A dot becomes two
+underscores in the role, because a role name takes only lowercase letters,
+digits and underscores. A team whose spelling could be read as another folder
+matches no role, so only admin writes it. One underscore stays a plain name:
+`sales_orders_budget_owner` is the flat team `sales_orders`, never
+`sales.orders`. The role decides writes alone. Reading keeps the rule in
+`docs/decisions/access.md`, where a nested domain grants nothing.
+
+`mb check` asks for the current policies only when a tag is nested, since the
+older ones decide a flat team the same way.
+
+An action runs only for the roles its file names, and an owner's role is in no
+file. So an action that says `owners: true` names them: the build writes the
+owner roles of the type's metrics into its roles. A tag and a role assignment
+are then all a new owner needs. An action without the key keeps its list, so
+`roles: [admin]` closes the targets to their owners, and an approval beside
+`set_budget` stays with the people it names. `mb check` warns
+(`budgets.owner_cannot_run`) when `set_budget` leaves out an owner's role and
+does not say `owners`, and `owners: false` says it is meant. An owner whom the action leaves
+out is told so on the tab. Running the action decides
+nothing about a metric: the record write does. A flat team whose name holds
+two underscores, such as `ops__emea`, gets no role from the build, since the
+name could be a folder. Under older policies that team still owns its targets,
+so the action's file lists its role itself.
+
+Stops being right when reading follows folders too. Then one role on a folder
+should be able to name both.
 
 ## The template budgets five metrics
 

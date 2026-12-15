@@ -115,9 +115,25 @@ current month (`records.period_closed`): a year or quarter budget changes in
 git once its first month closes. With `edit: owner` and `owners_from: [budget]`,
 the metric's tag `budget:<team>` names who writes it: a person holding the role
 `<team>_budget_owner`, assigned through People or `mb access` like
-`<domain>_viewer`, and admin. A service account never writes a budget. A new
-team is a tag in git and a role assignment, never a policy edit. Assign a role
+`<domain>_viewer`, and admin. A service account never writes a budget. With
+`owners: true` in `actions/set_budget.yml`, a new team is a tag in git and a
+role assignment, never a policy edit. Assign a role
 only when a person asks.
+`owners_from: [domain]` uses the metric's folder instead: `domain:sales.orders`
+is set by `sales_budget_owner` and `sales__orders_budget_owner`, a dot written
+as two underscores, so a role on a folder covers every folder below it. Write
+`owners: true` in `actions/set_budget.yml` so those roles may run it; an action
+without it runs only for its `roles` (`actions.owners_not_owned` refuses it on
+a type that is not `edit: owner`). `mb check` warns with
+`budgets.owner_cannot_run` when the file names neither an owner's role nor
+`owners`; `owners: false` keeps the action closed on purpose. A folder role sets
+targets and opens nothing to read. `mb check` refuses a folder part a role
+cannot name without doubt (`budgets.owner_tag_invalid`).
+`metrics: any` on an `edit: owner` type gives every shown metric a target and
+needs no `plan_<metric>`. A metric that is not `rollup:sum` takes a level,
+which holds on each day and is never added up.
+With `day` among the grains, a month has one target or a target for every day:
+`records.days_incomplete` names the first day missing.
 `mb budgets set <metric> --grain month --from 2027-01 --values 120000,118000`
 sets consecutive periods through the declared `set_budget` action.
 `--file budget.csv` takes `period,value`; `--by country` takes either wide
@@ -126,7 +142,9 @@ without exponent notation, with at most 38 digits across integer and fraction.
 CSV headers and cells are trimmed. Duplicate targets are refused with both
 item indexes (`actions.batch_duplicate`). Each batch of at most 400 records
 applies all or none, with a Cerbos decision and audit for every item. An existing period is
-versioned; setting the same value leaves it unchanged. `--dry-run` validates
+versioned; setting the same value leaves it unchanged. `--replace` sets another
+grain in place of the targets it covers whole, such as June's 30 days in place
+of June; one covered in part is `records.replace_uncovered`. `--dry-run` validates
 on the API and shows old and new values without changing records.
 `mb budgets list <metric> [--year 2027] --json` reads live records and names
 whether each period is a total or split by a dimension. `mb budgets owners`

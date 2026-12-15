@@ -9,7 +9,7 @@ templates:
       actions/add_order_note.yml: c2599ee0fdf8135866207d174d14f3acdac0354fd25cfa86e6369451d286e771
       actions/add_product_note.yml: 1aaa2ad864b601c6a3e661977fa34323f431b2bee997acad7ff59097d0cc2664
       actions/close_metric_follow_up.yml: 983b02f4f91267e07cea32646beac65d011f92bac181fdddd874a7661a4c68c6
-      actions/set_budget.yml: 7db5f63867c1cde1f3bca566dcf1e246e496695b8d98ea2d5fc2c1caf3097644
+      actions/set_budget.yml: 3361fada3f0e8252480de169bc8ae803af818b978cca0aed82a4b2bb7d5c5e37
       alerts/net_sales_down.yml: db0d5250fc885f05b5b67f41e70f48c9f99ed6445bd3e213781e5cc0427e93f6
       blocks/step_chart.js: df86af957ac381750ab87af588963c98ac2043ac5c78a4af05edd0e5422543c6
       goals/2026.yml: 149e4a1a726c31f342c4fa3e17e83cc5ad0f084a8d8207a18c24ad5124ee2b79

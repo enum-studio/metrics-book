@@ -17,7 +17,12 @@ from metrics_book.project.metric_values import (
     read_metric_values,
     resolve,
 )
-from metrics_book.project.owner_policies import owner_policy_gaps
+from metrics_book.project.owner_policies import (
+    TEAM,
+    matches_folders,
+    owner_policy_gaps,
+    owner_roles,
+)
 from metrics_book.project.syncs import origin_problem
 from metrics_book.project.writes import (
     SCHEMAS,
@@ -40,6 +45,9 @@ def nearest(value: str, choices: Iterable[str], fallback: str) -> str:
 
 
 PLAN_MODEL = "fct_planning_base__daily_targets"
+# Tags a metric carries whether or not it takes a target, so carrying one says
+# nothing about a list that leaves the metric out.
+EVERY_METRIC_TAGS = {"domain", "owner"}
 
 
 def split_plan_column(
@@ -95,6 +103,27 @@ def follow_up_status(record: dict[str, Any]) -> bool:
     )
 
 
+def target_metrics(blocks: Sequence[AmlBlock]) -> list[tuple[AmlBlock, AmlField]]:
+    """The metrics `metrics: any` gives a target on an owner-edited type: every
+    shown metric of one dataset, without the plans that read those targets. A
+    name two datasets share is left out, since a record holds the bare name."""
+    named: dict[str, list[tuple[AmlBlock, AmlField]]] = {}
+    for block in blocks:
+        for field in block.fields:
+            if block.kind == "dataset" and field.kind == "metric":
+                named.setdefault(field.name, []).append((block, field))
+    return sorted(
+        (
+            found[0]
+            for name, found in named.items()
+            if len(found) == 1
+            and not found[0][1].hidden
+            and not name.startswith("plan_")
+        ),
+        key=lambda each: (each[0].name, each[1].name),
+    )
+
+
 def check_writes(
     root: Path,
     blocks: Sequence[AmlBlock],
@@ -132,6 +161,7 @@ def check_writes(
         rule: str,
         suggestion: str,
         area: str | None = None,
+        severity: str = "error",
     ) -> None:
         where: list[str | int] = list(field.split("."))
         if len(where) > 1 and where[0] in ("fields", "allow"):
@@ -151,6 +181,7 @@ def check_writes(
                 value,
                 rule,
                 suggestion,
+                severity=severity,
             )
         )
 
@@ -287,26 +318,60 @@ def check_writes(
             if tag.startswith(f"{key}:") and len(tag) > len(key) + 1
         ]
 
+    by_folder = (root.parent / TEMPLATE_MANIFEST).is_file() or matches_folders(
+        root.parent
+    )
+
+    def one_owner(d: WriteDefinition, keys: list[str], field: AmlField) -> list[str]:
+        """The teams the metric's owner tags name, refused when there are two."""
+        owners = sorted({team for key in keys for team in tag_values(field, key)})
+        if len(owners) > 1:
+            tags = ", ".join(f"@tag('{keys[0]}:{team}')" for team in owners)
+            refuse(
+                d,
+                "several_owner_tags",
+                "attach.metrics",
+                owners,
+                f"Every listed metric carries one {keys[0]}: tag, so one "
+                f"team sets its budget; {field.name} names {len(owners)}",
+                f"Keep one of {tags} on {field.name}, naming the team that "
+                "sets it, and remove the others.",
+                area="budgets",
+            )
+        for team in owners:
+            # Policies that match a team by its whole name read a flat team
+            # however it is spelt, so a project that keeps them keeps its tags.
+            if not TEAM.fullmatch(team) and ("." in team or by_folder):
+                refuse(
+                    d,
+                    "owner_tag_invalid",
+                    "owners_from",
+                    team,
+                    "An owner tag names a team in lower case words joined by single "
+                    "underscores, with a dot between folders. A role spells that dot "
+                    "as two underscores, so any other spelling could name another "
+                    f"folder's role, and gives {field.name} to admin alone",
+                    f"Rename the team on {field.name}'s tag, such as "
+                    f"@tag('{keys[0]}:sales.orders').",
+                    area="budgets",
+                )
+        return owners
+
     def check_owned(
         d: WriteDefinition,
         known: dict[str, tuple[AmlBlock, AmlField]],
     ) -> None:
         """A type whose owners come from a metric tag, such as budget: every
         listed metric names its team, has a plan metric and sums over days, and
-        no unlisted metric carries the tag."""
+        no unlisted metric carries the tag. With `metrics: any`, every metric
+        takes a target, read from its record: one without the tag is admin's to
+        set, and one that does not sum takes a level, so neither is refused."""
         doc = d.document
         keys: list[str] = doc["owners_from"]
         listed = doc["attach"]["metrics"]
         if listed == "any":
-            refuse(
-                d,
-                "metrics_any",
-                "attach.metrics",
-                listed,
-                "A type whose owners come from a metric tag lists its metrics",
-                "List the metrics that may have one, such as "
-                "metrics: [total_net_sales_excl_vat].",
-            )
+            for _, field in sorted(known.values(), key=lambda each: each[1].name):
+                one_owner(d, keys, field)
             return
         names = {name.rsplit(".", 1)[-1] for name in listed}
         teams = sorted(
@@ -322,21 +387,7 @@ def check_writes(
             if found is None:
                 continue
             block, field = found
-            owners = sorted({team for key in keys for team in tag_values(field, key)})
-            if len(owners) > 1:
-                tags = ", ".join(f"@tag('{keys[0]}:{team}')" for team in owners)
-                refuse(
-                    d,
-                    "several_owner_tags",
-                    "attach.metrics",
-                    owners,
-                    f"Every listed metric carries one {keys[0]}: tag, so one "
-                    f"team sets its budget; {field.name} names {len(owners)}",
-                    f"Keep one of {tags} on {field.name}, naming the team that "
-                    "sets it, and remove the others.",
-                    area="budgets",
-                )
-            if not owners:
+            if not one_owner(d, keys, field):
                 refuse(
                     d,
                     "no_owner_tag",
@@ -375,11 +426,13 @@ def check_writes(
                     rollups[0] if rollups else None,
                     f"Every listed metric sums over days (rollup:sum); {name} "
                     "cannot be spread evenly over a period's days",
-                    f"Remove {name} from attach.metrics; a target level for a "
-                    "rate is a different feature.",
+                    f"Remove {name} from attach.metrics, or set attach.metrics: "
+                    "any, where a metric that does not sum takes a target level.",
                     area="budgets",
                 )
         for key in keys:
+            if key in EVERY_METRIC_TAGS:
+                continue
             for _, field in sorted(known.values(), key=lambda each: each[1].name):
                 if field.name in names or not tag_values(field, key):
                     continue
@@ -445,7 +498,16 @@ def check_writes(
                     )
                     continue
                 if dimension in offered:
-                    if plan_model is None or planned[dimension]:
+                    # Under `any` a target is read from its record, so only a
+                    # metric with a plan needs the plan to carry the split.
+                    if (
+                        plan_model is None
+                        or planned[dimension]
+                        or (
+                            attached == "any"
+                            and f"plan_{field.name}" not in metric_fields
+                        )
+                    ):
                         continue
                     carried = sorted(key for key, column in planned.items() if column)
                     refuse(
@@ -513,7 +575,17 @@ def check_writes(
             if (
                 doc.get("edit") == "owner"
                 and not (root.parent / TEMPLATE_MANIFEST).is_file()
-                and (gaps := owner_policy_gaps(root.parent))
+                and (
+                    gaps := owner_policy_gaps(
+                        root.parent,
+                        nested=any(
+                            "." in team
+                            for _, field in metric_fields.values()
+                            for key in doc.get("owners_from", [])
+                            for team in tag_values(field, key)
+                        ),
+                    )
+                )
             ):
                 refuse(
                     d,
@@ -522,7 +594,8 @@ def check_writes(
                     gaps,
                     f"{d.name} is written by its metric's owners (edit: owner), "
                     f"but {POLICIES} lacks the budget_owner role, its rule's "
-                    "output or the writers rule's exclusion of edit: owner, so "
+                    "output or the writers rule's exclusion of edit: owner, or "
+                    "matches no role on a metric's folder, so "
                     "no owner write is decided as the core decides it",
                     POLICIES_SUGGESTION,
                     area="budgets",
@@ -648,9 +721,67 @@ def check_writes(
                     "/tasks",
                 )
 
+    for name, d in records.items():
+        if d.document["edit"] != "owner":
+            continue
+        # The tab and `mb budgets` set targets through this one action, whatever
+        # other action, such as an approval, writes the type too.
+        setter = definitions["actions"].get("set_budget")
+        # `owners` in the file says what is meant, false included.
+        if (
+            setter is None
+            or setter.document["target"].get("records") != name
+            or "owners" in setter.document
+        ):
+            continue
+        attached = d.document.get("attach", {}).get("metrics", [])
+        owned = (
+            [field for _, field in target_metrics(blocks)]
+            if attached == "any"
+            else [
+                metric_fields[metric.rsplit(".", 1)[-1]][1]
+                for metric in attached
+                if metric.rsplit(".", 1)[-1] in metric_fields
+            ]
+        )
+        closed = {
+            role
+            for field in owned
+            for key in d.document.get("owners_from", [])
+            for team in tag_values(field, key)
+            for role in owner_roles(team)
+        }.difference(setter.document["roles"])
+        if closed:
+            refuse(
+                setter,
+                "owner_cannot_run",
+                "roles",
+                sorted(closed),
+                f"The owners of {name} records can run set_budget, which sets them",
+                "Add owners: true so every owner can run it, or owners: false "
+                "to keep it for its roles.",
+                area="budgets",
+                severity="warning",
+            )
+
     for d in definitions["actions"].values():
         doc = d.document
         target = doc["target"]
+        if doc.get("owners") and (
+            "records" not in target
+            or (
+                target["records"] in records
+                and records[target["records"]].document["edit"] != "owner"
+            )
+        ):
+            refuse(
+                d,
+                "owners_not_owned",
+                "owners",
+                True,
+                "owners: true names the owners of an edit: owner record type",
+                f"Remove owners from actions/{d.name}.yml and list its roles.",
+            )
         if "records" in target:
             if unknown(d, "target.records", target["records"], records, "record_type"):
                 continue

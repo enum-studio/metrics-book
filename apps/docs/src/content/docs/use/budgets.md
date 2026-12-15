@@ -1,29 +1,39 @@
 ---
-title: Set a budget
-description: For a budget owner, setting a metric's budget by month, quarter or year.
+title: Set a target
+description: For a target owner, setting a metric's target by day, month, quarter or year.
 screens: []
 order: 8
 section: plan
 ---
 
-## A budget owner sets it on the metric's page
+## A target owner sets it on the metric's page
 
-A metric with a budget has a Budget tab on its page. Its team's budget owners and the admins can set it. Everyone else reads it.
+A metric that takes a target has a Targets tab on its page. Its target owners and the admins can set it. Everyone else reads it.
 
 ## Pick the year, the grain and the split
 
 - **Year** starts on the current year.
-- **Grain** sets the budget by month, quarter or year, as the metric allows.
-- **By** sets one total, or a budget for each value of a dimension, such as each market.
+- **Grain** sets the target by day, month, quarter or year, as the metric allows.
+- **By** sets one total, or a target for each value of a dimension, such as each market.
 
-Each column shows the Budget, the Actual so far and the Variance between them. "Not yet" marks a period that has not started.
+Each period shows the Target, the Actual so far and the Variance between them. "Not yet" marks a period that has not started. A year or month that is all ahead shows the targets alone.
+
+## Set a campaign by day
+
+Choose Day and the month. If the month has one target, "Set Jun 2027 by day" shares it over the days. Change the campaign's days, or fill a run of days with one value. The sum shows beside the target it replaces.
+
+A month has one target or a target for every day, never both. Every day needs a number; type 0 for a day with no expected sales. "Use one target" on the month view puts the days back together.
+
+## A rate takes a level
+
+A rate, an average or a price is not added up. Its target for June holds on every day of June. Type a percentage as you read it: 62 is 62%. Its variance is in points.
 
 ## Review your changes before you save
 
-Type the numbers with digits and a point, such as 120000.25. "Review changes" lists every change. "Save" writes them, and the plan updates after the next run.
+Type the numbers with digits and a point, such as 120000.25. What the days add up to stays in view at the bottom while you type. "Review changes" checks them and counts what changes. "Save" writes them.
 
-> **A closed period cannot change.** A period that starts before the current month is closed. If the page says only budget owners and admins can set it, you need that role. Ask an admin.
+> **A closed period cannot change.** A period that starts before the current month is closed. If the page says only target owners and admins can set it, you need that role. Ask an admin.
 
-## The budget becomes the plan everywhere
+## The target becomes the plan
 
-Once saved, the budget is the target in [Goals](/docs/use/goals/), on dashboards and for your agent.
+Where the metric has a plan, the target is in [Goals](/docs/use/goals/), on dashboards and for your agent after the next run.

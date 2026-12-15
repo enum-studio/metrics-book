@@ -1,27 +1,42 @@
 import { sentence } from "../../../shell/text";
-import { isClosed, type Grain, type Period } from "./periods";
-import type { BudgetRecord, WriteItem } from "./queries";
+import {
+  isClosed,
+  labelOf,
+  shareOf,
+  spanOf,
+  type Grain,
+  type Period,
+  type RecordGrain,
+} from "./periods";
+import { budgetValue, type BudgetRecord, type WriteItem } from "./queries";
 
-/** The level of one budget entry: the total, or the values of one dimension. */
+/**
+ * How a target reads: an amount is reached over a period, so its parts add up
+ * to it; a level, such as a rate, holds in every part and is never added up.
+ */
+export type Kind = "amount" | "level";
+
+/** The level of one target entry: the total, or the values of one dimension. */
 export type By = string | null;
 
 export const keyOf = (value: string, from: string) => `${value}|${from}`;
 
 export type Model = {
-  /** The stored budget by value and period start; the total's value is "". */
+  /** The stored target by value and period start; the total's value is "". */
   stored: Map<string, BudgetRecord>;
   /** The level each period is entered at; absent when nothing is entered. */
   levels: Map<string, By>;
-  /** The level the year's records use, when they agree. */
+  /** The level the records use, when they agree: those at the grain shown, or else all. */
   entered: By | undefined;
   /** Every value of the chosen dimension: the data's plus any a record names. */
   values: string[];
 };
 
 /** The first dimension a record narrows by: a split record has exactly one. */
-const dimensionOf = (record: BudgetRecord): By =>
+export const dimensionOf = (record: BudgetRecord): By =>
   Object.keys(record.narrow)[0] ?? null;
-const valueOf = (record: BudgetRecord) => Object.values(record.narrow)[0] ?? "";
+export const valueOf = (record: BudgetRecord) =>
+  Object.values(record.narrow)[0] ?? "";
 
 /** Reads the records of the chosen grain into the lookups the grid needs. */
 export function buildModel(
@@ -33,20 +48,25 @@ export function buildModel(
   const stored = new Map<string, BudgetRecord>();
   const levels = new Map<string, By>();
   const seen = new Set<By>();
+  const elsewhere = new Set<By>();
   const values = new Set(members);
   for (const record of records) {
-    if (record.hidden || record.attach_grain !== grain || record.from === null)
-      continue;
+    if (record.hidden || record.from === null) continue;
     const level = dimensionOf(record);
+    if (level !== null && level === by) values.add(valueOf(record));
+    if (record.attach_grain !== grain) {
+      elsewhere.add(level);
+      continue;
+    }
     stored.set(keyOf(valueOf(record), record.from), record);
     const before = levels.get(record.from);
     // A period holding more than one level keeps the split, which is the
     // level the database would refuse a total next to.
     if (before === undefined || before === null) levels.set(record.from, level);
     seen.add(level);
-    if (level !== null && level === by) values.add(valueOf(record));
   }
-  const only = seen.size === 1 ? [...seen][0] : undefined;
+  const used = seen.size > 0 ? seen : elsewhere;
+  const only = used.size === 1 ? [...used][0] : undefined;
   return {
     stored,
     levels,
@@ -55,21 +75,186 @@ export function buildModel(
   };
 }
 
+/** A record with its period, which every live target has. */
+type Placed = BudgetRecord & { from: string; to: string };
+const placed = (record: BudgetRecord): record is Placed =>
+  !record.hidden && record.from !== null && record.to !== null;
+
 /**
- * What a person who may not set the budget is told: the teams its `budget:`
- * tags name, as the API's budget owners do, or admins alone without a tag.
+ * The live targets at another grain that share days with each period, by the
+ * period's first day: one period has one grain, so they hold it.
+ */
+export function heldBy(
+  records: readonly BudgetRecord[],
+  periods: readonly Period[],
+): Map<string, Placed[]> {
+  const others = records
+    .filter(placed)
+    .filter((record) => record.attach_grain !== periods[0]?.grain);
+  const held = new Map<string, Placed[]>();
+  for (const period of periods) {
+    const meeting = others.filter(
+      (record) => record.from <= period.to && record.to >= period.from,
+    );
+    if (meeting.length > 0) held.set(period.from, meeting);
+  }
+  return held;
+}
+
+/**
+ * A period's target as the records of any grain give it, or null when they
+ * give none: the sum of parts that cover it whole for an amount, the one value
+ * every part shares for a level. A longer period's level holds in its parts;
+ * its amount has no part until someone enters it.
+ */
+export function targetOf(
+  records: readonly BudgetRecord[],
+  period: Pick<Period, "from" | "to">,
+  kind: Kind,
+  /** One value of the split, or the whole metric. */
+  value?: string,
+): string | null {
+  const live = records
+    .filter(placed)
+    .filter((record) => value === undefined || valueOf(record) === value);
+  const parts = live.filter(
+    (record) => record.from >= period.from && record.to <= period.to,
+  );
+  if (parts.length === 0) {
+    const around = live.find(
+      (record) => record.from <= period.from && record.to >= period.to,
+    );
+    return kind === "level" &&
+      around !== undefined &&
+      (value !== undefined || dimensionOf(around) === null)
+      ? (budgetValue(around) ?? null)
+      : null;
+  }
+  const days = new Map<string, number>();
+  const texts: string[] = [];
+  for (const part of parts) {
+    const text = budgetValue(part);
+    if (text === undefined) return null;
+    texts.push(text);
+    const name = valueOf(part);
+    days.set(name, (days.get(name) ?? 0) + spanOf(part.from, part.to));
+  }
+  const whole = spanOf(period.from, period.to);
+  if ([...days.values()].some((covered) => covered !== whole)) return null;
+  if (kind === "amount") return sumOf(texts);
+  if (value === undefined && dimensionOf(parts[0] as Placed) !== null)
+    return null;
+  return texts.every((text) => Number(text) === Number(texts[0]))
+    ? (texts[0] ?? null)
+    : null;
+}
+
+/** One target of a longer period: a record for the total, or one per split value. */
+export type Held = {
+  grain: RecordGrain;
+  from: string;
+  to: string;
+  label: string;
+  by: By;
+  records: Placed[];
+  /** The periods shown that make it up, or null when the view holds only some. */
+  parts: Period[] | null;
+};
+
+/** The targets of longer periods that hold the periods shown, each once. */
+export function longerTargets(
+  held: ReadonlyMap<string, readonly Placed[]>,
+  periods: readonly Period[],
+): Held[] {
+  const found = new Map<string, Held>();
+  for (const period of periods)
+    for (const record of held.get(period.from) ?? []) {
+      const span = spanOf(record.from, record.to);
+      if (span <= spanOf(period.from, period.to)) continue;
+      const grain = record.attach_grain as RecordGrain;
+      const key = `${grain}|${record.from}`;
+      const entry = found.get(key);
+      if (entry !== undefined) {
+        if (!entry.records.includes(record)) entry.records.push(record);
+        continue;
+      }
+      const parts = periods.filter(
+        (each) => each.from >= record.from && each.to <= record.to,
+      );
+      const covered = parts.reduce(
+        (total, each) => total + spanOf(each.from, each.to),
+        0,
+      );
+      found.set(key, {
+        grain,
+        from: record.from,
+        to: record.to,
+        label: labelOf(grain, record.from),
+        by: dimensionOf(record),
+        records: [record],
+        parts: covered === span ? parts : null,
+      });
+    }
+  return [...found.values()];
+}
+
+/**
+ * A longer target written out over the periods that make it up, as entries to
+ * check and change: an amount is shared, a level repeats.
+ */
+export function writtenOut(
+  held: Held,
+  kind: Kind,
+  scale: number,
+): Map<string, string> {
+  const drafts = new Map<string, string>();
+  const parts = held.parts ?? [];
+  for (const record of held.records) {
+    const text = budgetValue(record);
+    if (text === undefined || parts.length === 0) continue;
+    const shares =
+      kind === "amount"
+        ? shareOf(text, parts.length, scale)
+        : parts.map(() => text);
+    parts.forEach((part, index) => {
+      drafts.set(keyOf(valueOf(record), part.from), shares[index] ?? "");
+    });
+  }
+  return drafts;
+}
+
+const possessive = (team: string) =>
+  team.endsWith("s") ? `${team}'` : `${team}'s`;
+
+/**
+ * What a person who may not set the target is told: the teams the metric's
+ * owner tags name, as the API's owners do, or admins alone without a tag. A
+ * team in a folder is set by the owners of that folder and of those above it.
  * It names teams, never people (1 December 2026).
  */
-export function notOwnerReason(tags: readonly string[]): string {
-  const teams = tags
-    // As the budget owner rule reads them: an empty `budget:` names no team.
-    .filter((tag) => tag.startsWith("budget:") && tag.length > "budget:".length)
-    .map((tag) => sentence(tag.slice("budget:".length)))
-    .map((team) => (team.endsWith("s") ? `${team}'` : `${team}'s`));
+export function notOwnerReason(
+  tags: readonly string[],
+  keys: readonly string[],
+): string {
+  // As the owner rule reads them: an empty `budget:` names no team.
+  const paths = keys.flatMap((key) =>
+    tags
+      .filter((tag) => tag.startsWith(`${key}:`) && tag.length > key.length + 1)
+      .map((tag) =>
+        tag
+          .slice(key.length + 1)
+          .split(".")
+          .map(sentence),
+      ),
+  );
+  const folder = paths.find((path) => path.length > 1);
+  if (folder !== undefined)
+    return `Only the target owners of ${folder.join(" / ")}, or of a folder above it, and admins can set this target.`;
+  const teams = paths.map(([team = ""]) => possessive(team));
   const last = teams.pop();
-  if (last === undefined) return "Only admins can set this budget.";
+  if (last === undefined) return "Only admins can set this target.";
   const named = teams.length === 0 ? last : `${teams.join(", ")} or ${last}`;
-  return `Only ${named} budget owners and admins can set this budget.`;
+  return `Only ${named} target owners and admins can set this target.`;
 }
 
 /** Why a cell cannot be edited, or null when it can. */
@@ -78,12 +263,21 @@ export function lockReason(
   period: Period,
   by: By,
   now: Date,
-  /** Set when the person may not set this metric's budget at all. */
+  /** Set when the person may not set this metric's target at all. */
   notOwner: string | null = null,
+  /** The targets at another grain that hold the period and stay. */
+  held: readonly Placed[] = [],
 ): string | null {
   if (notOwner !== null) return notOwner;
   if (isClosed(period, now))
     return "Closed: this period starts before the current month. Change it in a pull request that names the metric in expected_changes.";
+  const [other] = held;
+  if (other !== undefined) {
+    const grain = other.attach_grain as RecordGrain;
+    return other.from >= period.from && other.to <= period.to
+      ? `Set by ${grain}. ${period.label} has one target or a target for each ${grain}, never both.`
+      : `Part of the target for ${labelOf(grain, other.from)}.`;
+  }
   const level = model.levels.get(period.from);
   if (level === undefined || level === by) return null;
   return level === null

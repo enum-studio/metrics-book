@@ -1,47 +1,80 @@
-import { formatDifference, formatValue } from "@metrics-book/charts";
+import { dataThrough, isPartial as hasGaps } from "../../data-freshness";
+import {
+  differenceRoundsToZero,
+  formatDifference,
+  formatValue,
+  percentDecimals,
+} from "@metrics-book/charts";
 import {
   useQuery,
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../../../api/client";
 import { treeQuery } from "../../../api/catalog";
 import { LineView, type Line } from "../../../charts/line";
 import { Select } from "../../../shell/page";
 import { brandQuery } from "../../../shell/brand";
 import { ErrorState, Loading } from "../../../shell/states";
-import { sentence } from "../../../shell/text";
+import { pointsText, sentence } from "../../../shell/text";
 import { MetricFailure } from "../../values/page";
 import { MetricHeader } from "../header";
 import { qualifiedMetricName } from "../identity";
 import { ownersQuery, type Owners } from "../ownership";
 import { metricQuery, type Metric } from "../queries";
-import { BudgetGrid, type Cell, type Row } from "./grid";
+import { FillDays } from "./fill";
+import {
+  BudgetGrid,
+  type Cell,
+  type Figures,
+  type TargetGroup,
+  type TargetRow,
+} from "./grid";
+import { Hint } from "./hint";
 import {
   buildModel,
+  dimensionOf,
+  heldBy,
   itemsOf,
   keyOf,
   lockReason,
+  longerTargets,
   notOwnerReason,
   sumOf,
+  targetOf,
+  valueOf,
   varianceTone,
+  writtenOut,
   type By,
+  type Held,
 } from "./model";
 import {
-  decimal,
-  GRAINS,
-  offeredYears,
-  parsePaste,
-  periodsOf,
-  variance,
+  daysOf,
+  entryOf,
+  foldsOf,
   type Grain,
+  GRAINS,
+  isClosed,
+  labelOf,
+  linesOf,
+  offeredYears,
+  type Period,
+  periodsOf,
+  type Reading,
+  readingsOf,
+  type RecordGrain,
+  runsOf,
+  typedValue,
+  variance,
 } from "./periods";
+import { PasteSheet, type Pasted } from "./paste";
 import {
   actualsQuery,
   budgetRecordsQuery,
   budgetValue,
+  valuesQuery,
   writeBudget,
   type WriteAnswer,
 } from "./queries";
@@ -51,23 +84,6 @@ const route = getRouteApi(
   "/shell/tree/catalog/metrics/$dataset/$metric/budget",
 );
 
-/** Below 1024 px the grid is one card per period (the app's phone-card rule). */
-function useNarrow() {
-  const query = "(max-width: 1023px)";
-  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const list = window.matchMedia(query);
-    const update = () => {
-      setNarrow(list.matches);
-    };
-    list.addEventListener("change", update);
-    return () => {
-      list.removeEventListener("change", update);
-    };
-  }, []);
-  return narrow;
-}
-
 /** The refusal's own words for a cell: code, rule and the suggestion. */
 function refusalText(error: ApiError) {
   const { detail } = error;
@@ -76,9 +92,125 @@ function refusalText(error: ApiError) {
     .join(". ");
 }
 
+const daysFrom = (from: string, to: string) =>
+  (Date.parse(to) - Date.parse(from)) / 86_400_000;
+
 const PLAN_NOTE = "From the plan data";
 
+/** A source can run this many days behind the load that reads it. */
+const SOURCE_LAG = 3;
+
+/** Sales that name no value can have no target of their own. */
+const isNamed = (value: string) => value !== "" && value !== "null";
+
 export type BudgetBlock = NonNullable<Owners["budget"]>;
+
+/** The most targets the API takes in one write. */
+const MAX_TARGETS = 400;
+
+/** What is typed in one view, and the targets at another grain it takes the place of, by id. */
+type Draft = {
+  view: string;
+  texts: ReadonlyMap<string, string>;
+  replacing: ReadonlySet<string>;
+};
+const NO_TEXTS: ReadonlyMap<string, string> = new Map();
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/** How targets are entered here, behind the question mark by the controls. */
+const howTo = (budget: BudgetBlock, hasPlan: boolean, percent: boolean) =>
+  [
+    "Open periods take a number: type it or paste a block from a spreadsheet.",
+    ...(percent ? ["This one is in percent: 62 is 62%."] : []),
+    ...(budget.grains.includes("day")
+      ? [
+          budget.kind === "amount"
+            ? "A month has one target or a target for every day, and its days add up to the month."
+            : "A month has one target or a target for every day. A level holds on each day and is never added up.",
+        ]
+      : []),
+    "Closed periods change through a pull request that names the metric in expected_changes.",
+    ...(hasPlan ? ["A saved target is in the plan after the next run."] : []),
+  ].join(" ");
+
+/** The most reasons listed at once, so a long list never covers the grid. */
+const MAX_REASONS = 3;
+
+/** The replaced targets in a review: "in place of Jun 2027 and Jul 2027". */
+function replacedText(replaced: WriteAnswer["replaced"]) {
+  const periods = [
+    ...new Set(
+      replaced
+        .filter((held) => held.attach_grain !== "day")
+        .map((held) =>
+          labelOf(held.attach_grain as RecordGrain, held.attach_from),
+        ),
+    ),
+  ];
+  const days =
+    replaced.length -
+    replaced.filter((held) => held.attach_grain !== "day").length;
+  return `in place of ${[
+    ...(periods.length === 0 ? [] : [`the target for ${periods.join(", ")}`]),
+    ...(days === 0
+      ? []
+      : [`${String(days)} daily ${days === 1 ? "target" : "targets"}`]),
+  ].join(" and ")}`;
+}
+
+/** A longer period's target over the periods shown, and the way to write it out over them. */
+function LongerTarget({
+  target,
+  grain,
+  total,
+  format,
+  closed,
+  free,
+  onWriteOut,
+}: {
+  target: Held;
+  grain: Grain;
+  total: string | null;
+  format: (value: string) => string;
+  closed: boolean;
+  /** False while there are changes at another level. */
+  free: boolean;
+  onWriteOut: () => void;
+}) {
+  const count = target.records.length * (target.parts?.length ?? 0);
+  const tooMany = count > MAX_TARGETS;
+  return (
+    <div
+      data-longer-target
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 text-ink-secondary"
+    >
+      <span>
+        {target.label} has one target
+        {target.by === null
+          ? total !== null && `: ${format(total)}`
+          : ` per ${target.by.replaceAll("_", " ")}`}
+        {closed && ". It started before this month, so it is closed"}
+        {!closed &&
+          target.parts === null &&
+          ". Set it by month first, then by day"}
+        {!closed &&
+          tooMany &&
+          `. By ${grain} it needs ${String(count)} targets, and one save takes ${String(MAX_TARGETS)}`}
+        .
+      </span>
+      {!closed && !tooMany && target.parts !== null && (
+        <button
+          type="button"
+          className="mb-button"
+          disabled={!free}
+          onClick={onWriteOut}
+        >
+          Set {target.label} by {grain}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function BudgetView({
   dataset,
@@ -91,7 +223,10 @@ export function BudgetView({
   now = new Date(),
 }: {
   dataset: string;
-  metric: Pick<Metric, "name" | "format" | "values" | "tags">;
+  metric: Pick<
+    Metric,
+    "name" | "format" | "values" | "tags" | "data_freshness"
+  >;
   budget: BudgetBlock;
   search: BudgetState;
   onSearch: (patch: BudgetState) => void;
@@ -103,16 +238,33 @@ export function BudgetView({
 }) {
   const { data: brand } = useSuspenseQuery(brandQuery);
   const client = useQueryClient();
-  const narrow = useNarrow();
   const years = offeredYears(now);
   const year = Math.min(
     Math.max(search.year ?? now.getUTCFullYear(), years[0] ?? 0),
     years.at(-1) ?? 0,
   );
   const grains = GRAINS.filter((value) => budget.grains.includes(value));
+  // A month is what most targets are set for, so the tab opens on it.
   const grain: Grain =
-    grains.find((value) => value === search.grain) ?? grains[0] ?? "month";
-  const periods = useMemo(() => periodsOf(year, grain), [year, grain]);
+    grains.find((value) => value === search.grain) ??
+    grains.find((value) => value === "month") ??
+    grains[0] ??
+    "month";
+  const month =
+    search.month ?? (year === now.getUTCFullYear() ? now.getUTCMonth() + 1 : 1);
+  const periods = useMemo(
+    () => (grain === "day" ? daysOf(year, month) : periodsOf(year, grain)),
+    [year, month, grain],
+  );
+  const byDay = grain === "day";
+  const amount = budget.kind === "amount";
+  const places = percentDecimals(metric.format);
+  const percent = places !== null;
+  /** The percentage alone, without the words a format may add around it. */
+  const percentFormat = `0${places ? `.${"0".repeat(places)}` : ""}%`;
+  /** The decimals a target takes as it is typed. */
+  const decimals = Math.max(0, budget.scale - (percent ? 2 : 0));
+  const toValue = (entry: string) => typedValue(entry, percent);
   const records = useQuery(
     budgetRecordsQuery(
       metric.name,
@@ -142,11 +294,12 @@ export function BudgetView({
     date: date ?? "",
     year,
   };
+  const shown = { grain, ...(byDay ? { month } : {}) };
   // The grid reads the chosen grain, so anfra computes each quarter and year.
   const grid = useQuery({
     ...actualsQuery({
       ...request,
-      grain,
+      ...shown,
       member: by === null ? null : (breakdowns[by] ?? null),
       plan: hasPlan && (by === null || planBreakdowns.includes(by)),
     }),
@@ -156,52 +309,133 @@ export function BudgetView({
   // so the plan's total, which the Total row shows as in Total mode, is read
   // on its own. At the month grain it is the trend's own read.
   const planTotals = useQuery({
-    ...actualsQuery({ ...request, grain, member: null, plan: hasPlan }),
+    ...actualsQuery({ ...request, ...shown, member: null, plan: hasPlan }),
     enabled: date !== null && by !== null && hasPlan,
   });
-  // The chart is always by month; at the month grain it is the same read.
+  // The chart is by day for a month's days and else by month, whatever the
+  // grain; at those two grains it is the grid's own read.
   const trend = useQuery({
     ...actualsQuery({
       ...request,
-      grain: "month",
+      ...(byDay ? shown : { grain: "month" as const }),
       member: null,
       plan: hasPlan,
     }),
     enabled: date !== null,
   });
+  // Ahead of time a period has no values of its own, so one that is still open
+  // offers those the metric has had since the start of last year.
+  const today = now.toISOString().slice(0, 10);
+  const member = by === null ? null : (breakdowns[by] ?? null);
+  const open = periods.some((period) => !isClosed(period, now));
+  const held = useMemo(
+    () => heldBy(records.data ?? [], periods),
+    [records.data, periods],
+  );
+  // The split that targets seen in total were entered by.
+  const splitBy = useMemo(() => {
+    if (by !== null) return null;
+    const { levels } = buildModel(records.data ?? [], grain, null, []);
+    return (
+      [...levels.values(), ...[...held.values()].flat().map(dimensionOf)].find(
+        (level) => level !== null && level in breakdowns,
+      ) ?? null
+    );
+  }, [by, records.data, grain, held, breakdowns]);
+  const offered = by ?? splitBy;
+  const known = useQuery({
+    ...valuesQuery({
+      dataset,
+      metric: metric.name,
+      date: date ?? "",
+      member: offered === null ? "" : (breakdowns[offered] ?? ""),
+      from: `${String(now.getUTCFullYear() - 1)}-01-01`,
+      to: today,
+    }),
+    enabled: date !== null && offered !== null && offered in breakdowns && open,
+  });
+  // A split's lines are known once both reads are in. Until then a pasted
+  // block has no lines to go to.
+  const listing =
+    by !== null &&
+    date !== null &&
+    (grid.isPending || (open && member !== null && known.isPending));
   const model = useMemo(
     () =>
       buildModel(
         records.data ?? [],
         grain,
         by,
-        by === null ? [] : [...(grid.data?.members.keys() ?? [])],
+        by === null
+          ? []
+          : [
+              ...[...(grid.data?.members.keys() ?? [])].filter(isNamed),
+              // Kept from an open year, the answer is not a closed year's.
+              ...(open ? (known.data ?? []) : []),
+            ],
       ),
-    [records.data, grain, by, grid.data],
+    [records.data, grain, by, grid.data, known.data, open],
   );
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
+  const longer = useMemo(() => longerTargets(held, periods), [held, periods]);
+  // Targets entered by a split, seen in total: what each value sold says
+  // whether their sum can stand for the whole metric.
+  const sold = useQuery({
+    ...actualsQuery({
+      ...request,
+      ...shown,
+      member: splitBy === null ? "" : (breakdowns[splitBy] ?? ""),
+      plan: false,
+    }),
+    enabled: date !== null && splitBy !== null,
+  });
+  // What is typed belongs to the view it was typed in: a draft holds a value
+  // and a day, and the same day starts a month, a quarter and a year. So the
+  // browser's Back never turns a day's draft into a month's target.
+  const viewAt = (level: By) =>
+    [year, grain, byDay ? month : "", level ?? ""].join("|");
+  const view = viewAt(by);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const { texts: drafts, replacing } =
+    draft?.view === view ? draft : { texts: NO_TEXTS, replacing: NO_IDS };
+  const setDrafts = (texts: ReadonlyMap<string, string>) => {
+    setDraft({ view, texts, replacing });
+  };
   const [problems, setProblems] = useState<ReadonlyMap<string, string>>(
     new Map(),
   );
   const [review, setReview] = useState<WriteAnswer | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // A pasted block waits here until the person has seen where it would go.
+  const [asking, setAsking] = useState<Pasted | null>(null);
+  // Groups a person has folded or unfolded; the rest stand as they begin.
+  const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  const editing = drafts.size > 0;
-  const ownerReason = budget.can_set ? null : notOwnerReason(metric.tags);
+  const [answered, setAnswered] = useState(view);
+  const editing = drafts.size > 0 || replacing.size > 0;
+  const ownerReason = budget.can_set
+    ? null
+    : budget.owner_closed
+      ? "Your role may set this target, but this project has not opened target setting to it. That changes in actions/set_budget.yml."
+      : notOwnerReason(metric.tags, budget.owners_from);
+  /** The targets at another grain that hold a period and are not being replaced. */
+  const holding = (period: Period) =>
+    (held.get(period.from) ?? []).filter(({ id }) => !replacing.has(id));
 
   const format = (value: string | number | null) =>
     value === null ? "" : formatValue(value, metric.format, brand);
+  /** The stored target as it is typed, so a draft equal to it is no change. */
   const storedText = (key: string) => {
     const record = model.stored.get(key);
-    return record === undefined ? undefined : budgetValue(record);
+    const text = record === undefined ? undefined : budgetValue(record);
+    return text === undefined ? undefined : entryOf(text, percent);
   };
   const valueText = (key: string): string =>
     drafts.get(key) ?? storedText(key) ?? "";
   /**
    * The published plan for a cell: the total's, or the member's when the plan
-   * breaks down by the split. A stored budget wins over it (budgets spec B4).
+   * breaks down by the split. A stored target wins over it (budgets spec B4).
    */
   const planFor = (value: string, from: string): number | undefined =>
     by === null
@@ -212,19 +446,32 @@ export function BudgetView({
     const planned = planFor(value, from);
     return planned === undefined ? null : planned.toFixed(6);
   };
-  /** What is in effect for a cell: its budget, or else the plan. */
+  /** What is in effect for a cell: its target, or else the plan. */
   const effective = (value: string, from: string) => {
-    const text = valueText(keyOf(value, from));
-    return decimal(text) === null ? planText(value, from) : text;
+    return toValue(valueText(keyOf(value, from))) ?? planText(value, from);
   };
-  /** Every stored budget of a period, whatever level it was entered at. */
-  const storedSum = (from: string) =>
-    sumOf(
-      [...model.stored.entries()]
-        .filter(([key]) => key.endsWith(`|${from}`))
-        .map(([, record]) => budgetValue(record))
-        .filter((value): value is string => typeof value === "string"),
+  /** A split value's target as its cell shows it, whatever grain holds it. */
+  const targetShown = (value: string, period: Period) => {
+    const parts = holding(period);
+    if (parts.length > 0) return targetOf(parts, period, budget.kind, value);
+    const level = model.levels.get(period.from);
+    return level !== undefined && level !== by
+      ? null
+      : effective(value, period.from);
+  };
+  /** Every stored target of a period, whatever level it was entered at. A level has no sum. */
+  const storedSum = (from: string) => {
+    const entries = [...model.stored.entries()].filter(([key]) =>
+      key.endsWith(`|${from}`),
     );
+    return amount || entries.length === 1
+      ? sumOf(
+          entries
+            .map(([, record]) => budgetValue(record))
+            .filter((value): value is string => typeof value === "string"),
+        )
+      : null;
+  };
 
   const reset = () => {
     setProblems(new Map());
@@ -232,8 +479,18 @@ export function BudgetView({
     setSaved(false);
     setFailure(null);
     setNotice(null);
+    setAsking(null);
   };
-  const edit = (key: string, text: string) => {
+  // A review, a refusal or a notice is about the view it was asked in.
+  if (answered !== view) {
+    setAnswered(view);
+    reset();
+  }
+  /** A percentage without its sign, which the field shows itself. */
+  const unsigned = (text: string) =>
+    percent ? text.replace(/\s*%\s*$/u, "") : text;
+  const edit = (key: string, entry: string) => {
+    const text = unsigned(entry);
     const next = new Map(drafts);
     if (text === (storedText(key) ?? "")) next.delete(key);
     else next.set(key, text);
@@ -241,35 +498,149 @@ export function BudgetView({
     reset();
   };
   const discard = () => {
-    setDrafts(new Map());
+    setDraft(null);
     reset();
+  };
+  /** Whether targets at a level can be taken over here: never under drafts at another. */
+  const canTake = (level: By) =>
+    level === by ||
+    (!editing && (level === null || dimensions.includes(level)));
+  /** Takes the place of targets at another grain, starting from what they say. */
+  const replace = (
+    level: By,
+    ids: readonly string[],
+    started: ReadonlyMap<string, string>,
+  ) => {
+    setDraft({
+      view: viewAt(level),
+      texts: new Map([
+        ...drafts,
+        ...[...started].map(
+          ([key, text]) => [key, entryOf(text, percent)] as const,
+        ),
+      ]),
+      replacing: new Set([...replacing, ...ids]),
+    });
+    reset();
+    if (level !== by) onSearch({ by: level ?? "total" });
+  };
+  const writeOut = (target: Held) => {
+    replace(
+      target.by,
+      target.records.map(({ id }) => id),
+      // To the cent: a day's share is read and changed by a person.
+      writtenOut(
+        target,
+        budget.kind,
+        percent ? budget.scale : Math.min(budget.scale, 2),
+      ),
+    );
+  };
+  /** One target for a period in place of those of its days or months. */
+  const putTogether = (period: Period) => {
+    const parts = holding(period);
+    const started = new Map<string, string>();
+    for (const value of new Set(parts.map(valueOf))) {
+      const text = targetOf(parts, period, budget.kind, value);
+      if (text !== null) started.set(keyOf(value, period.from), text);
+    }
+    replace(
+      parts[0] === undefined ? null : dimensionOf(parts[0]),
+      parts.map(({ id }) => id),
+      started,
+    );
   };
   const problemFor = (key: string) => {
     const text = drafts.get(key);
     if (problems.has(key)) return problems.get(key);
-    if (text !== undefined && decimal(text) === null)
-      return "Use digits and a point, such as 120000.25.";
+    if (text === undefined) return undefined;
+    const value = toValue(text);
+    if (value === null)
+      return `Use digits${decimals > 0 ? " and a point" : ""}, such as ${percent ? "62" : "120000"}${decimals > 1 ? ".25" : decimals > 0 ? ".5" : ""}.`;
+    const kept = value.split(".")[1]?.replace(/0+$/u, "").length ?? 0;
+    if (kept > budget.scale)
+      return decimals === 0
+        ? `Use a whole ${percent ? "percentage" : "number"}.`
+        : `Use at most ${String(decimals)} ${decimals === 1 ? "decimal" : "decimals"}.`;
     return undefined;
   };
 
-  const inputCell = (value: string, period: (typeof periods)[number]): Cell => {
+  const inputCell = (value: string, period: Period): Cell => {
     const key = keyOf(value, period.from);
-    const reason = lockReason(model, period, by, now, ownerReason);
+    const parts = holding(period);
+    const reason = lockReason(model, period, by, now, ownerReason, parts);
     const text = valueText(key);
+    const exact = toValue(text);
+    const [other] = parts;
+    if (reason !== null && other !== undefined) {
+      const inside = parts.every(
+        (part) => part.from >= period.from && part.to <= period.to,
+      );
+      const tooMany = parts.length > MAX_TARGETS;
+      // One target takes one level's place: it cannot stand for a mix of them.
+      const oneLevel = parts.every(
+        (part) => dimensionOf(part) === dimensionOf(other),
+      );
+      const total = targetOf(
+        parts,
+        period,
+        budget.kind,
+        by === null ? undefined : value,
+      );
+      const around = `In ${labelOf(other.attach_grain as RecordGrain, other.from)}`;
+      return {
+        kind: "locked",
+        reason: !inside
+          ? reason
+          : !oneLevel
+            ? `${reason} They are set at more than one level, so one target cannot take their place.`
+            : tooMany
+              ? `${reason} It has ${String(parts.length)}, and one save takes ${String(MAX_TARGETS)}${other.attach_grain === "day" && grain !== "month" && grains.includes("month") ? ": use one target for each month first." : ", so one target cannot take their place here."}`
+              : reason,
+        ...(inside
+          ? {
+              text: total === null ? "No single target" : format(total),
+              note: `Set by ${other.attach_grain ?? "day"}`,
+            }
+          : total === null
+            ? { text: around }
+            : { text: format(total), note: around }),
+        ...(inside &&
+        oneLevel &&
+        !tooMany &&
+        budget.can_set &&
+        canTake(dimensionOf(other)) &&
+        !isClosed(period, now) &&
+        (by === null || value === model.values[0])
+          ? {
+              unlock: {
+                label: "Use one target",
+                run: () => {
+                  putTogether(period);
+                },
+              },
+            }
+          : {}),
+      };
+    }
     if (reason !== null) {
       const level = model.levels.get(period.from);
-      const shown =
-        by === null && level !== undefined && level !== null
-          ? storedSum(period.from)
-          : text;
-      if (shown !== null && shown !== "")
-        return { kind: "locked", reason, text: format(shown) };
+      const split = by === null && level !== undefined && level !== null;
+      const stored = split ? storedSum(period.from) : exact;
+      if (stored !== null)
+        return { kind: "locked", reason, text: format(stored) };
+      if (split)
+        return {
+          kind: "locked",
+          reason,
+          text: `By ${level.replaceAll("_", " ")}`,
+        };
       const planned =
         level === undefined || level === by
           ? planFor(value, period.from)
           : undefined;
       return planned === undefined
-        ? { kind: "locked", reason, text: "No budget" }
+        ? { kind: "locked", reason, text: "No target" }
         : { kind: "locked", reason, text: format(planned), note: PLAN_NOTE };
     }
     const planned = model.stored.has(key)
@@ -280,25 +651,42 @@ export function BudgetView({
       kind: "input",
       key,
       text,
-      saved: model.stored.has(key) && !drafts.has(key),
-      // A stored value reads like the locked cells until it is focused.
-      ...(model.stored.has(key) && !drafts.has(key) && text !== ""
-        ? { formatted: format(text) }
+      changed: drafts.has(key),
+      ...(hasPlan && model.stored.has(key) && !drafts.has(key)
+        ? { hint: "In the plan after the next run" }
         : {}),
+      // A stored value reads like the locked cells until it is focused.
+      // A percentage keeps its number, beside the field's own percent sign.
+      ...(percent
+        ? { unit: "%" }
+        : model.stored.has(key) && !drafts.has(key) && exact !== null
+          ? { formatted: format(exact) }
+          : {}),
       ...(planned === undefined
         ? {}
-        : { placeholder: format(planned), note: PLAN_NOTE }),
+        : {
+            placeholder: percent
+              ? formatValue(planned, percentFormat, brand).replace(
+                  /[\s%]/gu,
+                  "",
+                )
+              : format(planned),
+            note: PLAN_NOTE,
+          }),
       ...(problem === undefined ? {} : { problem }),
     };
   };
   /**
-   * A period's budget in total: what the grid holds at the level shown, or
+   * A period's target in total: what the grid holds at the level shown, or
    * the stored records when the period is entered at another level, which
    * stay in place and are shown, locked.
    */
   const totalOf = (
-    period: (typeof periods)[number],
+    period: Period,
   ): { text: string | null; locked: boolean; plan?: boolean } => {
+    const parts = holding(period);
+    if (parts.length > 0)
+      return { text: targetOf(parts, period, budget.kind), locked: true };
     const level = model.levels.get(period.from);
     if (level !== undefined && level !== by)
       return { text: storedSum(period.from), locked: true };
@@ -322,97 +710,353 @@ export function BudgetView({
     };
   };
 
-  const rows: Row[] = [];
-  if (by === null)
-    rows.push({
-      label: "Budget",
-      cells: periods.map((period) => inputCell("", period)),
-    });
-  else {
-    for (const value of model.values)
-      rows.push({
-        label: value,
-        cells: periods.map((period) => inputCell(value, period)),
-      });
-    rows.push({
-      label: "Total",
-      cells: periods.map((period): Cell => {
-        const { text, locked, plan } = totalOf(period);
-        if (locked)
-          return {
-            kind: "locked",
-            reason: plan
-              ? `${PLAN_NOTE}. Enter values by ${by.replaceAll("_", " ")} to set a budget.`
-              : (lockReason(model, period, by, now, ownerReason) ??
-                "Entered at another level."),
-            text: text === null ? "No budget" : format(text),
-            ...(plan ? { note: PLAN_NOTE } : {}),
-          };
-        return {
-          kind: "text",
-          text: text === null ? "No budget" : format(text),
-          ...(text === null ? { tone: "muted" as const } : {}),
-        };
-      }),
-    });
-  }
   // Periods after the latest actual have no actual yet, which is not a gap.
-  const latestActual = [...(grid.data?.total.keys() ?? [])].sort().at(-1);
-  const notYet = (): Cell => ({
-    kind: "text",
-    text: "Not yet",
-    tone: "muted",
+  const latestActual =
+    [...(grid.data?.total.keys() ?? [])].sort().at(-1) ?? today;
+  const notYet: Cell = { kind: "text", text: "Not yet", tone: "muted" };
+  const loaded =
+    metric.data_freshness && !hasGaps(metric.data_freshness)
+      ? dataThrough(metric.data_freshness)?.slice(0, 10)
+      : undefined;
+  // A day without rows is one without sales only once the load is well past it.
+  const isFuture = (period: Period) =>
+    period.from > latestActual &&
+    (loaded === undefined || daysFrom(period.to, loaded) <= SOURCE_LAG);
+  /**
+   * The load stopped inside a period that is over, so its actual is a part.
+   * The date is the oldest input's: later rows show that the metric went on.
+   */
+  const isCut = (period: Period) =>
+    loaded !== undefined &&
+    period.from >= latestActual &&
+    loaded <= period.to &&
+    period.to < today;
+  // Ahead of time there is nothing to compare with, so the targets stand alone.
+  const begun = periods.some(
+    (period) => period.from <= today || grid.data?.total.has(period.from),
+  );
+  const actualCell = (value: number | undefined, period: Period): Cell =>
+    value === undefined && isFuture(period)
+      ? notYet
+      : { kind: "text", text: value === undefined ? "" : format(value) };
+  const varianceCell = (
+    actual: number | undefined,
+    target: string | null,
+    period: Period,
+  ): Cell => {
+    if (target !== null && actual !== undefined && isCut(period)) return notYet;
+    const entry = variance(actual ?? null, target);
+    if (entry === null)
+      return isFuture(period) ? notYet : { kind: "text", text: "" };
+    // What shows as zero is neither better nor worse, and has no sign.
+    const gap = differenceRoundsToZero(
+      entry.amount,
+      percent ? percentFormat : metric.format,
+      brand,
+    )
+      ? 0
+      : entry.amount;
+    const tone = varianceTone(gap, metric.tags);
+    return {
+      kind: "text",
+      // A percentage differs in points: a percent of a percent misleads.
+      text: percent
+        ? pointsText(gap, brand, places)
+        : `${formatDifference(gap, metric.format, brand)}${
+            entry.percent === null
+              ? ""
+              : ` (${formatValue(gap === 0 ? 0 : entry.percent, "0.0%", brand)})`
+          }`,
+      ...(tone === undefined ? {} : { tone }),
+    };
+  };
+  const totalCell = (period: Period): Cell => {
+    const { text, locked, plan } = totalOf(period);
+    const around = holding(period).find(
+      (part) => part.from < period.from || part.to > period.to,
+    );
+    if (locked)
+      return {
+        kind: "locked",
+        reason: plan
+          ? `${PLAN_NOTE}. Enter values by ${(by ?? "").replaceAll("_", " ")} to set a target.`
+          : (lockReason(model, period, by, now, ownerReason, holding(period)) ??
+            "Entered at another level."),
+        text:
+          text !== null
+            ? format(text)
+            : around !== undefined
+              ? `In ${labelOf(around.attach_grain as RecordGrain, around.from)}`
+              : holding(period).length > 0
+                ? "No single target"
+                : "No target",
+        ...(plan ? { note: PLAN_NOTE } : {}),
+      };
+    return {
+      kind: "text",
+      text: text === null ? "No target" : format(text),
+      ...(text === null ? { tone: "muted" as const } : {}),
+    };
+  };
+  /**
+   * Whether a period's target is entered by a split and leaves out a value
+   * that sold, or before there are sales one the split is known to have: its
+   * sum is then no target for the whole metric. Undefined while it is not
+   * known what each value sold. `saved` looks past what is typed.
+   */
+  const isPartial = (period: Period, saved = false): boolean | undefined => {
+    const { from } = period;
+    const parts = saved ? (held.get(from) ?? []) : holding(period);
+    const [part] = parts;
+    const level =
+      part === undefined
+        ? (model.levels.get(from) ?? (model.levels.has(from) ? null : by))
+        : dimensionOf(part);
+    if (level === null || totalOf(period).plan === true) return false;
+    const members =
+      level === by
+        ? grid.data?.members
+        : level === splitBy
+          ? sold.data?.members
+          : undefined;
+    if (members === undefined || (isFuture(period) && !known.data))
+      return undefined;
+    const names = isFuture(period)
+      ? [
+          ...members.keys(),
+          ...(known.data ?? []),
+          ...(records.data ?? [])
+            .filter((record) => dimensionOf(record) === level)
+            .map(valueOf),
+        ]
+      : [...members.keys()].filter((name) => members.get(name)?.get(from));
+    return names
+      .filter(isNamed)
+      .some(
+        (name) =>
+          !(parts.length > 0
+            ? heldFor(period, name, parts)
+            : level === by && !saved
+              ? targetShown(name, period) !== null
+              : model.stored.has(keyOf(name, from))),
+      );
+  };
+  /** A target beside what came of it, once a period has begun. */
+  const figuresOf = (
+    period: Period,
+    target: Cell,
+    actual: number | undefined,
+    against: string | null,
+  ): Figures => ({
+    target,
+    ...(begun
+      ? {
+          actual: actualCell(actual, period),
+          variance: varianceCell(actual, against, period),
+        }
+      : {}),
   });
-  const isFuture = (period: (typeof periods)[number]) =>
-    latestActual !== undefined && period.from > latestActual;
-  const actualRow = (label: string, series: ReadonlyMap<string, number>) =>
-    rows.push({
-      label,
-      cells: periods.map((period): Cell => {
-        const value = series.get(period.from);
-        if (value === undefined && isFuture(period)) return notYet();
-        return {
-          kind: "text",
-          text: value === undefined ? "" : format(value),
-        };
-      }),
-    });
-  if (by !== null)
-    for (const value of model.values)
-      actualRow(`Actual ${value}`, grid.data?.members.get(value) ?? new Map());
-  const actuals = periods.map((period) => grid.data?.total.get(period.from));
-  actualRow("Actual", grid.data?.total ?? new Map());
-  rows.push({
-    label: "Variance",
-    cells: periods.map((period, index): Cell => {
-      const entry = variance(actuals[index] ?? null, totalOf(period).text);
-      if (entry === null && isFuture(period)) return notYet();
-      return entry === null
-        ? { kind: "text", text: "" }
-        : {
+  /** Whether the targets at another grain leave no day of a period without one. */
+  const heldFor = (period: Period, value?: string, parts = holding(period)) => {
+    return (
+      parts.some(
+        (part) =>
+          part.from <= period.from &&
+          part.to >= period.to &&
+          (value === undefined || valueOf(part) === value),
+      ) ||
+      // As amounts, parts that cover the period whole have a sum.
+      targetOf(parts, period, "amount", value) !== null
+    );
+  };
+  const rowOf = (value: string, line: number, column: number): TargetRow[] => {
+    const period = periods[column];
+    if (period === undefined) return [];
+    const { from, label } = period;
+    const cell = inputCell(value, period);
+    const shown =
+      by === null ? totalOf(period).text : targetShown(value, period);
+    return [
+      {
+        label: by === null ? label : value,
+        ...(by === null ? {} : { within: label }),
+        set:
+          cell.kind === "input"
+            ? cell.text !== ""
+            : holding(period).length > 0
+              ? heldFor(period, by === null ? undefined : value)
+              : shown !== null &&
+                !(cell.kind === "locked" && cell.note === PLAN_NOTE),
+        name: `${by === null ? "Target" : value} ${label}`,
+        onPaste: (block) => {
+          paste(block, line, column);
+        },
+        ...figuresOf(
+          period,
+          cell,
+          by === null
+            ? grid.data?.total.get(from)
+            : grid.data?.members.get(value)?.get(from),
+          by === null && isPartial(period) !== false ? null : shown,
+        ),
+      },
+    ];
+  };
+  /**
+   * What a run of periods adds up to, each target once: a longer one is not
+   * repeated in every period it holds, and one that reaches outside the run
+   * has no known part in it.
+   */
+  const targetOver = (some: readonly Period[]) => {
+    const [first] = some;
+    const last = some.at(-1);
+    const texts: string[] = [];
+    const counted = new Set<string>();
+    let whole = true;
+    let around: string | null = null;
+    for (const period of some) {
+      if (by === null && isPartial(period) === true) whole = false;
+      const parts = holding(period);
+      if (parts.length === 0) {
+        const { text, plan } = totalOf(period);
+        if (text !== null) texts.push(text);
+        const level = model.levels.get(period.from);
+        if (
+          text === null ||
+          (by !== null &&
+            plan !== true &&
+            (level === undefined || level === by) &&
+            model.values.some((value) => targetShown(value, period) === null))
+        )
+          whole = false;
+        continue;
+      }
+      if (
+        !heldFor(period) ||
+        (by !== null &&
+          parts.some((part) => dimensionOf(part) === by) &&
+          model.values.some((value) => !heldFor(period, value)))
+      )
+        whole = false;
+      for (const part of parts) {
+        if (counted.has(part.id)) continue;
+        counted.add(part.id);
+        const text = budgetValue(part);
+        if (part.from < (first?.from ?? "") || part.to > (last?.to ?? ""))
+          around = labelOf(part.attach_grain as RecordGrain, part.from);
+        else if (text !== undefined) texts.push(text);
+      }
+    }
+    return around === null
+      ? { text: sumOf(texts), around, whole }
+      : { text: null, around, whole: false };
+  };
+  const sumOfPeriods = (some: readonly Period[], last: Period): Figures => {
+    const { text, around, whole } = targetOver(some);
+    // Once the data has passed it, a day without rows is a day without sales.
+    const actuals = some.flatMap(
+      (period) => grid.data?.total.get(period.from) ?? [],
+    );
+    return figuresOf(
+      last,
+      text === null
+        ? {
             kind: "text",
-            text: `${formatDifference(entry.amount, metric.format, brand)}${
-              entry.percent === null
-                ? ""
-                : ` (${formatValue(entry.percent, "0.0%", brand)})`
-            }`,
-            ...(varianceTone(entry.amount, metric.tags) === undefined
-              ? {}
-              : { tone: varianceTone(entry.amount, metric.tags) }),
-          };
-    }),
+            text: around === null ? "No target" : `In ${around}`,
+            tone: "muted",
+          }
+        : { kind: "text", text: format(text) },
+      actuals.length === 0
+        ? undefined
+        : actuals.reduce((sum, value) => sum + value, 0),
+      // Part of a target, or part of the actuals, is no comparison.
+      whole &&
+        !isFuture(last) &&
+        some.every((period) => isPartial(period) === false)
+        ? text
+        : null,
+    );
+  };
+  const at = periods.map((period, column) => ({ period, column }));
+  const isOpen = ({ period }: { period: Period }) => !isClosed(period, now);
+  const folded: (Omit<TargetGroup, "open" | "stuck"> & { begins: boolean })[] =
+    by !== null
+      ? at.map(({ period, column }) => ({
+          key: `${grain}|${by}|${period.from}`,
+          label: period.label,
+          // One period at a time: the first a person can still set.
+          begins: at.find(isOpen)?.column === column,
+          // Levels do not add up, so a level's split has no total.
+          ...(amount
+            ? {
+                figures: figuresOf(
+                  period,
+                  totalCell(period),
+                  grid.data?.total.get(period.from),
+                  isPartial(period) === false ? totalOf(period).text : null,
+                ),
+              }
+            : {}),
+          rows: model.values.flatMap((value, line) =>
+            rowOf(value, line, column),
+          ),
+        }))
+      : amount && (byDay || grain === "month")
+        ? foldsOf(periods).flatMap(({ from, label, columns }) => {
+            const some = at.filter(({ column }) => columns.includes(column));
+            const last = some.at(-1);
+            return last === undefined
+              ? []
+              : [
+                  {
+                    key: `${grain}||${from}`,
+                    label,
+                    // A month starts on this week, or its first. What is
+                    // closed of a year reads as its sum, unless all of it is.
+                    begins: byDay
+                      ? some.some(
+                          ({ period }) =>
+                            period.from ===
+                            (at.find(({ period }) => period.from === today)
+                              ?.period.from ?? at[0]?.period.from),
+                        )
+                      : some.some(isOpen) || !at.some(isOpen),
+                    figures: sumOfPeriods(
+                      some.map(({ period }) => period),
+                      last.period,
+                    ),
+                    rows: columns.flatMap((column) => rowOf("", 0, column)),
+                  },
+                ];
+          })
+        : [];
+  const groups: TargetGroup[] = folded.map(({ begins, ...group }) => {
+    // A wrong or refused number is never folded away.
+    const stuck = group.rows.some(
+      ({ target }) => target.kind === "input" && target.problem !== undefined,
+    );
+    return { ...group, stuck, open: stuck || (folds.get(group.key) ?? begins) };
   });
+  const unfolded = groups.every((group) => group.open);
+  const yearSum = amount && !byDay ? targetOver(periods) : null;
 
-  const paste = (text: string, row: number, column: number) => {
-    const block = parsePaste(text);
+  const place = (pasted: Pasted, reading: Reading) => {
     const next = new Map(drafts);
-    let lost = 0;
-    block.forEach((cells, rowOffset) => {
-      const target = rows[row + rowOffset];
-      cells.forEach((entry, columnOffset) => {
-        const cell = target?.cells[column + columnOffset];
+    const lost: string[] = [];
+    linesOf(pasted.block, reading).forEach((cells, line) => {
+      const value = pasted.values[line];
+      cells.forEach((text, column) => {
+        const entry = unsigned(text);
+        const period = pasted.periods[column];
+        const cell =
+          value === undefined || period === undefined
+            ? undefined
+            : inputCell(value, period);
         if (cell?.kind !== "input") {
-          lost += 1;
+          if (text !== "")
+            lost.push(
+              [value, period?.label].filter(Boolean).join(" ") || "One more",
+            );
           return;
         }
         if (entry === (storedText(cell.key) ?? "")) next.delete(cell.key);
@@ -421,14 +1065,173 @@ export function BudgetView({
     });
     setDrafts(next);
     reset();
-    if (lost > 0)
+    if (lost.length > 0)
       setNotice(
-        `${String(lost)} pasted ${lost === 1 ? "cell" : "cells"} had no editable target.`,
+        `Not filled in, because ${lost.length === 1 ? "it takes" : "they take"} no target here: ${lost.slice(0, 3).join(", ")}${lost.length > 3 ? ` and ${String(lost.length - 3)} more` : ""}.`,
       );
   };
 
+  const paste = (copied: string[][], line: number, column: number) => {
+    reset();
+    const what = (by ?? "").replaceAll("_", " ");
+    const width = Math.max(0, ...copied.map((row) => row.length));
+    // A short row ends in blanks, so every reading fills in the same cells.
+    const block = copied.map((row) =>
+      Array.from({ length: width }, (_, at) => row[at] ?? ""),
+    );
+    // One cell has one place, whatever is still to load.
+    if (listing && (width > 1 || block.length > 1)) {
+      setNotice(
+        `Nothing was pasted, because the ${what} values are still loading. Paste again once they show.`,
+      );
+      return;
+    }
+    const columns = begun ? 3 : 1;
+    const readings = readingsOf(block, {
+      values: by === null ? 1 : model.values.length - line,
+      periods: periods.length - column,
+      // A sheet may hold the total over or under the values, and from a later
+      // value on only under them.
+      totals:
+        by === null || !amount ? [] : line === 0 ? ["first", "last"] : ["last"],
+      split: by !== null,
+      columns,
+    });
+    const pasted: Pasted = {
+      block,
+      values: (by === null ? [""] : model.values).slice(line),
+      periods: periods.slice(column),
+      readings,
+      field:
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null,
+    };
+    if (readings.length === 0)
+      setNotice(
+        by === null
+          ? `Nothing was pasted. Paste one column of targets, with a row for each ${grain}.`
+          : `Nothing was pasted, because the numbers do not fit from here. Paste one ${grain} as a column, or one ${what} as a row.`,
+      );
+    // Sums, headings and blank rows fit a table as well as targets do, so more
+    // than one number is always shown with its names before it is filled in.
+    else if (width === 1 && block.length === 1)
+      place(pasted, { rows: "line", total: null });
+    else setAsking(pasted);
+  };
+  const fill = (
+    from: string,
+    to: string,
+    text: string,
+    only: string | null,
+  ) => {
+    if (only !== null && !model.values.includes(only)) return;
+    const entry = unsigned(text);
+    const next = new Map(drafts);
+    for (const value of only !== null
+      ? [only]
+      : by === null
+        ? [""]
+        : model.values)
+      for (const period of periods) {
+        if (period.from < from || period.from > to) continue;
+        const cell = inputCell(value, period);
+        if (cell.kind !== "input") continue;
+        if (entry === (storedText(cell.key) ?? "")) next.delete(cell.key);
+        else next.set(cell.key, entry);
+      }
+    setDrafts(next);
+    reset();
+  };
+
+  /**
+   * The periods that must all hold a target, and do not: a month by day has
+   * every day, and what takes a longer target's place covers it whole.
+   */
+  const wholes: { label: string; parts: readonly Period[] }[] = [
+    ...(byDay && editing
+      ? [{ label: labelOf("month", periods[0]?.from ?? ""), parts: periods }]
+      : []),
+    ...longer.flatMap(({ label, parts, records: [first] }) =>
+      !byDay && parts !== null && first !== undefined && replacing.has(first.id)
+        ? [{ label, parts }]
+        : [],
+    ),
+  ];
+  // One target in place of its parts: each value that had parts needs it.
+  const unset = periods.flatMap((period) => {
+    const parts = (held.get(period.from) ?? []).filter(
+      (part) =>
+        replacing.has(part.id) &&
+        part.from >= period.from &&
+        part.to <= period.to,
+    );
+    return [...new Set(parts.map(valueOf))]
+      .filter((value) => valueText(keyOf(value, period.from)) === "")
+      .map(
+        (value) =>
+          `${value === "" ? period.label : `${value}, ${period.label}`} has no target.`,
+      );
+  });
+  const missing = wholes.flatMap(({ label, parts }) => {
+    const replaced = new Set(
+      longer.flatMap((target) =>
+        target.records
+          .filter((record) => replacing.has(record.id))
+          .map(valueOf),
+      ),
+    );
+    return (by === null ? [""] : model.values).flatMap((value) => {
+      const empty = parts.filter(
+        (part) => valueText(keyOf(value, part.from)) === "",
+      );
+      if (
+        empty.length === 0 ||
+        (empty.length === parts.length && !replaced.has(value))
+      )
+        return [];
+      const runs = runsOf(parts, new Set(empty.map((part) => part.from)));
+      return [
+        `${value === "" ? label : `${value}, ${label}`}: ${runs} ${empty.length === 1 ? "has" : "have"} no target.`,
+      ];
+    });
+  });
+  /** A month's days added up, beside the month's target they take the place of. */
+  const daysTotal =
+    byDay && amount
+      ? sumOf(
+          periods.flatMap((period) => {
+            const { text } = totalOf(period);
+            return text === null ? [] : [text];
+          }),
+        )
+      : null;
+  const before = sumOf(
+    longer.flatMap((target) =>
+      target.records.flatMap((record) => {
+        const text = budgetValue(record);
+        return replacing.has(record.id) && text !== undefined ? [text] : [];
+      }),
+    ),
+  );
+
   const changed = itemsOf(metric.name, periods, by, drafts);
+  const blocking = [
+    ...unset,
+    ...missing,
+    ...(changed.length > MAX_TARGETS
+      ? [
+          `One save takes at most ${String(MAX_TARGETS)} targets, and this has ${String(changed.length)}. Set fewer values at a time.`,
+        ]
+      : []),
+  ];
   const invalid = changed.some(({ key }) => problemFor(key) !== undefined);
+  // A review that arrives after the person moved on belongs to no view here. A
+  // save did or did not happen, so on this metric's page they hear of it.
+  const viewNow = useRef(view);
+  useEffect(() => {
+    viewNow.current = view;
+  }, [view]);
   const send = async (dryRun: boolean) => {
     setBusy(true);
     setFailure(null);
@@ -437,18 +1240,27 @@ export function BudgetView({
       const answer = await writeBudget(
         changed.map(({ item }) => ({
           ...item,
-          fields: { value: decimal(item.fields.value) ?? item.fields.value },
+          fields: { value: toValue(item.fields.value) ?? item.fields.value },
         })),
         dryRun,
+        replacing.size > 0,
       );
-      if (dryRun) setReview(answer);
-      else {
-        setReview(null);
-        setDrafts(new Map());
+      if (dryRun) {
+        if (viewNow.current === view) setReview(answer);
+      } else {
+        setDraft((now) => (now?.view === view ? null : now));
+        if (viewNow.current === view) setReview(null);
         setSaved(true);
         await client.invalidateQueries({ queryKey: ["budget", "records"] });
       }
     } catch (error) {
+      if (viewNow.current !== view) {
+        if (!dryRun)
+          setFailure(
+            `The targets you were saving when you left their view are not saved. ${error instanceof ApiError ? refusalText(error) : error instanceof Error ? error.message : String(error)}`,
+          );
+        return;
+      }
       setReview(null);
       if (!(error instanceof ApiError)) {
         setFailure(error instanceof Error ? error.message : String(error));
@@ -463,24 +1275,60 @@ export function BudgetView({
     }
   };
 
-  const labels = periods.map((period) => period.label);
-  const months = useMemo(() => periodsOf(year, "month"), [year]);
+  // A refused target may be far down the days, so the page goes to it.
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (problems.size > 0)
+      frame.current
+        ?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')
+        ?.focus();
+  }, [problems]);
+
+  const drawnPeriods = useMemo(
+    () => (byDay ? periods : periodsOf(year, "month")),
+    [byDay, periods, year],
+  );
+  // Half a split's target is no line to hold the whole metric against.
+  const undrawn = drawnPeriods
+    .filter((period) =>
+      byDay || grain === "month"
+        ? isPartial(period, true) !== false
+        : (records.data ?? []).some(
+            (record) =>
+              dimensionOf(record) !== null &&
+              (record.from ?? "") <= period.to &&
+              (record.to ?? "") >= period.from,
+          ),
+    )
+    .map(({ from }) => from)
+    .join();
   const trendLines = useMemo(() => {
     const lines: Line[] = [
       {
         name: "Actual",
-        values: months.map((m) => trend.data?.total.get(m.from) ?? null),
+        values: drawnPeriods.map((p) => trend.data?.total.get(p.from) ?? null),
       },
     ];
-    if (hasPlan)
+    // The published plan where the metric has one, else the targets themselves.
+    const planned = drawnPeriods.map((period) => {
+      if (hasPlan) return trend.data?.plan.get(period.from) ?? null;
+      const text = targetOf(records.data ?? [], period, budget.kind);
+      return text === null || undrawn.split(",").includes(period.from)
+        ? null
+        : Number(text);
+    });
+    if (hasPlan || planned.some((value) => value !== null))
       lines.push({
-        name: "Plan",
-        values: months.map((m) => trend.data?.plan.get(m.from) ?? null),
+        name: hasPlan ? "Plan" : "Target",
+        values: planned,
         plan: true,
       });
     return lines;
-  }, [months, trend.data, hasPlan]);
-  const categories = useMemo(() => months.map((m) => m.label), [months]);
+  }, [drawnPeriods, trend.data, hasPlan, records.data, budget.kind, undrawn]);
+  const categories = useMemo(
+    () => drawnPeriods.map((period) => period.label),
+    [drawnPeriods],
+  );
   const drawn = trendLines.some((line) =>
     line.values.some((value) => value !== null),
   );
@@ -490,11 +1338,21 @@ export function BudgetView({
     return records.isError ? (
       <ErrorState error={records.error} />
     ) : (
-      <Loading what="the budget" />
+      <Loading what="the targets" />
     );
+  const total = daysTotal !== null && (
+    <p data-days-total className="font-medium text-ink tabular-nums">
+      {labelOf("month", periods[0]?.from ?? "")}: {format(daysTotal)}
+      {before !== null && (
+        <span className="font-normal text-ink-secondary">
+          , was {format(before)}
+        </span>
+      )}
+    </p>
+  );
   const changing = (review?.counts.new ?? 0) + (review?.counts.changed ?? 0);
   return (
-    <div className="mt-4 space-y-5">
+    <div ref={frame} className="mt-4 space-y-5">
       <div className="inline-fields">
         <label>
           Year
@@ -530,52 +1388,72 @@ export function BudgetView({
             ))}
           </Select>
         </label>
+        {byDay && (
+          <label>
+            Month
+            <Select
+              aria-label="Month"
+              value={String(month)}
+              disabled={editing}
+              onChange={(event) => {
+                onSearch({ month: Number(event.target.value) });
+              }}
+            >
+              {periodsOf(year, "month").map((each, index) => (
+                <option key={each.from} value={String(index + 1)}>
+                  {each.label}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
         {/* Below 768 the level is a select like Year and Grain: the
-            segments would run past a phone's edge. */}
-        <label className="md:hidden">
-          By
-          <Select
-            aria-label="By"
-            value={by ?? "total"}
-            disabled={editing}
-            onChange={(event) => {
-              onSearch({ by: event.target.value });
-            }}
-          >
-            {[null, ...dimensions].map((value) => (
-              <option key={value ?? "total"} value={value ?? "total"}>
-                {value === null ? "Total" : sentence(value)}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <div className="hidden items-center gap-2 md:flex">
-          <span id="budget-by">By</span>
-          <div
-            className="mb-segmented"
-            role="group"
-            aria-labelledby="budget-by"
-          >
-            {[null, ...dimensions].map((value) => (
-              <button
-                key={value ?? "total"}
-                type="button"
-                aria-pressed={by === value}
+            segments would run past a phone's edge. A metric without a split
+            has one level, so there is nothing to choose. */}
+        {dimensions.length > 0 && (
+          <>
+            <label className="md:hidden">
+              By
+              <Select
+                aria-label="By"
+                value={by ?? "total"}
                 disabled={editing}
-                onClick={() => {
-                  onSearch({ by: value ?? "total" });
+                onChange={(event) => {
+                  onSearch({ by: event.target.value });
                 }}
               >
-                {value === null ? "Total" : sentence(value)}
-              </button>
-            ))}
-          </div>
-        </div>
-        {editing && (
-          <button type="button" className="mb-button" onClick={discard}>
-            Discard changes
-          </button>
+                {[null, ...dimensions].map((value) => (
+                  <option key={value ?? "total"} value={value ?? "total"}>
+                    {value === null ? "Total" : sentence(value)}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <div className="hidden items-center gap-2 md:flex">
+              <span id="budget-by">By</span>
+              <div
+                className="mb-segmented"
+                role="group"
+                aria-labelledby="budget-by"
+              >
+                {[null, ...dimensions].map((value) => (
+                  <button
+                    key={value ?? "total"}
+                    type="button"
+                    aria-pressed={by === value}
+                    disabled={editing}
+                    onClick={() => {
+                      onSearch({ by: value ?? "total" });
+                    }}
+                  >
+                    {value === null ? "Total" : sentence(value)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
         )}
+        {budget.can_set && <Hint text={howTo(budget, hasPlan, percent)} />}
       </div>
       {editing && (
         <p className="text-ui text-ink-muted">
@@ -600,105 +1478,250 @@ export function BudgetView({
           {ownerReason}
         </p>
       )}
-      {budget.can_set && (
+      {budget.can_set && !editing && records.data.length === 0 && (
         <p className="text-ink-secondary">
-          {records.data.length === 0 &&
-            `${
-              months.some(
-                (m) => (trend.data?.plan.get(m.from) ?? null) !== null,
-              )
-                ? by !== null && !planBreakdowns.includes(by)
-                  ? "No budget is set here yet; only the total comes from the plan data."
-                  : "No budget is set here yet, so the months show the plan data."
-                : "No budget yet."
-            } `}
-          Open months take a number: type it or paste a block from a
-          spreadsheet. Closed months change through a pull request that names
-          the metric in expected_changes.
+          {drawnPeriods.some(
+            (period) => (trend.data?.plan.get(period.from) ?? null) !== null,
+          )
+            ? by !== null && !planBreakdowns.includes(by)
+              ? "No target is set here yet; only the total comes from the plan data."
+              : `No target is set here yet, so the ${byDay ? "days" : "months"} show the plan data.`
+            : "No target yet."}
         </p>
       )}
-      {drawn && (
-        <LineView
-          categories={categories}
-          lines={trendLines}
-          format={metric.format}
-          brand={brand}
-          label="Actual and plan by month. The plan is the dashed line."
+      {/* What was reviewed or is being saved is what was typed, so nothing
+          changes until the answer is in. Not a disabled fieldset: Chrome can
+          give the table's container no size inside one. */}
+      <div data-entry inert={busy} aria-busy={busy} className="space-y-5">
+        {budget.can_set &&
+          longer
+            .filter(({ records: [first] }) => !replacing.has(first?.id ?? ""))
+            .map((target) => (
+              <LongerTarget
+                key={`${target.grain}|${target.from}`}
+                target={target}
+                grain={grain}
+                total={targetOf(target.records, target, budget.kind)}
+                format={format}
+                closed={isClosed(target, now)}
+                free={canTake(target.by)}
+                onWriteOut={() => {
+                  writeOut(target);
+                }}
+              />
+            ))}
+        {drawn && (
+          <LineView
+            categories={categories}
+            lines={trendLines}
+            format={metric.format}
+            brand={brand}
+            label={`Actual and ${hasPlan ? "plan" : "target"} by ${byDay ? "day" : "month"}. The ${hasPlan ? "plan" : "target"} is the dashed line.`}
+          />
+        )}
+        {byDay && budget.can_set && periods.some((p) => !isClosed(p, now)) && (
+          <FillDays
+            key={view}
+            days={periods}
+            values={by === null ? [] : model.values}
+            percent={percent}
+            onFill={fill}
+          />
+        )}
+        <div className="space-y-2">
+          {groups.length > 0 && (
+            <div
+              className={`flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 ${begun ? "" : "max-w-xl"}`}
+            >
+              {/* A month by day says its sum in the bar, beside what it was. */}
+              <p data-year-total className="text-ink-secondary">
+                {yearSum !== null && yearSum.text !== null && (
+                  <>
+                    {year} target{" "}
+                    <span className="font-medium text-ink tabular-nums">
+                      {format(yearSum.text)}
+                    </span>
+                    {!yearSum.whole && ", partly set"}
+                  </>
+                )}
+              </p>
+              <button
+                type="button"
+                className="link text-ui"
+                onClick={() => {
+                  setFolds(
+                    new Map([
+                      ...folds,
+                      ...groups
+                        .filter(({ stuck }) => !stuck)
+                        .map(({ key }) => [key, !unfolded] as const),
+                    ]),
+                  );
+                }}
+              >
+                {unfolded ? "Collapse all" : "Expand all"}
+              </button>
+            </div>
+          )}
+          <BudgetGrid
+            corner={
+              by === null
+                ? sentence(grain)
+                : `${sentence(grain)} and ${by.replaceAll("_", " ")}`
+            }
+            compared={begun}
+            groups={groups}
+            rows={
+              groups.length > 0
+                ? []
+                : at.flatMap(({ column }) => rowOf("", 0, column))
+            }
+            onToggle={(key) => {
+              const open = groups.find((group) => group.key === key)?.open;
+              setFolds(new Map(folds).set(key, open !== true));
+            }}
+            onUse={(key) => {
+              setFolds((now) => new Map(now).set(key, true));
+            }}
+            onEdit={edit}
+          />
+        </div>
+      </div>
+      {asking !== null && (
+        <PasteSheet
+          pasted={asking}
+          by={by?.replaceAll("_", " ") ?? null}
+          grain={grain}
+          onPlace={(reading) => {
+            place(asking, reading);
+          }}
+          onClose={reset}
         />
-      )}
-      <BudgetGrid
-        corner={narrow ? "Period" : ""}
-        periods={labels}
-        rows={rows}
-        narrow={narrow}
-        onEdit={edit}
-        onPaste={paste}
-      />
-      {model.stored.size > 0 && (
-        <p className="text-ui text-ink-muted">
-          A saved budget is in the plan after the next run.
-        </p>
       )}
       {(grid.isError || trend.isError) && (
         <p role="alert" className="text-worse">
           The actual values could not be read.
         </p>
       )}
-      {by !== null && grid.isPending && date !== null && (
+      {sold.isError && splitBy !== null && (
+        <p role="alert" className="text-worse">
+          Targets set by {splitBy.replaceAll("_", " ")} show no variance here,
+          because the actual values by {splitBy.replaceAll("_", " ")} could not
+          be read.
+        </p>
+      )}
+      {splitBy !== null && open && known.isError && (
+        <p role="alert" className="text-worse">
+          Whether every {splitBy.replaceAll("_", " ")} has a target is not
+          known, because the list of them could not be read.
+        </p>
+      )}
+      {by !== null && open && known.isError && (
+        <p role="alert" className="text-worse">
+          Some values may be missing here, because the list of them could not be
+          read.
+        </p>
+      )}
+      {by !== null && listing && (
         <Loading what={`${by.replaceAll("_", " ")} values`} />
       )}
-      {failure !== null && (
-        <p role="alert" className="text-worse">
-          {failure}
-        </p>
-      )}
-      {notice !== null && <p role="status">{notice}</p>}
-      {saved && (
-        <p role="status">Saved. The plan updates after the next run.</p>
-      )}
-      {review !== null && (
-        <p role="status" data-review>
-          {changing} {changing === 1 ? "budget changes" : "budgets change"}
-          {review.counts.unchanged > 0 &&
-            `, ${String(review.counts.unchanged)} unchanged`}
-        </p>
-      )}
+      {!budget.can_set && total}
       {budget.can_set && (
-        <div className="flex flex-wrap gap-2">
-          {review === null ? (
-            <button
-              type="button"
-              className="mb-button"
-              disabled={changed.length === 0 || invalid || busy}
-              onClick={() => {
-                void send(true);
-              }}
-            >
-              Review changes
-            </button>
-          ) : (
-            <>
+        <div
+          data-save-bar
+          // While there are changes the bar stays in view: the days run past
+          // the screen, and what they add up to is what is being decided.
+          className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${begun ? "" : "max-w-xl"} ${editing || notice !== null ? "sticky bottom-0 z-10 border-t border-border bg-surface pt-3 pb-[calc(var(--space-3)+var(--safe-bottom,0px))]" : ""}`}
+        >
+          <div className="min-w-0 flex-1 basis-64 space-y-1">
+            {total}
+            {blocking.length > 0 && (
+              <ul data-missing className="text-ink-secondary">
+                {blocking.slice(0, MAX_REASONS).map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+                {blocking.length > MAX_REASONS && (
+                  <li>And {blocking.length - MAX_REASONS} more.</li>
+                )}
+              </ul>
+            )}
+            {failure !== null && (
+              <p role="alert" className="text-worse">
+                {failure}
+              </p>
+            )}
+            {notice !== null && <p role="status">{notice}</p>}
+            {saved && (
+              <p role="status">
+                Saved.{hasPlan && " The plan updates after the next run."}
+              </p>
+            )}
+            {review !== null && (
+              <p role="status" data-review>
+                {changing}{" "}
+                {changing === 1 ? "target changes" : "targets change"}
+                {review.counts.unchanged > 0 &&
+                  `, ${String(review.counts.unchanged)} unchanged`}
+                {review.replaced.length > 0 &&
+                  `, ${replacedText(review.replaced)}`}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {editing && (
               <button
                 type="button"
                 className="mb-button"
-                disabled={busy || changing === 0}
-                onClick={() => {
-                  void send(false);
-                }}
+                disabled={busy}
+                onClick={discard}
               >
-                Save {changing} {changing === 1 ? "budget" : "budgets"}
+                Discard changes
               </button>
+            )}
+            {review === null ? (
               <button
                 type="button"
-                className="mb-button"
+                className="mb-button primary"
+                disabled={
+                  changed.length === 0 ||
+                  invalid ||
+                  blocking.length > 0 ||
+                  asking !== null ||
+                  busy
+                }
                 onClick={() => {
-                  setReview(null);
+                  void send(true);
                 }}
               >
-                Keep editing
+                {busy ? "Checking…" : "Review changes"}
               </button>
-            </>
-          )}
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="mb-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setReview(null);
+                  }}
+                >
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  className="mb-button primary"
+                  disabled={busy || changing === 0}
+                  onClick={() => {
+                    void send(false);
+                  }}
+                >
+                  {busy
+                    ? "Saving…"
+                    : `Save ${String(changing)} ${changing === 1 ? "target" : "targets"}`}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -741,13 +1764,13 @@ export default function MetricBudget() {
       {owners.isError ? (
         <ErrorState error={owners.error} />
       ) : owners.isPending ? (
-        <Loading what="the budget" />
+        <Loading what="the targets" />
       ) : budget === null || budget === undefined ? (
-        <p className="mt-4 text-ink-secondary">
-          No budget is set for this metric.
-        </p>
+        <p className="mt-4 text-ink-secondary">This metric takes no target.</p>
       ) : (
         <BudgetView
+          // A draft belongs to its metric: jumping to another starts afresh.
+          key={qualifiedMetricName(dataset, result.data.name)}
           dataset={dataset}
           metric={result.data}
           budget={budget}

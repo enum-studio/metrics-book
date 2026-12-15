@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAuthorizer, type Authorizer } from "../access/authorize.js";
-import type { CatalogAction } from "../access/page-catalog.js";
+import type {
+  CatalogAction,
+  CatalogRecordType,
+} from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import {
@@ -90,8 +93,10 @@ const SET_BUDGET: CatalogAction = {
   entity: "orders.order",
   fields: [],
   target: { records: BUDGET.name },
-  roles: ["viewer", "account_manager"],
+  roles: ["admin", "viewer", "account_manager"],
 };
+const SCALE =
+  BUDGET.fields.find((field) => field.name === "value")?.scale ?? Number.NaN;
 const real = createAuthorizer(cerbosUrl());
 const CATALOG = {
   actions: [...RECORD_ACTIONS, SET_BUDGET],
@@ -484,13 +489,21 @@ describe("the budget block of a metric's owners answer", () => {
       record_type: BUDGET.name,
       grains: ["month", "quarter", "year"],
       split_by: ["country"],
+      kind: "amount",
+      scale: SCALE,
+      owners_from: ["budget"],
       can_set: true,
+      owner_closed: false,
     });
     expect(await budget(api, finance(), key(SPEND))).toEqual({
       record_type: BUDGET.name,
       grains: ["month", "quarter", "year"],
       split_by: ["channel"],
+      kind: "amount",
+      scale: SCALE,
+      owners_from: ["budget"],
       can_set: false,
+      owner_closed: false,
     });
   });
 
@@ -507,6 +520,39 @@ describe("the budget block of a metric's owners answer", () => {
     );
   });
 
+  it("is false for an owner where the action is kept for admin, and true for admin", async () => {
+    const closed = createMetricBudget(real, {
+      ...CATALOG,
+      actions: [...RECORD_ACTIONS, { ...SET_BUDGET, roles: ["admin"] }],
+    });
+    expect(await closed(api, finance(), key(SALES))).toMatchObject({
+      can_set: false,
+      owner_closed: true,
+    });
+    // Only an owner is told so: anyone else is simply not one.
+    expect(await closed(api, as(3, ["viewer"]), key(SALES))).toMatchObject({
+      can_set: false,
+      owner_closed: false,
+    });
+    expect((await closed(api, as(2, ["admin"]), key(SALES)))?.can_set).toBe(
+      true,
+    );
+  });
+
+  it("is false where no set_budget action writes the type", async () => {
+    const elsewhere = { ...SET_BUDGET, target: { records: "annotation" } };
+    for (const actions of [
+      [...RECORD_ACTIONS],
+      [...RECORD_ACTIONS, elsewhere],
+    ]) {
+      const missing = createMetricBudget(real, { ...CATALOG, actions });
+      expect(await missing(api, as(2, ["admin"]), key(SALES))).toMatchObject({
+        can_set: false,
+        owner_closed: true,
+      });
+    }
+  });
+
   it("is false while impersonating, as the write refuses it, even for admin and an owner", async () => {
     const impersonation = {
       id: randomUUID(),
@@ -521,7 +567,11 @@ describe("the budget block of a metric's owners answer", () => {
         record_type: BUDGET.name,
         grains: ["month", "quarter", "year"],
         split_by: ["country"],
+        kind: "amount",
+        scale: SCALE,
+        owners_from: ["budget"],
         can_set: false,
+        owner_closed: false,
       });
   });
 
@@ -625,5 +675,127 @@ describe("the budget block of a metric's owners answer", () => {
     expect((await quiet(api, as(3, ["admin"]), key(SALES)))?.can_set).toBe(
       false,
     );
+  });
+});
+
+describe("owners from the metric's folder", () => {
+  // owners_from: [domain]: a metric's domain: tag is its place in the
+  // catalog's folders, and a role on a folder sets the targets of everything
+  // in it and below it. A dot in the tag is two underscores in the role.
+  const RETURNS = `owned_returns_${suffix}`;
+  const CUSTOMERS = `owned_customers_${suffix}`;
+  const FOLDERS: CatalogRecordType = {
+    ...BUDGET,
+    owners_from: ["domain"],
+    split_by: {},
+    attach: {
+      metrics: [RETURNS, CUSTOMERS].map((metric) => ({
+        metric,
+        dataset: "orders",
+      })),
+      date: "period",
+      grains: ["month", "quarter", "year"],
+    },
+  };
+  const catalog: RecordCatalog = {
+    actions: CATALOG.actions,
+    record_types: [...RECORD_TYPES, FOLDERS],
+  };
+  const folderStore = createRecordStore(api, real, catalog);
+  const folderBudget = createMetricBudget(real, catalog);
+
+  beforeAll(async () => {
+    await deployRecordTypes(roleUrl("migrator"), [...RECORD_TYPES, FOLDERS]);
+    for (const [name, tags] of [
+      [RETURNS, ["domain:sales.orders.returns", "rollup:ratio"]],
+      [CUSTOMERS, ["domain:customers", "rollup:sum"]],
+    ] as const)
+      await owner.query(
+        `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
+          values ($1,'metric','semantic',$2,'orders',array['orders'],jsonb_build_object('tags',$3::jsonb))`,
+        [`metric:orders.${name}`, name, JSON.stringify(tags)],
+      );
+  });
+  afterAll(async () => {
+    await owner.query("delete from catalog_node where id=any($1::text[])", [
+      [RETURNS, CUSTOMERS].map((name) => `metric:orders.${name}`),
+    ]);
+    await deployRecordTypes(roleUrl("migrator"), [...RECORD_TYPES, BUDGET]);
+  });
+
+  /** Whether the write and the tab's answer let these roles set the metric: they must agree. */
+  async function maySet(roles: string[], metric: string) {
+    const request = randomUUID();
+    const person = as(0, roles);
+    const written = await folderStore
+      .createRecord(person, request, FOLDERS.name, month(metric), {
+        value: "1",
+      })
+      .then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof ServiceError && error.code === "forbidden")
+            return false;
+          throw error;
+        },
+      );
+    const block = await folderBudget(api, person, `orders.${metric}`);
+    expect([roles, block?.can_set]).toEqual([roles, written]);
+    const [row] = await audit(request);
+    return {
+      written,
+      decision: row?.decision,
+      matched: (
+        row?.after.authorization as { matched_roles: string[] } | undefined
+      )?.matched_roles,
+    };
+  }
+
+  it("lets a role on the folder or any folder above it set the metric, and audits which", async () => {
+    for (const role of [
+      "sales_budget_owner",
+      "sales__orders_budget_owner",
+      "sales__orders__returns_budget_owner",
+    ])
+      expect(await maySet(["viewer", role], RETURNS)).toEqual({
+        written: true,
+        decision: "allow",
+        matched: [role],
+      });
+  });
+
+  it("refuses a role on a folder below, beside or spelt like it, and one that only reads", async () => {
+    for (const role of [
+      "sales__orders__returns__late_budget_owner",
+      "sales__order_budget_owner",
+      "sales__discounts_budget_owner",
+      "sales_orders_budget_owner",
+      "orders_budget_owner",
+      "returns_budget_owner",
+      "customers_budget_owner",
+      "_budget_owner",
+      "sales__budget_owner",
+      "sales_viewer",
+      "sales__orders_viewer",
+    ])
+      expect([role, await maySet(["viewer", role], RETURNS)]).toEqual([
+        role,
+        { written: false, decision: "deny", matched: [] },
+      ]);
+    expect(
+      (await maySet(["viewer", "sales_budget_owner"], CUSTOMERS)).written,
+    ).toBe(false);
+  });
+
+  it("says a metric that does not sum takes a level, and which tag names its owners", async () => {
+    const reader = as(1, ["viewer"]);
+    expect(await folderBudget(api, reader, `orders.${RETURNS}`)).toMatchObject({
+      kind: "level",
+      owners_from: ["domain"],
+      can_set: false,
+    });
+    expect(
+      await folderBudget(api, reader, `orders.${CUSTOMERS}`),
+    ).toMatchObject({ kind: "amount" });
   });
 });

@@ -40,8 +40,11 @@ resourcePolicy:
             {"matched_roles": P.roles.filter(role, R.attr.metric_tags.exists(tag,
             type(tag) == string && R.attr.owners_from.exists(key,
             type(key) == string && size(key) > 0 && tag.startsWith(key + ":")
-            && size(tag) > size(key) + 1
-            && tag.substring(size(key) + 1) + "_budget_owner" == role)))}
+            && tag.substring(size(key) + 1).matches(
+            "^[a-z][a-z0-9]*(_[a-z0-9]+)*([.][a-z][a-z0-9]*(_[a-z0-9]+)*)*$")
+            && role.endsWith("_budget_owner")
+            && (tag.substring(size(key) + 1).replace(".", "__") + "__").startsWith(
+            role.substring(0, size(role) - size("_budget_owner")) + "__"))))}
     - name: admin_write
       actions: [write]
       effect: EFFECT_ALLOW

@@ -672,6 +672,9 @@ describe("a matrix in the app", () => {
           const last = document.querySelector("tr.data-row td:last-child");
           const corner = document.querySelector("thead th");
           if (!frame || !title || !last || !corner) throw new Error("No table");
+          // The rule follows a scroll timeline, which starts with a frame.
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
           const rule = getComputedStyle(corner).borderInlineEndColor;
           const line = getComputedStyle(corner).borderBottomColor;
           frame.scrollLeft = frame.scrollWidth;

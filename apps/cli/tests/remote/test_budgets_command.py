@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 from testkit.projects import project
 from typer.testing import CliRunner
 
@@ -76,6 +77,28 @@ def test_owners_of_a_marketing_metric(shop: Path) -> None:
     assert result.exit_code == 0, result.output
     assert "set by marketing_budget_owner, admin" in result.output
     assert "mkt@example.com through marketing_budget_owner (active)" in result.output
+
+
+def test_owners_of_a_folder_run_from_the_top_folder_down(shop: Path) -> None:
+    path = shop / "records/budget.yml"
+    document = yaml.safe_load(path.read_text())
+    document["attach"]["metrics"] = "any"
+    document["owners_from"] = ["domain"]
+    document.pop("split_by", None)
+    path.write_text(yaml.safe_dump(document))
+    result = CliRunner().invoke(
+        app, ["budgets", "owners", "average_order_value_excl_vat", "--json"]
+    )
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.output)
+    [tag] = document["tags"]
+    folder = tag.removeprefix("domain:").split(".")
+    assert len(folder) > 1
+    assert document["roles"] == [
+        f"{folder[0]}_budget_owner",
+        f"{'__'.join(folder)}_budget_owner",
+        "admin",
+    ]
 
 
 def test_a_metric_no_owner_type_lists_is_refused_with_the_nearest(shop: Path) -> None:
@@ -244,6 +267,7 @@ def test_set_wide_and_long_split_csv(tmp_path: Path, budget_api, contents: str) 
         ("2027-Q4", "quarter", "2027-10-01", "2027-12-31"),
         ("2028", "year", "2028-01-01", "2028-12-31"),
         ("2028-02", "month", "2028-02-01", "2028-02-29"),
+        ("2028-02-29", "day", "2028-02-29", "2028-02-29"),
     ],
 )
 def test_set_total_csv_infers_grain(
@@ -587,3 +611,109 @@ def test_csv_long_split_can_repeat_in_another_period(
         )
     assert result.exit_code == 0, result.output
     assert len(requests[0][2]["items"]) == 2
+
+
+def test_set_days_names_consecutive_days_and_asks_to_replace_the_month(
+    budget_api,
+) -> None:
+    change = {
+        "id": "record-0",
+        "version": 1,
+        "attach_metric": "net_sales",
+        "attach_grain": "day",
+        "attach_from": "2027-06-30",
+        "attach_to": "2027-06-30",
+        "narrow": {},
+        "old": None,
+        "new": "30000",
+        "change": "new",
+    }
+    response = {
+        "status": "dry_run",
+        "record": None,
+        "changes": [change],
+        "counts": {"new": 1, "changed": 0, "unchanged": 0, "total": 1},
+        "replaced": [
+            {
+                "id": "month-0",
+                "attach_metric": "net_sales",
+                "attach_grain": "month",
+                "attach_from": "2027-06-01",
+                "attach_to": "2027-06-30",
+                "narrow": {},
+                "value": "900000",
+            }
+        ],
+    }
+    with budget_api(response) as (origin, requests):
+        result = CliRunner().invoke(
+            app,
+            [
+                *("budgets", "set", "net_sales", "--grain", "day"),
+                *("--from", "2027-06-30", "--values", "30000,31000"),
+                *("--replace", "--dry-run", "--url", origin),
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    payload = requests[0][2]
+    assert payload["replace"] is True
+    assert [
+        (item["attach_grain"], item["attach_from"], item["attach_to"])
+        for item in payload["items"]
+    ] == [
+        ("day", "2027-06-30", "2027-06-30"),
+        ("day", "2027-07-01", "2027-07-01"),
+    ]
+    assert "2027-06-30" in result.output
+    assert "2027-06: 900000, the month budget these replace" in result.output
+
+
+def test_a_write_that_replaces_nothing_does_not_ask_to(budget_api) -> None:
+    with budget_api() as (origin, requests):
+        result = CliRunner().invoke(
+            app,
+            [
+                *("budgets", "set", "net_sales", "--grain", "month"),
+                *("--from", "2027-06", "--values", "900000", "--url", origin),
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    assert "replace" not in requests[0][2]
+
+
+def test_a_day_that_does_not_exist_is_usage_before_request(budget_api) -> None:
+    with budget_api() as (origin, requests):
+        result = CliRunner().invoke(
+            app,
+            [
+                *("budgets", "set", "net_sales", "--grain", "day"),
+                *("--from", "2027-02-29", "--values", "1", "--url", origin, "--json"),
+            ],
+        )
+    assert result.exit_code == 2, result.output
+    assert requests == []
+
+
+def test_owners_leaves_out_a_role_the_action_is_closed_to(shop: Path) -> None:
+    path = shop / "actions/set_budget.yml"
+    path.write_text(path.read_text().replace("owners: true", "owners: false"))
+    result = CliRunner().invoke(
+        app, ["budgets", "owners", "total_net_sales_excl_vat", "--json"]
+    )
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.output)
+    assert document["roles"] == ["admin"]
+    assert document["closed_roles"] == ["finance_budget_owner"]
+    assert [o["email"] for o in document["owners"]] == ["boss@example.com"]
+
+
+def test_owners_says_so_when_no_action_sets_the_target(shop: Path) -> None:
+    path = shop / "actions/set_budget.yml"
+    arguments = ["budgets", "owners", "total_net_sales_excl_vat"]
+    # An action that writes another type sets no target.
+    path.write_text(path.read_text().replace("records: budget", "records: annotation"))
+    for _ in range(2):
+        result = CliRunner().invoke(app, arguments)
+        assert result.exit_code == 0, result.output
+        assert "total_net_sales_excl_vat: no one can set it" in result.output
+        path.unlink(missing_ok=True)

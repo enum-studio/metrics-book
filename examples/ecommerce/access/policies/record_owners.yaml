@@ -4,7 +4,14 @@
 # from the catalog, label: tags left out. A tag `<key>:<team>` with a key in
 # owners_from names a team, and the role `<team>_budget_owner` writes the
 # records of every metric tagged so. A new team needs a tag in git and a role
-# assignment through People or `mb access`, never an edit here. Budgets are
+# assignment through People or `mb access`, never an edit here.
+# A tag may nest, as domain:sales.orders.returns does in the catalog's folders:
+# a role on a folder writes the records of every metric in it and below it. A
+# role name holds no dot, so a folder's dots are two underscores:
+# `sales_budget_owner`, `sales__orders_budget_owner` and
+# `sales__orders__returns_budget_owner` all write that metric's records. So a
+# team's name never holds two underscores in a row or ends with one: such a tag
+# names no one here, since its role could be another folder's. Budgets are
 # for people: a service account never holds this role, whatever it declares.
 # Cerbos runs with strict evaluation, so each attribute is checked for
 # presence and type first: a type or metric without them is written by no
@@ -26,5 +33,8 @@ derivedRoles:
               - expr: >-
                   R.attr.metric_tags.exists(tag, type(tag) == string
                   && R.attr.owners_from.exists(key, type(key) == string && size(key) > 0
-                  && tag.startsWith(key + ":") && size(tag) > size(key) + 1
-                  && tag.substring(size(key) + 1) + "_budget_owner" in P.roles))
+                  && tag.startsWith(key + ":") && tag.substring(size(key) + 1).matches(
+                  "^[a-z][a-z0-9]*(_[a-z0-9]+)*([.][a-z][a-z0-9]*(_[a-z0-9]+)*)*$")
+                  && P.roles.exists(role, role.endsWith("_budget_owner")
+                  && (tag.substring(size(key) + 1).replace(".", "__") + "__").startsWith(
+                  role.substring(0, size(role) - size("_budget_owner")) + "__"))))

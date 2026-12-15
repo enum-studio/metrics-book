@@ -6,7 +6,7 @@ import { ownersQuery } from "../ownership";
 
 type Props = { dataset: string; metric: string; current: boolean };
 
-/** The Budget tab, for a metric the owners answer says has a budget. */
+/** The Targets tab, for a metric the owners answer says takes a target. */
 export function BudgetTab(props: Props) {
   const me = useQuery(meQuery);
   // The owners read is for a person's own sign-in; nothing is asked of anyone else.
@@ -25,7 +25,7 @@ function SignedInBudgetTab({ dataset, metric, current }: Props) {
       aria-current={current ? "page" : undefined}
       className="tab"
     >
-      Budget
+      Targets
     </Link>
   );
 }

@@ -16,6 +16,7 @@ from writes_support import write
 
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError, load_project
+from metrics_book.project.owner_policies import owner_roles
 from metrics_book.semantic_rules.__main__ import main
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import Problem
@@ -35,8 +36,8 @@ def budget(root: Path) -> dict[str, Any]:
     return document
 
 
-def budget_problems(root: Path) -> list[Problem]:
-    return [p for p in findings(root) if p.code.startswith("budgets.")]
+def budget_problems(root: Path, area: str = "budgets") -> list[Problem]:
+    return [p for p in findings(root) if p.code.startswith(f"{area}.")]
 
 
 def test_the_template_budget_type_passes(declared: Path) -> None:
@@ -486,3 +487,232 @@ def test_a_split_key_bound_to_the_same_field_in_every_dataset_passes(
     # The bare copy has no plan contract, another refusal; this proves the binding only.
     codes = [problem.code for problem in budget_problems(declared)]
     assert "budgets.split_binding_conflict" not in codes
+
+
+def by_folder(root: Path) -> None:
+    """Every metric takes a target, set by the roles on its catalog folder."""
+    document = budget(root)
+    document["attach"]["metrics"] = "any"
+    document["owners_from"] = ["domain"]
+    document.pop("split_by", None)
+    write(root, BUDGET, document)
+
+
+def test_any_metric_takes_a_target_owned_by_its_folder(declared: Path) -> None:
+    by_folder(declared)
+    assert budget_problems(declared) == []
+    load_project(declared)
+
+
+def test_the_build_writes_out_the_metrics_any_names(declared: Path) -> None:
+    by_folder(declared)
+    catalog = json.loads(page_catalog_json(declared))
+    [compiled] = [t for t in catalog["record_types"] if t["name"] == "budget"]
+    listed = compiled["attach"]["metrics"]
+    names = [each["metric"] for each in listed]
+    shown = {
+        field.name: field.hidden
+        for block in read_repo(declared / "semantic")
+        if block.kind == "dataset"
+        for field in block.fields
+        if field.kind == "metric"
+    }
+    # A ratio takes a target too; a plan and a hidden metric take none.
+    assert {"average_order_value_excl_vat", "number_of_orders"} <= set(names)
+    assert all(not shown[name] and not name.startswith("plan_") for name in names)
+    assert len(names) == len(set(names))
+
+
+def test_a_folder_owner_needs_policies_that_match_folders(declared: Path) -> None:
+    # Policies from before folder roles match a team by its whole name, so a
+    # folder's role would set nothing: the check says so.
+    by_folder(declared)
+    for path in (OWNERS, RECORD_TYPE):
+        file = declared / path
+        text = file.read_text()
+        assert '.replace(".", "__")' in text
+        file.write_text(
+            text.replace('.replace(".", "__")', "").replace(
+                'role.endsWith("_budget_owner")',
+                'tag.substring(size(key) + 1) + "_budget_owner" in P.roles',
+            )
+        )
+    [problem] = outdated(declared)
+    assert 'record_owners.yaml budget_owner: .replace(".", "__")' in problem.value
+    assert 'record_type.yaml budget_owner output: .replace(".", "__")' in problem.value
+    # The same policies decide a team's flat tag, as they did.
+    document = budget(declared)
+    document["owners_from"] = ["budget"]
+    write(declared, BUDGET, document)
+    assert outdated(declared) == []
+
+
+@pytest.mark.parametrize(
+    "team", ["sales__orders", "sales_.orders", "sales..orders", "sales.", "Sales.a"]
+)
+def test_a_folder_whose_role_could_be_another_folders_is_refused(
+    declared: Path, team: str
+) -> None:
+    path = declared / SALES
+    text = path.read_text()
+    old = "  @tag('budget:finance')\n  metric number_of_orders {"
+    assert old in text
+    path.write_text(text.replace(old, old.replace("finance", team)))
+    [problem] = budget_problems(declared)
+    assert (problem.code, problem.field, problem.value) == (
+        "budgets.owner_tag_invalid",
+        "owners_from",
+        team,
+    )
+    assert "@tag('budget:sales.orders')" in problem.suggestion
+    assert owner_roles(team) == []
+
+
+def test_a_folders_roles_run_from_the_top_folder_to_its_own() -> None:
+    assert owner_roles("sales.orders.returns") == [
+        "sales_budget_owner",
+        "sales__orders_budget_owner",
+        "sales__orders__returns_budget_owner",
+    ]
+    assert owner_roles("sales_ops") == ["sales_ops_budget_owner"]
+
+
+def owned_action(root: Path, name: str = "set_budget", **keys: object) -> None:
+    path = root / "actions/set_budget.yml"
+    document = yaml.safe_load(path.read_text())
+    document.pop("owners", None)
+    document |= keys
+    (root / f"actions/{name}.yml").write_text(yaml.safe_dump(document))
+
+
+def action_roles(root: Path) -> dict[str, list[str]]:
+    actions = json.loads(page_catalog_json(root))["actions"]
+    assert not any("owners" in action for action in actions)
+    return {action["name"]: action["roles"] for action in actions}
+
+
+def test_owners_true_lets_every_owner_role_run_the_action(declared: Path) -> None:
+    # An owner holds a role no action file names, so the file names the owners.
+    def roles() -> list[str]:
+        return action_roles(declared)["set_budget"]
+
+    listed = ["admin"]
+    assert roles() == ["admin", "finance_budget_owner", "marketing_budget_owner"]
+    by_folder(declared)
+    assert budget_problems(declared) == []
+    path = declared / SALES
+    text = path.read_text()
+    old = "  @tag('domain:sales.orders')"
+    assert old in text
+    path.write_text(text.replace(old, "  @tag('domain:sales.orders.returns')", 1))
+    added = roles()
+    assert added[: len(listed)] == listed
+    assert {
+        "sales_budget_owner",
+        "sales__orders_budget_owner",
+        "sales__orders__returns_budget_owner",
+    } <= set(added)
+    assert all(role.endswith("_budget_owner") for role in added[1:])
+    assert len(added) == len(set(added))
+
+
+def test_an_action_runs_for_the_roles_it_names_and_nobody_else(declared: Path) -> None:
+    # A project closes its targets, or keeps an approval, by naming admin alone;
+    # an action on the same type that names the owners must not open it.
+    by_folder(declared)
+    owned_action(declared, "approve_budget", roles=["admin"])
+    owned_action(declared, "freeze_budget", roles=["admin"], owners=False)
+    owned_action(declared, owners=False)
+    before = action_roles(declared)
+    owned_action(declared, owners=True)
+    after = action_roles(declared)
+    assert after["approve_budget"] == after["freeze_budget"] == ["admin"]
+    assert {name for name in before if before[name] != after[name]} == {"set_budget"}
+
+
+def test_owners_true_needs_a_type_its_owners_edit(declared: Path) -> None:
+    path = declared / "actions/add_order_note.yml"
+    path.write_text(yaml.safe_dump(yaml.safe_load(path.read_text()) | {"owners": True}))
+    found = [p.code for p in budget_problems(declared, "actions")]
+    assert found == ["actions.owners_not_owned"]
+
+
+def test_a_connection_action_has_no_owners_to_open_it_to(declared: Path) -> None:
+    path = declared / "actions/add_order_note.yml"
+    document = yaml.safe_load(path.read_text()) | {
+        "owners": True,
+        "target": {"connection": "crm", "operation": "create_task"},
+    }
+    path.write_text(yaml.safe_dump(document))
+    found = [p.code for p in budget_problems(declared, "actions")]
+    assert "actions.owners_not_owned" in found
+
+
+def test_an_owner_role_no_action_names_is_a_warning(declared: Path) -> None:
+    path = declared / "actions/set_budget.yml"
+    document = yaml.safe_load(path.read_text())
+    del document["owners"]
+    roles = ["admin", "finance_budget_owner"]
+    path.write_text(yaml.safe_dump(document | {"roles": roles}))
+    [problem] = budget_problems(declared)
+    assert (problem.code, problem.severity, problem.value) == (
+        "budgets.owner_cannot_run",
+        "warning",
+        ["marketing_budget_owner"],
+    )
+    # An approval beside it neither takes the blame nor hides the gap.
+    for keys in ({}, {"owners": False}, {"roles": ["marketing_budget_owner"]}):
+        approval = document | {"roles": ["admin"]} | keys
+        (declared / "actions/approve_budget.yml").write_text(yaml.safe_dump(approval))
+        [problem] = budget_problems(declared)
+        assert problem.path.name == "set_budget.yml"
+    (declared / "actions/approve_budget.yml").unlink()
+    # Saying so closes the action on purpose.
+    path.write_text(yaml.safe_dump(document | {"roles": roles, "owners": False}))
+    assert budget_problems(declared) == []
+
+
+def test_a_listed_type_may_take_its_owners_from_the_folder(declared: Path) -> None:
+    # Every metric carries a domain: tag, so an unlisted one is no mistake.
+    document = budget(declared)
+    document["owners_from"] = ["domain"]
+    write(declared, BUDGET, document)
+    assert budget_problems(declared) == []
+
+
+def test_any_lets_a_metric_without_a_plan_split(declared: Path) -> None:
+    by_folder(declared)
+    document = budget(declared)
+    document["split_by"] = {"average_number_of_orders_per_customer": ["country"]}
+    write(declared, BUDGET, document)
+    assert budget_problems(declared) == []
+
+
+def test_any_still_asks_a_plan_to_carry_the_split(declared: Path) -> None:
+    by_folder(declared)
+    split_customers_by_country(declared)
+    codes = [problem.code for problem in budget_problems(declared)]
+    assert codes == ["budgets.split_not_in_plan"]
+
+
+def test_a_flat_team_keeps_its_spelling_under_the_policies_that_read_it(
+    declared: Path,
+) -> None:
+    # A project made before folder roles keeps its policies, which match
+    # ops__emea by its whole name: an upgrade alone refuses nothing it passed.
+    path = declared / SALES
+    text = path.read_text()
+    old = "  @tag('budget:finance')\n  metric number_of_orders {"
+    path.write_text(text.replace(old, old.replace("finance", "ops__emea")))
+    assert [p.code for p in budget_problems(declared)] == ["budgets.owner_tag_invalid"]
+    for name in (OWNERS, RECORD_TYPE):
+        file = declared / name
+        file.write_text(
+            file.read_text()
+            .replace('.replace(".", "__")', "")
+            .replace(
+                'role.endsWith("_budget_owner")',
+                'tag.substring(size(key) + 1) + "_budget_owner" in P.roles',
+            )
+        )
+    assert budget_problems(declared) == []

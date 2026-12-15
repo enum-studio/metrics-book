@@ -492,7 +492,7 @@ it("shows an area's question, owner, minutes, sum and tiers with six drivers and
   expect(main?.querySelector("h1")?.textContent).toBe("Profit");
   expect(main?.textContent).toContain("What is Profit?");
   expect(main?.textContent).toContain(
-    "Steered by Finance. 7 metrics, plus 2 plan metrics on the Budget tab.",
+    "Steered by Finance. 7 metrics, plus 2 plan metrics on the Targets tab.",
   );
   expect(main?.textContent).toContain("3 min read");
   expect(
@@ -778,7 +778,7 @@ it("shows an area page's values, plan metric count and truncation note without q
   });
   const main = document.querySelector("main");
   expect(main?.textContent).toContain(
-    "Steered by Finance. 7 metrics, plus 2 plan metrics on the Budget tab. 3 min read",
+    "Steered by Finance. 7 metrics, plus 2 plan metrics on the Targets tab. 3 min read",
   );
   expect(
     main?.querySelector("[data-tier=driver] li [data-guide-value]")

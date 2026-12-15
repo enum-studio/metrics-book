@@ -9,6 +9,7 @@ import { type DatasetCatalog, notFound, ServiceError } from "./query.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 import { grantShape } from "../access/database-access.js";
 import {
+  actionResource,
   RECORD_GRAINS,
   type CatalogRecordType,
 } from "../access/page-catalog.js";
@@ -60,7 +61,22 @@ export const metricBudget = z.object({
   record_type: z.string(),
   grains: z.array(z.enum(RECORD_GRAINS)),
   split_by: z.array(z.string()),
+  /**
+   * How a target reads, from the metric's rollup: tag. A rollup:sum metric
+   * reaches an amount over the period; every other one holds a level, which
+   * is never spread over days or added up.
+   */
+  kind: z.enum(["amount", "level"]),
+  /** The decimals a target keeps, as the record type's value field declares. */
+  scale: z.number().int(),
+  /** The metric tag keys whose values name the teams that set it. */
+  owners_from: z.array(z.string()),
   can_set: z.boolean(),
+  /**
+   * The person's role may write the target, but no set_budget action lets them:
+   * it is kept for other roles, or the project has none.
+   */
+  owner_closed: z.boolean(),
 });
 export const metricOwnerRead = metricOwnersAnswer
   .extend({ budget: metricBudget.nullable() })
@@ -126,16 +142,22 @@ export function createMetricBudget(
    * period type that lists the metric's node. can_set asks Cerbos the question
    * a record write asks, on the input the record store builds for that write
    * from the bare name a record holds, and counts an allow only when an owner
-   * or admin role explains it, as the record store does. Impersonation is read
-   * only, so it sets nothing, as the write refuses it.
+   * or admin role explains it, as the record store does. It also asks whether
+   * the person may run set_budget, which a project can keep for fewer people,
+   * and owner_closed says when that alone stops an owner.
+   * Impersonation is read only, so it sets nothing, as the write refuses it.
    */
   return async function budgetOf(
     client: Pick<Pool, "query">,
     person: Principal,
     metric: string,
   ): Promise<z.infer<typeof metricBudget> | null> {
-    const { rows } = await client.query<{ name: string; dataset: string }>(
-      `select name,dataset from catalog_node where id='metric:' || $1 and kind='metric'`,
+    const { rows } = await client.query<{
+      name: string;
+      dataset: string;
+      additive: boolean;
+    }>(
+      `select name,dataset,coalesce(attrs->'tags' ? 'rollup:sum',false) as additive from catalog_node where id='metric:' || $1 and kind='metric'`,
       [metric],
     );
     const node = rows[0];
@@ -161,8 +183,13 @@ export function createMetricBudget(
       record_type: declared.name,
       grains: [...(declared.attach.grains ?? RECORD_GRAINS)],
       split_by: [...(declared.split_by?.[node.name] ?? [])],
+      kind: node.additive ? ("amount" as const) : ("level" as const),
+      scale:
+        declared.fields.find((field) => field.name === "value")?.scale ?? 0,
+      owners_from: [...declared.owners_from],
     };
-    if (person.impersonation) return { ...block, can_set: false };
+    if (person.impersonation)
+      return { ...block, can_set: false, owner_closed: false };
     const { resource } = await recordWriteInput(
       client,
       records,
@@ -173,11 +200,26 @@ export function createMetricBudget(
       allowed: false,
       outputs: [],
     };
+    const owns =
+      decision.allowed &&
+      matchedOwnerRoles(person.roles, decision.outputs).length > 0;
+    const action = records.actions.find(
+      ({ name, target }) =>
+        name === "set_budget" &&
+        "records" in target &&
+        target.records === declared.name,
+    );
+    const runs =
+      action !== undefined &&
+      (
+        await authorizeInChunks(authorizer, person, "run", [
+          actionResource(action),
+        ])
+      ).every(Boolean);
     return {
       ...block,
-      can_set:
-        decision.allowed &&
-        matchedOwnerRoles(person.roles, decision.outputs).length > 0,
+      can_set: owns && runs,
+      owner_closed: owns && !runs,
     };
   };
 }

@@ -79,7 +79,7 @@
     font-weight: 400;
   }
 
-  .data-matrix tbody tr:last-child > :is(th, td) {
+  .data-matrix tbody:last-child tr:last-child > :is(th, td) {
     border-bottom: 0;
   }
 

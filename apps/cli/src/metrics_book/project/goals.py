@@ -384,8 +384,10 @@ def load_goal_file(
     for write_definition in load_writes(root):
         if write_definition.folder == "records" and write_definition.name == "budget":
             listed = write_definition.document.get("attach", {}).get("metrics", [])
+            # Goals read a budget from plan_<metric>. Where every metric takes a
+            # target, one without a plan keeps its level in the plan file.
             budget.update(
-                metrics
+                {name for name in metrics if f"plan_{name}" in metrics}
                 if listed == "any"
                 else (name.rsplit(".", 1)[-1] for name in listed)
             )

@@ -83,9 +83,9 @@ No. Every mask is computed by the API before a result is kept, sent or stored. T
 
 ## Plan and explain the numbers
 
-### Who can set a budget?
+### Who can set a target?
 
-The budget owners of the team its `budget:` tag names, and admins. See [Budgets](/docs/features/budgets/).
+The target owners its team tag or its folder names, and admins. See [Budgets](/docs/features/budgets/).
 
 ### Does a note change the number?
 
