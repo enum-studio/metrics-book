@@ -9,6 +9,10 @@ required-version = ">=0.12.8"
 exclude-newer = "24 hours"
 # DuckDB 2.0 waits on dlt and dbt-duckdb (docs/specs/2026-10-25-open-data-stack.md, Versions).
 constraint-dependencies = ["duckdb<2"]
+# Every orjson release up to 3.13.0 has open memory-safety advisories. Only dlt
+# asks for it, and metrics_book/dlt_json.py makes dlt use simplejson instead.
+# Remove both once a fixed orjson is out (docs/decisions/dependencies.md).
+exclude-dependencies = ["orjson"]
 
 [tool.uv.workspace]
 members = ["apps/cli", "stack/runner"]

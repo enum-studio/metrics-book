@@ -1,3 +1,6 @@
+import metrics_book.dlt_json  # noqa: F401
+
+# isort: split
 import json
 import logging
 import os

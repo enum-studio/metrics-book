@@ -359,6 +359,9 @@ def observe_sync_state(
             suggestion="Resolve retained work or retire old packages through dlt.",
         )
     os.chdir("/")
+    import metrics_book.dlt_json  # noqa: F401
+
+    # isort: split
     import dlt
     from dlt.common.exceptions import DltException
 
