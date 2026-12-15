@@ -11,6 +11,9 @@ it("formats dates, durations, bytes and micro-dollars consistently", () => {
   expect(dateTime("2026-11-02T19:33:00Z")).toBe("2 Nov 2026, 19:33");
   expect(duration(29400)).toBe("29.4 s");
   expect(duration(610)).toBe("610 ms");
+  expect(duration(466_700)).toBe("7 min 47 s");
+  expect(duration(120_000)).toBe("2 min");
+  expect(duration(5_400_000)).toBe("1 h 30 min");
   expect(bytes(241123328)).toBe("230 MiB");
   expect(money(5000000)).toBe("$5.00");
 });

@@ -476,13 +476,20 @@ export function columnUnrecorded(
   );
 }
 
-/** The flags of dbt columns, by `<model>.<column>` folded. */
+/**
+ * The flags of dbt columns, by `<model>.<column>` folded. With two runs in
+ * force a column keeps the flags of both: one run's may count for its model
+ * alone where the other's counts for every column of the name (flagCounts).
+ */
 export function dbtColumnFlags(
   flags: readonly RunFlag[],
 ): Map<string, LineageFlag[]> {
-  return new Map(
-    flags
-      .filter((flag) => flag.nodeId.startsWith("dbt_column:"))
-      .map((flag) => [flag.column, flag.flags]),
-  );
+  const found = new Map<string, LineageFlag[]>();
+  for (const flag of flags)
+    if (flag.nodeId.startsWith("dbt_column:"))
+      found.set(flag.column, [
+        ...(found.get(flag.column) ?? []),
+        ...flag.flags,
+      ]);
+  return found;
 }

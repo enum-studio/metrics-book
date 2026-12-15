@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { dbtColumnFlags } from "./lineage-flags.js";
+import { lineageFlags } from "./lineage-untagged.js";
 import { boundPlan } from "./query-masking.js";
 
 type Catalog = Parameters<typeof boundPlan>[0];
@@ -140,6 +142,25 @@ it("counts a lock the lineage step did not carry down in every model of its name
     field: "stg.email",
   });
   await expect(bind(upstream, reads("id"))).resolves.toBeDefined();
+});
+
+it("keeps the locks of both runs while a switch is pending", async () => {
+  // The served run locks stg.email by name; the pending one, for stg alone.
+  const flag = (carried?: string) => ({
+    nodeId: "dbt_column:stg.email",
+    column: "stg.email",
+    flags: lineageFlags("stg.email", ["pii"], { pii: { carried } }),
+  });
+  for (const runs of [
+    [flag(), flag("down")],
+    [flag("down"), flag()],
+  ]) {
+    const both = recording({ stg: ["email"], fct: ["email"] });
+    both.lineage.set("email", dbtColumnFlags(runs).get("stg.email") ?? []);
+    await expect(bind(both, reads("email", "fct"))).rejects.toMatchObject({
+      field: "stg.email",
+    });
+  }
 });
 
 it("reads a relation as the model it is served as, and by name where no run says", async () => {

@@ -60,8 +60,8 @@ function exampleUsage(range: Usage["range"]): Usage {
 
 const EXAMPLE_CHECKS = [
   ["api", "The API must answer /health.", true],
-  ["anfra", "SemanticEngine.status must be healthy.", true],
-  ["postgres", "Postgres must answer a real statement.", true],
+  ["anfra", "The query engine must answer.", true],
+  ["postgres", "The app database must answer a query.", true],
   ["warehouse.publication", "Recorded warehouse checks must pass.", true],
 ].map(([field, rule, value]) => ({
   code: "ops_health",
@@ -96,6 +96,7 @@ export default function DemoOperations() {
       <div className="ops-slowest">
         <Slowest
           title="Slowest pipeline steps"
+          window="Latest run, 26 Nov 2026, 07:30"
           measure="wall_ms"
           items={[
             step("Build the warehouse", "dbt_build", 194_000),
@@ -104,6 +105,7 @@ export default function DemoOperations() {
         />
         <Slowest
           title="Slowest queries"
+          window="Since the latest run, last 2 hours"
           measure="p95_ms"
           items={[
             step("Ecommerce profit", "dataset", 182),
