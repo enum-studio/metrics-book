@@ -3521,7 +3521,10 @@ from runtime resolution to the merge.
   inherits a tag through column lineage at runtime, so the runner, the image
   build and `mb check` read the same tags. A semantic field still takes the
   tags of the columns it references, and every tag of its mart when a
-  reference cannot be resolved.
+  reference cannot be resolved. A model's dimension that writes no definition
+  takes the tags of the column of its own name, since 15 December 2026, where
+  the linked mart holds exactly that one: the pinned anfra compiles it to that
+  column, which `bare-dimension_security_test.ts` checks on each new pin.
 - **`mb check` at merge is the guard.** Masking is only as complete as the
   tags in git. The `policy_tags` check compiles the project offline and traces
   every model with sqlglot. It refuses a column whose lineage reaches a column

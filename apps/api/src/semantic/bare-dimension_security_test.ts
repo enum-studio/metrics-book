@@ -41,18 +41,19 @@ afterAll(() => {
   anfra.close();
 });
 
-const compiled = async (dimension: string) =>
-  (
-    await anfra.engine.compile({
-      dataset: "ecommerce_sales",
-      aql: `explore { dimensions { x: ${ORDERS}.${dimension} } }`,
-    })
-  ).sql;
+/** The plan's SQL without its comments, which name the field asked for. */
+const compiled = async (dimension: string) => {
+  const { sql } = await anfra.engine.compile({
+    dataset: "ecommerce_sales",
+    aql: `explore { dimensions { x: ${ORDERS}.${dimension} } }`,
+  });
+  return sql.replace(/^--.*\n/gmu, "");
+};
 
 it("reads a dimension without a definition as the column of its own name, and nothing else", async () => {
   const bare = await compiled("sales_channel");
   expect(bare).toContain('"sales_channel"');
-  // Byte for byte the plan of the dimension that names the column.
+  // Byte for byte the SQL of the dimension that names the column.
   expect(bare).toBe(await compiled("zz_defined"));
 });
 

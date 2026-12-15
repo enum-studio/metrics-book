@@ -7,6 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+A dimension written without a `definition` keeps only the policy tags of the
+column of its own name, which is the column it reads. It used to take every tag
+of its model, so one tagged column hid every count and share built on the
+model's other columns from readers who see the tag masked. This applies after
+the next catalog sync.
+
 A table's Total row can cover the rows it shows: `totals: rows`. Each metric is
 worked out again over those rows, by one query per dataset narrowed to their
 keys, so a rate or a distinct count over the rows is right, and the row is

@@ -53,6 +53,8 @@ class AmlField:
     start_line: int  # 1-based: its first @tag line, or its keyword line
     end_line: int  # 1-based: its closing brace
     model: str | None = None  # a dimension declared by a dataset
+    # It writes no `definition` at all; an empty one is None above, and not bare.
+    bare: bool = False
 
 
 # The type: values of a standalone Relationship block, and the `relationship` entry
@@ -487,6 +489,7 @@ class Parser:
             start_line=first.line,
             end_line=close.line,
             model=self.scalar(properties, "model", "word"),
+            bare="definition" not in properties,
         )
 
     def end(self, properties: dict[str, list[Token]], key: str) -> tuple[str, str]:

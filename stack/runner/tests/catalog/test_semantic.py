@@ -138,6 +138,47 @@ def test_measures_metric_references_and_mart_aliases(tmp_path: Path) -> None:
     assert len(upstream.edges) == 0
 
 
+def test_a_dimension_without_a_definition_reads_the_column_of_its_name(
+    tmp_path: Path,
+) -> None:
+    semantic = tmp_path / "semantic"
+    semantic.mkdir()
+    (semantic / "sales.model.aml").write_text("""Model orders {
+      table_name: 'marts.fact'
+      dimension amount { type: 'number' }
+      dimension Id { type: 'text' }
+      dimension gone { type: 'text' }
+      dimension id { definition: @sql ;; }
+      measure total { type: 'number' }
+    }""")
+    upstream = Graph(
+        [
+            Node("dbt_model:fact", "dbt_model", "mart", "fact"),
+            Node("dbt_column:fact.amount", "dbt_column", "mart", "amount"),
+            Node("dbt_column:fact.id", "dbt_column", "mart", "id"),
+            Node("dbt_column:fact.total", "dbt_column", "mart", "total"),
+        ]
+    )
+
+    def reads(graph: Graph) -> set[tuple[str, str]]:
+        return {
+            (edge.child_id, edge.parent_id)
+            for edge in graph.edges
+            if edge.parent_id.startswith("dbt_column:")
+        }
+
+    # Only the one whose name is a column, written the same way. An empty
+    # definition is not a missing one.
+    assert reads(read_semantic(tmp_path, upstream)) == {
+        ("dimension:orders.amount", "dbt_column:fact.amount")
+    }
+    assert reads(read_semantic(tmp_path)) == set()
+    fields = {f.name: f for b in read_repo(semantic) for f in b.fields}
+    assert {name for name, each in fields.items() if each.bare} == {
+        "amount", "Id", "gone", "total",
+    }  # fmt: skip
+
+
 def test_dimension_description_sections_keep_their_shape() -> None:
     assert description_attrs("""Where the order was placed. Includes stores.
 **Aliases:** Sales channel, Order channel
