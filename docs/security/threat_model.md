@@ -6612,6 +6612,11 @@ guard in Phase 7.
     connection may open only the generation's staging folder and its own work
     folder, has external access and extension loading off, and its configuration
     locked, before any statement reads a file.
+    One statement runs before that: it writes a Parquet file of no rows into the
+    work folder, which lets DuckDB read a mart of one file on every thread. The
+    child's environment is `PATH` and the image's `DUCKDB_JE_MALLOC_CONF`. A
+    writer that ran out of memory or died is started once more, with one table on
+    one thread, within the same deadline and under the same checks.
   - Its output is untrusted. The worker opens it without following links,
     requires a regular file with one link, uid 1000's, of the size it reported,
     and copies it into the sealed staging folder through the same bounded copy

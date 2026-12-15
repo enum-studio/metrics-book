@@ -105,7 +105,7 @@ def build(request: dict[str, Any]) -> None:
         while not stop.wait(BEAT_SECONDS):
             size = 0
             for item in work.iterdir():
-                # DuckDB removes its log and its spilled files as it goes.
+                # DuckDB removes its log as it goes.
                 with suppress(FileNotFoundError):
                     size += item.stat().st_size if item.is_file() else 0
             if size != before:

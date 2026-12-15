@@ -79,8 +79,9 @@ EXIT_SECONDS = 30
 # The jobs image's allocator policy: without it DuckDB keeps memory it has freed,
 # outside its own limit (docs/decisions/runner.md).
 ALLOCATOR = "DUCKDB_JE_MALLOC_CONF"
-# How a writer ends that ran out of memory: DuckDB's own limit, or the kernel's.
-OUT_OF_MEMORY = ("OutOfMemoryException", "crashed")
+# How a writer ends that ran out of memory: DuckDB's own limit, or the kernel's,
+# which looks like any other death.
+WRITTEN_AGAIN = ("OutOfMemoryException", "crashed")
 REPLY_MAX_BYTES = 16 * 1024 * 1024
 
 
@@ -296,8 +297,8 @@ def last_line(descriptor: int, watch: Callable[[], None], seconds: float) -> byt
             if time.monotonic() - started > seconds:
                 raise refused(
                     "deadline",
-                    f"The table writer ends within {round(seconds)} seconds, set by "
-                    "the size of the marts' Parquet.",
+                    "The table writer ends within the time the size of the marts' "
+                    "Parquet gives it, a second attempt included.",
                 )
             if not selector.select(1):
                 continue
@@ -397,11 +398,11 @@ def built(
         try:
             message = converse({**request, "alone": False}, watch, seconds)
         except WarehouseRefusal as error:
-            if error.value not in OUT_OF_MEMORY:
+            if error.value not in WRITTEN_AGAIN:
                 raise
             logging.getLogger(__name__).warning(
-                "served_tables_out_of_memory (%s): writing again, one table on one "
-                "thread",
+                "served_tables_written_again (%s): the writer ran out of memory or "
+                "died; now one table on one thread",
                 error.value,
             )
             left = seconds - (time.monotonic() - started)

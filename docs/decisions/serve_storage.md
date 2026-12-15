@@ -80,10 +80,23 @@ writer makes a Parquet file of no rows in its own folder, and `lake.view_sql`
 names it beside a mart's only file. It goes with that folder, and the views anfra
 may read do not name it.
 
+Publishing 81 marts, 5.8 GB of Parquet, on a shared server with 12 CPUs, the first
+two rows in a 14 GB container:
+
+| Publish of | Before | Now | Peak memory now |
+|---|---|---|---|
+| every mart rebuilt | 367 s | 170 s | 8.9 GB |
+| one small mart rebuilt | 384 s | 151 s | 8.9 GB |
+| the same marts, 2 CPUs and 2.5 GB | not measured | 350 s | 1.9 GB |
+
+Memory and disk did not change: 8.8 GB at the peak before, and a table file of 7.7
+to 7.8 GB for each kept run.
+
 A thread holds a row group of every column of the table it writes, so more threads
 and more tables at once need more memory. `serve_tables_child.shares` allows 256 MB
 of DuckDB's limit for each: at 1.5 GB, which an 8 GB server gives, that is three
-tables at once on two CPUs, and one table on six CPUs or more. That was enough for
+tables at once on two CPUs, and from four CPUs on one table at a time, on at most
+six threads. That was enough for
 marts of 90 and 200 columns, half of them short text. Marts of 90 columns of 32
 characters still ran out, within a second, so a writer that does, or that the kernel
 kills, is started again with one table on one thread, and that built them. 200 such
