@@ -1578,8 +1578,12 @@ file and grants no read or write operation.
   person hold any admin action. It opens nothing: the start decides again, for
   that person alone, under the access state lock. A reader without the
   `impersonate` action, or not in a browser session, reads `not_permitted` for
-  everyone and learns nothing about who is an admin. Equal grants are asked
-  about once, four at a time, and a Cerbos failure refuses the list.
+  everyone, and the field tells it nothing more. Equal grants are asked about
+  once, four at a time and at most 50 a page, so a policy that names one person
+  by id can make the list wrong for that grant, never the start. Past the limit,
+  or when Cerbos or a policy file gives no answer, the rest read `undecided`:
+  the list still opens, so an admin can suspend someone, and only the start
+  can tell.
   An unverified denial is a claim, not proof of who owns that address. Only admin people can read their addresses. The daily retention
   job replaces denied person sign-in addresses older than 90 days when no
   user row owns the address. Each row receives an independent random 64-hex

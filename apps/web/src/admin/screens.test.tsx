@@ -1170,7 +1170,10 @@ it("impersonates from the row in one click, without opening the person", async (
   };
   api.use(answer);
   try {
-    await openPeople([person("act@example.com", { id: "act" })]);
+    // Undecided by the list is the start's to decide, so the button works.
+    await openPeople([
+      person("act@example.com", { id: "act", impersonate: "undecided" }),
+    ]);
     press("Impersonate act@example.com");
     const refusal = () => document.querySelector("main [role=alert]");
     await until(() => refusal() !== null);

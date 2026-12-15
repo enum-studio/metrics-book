@@ -84,6 +84,7 @@ const IMPERSONATE = [
   "suspended",
   "no_account",
   "no_access",
+  "undecided",
   "not_permitted",
 ] as const;
 type Impersonate = (typeof IMPERSONATE)[number];
@@ -98,7 +99,7 @@ export const peoplePage = z.object({
       impersonate: z
         .enum(IMPERSONATE)
         .describe(
-          "Whether the reader can impersonate this person now, or why not: yourself, admin (holds any admin action), suspended, no_account (never let in), no_access (no role now), not_permitted (the reader may impersonate nobody, or is not signed in through the browser). The start decides again.",
+          "Whether the reader can impersonate this person now, or why not: yourself, admin (holds any admin action), suspended, no_account (never let in), no_access (no role now), undecided (the list could not ask, so only the start can tell), not_permitted (the reader may impersonate nobody, or is not signed in through the browser). The start decides again.",
         ),
       access_now: z.enum(["allow", "deny"]).nullable(),
       roles: z.array(z.string()),
@@ -165,6 +166,12 @@ export const TAG_READER_LIMIT = 200;
 /** Most different grants one answer asks Cerbos about, a few at a time. */
 const TAG_GRANT_LIMIT = 400;
 const GRANT_BATCH = 4;
+/**
+ * Most different grants one page of the people list asks about. Each takes a
+ * plan per admin action, and the plans share their slots with every data
+ * request, so whoever is past it is `undecided`.
+ */
+const IMPERSONATE_GRANT_LIMIT = 50;
 export const policyTagPeople = z.object({
   /** People who can sign in and see the tag's real values. */
   people: z.array(
@@ -213,8 +220,8 @@ export const heldRoles =
  * itself asks (auth/impersonation-target.ts). People who hold the same roles
  * and attributes are asked about once, a few grants at a time, so a policy
  * that names one person by id shows only at the start, which asks about that
- * person alone. An answer Cerbos cannot give fails the read, as it would fail
- * the start.
+ * person alone. A plan Cerbos cannot give, or a policy file nobody can read,
+ * leaves the rest undecided: an admin still needs the list, to suspend someone.
  */
 async function impersonateAnswers(
   rules: ImpersonationRules,
@@ -253,18 +260,22 @@ async function impersonateAnswers(
         client_id: null,
       });
   });
-  const admins = new Set<string>();
-  const isAdmin = adminTarget(rules);
-  const grants = [...asked];
-  for (let start = 0; start < grants.length; start += GRANT_BATCH)
-    await Promise.all(
-      grants.slice(start, start + GRANT_BATCH).map(async ([key, target]) => {
-        if (await isAdmin(target)) admins.add(key);
-      }),
-    );
+  const answers = new Map<string, Impersonate>();
+  const grants = [...asked].slice(0, IMPERSONATE_GRANT_LIMIT);
+  try {
+    const isAdmin = adminTarget(rules);
+    for (let start = 0; start < grants.length; start += GRANT_BATCH)
+      await Promise.all(
+        grants.slice(start, start + GRANT_BATCH).map(async ([key, target]) => {
+          answers.set(key, (await isAdmin(target)) ? "admin" : "allowed");
+        }),
+      );
+  } catch {
+    // Whoever has no answer yet is undecided. The start says what is wrong.
+  }
   return people.map(
     ({ grant }, position) =>
-      known[position] ?? (admins.has(shapeKey(grant)) ? "admin" : "allowed"),
+      known[position] ?? answers.get(shapeKey(grant)) ?? "undecided",
   );
 }
 

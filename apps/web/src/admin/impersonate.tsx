@@ -7,8 +7,13 @@ import { BUTTON } from "./ui";
 
 type Answer = Person["impersonate"];
 
-/** The api's answer in words, for everyone it lists that cannot be impersonated. */
-const REASONS: Readonly<Record<Exclude<Answer, "allowed">, string>> = {
+/**
+ * The api's answer in words, for everyone it lists that cannot be
+ * impersonated. Someone `undecided` gets the button: the start decides.
+ */
+const REASONS: Readonly<
+  Record<Exclude<Answer, "allowed" | "undecided">, string>
+> = {
   yourself: "This is you.",
   admin: "An admin cannot be impersonated.",
   suspended: "A suspended person cannot be impersonated.",
@@ -42,10 +47,11 @@ export function ImpersonateButton({
   const id = entry.person?.id;
   if (answer === null || answer === "not_permitted") return null;
   const name = `Impersonate ${entry.email}`;
-  if (answer !== "allowed" || id == null)
+  const open = answer === "allowed" || answer === "undecided";
+  if (!open || id == null)
     return (
       <Hint about={name} action="Impersonate">
-        {REASONS[answer === "allowed" ? "no_account" : answer]}
+        {REASONS[open ? "no_account" : answer]}
       </Hint>
     );
   return (

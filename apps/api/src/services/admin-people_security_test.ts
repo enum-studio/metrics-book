@@ -462,15 +462,26 @@ it("says whom the reader can impersonate by the start's own rules, and nothing t
   ])
     expect(new Set(Object.values(found))).toEqual(new Set(["not_permitted"]));
   expect(asked).not.toHaveBeenCalled();
-  // A decision Cerbos cannot give refuses the list, never offers someone.
-  await expect(
-    answers(
-      peopleWith(cerbos, {
-        authorizer: {
-          ...cerbos,
-          hasAdminPermission: () => Promise.reject(new AuthorizerUnavailable()),
-        },
-      }),
-    ),
-  ).rejects.toMatchObject({ status: 503 });
+  // Without a plan, or with a policy file nobody can read, the list still opens
+  // and calls nobody allowed. What needs no plan is still said.
+  for (const broken of [
+    {
+      authorizer: {
+        ...cerbos,
+        hasAdminPermission: () => Promise.reject(new AuthorizerUnavailable()),
+      },
+    },
+    {
+      adminActions: () => {
+        throw new Error("unreadable policy");
+      },
+    },
+  ])
+    expect(await answers(peopleWith(cerbos, broken))).toMatchObject({
+      "admin@example.com": "yourself",
+      "i-plain@example.com": "undecided",
+      "i-admin@example.com": "undecided",
+      "i-banned@example.com": "suspended",
+      "i-none@example.com": "no_access",
+    });
 });
