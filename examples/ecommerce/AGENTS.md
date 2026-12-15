@@ -819,6 +819,12 @@ Phase 9 owns the laptop VictoriaMetrics ops/read proxy.
 
 ### After a deploy
 
+A first deploy is not finished until monitoring runs. The stack starts without
+it, because a person installs its collector as root. Give that person the
+commands of step 9 in `/docs/deploy/vm/`, then run `mb ops doctor` and
+`mb verify --first-deploy`. Report every check that fails or did not run, and
+never leave monitoring out of the handover because the pages already work.
+
 Before merging, run `mb verify-baseline --url URL`. It writes private numbers to
 `.metrics_book/state/verify_baseline.json`, which git ignores.
 After deploying, run `mb verify --url URL --sha SHA --baseline .metrics_book/state/verify_baseline.json --pr-body FILE`.

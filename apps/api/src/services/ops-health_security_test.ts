@@ -53,6 +53,7 @@ let scheduled = false;
 let futureObserved = false;
 let malformedDeadlines = false;
 let inventoryFailed = 0;
+let corePattern: string | null = null;
 let crashDumpSettings: { dumpable: number; handler: number } | null = {
   dumpable: 0,
   handler: 0,
@@ -280,6 +281,7 @@ let origin: URL;
 const health = (url: URL | null = origin) =>
   createOpsHealth({
     externalCheckUrl: null,
+    corePattern: () => Promise.resolve(corePattern),
     pool,
     act,
     engine: fixture.engine,
@@ -379,6 +381,7 @@ afterEach(async () => {
   malformedDeadlines = false;
   inventoryFailed = 0;
   crashDumpSettings = { dumpable: 0, handler: 0 };
+  corePattern = null;
   observedAge = 1;
   deadlineOffset = 600;
   extraSchedule = null;
@@ -1033,7 +1036,7 @@ it.each(["stale", "future", "missing"])(
       passed: false,
       evidence: mode === "missing" ? "missing" : "stale",
       value: null,
-      suggestion: "mb ops doctor",
+      suggestion: stringMatcher,
     });
   },
 );
@@ -1103,9 +1106,9 @@ it.each([
       value,
       passed,
       evidence: "measured",
-      rule: "kernel.core_pattern must not hand cores to a program or socket (| or @).",
+      rule: "The server must write crash dumps to a file, never hand them to another program or socket.",
       suggestion:
-        "On the host run `sudo systemctl disable --now apport.service`, put `kernel.core_pattern = core` and `fs.suid_dumpable = 0` in /etc/sysctl.d/90-metrics-book.conf, then run `sudo sysctl --system`",
+        "On the server run `sudo systemctl disable --now apport.service`, put `kernel.core_pattern = core` and `fs.suid_dumpable = 0` in /etc/sysctl.d/90-metrics-book.conf, then run `sudo sysctl --system`",
     });
   },
 );
@@ -1143,6 +1146,45 @@ it.each(["stale", "failed"])(
     });
   },
 );
+it.each(["missing", "stale"])(
+  "an unsafe kernel pattern fails crash dumps without %s host evidence",
+  async (mode) => {
+    if (mode === "stale") inventoryAge = 121;
+    corePattern = "|/usr/share/apport/apport %p";
+    expect(
+      field(
+        await health(mode === "missing" ? null : origin).doctor(
+          await person(["ops_reader"]),
+        ),
+        "crash_dumps",
+      ),
+    ).toMatchObject({
+      passed: false,
+      evidence: "failed",
+      value: "core_pattern=handler",
+    });
+  },
+);
+it.each(["core", null])(
+  "a kernel pattern of %s cannot pass crash dumps without host evidence",
+  async (pattern) => {
+    corePattern = pattern;
+    expect(
+      field(
+        await health(null).doctor(await person(["ops_reader"])),
+        "crash_dumps",
+      ),
+    ).toMatchObject({ passed: false, evidence: "missing", value: null });
+  },
+);
+it("a passed scheduled run still fails while its deadline cannot be read", async () => {
+  await greenDoctor();
+  const check = field(
+    await health(null).doctor(await person(["ops_reader"])),
+    "schedule.chain",
+  );
+  expect(check).toMatchObject({ passed: false, evidence: "missing" });
+});
 it("failed collector evidence agrees with host inventory", async () => {
   inventoryFailed = 1;
   const report = await health().doctor(await person(["ops_reader"]));

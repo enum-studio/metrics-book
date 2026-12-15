@@ -400,6 +400,22 @@ it("counts each query and model wall once", async () => {
   expect(JSON.stringify(report)).not.toContain("PRIVATE");
   expect(JSON.stringify(report)).not.toContain("source_proof");
 });
+it("a run's steps include publishing and lineage, longest first", async () => {
+  const id = await seed(1, { job: "chain" });
+  await step(id, "publish", "publish", 900);
+  await step(id, "lineage", "lineage", 500);
+  await step(id, "model.shop.orders", "dbt_model", 700);
+  await step(id, "dbt build", "dbt_build", 5000);
+  const report = await work.run(reader, id);
+  expect(
+    report.items
+      .filter((item) => item.values.wall_ms !== undefined)
+      .filter((item) =>
+        ["publish", "lineage", "dbt_model", "dbt_build"].includes(item.kind),
+      )
+      .map((item) => item.kind),
+  ).toEqual(["publish", "dbt_model", "lineage"]);
+});
 it("real Cerbos denial prevents evidence reads", async () => {
   const viewer = await person(["viewer"]);
   const blocked = context(reader.principal);

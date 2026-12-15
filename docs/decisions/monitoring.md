@@ -398,6 +398,28 @@ the maximum summed monitoring working set exceeds 450.0 MB or monitors OOM
 on the real VM, or the profile needs a reliable in-VM alert for a monitor's
 own death.
 
+## Tell monitoring that was never turned on from an outage
+
+Compose always gives the api `VICTORIAMETRICS_URL`, so the setting alone does
+not say whether the monitoring profile ever ran. The api reports `missing`, not
+`failed`, only when both hold: the monitoring host's name does not resolve, and
+no read of `/metrics` was ever audited. VictoriaMetrics scrapes `/metrics` with
+its own key and every read is audited, so one row proves it ran here. If that
+row cannot be read, the api assumes an outage. A refused connection, a timeout
+or a wrong answer is always an outage.
+
+Both states fail the doctor. Only the evidence and the next step differ, so
+`mb verify` refuses either one. The Ops screen folds the checks that depend on
+monitoring into its row and names each, and never folds one that found a fault.
+
+The doctor also reads `/proc/sys/kernel/core_pattern`, which a container shares
+with its host. Without fresh collector evidence, a pattern starting with `|` or
+`@` fails `crash_dumps` as a fault. A safe pattern never passes it: passing
+still needs the collector's evidence.
+
+This stops being right when audit events expire, because a stack whose
+monitoring stopped long ago would then read as never set up.
+
 ## Read container usage through the existing host unit
 
 The host inventory unit runs every 60 seconds. It now also reads Docker CLI
