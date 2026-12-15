@@ -178,6 +178,7 @@ export default function Table(props: BlockProps) {
             ]),
           ),
         }),
+      resetScroll: false,
     });
   };
   const large = useLargeView();

@@ -1432,9 +1432,14 @@ it("draws the trend zoomable with its comparison and scope, and switches to a ta
   expect(buttons[0]?.getAttribute("aria-pressed")).toBe("true");
   const table = buttons[1];
   if (!(table instanceof HTMLButtonElement)) throw new Error("no Table button");
-  act(() => {
+  const jump = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  await act(async () => {
     table.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  // The reader stays where the trend is.
+  expect(jump).not.toHaveBeenCalled();
+  jump.mockRestore();
   expect(block("trend").querySelector("[data-line]")).toBeNull();
   expect(router.state.location.search).toEqual({
     "trend.0.0.view": "table",

@@ -456,6 +456,7 @@ export default function Trend(props: BlockProps) {
           ...previous,
           [viewKey]: next === "table" ? "table" : undefined,
         }),
+      resetScroll: false,
     });
   };
   const descriptors = usePageMetricDescriptors(usePageViewer(true));
