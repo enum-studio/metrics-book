@@ -6761,16 +6761,22 @@ guard in Phase 7.
   refused (`PARTIAL_BUILD_MART_UNSERVED`), and a link, FIFO or foreign file a
   step plants where a lake file belongs fails the run
   (`partial_build_security_test.py`). Publish copies and seals what the lake
-  holds as it does any run's. A `state:
-selector's baseline manifest comes from the worker-private, digest-bound
-bundle of the served run, and only when that run published a full or
-`state:modified+`build, that build is the latest the build file has seen
-(no build recorded after it and no chain stopped mid-run since), and it read
-the same`dbt_project.yml`, `packages.yml`and`dependencies.yml`. It is written into
-the run's shared temporary directory, where the step reads it; that step's
-project wrote it. A partial build that skipped a mart a sync sends is refused
-(`partial_build_synced_mart_skipped`), so a sync's evidence is always its
-mart's own build and tests.
+  holds as it does any run's. A `state:`
+  selector compares with a manifest put together from two worker-private,
+  digest-bound bundles: marts from the served run's, every other node from the
+  latest build's (`baseline.py`). A node is left out, and so built, when its last
+  build failed or was cut off, or when its upstream code is another version than
+  the one it was built on. The worker records the nodes a build is about to run
+  before dbt starts, so a killed run leaves exactly those in doubt. Without both
+  bundles the run refuses before it loads; it never falls back to another
+  selection. The manifest is written into the run's shared temporary directory,
+  where the step reads it; that step's project wrote it. The step also answers
+  which nodes a selector names (`dbt_select.py`, uid 1000), and the worker takes
+  from it a bounded list of names only. A project that lies there can leave its
+  own model unbuilt, as it can by lying in `run_results.json`.
+  A selected run builds the marts a sync sends, and one whose `exclude` names
+  such a mart is refused (`partial_build_synced_mart_skipped`), so a sync's
+  evidence is always its mart's own build and tests.
 Selectors reach dbt only from `mbr run --args`inside the jobs container, as
 one argv element each in dbt's selector syntax.
 The worker still opens catalogs it authored in protected config. It never

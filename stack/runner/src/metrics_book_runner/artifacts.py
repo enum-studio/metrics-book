@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import stat
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path, PurePosixPath
 from typing import Any, NoReturn
@@ -257,7 +257,8 @@ def build_evidence(
     )
 
 
-# The build a state: selector compares against: the served run, when its own
+# A run by a core that did not record what each node was built from (baseline.py)
+# counts as a baseline when it is the served run, its own
 # build is the latest the build store has seen (nothing built since, failed or
 # unpublished, left other code in the build file), it built from the same
 # transform.PROJECT_FILES (dbt's state comparison does not see a changed var),
@@ -278,18 +279,34 @@ STATE_BASELINE = (
     "and exists (select 1 from run_step p where p.run_id = r.id "
     "and p.kind = 'publish' and p.name = 'publish' and p.status = 'passed') "
     "and b.id = (select max(s.id) from run_step s join run x on x.id = s.run_id "
-    "where x.trigger <> 'bench' and s.kind = 'dbt_build' and s.name = 'dbt build') "
+    "where x.trigger <> 'bench' and s.kind = 'dbt_build' and s.name = 'dbt build' "
+    # A later core's build that saved nothing said what it was about to build.
+    "and not s.detail ? 'nothing_built' and (s.detail ? 'artifact_sha256' "
+    "or not exists (select 1 from run_step k where k.run_id = s.run_id "
+    "and k.kind = 'dbt_build' and k.name = 'dbt select'))) "
     # A build step is recorded when dbt exits, so a runner that died mid-build
-    # left none: any chain or transform it stopped in since voids the baseline.
+    # left none: any chain or transform it stopped in since voids the baseline,
+    # unless it recorded what it was about to build.
     "and not exists (select 1 from run d where d.trigger <> 'bench' "
     "and d.job in ('chain', 'transform') and d.error = %(stopped)s "
-    "and d.started_at >= b.started_at)"
+    "and d.started_at >= b.started_at and not exists (select 1 from run_step k "
+    "where k.run_id = d.id and k.kind = 'dbt_build' and k.name = 'dbt select'))"
+)
+
+
+# The latest build that saved what it built from. One dbt stopped before its
+# first node, such as on a parse error, changed nothing and is passed over.
+LATEST_BUILD = (
+    "select s.id, r.id::text from run_step s join run r on r.id = s.run_id "
+    "where r.trigger <> 'bench' and s.kind = 'dbt_build' and s.name = 'dbt build' "
+    "and s.detail ? 'artifact_sha256' and not s.detail ? 'nothing_built' "
+    "order by s.id desc limit 1"
 )
 
 
 def state_baseline(context: JobContext, project_digest: str) -> str | None:
-    """The run whose manifest a state: selector compares against, as
-    STATE_BASELINE says; None when the served run is not one."""
+    """The served run when it left nothing stale by the rule of a core that
+    recorded no baseline, as STATE_BASELINE says; None when it is not such a run."""
     served = context.warehouse.current_run()
     if served is None:
         return None
@@ -300,10 +317,9 @@ def state_baseline(context: JobContext, project_digest: str) -> str | None:
     return None if row is None else str(row[0])
 
 
-def carried_results(context: JobContext, run_id: str) -> list[dict[str, object]]:
-    """Each node's latest result as of run_id's build: its own results, then
-    the ones it carried for nodes it did not run. Only ids, statuses and the
-    run that ran them, never a message."""
+def read_bundle(context: JobContext, run_id: str) -> dict[str, object]:
+    """The bundle a run's build saved, passed or failed, checked against its
+    recorded digest."""
     step_id, _, _, _, _, digest, _ = build_evidence(context, run_id)
     if digest is None:
         raise ArtifactError("recorded build has no artifact digest")
@@ -311,6 +327,14 @@ def carried_results(context: JobContext, run_id: str) -> list[dict[str, object]]
         document = read_document(root, f"{run_id}.json", private=True, digest=digest)
     if (document.get("run_id"), document.get("build_step_id")) != (run_id, step_id):
         raise ArtifactError("build evidence disagrees with its recorded run")
+    return document
+
+
+def carried_results(context: JobContext, run_id: str) -> list[dict[str, object]]:
+    """Each node's latest result as of run_id's build: its own results, then
+    the ones it carried for nodes it did not run. Only ids, statuses and the
+    run that ran them, never a message."""
+    document = read_bundle(context, run_id)
     results = document.get("run_results")
     own = results.get("results") if isinstance(results, dict) else None
     earlier = document.get("carried_results", [])
@@ -332,12 +356,30 @@ def carried_results(context: JobContext, run_id: str) -> list[dict[str, object]]
     return list(latest.values())
 
 
+def statuses(results: Mapping[str, object] | None) -> dict[str, str]:
+    """Each node's status in dbt's run results; none when dbt wrote none."""
+    if results is None:
+        return {}
+    listed = fields(results, {"results": list})["results"]
+    return {
+        result["unique_id"]: result["status"]
+        for result in (fields(r, {"unique_id": str, "status": str}) for r in listed)
+    }
+
+
 def save_manifest(
-    context: JobContext, manifest_path: Path, *, carried_from: str | None = None
+    context: JobContext,
+    manifest_path: Path,
+    *,
+    carried_from: str | None = None,
+    baseline: Callable[[Mapping[str, Any], Mapping[str, str]], Mapping[str, object]]
+    | None = None,
 ) -> None:
     """Save a valid manifest and its results before transform's tempdir ends.
 
-    A failed build may have no results. Its manifest remains diagnosis only.
+    A failed build may have no results. Its manifest is diagnosis, and what the
+    next state: selector compares with: baseline is given the manifest and each
+    node's status, and says which nodes the manifest does not describe.
     Bundles are immutable; the build lock serialises writes and retention.
     A partial build also keeps, for each node it did not run, the latest
     result carried_from's bundle holds, so measures read one bundle.
@@ -362,6 +404,8 @@ def save_manifest(
         "manifest": manifest,
         "run_results": results,
     }
+    if baseline is not None:
+        document["baseline"] = baseline(manifest, statuses(results))
     if carried_from is not None:
         own = results.get("results") if results is not None else None
         ran = {
@@ -543,6 +587,10 @@ def retain(context: JobContext, root: int) -> None:
     ).fetchone()
     if rollback:
         keep.add(str(rollback[0]))
+    # A state: selector reads the served run's bundle, kept above, and this one.
+    latest = context.connection.execute(LATEST_BUILD).fetchone()
+    if latest:
+        keep.add(str(latest[1]))
     for status in ("passed", "failed"):
         row = context.connection.execute(
             "select r.id::text from run r join run_step s on s.run_id = r.id "

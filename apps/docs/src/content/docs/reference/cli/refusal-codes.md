@@ -640,6 +640,9 @@ and add a line under Changes. Do not delete the row.
 | `staging_contract.sample_mixed` | current |
 | `staging_contract.type_differs` | current |
 | `staging_contract.unfilled` | current |
+| `state_baseline_missing` | current |
+| `state_baseline_project_changed` | current |
+| `state_baseline_unreadable` | current |
 | `statement_footer_control_character` | current |
 | `statement_footer_length` | current |
 | `support_invalid` | current |

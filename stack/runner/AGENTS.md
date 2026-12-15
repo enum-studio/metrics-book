@@ -31,6 +31,9 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   mount remain unproven; both stay in early access, not yet supported.
 - `src/metrics_book_runner/context.py`: `JobContext`, `StepResult`,
   `StepFailed`.
+- `src/metrics_book_runner/baseline.py`: what each dbt node's data was built
+  from, which a `state:` selector compares with. `dbt_select.py` is the child
+  that asks dbt which nodes a selection names.
 - `src/metrics_book_runner/catalog/`: graph readers, column lineage, search text,
   embeddings and the transactional graph store, called by `jobs/catalog.py`.
 - `Dockerfile`: the jobs image, also used by `serve_init`.
